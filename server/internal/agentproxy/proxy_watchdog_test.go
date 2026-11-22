@@ -36,6 +36,39 @@ func TestWaitForTurnComplete_ReturnsOnTurnDone(t *testing.T) {
 	}
 }
 
+// TestWaitForTurnComplete_SingleConsumer is the regression for the lost-wakeup
+// hang: an earlier revision started a helper goroutine that ALSO received from
+// turnDone (to close the watchdog's done channel). Both receivers raced for the
+// single buffered token; when the helper won, the real waiter never woke (the
+// workspace stayed "running" with the agent idle) and the watchdog had already
+// been told to exit, so nothing recovered it. Every completed turn must wake
+// the waiter promptly.
+func TestWaitForTurnComplete_SingleConsumer(t *testing.T) {
+	for i := 0; i < 50; i++ {
+		s := newWatchdogSession(time.Minute)
+		s.lastActivityAt = time.Now()
+
+		go func() {
+			time.Sleep(time.Millisecond)
+			s.mu.Lock()
+			ch := s.turnDone
+			s.mu.Unlock()
+			ch <- struct{}{}
+		}()
+
+		done := make(chan error, 1)
+		go func() { done <- s.waitForTurnComplete(context.Background(), "test") }()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("iteration %d: wait returned error on a clean turn: %v", i, err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("iteration %d: waiter never woke — the turnDone token was stolen by another receiver", i)
+		}
+	}
+}
+
 // TestWaitForTurnComplete_WatchdogKillsWedgedProcess is the core regression for
 // the stuck-workspace bug: a process that is alive but produces NO output (never
 // signals turnDone, never exits) must be reaped by the inactivity watchdog
