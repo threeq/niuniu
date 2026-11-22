@@ -3954,16 +3954,21 @@ func (s *WorkspaceSession) waitForTurnComplete(ctx context.Context, label string
 		window = defaultTurnInactivityTimeout
 	}
 
-	// Close done when the wait itself is over so the watchdog goroutine exits
-	// without leaking after a clean completion or cancellation.
+	// done closes when THIS wait is over so the watchdog goroutine exits without
+	// leaking after a clean completion, cancellation, or watchdog fire.
+	//
+	// Nothing else may receive from `ch`: the select below is its ONLY consumer.
+	// An earlier version spawned a helper goroutine that also received from `ch`
+	// (solely to close done). Both receivers raced for the single buffered token,
+	// so whenever the helper won: the select never woke — the workspace stayed
+	// "running" forever with the agent idle (the "无故等待" hang) — AND done was
+	// already closed, so the inactivity watchdog had been told to exit without
+	// firing, defeating both safety nets. Every successful turn also leaked one
+	// helper + one watchdog goroutine; the orphans later fired on unrelated
+	// quiet periods, logging bogus "turn inactivity watchdog" errors and calling
+	// killProcess. The defer below covers every return path instead.
 	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		select {
-		case <-ch:
-		case <-ctx.Done():
-		}
-	}()
+	defer close(done)
 	fired := make(chan time.Duration, 1)
 	go watchdogTurnInactivity(s, done, window, label, func(idle time.Duration) { fired <- idle })
 
