@@ -5,7 +5,10 @@ package service_test
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/niuniu-dev/niuniu/internal/dataconn"
@@ -231,6 +234,118 @@ func TestConnectionFlow_ProbeFailureRollsBackBinding(t *testing.T) {
 	}
 	if _, err := e.providers.GetByName(ctx, "tapd_personal"); err == nil {
 		t.Fatal("a failed first publish must not leave the provider behind")
+	}
+}
+
+// TestConnectionFlow_HTTPProbeEndToEnd is the 1078 scenario with a stand-in
+// TAPD upstream: a workspace connection publishes and probes through the
+// project binding (not a personal-credential fallback), with the submitted
+// Bearer token actually injected at egress.
+func TestConnectionFlow_HTTPProbeEndToEnd(t *testing.T) {
+	prev := service.KBAllowLocalSources()
+	service.SetKBAllowLocalSources(true)
+	t.Cleanup(func() { service.SetKBAllowLocalSources(prev) })
+
+	var hits int32
+	var gotAuth atomic.Value
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		gotAuth.Store(r.Header.Get("Authorization"))
+		if r.Header.Get("Authorization") != "Bearer e2e-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":1}`))
+	}))
+	defer upstream.Close()
+
+	env := niutest.NewIsolationEnv(t)
+	kr, err := crypto.LoadOrCreate(env.TempPath(t, "integration_secret"))
+	if err != nil {
+		t.Fatalf("keyring: %v", err)
+	}
+	q := env.Queries()
+	provSvc := service.NewExternalProviderService(q, env.DB)
+	credSvc := service.NewExternalCredentialService(q, env.DB, kr, integration.NewRegistry())
+	authz := service.NewAuthz(q, env.DB)
+	policy := service.NewCredentialUsagePolicyService(q, env.DB, credSvc, authz)
+	sourceSvc := service.NewExternalSourceService(q, env.DB, credSvc, integration.NewRegistry(), authz, policy)
+	dsSvc := service.NewDataSourceService(q, env.DB, kr, dataconn.NewRegistry())
+	health := service.NewIntegrationHealthService(q, env.DB, provSvc, nil, dsSvc,
+		service.IntegrationHealthConfig{Enabled: false, FailureThreshold: 3})
+	proxy := service.NewExternalProxyService(q, env.DB, provSvc, credSvc, authz, policy)
+	drafts := service.NewIntegrationDraftService(q, provSvc, dsSvc, proxy, health)
+	onboard := service.NewCredentialOnboardingService(q, credSvc, dsSvc)
+	conn := service.NewConnectionService(q, env.DB, provSvc, credSvc, sourceSvc, drafts, onboard, proxy, authz, policy)
+
+	ctx := context.Background()
+	project, err := q.CreateProject(ctx, store.CreateProjectParams{
+		Name: "e2e", OwnerType: "user", OwnerID: env.UserA,
+	})
+	if err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	mustExec := func(query string, args ...any) int64 {
+		t.Helper()
+		res, err := env.DB.ExecContext(ctx, query, args...)
+		if err != nil {
+			t.Fatalf("exec %q: %v", query, err)
+		}
+		id, _ := res.LastInsertId()
+		return id
+	}
+	columnID := mustExec(`INSERT INTO columns (project_id, name) VALUES (?, 'todo')`, project.ID)
+	issueID := mustExec(`INSERT INTO issues (column_id, title) VALUES (?, 'conn')`, columnID)
+	wsID := mustExec(`INSERT INTO workspaces (issue_id, path, owner_type, owner_id, created_by)
+		VALUES (?, '/tmp/conn-ws', 'user', ?, ?)`, issueID, env.UserA, env.UserA)
+
+	contract := &service.ProviderContract{
+		SchemaVersion: service.ContractSchemaVersion,
+		Provider:      "fake-tapd",
+		BaseURL:       upstream.URL,
+		Auth: &service.ContractAuth{
+			Strategy: "bearer", Header: "Authorization", Prefix: "Bearer ",
+		},
+		VerifyOperation: "testAuth",
+		Operations: []service.ContractOperation{
+			{Name: "testAuth", Method: "GET", Path: "/quickstart/testauth", ReadOnly: true},
+		},
+	}
+	start, err := conn.Start(ctx, service.ConnectionStartInput{
+		UserID: env.UserA, WorkspaceID: wsID, Service: "custom", CustomName: "fake-tapd",
+		Custom: &service.ProviderDraftPayload{
+			BaseURL:  upstream.URL,
+			Contract: contract,
+			CredentialFields: []service.DraftCredential{
+				{Name: "token", Location: "header", Required: true},
+			},
+		},
+		AgentAuthored: true,
+	})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+
+	raw := strings.TrimPrefix(start.CredentialURL, "/credential/")
+	if _, err := onboard.Submit(ctx, raw, map[string]any{"token": "e2e-token"}); err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	res, err := conn.Approve(ctx, service.ConnectionApproveInput{
+		UserID: env.UserA, WorkspaceID: wsID,
+		Provider: start.Provider, Alias: start.Alias, DraftID: start.DraftID,
+	})
+	if err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if !res.Connected {
+		t.Fatalf("expected connected, got %+v", res)
+	}
+	if atomic.LoadInt32(&hits) != 1 {
+		t.Fatalf("the probe must reach the upstream exactly once, got %d", hits)
+	}
+	if got, _ := gotAuth.Load().(string); got != "Bearer e2e-token" {
+		t.Fatalf("the submitted token must be injected as a Bearer header, got %q", got)
 	}
 }
 

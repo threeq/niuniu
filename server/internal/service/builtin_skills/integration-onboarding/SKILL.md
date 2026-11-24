@@ -26,10 +26,29 @@ metadata: {"hermes":{"tags":["integration","onboarding","provider","data-source"
 
 ---
 
+## 首选路径：一句话接入（简单 Provider）
+
+用户只是要把一个标准 HTTP API 接进来（TAPD、GitHub、任意平台），**优先调用一次
+`propose_connection`**，不要自己串联 `draft_integration` + `request_credential_link`
++ `publish_provider`：
+
+1. `propose_connection(service="tapd" | "github" | "custom", name, provider)`——服务端
+   建候选并返回一张**连接卡**（含一次性凭证链接）。`service=custom` 时 `provider`
+   传与 draft 相同的契约载荷；其余自定义平台也用 custom。
+2. 把卡片字段与凭证链接原样告诉用户。用户只需两步：在链接页粘贴令牌、点「允许并连接」。
+3. 用户说做完了，调 `get_connection_state(provider, alias)` 查状态；`connected=true`
+   后直接 `call_external_api` 使用。**不要**自行调用任何发布工具。
+
+服务端按「凭据 → 组织授权（管理员自动）→ 项目绑定 → 发布/探测」执行，失败会回滚本次
+绑定并返回一句可操作的原因。只有需要审阅复杂影响（写操作、函数、非默认 scope）时，
+才走下面的完整草稿流程。
+
 ## 可用工具（MCP）
 
 | 工具 | 何时调用 |
 |---|---|
+| `propose_connection(service, name, auth_mode, provider)` | **简单接入首选**：一次调用生成连接卡 + 一次性凭证链接；用户填令牌并点「允许并连接」后服务端完成发布、绑定与验证。 |
+| `get_connection_state(provider, alias)` | 查连接是否就绪（令牌已交、Provider 已发布、项目已绑定）。 |
 | `list_providers` | 盘点已配置的 Provider 及其连接状态与能力。 |
 | `get_provider_schema(provider)` | 读某 Provider 的**机器可读契约**：命名 operations（method/path/参数/只读或写/示例/响应形态）、代理注入的 auth 策略、`verify_operation` 探针、`read_operations`/`write_operations` 名单、内容 `digest`。**起草与断言端点都以它为准**。 |
 | `list_external_sources` | 看当前 project 绑定了哪些外部源（provider + `source_key`），供 `call_external_api` 选路。 |
