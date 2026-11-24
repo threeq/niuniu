@@ -115,9 +115,14 @@ type providerCredentialTarget struct {
 // identity, kind, and policy. SourceID > 0 means "update that row" (blank
 // fields keep the stored secret); SourceID == 0 means "create and bind".
 type dataSourceTarget struct {
-	SourceID          int64          `json:"source_id"`
-	Name              string         `json:"name"`
-	Kind              string         `json:"kind"`
+	SourceID int64  `json:"source_id"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	// Config carries the NON-SECRET connection identity (host/port/user/database,
+	// options.scheme/base_path/list_path, …). A create link that only renders
+	// secret fields (e.g. an HTTP `headers` token) needs it, otherwise the source
+	// it creates has no host at all. Rejected if it carries secret material.
+	Config            map[string]any `json:"config"`
 	ScopeConfig       map[string]any `json:"scope_config"`
 	DefaultAccessMode string         `json:"default_access_mode"`
 	RequireConfirm    string         `json:"require_confirm"`
@@ -362,6 +367,15 @@ func (s *CredentialOnboardingService) validateTarget(kind string, target map[str
 		}
 		if t.SourceID < 0 {
 			return "", fmt.Errorf("%w: bad source_id", ErrCredentialLinkInvalid)
+		}
+		// The target JSON is stored unencrypted on the token row, so the
+		// non-secret config must really be non-secret. A secret placed here would
+		// be a plaintext leak AND would bypass the encrypted config store.
+		if len(t.Config) > 0 {
+			if names := ScanConfigSecrets(t.Config); len(names) > 0 {
+				return "", fmt.Errorf("%w: target config must not contain secrets (%s); declare them as credential fields instead",
+					ErrCredentialLinkInvalid, strings.Join(names, ", "))
+			}
 		}
 		// A create (no source_id) must declare the name + kind; an update
 		// inherits both from the stored row.
@@ -666,11 +680,17 @@ func (s *CredentialOnboardingService) submitDataSource(ctx context.Context, row 
 	if err := json.Unmarshal([]byte(row.TargetJson), &target); err != nil {
 		return nil, fmt.Errorf("credential onboarding: corrupt target: %w", err)
 	}
-	cfg := make(map[string]any, len(values))
+	// The link's non-secret connection identity (target.config) and the values
+	// the user typed form ONE config. The submission page renders flat field
+	// names (scheme/headers/…), so normalizeDataSourceLinkConfig maps them onto
+	// the connector's nested options.* shape below.
+	cfg := make(map[string]any, len(target.Config)+len(values))
+	for k, v := range target.Config {
+		cfg[k] = v
+	}
 	for k, v := range values {
 		cfg[k] = v
 	}
-	coerceDataSourceNumericFields(target.Kind, cfg)
 
 	orgIDs := orgIDsForOwner(ownerType, ownerID)
 	// DataSourceService authorizes on owner identity (not user_id), so the
@@ -685,6 +705,11 @@ func (s *CredentialOnboardingService) submitDataSource(ctx context.Context, row 
 		if target.Kind != "" && existing.Kind != target.Kind {
 			return nil, fmt.Errorf("%w: data source %d is kind %q", ErrCredentialLinkInvalid, target.SourceID, existing.Kind)
 		}
+		kind := existing.Kind
+		if err := normalizeDataSourceLinkConfig(kind, cfg); err != nil {
+			return nil, err
+		}
+		coerceDataSourceNumericFields(kind, cfg)
 		// Edit semantics: anything the link did not declare keeps its stored
 		// value (mirrors the settings form's "leave blank to keep").
 		name := target.Name
@@ -701,12 +726,19 @@ func (s *CredentialOnboardingService) submitDataSource(ctx context.Context, row 
 			ScopeConfig:       scope,
 			DefaultAccessMode: target.DefaultAccessMode,
 			RequireConfirm:    target.RequireConfirm,
+			// The one-time form renders only the declared fields — every other
+			// stored field (host/port/user/database/options/…) must survive.
+			PreserveUnspecified: true,
 		}); err != nil {
 			return nil, err
 		}
 		return &CredentialSubmitResult{Kind: CredentialKindDataSource, SourceID: target.SourceID, Name: name}, nil
 	}
 
+	if err := normalizeDataSourceLinkConfig(target.Kind, cfg); err != nil {
+		return nil, err
+	}
+	coerceDataSourceNumericFields(target.Kind, cfg)
 	id, err := s.ds.Create(ctx, CreateDataSourceInput{
 		OwnerType:         ownerType,
 		OwnerID:           ownerID,
@@ -804,6 +836,81 @@ func orgIDsForOwner(ownerType string, ownerID int64) []int64 {
 		return []int64{ownerID}
 	}
 	return nil
+}
+
+// normalizeDataSourceLinkConfig translates the credential-link field vocabulary
+// (flat `scheme` / `headers` / `base_path` / `list_path` / `api_key`) into the
+// config shape the connectors actually read (`options.*`). Without it an HTTP
+// link's `headers` stayed a top-level string no code consumed — requests went
+// out with no Authorization header and TAPD answered 401 — and `scheme` was
+// ignored.
+func normalizeDataSourceLinkConfig(kind string, cfg map[string]any) error {
+	if kind != "http" && kind != "elasticsearch" {
+		return nil
+	}
+	opts, _ := cfg["options"].(map[string]any)
+	if opts == nil {
+		opts = map[string]any{}
+	}
+	for _, k := range []string{"scheme", "base_path", "list_path"} {
+		if v, ok := cfg[k]; ok {
+			opts[k] = v
+			delete(cfg, k)
+		}
+	}
+	if kind == "elasticsearch" {
+		if v, ok := cfg["api_key"]; ok {
+			opts["api_key"] = v
+			delete(cfg, "api_key")
+		}
+	}
+	if kind == "http" {
+		if raw, ok := cfg["headers"]; ok {
+			switch h := raw.(type) {
+			case map[string]any:
+				opts["headers"] = h
+			case map[string]string:
+				m := make(map[string]any, len(h))
+				for k, v := range h {
+					m[k] = v
+				}
+				opts["headers"] = m
+			case string:
+				m, err := parseHeadersJSON(h)
+				if err != nil {
+					return err
+				}
+				opts["headers"] = m
+			default:
+				return fmt.Errorf("%w: headers must be a JSON object of string values", ErrCredentialSubmissionInvalid)
+			}
+			delete(cfg, "headers")
+		}
+	}
+	if len(opts) > 0 {
+		cfg["options"] = opts
+	}
+	return nil
+}
+
+// parseHeadersJSON parses the headers textarea/field value. An empty string
+// yields no headers; anything that is not a JSON object of string values is
+// rejected with an actionable message instead of silently sending no auth.
+func parseHeadersJSON(raw string) (map[string]any, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &m); err != nil {
+		return nil, fmt.Errorf("%w: headers must be a JSON object, e.g. {\"Authorization\":\"Bearer …\"}", ErrCredentialSubmissionInvalid)
+	}
+	for k, v := range m {
+		if _, ok := v.(string); !ok {
+			return nil, fmt.Errorf("%w: header %q must have a string value", ErrCredentialSubmissionInvalid, k)
+		}
+	}
+	return m, nil
 }
 
 // coerceDataSourceNumericFields turns string form values into the JSON numbers

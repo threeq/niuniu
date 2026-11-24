@@ -223,6 +223,132 @@ func TestCredentialOnboarding_DataSource_HappyPath(t *testing.T) {
 	}
 }
 
+// TestCredentialOnboarding_HttpHeadersOnlyUpdateKeepsIdentity is the regression
+// for the TAPD setup loop. An update link declaring only `headers` used to
+// REPLACE the whole config with the submitted field: host/options were dropped
+// ("host is required") and headers landed top-level where the HTTP connector
+// never reads them (TAPD 401). The submission must merge into the stored
+// identity AND map headers to options.headers as an object.
+func TestCredentialOnboarding_HttpHeadersOnlyUpdateKeepsIdentity(t *testing.T) {
+	env := niutest.NewIsolationEnv(t)
+	proj := env.NewProject(t, env.UserA, "P-http")
+	svc := buildCredOnboardingSvc(t, env)
+	ds := service.NewDataSourceService(env.Queries(), env.DB, mustKeyring(t, env), dataconn.NewRegistry())
+	ctx := context.Background()
+
+	// Created the way create_data_source does it: non-secret config only.
+	id, err := ds.Create(ctx, service.CreateDataSourceInput{
+		OwnerType: "user", OwnerID: env.UserA, UserID: env.UserA,
+		Name: "tapd-http", Kind: "http",
+		Config: map[string]any{
+			"host":    "api.tapd.cn",
+			"options": map[string]any{"scheme": "https", "base_path": "/open_api"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Create data source: %v", err)
+	}
+
+	raw, err := svc.Issue(ctx, proj.ID, env.UserA, service.CredentialKindDataSource, "TAPD 令牌",
+		[]string{"headers"},
+		map[string]any{"name": "tapd-http", "kind": "http", "source_id": id})
+	if err != nil {
+		t.Fatalf("Issue(update headers): %v", err)
+	}
+	if _, err := svc.Submit(ctx, raw, map[string]any{
+		"headers": `{"Authorization":"Bearer tok-123"}`,
+	}); err != nil {
+		t.Fatalf("Submit(update headers): %v", err)
+	}
+
+	cc, err := ds.LoadConnConfig(ctx, id, env.UserA, nil)
+	if err != nil {
+		t.Fatalf("LoadConnConfig: %v", err)
+	}
+	if cc.Host != "api.tapd.cn" {
+		t.Errorf("host = %q, want api.tapd.cn (an update link must keep undeclared identity fields)", cc.Host)
+	}
+	if got := cc.Options["scheme"]; got != "https" {
+		t.Errorf("options.scheme = %v, want https (stored value lost)", got)
+	}
+	if got := cc.Options["base_path"]; got != "/open_api" {
+		t.Errorf("options.base_path = %v, want /open_api (stored value lost)", got)
+	}
+	hdr, ok := cc.Options["headers"].(map[string]any)
+	if !ok {
+		t.Fatalf("options.headers = %#v, want an object the connector can apply", cc.Options["headers"])
+	}
+	if hdr["Authorization"] != "Bearer tok-123" {
+		t.Errorf("Authorization header = %v, want the submitted bearer token", hdr["Authorization"])
+	}
+}
+
+// TestCredentialOnboarding_CreateLinkCarriesNonSecretConfig: a create link can
+// carry the non-secret connection identity in target.config, so the source it
+// creates is complete (host + options) once the user submits the secret.
+func TestCredentialOnboarding_CreateLinkCarriesNonSecretConfig(t *testing.T) {
+	env := niutest.NewIsolationEnv(t)
+	proj := env.NewProject(t, env.UserA, "P-http-create")
+	svc := buildCredOnboardingSvc(t, env)
+	ds := service.NewDataSourceService(env.Queries(), env.DB, mustKeyring(t, env), dataconn.NewRegistry())
+	ctx := context.Background()
+
+	raw, err := svc.Issue(ctx, proj.ID, env.UserA, service.CredentialKindDataSource, "TAPD 令牌",
+		[]string{"headers"},
+		map[string]any{
+			"name": "tapd-link", "kind": "http",
+			"config": map[string]any{
+				"host":    "api.tapd.cn",
+				"options": map[string]any{"scheme": "https", "list_path": "data"},
+			},
+		})
+	if err != nil {
+		t.Fatalf("Issue(create with config): %v", err)
+	}
+	res, err := svc.Submit(ctx, raw, map[string]any{
+		"headers": `{"Authorization":"Bearer tok-xyz"}`,
+	})
+	if err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	cc, err := ds.LoadConnConfig(ctx, res.SourceID, env.UserA, nil)
+	if err != nil {
+		t.Fatalf("LoadConnConfig: %v", err)
+	}
+	if cc.Host != "api.tapd.cn" {
+		t.Errorf("host = %q, want api.tapd.cn (target.config ignored)", cc.Host)
+	}
+	if got := cc.Options["list_path"]; got != "data" {
+		t.Errorf("options.list_path = %v, want data", got)
+	}
+	hdr, _ := cc.Options["headers"].(map[string]any)
+	if hdr["Authorization"] != "Bearer tok-xyz" {
+		t.Errorf("Authorization header = %v, want the submitted bearer token", hdr["Authorization"])
+	}
+}
+
+// TestCredentialOnboarding_LinkTargetConfigRejectsSecrets: target.config is
+// persisted unencrypted on the token row, so a secret there must be refused.
+func TestCredentialOnboarding_LinkTargetConfigRejectsSecrets(t *testing.T) {
+	env := niutest.NewIsolationEnv(t)
+	proj := env.NewProject(t, env.UserA, "P-http-secret")
+	svc := buildCredOnboardingSvc(t, env)
+	ctx := context.Background()
+
+	_, err := svc.Issue(ctx, proj.ID, env.UserA, service.CredentialKindDataSource, "bad",
+		[]string{"headers"},
+		map[string]any{
+			"name": "bad-src", "kind": "http",
+			"config": map[string]any{
+				"host":     "api.tapd.cn",
+				"password": "must-not-be-here",
+			},
+		})
+	if err == nil {
+		t.Fatal("Issue accepted a secret in target.config; it must be rejected")
+	}
+}
+
 // TestCredentialOnboarding_ExpiredTokenRejected: a token whose expiry has
 // passed is rejected by both Info and Submit.
 func TestCredentialOnboarding_ExpiredTokenRejected(t *testing.T) {

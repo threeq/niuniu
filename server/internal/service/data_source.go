@@ -528,6 +528,15 @@ type UpdateDataSourceInput struct {
 	ScopeConfig       map[string]any
 	DefaultAccessMode string
 	RequireConfirm    string
+	// PreserveUnspecified keeps every stored config field the incoming patch
+	// does not mention (recursively). Used by the credential-onboarding update
+	// path, where the one-time form only renders the few fields the agent
+	// declared (e.g. just `headers`) — without this, the untouched identity
+	// fields (host/port/user/database/…, and the whole options block) were
+	// silently dropped, leaving a source that fails with "host is required".
+	// The settings edit form sends a full snapshot, so it keeps the default
+	// authoritative-replace semantics.
+	PreserveUnspecified bool
 }
 
 // Update applies a full update to a row the caller can access. When in.Config
@@ -544,7 +553,13 @@ func (s *DataSourceService) Update(ctx context.Context, id, userID int64, orgIDs
 	}
 	cfgCipher := row.Config
 	if in.Config != nil {
-		cfgCipher, err = s.encryptConfig(s.mergeRetainedSecrets(row, in.Config))
+		nextCfg := in.Config
+		if in.PreserveUnspecified {
+			if prev, derr := s.decryptConfig(row.Config); derr == nil {
+				nextCfg = mergeAbsentFields(prev, nextCfg)
+			}
+		}
+		cfgCipher, err = s.encryptConfig(s.mergeRetainedSecrets(row, nextCfg))
 		if err != nil {
 			return err
 		}
@@ -632,6 +647,25 @@ func (s *DataSourceService) mergeRetainedSecrets(row store.DataSource, next map[
 	if _, ok := nextOpts["scheme"]; !ok {
 		if sv, ok := prevOpts["scheme"]; ok {
 			nextOpts["scheme"] = sv
+		}
+	}
+	return next
+}
+
+// mergeAbsentFields fills every key the patch did not mention from the stored
+// config, recursing into nested objects (options/ssh). Only ABSENCE inherits —
+// an explicitly supplied value (even an empty one) stays authoritative.
+func mergeAbsentFields(prev, next map[string]any) map[string]any {
+	for k, pv := range prev {
+		nv, present := next[k]
+		if !present {
+			next[k] = pv
+			continue
+		}
+		pm, pok := pv.(map[string]any)
+		nm, nok := nv.(map[string]any)
+		if pok && nok {
+			mergeAbsentFields(pm, nm)
 		}
 	}
 	return next
@@ -915,8 +949,45 @@ func (s *DataSourceService) connConfigFromRow(row store.DataSource) (dataconn.Co
 	if opts, ok := cfg["options"].(map[string]any); ok {
 		cc.Options = opts
 	}
+	// Legacy flat option fields: the credential-onboarding path used to write
+	// the link vocabulary's scheme/base_path/list_path/headers/api_key at the
+	// TOP level instead of inside options.*, so the HTTP/ES connectors never saw
+	// them (silent 401s). Lift them at read time so already-configured sources
+	// heal without re-entering anything.
+	if row.Kind == string(dataconn.KindHTTP) || row.Kind == string(dataconn.KindElasticsearch) {
+		cc.Options = liftLegacyFlatOptions(cfg, cc.Options)
+	}
 	cc.SSH = parseSSHConfig(cfg)
 	return cc, nil
+}
+
+// liftLegacyFlatOptions copies legacy top-level option keys into the options
+// map (existing options win). The `headers` value may be a JSON object string —
+// the shape the one-time credential form submits.
+func liftLegacyFlatOptions(cfg, opts map[string]any) map[string]any {
+	if opts == nil {
+		opts = map[string]any{}
+	}
+	for _, k := range []string{"scheme", "base_path", "list_path", "api_key"} {
+		if _, present := opts[k]; present {
+			continue
+		}
+		if v, ok := cfg[k]; ok {
+			opts[k] = v
+		}
+	}
+	if _, present := opts["headers"]; !present {
+		switch h := cfg["headers"].(type) {
+		case map[string]any:
+			opts["headers"] = h
+		case string:
+			var m map[string]any
+			if json.Unmarshal([]byte(h), &m) == nil {
+				opts["headers"] = m
+			}
+		}
+	}
+	return opts
 }
 
 // parseSSHConfig extracts the optional SSH-tunnel block from a decrypted config

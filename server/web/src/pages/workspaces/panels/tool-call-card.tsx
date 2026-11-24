@@ -11,6 +11,8 @@ import {
   Loader2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { IntegrationDraftChatCard } from '@/components/integrations/IntegrationDraftChatCard';
+import { parseIntegrationDraftResult } from '@/lib/integration-draft-tool-result';
 
 interface ToolCallCardProps {
   toolName: string;
@@ -18,6 +20,9 @@ interface ToolCallCardProps {
   toolUseId?: string;
   result?: string;
   isError?: boolean;
+  /** Workspace the conversation belongs to — forwarded to the in-chat
+   *  integration draft card so a publish binds the provider to its project. */
+  workspaceId?: string;
 }
 
 const ICON_MAP: Record<string, React.ElementType> = {
@@ -89,7 +94,7 @@ function formatResultMeta(result: string): string {
   return `${len} chars`;
 }
 
-export function ToolCallCard({ toolName, toolInput, result, isError }: ToolCallCardProps) {
+export function ToolCallCard({ toolName, toolInput, result, isError, workspaceId }: ToolCallCardProps) {
   const [expanded, setExpanded] = useState(false);
 
   // getToolIcon returns a stable lucide-react component reference from a static ICON_MAP
@@ -97,6 +102,7 @@ export function ToolCallCard({ toolName, toolInput, result, isError }: ToolCallC
   const summary = extractSummary(toolName, toolInput);
   const isDone = result != null;
   const isAgent = toolName === 'Agent';
+  const draftView = parseIntegrationDraftResult(toolName, result);
 
   return (
     <div className="my-0.5 text-xs font-mono">
@@ -159,8 +165,16 @@ export function ToolCallCard({ toolName, toolInput, result, isError }: ToolCallC
         );
       })()}
 
+      {/* An integration draft opens its approval card inline: the whole
+          provider-line setup is completed from the conversation. */}
+      {draftView && (
+        <div className="pl-5">
+          <IntegrationDraftChatCard draft={draftView} workspaceId={workspaceId} />
+        </div>
+      )}
+
       {/* Result summary line: ⎿  Done / Error */}
-      {isDone && !expanded && (
+      {isDone && !expanded && !draftView && (
         <div className="flex items-start gap-1.5 pl-5 text-muted-foreground/70 py-0.5">
           <span className="text-muted-foreground/50 shrink-0">⎿</span>
           {isError ? (
@@ -188,7 +202,7 @@ export function ToolCallCard({ toolName, toolInput, result, isError }: ToolCallC
               )}
             </pre>
           )}
-          {result != null && (
+          {result != null && !draftView && (
             <div>
               <div className={cn('font-semibold mb-0.5', isError ? 'text-destructive' : 'text-muted-foreground/70')}>
                 {isError ? '✗ Error' : '✓ Result'}

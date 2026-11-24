@@ -29,6 +29,11 @@ export interface DraftIssue {
 export interface IntegrationDraftView {
   id: number;
   kind: DraftKind;
+  /** Integration owner the draft publishes under (org drafts created by a
+   *  workspace agent carry owner_type='org'). Needed to confirm/publish from
+   *  the chat card, whose default owner scope would otherwise be personal. */
+  owner_type?: 'user' | 'org';
+  owner_id?: number;
   target_name: string;
   target_id: number;
   status: DraftStatus;
@@ -78,6 +83,13 @@ export interface DraftPublishResult {
   verify?: { ok: boolean; status?: number; detail?: string };
   next_action?: string;
   alternatives?: string[];
+  /** Project binding created when the publish was requested from a workspace
+   *  conversation. `error` is non-fatal: the publish itself succeeded. */
+  binding?: {
+    project_id?: number;
+    source_key?: string;
+    error?: string;
+  };
 }
 
 export interface DraftRollbackResult {

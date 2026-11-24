@@ -993,7 +993,7 @@ export function ChatPanel({ workspace, readOnly }: ChatPanelProps) {
                   key={`tg-${idx}`}
                   id={`msg-${blockKeyByEventId.get(item[0].id) ?? item[0].messageId}`}
                 >
-                  <ToolGroup events={item} toolResults={toolResults} />
+                  <ToolGroup events={item} toolResults={toolResults} workspaceId={String(workspaceId)} />
                 </div>
               );
             }

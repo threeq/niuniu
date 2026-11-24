@@ -1,15 +1,20 @@
 import { memo, useState } from 'react';
 import { ChevronRight, Wrench } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { IntegrationDraftChatCard } from '@/components/integrations/IntegrationDraftChatCard';
+import { parseIntegrationDraftResult } from '@/lib/integration-draft-tool-result';
 import { ToolCallCard } from './tool-call-card';
 import type { TimelineEvent } from './chat-message';
 
 interface ToolGroupProps {
   events: TimelineEvent[];
   toolResults: Map<string, { content: string; isError?: boolean }>;
+  /** Workspace the conversation belongs to; forwarded to tool cards so an
+   *  integration draft can publish + bind from the chat. */
+  workspaceId?: string;
 }
 
-function ToolGroupImpl({ events, toolResults }: ToolGroupProps) {
+function ToolGroupImpl({ events, toolResults, workspaceId }: ToolGroupProps) {
   const [expanded, setExpanded] = useState(false);
 
   if (events.length === 1) {
@@ -22,6 +27,7 @@ function ToolGroupImpl({ events, toolResults }: ToolGroupProps) {
         toolUseId={e.toolUseId}
         result={result?.content}
         isError={result?.isError ?? e.isError}
+        workspaceId={workspaceId}
       />
     );
   }
@@ -60,18 +66,31 @@ function ToolGroupImpl({ events, toolResults }: ToolGroupProps) {
       </button>
 
       {!expanded && (
-        <div className="flex items-center gap-1.5 pl-5 text-muted-foreground/70 py-0.5">
-          <span className="text-muted-foreground/50 shrink-0">⎿</span>
-          {allDone ? (
-            <span className={hasError ? 'text-red-500' : ''}>
-              Done ({completedCount} tool uses)
-            </span>
-          ) : (
-            <span className="text-blue-400">
-              {completedCount}/{events.length} completed...
-            </span>
-          )}
-        </div>
+        <>
+          <div className="flex items-center gap-1.5 pl-5 text-muted-foreground/70 py-0.5">
+            <span className="text-muted-foreground/50 shrink-0">⎿</span>
+            {allDone ? (
+              <span className={hasError ? 'text-red-500' : ''}>
+                Done ({completedCount} tool uses)
+              </span>
+            ) : (
+              <span className="text-blue-400">
+                {completedCount}/{events.length} completed...
+              </span>
+            )}
+          </div>
+          {/* An approval draft must never be hidden inside a collapsed group —
+              the whole provider setup is completed from its inline card. */}
+          {events.map((e) => {
+            const result = e.toolUseId ? toolResults.get(e.toolUseId) : undefined;
+            const view = parseIntegrationDraftResult(e.toolName ?? '', result?.content);
+            return view ? (
+              <div key={`draft-${e.id}`} className="pl-5">
+                <IntegrationDraftChatCard draft={view} workspaceId={workspaceId} />
+              </div>
+            ) : null;
+          })}
+        </>
       )}
 
       {expanded && (
@@ -86,6 +105,7 @@ function ToolGroupImpl({ events, toolResults }: ToolGroupProps) {
                 toolUseId={e.toolUseId}
                 result={result?.content}
                 isError={result?.isError ?? e.isError}
+                workspaceId={workspaceId}
               />
             );
           })}

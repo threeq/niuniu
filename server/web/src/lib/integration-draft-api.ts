@@ -13,19 +13,30 @@ import type {
 // publish it. The agent-facing MCP surface can create and read drafts but is
 // refused publish/rollback server-side.
 
+/** Owner scope a draft lives under. Org drafts created by a workspace agent
+ *  must pass this explicitly; omitted means the caller's personal owner. */
+export interface DraftOwnerScope {
+  owner_type: 'user' | 'org';
+  owner_id: number;
+}
+
+const ownerQuery = (owner?: DraftOwnerScope): string =>
+  owner ? `?owner_type=${owner.owner_type}&owner_id=${owner.owner_id}` : '';
+
 export const integrationDraftApi = {
   list: (): Promise<IntegrationDraftView[]> =>
     api.get<{ data: IntegrationDraftView[] }>('/me/integration-drafts').then(r => r.data),
 
-  get: (id: number): Promise<IntegrationDraftView> =>
-    api.get<{ data: IntegrationDraftView }>(`/me/integration-drafts/${id}`).then(r => r.data),
+  get: (id: number, owner?: DraftOwnerScope): Promise<IntegrationDraftView> =>
+    api.get<{ data: IntegrationDraftView }>(`/me/integration-drafts/${id}${ownerQuery(owner)}`).then(r => r.data),
 
   confirm: (
     id: number,
     body: { decision: 'approve' | 'reject'; acknowledged: string[]; second_confirmation?: boolean },
+    owner?: DraftOwnerScope,
   ): Promise<IntegrationDraftView> =>
     api
-      .post<{ data: IntegrationDraftView }>(`/me/integration-drafts/${id}/confirm`, body)
+      .post<{ data: IntegrationDraftView }>(`/me/integration-drafts/${id}/confirm${ownerQuery(owner)}`, body)
       .then(r => r.data),
 
   // The user's own publish. An agent cannot reach this path: the MCP route
@@ -36,9 +47,16 @@ export const integrationDraftApi = {
   // That is a completed operation with a negative outcome, not a transport
   // failure — so it is unwrapped into the normal return shape. Otherwise the
   // caller would lose the very information it needs to fix the cause.
-  publish: (id: number): Promise<DraftPublishResult> =>
+  publish: (
+    id: number,
+    opts: { owner?: DraftOwnerScope; workspace_id?: number; source_key?: string } = {},
+  ): Promise<DraftPublishResult> =>
     api
-      .post<{ data: DraftPublishResult }>(`/me/integration-drafts/${id}/publish`, {})
+      .post<{ data: DraftPublishResult }>(`/me/integration-drafts/${id}/publish`, {
+        ...(opts.owner ?? {}),
+        ...(opts.workspace_id ? { workspace_id: opts.workspace_id } : {}),
+        ...(opts.source_key ? { source_key: opts.source_key } : {}),
+      })
       .then(r => r.data)
       .catch((err: unknown) => {
         const result = publishResultFrom409(err);

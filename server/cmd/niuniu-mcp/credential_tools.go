@@ -34,10 +34,14 @@ func registerCredentialTools(s *server.MCPServer, api *apiClient, pid string) {
 				"a credential landed (it answers only has_credential — you can never read the value). "+
 				"USE THIS INSTEAD OF collecting secrets yourself for: (a) kind=provider_credential when adding/updating an "+
 				"external API provider credential (target: {provider, alias, auth_mode?, credential_id?}); (b) kind=data_source "+
-				"when creating/updating a data source (target: {name, kind, source_id?, scope_config?, default_access_mode?, require_confirm?}). "+
-				"For a create you must pass the non-secret connection identity in `target` too (e.g. provider_credential: provider+alias; "+
-				"data_source: name+kind) — but never a secret. `fields` lists the field NAMES the page should render, e.g. "+
-				"[\"host\",\"port\",\"user\",\"password\",\"database\"] or [\"token\"] or [\"user\",\"password\"]."),
+				"when creating/updating a data source (target: {name, kind, config?, source_id?, scope_config?, default_access_mode?, require_confirm?}). "+
+				"For a data source, PREFER creating it first with create_data_source (non-secret config), then issue an UPDATE link "+
+				"with target={source_id: <id from the create response>, kind: <kind>} — the submitted secret merges into that "+
+				"source and every field you did not declare keeps its stored value. A CREATE link (no source_id) also works; it "+
+				"must then carry the non-secret connection identity in target.config (e.g. {\"host\":\"api.example.com\","+
+				"\"options\":{\"scheme\":\"https\"}}) because the page only collects the secret fields — never put a secret there. "+
+				"`fields` lists the field NAMES the page should render, e.g. "+
+				"[\"host\",\"port\",\"user\",\"password\",\"database\"] or [\"token\"] or [\"headers\"] or [\"user\",\"password\"]."),
 			mcp.WithString("kind", mcp.Description("credential kind: provider_credential | data_source"), mcp.Required()),
 			mcp.WithString("title", mcp.Description("Human-readable target description shown to the user, e.g. 'MySQL 生产库凭证'"), mcp.Required()),
 			mcp.WithArray("fields",
@@ -45,7 +49,7 @@ func registerCredentialTools(s *server.MCPServer, api *apiClient, pid string) {
 				mcp.Items(map[string]any{"type": "string"}),
 				mcp.Required(),
 			),
-			mcp.WithObject("target", mcp.Description("NON-SECRET target identity. provider_credential: {provider, alias, auth_mode?, credential_id?}. data_source: {name, kind, source_id?, scope_config?, default_access_mode?, require_confirm?}. source_id>0 / credential_id>0 means update an existing row (blank fields keep the stored secret).")),
+			mcp.WithObject("target", mcp.Description("NON-SECRET target identity. provider_credential: {provider, alias, auth_mode?, credential_id?}. data_source: {name, kind, config?, source_id?, scope_config?, default_access_mode?, require_confirm?}. source_id>0 / credential_id>0 means update an existing row (undeclared fields keep their stored value). config carries the non-secret connection identity for a create link (host/port/user/database/options.*) — secrets there are rejected.")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()

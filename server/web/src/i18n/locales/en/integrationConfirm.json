@@ -108,6 +108,12 @@
     "rollbackDone": "Restored.",
     "rollbackFailed": "The restored configuration failed verification; the live configuration was left unchanged."
   },
+  "chat": {
+    "title": "Integration draft",
+    "rejected": "This draft was rejected.",
+    "bindSuccess": "Bound to this project (source key: {{key}}); the agent can call it now.",
+    "bindError": "Published, but the project binding was not created: {{error}}"
+  },
   "functions": {
     "title": "Operation functions (sandboxed)",
     "isNew": "new",

@@ -18,11 +18,14 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/niuniu-dev/niuniu/internal/integration"
 	"github.com/niuniu-dev/niuniu/internal/service"
 )
 
@@ -275,6 +278,12 @@ func (s *Server) handleDraftPublish(c *gin.Context, fromAgent bool) {
 	var body struct {
 		OwnerType string `json:"owner_type"`
 		OwnerID   int64  `json:"owner_id"`
+		// WorkspaceID, when set, makes this a publish-on-behalf-of-a-conversation:
+		// after a successful provider publish the provider is bound to the
+		// workspace's project (so the agent can call it immediately). The chat
+		// card passes it; the settings panel leaves it zero.
+		WorkspaceID int64  `json:"workspace_id"`
+		SourceKey   string `json:"source_key"`
 	}
 	_ = c.ShouldBindJSON(&body)
 	ownerType, ownerID, ok := s.resolveDraftOwner(c, uid, body.OwnerType, body.OwnerID)
@@ -298,7 +307,75 @@ func (s *Server) handleDraftPublish(c *gin.Context, fromAgent bool) {
 	if !res.Published {
 		status = http.StatusConflict
 	}
-	c.JSON(status, gin.H{"data": res})
+	var binding *draftPublishBinding
+	if res.Published && body.WorkspaceID > 0 {
+		binding = s.bindPublishedProvider(c.Request.Context(), uid, ownerType, ownerID, id, body.WorkspaceID, body.SourceKey)
+	}
+	c.JSON(status, gin.H{"data": res, "binding": binding})
+}
+
+// draftPublishBinding reports the project external-source binding created for a
+// provider published from a workspace conversation. Error is a non-fatal,
+// actionable explanation — the publish itself already succeeded.
+type draftPublishBinding struct {
+	ProjectID int64  `json:"project_id,omitempty"`
+	SourceKey string `json:"source_key,omitempty"`
+	Error     string `json:"error,omitempty"`
+}
+
+// bindPublishedProvider makes a freshly published provider usable by the
+// workspace agent immediately: resolve the workspace's project, find the
+// provider credential this owner submitted, and upsert the project external-
+// source binding (Add is an upsert). Best effort — a missing credential or an
+// ungranted org credential is reported back for display, never undoes the
+// publish.
+func (s *Server) bindPublishedProvider(ctx context.Context, userID int64, ownerType string, ownerID, draftID, workspaceID int64, sourceKey string) *draftPublishBinding {
+	out := &draftPublishBinding{}
+	if s.extSourceSvc == nil || s.extCredSvc == nil {
+		out.Error = "external source service unavailable"
+		return out
+	}
+	// workspaceID comes from the client: authorize it before resolving its
+	// project. ExternalSourceService.Add re-checks project access, but the
+	// workspace->project mapping must not be probed by IDs the caller cannot see.
+	if s.authzSvc == nil {
+		out.Error = "authorization unavailable, so the provider could not be bound"
+		return out
+	}
+	if _, err := s.authzSvc.CanAccessWorkspace(ctx, userID, workspaceID); err != nil {
+		out.Error = "workspace not found or access denied"
+		return out
+	}
+	draft, err := s.integrationDraftSvc.GetDraft(ctx, draftID, ownerType, ownerID)
+	if err != nil || draft.Kind != service.DraftKindProvider {
+		return out
+	}
+	pid, err := s.queries.GetProjectIDForWorkspace(ctx, workspaceID)
+	if err != nil || pid <= 0 {
+		out.Error = "workspace has no linked project, so the provider could not be bound"
+		return out
+	}
+	provider := integration.ProviderName(draft.TargetName)
+	creds, err := s.extCredSvc.ListForOwner(ctx, ownerType, ownerID, provider)
+	if err != nil {
+		out.Error = "credential lookup failed: " + err.Error()
+		return out
+	}
+	if len(creds) == 0 {
+		out.Error = "no credential configured for " + draft.TargetName + " yet — submit the credential link first"
+		return out
+	}
+	key := strings.TrimSpace(sourceKey)
+	if key == "" {
+		key = draft.TargetName
+	}
+	if _, err := s.extSourceSvc.Add(ctx, pid, provider, key, creds[0].ID, nil, userID); err != nil {
+		out.Error = err.Error()
+		return out
+	}
+	out.ProjectID = pid
+	out.SourceKey = key
+	return out
 }
 
 func (s *Server) handleDraftRollback(c *gin.Context, fromAgent bool) {
