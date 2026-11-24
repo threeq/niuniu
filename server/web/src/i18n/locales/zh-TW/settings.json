@@ -2,10 +2,10 @@
   "integrations": {
     "tabConnections": "連線",
     "tabDataSources": "資料來源",
-    "advanced": "進階",
+    "advanced": "高階",
     "advancedHint": "Provider、憑據、待確認草稿、呼叫活動與操作函式。",
     "connections": {
-      "sectionDescription": "每個連線 = 一個服務 + 一條權杖。在對話裡說「接入 TAPD」即可完成，這裡負責查看、換權杖和中斷。",
+      "sectionDescription": "每個連線 = 一個服務 + 一條令牌。在對話裡說「接入 TAPD」即可完成，這裡負責檢視、換令牌和斷開。",
       "add": "新增連線",
       "ownerLabel": "範圍",
       "ownerPersonal": "我的連線",
@@ -13,36 +13,36 @@
       "emptyHint": "在對話裡說「接入 TAPD」，或點右上角「新增連線」。",
       "status": {
         "connected": "可用",
-        "unbound": "未綁定專案",
+        "unbound": "未繫結專案",
         "disabled": "已停用"
       },
       "projectsLabel": "使用中的專案",
-      "noProjects": "尚未綁定專案",
-      "rotate": "換權杖",
+      "noProjects": "尚未繫結專案",
+      "rotate": "換令牌",
       "manageProjects": "管理專案",
-      "delete": "中斷",
-      "deleteConfirm": "中斷連線「{{name}}」？專案裡的 agent 將不能再使用它。",
-      "bindProject": "綁定到專案",
-      "bind": "綁定",
+      "delete": "斷開",
+      "deleteConfirm": "斷開連線「{{name}}」？專案裡的 agent 將不能再使用它。",
+      "bindProject": "繫結到專案",
+      "bind": "繫結",
       "unbind": "解綁",
       "unbindConfirm": "從專案「{{name}}」解綁這條連線？",
-      "rotateHint": "新的權杖連結已在瀏覽器開啟。",
+      "rotateHint": "新的令牌連結已在瀏覽器開啟。",
       "dialog": {
         "title": "新增連線",
         "pickService": "選擇服務",
-        "pickProject": "綁定到哪個專案",
-        "customHint": "自訂 HTTP：在對話裡讓 AI 接入任意平台。",
-        "start": "產生權杖連結",
+        "pickProject": "繫結到哪個專案",
+        "customHint": "自定義 HTTP：在對話裡讓 AI 接入任意平臺。",
+        "start": "生成令牌連結",
         "noProject": "該範圍下沒有可用專案"
       }
     },
-    "pageDescription": "接入外部系統只需要一個概念：連線。在對話裡說一句「接入某個服務」，填一次權杖、點一次允許即可。",
+    "pageDescription": "接入外部系統只需要一個概念：連線。在對話裡說一句「接入某個服務」，填一次令牌、點一次允許即可。",
     "guide": {
       "title": "如何接入",
       "step1": "在對話裡說「接入 TAPD」或任意 HTTP 服務，agent 會生成一張連線卡。",
-      "step2": "點「填寫權杖」，在一次性安全連結頁裡貼上權杖（內容不會進入對話）。",
-      "step3": "點「允許並連線」——發布、專案綁定和連通性驗證由系統自動完成。",
-      "manual": "自訂 HTTP 服務同樣在對話裡接入，任意平台都支援。"
+      "step2": "點「填寫令牌」，在一次性安全連結頁裡貼上令牌（內容不會進入對話）。",
+      "step3": "點「允許並連線」——釋出、專案繫結和連通性驗證由系統自動完成。",
+      "manual": "自定義 HTTP 服務同樣在對話裡接入，任意平臺都支援。"
     },
     "sections": {
       "providers": "Provider 與憑據",
