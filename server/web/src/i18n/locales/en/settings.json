@@ -1,12 +1,48 @@
 {
   "integrations": {
-    "pageDescription": "Connect external systems: let the agent draft, then confirm and publish — or configure providers and data sources by hand.",
+    "tabConnections": "Connections",
+    "tabDataSources": "Data sources",
+    "advanced": "Advanced",
+    "advancedHint": "Providers, credentials, pending drafts, call activity and operation functions.",
+    "connections": {
+      "sectionDescription": "A connection is one service plus one token. Say “connect TAPD” in chat to set it up; this page manages tokens, projects and teardown.",
+      "add": "Add connection",
+      "ownerLabel": "Scope",
+      "ownerPersonal": "Mine",
+      "empty": "No connections yet",
+      "emptyHint": "Say “connect TAPD” in chat, or use “Add connection”.",
+      "status": {
+        "connected": "Ready",
+        "unbound": "No project bound",
+        "disabled": "Disabled"
+      },
+      "projectsLabel": "Used by",
+      "noProjects": "Not bound to a project yet",
+      "rotate": "Replace token",
+      "manageProjects": "Manage projects",
+      "delete": "Disconnect",
+      "deleteConfirm": "Disconnect “{{name}}”? Agents in its projects will stop using it.",
+      "bindProject": "Bind to project",
+      "bind": "Bind",
+      "unbind": "Unbind",
+      "unbindConfirm": "Unbind this connection from “{{name}}”?",
+      "rotateHint": "The new token link opened in your browser.",
+      "dialog": {
+        "title": "Add connection",
+        "pickService": "Pick a service",
+        "pickProject": "Bind to which project",
+        "customHint": "Custom HTTP: ask the AI in chat to connect any platform.",
+        "start": "Create token link",
+        "noProject": "No project available in this scope"
+      }
+    },
+    "pageDescription": "Connecting an external system is one concept: a connection. Say it in chat, submit the token once, click allow — that is the whole flow.",
     "guide": {
       "title": "How to connect",
-      "step1": "Ask the agent in chat to connect a system — it reads the API docs and produces a draft.",
-      "step2": "Review the impact under Drafts, then confirm and publish.",
-      "step3": "For data systems, configure a data source; enter secrets through the one-time secure link so they never enter the conversation.",
-      "manual": "You can also configure everything by hand with “Add provider”."
+      "step1": "Say “connect TAPD” (or any HTTP service) in chat; the agent returns a connection card.",
+      "step2": "Click “Enter token” and paste it on the one-time secure page — it never enters the conversation.",
+      "step3": "Click “Allow and connect”: publishing, project binding and verification happen automatically.",
+      "manual": "Custom HTTP services use the same chat flow and support any platform."
     },
     "sections": {
       "providers": "Providers & credentials",

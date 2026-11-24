@@ -80,7 +80,7 @@ func TestLiveVerifierDoesNotExecuteNonReadOnlyProbe(t *testing.T) {
 		"bearer", "Authorization", "Bearer", created.Whitelist, postOnly, "", false)
 	require.NoError(t, err)
 
-	res, err := v.VerifyProvider(ctx, "postonly", 1)
+	res, err := v.VerifyProvider(ctx, "postonly", 1, 0, "")
 	require.NoError(t, err)
 	require.False(t, res.OK, "a contract with no GET/HEAD probe must not verify as OK")
 	require.Equal(t, int32(0), atomic.LoadInt32(&hits),

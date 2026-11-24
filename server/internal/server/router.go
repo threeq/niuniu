@@ -404,6 +404,12 @@ func (s *Server) setupRoutes() {
 		mcpGroup.POST("/integration-drafts/:id/publish", s.draftPublishAgent)
 		mcpGroup.POST("/integration-versions/:id/rollback", s.draftRollbackAgent)
 
+		// One-sentence connection pipeline — the AGENT surface. Start returns the
+		// card payload plus the one-time credential link; there is deliberately
+		// no agent approve route (that act belongs to the user).
+		mcpGroup.POST("/connections/start", s.connectionStartAgent)
+		mcpGroup.GET("/connections/state", s.connectionStateAgent)
+
 		// Sandbox operation functions (Epic #726 / #739) — the AGENT surface.
 		// An agent may discover published functions and CALL them; publishing,
 		// enabling, deleting and rolling back are all human authorization
@@ -593,6 +599,19 @@ func (s *Server) setupRoutes() {
 		me.POST("/integration-drafts/:id/publish", s.draftPublish)
 		me.GET("/integration-versions", s.draftVersions)
 		me.POST("/integration-versions/:id/rollback", s.draftRollback)
+
+		// One-sentence connection pipeline — the HUMAN surface. The chat card
+		// and the settings wizard both drive these; approve is the single
+		// authorization click and has no agent counterpart.
+		me.GET("/connections/catalog", s.connectionCatalog)
+		me.GET("/connections", s.connectionList)
+		me.GET("/connections/state", s.connectionState)
+		me.POST("/connections/start", s.connectionStart)
+		me.POST("/connections/approve", s.connectionApprove)
+		me.POST("/connections/rotate", s.connectionRotate)
+		me.POST("/connections/bind", s.connectionBind)
+		me.POST("/connections/unbind", s.connectionUnbind)
+		me.DELETE("/connections/:id", s.connectionDelete)
 
 		// Sandbox operation functions (Epic #726 / #739) — the HUMAN surface.
 		// Listing, running by hand, enabling/disabling, deleting, the rollback

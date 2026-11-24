@@ -215,7 +215,11 @@ type ConfirmImpactInput struct {
 // the pipeline's own tests are hermetic; the default implementation delegates to
 // the live proxy (providers) and the connector registry (data sources).
 type DraftVerifier interface {
-	VerifyProvider(ctx context.Context, providerName string, userID int64) (*DraftVerifyResult, error)
+	// VerifyProvider probes the provider through the normal proxy path. When
+	// workspaceID > 0 the probe resolves its credential through that
+	// workspace's project binding, which is what the connection pipeline sets
+	// up before publishing.
+	VerifyProvider(ctx context.Context, providerName string, userID, workspaceID int64, sourceKey string) (*DraftVerifyResult, error)
 	VerifyDataSource(ctx context.Context, sourceID, userID int64, orgIDs []int64) (*DraftVerifyResult, error)
 }
 
