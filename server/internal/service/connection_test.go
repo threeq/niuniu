@@ -5,6 +5,8 @@ package service_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -57,10 +59,13 @@ func newConnectionEnv(t *testing.T) *connectionEnv {
 	}
 }
 
+var connectionProjectSeq atomic.Int64
+
 func (e *connectionEnv) project(t *testing.T, ownerType string, ownerID int64) store.Project {
 	t.Helper()
+	name := fmt.Sprintf("conn-project-%d", connectionProjectSeq.Add(1))
 	p, err := e.env.Queries().CreateProject(context.Background(), store.CreateProjectParams{
-		Name: "conn-project", OwnerType: ownerType, OwnerID: ownerID,
+		Name: name, OwnerType: ownerType, OwnerID: ownerID,
 	})
 	if err != nil {
 		t.Fatalf("create project: %v", err)
@@ -346,6 +351,64 @@ func TestConnectionFlow_HTTPProbeEndToEnd(t *testing.T) {
 	}
 	if got, _ := gotAuth.Load().(string); got != "Bearer e2e-token" {
 		t.Fatalf("the submitted token must be injected as a Bearer header, got %q", got)
+	}
+}
+
+// TestConnectionManagement_Authorization pins the cross-project / cross-owner
+// boundaries on the management actions: a write grant on one project cannot
+// delete another project's binding, personal credentials bind only for their
+// owner, and a rotate link cannot be anchored to a foreign project.
+func TestConnectionManagement_Authorization(t *testing.T) {
+	e := newConnectionEnv(t)
+	ctx := context.Background()
+	projectA := e.project(t, "user", e.env.UserA)
+	projectB := e.project(t, "user", e.env.UserA)
+	projectOfB := e.project(t, "user", e.env.UserB)
+
+	start, err := e.svc.Start(ctx, service.ConnectionStartInput{
+		UserID: e.env.UserA, ProjectID: projectA.ID, Service: "tapd", AgentAuthored: true,
+	})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	credID := e.submit(t, start)
+	if _, err := e.svc.Approve(ctx, service.ConnectionApproveInput{
+		UserID: e.env.UserA, ProjectID: projectA.ID,
+		Provider: start.Provider, Alias: start.Alias, DraftID: start.DraftID,
+	}); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	bindings, err := e.sources.List(ctx, projectA.ID)
+	if err != nil || len(bindings) != 1 {
+		t.Fatalf("expected one binding: %+v err=%v", bindings, err)
+	}
+	sourceID := bindings[0].ID
+
+	if err := e.svc.Unbind(ctx, e.env.UserA, projectB.ID, sourceID); !errors.Is(err, service.ErrConnectionNotFound) {
+		t.Fatalf("cross-project unbind must be refused, got %v", err)
+	}
+	if left, _ := e.sources.List(ctx, projectA.ID); len(left) != 1 {
+		t.Fatal("a refused unbind must not delete the binding")
+	}
+
+	if _, err := e.svc.Rotate(ctx, e.env.UserA, credID, projectOfB.ID); !errors.Is(err, service.ErrConnectionNotFound) {
+		t.Fatalf("rotate anchored to another user's project must be refused, got %v", err)
+	}
+
+	foreign, err := e.creds.Create(ctx, service.ExternalCredentialUpsertInput{
+		OwnerType: "user", OwnerID: e.env.UserB, UserID: e.env.UserB,
+		Provider: "tapd_personal", Alias: "b-own",
+		RawConfig: map[string]any{"token": "b"},
+	})
+	if err != nil {
+		t.Fatalf("create foreign credential: %v", err)
+	}
+	if _, err := e.svc.Bind(ctx, e.env.UserA, foreign.ID, projectA.ID); !errors.Is(err, service.ErrConnectionNotFound) {
+		t.Fatalf("binding another user's credential must be refused, got %v", err)
+	}
+
+	if err := e.svc.Unbind(ctx, e.env.UserA, projectA.ID, sourceID); err != nil {
+		t.Fatalf("the owner's own unbind must succeed: %v", err)
 	}
 }
 

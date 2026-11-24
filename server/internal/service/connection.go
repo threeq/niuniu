@@ -929,6 +929,12 @@ func (s *ConnectionService) Rotate(ctx context.Context, userID, credentialID, pr
 	if projectID <= 0 {
 		return nil, fmt.Errorf("%w: this credential is not bound to a project yet", ErrConnectionInvalid)
 	}
+	// The project anchors the one-time link's owner binding, so it must be a
+	// project the caller can reach AND one owned by the credential's owner.
+	projectOwner, err := s.authz.CanAccessProject(ctx, userID, projectID)
+	if err != nil || projectOwner.Type != owner.Type || projectOwner.ID != owner.ID {
+		return nil, ErrConnectionNotFound
+	}
 	link, err := s.onboarding.Issue(ctx, projectID, userID, CredentialKindProviderCredential,
 		string(meta.Provider)+" 凭据 / credential", []string{"token"},
 		map[string]any{
@@ -975,6 +981,10 @@ func (s *ConnectionService) Bind(ctx context.Context, userID, credentialID, proj
 				return nil, err
 			}
 		}
+	} else if meta.OwnerID != userID {
+		// A personal credential is bindable only by its owner (the service layer
+		// re-checks this; asserting here keeps the failure a clean 404).
+		return nil, ErrConnectionNotFound
 	}
 	return s.sources.Add(ctx, projectID, meta.Provider, meta.Alias, credentialID, nil, userID)
 }
@@ -988,7 +998,19 @@ func (s *ConnectionService) Unbind(ctx context.Context, userID, projectID, sourc
 	if err := s.authz.EnsureOwnerWritable(ctx, userID, owner); err != nil {
 		return err
 	}
-	return s.sources.Delete(ctx, sourceID)
+	// Authorizing projectID does not authorize an arbitrary source row: resolve
+	// the row through this project so a write grant on one project cannot delete
+	// another project's binding.
+	items, err := s.sources.List(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.ID == sourceID {
+			return s.sources.Delete(ctx, sourceID)
+		}
+	}
+	return ErrConnectionNotFound
 }
 
 // Delete removes a connection: its bindings first (the credential store refuses
