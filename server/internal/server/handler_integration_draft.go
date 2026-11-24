@@ -335,6 +335,17 @@ func (s *Server) bindPublishedProvider(ctx context.Context, userID int64, ownerT
 		out.Error = "external source service unavailable"
 		return out
 	}
+	// workspaceID comes from the client: authorize it before resolving its
+	// project. ExternalSourceService.Add re-checks project access, but the
+	// workspace->project mapping must not be probed by IDs the caller cannot see.
+	if s.authzSvc == nil {
+		out.Error = "authorization unavailable, so the provider could not be bound"
+		return out
+	}
+	if _, err := s.authzSvc.CanAccessWorkspace(ctx, userID, workspaceID); err != nil {
+		out.Error = "workspace not found or access denied"
+		return out
+	}
 	draft, err := s.integrationDraftSvc.GetDraft(ctx, draftID, ownerType, ownerID)
 	if err != nil || draft.Kind != service.DraftKindProvider {
 		return out
