@@ -233,6 +233,46 @@ func TestCreateForWorkspace(t *testing.T) {
 	}
 }
 
+// TestLoadConnConfig_LiftsLegacyFlatHTTPOptions: sources whose config was
+// written by the old credential-onboarding path carry scheme/headers at the
+// TOP level (not options.*). LoadConnConfig must lift them so the connector
+// applies the Authorization header instead of sending the request unauthenticated.
+func TestLoadConnConfig_LiftsLegacyFlatHTTPOptions(t *testing.T) {
+	svc, env := newTestDataSourceService(t)
+	ctx := context.Background()
+
+	id, err := svc.Create(ctx, service.CreateDataSourceInput{
+		OwnerType: "user", OwnerID: env.UserA, UserID: env.UserA,
+		Name: "legacy-tapd", Kind: "http",
+		Config: map[string]any{
+			"host":    "api.tapd.cn",
+			"scheme":  "https",
+			"headers": `{"Authorization":"Bearer legacy-tok"}`,
+		},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	cc, err := svc.LoadConnConfig(ctx, id, env.UserA, nil)
+	if err != nil {
+		t.Fatalf("LoadConnConfig: %v", err)
+	}
+	if cc.Host != "api.tapd.cn" {
+		t.Errorf("host = %q", cc.Host)
+	}
+	if got := cc.Options["scheme"]; got != "https" {
+		t.Errorf("options.scheme = %v, want the lifted https", got)
+	}
+	hdr, ok := cc.Options["headers"].(map[string]any)
+	if !ok {
+		t.Fatalf("options.headers = %#v, want a lifted object", cc.Options["headers"])
+	}
+	if hdr["Authorization"] != "Bearer legacy-tok" {
+		t.Errorf("Authorization = %v, want the legacy token applied", hdr["Authorization"])
+	}
+}
+
 // TestCreateForWorkspaceRejectsSecretInConfig: the agent-facing create path must
 // refuse a config that carries secret material, name the offending FIELDS (never
 // the values), and point the caller at the out-of-band secure link.
