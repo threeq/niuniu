@@ -37,10 +37,14 @@ func registerDraftTools(s *server.MCPServer, api *apiClient) {
 			mcp.WithDescription("Propose a new external integration without making it live. "+
 				"Writes a DRAFT (a persisted candidate configuration) and returns the lint verdict plus a "+
 				"system-rendered confirmation card describing exactly what would be granted. NOTHING is connected "+
-				"and NOTHING is enabled by this call. The user reviews the card in Settings → Integrations and "+
-				"publishes it themselves — do not tell the user the integration is ready; tell them a draft is "+
-				"waiting for their confirmation, and relay `card` faithfully (it is built by the server from "+
-				"structured fields, so do not paraphrase its operations, scope, or risks). "+
+				"and NOTHING is enabled by this call. The user reviews the card and confirms + publishes it "+
+				"THEMSELVES — an inline approval card appears in this conversation (it can also be published "+
+				"from Settings → Integrations); when the draft was created from a workspace, the publish "+
+				"automatically binds the provider to that workspace's project. Do not tell the user the "+
+				"integration is ready; tell them a draft is waiting for their confirmation, and relay `card` "+
+				"faithfully (it is built by the server from structured fields, so do not paraphrase its "+
+				"operations, scope, or risks). If the publish probe needs credentials, send the "+
+				"request_credential_link BEFORE the user publishes so the probe can succeed. "+
 				"Never put a secret in the payload: credential VALUES go through request_credential_link, and "+
 				"`credential_fields` lists only the FIELD NAMES the target needs. "+
 				"Scope always starts minimal — propose the narrowest scope that works; widening is the user's "+

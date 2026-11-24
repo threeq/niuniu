@@ -108,6 +108,12 @@
     "rollbackDone": "已回退。",
     "rollbackFailed": "回退後的配置未透過驗證，線上配置保持不變。"
   },
+  "chat": {
+    "title": "整合授權草稿",
+    "rejected": "該草案已被拒絕。",
+    "bindSuccess": "已綁定到當前專案（source key: {{key}}），agent 現在可以直接呼叫。",
+    "bindError": "已發布，但專案綁定未完成：{{error}}"
+  },
   "functions": {
     "title": "操作函式（沙箱）",
     "isNew": "新增",

@@ -486,6 +486,7 @@ function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspac
             toolUseId={event.toolUseId}
             result={result?.content}
             isError={result?.isError ?? event.isError}
+            workspaceId={workspaceId}
           />
         </div>
       );

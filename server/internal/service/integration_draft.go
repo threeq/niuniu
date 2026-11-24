@@ -129,8 +129,14 @@ type DraftIssue struct {
 // IntegrationDraftView is the API/service representation of a draft: the
 // candidate, its lint verdict, and the system-rendered confirmation card.
 type IntegrationDraftView struct {
-	ID            int64  `json:"id"`
-	Kind          string `json:"kind"`
+	ID   int64  `json:"id"`
+	Kind string `json:"kind"`
+	// OwnerType/OwnerID identify the integration owner the draft publishes
+	// under. The SPA's chat card needs them to confirm/publish an org-owned
+	// draft created by a workspace agent (the settings panel defaults to the
+	// caller's personal owner).
+	OwnerType     string `json:"owner_type"`
+	OwnerID       int64  `json:"owner_id"`
 	TargetName    string `json:"target_name"`
 	TargetID      int64  `json:"target_id"`
 	Status        string `json:"status"`
@@ -452,6 +458,8 @@ func (s *IntegrationDraftService) view(ctx context.Context, row store.Integratio
 	v := &IntegrationDraftView{
 		ID:             row.ID,
 		Kind:           row.Kind,
+		OwnerType:      row.OwnerType,
+		OwnerID:        row.OwnerID,
 		TargetName:     row.TargetName,
 		TargetID:       row.TargetID,
 		Status:         row.Status,

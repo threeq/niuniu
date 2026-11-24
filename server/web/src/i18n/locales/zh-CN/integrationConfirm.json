@@ -108,6 +108,12 @@
     "rollbackDone": "已回退。",
     "rollbackFailed": "回退后的配置未通过验证，线上配置保持不变。"
   },
+  "chat": {
+    "title": "集成授权草稿",
+    "rejected": "该草案已被拒绝。",
+    "bindSuccess": "已绑定到当前项目（source key: {{key}}），agent 现在可以直接调用。",
+    "bindError": "已发布，但项目绑定未完成：{{error}}"
+  },
   "functions": {
     "title": "操作函数（沙箱）",
     "isNew": "新增",
