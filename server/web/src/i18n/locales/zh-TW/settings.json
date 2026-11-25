@@ -884,6 +884,15 @@
       "title": "介面語言",
       "description": "選擇應用介面顯示語言"
     },
+    "chat": {
+      "title": "對話",
+      "description": "配置訊息輸入框的傳送方式。",
+      "sendShortcut": {
+        "label": "傳送快捷鍵",
+        "ctrlEnter": "Ctrl+Enter（macOS 上 ⌘+Enter 同樣有效）",
+        "enter": "Enter（Shift+Enter 換行）"
+      }
+    },
     "privacy": {
       "title": "隱私"
     },

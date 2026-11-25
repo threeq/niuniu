@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ChatInput } from './chat-input';
 import { api } from '@/lib/api';
 import i18n from '@/i18n';
+import { useChatPreferenceStore } from '@/stores/chat-preference-store';
 import type { Workspace } from '@/types/api';
 
 function withQuery(ui: React.ReactNode) {
@@ -41,6 +42,52 @@ describe('ChatInput IME composition guard', () => {
     fireEvent.change(ta, { target: { value: 'hello' } });
     fireEvent.keyDown(ta, { key: 'Enter', ctrlKey: true });
     expect(onSend).toHaveBeenCalledWith('hello', expect.any(Array));
+  });
+});
+
+describe('ChatInput send-shortcut preference', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    useChatPreferenceStore.setState({ sendShortcut: 'ctrl_enter' });
+  });
+
+  it('does not send on plain Enter by default', () => {
+    const onSend = vi.fn();
+    render(withQuery(
+      <ChatInput workspace={baseWorkspace} onSend={onSend} sessionState="idle" />
+    ));
+    const ta = screen.getByRole('textbox');
+    fireEvent.change(ta, { target: { value: 'hello' } });
+    fireEvent.keyDown(ta, { key: 'Enter' });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('sends on plain Enter when the preference is Enter; Shift+Enter keeps a newline', () => {
+    useChatPreferenceStore.setState({ sendShortcut: 'enter' });
+    const onSend = vi.fn();
+    render(withQuery(
+      <ChatInput workspace={baseWorkspace} onSend={onSend} sessionState="idle" />
+    ));
+    const ta = screen.getByRole('textbox');
+    fireEvent.change(ta, { target: { value: 'hello' } });
+
+    fireEvent.keyDown(ta, { key: 'Enter', shiftKey: true });
+    expect(onSend).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(ta, { key: 'Enter' });
+    expect(onSend).toHaveBeenCalledWith('hello', expect.any(Array));
+  });
+
+  it('reflects the preference in the composer placeholder', () => {
+    useChatPreferenceStore.setState({ sendShortcut: 'enter' });
+    render(withQuery(
+      <ChatInput workspace={baseWorkspace} onSend={vi.fn()} sessionState="idle" />
+    ));
+    const shortcut = i18n.t('panels.chatInput.shortcutEnter', { ns: 'workspaces' });
+    expect(screen.getByRole('textbox')).toHaveAttribute(
+      'placeholder',
+      i18n.t('panels.chatInput.idle', { ns: 'workspaces', shortcut }),
+    );
   });
 });
 

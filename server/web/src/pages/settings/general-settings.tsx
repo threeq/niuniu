@@ -18,6 +18,7 @@ import {
 } from '@/stores/notification-settings-store'
 import { useConfigStore } from '@/stores/config-store'
 import { useLanguageStore } from '@/stores/language-store'
+import { useChatPreferenceStore, type ChatSendShortcut } from '@/stores/chat-preference-store'
 import { SUPPORTED_LANGUAGES, LANGUAGE_LABELS, type Language } from '@/i18n'
 import { isDesktopShell } from '@/lib/desktop-runner-context'
 import {
@@ -227,6 +228,8 @@ export function GeneralSettings() {
   const { t } = useTranslation('settings')
   const language = useLanguageStore((s) => s.language)
   const setLanguage = useLanguageStore((s) => s.setLanguage)
+  const sendShortcut = useChatPreferenceStore((s) => s.sendShortcut)
+  const setSendShortcut = useChatPreferenceStore((s) => s.setSendShortcut)
   // Telemetry only runs on personal/self-hosted (Auth.Enabled=false) instances;
   // team/hosted never reports, so we hide the toggle there to avoid implying a
   // collection that isn't happening (mirrors the ConsentGate section gate).
@@ -345,6 +348,29 @@ export function GeneralSettings() {
             {SUPPORTED_LANGUAGES.map((lang) => (
               <option key={lang} value={lang}>{LANGUAGE_LABELS[lang]}</option>
             ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Chat input — how a message is sent from the composer. */}
+      <div className="space-y-4">
+        <div>
+          <h2 className="text-lg font-medium text-foreground">{t('general.chat.title')}</h2>
+          <p className="text-sm text-muted-foreground mt-1">{t('general.chat.description')}</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <Keyboard className="h-4 w-4 text-muted-foreground" />
+          <label htmlFor="chat-send-shortcut" className="text-sm text-muted-foreground">
+            {t('general.chat.sendShortcut.label')}
+          </label>
+          <select
+            id="chat-send-shortcut"
+            value={sendShortcut}
+            onChange={(e) => setSendShortcut(e.target.value as ChatSendShortcut)}
+            className="h-9 rounded-md border border-border bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
+          >
+            <option value="ctrl_enter">{t('general.chat.sendShortcut.ctrlEnter')}</option>
+            <option value="enter">{t('general.chat.sendShortcut.enter')}</option>
           </select>
         </div>
       </div>
