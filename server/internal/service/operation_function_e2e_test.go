@@ -38,7 +38,7 @@ import (
 // reachable upstream.
 type allowVerifier struct{}
 
-func (allowVerifier) VerifyProvider(context.Context, string, int64) (*DraftVerifyResult, error) {
+func (allowVerifier) VerifyProvider(context.Context, string, int64, int64, string) (*DraftVerifyResult, error) {
 	return &DraftVerifyResult{OK: true, Detail: "test verifier"}, nil
 }
 

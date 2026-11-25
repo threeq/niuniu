@@ -114,6 +114,20 @@
     "bindSuccess": "已绑定到当前项目（source key: {{key}}），agent 现在可以直接调用。",
     "bindError": "已发布，但项目绑定未完成：{{error}}"
   },
+  "connectionChat": {
+    "title": "接入连接",
+    "statusAwaiting": "等待令牌",
+    "statusReady": "待确认",
+    "statusConnected": "已连接",
+    "statusAdmin": "需要管理员",
+    "opsTitle": "将可访问的只读接口",
+    "fillToken": "填写令牌",
+    "approve": "允许并连接",
+    "approveHint": "填好令牌后点这里，发布、绑定和验证由系统完成。",
+    "refresh": "刷新状态",
+    "adminRequired": "该工作空间属于组织，需要组织管理员来完成这条连接。请让管理员操作，或改用个人工作空间。",
+    "connected": "已连接 {{service}}，可以直接使用了。"
+  },
   "functions": {
     "title": "操作函数（沙箱）",
     "isNew": "新增",

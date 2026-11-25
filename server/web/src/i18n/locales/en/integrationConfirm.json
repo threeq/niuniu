@@ -114,6 +114,20 @@
     "bindSuccess": "Bound to this project (source key: {{key}}); the agent can call it now.",
     "bindError": "Published, but the project binding was not created: {{error}}"
   },
+  "connectionChat": {
+    "title": "Connection",
+    "statusAwaiting": "Waiting for token",
+    "statusReady": "Ready to approve",
+    "statusConnected": "Connected",
+    "statusAdmin": "Admin required",
+    "opsTitle": "Read-only endpoints it can reach",
+    "fillToken": "Enter token",
+    "approve": "Allow and connect",
+    "approveHint": "Once the token is submitted, this publishes, binds and verifies for you.",
+    "refresh": "Refresh status",
+    "adminRequired": "This workspace belongs to an organization, so an org admin has to finish this connection. Ask an admin, or use a personal workspace.",
+    "connected": "{{service}} is connected and ready to use."
+  },
   "functions": {
     "title": "Operation functions (sandboxed)",
     "isNew": "new",

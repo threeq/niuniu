@@ -138,6 +138,11 @@ func main() {
 	// an integration, only the user may grant it.
 	registerDraftTools(s, api)
 
+	// One-sentence connection pipeline — propose_connection +
+	// get_connection_state. The server owns credential -> grant -> bind ->
+	// publish ordering; approving stays a user click on the card.
+	registerConnectionTools(s, api)
+
 	// Sandbox operation functions (Epic #726 / #739). Registers the generic
 	// list/call pair plus one dynamic tool per published function, named
 	// ext__<source>__<function>. The registration never blocks startup: a

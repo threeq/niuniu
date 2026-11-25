@@ -2,7 +2,9 @@ import { memo, useState } from 'react';
 import { ChevronRight, Wrench } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { IntegrationDraftChatCard } from '@/components/integrations/IntegrationDraftChatCard';
+import { ConnectionChatCard } from '@/components/integrations/ConnectionChatCard';
 import { parseIntegrationDraftResult } from '@/lib/integration-draft-tool-result';
+import { parseConnectionResult } from '@/lib/connection-tool-result';
 import { ToolCallCard } from './tool-call-card';
 import type { TimelineEvent } from './chat-message';
 
@@ -84,11 +86,22 @@ function ToolGroupImpl({ events, toolResults, workspaceId }: ToolGroupProps) {
           {events.map((e) => {
             const result = e.toolUseId ? toolResults.get(e.toolUseId) : undefined;
             const view = parseIntegrationDraftResult(e.toolName ?? '', result?.content);
-            return view ? (
-              <div key={`draft-${e.id}`} className="pl-5">
-                <IntegrationDraftChatCard draft={view} workspaceId={workspaceId} />
-              </div>
-            ) : null;
+            const connection = parseConnectionResult(e.toolName ?? '', result?.content);
+            if (view) {
+              return (
+                <div key={`draft-${e.id}`} className="pl-5">
+                  <IntegrationDraftChatCard draft={view} workspaceId={workspaceId} />
+                </div>
+              );
+            }
+            if (connection) {
+              return (
+                <div key={`connection-${e.id}`} className="pl-5">
+                  <ConnectionChatCard card={connection} />
+                </div>
+              );
+            }
+            return null;
           })}
         </>
       )}

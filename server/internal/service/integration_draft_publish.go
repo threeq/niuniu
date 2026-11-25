@@ -40,6 +40,12 @@ type PublishDraftInput struct {
 	OwnerID   int64
 	ByUser    int64
 	FromAgent bool
+	// WorkspaceID/SourceKey make the post-publish probe resolve its credential
+	// through a project binding (the in-chat connection flow binds before it
+	// publishes). Zero means the legacy behavior — the probe falls back to the
+	// caller's personal credential.
+	WorkspaceID int64
+	SourceKey   string
 }
 
 // DraftPublishResult reports what a publish (or a rollback) actually did.
@@ -128,7 +134,7 @@ func (s *IntegrationDraftService) PublishDraft(ctx context.Context, in PublishDr
 		return nil, ErrDraftStale
 	}
 
-	applied, err := s.applyAndVerify(ctx, row, row.Payload, in.ByUser)
+	applied, err := s.applyAndVerify(ctx, row, row.Payload, in.ByUser, in.WorkspaceID, in.SourceKey)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +252,7 @@ func (s *IntegrationDraftService) Rollback(ctx context.Context, in RollbackInput
 		TargetName: version.TargetName,
 		TargetID:   version.TargetID,
 	}
-	applied, err := s.applyAndVerify(ctx, row, version.Payload, in.ByUser)
+	applied, err := s.applyAndVerify(ctx, row, version.Payload, in.ByUser, 0, "")
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +314,7 @@ type applyOutcome struct {
 
 // applyAndVerify snapshots the live target, applies the candidate with the
 // target DISABLED, then runs the verification probe.
-func (s *IntegrationDraftService) applyAndVerify(ctx context.Context, row store.IntegrationDraft, payloadJSON string, byUser int64) (*applyOutcome, error) {
+func (s *IntegrationDraftService) applyAndVerify(ctx context.Context, row store.IntegrationDraft, payloadJSON string, byUser, workspaceID int64, sourceKey string) (*applyOutcome, error) {
 	snap, err := s.snapshot(ctx, row, byUser)
 	if err != nil {
 		return nil, err
@@ -321,7 +327,7 @@ func (s *IntegrationDraftService) applyAndVerify(ctx context.Context, row store.
 	if err := s.enable(ctx, row.Kind, targetID, false); err != nil {
 		return nil, err
 	}
-	verify, err := s.verify(ctx, row, targetID, byUser)
+	verify, err := s.verify(ctx, row, targetID, byUser, workspaceID, sourceKey)
 	if err != nil {
 		return nil, err
 	}
@@ -334,10 +340,10 @@ func (s *IntegrationDraftService) applyAndVerify(ctx context.Context, row store.
 
 // verify runs the post-publish read-only probe. The probe shown on the approved
 // card IS the probe that runs, so "what the user saw" equals "what egresses".
-func (s *IntegrationDraftService) verify(ctx context.Context, row store.IntegrationDraft, targetID, byUser int64) (*DraftVerifyResult, error) {
+func (s *IntegrationDraftService) verify(ctx context.Context, row store.IntegrationDraft, targetID, byUser, workspaceID int64, sourceKey string) (*DraftVerifyResult, error) {
 	switch row.Kind {
 	case DraftKindProvider:
-		return s.verifier.VerifyProvider(ctx, row.TargetName, byUser)
+		return s.verifier.VerifyProvider(ctx, row.TargetName, byUser, workspaceID, sourceKey)
 	case DraftKindDataSource:
 		return s.verifier.VerifyDataSource(ctx, targetID, dsOwnershipUserID(row.OwnerType, row.OwnerID), orgIDsForOwner(row.OwnerType, row.OwnerID))
 	}
@@ -695,9 +701,9 @@ func scopeSnapshot(kind, payloadJSON string) string {
 			ops = append(ops, OperationKey{Method: op.Method, Path: op.Path})
 		}
 		b, _ := json.Marshal(map[string]any{
-			"base_url":      p.BaseURL,
-			"operations":    ops,
-			"write_enabled": p.WriteEnabled,
+			"base_url":       p.BaseURL,
+			"operations":     ops,
+			"write_enabled":  p.WriteEnabled,
 			"function_scope": FunctionScopeForDraft(p.Functions),
 		})
 		return string(b)
@@ -770,7 +776,7 @@ type liveVerifier struct {
 // CoarseReadOnly gate — the card being approved does not let a non-GET/HEAD
 // probe run unattended on publish. SelectVerifyOperation already only returns
 // GET/HEAD, so this is a backstop rather than the primary gate.
-func (v *liveVerifier) VerifyProvider(ctx context.Context, providerName string, userID int64) (*DraftVerifyResult, error) {
+func (v *liveVerifier) VerifyProvider(ctx context.Context, providerName string, userID, workspaceID int64, sourceKey string) (*DraftVerifyResult, error) {
 	if v.proxy == nil || v.providers == nil {
 		return &DraftVerifyResult{OK: false, Detail: "provider verification is unavailable in this build"}, nil
 	}
@@ -787,7 +793,7 @@ func (v *liveVerifier) VerifyProvider(ctx context.Context, providerName string, 
 	if refusal, refused := refuseNonCoarseProbe(manifest); refused {
 		return refusal, nil
 	}
-	res := v.proxy.runProbe(ctx, prov, op, manifest, userID, 0, "")
+	res := v.proxy.runProbe(ctx, prov, op, manifest, userID, workspaceID, sourceKey)
 	return &DraftVerifyResult{OK: res.OK, Status: res.Status, Probe: manifest, Detail: res.Detail}, nil
 }
 

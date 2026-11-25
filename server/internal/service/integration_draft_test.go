@@ -27,7 +27,7 @@ type fakeVerifier struct {
 	detail string
 }
 
-func (f *fakeVerifier) VerifyProvider(ctx context.Context, providerName string, userID int64) (*service.DraftVerifyResult, error) {
+func (f *fakeVerifier) VerifyProvider(ctx context.Context, providerName string, userID, workspaceID int64, sourceKey string) (*service.DraftVerifyResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return &service.DraftVerifyResult{OK: f.ok, Detail: f.detail}, nil

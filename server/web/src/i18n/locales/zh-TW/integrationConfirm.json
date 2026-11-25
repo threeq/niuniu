@@ -111,8 +111,22 @@
   "chat": {
     "title": "整合授權草稿",
     "rejected": "該草案已被拒絕。",
-    "bindSuccess": "已綁定到當前專案（source key: {{key}}），agent 現在可以直接呼叫。",
-    "bindError": "已發布，但專案綁定未完成：{{error}}"
+    "bindSuccess": "已繫結到當前專案（source key: {{key}}），agent 現在可以直接呼叫。",
+    "bindError": "已釋出，但專案繫結未完成：{{error}}"
+  },
+  "connectionChat": {
+    "title": "接入連線",
+    "statusAwaiting": "等待令牌",
+    "statusReady": "待確認",
+    "statusConnected": "已連線",
+    "statusAdmin": "需要管理員",
+    "opsTitle": "將可訪問的只讀介面",
+    "fillToken": "填寫令牌",
+    "approve": "允許並連線",
+    "approveHint": "填好令牌後點這裡，釋出、繫結和驗證由系統完成。",
+    "refresh": "重新整理狀態",
+    "adminRequired": "該工作空間屬於組織，需要組織管理員來完成這條連線。請讓管理員操作，或改用個人工作空間。",
+    "connected": "已連線 {{service}}，可以直接使用了。"
   },
   "functions": {
     "title": "操作函式（沙箱）",

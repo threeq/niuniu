@@ -1,12 +1,48 @@
 {
   "integrations": {
-    "pageDescription": "接入外部系统：让 Agent 起草，你确认后发布；也可手动配置 Provider 与数据源。",
+    "tabConnections": "连接",
+    "tabDataSources": "数据源",
+    "advanced": "高级",
+    "advancedHint": "Provider、凭据、待确认草稿、调用活动与操作函数。",
+    "connections": {
+      "sectionDescription": "每个连接 = 一个服务 + 一条令牌。在对话里说「接入 TAPD」即可完成，这里负责查看、换令牌和断开。",
+      "add": "添加连接",
+      "ownerLabel": "范围",
+      "ownerPersonal": "我的连接",
+      "empty": "还没有连接",
+      "emptyHint": "在对话里说「接入 TAPD」，或点右上角「添加连接」。",
+      "status": {
+        "connected": "可用",
+        "unbound": "未绑定项目",
+        "disabled": "已停用"
+      },
+      "projectsLabel": "使用中的项目",
+      "noProjects": "尚未绑定项目",
+      "rotate": "换令牌",
+      "manageProjects": "管理项目",
+      "delete": "断开",
+      "deleteConfirm": "断开连接「{{name}}」？项目里的 agent 将不能再使用它。",
+      "bindProject": "绑定到项目",
+      "bind": "绑定",
+      "unbind": "解绑",
+      "unbindConfirm": "从项目「{{name}}」解绑这条连接？",
+      "rotateHint": "新的令牌链接已在浏览器打开。",
+      "dialog": {
+        "title": "添加连接",
+        "pickService": "选择服务",
+        "pickProject": "绑定到哪个项目",
+        "customHint": "自定义 HTTP：在对话里让 AI 接入任意平台。",
+        "start": "生成令牌链接",
+        "noProject": "该范围下没有可用项目"
+      }
+    },
+    "pageDescription": "接入外部系统只需要一个概念：连接。在对话里说一句「接入某个服务」，填一次令牌、点一次允许即可。",
     "guide": {
       "title": "如何接入",
-      "step1": "在对话里让 Agent 接入某个系统——它会读取接口文档并生成一份草稿。",
-      "step2": "到「接入草稿」核对影响范围，确认并发布。",
-      "step3": "数据型系统在「数据源」配置；凭据优先用一次性安全链接填写，不会进入对话。",
-      "manual": "也可以手动点「添加 Provider」直接配置。"
+      "step1": "在对话里说「接入 TAPD」或任意 HTTP 服务，agent 会生成一张连接卡。",
+      "step2": "点「填写令牌」，在一次性安全链接页里粘贴令牌（内容不会进入对话）。",
+      "step3": "点「允许并连接」——发布、项目绑定和连通性验证由系统自动完成。",
+      "manual": "自定义 HTTP 服务同样在对话里接入，任意平台都支持。"
     },
     "sections": {
       "providers": "Provider 与凭据",

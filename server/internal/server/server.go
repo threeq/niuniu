@@ -221,6 +221,10 @@ type Server struct {
 	// integrationDraftSvc is the shared draft -> lint -> confirm -> publish ->
 	// verify/rollback pipeline for both onboarding lines (Epic #726 / #734).
 	integrationDraftSvc *service.IntegrationDraftService
+	// connectionSvc is the one-sentence connection pipeline: credential ->
+	// org grant -> project binding -> publish/probe, in the only order that
+	// works. It reuses the draft pipeline for provider contracts.
+	connectionSvc *service.ConnectionService
 	// functionSvc is the sandbox operation-function runtime (Epic #726 / #739):
 	// AI-authored functions that run in a throwaway OS-fenced process and reach
 	// the outside world only through the proxy egress.
@@ -1746,6 +1750,12 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// Generic one-time credential links (issue #727). Depends on both encrypted
 	// stores, so it is constructed after them.
 	s.credOnboardingSvc = service.NewCredentialOnboardingService(s.queries, s.extCredSvc, s.dataSourceSvc)
+	// The connection pipeline composes the pieces above. It deliberately owns
+	// no storage of its own: a connection is a view over providers,
+	// credentials and project bindings.
+	s.connectionSvc = service.NewConnectionService(
+		s.queries, db, providerSvc, s.extCredSvc, s.extSourceSvc,
+		s.integrationDraftSvc, s.credOnboardingSvc, proxySvc, authz, s.credUsagePolicySvc)
 	if s.opsBotHandler != nil {
 		s.opsBotHandler.CredLinks = s.credOnboardingSvc
 	}

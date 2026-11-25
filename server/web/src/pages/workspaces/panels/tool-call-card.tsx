@@ -12,7 +12,9 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { IntegrationDraftChatCard } from '@/components/integrations/IntegrationDraftChatCard';
+import { ConnectionChatCard } from '@/components/integrations/ConnectionChatCard';
 import { parseIntegrationDraftResult } from '@/lib/integration-draft-tool-result';
+import { parseConnectionResult } from '@/lib/connection-tool-result';
 
 interface ToolCallCardProps {
   toolName: string;
@@ -103,6 +105,7 @@ export function ToolCallCard({ toolName, toolInput, result, isError, workspaceId
   const isDone = result != null;
   const isAgent = toolName === 'Agent';
   const draftView = parseIntegrationDraftResult(toolName, result);
+  const connectionView = parseConnectionResult(toolName, result);
 
   return (
     <div className="my-0.5 text-xs font-mono">
@@ -173,8 +176,16 @@ export function ToolCallCard({ toolName, toolInput, result, isError, workspaceId
         </div>
       )}
 
+      {/* A proposed connection opens the two-click card inline: fill the token
+          through the one-time link, then approve; the server does the rest. */}
+      {connectionView && (
+        <div className="pl-5">
+          <ConnectionChatCard card={connectionView} />
+        </div>
+      )}
+
       {/* Result summary line: ⎿  Done / Error */}
-      {isDone && !expanded && !draftView && (
+      {isDone && !expanded && !draftView && !connectionView && (
         <div className="flex items-start gap-1.5 pl-5 text-muted-foreground/70 py-0.5">
           <span className="text-muted-foreground/50 shrink-0">⎿</span>
           {isError ? (
@@ -202,7 +213,7 @@ export function ToolCallCard({ toolName, toolInput, result, isError, workspaceId
               )}
             </pre>
           )}
-          {result != null && !draftView && (
+          {result != null && !draftView && !connectionView && (
             <div>
               <div className={cn('font-semibold mb-0.5', isError ? 'text-destructive' : 'text-muted-foreground/70')}>
                 {isError ? '✗ Error' : '✓ Result'}
