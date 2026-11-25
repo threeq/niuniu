@@ -55,29 +55,32 @@ export function useFileUpload(workspaceId: string) {
   const handlePaste = useCallback((e: ClipboardEvent) => {
     const items = e.clipboardData?.items;
     if (!items) return;
+    // Collect EVERY file item before uploading: a single paste can carry many
+    // files (e.g. several images copied from Finder/Explorer/Outlook). Uploading
+    // inside the loop and returning on the first hit silently dropped the rest.
+    const stamp = Date.now();
+    const files: File[] = [];
     for (const item of Array.from(items)) {
-      // File is directly pasted (e.g. Ctrl+C/V from Finder/Explorer/Outlook).
-      // item.kind is 'file' when the clipboard holds a binary file reference.
-      if (item.kind === 'file') {
-        e.preventDefault();
-        const file = item.getAsFile();
-        if (file) {
-          if (item.type.startsWith('image/')) {
-            // Normalize non-standard MIME subtypes used by some Linux/macOS tools
-            // e.g. image/x-png → png, image/x-bmp → bmp
-            let ext = item.type.split('/')[1] || 'png';
-            if (ext.startsWith('x-')) ext = ext.slice(2);
-            const namedFile = new File([file], `paste-${Date.now()}.${ext}`, { type: item.type });
-            uploadFile(namedFile);
-          } else {
-            // Non-image files (documents, code, PDFs, etc.) — upload as-is.
-            uploadFile(file);
-          }
-        }
-        return;
+      if (item.kind !== 'file') continue;
+      const file = item.getAsFile();
+      if (!file) continue;
+      if (item.type.startsWith('image/')) {
+        // Normalize non-standard MIME subtypes used by some Linux/macOS tools
+        // e.g. image/x-png → png, image/x-bmp → bmp
+        let ext = item.type.split('/')[1] || 'png';
+        if (ext.startsWith('x-')) ext = ext.slice(2);
+        // The index keeps names unique when several images share a timestamp;
+        // the attachment store keys pending uploads by name.
+        files.push(new File([file], `paste-${stamp}-${files.length}.${ext}`, { type: item.type }));
+      } else {
+        // Non-image files (documents, code, PDFs, etc.) — upload as-is.
+        files.push(file);
       }
     }
-  }, [uploadFile]);
+    if (files.length === 0) return;
+    e.preventDefault();
+    void uploadFiles(files);
+  }, [uploadFiles]);
 
   return { fileInputRef, uploadFiles, openFilePicker, handleFileInputChange, handlePaste };
 }

@@ -119,6 +119,38 @@ describe('ChatInput file drop', () => {
     await waitFor(() => expect(upload).toHaveBeenCalledWith('1', file));
   });
 
+  it('uploads every file in a single paste, not just the first', async () => {
+    const upload = vi.spyOn(api, 'uploadAttachment').mockImplementation(async (_ws, file) => ({
+      path: `/tmp/${file.name}`,
+      name: file.name,
+      mimeType: file.type,
+      size: file.size,
+      originalSize: file.size,
+      optimized: false,
+    } as Awaited<ReturnType<typeof api.uploadAttachment>>));
+    render(withQuery(
+      <ChatInput workspace={baseWorkspace} onSend={vi.fn()} sessionState="idle" />
+    ));
+
+    const first = new File(['a'], 'image.png', { type: 'image/png' });
+    const second = new File(['b'], 'image.png', { type: 'image/png' });
+    const items = [first, second].map((file) => ({
+      kind: 'file',
+      type: file.type,
+      getAsFile: () => file,
+    }));
+    fireEvent.paste(screen.getByRole('textbox'), {
+      clipboardData: { items } as unknown as DataTransfer,
+    });
+
+    await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+    const names = upload.mock.calls.map((call) => (call[1] as File).name);
+    expect(names.every((name) => name.startsWith('paste-'))).toBe(true);
+    // Pending uploads are keyed by filename, so multi-image pastes must not
+    // collapse onto the same name.
+    expect(new Set(names).size).toBe(2);
+  });
+
   it('shows the drop hint while a file is dragged over the input', () => {
     render(withQuery(
       <ChatInput workspace={baseWorkspace} onSend={vi.fn()} sessionState="idle" />
