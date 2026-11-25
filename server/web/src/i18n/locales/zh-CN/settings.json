@@ -884,6 +884,15 @@
       "title": "界面语言",
       "description": "选择应用界面显示语言"
     },
+    "chat": {
+      "title": "对话",
+      "description": "配置消息输入框的发送方式。",
+      "sendShortcut": {
+        "label": "发送快捷键",
+        "ctrlEnter": "Ctrl+Enter（macOS 上 ⌘+Enter 同样有效）",
+        "enter": "Enter（Shift+Enter 换行）"
+      }
+    },
     "privacy": {
       "title": "隐私"
     },

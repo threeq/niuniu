@@ -884,6 +884,15 @@
       "title": "Interface Language",
       "description": "Choose the display language for the app"
     },
+    "chat": {
+      "title": "Chat",
+      "description": "Choose how the message composer sends a message.",
+      "sendShortcut": {
+        "label": "Send shortcut",
+        "ctrlEnter": "Ctrl+Enter (⌘+Enter also works on macOS)",
+        "enter": "Enter (Shift+Enter for a newline)"
+      }
+    },
     "privacy": {
       "title": "Privacy"
     },

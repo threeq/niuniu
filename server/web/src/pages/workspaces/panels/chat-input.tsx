@@ -31,6 +31,7 @@ import { useFileUpload } from '@/hooks/use-file-upload';
 import { useFilePicker } from '@/hooks/use-file-picker';
 import { saveDraft, loadDraft, clearDraft } from '@/lib/chat-draft';
 import { isIMEComposing } from '@/lib/ime';
+import { useChatPreferenceStore } from '@/stores/chat-preference-store';
 import { computeUsagePillTone } from './chat-input-helpers';
 
 // JSON structure from Claude Code's statusline (written by --statusline-command)
@@ -82,6 +83,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   messagesScrollRef,
 }: ChatInputProps, ref) {
   const { t } = useTranslation('workspaces');
+  const sendShortcut = useChatPreferenceStore((s) => s.sendShortcut);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [usageOpen, setUsageOpen] = useState(false);
   const cliType = workspace.cli_type ?? 'claude';
@@ -253,9 +255,14 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         return;
       }
     }
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      handleSend();
+    if (e.key === 'Enter') {
+      // Ctrl/Cmd+Enter always sends; plain Enter sends too when the user chose
+      // the "Enter to send" preference (Shift+Enter then inserts a newline).
+      const plainEnterSends = sendShortcut === 'enter' && !e.shiftKey;
+      if (e.ctrlKey || e.metaKey || plainEnterSends) {
+        e.preventDefault();
+        handleSend();
+      }
     }
   };
 
@@ -572,7 +579,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           placeholder={
             sessionState === 'running' ? t('panels.chatInput.running')
               : sessionState === 'waiting_confirm' ? t('panels.chatInput.waitingConfirm')
-              : t(cliType === 'claude' ? 'panels.chatInput.idle' : cliType === 'qwen' ? 'panels.chatInput.idleQwen' : 'panels.chatInput.idleCodex')
+              : t(cliType === 'claude' ? 'panels.chatInput.idle' : cliType === 'qwen' ? 'panels.chatInput.idleQwen' : 'panels.chatInput.idleCodex', {
+                  shortcut: t(sendShortcut === 'enter' ? 'panels.chatInput.shortcutEnter' : 'panels.chatInput.shortcutCtrlEnter'),
+                })
           }
           onKeyDown={handleKeyDown}
           onInput={handleInput}
