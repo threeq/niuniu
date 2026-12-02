@@ -1,10 +1,14 @@
-import { useRef, useState, type ComponentPropsWithoutRef } from 'react';
+import { Children, isValidElement, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import { Copy, Check } from 'lucide-react';
 import { toast } from 'sonner';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import DOMPurify from 'dompurify';
 import { remarkGfmSafariSafe } from '@/lib/remark-gfm-safari-safe';
 import { rehypeLinkify } from '@/lib/rehype-linkify';
 import { rehypeFileLinks, isFileRefHref, fileRefFromHref } from '@/lib/rehype-file-links';
+import { renderTokens, useSyntaxHighlight } from '@/lib/syntax';
 import { useConfigStore } from '@/stores/config-store';
 import { openExternalUrl } from '@/lib/shell';
 import { copyTextToClipboard } from '@/lib/copy-to-clipboard';
@@ -18,9 +22,131 @@ import type { Components } from 'react-markdown';
 // code surface hides the selection highlight — one-click copy sidesteps both.
 // Defined at module scope (stable identity) so react-markdown does not remount
 // it on every streamed token, which would drop the transient "copied" state.
+let mermaidRenderSeq = 0;
+
+// MermaidDiagram renders a ```mermaid fenced block as an SVG diagram. The
+// library is imported lazily so it stays out of the main bundle; on a syntax
+// error the raw source is shown instead of an empty box. securityLevel=strict
+// keeps labels from injecting HTML.
+function MermaidDiagram({ chart }: { chart: string }) {
+  const [svg, setSvg] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSvg(null);
+    setFailed(false);
+    void (async () => {
+      try {
+        const mermaid = (await import('mermaid')).default;
+        const dark =
+          typeof document !== 'undefined' &&
+          document.documentElement.classList.contains('dark');
+        mermaid.initialize({
+          startOnLoad: false,
+          securityLevel: 'strict',
+          theme: dark ? 'dark' : 'default',
+        });
+        const { svg: rendered } = await mermaid.render(`mermaid-${++mermaidRenderSeq}`, chart);
+        // Mermaid already sanitizes with securityLevel=strict; DOMPurify is the
+        // second layer before the SVG goes through dangerouslySetInnerHTML.
+        const safe = DOMPurify.sanitize(rendered, {
+          USE_PROFILES: { svg: true, svgFilters: true },
+          ADD_TAGS: ['foreignObject'],
+        });
+        if (!cancelled) setSvg(safe);
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [chart]);
+
+  if (failed) {
+    return (
+      <pre className="overflow-x-auto max-w-full whitespace-pre">{chart}</pre>
+    );
+  }
+  if (!svg) {
+    return (
+      <div className="not-prose my-2 rounded border border-warm-border bg-warm-muted/50 p-2 text-xs text-warm-text-muted">
+        …
+      </div>
+    );
+  }
+  return (
+    <div
+      className="not-prose my-2 max-w-full overflow-x-auto [&_svg]:h-auto [&_svg]:max-w-full"
+      data-testid="mermaid-diagram"
+      dangerouslySetInnerHTML={{ __html: svg }}
+    />
+  );
+}
+
+// fencedCodeFromPre extracts the language + source of a fenced block.
+// react-markdown renders fenced blocks as <pre><code class="language-x">.
+function fencedCodeFromPre(children: ReactNode): { lang: string; code: string } | null {
+  const child = Children.toArray(children)[0];
+  if (!isValidElement<{ className?: string; children?: ReactNode }>(child)) return null;
+  const match = /(?:^|\s)language-([\w+#.-]+)/.exec(child.props.className ?? '');
+  if (!match) return null;
+  const raw = child.props.children;
+  return {
+    lang: match[1].toLowerCase(),
+    code: Array.isArray(raw) ? raw.join('') : String(raw ?? ''),
+  };
+}
+
+// Fence language → a path the shared syntax highlighter understands. Aliases
+// are folded so ```typescript / ```shell / ```yml highlight like their file
+// extensions; unsupported languages return '' and stay plain text.
+const FENCE_EXT: Record<string, string> = {
+  ts: 'ts', tsx: 'tsx', typescript: 'ts',
+  js: 'js', jsx: 'jsx', javascript: 'js', mjs: 'mjs', cjs: 'cjs',
+  go: 'go', golang: 'go',
+  py: 'py', python: 'py',
+  rs: 'rs', rust: 'rs',
+  java: 'java',
+  c: 'c', h: 'h', cpp: 'c', 'c++': 'c', hpp: 'hpp',
+  sql: 'sql',
+  json: 'json', jsonc: 'json',
+  yaml: 'yaml', yml: 'yaml',
+  toml: 'toml',
+  xml: 'xml', svg: 'svg',
+  html: 'html', htm: 'html',
+  css: 'css', scss: 'scss', less: 'less',
+  sh: 'sh', bash: 'bash', shell: 'sh', zsh: 'sh', ksh: 'sh',
+  md: 'md', markdown: 'markdown',
+};
+
+function pathForFenceLanguage(lang: string): string {
+  if (lang === 'dockerfile' || lang === 'docker') return 'Dockerfile';
+  if (lang === 'makefile' || lang === 'make') return 'Makefile';
+  const ext = FENCE_EXT[lang];
+  return ext ? `snippet.${ext}` : '';
+}
+
 function CodeBlock({ children, ...props }: ComponentPropsWithoutRef<'pre'>) {
   const preRef = useRef<HTMLPreElement>(null);
   const [copied, setCopied] = useState(false);
+  const fenced = useMemo(() => fencedCodeFromPre(children), [children]);
+  const highlightPath = fenced ? pathForFenceLanguage(fenced.lang) : '';
+  const highlight = useSyntaxHighlight({
+    code: fenced?.code ?? '',
+    path: highlightPath,
+    // Mermaid is rendered as a diagram; huge blocks skip highlighting to keep
+    // streamed messages responsive.
+    enabled:
+      Boolean(highlightPath) &&
+      fenced?.lang !== 'mermaid' &&
+      (fenced?.code.length ?? 0) < 20_000,
+  });
+  const lines = useMemo(
+    () => (fenced?.code ?? '').replace(/\r\n?/g, '\n').split('\n'),
+    [fenced?.code],
+  );
   const label = copied
     ? i18n.t('workspaces:chatMessage.copied')
     : i18n.t('workspaces:chatMessage.copy');
@@ -38,10 +164,18 @@ function CodeBlock({ children, ...props }: ComponentPropsWithoutRef<'pre'>) {
     });
   };
 
+  if (fenced?.lang === 'mermaid') {
+    return <MermaidDiagram chart={fenced.code} />;
+  }
+
+  const highlighted = Boolean(highlightPath) && fenced !== null;
+
   return (
     <div className="group/code relative">
       <pre ref={preRef} className="overflow-x-auto max-w-full whitespace-pre" {...props}>
-        {children}
+        {highlighted
+          ? lines.map((line, i) => <div key={i}>{renderTokens(highlight(i), line)}</div>)
+          : children}
       </pre>
       <button
         type="button"
@@ -70,12 +204,12 @@ function CodeBlock({ children, ...props }: ComponentPropsWithoutRef<'pre'>) {
 // (high frequency); re-allocating plugin arrays + LinkifyIt instance on
 // every render is wasteful. Stable identities also let React skip
 // react-markdown re-work when other props are unchanged.
-const REMARK_PLUGINS = [remarkGfmSafariSafe()];
-const REHYPE_PLUGINS = [rehypeLinkify()];
+const REMARK_PLUGINS = [remarkGfmSafariSafe(), remarkMath];
+const REHYPE_PLUGINS = [rehypeKatex, rehypeLinkify()];
 // File-link variant: appends the workspace file-reference linkifier (which
 // must run AFTER rehypeLinkify so absolute http(s) URLs are claimed first).
 // Used only when an `onOpenFile` handler is provided.
-const REHYPE_PLUGINS_WITH_FILES = [rehypeLinkify(), rehypeFileLinks()];
+const REHYPE_PLUGINS_WITH_FILES = [rehypeKatex, rehypeLinkify(), rehypeFileLinks()];
 
 interface MarkdownMessageProps {
   content: string;

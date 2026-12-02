@@ -17,6 +17,7 @@ import { postDesktopRunnerToken, isDesktopShell } from './lib/desktop-runner-con
 import { installIMECaretFix } from './lib/ime-caret-fix'
 import { installFileDropGuard } from './lib/file-drop-guard'
 import './index.css'
+import 'katex/dist/katex.min.css'
 
 // WebView2 (Windows desktop) IME workaround. RE-ENABLED after the ws-683
 // real-device baseline check: with it disabled, the IME candidate window
