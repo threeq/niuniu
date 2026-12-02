@@ -58,3 +58,31 @@ describe('MarkdownMessage mermaid blocks', () => {
     expect(await screen.findByText(/erDiagram/)).toBeInTheDocument();
   });
 });
+
+describe('MarkdownMessage common render blocks', () => {
+  it('renders inline and block math with KaTeX', () => {
+    const content = [
+      'Euler: $e^{i\\pi}+1=0$',
+      '',
+      '$$',
+      '\\int_0^1 x\\,dx = \\frac12',
+      '$$',
+    ].join('\n');
+    const { container } = render(<MarkdownMessage role="assistant" content={content} />);
+    expect(container.querySelectorAll('.katex').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('syntax-highlights a fenced code block', async () => {
+    const { container } = render(
+      <MarkdownMessage
+        role="assistant"
+        content={'```ts\nconst answer: number = 42;\n```'}
+      />,
+    );
+    // Text is readable immediately, before the async tokenizer answers.
+    expect(container.querySelector('pre')?.textContent).toContain('const answer');
+    await waitFor(() => expect(container.querySelector('pre span')).toBeTruthy(), {
+      timeout: 8000,
+    });
+  });
+});
