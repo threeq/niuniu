@@ -3,19 +3,17 @@ package service_test
 // Epic 统一分支 Wave 2 (spec docs/superpowers/specs/2026-09-28-epic-unified-branch-design.md
 // §3 普通任务工作空间的父子护栏)。
 //
-// Guard under test: an issue that already has a live (non-archived) workspace
-// must not become a child (变子), because its workspace branch baseline can no
-// longer follow an Epic re-parenting.
+// 2026-11-19: the 收子 guard was removed — a parent (plain task or Epic) with a
+// live workspace MAY collect children. That is how an issue that already has a
+// workspace gains its first subtask and becomes an Epic.
 //
-// 2026-11-19 update: the 收子 side was removed — a parent (plain task or Epic)
-// with a live workspace MAY collect children. That is how an issue that already
-// has a workspace gains its first subtask and becomes an Epic. The two-level
-// hierarchy cap still applies.
+// 2026-12-02: the 变子 guard was removed too — an issue with a live workspace
+// MAY be re-parented. The workspace keeps its existing branch; the relation is
+// organizational. The two-level hierarchy cap and cycle checks still apply.
 
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"testing"
 
 	"github.com/niuniu-dev/niuniu/internal/service"
@@ -26,13 +24,13 @@ import (
 
 // guardSeed bundles a project/column plus two standalone issues.
 type guardSeed struct {
-	svc     *service.KanbanService
-	db      *sql.DB
-	ctx     context.Context
-	colID   int64
-	issueA  int64
-	issueB  int64
-	epicID  int64
+	svc    *service.KanbanService
+	db     *sql.DB
+	ctx    context.Context
+	colID  int64
+	issueA int64
+	issueB int64
+	epicID int64
 }
 
 func setupHierarchyGuardTest(t *testing.T) *guardSeed {
@@ -86,17 +84,16 @@ func (g *guardSeed) parentOf(t *testing.T, issueID int64) int64 {
 	return iss.ParentIssueID.Int64
 }
 
-// TestHierarchyGuard_IssueWithWorkspace_CannotBecomeChild pins guard (a): the
-// issue itself has an active workspace, so setting a parent on it is refused
-// and the relation stays unchanged.
-func TestHierarchyGuard_IssueWithWorkspace_CannotBecomeChild(t *testing.T) {
+// TestHierarchyGuard_IssueWithWorkspace_CanBecomeChild pins the 2026-12-02
+// change: an issue that already has a workspace may still be re-parented. The
+// workspace keeps its existing branch; re-parenting is organizational.
+func TestHierarchyGuard_IssueWithWorkspace_CanBecomeChild(t *testing.T) {
 	g := setupHierarchyGuardTest(t)
 	g.attachActiveWorkspace(t, g.issueA)
 
 	_, err := g.svc.SetIssueExecFields(g.ctx, g.issueA, &g.issueB, "task", 0, "idle")
-	require.Error(t, err)
-	assert.True(t, errors.Is(err, service.ErrIssueHasWorkspace), "want ErrIssueHasWorkspace, got %v", err)
-	assert.Equal(t, int64(0), g.parentOf(t, g.issueA), "relation must stay unchanged")
+	require.NoError(t, err)
+	assert.Equal(t, g.issueB, g.parentOf(t, g.issueA))
 }
 
 // TestHierarchyGuard_PlainParentWithWorkspace_CanTakeChild: a plain parent

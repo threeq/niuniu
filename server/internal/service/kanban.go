@@ -54,9 +54,11 @@ var (
 	// ErrInvalidLabel signals a label id that does not belong to the same
 	// project as the target issue (or could not be loaded).
 	ErrInvalidLabel = errors.New("invalid label")
-	// ErrIssueHasWorkspace (spec 2026-09-28 §3, 变子): the issue already has a
-	// live workspace, so its branch baseline can no longer follow an epic
-	// re-parenting — parent/child relations are frozen.
+	// ErrIssueHasWorkspace is deprecated: the 变子 guard was removed in
+	// 2026-12-02 at the user's request, matching the earlier removal of the
+	// 收子 guard. Re-parenting an issue that already has a workspace is an
+	// organizational change; the workspace keeps its existing branch. Kept so
+	// the API error mapping and external callers still compile.
 	ErrIssueHasWorkspace = errors.New("该任务已创建工作空间，不能变更父子关系")
 	// ErrParentHasWorkspace is deprecated: the 收子 guard was removed in
 	// 2026-11-19 so an issue that already has a workspace can still gain its
@@ -304,50 +306,22 @@ func (s *KanbanService) ensureTwoLevelParent(ctx context.Context, issueID, paren
 	return nil
 }
 
-// hasActiveWorkspace reports whether the issue has a live (is_archived=0)
-// workspace — the spec 2026-09-28 §3 判定 for the parent/child guardrails.
-// Fail-closed: only a clean sql.ErrNoRows counts as "no workspace"; any other
-// probe error logs a warning and answers "has workspace" so a flaky DB read
-// can never wave a guardrailed relation change through.
-func (s *KanbanService) hasActiveWorkspace(ctx context.Context, issueID int64) bool {
-	_, err := s.q.HasActiveWorkspaceForIssue(ctx, sql.NullInt64{Int64: issueID, Valid: true})
-	if err == nil {
-		return true
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		return false
-	}
-	slog.Warn("kanban: probe active workspace failed, treating as HAS workspace (fail-closed guardrail)",
-		"issueID", issueID, "error", err)
-	return true
-}
-
-// parentMayCollectChildren is the parent-side half of the spec 2026-09-28 §3
-// guardrail: a PLAIN task that already has a live workspace cannot be promoted
-// into a child collector (its workspace branches off the project default, not
-// the epic branch a child would build on). An epic-typed parent is exempt: its
-// workspace IS the orchestration control workspace, and creating/attaching
-// children under it is the epic workflow itself.
+// parentMayCollectChildren verifies the parent exists and is in scope. Both
+// workspace-based relation guardrails (收子 on 2026-11-19, 变子 on 2026-12-02)
+// were removed at the user's request: a workspace keeps its existing branch, so
+// re-parenting is an organizational change, not a workspace mutation. The
+// two-level cap and cycle checks are enforced separately.
 func (s *KanbanService) parentMayCollectChildren(ctx context.Context, parentIssueID int64) error {
 	if _, err := s.q.GetIssue(ctx, parentIssueID); err != nil {
 		return fmt.Errorf("parent issue %d out of scope", parentIssueID)
 	}
-	// 2026-11-19: the former "a plain parent with a live workspace cannot
-	// collect children" guard (ErrParentHasWorkspace) was removed at the user's
-	// request. An issue that already has a workspace must still be able to gain
-	// its first subtask — that is exactly what promotes it into an Epic. The
-	// child-side guard (ErrIssueHasWorkspace, 变子) and the two-level cap remain.
 	return nil
 }
 
-// ensureParentChangeAllowed enforces the spec 2026-09-28 §3 guardrails for
-// attaching existing issueID under parentIssueID: the issue itself must not
-// have a live workspace (变子被拒), and the parent must be allowed to collect
-// children (收子被拒). Callers guard the actual relation change only.
-func (s *KanbanService) ensureParentChangeAllowed(ctx context.Context, issueID, parentIssueID int64) error {
-	if s.hasActiveWorkspace(ctx, issueID) {
-		return ErrIssueHasWorkspace
-	}
+// ensureParentChangeAllowed validates attaching existing issueID under
+// parentIssueID. Workspace-bound issues may be re-parented: the relation change
+// does not move or rebase the workspace's branch.
+func (s *KanbanService) ensureParentChangeAllowed(ctx context.Context, _ int64, parentIssueID int64) error {
 	return s.parentMayCollectChildren(ctx, parentIssueID)
 }
 
@@ -1038,8 +1012,8 @@ func (s *KanbanService) loadIssueDetail(ctx context.Context, issueID int64) (Iss
 			// Same lock-step rule: without this the issue-level completion
 			// profile override silently reads as null on GET /issues/:id.
 			CompletionProfileID: row.CompletionProfileID,
-			CreatedAt:     row.CreatedAt,
-			UpdatedAt:     row.UpdatedAt,
+			CreatedAt:           row.CreatedAt,
+			UpdatedAt:           row.UpdatedAt,
 			// Same lock-step rule as above: GetIssueDetail SELECTs i.*, so the
 			// new created_by must be copied or IssueDetail.CreatedBy silently
 			// zeroes on GET /issues/:id (工作空间创建人确定顺序 relies on it).
