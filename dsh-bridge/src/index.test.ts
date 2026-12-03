@@ -126,6 +126,42 @@ describe('niuniu-dsh-bridge plugin', () => {
     expect(chunks).toEqual([finishError('CONTEXT_WINDOW_EXCEEDED')])
   })
 
+  it('reports the prompt turn by counting user messages, not tool-loop calls', async () => {
+    const stateDir = await mkdtemp(join(tmpdir(), 'dsh-bridge-test-'))
+    const { handler } = install(
+      { chain: ['p1', 'p2'], maxSwitches: 3, stateDir },
+      {
+        p1: [finishError('RATE_LIMIT')],
+        p2: [finishStop()],
+      },
+    )
+
+    await collect(
+      handler(
+        {
+          provider: 'p1',
+          model: 'm',
+          sessionId: 's1',
+          messages: [
+            { role: 'system', content: [] },
+            { role: 'user', content: [] },
+            { role: 'assistant', content: [] },
+            { role: 'user', content: [] },
+          ],
+        },
+        () => {
+          throw new Error('unused')
+        },
+      ),
+    )
+
+    const [event] = (await readFile(join(stateDir, 'provider-events.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line))
+    expect(event.turn).toBe(2)
+  })
+
   it('does not replay a provider that already emitted visible output', async () => {
     const stateDir = await mkdtemp(join(tmpdir(), 'dsh-bridge-test-'))
     const { calls, handler } = install(
