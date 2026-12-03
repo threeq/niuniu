@@ -9,6 +9,25 @@ import (
 	dshbackend "github.com/niuniu-dev/niuniu/internal/agentbackend/dsh"
 )
 
+// T7 (#861) integration contract — dsh_backend_exec.go must wire this file as:
+//
+//	opts := dshbackend.Options{
+//		// ...
+//		ResolvePermission: s.dshPermissionResolver(),
+//	}
+//
+// and inside getOrStartDSHBackend, remember the permission mode used to spawn
+// the process and compare it whenever an existing backend is reused:
+//
+//	if dshPermissionRestartNeeded(startedMode, currentMode) {
+//		_ = old.Close(ctx)
+//		old = nil // then spawn a fresh backend
+//	}
+//
+// DSH's sandbox preset is launch-time configuration, so default <-> acceptEdits
+// (both workspace-write + ask) does not need a restart; any other mode change
+// does.
+
 // dshPermissionResolver returns the callback a DSH backend uses to bridge ACP
 // `session/request_permission` to niuniu.
 //
