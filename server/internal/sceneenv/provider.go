@@ -34,6 +34,10 @@ const (
 	// CLINiuniu is niuniu's own agent (agent/ module); it reads
 	// Anthropic-protocol env natively and also speaks OpenAI-protocol.
 	CLINiuniu = "niuniu"
+	// CLIDsh is DeepSeek Harness. Its DSH wire protocols (anthropic-messages /
+	// openai-responses / openai-completions) are derived per provider in
+	// provider_dsh.go, not through ProtocolForCLI.
+	CLIDsh = "dsh"
 )
 
 // ProtocolForCLI returns the API protocol a given agent CLI type consumes.
