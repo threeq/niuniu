@@ -526,6 +526,7 @@
       "queueSendToInput": "发送到输入框",
       "scheduleToast": "定时任务触发",
       "scheduleDesc": "正在执行队列消息",
+      "providerSwitched": "已切换到备用 provider（{{from}} → {{to}}）",
       "builtin": {
         "unsupported": "⚠️ {{command}} 仅在 Claude CLI 交互模式下可用，会话 chat 不支持此命令。",
         "cleared": "会话已清除，开始新对话",

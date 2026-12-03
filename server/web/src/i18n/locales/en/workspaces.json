@@ -526,6 +526,7 @@
       "queueSendToInput": "Send to input",
       "scheduleToast": "Scheduled task triggered",
       "scheduleDesc": "Executing queue messages",
+      "providerSwitched": "Switched to a backup provider ({{from}} → {{to}})",
       "builtin": {
         "unsupported": "⚠️ {{command}} is only available in Claude CLI interactive mode; session chat does not support this command.",
         "cleared": "Session cleared, starting new conversation",

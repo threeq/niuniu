@@ -445,7 +445,7 @@ export const api = {
     api.get<AvailableIssue[]>('/workspaces/available-issues'),
 
   getProjectWorkspaceDefaults: (projectId: string | number) =>
-    api.get<{ repos: IssueDefaultRepo[] }>(
+    api.get<{ repos: IssueDefaultRepo[]; default_cli_type?: CliType }>(
       `/workspaces/project-defaults?project_id=${encodeURIComponent(String(projectId))}`
     ),
 

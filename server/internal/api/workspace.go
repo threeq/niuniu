@@ -1694,7 +1694,16 @@ func (h *WorkspaceHandler) GetProjectDefaults(c *gin.Context) {
 		InternalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"repos": repos})
+	// Agent default travels with the repo defaults so the plain create dialog
+	// can preselect the project's engine (including dsh) the same way the
+	// issue-side picker does.
+	defaultCliType := "claude"
+	if project, err := h.Q.GetProject(c.Request.Context(), projectID); err == nil {
+		if _, ok := service.ValidCliTypes[project.DefaultCliType]; ok && project.DefaultCliType != "" {
+			defaultCliType = project.DefaultCliType
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"repos": repos, "default_cli_type": defaultCliType})
 }
 
 // GetChangesSummary returns aggregated git change counts across all worktrees
