@@ -298,6 +298,47 @@ func mustDSHBaseDir(t *testing.T, s *WorkspaceSession) string {
 	return base
 }
 
+// TestDSHE2EDeleteCleanupBoundary covers the delete half of §16.1: deleting a
+// dsh workspace removes only its own DSH home (the service calls
+// dshbackend.RemoveWorkspaceHome), leaving sibling workspaces and unrelated
+// owner-root files untouched. Archive is the opposite boundary and is covered
+// by TestDSHE2ECreateOpenArchive (process closed, home kept for resume).
+func TestDSHE2EDeleteCleanupBoundary(t *testing.T) {
+	ctx := context.Background()
+	s := newDSHE2ESession(t)
+	p, _ := addE2EProvider(t, s.q, 1, "e2e-delete", "", 0, "https://delete.e2e.test/anthropic", "deepseek-chat")
+	bindE2EProvider(t, s.q, s.workspaceID, p.ID)
+
+	snap, ok := sceneenv.ResolveDSHProviders(ctx, s.q, s.workspaceID)
+	require.True(t, ok)
+	base := mustDSHBaseDir(t, s)
+	paths, err := dshbackend.GenerateHome(dshbackend.HomeOptions{
+		WorkspaceID: s.workspaceID,
+		BaseDir:     base,
+		Providers:   snap.Providers,
+		Fallback:    snap.Fallback,
+	})
+	require.NoError(t, err)
+	sibling, err := dshbackend.GenerateHome(dshbackend.HomeOptions{
+		WorkspaceID: s.workspaceID + 1000,
+		BaseDir:     base,
+		Providers:   snap.Providers,
+		Fallback:    snap.Fallback,
+	})
+	require.NoError(t, err)
+	keepFile := filepath.Join(base, "keep.txt")
+	require.NoError(t, os.WriteFile(keepFile, []byte("keep"), 0o600))
+
+	require.DirExists(t, filepath.Dir(paths.Home))
+	require.NoError(t, dshbackend.RemoveWorkspaceHome(base, s.workspaceID))
+	require.NoDirExists(t, filepath.Dir(paths.Home), "deleting the workspace must remove its DSH home")
+	require.FileExists(t, sibling.PatchFile, "sibling DSH home must survive")
+	require.FileExists(t, keepFile, "unrelated owner-root files must survive")
+
+	// Idempotent: deleting a workspace whose home never existed is success.
+	require.NoError(t, dshbackend.RemoveWorkspaceHome(base, s.workspaceID+9999))
+}
+
 // TestDSHE2EProviderUsesNiuniuKey covers §16.2. DSH receives the niuniu
 // endpoint and model in patch.yml, and the key only via the child environment —
 // there is no DSH-side credential file or YAML secret.

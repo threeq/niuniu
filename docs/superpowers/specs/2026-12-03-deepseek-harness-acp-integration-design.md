@@ -657,7 +657,7 @@ Bridge 每轮写入：
 ## 16. 验收标准
 
 - [x] 可以创建、打开、归档 `cli_type=dsh` 的 workspace。
-  验证：`TestDSHE2ECreateOpenArchive`（创建 → Send 打开 → 归档并保留 DSH home）。
+  验证：`TestDSHE2ECreateOpenArchive`（创建 → Send 打开 → 归档关闭进程并保留 DSH home 以便恢复）+ `TestDSHE2EDeleteCleanupBoundary`（删除只清理本 workspace 的 DSH home，兄弟目录与 owner 根文件保留）+ `TestWorkspaceDeleteCleansDSHHome`（service.Delete 接入该清理）。
 - [x] DSH 使用牛牛 provider 的 base URL / Key / model，不存在 DSH 侧独立 Key。
   验证：`TestDSHE2EProviderUsesNiuniuKey`（patch.yml 只有 `apiKeyEnv`，密钥仅经 `NIUNIU_DSH_KEY_P<id>` 环境变量注入）。
 - [x] 主 provider 429 时，同一 turn 内切换到组内备用 provider，上下文不丢。
@@ -673,7 +673,9 @@ Bridge 每轮写入：
 - [x] DSH 进程重启后能按 `session_id` 恢复；cwd 不一致时安全降级。
   验证：`TestDSHE2EResumeAndCwdMismatchDegrade`（匹配 cwd 恢复 `sess-resume`；cwd 不一致新建会话并广播“上下文未恢复”提示）。
 - [x] 未创建 dsh workspace 时现有引擎无行为变化。
-  验证：`TestDSHE2ENonDshEnginesUnchanged`（7 个既有引擎 adapter 身份不变、默认 cli_type 仍为 claude、claude turn 不进入 DSH 分支）+ `go test ./internal/agentbackend/dsh ./internal/agentproxy ./internal/sceneenv ./internal/store -race` 全绿；`internal/service` 的 DSH/预算/看板验收用例（`TestAdvanceIssue_*`、`TestBudget*`、`TestE2E_OwnerBudgetBlocksNewSessionThenRecovers`）`-race` 通过。
+  验证：`TestDSHE2ENonDshEnginesUnchanged`（7 个既有引擎 adapter 身份不变、默认 cli_type 仍为 claude、claude turn 不进入 DSH 分支）+ `go test ./internal/agentbackend/dsh ./internal/agentproxy ./internal/sceneenv ./internal/store ./internal/api -race` 全绿；`internal/service` 的 DSH/预算/看板验收用例（`TestAdvanceIssue_*`、`TestBudget*`、`TestE2E_OwnerBudgetBlocksNewSessionThenRecovers`）`-race` 通过。
+
+实现覆盖核对（Task 15）：§2 目标/非目标、§3 ACP 契约、§4 架构与 DSH_HOME、§5 Provider 与模型、§6 fallback、§7 运行时/恢复、§8 权限、§9 MCP/场景、§10 用量/预算、§11 Schema/API/UI/系统依赖、§12 失败与边界、§13 测试，均已由实施计划 Task 1-15 落地；§15 的首期假设保持不变（bridge 必需、`reasoning_effort` 只读、图片提示不支持、场景只复用 MCP 与 prompt 片段、Windows 标记实验性）。
 
 ---
 
