@@ -16,7 +16,6 @@ import (
 
 	"github.com/niuniu-dev/niuniu/internal/agentbackend"
 	dshbackend "github.com/niuniu-dev/niuniu/internal/agentbackend/dsh"
-	"github.com/niuniu-dev/niuniu/internal/config"
 	"github.com/niuniu-dev/niuniu/internal/sceneenv"
 )
 
@@ -205,6 +204,15 @@ func (s *WorkspaceSession) getOrStartDSHBackend(ctx context.Context, workDir str
 		return nil, err
 	}
 
+	// MCP startup failure in interactive mode is non-fatal: the backend retried
+	// session/new without MCP. Surface the one-time banner so the user knows the
+	// kanban/memory tools are unavailable (design §12).
+	if degradedErr := impl.McpStartupError(); degradedErr != nil {
+		s.persistAndBroadcast(ctx,
+			NewOutputEvent(EventSystemInfo, dshMcpDegradedNotice(degradedErr), s.turnMsgID(), "system", s.workspaceID),
+			0)
+	}
+
 	// Surface the ACP session id through the normal session-capture path so the
 	// SPA and DB agree a session is live and the next turn can resume it.
 	if sid := impl.SessionID(); sid != "" {
@@ -341,31 +349,17 @@ func dshProfileAndArgs(args []string) (profile string, extra []string) {
 	return profile, extra
 }
 
-// addDSHMcpServers hands niuniu-mcp (boards / data / memory / documents) to DSH
-// at session/new so the agent can move its own kanban card. Best-effort: a
-// missing niuniu-mcp binary leaves DSH running without niuniu's tools.
+// addDSHMcpServers hands DSH its MCP client set at session/new: niuniu-mcp
+// (boards / data / memory / documents) plus any scene-projected / hand-edited
+// servers from .mcp.json. It also applies the MCP startup-failure policy
+// (interactive degrades, autohost fails) and the one-time scene prompt prefix.
+// Best-effort: a missing niuniu-mcp binary leaves DSH running without niuniu's
+// tools, and the scene half is still attempted.
 func (s *WorkspaceSession) addDSHMcpServers(ctx context.Context, workDir string, opts *dshbackend.Options) {
-	if s.mcpWriter == nil || s.q == nil {
-		return
-	}
-	projectID, _ := s.q.GetProjectIDForWorkspace(ctx, s.workspaceID)
-	entry, err := s.mcpWriter.NiuniuMcpServer(config.MCPGenerateOptions{
-		ProjectID:    projectID,
-		WorkspaceID:  s.workspaceID,
-		InboxDir:     filepath.Join(workDir, ".team", "inboxes"),
-		SessionToken: s.sessionToken,
-	})
-	if err != nil {
-		slog.Warn("dsh: niuniu-mcp server resolution failed (running without niuniu MCP)",
-			"workspaceID", s.workspaceID, "err", err)
-		return
-	}
-	opts.McpServers = []dshbackend.McpServer{{
-		Name:    entry.Name,
-		Command: entry.Command,
-		Args:    entry.Args,
-		Env:     entry.Env,
-	}}
+	servers, failOnStartup, promptPrefix := s.dshRuntimeMcp(ctx, workDir)
+	opts.McpServers = servers
+	opts.FailOnMcpStartup = failOnStartup
+	opts.PromptPrefix = promptPrefix
 }
 
 // turnMsgID reads the current turn's correlation id (guarded by s.mu).

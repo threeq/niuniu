@@ -99,6 +99,10 @@ const (
 	EventToolUse EventType = "tool_use"
 	// EventToolResult is the outcome of a tool call.
 	EventToolResult EventType = "tool_result"
+	// EventNotice is a non-fatal, host-visible notice (e.g. a degraded-mode
+	// banner). It does not end the turn; hosts typically render it as a system
+	// message and keep consuming the stream.
+	EventNotice EventType = "notice"
 	// EventDone marks the successful end of a turn/cost summary.
 	EventDone EventType = "done"
 	// EventError marks a failed turn.

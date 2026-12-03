@@ -267,6 +267,10 @@ func (s *WorkspaceSession) handleGooseEvent(ctx context.Context, ev agentbackend
 		s.recordGooseCost(ctx, ev)
 	case agentbackend.EventError:
 		s.persistAndBroadcast(ctx, NewOutputEvent(EventError, ev.Error, msgId, "assistant", s.workspaceID), 0)
+	case agentbackend.EventNotice:
+		// Non-fatal banner (e.g. DSH running without MCP). Rendered as a system
+		// message and persisted so it survives a reconnect.
+		s.persistAndBroadcast(ctx, NewOutputEvent(EventSystemInfo, ev.Text, msgId, "system", s.workspaceID), 0)
 	}
 }
 
