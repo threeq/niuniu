@@ -376,6 +376,39 @@ func TestEpicExecution_OnAgentDone_EpicProceedsWhenChildrenTerminal(t *testing.T
 	assert.Equal(t, "done", e.execStatus(t, epicID))
 }
 
+// Once the user confirmed this exact worktree content, a later agent-done with
+// no code change must NOT ask again; it retries completion silently.
+func TestEpicExecution_OnAgentDone_ConfirmedContentSkipsRepeatAsk(t *testing.T) {
+	e := setupEpicTest(t)
+	colID := e.makeProjectColumn(t)
+	epicID := e.makeEpic(t, colID, "Epic Confirmed")
+	c0 := e.makeChild(t, colID, epicID, 0, "c0")
+	e.markChildLifecycleCompleted(t, c0)
+	require.NoError(t, e.q.SetIssueExecStatus(e.ctx, store.SetIssueExecStatusParams{ExecStatus: "running", ID: epicID}))
+
+	doneCh := make(chan int64, 1)
+	comp := &fakeCompleter{complete: func(wsID int64) {
+		e.svc.OnWorkspaceCompleted(e.ctx, epicID, true)
+		doneCh <- wsID
+	}}
+	e.svc.SetCompleter(comp)
+	conf := &fakeReviewConfirmer{confirm: true}
+	e.svc.SetReviewConfirmer(conf)
+	e.svc.SetReviewUnchangedChecker(func(context.Context, int64) bool { return true })
+
+	wsID := e.makeWorkspace(t, epicID)
+	e.svc.OnAgentDone(e.ctx, wsID)
+
+	select {
+	case got := <-doneCh:
+		assert.Equal(t, wsID, got)
+	case <-time.After(2 * time.Second):
+		t.Fatal("epic was not completed from the prior confirmation")
+	}
+	assert.Equal(t, 0, conf.count(), "content unchanged since the last confirm -> no repeat ask")
+	assert.Equal(t, "done", e.execStatus(t, epicID))
+}
+
 func TestEpicExecution_OnWorkspaceCreated_ChildKickedOff(t *testing.T) {
 	e := setupEpicTest(t)
 	proxy := &fakeAgentProxy{}

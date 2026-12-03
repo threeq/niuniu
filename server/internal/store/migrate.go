@@ -713,6 +713,7 @@ func Migrate(db *sql.DB) {
 	// (timeline + per-step diff base + gate status) for the checkpoint service.
 	migrateIssueCheckpoints(db)
 	migrateIssueCheckpointsWorkspaceKey(db)
+	migrateIssueCheckpointsReviewConfirmKind(db)
 
 	// Orchestration cost guardrails, stage 6 (spec 2026-06-06 section 16). The
 	// workspace_start_queue table itself is created by schema.sql in Open(); its
@@ -1995,7 +1996,7 @@ func migrateIssueCheckpoints(db *sql.DB) {
 			repo_name     TEXT NOT NULL DEFAULT '',
 			worktree_path TEXT NOT NULL DEFAULT '',
 			step          INTEGER NOT NULL,
-			kind          TEXT NOT NULL CHECK (kind IN ('advance','gate_pass','autohost_final','manual')),
+			kind          TEXT NOT NULL CHECK (kind IN ('advance','gate_pass','autohost_final','manual','epic_review_confirm')),
 			gate_status   TEXT NOT NULL DEFAULT '',
 			label         TEXT NOT NULL DEFAULT '',
 			git_ref       TEXT NOT NULL,
@@ -2055,7 +2056,7 @@ func migrateIssueCheckpointsWorkspaceKey(db *sql.DB) {
 			repo_name TEXT NOT NULL DEFAULT '',
 			worktree_path TEXT NOT NULL DEFAULT '',
 			step INTEGER NOT NULL,
-			kind TEXT NOT NULL CHECK (kind IN ('advance','gate_pass','autohost_final','manual')),
+			kind TEXT NOT NULL CHECK (kind IN ('advance','gate_pass','autohost_final','manual','epic_review_confirm')),
 			gate_status TEXT NOT NULL DEFAULT '',
 			label TEXT NOT NULL DEFAULT '',
 			git_ref TEXT NOT NULL,
@@ -2082,6 +2083,39 @@ func migrateIssueCheckpointsWorkspaceKey(db *sql.DB) {
 		}
 	}
 	markMigration(w, "issue_checkpoints_v2_workspace_key")
+}
+
+// migrateIssueCheckpointsReviewConfirmKind widens the issue_checkpoints.kind
+// CHECK to admit 'epic_review_confirm' (the snapshot taken when the user
+// confirms an Epic review). Existing DBs created by v1/v2 carry the old CHECK,
+// so SQLite needs the standard table rebuild; Postgres can swap the constraint.
+func migrateIssueCheckpointsReviewConfirmKind(db *sql.DB) {
+	w := Wrap(db)
+	if migrationApplied(w, "issue_checkpoints_v3_review_confirm_kind") {
+		return
+	}
+	newEnum := "('advance','gate_pass','autohost_final','manual','epic_review_confirm')"
+	if Driver != "postgres" {
+		if err := rebuildSQLiteWidenCheck(db, "issue_checkpoints",
+			"('advance','gate_pass','autohost_final','manual')", newEnum); err != nil {
+			slog.Error("issue_checkpoints v3 (sqlite) failed", "error", err)
+			return
+		}
+		markMigration(w, "issue_checkpoints_v3_review_confirm_kind")
+		return
+	}
+	// Postgres: the inline column CHECK is auto-named <table>_<column>_check.
+	for _, s := range []string{
+		`ALTER TABLE issue_checkpoints DROP CONSTRAINT IF EXISTS issue_checkpoints_kind_check`,
+		`ALTER TABLE issue_checkpoints ADD CONSTRAINT issue_checkpoints_kind_check CHECK (kind IN ` + newEnum + `)`,
+	} {
+		if _, err := w.ExecContext(context.Background(), s); err != nil {
+			slog.Error("issue_checkpoints v3 (pg) failed",
+				"first_line", strings.SplitN(s, "\n", 2)[0], "error", err)
+			return
+		}
+	}
+	markMigration(w, "issue_checkpoints_v3_review_confirm_kind")
 }
 
 // migrateAINativeBoardStage8 implements the data-model delta for stage 8 (spec
