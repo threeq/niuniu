@@ -79,7 +79,7 @@ func (s *WorkspaceSession) getOrStartNiuniuAgentBackend(ctx context.Context, wor
 	if perr != nil {
 		slog.Warn("niuniu-agent: resolve project for projection failed", "workspaceID", s.workspaceID, "err", perr)
 	}
-	if err := projectNiuniuAgentFiles(workDir, s.sessionToken, s.mcpWriter, projectID, s.workspaceID,
+	if err := projectNiuniuAgentFiles(workDir, s.mcpToken(), s.mcpWriter, projectID, s.workspaceID,
 		filepath.Join(workDir, ".team", "inboxes")); err != nil {
 		slog.Warn("niuniu-agent: capability projection failed (continuing standalone)", "workspaceID", s.workspaceID, "err", err)
 	}

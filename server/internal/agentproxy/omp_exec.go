@@ -152,7 +152,7 @@ func (s *WorkspaceSession) getOrStartOMPBackend(ctx context.Context, workDir str
 			ProjectID:    projectID,
 			WorkspaceID:  s.workspaceID,
 			InboxDir:     filepath.Join(workDir, ".team", "inboxes"),
-			SessionToken: s.sessionToken,
+			SessionToken: s.mcpToken(),
 		}
 		if _, err := s.mcpWriter.Generate(workDir, mcpOpts, nil, ""); err != nil {
 			slog.Warn("omp: write .mcp.json failed", "workspaceID", s.workspaceID, "err", err)

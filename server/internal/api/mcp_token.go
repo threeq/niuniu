@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -49,7 +50,15 @@ func MCPTokenAuth(sess *service.MCPSessionService, q *store.Queries) gin.Handler
 		ctx := c.Request.Context()
 		workspaceID, err := sess.Validate(ctx, raw)
 		if err != nil {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+			code := "MCP_TOKEN_INVALID"
+			if errors.Is(err, service.ErrMCPTokenExpired) {
+				code = "MCP_TOKEN_EXPIRED"
+			}
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error": err.Error(),
+				"code":  code,
+				"hint":  "该工作空间的 MCP 会话令牌已失效；发送一条新消息或重启该工作空间会自动重新签发并重写 agent 配置。",
+			})
 			return
 		}
 
