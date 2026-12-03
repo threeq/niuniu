@@ -218,7 +218,7 @@ export function apply(ctx: CordisContextLike, config: BridgeConfig = loadConfig(
     }
 
     const sessionId = options.sessionId === undefined ? undefined : String(options.sessionId)
-    const turn = nextTurn(turns, sessionId)
+    const turn = turnFromOptions(options, turns, sessionId)
     yield* runTurn(ctx.llm, options, config, steps, { cooldowns, turn, sessionId })
   }
 
@@ -384,7 +384,27 @@ function defaultCooldownForKey(reason: FallbackReason): number {
   }
 }
 
-function nextTurn(turns: Map<string, number>, sessionId: string | undefined): number {
+/**
+ * DSH does not put a turn number on GenerateOptions, but the request carries
+ * the durable conversation. Counting user-role messages gives the same 1-based
+ * prompt turn the host uses, and stays constant across the tool loop inside one
+ * turn. Requests without messages fall back to a per-session counter.
+ */
+function turnFromOptions(
+  options: GenerateOptionsLike,
+  turns: Map<string, number>,
+  sessionId: string | undefined,
+): number {
+  const messages = options.messages
+  if (Array.isArray(messages)) {
+    let users = 0
+    for (const message of messages) {
+      if (message !== null && typeof message === 'object' && (message as { role?: unknown }).role === 'user') {
+        users += 1
+      }
+    }
+    if (users > 0) return users
+  }
   const key = sessionId ?? ''
   const next = (turns.get(key) ?? 0) + 1
   turns.set(key, next)
