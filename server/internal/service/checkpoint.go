@@ -146,27 +146,29 @@ func (s *CheckpointService) Snapshot(ctx context.Context, issueID, workspaceID i
 	return SnapshotResult{Step: step, Repos: repos}, nil
 }
 
-// ReviewUnchangedSinceConfirmed reports whether every worktree captured by the
-// latest Epic-review confirmation still has identical content. It is the
-// "already confirmed this exact state" predicate: the caller can skip the
-// redundant confirmation prompt and retry completion. Keyed by ISSUE (not
-// workspace) so a confirmation in the review workspace also covers a later
-// agent-done reported from the orchestration workspace.
+// ReviewUnchangedSinceConfirmed reports whether every worktree of THIS
+// workspace still matches the content the user confirmed at its latest Epic
+// review. It is the "already confirmed this exact state" predicate: the caller
+// can skip the redundant confirmation prompt and retry completion.
+//
+// Strictly workspace-scoped: a confirmation from another workspace (e.g. a
+// different review worktree) must never suppress this workspace's prompt —
+// otherwise unreviewed content could slip past the human gate.
 //
 // Fail-safe: no confirmation rows, or any worktree that cannot be read, returns
 // false — the caller keeps asking rather than reusing a confirmation it cannot
 // verify.
-func (s *CheckpointService) ReviewUnchangedSinceConfirmed(ctx context.Context, issueID int64) bool {
-	if s == nil || s.db == nil || issueID <= 0 {
+func (s *CheckpointService) ReviewUnchangedSinceConfirmed(ctx context.Context, workspaceID int64) bool {
+	if s == nil || s.db == nil || workspaceID <= 0 {
 		return false
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT worktree_path, commit_hash FROM issue_checkpoints
-		WHERE issue_id = ? AND kind = ? AND step = (
-			SELECT MAX(step) FROM issue_checkpoints WHERE issue_id = ? AND kind = ?
-		)`, issueID, CheckpointKindEpicReviewConfirm, issueID, CheckpointKindEpicReviewConfirm)
+		WHERE workspace_id = ? AND kind = ? AND step = (
+			SELECT MAX(step) FROM issue_checkpoints WHERE workspace_id = ? AND kind = ?
+		)`, workspaceID, CheckpointKindEpicReviewConfirm, workspaceID, CheckpointKindEpicReviewConfirm)
 	if err != nil {
-		slog.Warn("checkpoint: review-confirm lookup failed", "issueID", issueID, "error", err)
+		slog.Warn("checkpoint: review-confirm lookup failed", "workspaceID", workspaceID, "error", err)
 		return false
 	}
 	defer rows.Close()
@@ -182,12 +184,12 @@ func (s *CheckpointService) ReviewUnchangedSinceConfirmed(ctx context.Context, i
 		}
 		confirmedTree, err := git.ResolveTree(path, commit)
 		if err != nil {
-			slog.Warn("checkpoint: resolve confirmed tree failed", "issueID", issueID, "path", path, "error", err)
+			slog.Warn("checkpoint: resolve confirmed tree failed", "workspaceID", workspaceID, "path", path, "error", err)
 			return false
 		}
 		currentTree, err := git.WorktreeTreeHash(path)
 		if err != nil {
-			slog.Warn("checkpoint: hash current worktree failed", "issueID", issueID, "path", path, "error", err)
+			slog.Warn("checkpoint: hash current worktree failed", "workspaceID", workspaceID, "path", path, "error", err)
 			return false
 		}
 		if confirmedTree != currentTree {

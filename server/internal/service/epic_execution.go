@@ -138,10 +138,10 @@ type EpicExecutionService struct {
 	dirtyChecker func(ctx context.Context, ws store.Workspace) (bool, string)
 
 	// reviewUnchangedChecker overrides the "content unchanged since the user
-	// confirmed this epic" predicate. nil = the checkpoints-backed default
-	// (CheckpointService.ReviewUnchangedSinceConfirmed). Tests inject a fake via
-	// SetReviewUnchangedChecker.
-	reviewUnchangedChecker func(ctx context.Context, issueID int64) bool
+	// confirmed this epic" predicate for a workspace. nil = the checkpoints-backed
+	// default (CheckpointService.ReviewUnchangedSinceConfirmed). Tests inject a
+	// fake via SetReviewUnchangedChecker.
+	reviewUnchangedChecker func(ctx context.Context, workspaceID int64) bool
 
 	// routeStepLimit / columnReentryLimit bound advance_issue routing (spec §23.2):
 	// the total routing steps for an issue and how many times it may re-enter any one
@@ -896,7 +896,7 @@ func (s *EpicExecutionService) OnAgentDone(ctx context.Context, workspaceID int6
 		// The user already confirmed this EXACT worktree content and nothing has
 		// changed since: skip the redundant prompt and retry completion silently.
 		// Any code change invalidates the confirmation, so the ask returns.
-		if s.reviewUnchangedSinceConfirm(ctx, issue.ID) {
+		if s.reviewUnchangedSinceConfirm(ctx, workspaceID) {
 			if s.completer != nil {
 				res, err := s.completer.RequestWorkspaceCompletion(ctx, workspaceID, TriggerAuto)
 				if err != nil {
