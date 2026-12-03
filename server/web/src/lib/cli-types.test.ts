@@ -30,6 +30,11 @@ describe('CLI_TYPES', () => {
     expect(isCliType('cursor')).toBe(true)
     expect(isCliType('not-an-agent')).toBe(false)
   })
+
+  it('includes dsh last', () => {
+    expect(CLI_TYPES[CLI_TYPES.length - 1]).toBe('dsh')
+    expect(isCliType('dsh')).toBe(true)
+  })
 })
 
 describe('cliTypeForArrowKey', () => {
