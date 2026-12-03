@@ -17,6 +17,23 @@ export const CLI_TYPES = ['niuniu', 'claude', 'codex', 'qwen', 'cursor', 'goose'
 
 export type CliType = (typeof CLI_TYPES)[number]
 
+// Engines offered in the creation/settings pickers. `niuniu` stays a valid
+// persisted cli_type (existing workspaces keep working and keep their label),
+// but it is temporarily hidden from selection at the user's request.
+export const SELECTABLE_CLI_TYPES: readonly CliType[] = CLI_TYPES.filter(
+  (t) => t !== 'niuniu',
+)
+
+// Options for a picker that may be EDITING an existing value: a hidden engine
+// (currently `niuniu`) stays visible as the current selection so an existing
+// project/workspace can still display — and keep — its engine.
+export function cliTypeOptionsFor(
+  current: CliType,
+  available: readonly CliType[] = SELECTABLE_CLI_TYPES,
+): readonly CliType[] {
+  return available.includes(current) ? available : [current, ...available]
+}
+
 export const DEFAULT_CLI_TYPE: CliType = 'claude'
 
 // Narrows an arbitrary string (API payload, <select> value, persisted draft)
@@ -34,14 +51,18 @@ export function isCliType(value: string): value is CliType {
 // pickers wrap onto multiple rows — Up/Down there is as natural as Left/Right,
 // and treating them as one linear sequence keeps every option reachable
 // regardless of how many columns the current breakpoint renders.
-export function cliTypeForArrowKey(current: CliType, key: string): CliType | null {
-  const i = CLI_TYPES.indexOf(current)
+export function cliTypeForArrowKey(
+  current: CliType,
+  key: string,
+  options: readonly CliType[] = SELECTABLE_CLI_TYPES,
+): CliType | null {
+  const i = options.indexOf(current)
   if (i < 0) return null
   if (key === 'ArrowRight' || key === 'ArrowDown') {
-    return CLI_TYPES[(i + 1) % CLI_TYPES.length]
+    return options[(i + 1) % options.length]
   }
   if (key === 'ArrowLeft' || key === 'ArrowUp') {
-    return CLI_TYPES[(i - 1 + CLI_TYPES.length) % CLI_TYPES.length]
+    return options[(i - 1 + options.length) % options.length]
   }
   return null
 }
