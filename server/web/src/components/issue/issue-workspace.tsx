@@ -17,7 +17,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { WORKSPACE_STATUS_LABELS } from '@/lib/workspace-status'
-import { CLI_TYPES, DEFAULT_CLI_TYPE, cliTypeForArrowKey, type CliType } from '@/lib/cli-types'
+import { SELECTABLE_CLI_TYPES, DEFAULT_CLI_TYPE, cliTypeForArrowKey, type CliType } from '@/lib/cli-types'
 import { toast } from 'sonner'
 
 const statusColors: Record<WorkspaceStatus, string> = {
@@ -396,9 +396,9 @@ export function IssueWorkspace({ issueId, issueTitle }: IssueWorkspaceProps) {
                 {/* Fixed-column grid, not a flex row: this panel is narrower
                     than the new-workspace dialog, so a single row ran out of
                     width first. Wrapping keeps every engine legible and lets
-                    additions to CLI_TYPES flow onto a new row. */}
+                    additions to SELECTABLE_CLI_TYPES flow onto a new row. */}
                 <div className="grid grid-cols-3 gap-1.5">
-                  {CLI_TYPES.map((opt) => (
+                  {SELECTABLE_CLI_TYPES.map((opt) => (
                     <button
                       key={opt}
                       type="button"

@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { CLI_TYPES, DEFAULT_CLI_TYPE, type CliType } from '@/lib/cli-types';
+import { SELECTABLE_CLI_TYPES, DEFAULT_CLI_TYPE, type CliType } from '@/lib/cli-types';
 
 interface NewProjectDialogProps {
   open: boolean;
@@ -183,7 +183,7 @@ export function NewProjectDialog({ open, onOpenChange }: NewProjectDialogProps) 
                 disabled={isSubmitting}
                 className="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
               >
-                {CLI_TYPES.map((opt) => (
+                {SELECTABLE_CLI_TYPES.map((opt) => (
                   <option key={opt} value={opt}>{t(`issue.workspace.cliType.${opt}`)}</option>
                 ))}
               </select>

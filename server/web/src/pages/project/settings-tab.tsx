@@ -26,7 +26,7 @@ import { useIsProjectAdmin } from '@/lib/use-is-project-admin';
 import { useUpdateProjectStatus, useUpdateProjectColor } from '@/lib/hooks/use-projects';
 import { DeleteProjectDialog } from '@/components/dialogs/delete-project-dialog';
 import { ProjectColorPicker } from '@/components/shared/project-color-picker';
-import { CLI_TYPES, DEFAULT_CLI_TYPE } from '@/lib/cli-types';
+import { DEFAULT_CLI_TYPE, cliTypeOptionsFor } from '@/lib/cli-types';
 
 type SettingsSection = 'basic' | 'repos' | 'labels' | 'board' | 'intake' | 'completion' | 'externalSources' | 'imbot' | 'cleanup' | 'danger';
 
@@ -326,10 +326,10 @@ export function ProjectSettingsTab({ projectId, initialSection, onIntakeDirtyCha
               disabled={!isAdmin || defaultAgentMut.isPending}
               className="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
             >
-              {/* Driven by CLI_TYPES so a newly supported engine cannot be
-                  offered on the create-project dialog yet be missing here —
-                  which is exactly how goose and cursor went unselectable. */}
-              {CLI_TYPES.map((opt) => (
+              {/* Driven by the shared selectable list so a newly supported
+                  engine cannot be offered on the create-project dialog yet be
+                  missing here. A hidden current value (niuniu) still renders. */}
+              {cliTypeOptionsFor(project.default_cli_type ?? DEFAULT_CLI_TYPE).map((opt) => (
                 <option key={opt} value={opt}>{t(`issue.workspace.cliType.${opt}`)}</option>
               ))}
             </select>

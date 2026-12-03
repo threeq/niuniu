@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Label } from '@/components/ui/label';
-import { CLI_TYPES, DEFAULT_CLI_TYPE, cliTypeForArrowKey, type CliType } from '@/lib/cli-types';
+import { SELECTABLE_CLI_TYPES, DEFAULT_CLI_TYPE, cliTypeForArrowKey, type CliType } from '@/lib/cli-types';
 import { toast } from 'sonner';
 
 interface NewWorkspaceDialogProps {
@@ -186,7 +186,7 @@ export function NewWorkspaceDialog({ open, onOpenChange, defaultIssueId, default
                   setCliType(next);
                 }}
               >
-                {CLI_TYPES.map((opt) => (
+                {SELECTABLE_CLI_TYPES.map((opt) => (
                   <Button
                     key={opt}
                     type="button"
