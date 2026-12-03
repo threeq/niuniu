@@ -24,6 +24,14 @@ const (
 	mcpSessionRenewWindow = MCPSessionTTL / 2
 )
 
+// Token-validation sentinels. The middleware maps them to machine-readable
+// error codes so an agent can tell "restart to get a fresh token" apart from a
+// malformed request instead of guessing at an opaque 401.
+var (
+	ErrMCPTokenInvalid = errors.New("mcp session: invalid token")
+	ErrMCPTokenExpired = errors.New("mcp session: token expired")
+)
+
 type MCPSessionService struct {
 	q *store.Queries
 }
@@ -60,11 +68,11 @@ func (s *MCPSessionService) Validate(ctx context.Context, raw string) (int64, er
 	hashStr := base64.RawURLEncoding.EncodeToString(hash[:])
 	row, err := s.q.GetMCPSessionByHash(ctx, hashStr)
 	if err != nil {
-		return 0, errors.New("mcp session: invalid token")
+		return 0, ErrMCPTokenInvalid
 	}
 	now := time.Now()
 	if !now.Before(row.ExpiresAt) {
-		return 0, errors.New("mcp session: token expired")
+		return 0, ErrMCPTokenExpired
 	}
 	// Sliding-window renewal: an actively-used token must not lapse mid-session.
 	// A long-running agent (autohost) can outlive the fixed 24h TTL; once the

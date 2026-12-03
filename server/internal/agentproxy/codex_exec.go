@@ -119,7 +119,7 @@ func (s *WorkspaceSession) buildCodexOneShotExec(ctx context.Context, workDir st
 			ProjectID:           projectID,
 			WorkspaceID:         s.workspaceID,
 			InboxDir:            filepath.Join(workDir, ".team", "inboxes"),
-			SessionToken:        s.sessionToken,
+			SessionToken:        s.mcpToken(),
 			CodexSandboxMode:    sandboxMode,
 			CodexApprovalPolicy: approvalPolicy,
 		}

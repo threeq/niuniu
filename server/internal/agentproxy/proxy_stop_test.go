@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -139,6 +140,15 @@ type fakeMCPSessions struct {
 	createWorkspaceIDs []int64
 	revokeCalled       int
 	tokenToReturn      string
+	validateErr        error
+	validateWorkspace  int64
+}
+
+func (f *fakeMCPSessions) Validate(_ context.Context, _ string) (int64, error) {
+	if f.validateErr != nil {
+		return 0, f.validateErr
+	}
+	return f.validateWorkspace, nil
 }
 
 func (f *fakeMCPSessions) Create(_ context.Context, workspaceID int64, _ time.Duration) (string, error) {
@@ -155,6 +165,43 @@ func (f *fakeMCPSessions) Create(_ context.Context, workspaceID int64, _ time.Du
 func (f *fakeMCPSessions) Revoke(_ context.Context, _ int64) error {
 	f.revokeCalled++
 	return nil
+}
+
+// TestEnsureMCPToken_RotatesStaleToken: a revoked/expired token is replaced
+// before the next turn, so the regenerated agent config stops 401-ing instead
+// of requiring the user to restart the workspace by hand.
+func TestEnsureMCPToken_RotatesStaleToken(t *testing.T) {
+	q := setupDispatchDB(t)
+	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
+		Name: "token-rotate", Path: t.TempDir(), Status: "created", OwnerType: "user",
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	fake := &fakeMCPSessions{tokenToReturn: "tok-fresh", validateWorkspace: ws.ID}
+	p := NewAgentProxy(q, nil)
+	t.Cleanup(p.Stop)
+	p.SetMCPSessionService(fake)
+
+	s, err := p.GetOrStartSession(context.Background(), ws.ID, 0)
+	if err != nil {
+		t.Fatalf("GetOrStartSession: %v", err)
+	}
+	if s.ensureMCPToken(context.Background()) {
+		t.Fatal("a valid token must not rotate")
+	}
+
+	s.setMCPToken("tok-stale")
+	fake.validateErr = errors.New("mcp session: invalid token")
+	if !s.ensureMCPToken(context.Background()) {
+		t.Fatal("a revoked/expired token must rotate")
+	}
+	if got := s.mcpToken(); got != "tok-fresh" {
+		t.Fatalf("rotated token = %q, want tok-fresh", got)
+	}
+	if fake.createCalled != 2 {
+		t.Fatalf("Create called %d times, want 2 (initial + rotation)", fake.createCalled)
+	}
 }
 
 // TestGetOrStartSession_IssuesTokenWhenUserIDIsZero is the regression test

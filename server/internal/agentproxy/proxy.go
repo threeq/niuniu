@@ -84,6 +84,7 @@ type MemoryFileWriter interface {
 // Implemented by service.MCPSessionService.
 type MCPSessionManager interface {
 	Create(ctx context.Context, workspaceID int64, ttl time.Duration) (string, error)
+	Validate(ctx context.Context, raw string) (int64, error)
 	Revoke(ctx context.Context, workspaceID int64) error
 }
 
@@ -361,6 +362,9 @@ type WorkspaceSession struct {
 	capResolver      CapabilityResolver // resolves bound integration capability sections (#738)
 	memoryFileWriter MemoryFileWriter   // generates .learnings.generated.md
 	sessionToken     string             // raw MCP session token written into .mcp.json env
+	// tokenMu guards sessionToken: ensureMCPToken may rotate it at a loop start
+	// while backend spawns read it.
+	tokenMu sync.Mutex
 
 	mu             sync.Mutex
 	running        bool               // true while a message is being processed
@@ -824,11 +828,55 @@ func (p *AgentProxy) GetOrStartSession(ctx context.Context, workspaceID int64, u
 		if rawToken, err := p.mcpSessions.Create(ctx, workspaceID, 24*time.Hour); err != nil {
 			slog.Warn("create MCP session token for proxy session", "error", err, "workspaceID", workspaceID)
 		} else {
-			s.sessionToken = rawToken
+			s.setMCPToken(rawToken)
 		}
 	}
 
 	return s, nil
+}
+
+// mcpToken returns the current raw MCP session token. Guarded because
+// ensureMCPToken can rotate it while a backend spawn reads it.
+func (s *WorkspaceSession) mcpToken() string {
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
+	return s.sessionToken
+}
+
+func (s *WorkspaceSession) setMCPToken(raw string) {
+	s.tokenMu.Lock()
+	s.sessionToken = raw
+	s.tokenMu.Unlock()
+}
+
+// ensureMCPToken validates the session token and issues a fresh one when it was
+// revoked or expired (the agent's config still carries the dead token until the
+// next spawn rewrites it). Returns true when it rotated — the caller must
+// recycle any already-running long-lived backend so it re-reads the config.
+func (s *WorkspaceSession) ensureMCPToken(ctx context.Context) bool {
+	p := s.parent
+	if p == nil {
+		return false
+	}
+	mgr := p.mcpSessions
+	if mgr == nil {
+		return false
+	}
+	if current := s.mcpToken(); current != "" {
+		if wsID, err := mgr.Validate(ctx, current); err == nil && wsID == s.workspaceID {
+			return false
+		}
+		slog.Warn("agentproxy: MCP session token invalid; issuing a fresh one",
+			"workspaceID", s.workspaceID)
+	}
+	raw, err := mgr.Create(ctx, s.workspaceID, 24*time.Hour)
+	if err != nil {
+		slog.Warn("agentproxy: rotate MCP session token failed",
+			"workspaceID", s.workspaceID, "error", err)
+		return false
+	}
+	s.setMCPToken(raw)
+	return true
 }
 
 func (p *AgentProxy) GetSession(workspaceID int64) *WorkspaceSession {
@@ -1838,6 +1886,13 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 	s.status = StatusRunning
 	s.stopRequested = false // fresh loop; clear any stop left by a prior loop
 	s.mu.Unlock()
+	// A revoked/expired MCP session token would 401 every /mcp call this loop
+	// makes, and the backend reads the token from its config at spawn. Rotate it
+	// BEFORE this turn's spawn and recycle any reused long-lived backend (codex
+	// app-server etc.) so it re-reads the freshly written token.
+	if s.ensureMCPToken(ctx) {
+		s.killProcess()
+	}
 	s.emitBgTaskNotify()
 	defer func() {
 		s.mu.Lock()
@@ -2374,7 +2429,7 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 			ProjectID:    projectID,
 			WorkspaceID:  s.workspaceID,
 			InboxDir:     filepath.Join(workDir, ".team", "inboxes"),
-			SessionToken: s.sessionToken,
+			SessionToken: s.mcpToken(),
 		}
 		if err := s.mcpWriter.GenerateClaudeSettings(workDir); err != nil {
 			slog.Warn("agent: failed to backfill .claude/settings.json",
