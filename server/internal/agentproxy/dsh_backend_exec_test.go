@@ -15,7 +15,7 @@ import (
 // broadcaster) and getOrStartDSHBackend (permission-mode lookup) run.
 func newDSHTestSession(t *testing.T) *WorkspaceSession {
 	t.Helper()
-	q := setupDispatchDB(t)
+	db, q := setupDispatchDBRaw(t)
 	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
 		Name:      "dsh-runtime-test",
 		Path:      t.TempDir(),
@@ -37,6 +37,7 @@ func newDSHTestSession(t *testing.T) *WorkspaceSession {
 		status:      StatusIdle,
 		hub:         hub,
 		q:           q,
+		db:          db,
 		ownerType:   "user",
 		ownerID:     1,
 	}
