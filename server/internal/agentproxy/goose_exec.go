@@ -301,6 +301,15 @@ func (s *WorkspaceSession) recordGooseCost(ctx context.Context, ev agentbackend.
 	}); err != nil {
 		slog.Warn("goose: UpsertWorkspaceStatsAI failed", "workspaceID", s.workspaceID, "error", err)
 	}
+	// DSH's ACP `session/prompt` response never carries billable tokens; the
+	// niuniu-dsh-bridge projects them into usage.jsonl and ingestDSHTurn
+	// attributes them after the prompt. Recording the zero-token done event
+	// here as well would create a duplicate estimated row and double-count the
+	// interaction. The cost/stats above stay (they describe the turn), but all
+	// token accounting for DSH comes from the bridge.
+	if s.cliType == "dsh" {
+		return
+	}
 	// Hourly history, per workspace and per subscription platform. goose's usage
 	// telemetry has no cache breakdown, so the cache columns stay 0 rather than
 	// being guessed.
