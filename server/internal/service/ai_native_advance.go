@@ -706,21 +706,22 @@ func (s *EpicExecutionService) SetCompletionDirtyChecker(f func(ctx context.Cont
 // SetReviewUnchangedChecker overrides the "already confirmed this exact content"
 // predicate used to suppress redundant Epic review prompts. Tests inject a fake;
 // nil restores the checkpoints-backed default.
-func (s *EpicExecutionService) SetReviewUnchangedChecker(f func(ctx context.Context, issueID int64) bool) {
+func (s *EpicExecutionService) SetReviewUnchangedChecker(f func(ctx context.Context, workspaceID int64) bool) {
 	s.reviewUnchangedChecker = f
 }
 
 // reviewUnchangedSinceConfirm reports whether the user's last Epic-review
-// confirmation still covers the current worktree content. Without a checkpoint
-// service (or before any confirmation) it is false, so the normal ask happens.
-func (s *EpicExecutionService) reviewUnchangedSinceConfirm(ctx context.Context, issueID int64) bool {
+// confirmation of THIS workspace still covers its current worktree content.
+// Without a checkpoint service (or before any confirmation) it is false, so the
+// normal ask happens.
+func (s *EpicExecutionService) reviewUnchangedSinceConfirm(ctx context.Context, workspaceID int64) bool {
 	if s.reviewUnchangedChecker != nil {
-		return s.reviewUnchangedChecker(ctx, issueID)
+		return s.reviewUnchangedChecker(ctx, workspaceID)
 	}
 	if s.checkpoints == nil {
 		return false
 	}
-	return s.checkpoints.ReviewUnchangedSinceConfirmed(ctx, issueID)
+	return s.checkpoints.ReviewUnchangedSinceConfirmed(ctx, workspaceID)
 }
 
 // completionDirty reports whether the issue's active workspace still has

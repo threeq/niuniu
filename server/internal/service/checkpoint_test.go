@@ -172,23 +172,36 @@ func TestCheckpointService_ReviewUnchangedSinceConfirmed(t *testing.T) {
 	e := setupCheckpointTest(t)
 	codePath := filepath.Join(e.repoDir, "code.txt")
 
-	require.False(t, e.svc.ReviewUnchangedSinceConfirmed(e.ctx, e.issueID),
+	require.False(t, e.svc.ReviewUnchangedSinceConfirmed(e.ctx, e.wsID),
 		"no confirmation yet -> keep asking")
 
 	res, err := e.svc.Snapshot(e.ctx, e.issueID, e.wsID,
 		service.CheckpointKindEpicReviewConfirm, "评审已确认", "")
 	require.NoError(t, err)
 	require.NotEmpty(t, res.Repos)
-	require.True(t, e.svc.ReviewUnchangedSinceConfirmed(e.ctx, e.issueID),
+	require.True(t, e.svc.ReviewUnchangedSinceConfirmed(e.ctx, e.wsID),
 		"unchanged worktree must reuse the confirmation")
 
 	// Uncommitted content changes count as code changes too.
 	writeF(t, codePath, "changed\n")
-	require.False(t, e.svc.ReviewUnchangedSinceConfirmed(e.ctx, e.issueID))
+	require.False(t, e.svc.ReviewUnchangedSinceConfirmed(e.ctx, e.wsID))
 
 	// Restoring identical content makes the prior confirmation valid again.
 	writeF(t, codePath, "base\n")
-	require.True(t, e.svc.ReviewUnchangedSinceConfirmed(e.ctx, e.issueID))
+	require.True(t, e.svc.ReviewUnchangedSinceConfirmed(e.ctx, e.wsID))
+
+	// Workspace-scoped: a different workspace must never inherit this
+	// confirmation (unreviewed content could otherwise slip past the gate).
+	otherWS, err := e.q.CreateWorkspace(e.ctx, store.CreateWorkspaceParams{
+		IssueID:   sql.NullInt64{Int64: e.issueID, Valid: true},
+		Name:      "other",
+		Path:      e.repoDir,
+		Status:    "running",
+		OwnerType: "user",
+		OwnerID:   1,
+	})
+	require.NoError(t, err)
+	require.False(t, e.svc.ReviewUnchangedSinceConfirmed(e.ctx, otherWS.ID))
 }
 
 // TestCheckpointService_NilSafe verifies a nil / db-less service degrades to no-ops
