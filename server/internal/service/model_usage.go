@@ -12,8 +12,12 @@ import (
 // plus a breakdown along one requested dimension. Dimensions other than the
 // requested one stay empty so a caller can ask for one view at a time.
 type ModelUsageSummary struct {
-	TotalTokens int64           `json:"total_tokens"`
-	Requests    int64           `json:"requests"`
+	TotalTokens int64 `json:"total_tokens"`
+	Requests    int64 `json:"requests"`
+	// Estimated is true when at least one row in the window came from a source
+	// that could not report exact token counts (for example DSH without its
+	// usage bridge). The totals are then a floor, not a measurement.
+	Estimated   bool            `json:"estimated,omitempty"`
 	ByModel     []ModelUsageRow `json:"by_model,omitempty"`
 	ByProvider  []ModelUsageRow `json:"by_provider,omitempty"`
 	ByProject   []ModelUsageRow `json:"by_project,omitempty"`
@@ -66,7 +70,11 @@ func (s *ModelUsageService) Summary(ctx context.Context, owner OwnerRef, from, t
 	if err != nil {
 		return ModelUsageSummary{}, fmt.Errorf("list model usage: %w", err)
 	}
-	out := ModelUsageSummary{TotalTokens: total}
+	estimated, err := s.q.ModelUsageHasEstimated(ctx, owner.Type, owner.ID, from, to)
+	if err != nil {
+		return ModelUsageSummary{}, fmt.Errorf("check estimated model usage: %w", err)
+	}
+	out := ModelUsageSummary{TotalTokens: total, Estimated: estimated}
 	for _, r := range byWorkspace {
 		out.Requests += r.Requests
 	}

@@ -483,7 +483,14 @@
         "name": "模型名",
         "namePlaceholder": "例如 glm-5.1",
         "displayName": "顯示名",
-        "displayNamePlaceholder": "可選，預設與模型名相同"
+        "displayNamePlaceholder": "可選，預設與模型名相同",
+        "contextWindow": "上下文視窗（token）",
+        "contextWindowPlaceholder": "例如 128000",
+        "maxOutputTokens": "最大輸出（token）",
+        "maxOutputTokensPlaceholder": "例如 8192",
+        "api": "API 協議",
+        "apiNone": "預設（跟隨 provider 協議）",
+        "specHint": "供 DSH 自定義 provider 使用；留空時採用保守預設值。"
       },
       "sources": {
         "builtin": "內建",
@@ -548,6 +555,8 @@
       "empty": "本期暫無用量",
       "totalTokens": "總 token",
       "totalRequests": "請求數",
+      "estimated": "用量未精確歸因",
+      "estimatedHint": "資料來源無法上報精確 token；當前視窗為下限而非實測值。",
       "groups": {
         "model": "模型",
         "cli": "CLI",

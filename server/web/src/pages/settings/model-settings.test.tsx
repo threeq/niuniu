@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ModelSettings } from './model-settings'
+import { UsageBadge } from '@/components/models/model-usage-panel'
 import * as modelApi from '@/lib/model-api'
 import type { ModelBudget, ModelItem } from '@/types/model'
 
@@ -148,6 +149,47 @@ describe('ModelSettings', () => {
         true
       )
     )
+  })
+
+  it('saves the optional DSH model fields', async () => {
+    renderPage()
+    await screen.findByText('glm-4')
+
+    fireEvent.click(screen.getByRole('button', { name: '添加模型' }))
+    fireEvent.change(screen.getByLabelText('模型名'), {
+      target: { value: 'dsh-model' },
+    })
+    fireEvent.change(screen.getByLabelText('显示名'), {
+      target: { value: 'DSH Model' },
+    })
+    fireEvent.change(screen.getByLabelText('上下文窗口（token）'), {
+      target: { value: '128000' },
+    })
+    fireEvent.change(screen.getByLabelText('最大输出（token）'), {
+      target: { value: '8192' },
+    })
+    fireEvent.change(screen.getByLabelText('API 协议'), {
+      target: { value: 'anthropic-messages' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() =>
+      expect(modelApi.upsertModel).toHaveBeenCalledWith(
+        'dsh-model',
+        'DSH Model',
+        true,
+        {
+          context_window: 128000,
+          max_output_tokens: 8192,
+          api: 'anthropic-messages',
+        }
+      )
+    )
+  })
+
+  it('marks usage that could not be precisely attributed', () => {
+    render(<UsageBadge estimated />)
+    expect(screen.getByText(/未精确归因/)).toBeInTheDocument()
   })
 
   it('shows the usage total and per-model breakdown', async () => {

@@ -158,12 +158,18 @@ func TestModelHandler_ListMerged(t *testing.T) {
 func TestModelHandler_UpsertUpdateDelete(t *testing.T) {
 	f := setupModelRouter(t)
 
-	w := modelReq(t, f.r, http.MethodPost, "/api/models", `{"name":"alpha"}`, f.userA)
+	w := modelReq(t, f.r, http.MethodPost, "/api/models",
+		`{"name":"alpha","context_window":128000,"max_output_tokens":8192,"api":"anthropic-messages"}`, f.userA)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var created service.ModelDTO
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
 	assert.Equal(t, "alpha", created.Name)
 	assert.True(t, created.Enabled)
+	require.NotNil(t, created.ContextWindow)
+	require.NotNil(t, created.MaxOutputTokens)
+	assert.EqualValues(t, 128000, *created.ContextWindow)
+	assert.EqualValues(t, 8192, *created.MaxOutputTokens)
+	assert.Equal(t, "anthropic-messages", created.API)
 
 	// Duplicate name overwrites the owner row -> 200, no error.
 	w = modelReq(t, f.r, http.MethodPost, "/api/models",
@@ -171,12 +177,18 @@ func TestModelHandler_UpsertUpdateDelete(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
 	w = modelReq(t, f.r, http.MethodPatch, "/api/models/"+strconv.FormatInt(created.ID, 10),
-		`{"display_name":"Renamed","enabled":true}`, f.userA)
+		`{"display_name":"Renamed","enabled":true,"context_window":256000}`, f.userA)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var updated service.ModelDTO
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &updated))
 	assert.Equal(t, "Renamed", updated.DisplayName)
 	assert.True(t, updated.Enabled)
+	require.NotNil(t, updated.ContextWindow)
+	assert.EqualValues(t, 256000, *updated.ContextWindow)
+	// Fields omitted from the patch keep their previous values.
+	require.NotNil(t, updated.MaxOutputTokens)
+	assert.EqualValues(t, 8192, *updated.MaxOutputTokens)
+	assert.Equal(t, "anthropic-messages", updated.API)
 
 	w = modelReq(t, f.r, http.MethodDelete, "/api/models/"+strconv.FormatInt(created.ID, 10), "", f.userA)
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
@@ -336,7 +348,7 @@ func TestModelHandler_RefreshUnsupported422(t *testing.T) {
 
 	provider, err := f.q.CreateEnvProvider(context.Background(), store.CreateEnvProviderParams{
 		Name: "no-models", Platform: "custom", BaseUrls: `{}`,
-		Enabled:   1, OwnerType: "user", OwnerID: f.userA,
+		Enabled: 1, OwnerType: "user", OwnerID: f.userA,
 	})
 	require.NoError(t, err)
 
@@ -397,6 +409,31 @@ func TestModelHandler_UsageSummary(t *testing.T) {
 	w = modelReq(t, f.r, http.MethodGet,
 		rangeQuery+"&owner_type=user&owner_id="+strconv.FormatInt(f.userA, 10), "", f.userB)
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+}
+
+// TestModelHandler_UsageSummaryMarksEstimated pins the floor-vs-measurement
+// flag the DSH UI renders as "not precisely attributed".
+func TestModelHandler_UsageSummaryMarksEstimated(t *testing.T) {
+	f := setupModelRouter(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	require.NoError(t, f.q.UpsertModelUsageHourly(ctx, store.UpsertModelUsageHourlyParams{
+		OwnerType: "user", OwnerID: f.userA, ProjectID: 2, WorkspaceID: 3,
+		AgentCli: "dsh", ModelName: "glm-5.1", ProviderID: 4,
+		BucketHour: now, InteractionCount: 1, Estimated: 1,
+	}))
+
+	from := now.Add(-2 * time.Hour).Format(time.RFC3339)
+	to := now.Add(time.Hour).Format(time.RFC3339)
+	w := modelReq(t, f.r, http.MethodGet,
+		"/api/model-usage/summary?from="+from+"&to="+to, "", f.userA)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	var summary service.ModelUsageSummary
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &summary))
+	assert.True(t, summary.Estimated)
+	assert.EqualValues(t, 1, summary.Requests)
 }
 
 // TestModelHandler_Budget pins read/set, the below-usage 409, unlimited (0)
