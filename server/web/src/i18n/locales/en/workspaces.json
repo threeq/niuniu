@@ -397,7 +397,9 @@
         "cursor": "Cursor Agent",
         "cursorHint": "Requires the Cursor CLI (agent) on this machine. Driven over ACP, so per-call tool approval and multi-turn sessions work; sign in with agent login or set CURSOR_API_KEY. Experimental.",
         "niuniu": "Niuniu Agent",
-        "niuniuHint": "niuniu's own agent (niuniu-agent binary, ships with the server). Driven over ACP with per-call tool approval and multi-turn sessions."
+        "niuniuHint": "niuniu's own agent (niuniu-agent binary, ships with the server). Driven over ACP with per-call tool approval and multi-turn sessions.",
+        "dsh": "DeepSeek Harness",
+        "dshHint": "Standard ACP runtime; models are provided by niuniu providers. Experimental."
       }
     },
     "deleteWorkspace": {
