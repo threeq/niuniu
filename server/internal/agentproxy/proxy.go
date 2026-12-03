@@ -405,6 +405,36 @@ type WorkspaceSession struct {
 	// owned by the session. Guarded by s.mu.
 	cursorBackend agentbackend.Backend
 
+	// dshBackend is the reusable agentbackend.Backend driving DSH workspaces
+	// (ACP over `dsh --profile acp`). Lazily created on the first DSH turn and
+	// replaced when its provider/fallback configuration changes or the process
+	// dies; owned by the session. Guarded by s.mu.
+	dshBackend agentbackend.Backend
+	// dshBackendKey fingerprints the provider snapshot (protocol, providers,
+	// fallback order, resolved keys) and permission profile the cached backend
+	// was started with. A mismatch on the next turn means the fallback chain or
+	// sandbox preset changed, so the process must restart to pick it up.
+	// Guarded by s.mu.
+	dshBackendKey string
+	// dshStartedMode is the niuniu permission mode used at spawn time. DSH's
+	// sandbox preset is launch-time configuration, so a mode change that alters
+	// the resolved profile requires a restart. Guarded by s.mu.
+	dshStartedMode string
+	// dshSpawnMu serializes getOrStartDSHBackend. The cached-check and the
+	// spawn are far apart (Start performs the ACP handshake), so without it two
+	// concurrent entries could start two DSH processes for one workspace.
+	dshSpawnMu sync.Mutex
+
+	// dshTurnHook is a TEST-ONLY seam: when set, runDSHBackendTurn returns it
+	// directly instead of spawning a real DSH process.
+	dshTurnHook func(ctx context.Context, workDir, content, msgId string) error
+	// dshBackendFactory is a TEST-ONLY seam replacing the real
+	// construct+Start sequence inside getOrStartDSHBackend.
+	dshBackendFactory func(ctx context.Context, workDir string) (agentbackend.Backend, error)
+	// dshSignatureFn is a TEST-ONLY seam replacing the provider snapshot
+	// fingerprint used to decide whether the cached backend is stale.
+	dshSignatureFn func(ctx context.Context) (string, error)
+
 	// niuniuAgentBackend is the reusable agentbackend.Backend driving
 	// niuniu's own agent (ACP over `niuniu-agent acp`). Lazily created on the
 	// first niuniu turn; owned by the session. Guarded by s.mu.
@@ -3846,6 +3876,9 @@ func (s *WorkspaceSession) Send(ctx context.Context, workDir, content, attachmen
 	if cliAdapter.Type() == adapter.TypeCursor {
 		return s.runCursorBackendTurn(ctx, workDir, contentToSend, msgId)
 	}
+	if cliAdapter.Type() == adapter.TypeDSH {
+		return s.runDSHBackendTurn(ctx, workDir, contentToSend, msgId)
+	}
 	if cliAdapter.Type() == adapter.TypeNiuniuAgent {
 		return s.runNiuniuAgentBackendTurn(ctx, workDir, contentToSend, msgId)
 	}
@@ -4101,6 +4134,18 @@ func (s *WorkspaceSession) killProcess() {
 	if cursorBackend != nil {
 		_ = cursorBackend.Close(context.Background())
 		slog.Info("agent: cursor backend killed", "workspaceID", s.workspaceID)
+	}
+
+	// Tear down the DSH backend process (ACP over stdio) if one was started.
+	s.mu.Lock()
+	dshBackend := s.dshBackend
+	s.dshBackend = nil
+	s.dshBackendKey = ""
+	s.dshStartedMode = ""
+	s.mu.Unlock()
+	if dshBackend != nil {
+		_ = dshBackend.Close(context.Background())
+		slog.Info("agent: dsh backend killed", "workspaceID", s.workspaceID)
 	}
 
 	s.procMu.Lock()
@@ -4488,6 +4533,8 @@ func normalizedCliType(cliType string) string {
 		return "cursor"
 	case "niuniu":
 		return "niuniu"
+	case "dsh":
+		return "dsh"
 	}
 	return "claude"
 }
