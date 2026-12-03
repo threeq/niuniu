@@ -97,6 +97,16 @@ func GenerateHome(opts HomeOptions) (HomePaths, error) {
 			return HomePaths{}, fmt.Errorf("dsh: generate home for workspace %d: create %s: %w", opts.WorkspaceID, dir, err)
 		}
 	}
+	// The bridge is mounted as a DSH plugin from the profile directory so DSH's
+	// own loader resolves it. A missing source keeps DSH runnable without the
+	// bridge; a broken copy fails generation instead of starting a half-home.
+	bridgeSource := strings.TrimSpace(opts.BridgePath)
+	if bridgeSource == "" {
+		bridgeSource = FindBridgeSource()
+	}
+	if _, err := InstallBridge(bridgeSource, filepath.Join(paths.Home, "profiles", "acp")); err != nil {
+		return HomePaths{}, fmt.Errorf("dsh: generate home for workspace %d: %w", opts.WorkspaceID, err)
+	}
 
 	raw, err := renderPatch(providers, fallback)
 	if err != nil {
