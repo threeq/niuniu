@@ -62,8 +62,9 @@ const defaultVersionTimeout = 3 * time.Second
 // "dsh" (added 2026-12 for the DeepSeek Harness ACP integration, Epic #854) is
 // the eighth agent engine (`dsh --profile acp`). Like the other engine CLIs it
 // is OPTIONAL: niuniu works without it; only dsh-type workspaces need it. Node
-// is a runtime prerequisite for dsh, so the node row above doubles as its
-// version check on this page.
+// is a runtime prerequisite for dsh (^22.19 || >=24); Probe decorates the row
+// with the pinned install command, the Node range and a readable error when
+// either version does not match (design §11.3/§12).
 var toolNames = []string{"node", "python3", "git", "claude", "codex", "qwen", "omp", "goose", "cursor-agent", "dsh", "tesseract", "uv", "cairosvg", "ffmpeg"}
 
 // DSH (DeepSeek Harness) release pin.
