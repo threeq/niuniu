@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -64,6 +66,25 @@ const defaultVersionTimeout = 3 * time.Second
 // version check on this page.
 var toolNames = []string{"node", "python3", "git", "claude", "codex", "qwen", "omp", "goose", "cursor-agent", "dsh", "tesseract", "uv", "cairosvg", "ffmpeg"}
 
+// DSH (DeepSeek Harness) release pin.
+//
+// Design §11.3/§12 requires a locked version: upgrades must be a deliberate
+// code change covered by the fake-ACP contract tests, never a floating
+// `latest`. DshPinnedVersion is the exact npm version the install command and
+// `dsh --version` check use; bump it together with the contract tests and the
+// runbook.
+const (
+	DshNpmPackage      = "@deepseek-ai/dsh"
+	DshPinnedVersion   = "0.2.2-rc.5"
+	DshNodeRequirement = "^22.19 || >=24"
+)
+
+// DshInstallCommand is the copy-pasteable pinned install/upgrade command shown
+// on the System Dependencies page.
+func DshInstallCommand() string {
+	return "npm install -g " + DshNpmPackage + "@" + DshPinnedVersion
+}
+
 // ocrGuideURL is the canonical Tesseract install guide on the marketing site
 // (website/src/content/docs-zh/install/ocr-tesseract.mdx, issue #284). It is
 // the fallback "manual install" target shown when no package manager is
@@ -78,6 +99,29 @@ type ToolStatus struct {
 	Found   bool   `json:"found"`
 	Version string `json:"version"`
 	Path    string `json:"path"`
+	// InstallHint is a copy-pasteable install/upgrade command for tools whose
+	// version must be pinned (currently dsh). Empty for tools the page installs
+	// through the normal one-click flow.
+	InstallHint string `json:"install_hint,omitempty"`
+	// PinnedVersion is the exact version niuniu expects for a pinned tool.
+	// Empty when the tool has no pinned-version requirement.
+	PinnedVersion string `json:"pinned_version,omitempty"`
+	// NodeRequirement is the Node.js range a tool needs. dsh requires
+	// `^22.19 || >=24` (design §11.3); empty for every other row.
+	NodeRequirement string `json:"node_requirement,omitempty"`
+	// VersionOK reports whether the found version satisfies PinnedVersion
+	// (and, for dsh, whether Node satisfies NodeRequirement). nil when the tool
+	// has no pinned-version requirement, so the SPA can tell "not applicable"
+	// apart from "checked and mismatched".
+	VersionOK *bool `json:"version_ok,omitempty"`
+	// VersionError is a human-readable explanation when VersionOK is false:
+	// the reported dsh version is not the pinned one, `dsh --version` could not
+	// be parsed, or Node.js does not satisfy NodeRequirement.
+	VersionError string `json:"version_error,omitempty"`
+	// PlatformNote is a per-tool caveat for the current platform. dsh sets it
+	// on Windows: the local sandbox is experimental until the platform
+	// validation in design §11.3/§13.3 passes.
+	PlatformNote string `json:"platform_note,omitempty"`
 	// Installable mirrors whether Install would actually run a package-manager
 	// command for this tool right now (vs. fall back to a redirect URL). It
 	// captures per-tool nuance the page-level CanInstall cannot:
@@ -240,6 +284,15 @@ func (s *SystemDepsService) Probe(ctx context.Context) SystemDepsInfo {
 	}
 	wg.Wait()
 
+	// Decorating dsh needs the node row too: its Node requirement is checked
+	// against the probed node version so the page can explain "dsh is on the
+	// right version but Node is too old" instead of only failing at spawn time.
+	for i := range tools {
+		if tools[i].Name == "dsh" {
+			s.decorateDshTool(&tools[i], tools)
+		}
+	}
+
 	// Attach git identity to the git tool row when probe succeeds.
 	for i := range tools {
 		if tools[i].Name != "git" {
@@ -300,7 +353,7 @@ func (s *SystemDepsService) Probe(ctx context.Context) SystemDepsInfo {
 			continue
 		}
 		switch tools[i].Name {
-		case "claude", "codex", "qwen", "omp", "goose":
+		case "claude", "codex", "qwen", "omp", "goose", "dsh":
 			tools[i].Installable = npmAvailable
 		case "cairosvg":
 			tools[i].Installable = pythonAvailable
@@ -397,6 +450,112 @@ func (s *SystemDepsService) probeOne(ctx context.Context, name string) ToolStatu
 		return ToolStatus{Name: name, Found: true, Version: version, Path: path}
 	}
 	return ToolStatus{Name: name}
+}
+
+// decorateDshTool fills the pin/version metadata for the dsh row. It always
+// advertises the pinned install command and Node requirement, even when dsh is
+// missing (that is exactly when the user needs them). VersionOK/VersionError
+// are only set once dsh is found, because a missing binary has no version to
+// compare.
+func (s *SystemDepsService) decorateDshTool(tool *ToolStatus, all []ToolStatus) {
+	tool.InstallHint = DshInstallCommand()
+	tool.PinnedVersion = DshPinnedVersion
+	tool.NodeRequirement = DshNodeRequirement
+	if s.goos == "windows" {
+		tool.PlatformNote = "Windows 本地沙箱为实验性：请先在隔离 workspace 验证 plan/default/bypassPermissions 三种模式"
+	}
+	if !tool.Found {
+		return
+	}
+
+	ok := true
+	var problems []string
+	if err := CheckDshVersion(tool.Version); err != nil {
+		ok = false
+		problems = append(problems, err.Error())
+	}
+	if node, found := findToolStatus(all, "node"); !found || !node.Found {
+		ok = false
+		problems = append(problems, fmt.Sprintf("Node.js 未安装（需要 %s）", DshNodeRequirement))
+	} else if !NodeSatisfiesDshRequirement(node.Version) {
+		ok = false
+		reported := strings.TrimSpace(node.Version)
+		if reported == "" {
+			reported = "未知"
+		}
+		problems = append(problems, fmt.Sprintf(
+			"Node.js 版本不符：需要 %s，当前 %s", DshNodeRequirement, reported))
+	}
+	tool.VersionOK = &ok
+	if len(problems) > 0 {
+		tool.VersionError = strings.Join(problems, "；")
+	}
+}
+
+func findToolStatus(all []ToolStatus, name string) (ToolStatus, bool) {
+	for _, tool := range all {
+		if tool.Name == name {
+			return tool, true
+		}
+	}
+	return ToolStatus{}, false
+}
+
+// dshVersionRe finds a semver token (including prerelease/build metadata) in
+// `dsh --version` output, which may be a bare version or a decorated line such
+// as "dsh 0.2.2-rc.5".
+var dshVersionRe = regexp.MustCompile(`\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?(?:\+[0-9A-Za-z.]+)?`)
+
+// ParseDshVersion extracts the semver token from `dsh --version` output.
+func ParseDshVersion(raw string) (string, bool) {
+	m := dshVersionRe.FindString(strings.TrimSpace(raw))
+	if m == "" {
+		return "", false
+	}
+	return m, true
+}
+
+// CheckDshVersion returns a readable error when `dsh --version` does not match
+// the pinned release. Unparseable output is an error too: an unknown DSH
+// version must not be treated as compatible (design §12).
+func CheckDshVersion(raw string) error {
+	got, ok := ParseDshVersion(raw)
+	if !ok {
+		return fmt.Errorf(
+			"无法从 `dsh --version` 输出识别版本（需要 %s）；请确认已安装 %s@%s",
+			DshPinnedVersion, DshNpmPackage, DshPinnedVersion)
+	}
+	if got != DshPinnedVersion {
+		return fmt.Errorf(
+			"DSH 版本不符：需要 %s，当前 %s；请运行 `%s` 升级或重装",
+			DshPinnedVersion, got, DshInstallCommand())
+	}
+	return nil
+}
+
+// nodeVersionRe reads the leading `vMAJOR.MINOR.PATCH` of node --version.
+var nodeVersionRe = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)`)
+
+// NodeSatisfiesDshRequirement implements `^22.19 || >=24`: Node 22.19+ (the
+// whole 22.x line from 22.19 up) or any 24.x+ release. Node 23 is excluded,
+// matching the design's explicit range rather than "22 or newer".
+func NodeSatisfiesDshRequirement(raw string) bool {
+	m := nodeVersionRe.FindStringSubmatch(strings.TrimSpace(raw))
+	if m == nil {
+		return false
+	}
+	major, err := strconv.Atoi(m[1])
+	if err != nil {
+		return false
+	}
+	minor, err := strconv.Atoi(m[2])
+	if err != nil {
+		return false
+	}
+	if major >= 24 {
+		return true
+	}
+	return major == 22 && minor >= 19
 }
 
 // probeFFmpeg is the ffmpeg special case. It checks, in order:
@@ -626,6 +785,7 @@ var fallbackURLs = map[string]string{
 	"omp":          "https://github.com/can1357/oh-my-pi",
 	"goose":        "https://github.com/block/goose",
 	"cursor-agent": "https://cursor.com/docs/cli/overview",
+	"dsh":          "https://www.npmjs.com/package/@deepseek-ai/dsh",
 	"tesseract":    ocrGuideURL,
 	"uv":           "https://docs.astral.sh/uv/getting-started/installation/",
 	"cairosvg":     "https://cairosvg.org/documentation/",
@@ -649,14 +809,15 @@ func (s *SystemDepsService) Install(ctx context.Context, tool string) (string, s
 	if os.Getenv("NIUNIU_EDITION") == "team" {
 		return "", "", ErrInstallDisabled
 	}
-	// claude and codex are special: they need npm only, not the OS package
-	// manager (both ship as @scope/package on npm). cairosvg is special too: it
+	// claude, codex, qwen, omp, goose and dsh are special: they need npm only,
+	// not the OS package manager (all ship as @scope/package on npm). dsh's
+	// package is pinned to DshPinnedVersion. cairosvg is special too: it
 	// installs via `python -m pip`, so it needs a python interpreter rather than
 	// the OS PM. ffmpeg is the third carve-out: the server downloads a static
 	// build itself (ffmpeg_install.go) and needs neither a PM nor an
 	// interpreter — only a source for this platform. All three bypass the
 	// pm=="" gate below.
-	isNpmTool := tool == "claude" || tool == "codex" || tool == "qwen" || tool == "omp" || tool == "goose"
+	isNpmTool := tool == "claude" || tool == "codex" || tool == "qwen" || tool == "omp" || tool == "goose" || tool == "dsh"
 	isPipTool := tool == "cairosvg"
 	isDownloadTool := tool == "ffmpeg"
 	if !isNpmTool && !isPipTool && !isDownloadTool && pm == "" {
@@ -826,6 +987,11 @@ func (s *SystemDepsService) commandFor(tool, pm string) (string, []string) {
 	}
 	if tool == "goose" {
 		return "npm", []string{"install", "-g", "@block/goose"}
+	}
+	if tool == "dsh" {
+		// Locked version: design §11.3 forbids `latest`. The pin is the single
+		// source shared with the probe's version check and install hint.
+		return "npm", []string{"install", "-g", DshNpmPackage + "@" + DshPinnedVersion}
 	}
 	if tool == "cursor-agent" {
 		// Cursor ships its CLI as a versioned tarball behind an install script

@@ -1012,6 +1012,8 @@
       "manualDownload": "手動下載 →",
       "needNodeFirst": "請先安裝 node",
       "willRun": "將執行：{{cmd}}",
+      "installHint": "安裝 / 升級：{{cmd}}",
+      "nodeRequirement": "需要 Node.js {{range}}",
       "ffmpegLabel": "FFmpeg（影片合成）",
       "ffmpegWillDownload": "應用內下載（約 160 MB，支援斷點續傳）",
       "ffmpegResumeHint": "下載中斷後無需重新開始，再次點選將從中斷處繼續。",

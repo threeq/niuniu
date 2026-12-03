@@ -583,6 +583,65 @@ describe('ToolCard', () => {
     expect(screen.queryByText('下载中断后无需重新开始，再次点击将从中断处继续。')).toBeNull()
     expect(screen.getByText('手动下载 →')).toBeTruthy()
   })
+
+  // dsh (Epic #854): the pinned install command and Node range come from the
+  // backend so the page shows them before the binary exists — no duplicate pin
+  // in the frontend.
+  it('shows the pinned dsh install command and Node requirement when missing', () => {
+    render(
+      <ToolCard
+        tool={tool({
+          name: 'dsh',
+          found: false,
+          version: '',
+          path: '',
+          installable: true,
+          install_hint: 'npm install -g @deepseek-ai/dsh@0.2.2-rc.5',
+          pinned_version: '0.2.2-rc.5',
+          node_requirement: '^22.19 || >=24',
+        })}
+        info={info()}
+        installing={null}
+        loginPending={false}
+        onInstall={() => {}}
+        onRefresh={() => {}}
+        onClaudeLogin={() => {}}
+        nodeFound={true}
+      />,
+    )
+    expect(screen.getByText('将运行：npm install -g @deepseek-ai/dsh@0.2.2-rc.5')).toBeTruthy()
+    expect(screen.getByText('需要 Node.js ^22.19 || >=24')).toBeTruthy()
+  })
+
+  it('shows the dsh version mismatch error on a found row', () => {
+    render(
+      <ToolCard
+        tool={tool({
+          name: 'dsh',
+          found: true,
+          version: 'dsh 0.1.0',
+          path: '/usr/local/bin/dsh',
+          installable: true,
+          install_hint: 'npm install -g @deepseek-ai/dsh@0.2.2-rc.5',
+          pinned_version: '0.2.2-rc.5',
+          node_requirement: '^22.19 || >=24',
+          version_ok: false,
+          version_error: 'DSH 版本不符：需要 0.2.2-rc.5，当前 0.1.0',
+          platform_note: 'Windows 本地沙箱为实验性',
+        })}
+        info={info()}
+        installing={null}
+        loginPending={false}
+        onInstall={() => {}}
+        onRefresh={() => {}}
+        onClaudeLogin={() => {}}
+        nodeFound={true}
+      />,
+    )
+    expect(screen.getByText('安装 / 升级：npm install -g @deepseek-ai/dsh@0.2.2-rc.5')).toBeTruthy()
+    expect(screen.getByText('DSH 版本不符：需要 0.2.2-rc.5，当前 0.1.0')).toBeTruthy()
+    expect(screen.getByText('Windows 本地沙箱为实验性')).toBeTruthy()
+  })
 })
 
 // The install SSE stream is shared machinery, but ffmpeg is the first tool

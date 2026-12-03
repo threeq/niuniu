@@ -1012,6 +1012,8 @@
       "manualDownload": "Manual download →",
       "needNodeFirst": "Please install node first",
       "willRun": "Will run: {{cmd}}",
+      "installHint": "Install / upgrade: {{cmd}}",
+      "nodeRequirement": "Requires Node.js {{range}}",
       "ffmpegLabel": "FFmpeg (video compose)",
       "ffmpegWillDownload": "In-app download (about 160 MB, resumable)",
       "ffmpegResumeHint": "If the download is interrupted, no need to start over — click again to resume from where it left off.",
