@@ -11,7 +11,10 @@
 package sceneenv
 
 import (
+	"context"
 	"fmt"
+	"sort"
+	"time"
 
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
@@ -43,6 +46,16 @@ type DSHProvider struct {
 	ModelName     string `json:"model_name"`
 	ContextWindow int64  `json:"context_window"`
 	MaxTokens     int64  `json:"max_tokens"`
+}
+
+// DSHProviderSnapshot is the provider set resolved for one DSH workspace:
+// the expanded entries, the ordered fallback chain, and each provider's
+// resolved API key (kept separate so it never lands in patch.yml).
+type DSHProviderSnapshot struct {
+	Protocol  string
+	Providers []DSHProvider
+	Fallback  []string
+	Keys      map[int64]string
 }
 
 // DSHProviderName is the stable key DSH uses to identify a niuniu provider.
@@ -155,6 +168,93 @@ func ExpandDSHProvidersForProtocol(providers []store.EnvProvider, protocol strin
 		chain = append(chain, DSHProviderName(dp.ID))
 	}
 	return out, chain
+}
+
+// ResolveDSHProviders snapshots the workspace's provider binding for DSH.
+//
+// The primary comes from ActiveProvider (bound provider, or the group's best
+// usable member). The protocol is derived from that primary, and the rest of
+// its group is appended in manual order (group_position, then id) — but only
+// enabled, non-cooldown members that serve the SAME protocol. This is the
+// "no blind cross-protocol fallback" rule from the design. Keys are resolved
+// from env_accounts (${ACCOUNT:<name>}) into the returned map; they are never
+// placed on DSHProvider.
+//
+// ok=false means there is no usable provider to generate a home from; the
+// caller must not start DSH.
+func ResolveDSHProviders(ctx context.Context, q Querier, wsID int64) (DSHProviderSnapshot, bool) {
+	primary, ok := ActiveProvider(ctx, q, wsID)
+	if !ok {
+		return DSHProviderSnapshot{}, false
+	}
+	protocol := DSHProtocolForProvider(primary)
+	if protocol == "" {
+		return DSHProviderSnapshot{}, false
+	}
+
+	accountParams, providerParams := ownerScopeParams(ctx, q, wsID)
+	accounts, _ := q.ListEnvAccountsForOwners(ctx, accountParams)
+
+	candidates := []store.EnvProvider{primary}
+	if primary.GroupName != "" {
+		all, err := q.ListEnvProvidersForOwners(ctx, providerParams)
+		if err == nil {
+			members := make([]store.EnvProvider, 0, len(all))
+			for _, p := range all {
+				if p.ID == primary.ID || p.GroupName != primary.GroupName {
+					continue
+				}
+				members = append(members, p)
+			}
+			sort.SliceStable(members, func(i, j int) bool {
+				if members[i].GroupPosition != members[j].GroupPosition {
+					return members[i].GroupPosition < members[j].GroupPosition
+				}
+				return members[i].ID < members[j].ID
+			})
+			candidates = append(candidates, members...)
+		}
+	}
+
+	now := time.Now()
+	seen := make(map[int64]struct{}, len(candidates))
+	snap := DSHProviderSnapshot{Protocol: protocol, Keys: map[int64]string{}}
+	for _, p := range candidates {
+		if _, dup := seen[p.ID]; dup {
+			continue
+		}
+		seen[p.ID] = struct{}{}
+		if !providerUsable(p, now) {
+			continue // disabled or cooling down: not in the initial chain
+		}
+		dp, ok := ExpandDSHProviderForProtocol(p, protocol)
+		if !ok {
+			continue // cross-protocol member: never fall back across protocols
+		}
+		snap.Providers = append(snap.Providers, dp)
+		snap.Fallback = append(snap.Fallback, DSHProviderName(dp.ID))
+		if key := providerKey(p.ApiKey, accounts, false); key != "" {
+			snap.Keys[dp.ID] = key
+		}
+	}
+	if len(snap.Providers) == 0 {
+		return DSHProviderSnapshot{}, false
+	}
+	return snap, true
+}
+
+// providerServesCLIProtocol reports whether p can serve a workspace of the
+// given CLI type. For DSH, any of the three wire protocols counts (the exact
+// protocol is fixed later from the primary provider); every other CLI keeps
+// the single protocol from ProtocolForCLI.
+func providerServesCLIProtocol(p store.EnvProvider, cliType string) bool {
+	if cliType == CLIDsh {
+		urls := decodeBaseURLs(p.BaseUrls)
+		return urls[ProviderProtocolAnthropic] != "" ||
+			urls[ProviderProtocolOpenAI] != "" ||
+			urls["codex"] != ""
+	}
+	return ProviderServesProtocol(p, ProtocolForCLI(cliType))
 }
 
 // dshProtocolKey maps a DSH protocol to the env_providers base_urls key that
