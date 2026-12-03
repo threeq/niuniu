@@ -19,7 +19,8 @@ describe('availableCliTypes', () => {
       tool('goose', false),
       tool('cursor-agent', false),
     ])
-    expect(got).toEqual(['claude'])
+    // niuniu ships with the server: no probe row, always available.
+    expect(got).toEqual(['niuniu', 'claude'])
   })
 
   it('maps cursor to its cursor-agent probe row', () => {
@@ -30,6 +31,7 @@ describe('availableCliTypes', () => {
     ])
     expect(got).toContain('cursor')
     expect(got).not.toContain('codex')
+    expect(got).toContain('niuniu')
   })
 
   it('keeps engines whose probe row is absent (older backend / partial probe)', () => {
