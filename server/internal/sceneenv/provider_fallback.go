@@ -139,7 +139,6 @@ func GroupProvider(ctx context.Context, q Querier, wsID int64, group string) (st
 		return store.EnvProvider{}, false
 	}
 	cliType, _ := q.GetWorkspaceCliType(ctx, wsID)
-	protocol := ProtocolForCLI(cliType)
 	now := time.Now()
 
 	var best *store.EnvProvider
@@ -148,7 +147,7 @@ func GroupProvider(ctx context.Context, q Querier, wsID int64, group string) (st
 		if p.GroupName != group || !providerUsable(p, now) {
 			continue
 		}
-		if decodeBaseURLs(p.BaseUrls)[protocol] == "" {
+		if !providerServesCLIProtocol(p, cliType) {
 			continue // cannot serve this agent type — not interchangeable here
 		}
 		if best == nil || p.GroupPosition < best.GroupPosition ||
