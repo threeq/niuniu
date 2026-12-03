@@ -1,7 +1,10 @@
 package sceneenv
 
 import (
+	"context"
+	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
@@ -77,5 +80,91 @@ func TestExpandDSHProviderCrossProtocolFiltered(t *testing.T) {
 	// A codex-only provider is reachable through openai-responses.
 	if dp, ok := ExpandDSHProviderForProtocol(codexOnly, DSHAPIOpenAIResponses); !ok || dp.BaseURL != "https://c" {
 		t.Fatalf("codex-only provider should serve openai-responses: %+v ok=%v", dp, ok)
+	}
+}
+
+func dshProvider(id, pos int64, name, baseURLs, apiKey string) store.EnvProvider {
+	return store.EnvProvider{
+		ID:            id,
+		Name:          name,
+		GroupName:     "智谱",
+		GroupPosition: pos,
+		BaseUrls:      baseURLs,
+		ApiKey:        apiKey,
+		Model:         "glm-5.1",
+		Enabled:       1,
+	}
+}
+
+func TestResolveDSHProvidersGroupChain(t *testing.T) {
+	// DSH workspaces have no single protocol of their own: group selection must
+	// accept anthropic-only members, then the chain is pinned to the primary's
+	// protocol and cross-protocol members are dropped.
+	healthyLow := dshProvider(13, 1, "智谱-1", `{"anthropic":"https://a1"}`, "${ACCOUNT:智谱-1}")
+	cooling := dshProvider(14, 2, "智谱-2", `{"anthropic":"https://a2"}`, "${ACCOUNT:智谱-2}")
+	cooling.CooldownUntil = sql.NullTime{Time: time.Now().Add(time.Hour), Valid: true}
+	crossProto := dshProvider(15, 2, "智谱-3", `{"openai":"https://o3"}`, "${ACCOUNT:智谱-3}")
+	disabled := dshProvider(16, 0, "智谱-4", `{"anthropic":"https://a4"}`, "${ACCOUNT:智谱-4}")
+	disabled.Enabled = 0
+	healthyHigh := dshProvider(12, 3, "智谱-5", `{"anthropic":"https://a5"}`, "${ACCOUNT:智谱-5}")
+
+	q := fakeQuerier{
+		groupBinding: "智谱",
+		cliType:      "dsh",
+		providers:    []store.EnvProvider{healthyHigh, cooling, crossProto, disabled, healthyLow},
+		accounts: []store.EnvAccount{
+			{Name: "智谱-1", ApiKey: "sk-1"},
+			{Name: "智谱-5", ApiKey: "sk-5"},
+		},
+	}
+	snap, ok := ResolveDSHProviders(context.Background(), q, 7)
+	if !ok {
+		t.Fatal("expected a usable DSH snapshot")
+	}
+	if snap.Protocol != DSHAPIAnthropicMessages {
+		t.Fatalf("protocol = %q", snap.Protocol)
+	}
+	if len(snap.Providers) != 2 || snap.Providers[0].ID != 13 || snap.Providers[1].ID != 12 {
+		t.Fatalf("providers = %+v", snap.Providers)
+	}
+	if len(snap.Fallback) != 2 || snap.Fallback[0] != "niuniu-p13" || snap.Fallback[1] != "niuniu-p12" {
+		t.Fatalf("fallback = %v", snap.Fallback)
+	}
+	if snap.Keys[13] != "sk-1" || snap.Keys[12] != "sk-5" {
+		t.Fatalf("keys = %v", snap.Keys)
+	}
+	for _, id := range []int64{14, 15, 16} {
+		if _, present := snap.Keys[id]; present {
+			t.Errorf("provider %d must be filtered out", id)
+		}
+	}
+}
+
+func TestResolveDSHProvidersBoundPrimaryFirst(t *testing.T) {
+	bound := dshProvider(20, 9, "绑定", `{"anthropic":"https://bound"}`, "sk-bound")
+	earlier := dshProvider(21, 1, "组内更早", `{"anthropic":"https://early"}`, "sk-early")
+	q := fakeQuerier{
+		boundProvider: &bound,
+		cliType:       "dsh",
+		providers:     []store.EnvProvider{earlier, bound},
+	}
+	snap, ok := ResolveDSHProviders(context.Background(), q, 7)
+	if !ok {
+		t.Fatal("expected bound provider")
+	}
+	if len(snap.Providers) != 2 || snap.Providers[0].ID != 20 {
+		t.Fatalf("explicitly bound provider must lead the chain: %+v", snap.Providers)
+	}
+	if snap.Keys[20] != "sk-bound" || snap.Keys[21] != "sk-early" {
+		t.Fatalf("keys = %v", snap.Keys)
+	}
+}
+
+func TestResolveDSHProvidersNoUsableMember(t *testing.T) {
+	cooling := dshProvider(30, 1, "冷却", `{"anthropic":"https://a"}`, "sk")
+	cooling.CooldownUntil = sql.NullTime{Time: time.Now().Add(time.Hour), Valid: true}
+	q := fakeQuerier{groupBinding: "智谱", cliType: "dsh", providers: []store.EnvProvider{cooling}}
+	if _, ok := ResolveDSHProviders(context.Background(), q, 7); ok {
+		t.Fatal("expected ok=false when every member is cooling down")
 	}
 }
