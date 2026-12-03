@@ -153,6 +153,12 @@ type PermissionRequest struct {
 	// Options are the selectable choices for a "select" request.
 	Options []string
 
+	// ToolInput is the structured tool arguments for a permission request when
+	// the runtime exposes them (ACP `toolCall.rawInput`). Hosts use it to match
+	// the "always allow" allowlist (Bash command, Edit file_path, WebFetch url).
+	// Nil when the runtime does not provide input.
+	ToolInput map[string]any
+
 	// TimeoutMS is the runtime's suggested timeout; 0 means none.
 	TimeoutMS int64
 }
