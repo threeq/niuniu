@@ -35,6 +35,24 @@ var errDSHNoProvider = errors.New("dsh: no usable provider bound to this workspa
 // with the niuniu/cursor engines (handleNiuniuEvent / signalGooseTurnDone):
 // all of them emit the same chunk-level ACP deltas.
 func (s *WorkspaceSession) runDSHBackendTurn(ctx context.Context, workDir, content, msgId string) error {
+	// Per-turn budget gate. SendLoop already checks before every turn; this is
+	// defense in depth for direct/autohost callers and guarantees DSH is not
+	// spawned once the owner's month is used up (design §10.3).
+	if s.budgetChecker != nil {
+		dec, berr := s.budgetChecker.Check(ctx, s.ownerType, s.ownerID, s.projectID)
+		if berr != nil {
+			slog.Warn("dsh: model budget check failed (fail-open)",
+				"workspaceID", s.workspaceID, "error", berr)
+		} else if !dec.Allowed {
+			reason := fmt.Sprintf("本月模型 token 已用 %d / %d，请调整预算或等待下月", dec.UsedTokens, dec.LimitTokens)
+			err := fmt.Errorf("%w: %s", ErrModelBudgetExceeded, reason)
+			slog.Warn("dsh: model budget exceeded — refusing turn",
+				"workspaceID", s.workspaceID, "used", dec.UsedTokens, "limit", dec.LimitTokens)
+			s.signalGooseTurnDone(ctx, msgId, true, err.Error())
+			return err
+		}
+	}
+
 	// TEST-ONLY seam: assert routing without spawning a real dsh binary.
 	if s.dshTurnHook != nil {
 		return s.dshTurnHook(ctx, workDir, content, msgId)
@@ -85,6 +103,9 @@ func (s *WorkspaceSession) runDSHBackendTurn(ctx context.Context, workDir, conte
 			lastErr = ev.Error
 		}
 	}
+	// Attribute this turn's bridge usage/switch events. Accounting is
+	// best-effort and must never turn a successful prompt into a failure.
+	s.ingestDSHTurn(ctx)
 	s.signalGooseTurnDone(ctx, msgId, lastErr != "", lastErr)
 	return nil
 }

@@ -28,6 +28,7 @@ import {
   type FailureInfo,
   type ProviderSwitchEvent,
 } from './fallback.ts'
+import { addUsage, extractUsage, UsageLedger, type TokenUsage } from './usage.ts'
 
 /** DSH StreamChunk subset the bridge needs to route on. */
 interface StreamChunkLike {
@@ -200,6 +201,8 @@ export function apply(ctx: CordisContextLike, config: BridgeConfig = loadConfig(
   // Shared across turns so Retry-After cooldowns survive between requests.
   const cooldowns = new Map<string, number>()
   const turns = new Map<string, number>()
+  // One ledger per DSH process; the Go host persists the durable totals.
+  const usage = new UsageLedger(config.stateDir)
 
   const handler = async function* (
     options: GenerateOptionsLike,
@@ -212,14 +215,22 @@ export function apply(ctx: CordisContextLike, config: BridgeConfig = loadConfig(
     }
 
     const steps = buildSteps(config.chain, options.provider, options.model)
+    const sessionId = options.sessionId === undefined ? undefined : String(options.sessionId)
     if (steps.length <= 1) {
-      yield* next()
+      // A single-provider workspace still needs usage accounting; observe the
+      // pass-through stream without changing fallback semantics.
+      const turn = turnFromOptions(options, turns, sessionId)
+      const step = steps[0]
+      if (step === undefined) {
+        yield* next()
+        return
+      }
+      yield* runPassthrough(next, step, { cooldowns, turn, sessionId, usage }, options)
       return
     }
 
-    const sessionId = options.sessionId === undefined ? undefined : String(options.sessionId)
     const turn = turnFromOptions(options, turns, sessionId)
-    yield* runTurn(ctx.llm, options, config, steps, { cooldowns, turn, sessionId })
+    yield* runTurn(ctx.llm, options, config, steps, { cooldowns, turn, sessionId, usage })
   }
 
   return ctx.on('llm/stream', handler)
@@ -229,6 +240,45 @@ interface TurnSettings {
   cooldowns: Map<string, number>
   turn: number
   sessionId?: string
+  usage: UsageLedger
+}
+
+/**
+ * Observe a pass-through stream for usage. Used when only one provider is
+ * configured: there is nothing to fall back to, so semantics stay identical to
+ * `yield* next()`, but the turn is still attributed.
+ */
+async function* runPassthrough(
+  next: () => AsyncIterable<StreamChunkLike>,
+  step: FallbackStep,
+  settings: TurnSettings,
+  options: GenerateOptionsLike,
+): AsyncIterable<StreamChunkLike> {
+  let attemptUsage: TokenUsage | undefined
+  let recorded = false
+  const stepModel = step.modelId === '' ? options.model : step.modelId
+  try {
+    for await (const chunk of next()) {
+      if (chunk.type === 'usage') {
+        const reported = extractUsage(chunk)
+        if (reported !== undefined) {
+          attemptUsage = attemptUsage === undefined ? reported : addUsage(attemptUsage, reported)
+        }
+      }
+      yield chunk
+    }
+  } finally {
+    if (!recorded && attemptUsage !== undefined) {
+      recorded = true
+      await settings.usage.record({
+        sessionId: settings.sessionId,
+        turn: settings.turn,
+        provider: step.providerId,
+        model: stepModel,
+        usage: attemptUsage,
+      })
+    }
+  }
 }
 
 async function* runTurn(
@@ -260,12 +310,33 @@ async function* runTurn(
     const buffered: StreamChunkLike[] = []
     let committed = false
     let switchFailure: { reason: FallbackReason; info: FailureInfo } | undefined
+    let attemptUsage: TokenUsage | undefined
+    let usageRecorded = false
+    const stepModel = step.modelId === '' ? options.model : step.modelId
+    const recordUsage = async (): Promise<void> => {
+      if (usageRecorded || attemptUsage === undefined) return
+      usageRecorded = true
+      await settings.usage.record({
+        sessionId: settings.sessionId,
+        turn: settings.turn,
+        provider: step.providerId,
+        model: stepModel,
+        usage: attemptUsage,
+      })
+    }
 
     try {
       while (true) {
         const result = await iterator.next()
         if (result.done === true) break
         const chunk = result.value
+
+        if (chunk.type === 'usage') {
+          const reported = extractUsage(chunk)
+          if (reported !== undefined) {
+            attemptUsage = attemptUsage === undefined ? reported : addUsage(attemptUsage, reported)
+          }
+        }
 
         if (chunk.type === 'finish') {
           const kind = chunk.reason?.kind
@@ -276,10 +347,12 @@ async function* runTurn(
               switchFailure = { reason, info: failureInfo(failure) }
               break
             }
+            await recordUsage()
             for (const pending of buffered) yield pending
             yield chunk
             return
           }
+          await recordUsage()
           for (const pending of buffered) yield pending
           yield chunk
           return
@@ -308,6 +381,7 @@ async function* runTurn(
       if (reason !== undefined && !committed) {
         switchFailure = { reason, info: failureInfo(err) }
       } else {
+        await recordUsage()
         throw err
       }
     } finally {
@@ -324,9 +398,14 @@ async function* runTurn(
     if (switchFailure === undefined) {
       // A provider ended its stream without a terminal chunk. Treat it as a
       // protocol failure, not a successful empty answer.
+      await recordUsage()
       for (const pending of buffered) yield pending
       throw new AllProvidersUnavailableError(attempts, new Error('provider stream ended without finish'))
     }
+
+    // The attempt consumed tokens even though it was abandoned for the next
+    // provider; attribute them to the provider that actually billed them.
+    await recordUsage()
 
     const info = switchFailure.info
     const at = new Date().toISOString()
