@@ -60,6 +60,7 @@ import {
   setProjectBudget,
   updateModel,
   upsertModel,
+  type ModelSpecInput,
 } from '@/lib/model-api'
 import type { ModelBudget, ModelItem, ModelProjectBudget } from '@/types/model'
 import { ModelUsagePanel } from '@/components/models/model-usage-panel'
@@ -72,6 +73,32 @@ const BUDGET_QUERY_KEY = ['model-budget']
 
 function errorDetail(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
+}
+
+const MODEL_API_OPTIONS = [
+  'anthropic-messages',
+  'openai-responses',
+  'openai-completions',
+] as const
+
+/** Blank means "unset"; clearing a previously-set edit value sends null. */
+function numberFieldValue(
+  raw: string,
+  initial: number | null | undefined
+): number | null | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return initial != null ? null : undefined
+  const n = Math.floor(Number(trimmed))
+  return Number.isFinite(n) && n > 0 ? n : undefined
+}
+
+function apiFieldValue(
+  raw: string,
+  initial: string | undefined
+): string | null | undefined {
+  const trimmed = raw.trim()
+  if (!trimmed) return initial ? null : undefined
+  return trimmed
 }
 
 /**
@@ -421,13 +448,36 @@ function ModelFormDialog({ mode, model, onClose, onSaved }: ModelFormDialogProps
   const { t } = useTranslation('settings')
   const [name, setName] = useState(model?.name ?? '')
   const [displayName, setDisplayName] = useState(model?.display_name ?? '')
+  const [contextWindow, setContextWindow] = useState(
+    model?.context_window != null ? String(model.context_window) : ''
+  )
+  const [maxOutputTokens, setMaxOutputTokens] = useState(
+    model?.max_output_tokens != null ? String(model.max_output_tokens) : ''
+  )
+  const [api, setApi] = useState(model?.api ?? '')
 
   const saveMutation = useMutation({
     mutationFn: () => {
       const effectiveDisplay = displayName.trim() || name.trim()
+      const spec: ModelSpecInput = {}
+      const context = numberFieldValue(contextWindow, model?.context_window)
+      const maxOutput = numberFieldValue(
+        maxOutputTokens,
+        model?.max_output_tokens
+      )
+      const apiValue = apiFieldValue(api, model?.api)
+      if (context !== undefined) spec.context_window = context
+      if (maxOutput !== undefined) spec.max_output_tokens = maxOutput
+      if (apiValue !== undefined) spec.api = apiValue
+      const hasSpec = Object.keys(spec).length > 0
       return mode === 'create' || !model
-        ? upsertModel(name.trim(), effectiveDisplay, true)
-        : updateModel(model.id, { display_name: effectiveDisplay })
+        ? hasSpec
+          ? upsertModel(name.trim(), effectiveDisplay, true, spec)
+          : upsertModel(name.trim(), effectiveDisplay, true)
+        : updateModel(model.id, {
+            display_name: effectiveDisplay,
+            ...spec,
+          })
     },
     onSuccess: () => {
       onSaved()
@@ -483,6 +533,61 @@ function ModelFormDialog({ mode, model, onClose, onSaved }: ModelFormDialogProps
               onChange={(event) => setDisplayName(event.target.value)}
               placeholder={t('models.library.fields.displayNamePlaceholder')}
             />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="model-context-window">
+                {t('models.library.fields.contextWindow')}
+              </Label>
+              <Input
+                id="model-context-window"
+                type="number"
+                min={1}
+                step={1}
+                value={contextWindow}
+                onChange={(event) => setContextWindow(event.target.value)}
+                placeholder={t(
+                  'models.library.fields.contextWindowPlaceholder'
+                )}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="model-max-output">
+                {t('models.library.fields.maxOutputTokens')}
+              </Label>
+              <Input
+                id="model-max-output"
+                type="number"
+                min={1}
+                step={1}
+                value={maxOutputTokens}
+                onChange={(event) => setMaxOutputTokens(event.target.value)}
+                placeholder={t(
+                  'models.library.fields.maxOutputTokensPlaceholder'
+                )}
+              />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="model-api">
+              {t('models.library.fields.api')}
+            </Label>
+            <select
+              id="model-api"
+              value={api}
+              onChange={(event) => setApi(event.target.value)}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="">{t('models.library.fields.apiNone')}</option>
+              {MODEL_API_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-warm-text-muted">
+              {t('models.library.fields.specHint')}
+            </p>
           </div>
         </div>
         <DialogFooter>

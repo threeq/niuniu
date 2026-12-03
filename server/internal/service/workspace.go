@@ -737,6 +737,7 @@ var ValidCliTypes = map[string]struct{}{
 	"goose":  {},
 	"cursor": {},
 	"niuniu": {},
+	"dsh":    {},
 }
 
 // ErrInvalidCliType is returned by Create when input.CliType is outside the

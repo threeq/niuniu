@@ -41,6 +41,24 @@ function formatTokens(value: number): string {
 }
 
 /**
+ * Marks a usage window whose tokens could not be measured exactly — DSH runs
+ * without the usage bridge still count requests, but their token totals are a
+ * floor rather than a measurement (design §10.3).
+ */
+export function UsageBadge({ estimated }: { estimated?: boolean }) {
+  const { t } = useTranslation('settings')
+  if (!estimated) return null
+  return (
+    <span
+      className="inline-flex items-center rounded border border-warning/30 bg-warning/15 px-1.5 py-0.5 text-xs text-warning"
+      title={t('models.usage.estimatedHint')}
+    >
+      {t('models.usage.estimated')}
+    </span>
+  )
+}
+
+/**
  * Settings → 模型 → 用量: the owner's current-month total plus a breakdown
  * along one dimension at a time. The backend returns a single breakdown per
  * request, so the dimension selector drives its own query.
@@ -90,6 +108,9 @@ export function ModelUsagePanel() {
                 <p className="mt-1 text-2xl font-semibold text-warm-text">
                   {formatTokens(totalQuery.data.requests)}
                 </p>
+              </div>
+              <div className="flex items-end">
+                <UsageBadge estimated={totalQuery.data.estimated} />
               </div>
             </div>
           )}
