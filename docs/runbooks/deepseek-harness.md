@@ -258,6 +258,40 @@ npm install -g @deepseek-ai/dsh@0.2.2-rc.5
 - 归档或删除 workspace 会删除对应 `~/.niuniu/users/<owner>/dsh/<workspaceID>/`。
 - 如需保留排查现场，请先备份 `state/` 与 `patch.yml`（注意其中可能包含 provider 名称，但不含明文 Key）。
 
+### 7.11 niuniu-dsh-bridge 缺失 / 用量 estimated
+
+`niuniu-dsh-bridge` 负责同 turn provider 切换、精确 token 用量和 provider 事件。**bridge 缺失不是致命错误**：会话仍会运行，但自动切换不可用，用量会以 `estimated=1` 记录。
+
+排查步骤：
+
+1. 确认 bridge 源存在：仓库根目录下应有 `dsh-bridge/src/index.ts`；也可以用 `NIUNIU_DSH_BRIDGE_SRC` 指向自定义目录。
+2. 确认 bridge 已装入当前 workspace 的 profile：
+
+   ```bash
+   ls ~/.niuniu/users/<owner>/dsh/<workspaceID>/bridge
+   ls ~/.niuniu/users/<owner>/dsh/<workspaceID>/home/profiles/acp
+   ```
+
+   正常应看到 `niuniu-dsh-bridge`，并且 profile 的 `cordis.patch.yml` 中注册了该插件。
+3. 查看 bridge 输出：
+
+   ```bash
+   cat ~/.niuniu/users/<owner>/dsh/<workspaceID>/state/usage.jsonl
+   cat ~/.niuniu/users/<owner>/dsh/<workspaceID>/state/provider-events.jsonl
+   ```
+
+   若没有文件或没有本轮记录，而会话仍成功，说明本次用量走了 estimated 路径。
+4. 重新生成 DSH_HOME：重启该 workspace 的 DSH 后端（例如切换 provider 绑定或停止后重开会话），让牛牛重新复制 bridge 并写入 profile。
+5. 若 bridge 已存在但加载失败：
+   - 确认 `dsh --version` 仍为固定版本 `0.2.2-rc.5`，不要用 `latest` 绕过插件 API 差异；
+   - 查看 DSH 启动日志中的插件加载错误；
+   - bridge 与当前 DSH 插件 API 不兼容时，回退到固定版本 DSH，或暂时把该 workspace 切回其他引擎。
+
+影响范围：
+
+- 429/QUOTA 时不会自动切换 provider，可能直接转 `attention`；
+- 用量为估算值，预算仍按估算值拦截/告警，但不保证与实际计费 token 一致。
+
 ---
 
 ## 8. 发布验收清单
