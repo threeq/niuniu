@@ -1,0 +1,376 @@
+package agentproxy
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/niuniu-dev/niuniu/internal/agentbackend"
+	dshbackend "github.com/niuniu-dev/niuniu/internal/agentbackend/dsh"
+	"github.com/niuniu-dev/niuniu/internal/config"
+	"github.com/niuniu-dev/niuniu/internal/sceneenv"
+)
+
+// errDSHNoProvider is returned when the workspace has no usable provider for
+// DSH. Starting DSH without a provider only produces an opaque failure later
+// (prompt-time), so the host fails the turn up front with a readable message.
+var errDSHNoProvider = errors.New("dsh: no usable provider bound to this workspace")
+
+// runDSHBackendTurn drives one DSH workspace turn through the reusable
+// agentbackend.dsh.Backend (ACP over `dsh --profile acp`), mapping its neutral
+// events onto niuniu's proxy-chat model and bridging
+// session/request_permission to the permission gate.
+//
+// DSH is a bidirectional ACP runtime: unlike claude/codex/qwen it never emits
+// NDJSON on stdout for the session layer to parse, so Send intercepts TypeDSH
+// and calls this instead of the ProcessMode dispatch. Event mapping is shared
+// with the niuniu/cursor engines (handleNiuniuEvent / signalGooseTurnDone):
+// all of them emit the same chunk-level ACP deltas.
+func (s *WorkspaceSession) runDSHBackendTurn(ctx context.Context, workDir, content, msgId string) error {
+	// TEST-ONLY seam: assert routing without spawning a real dsh binary.
+	if s.dshTurnHook != nil {
+		return s.dshTurnHook(ctx, workDir, content, msgId)
+	}
+
+	s.markAgentRunning(ctx)
+	s.recordActiveProvider(ctx)
+	be, err := s.getOrStartDSHBackend(ctx, workDir)
+	if err != nil {
+		// Startup failures (missing binary, bad profile/patch, no provider) are
+		// surfaced as a chat error and turn the workspace into attention via
+		// signalGooseTurnDone — the server itself must never crash on them.
+		slog.Error("dsh: backend start failed", "workspaceID", s.workspaceID, "workDir", workDir, "err", err)
+		errEv := NewOutputEvent(EventError, "Failed to start dsh: "+err.Error(), msgId, "assistant", s.workspaceID)
+		s.hub.Broadcast(s.workspaceID, errEv)
+		s.signalGooseTurnDone(ctx, msgId, true, err.Error())
+		return err
+	}
+
+	// Bound a silently-wedged process the same way every other engine does.
+	window := s.turnInactivityTimeout
+	if window <= 0 {
+		window = defaultTurnInactivityTimeout
+	}
+	// INACTIVITY watchdog (not a hard turn timeout): cancel only when the
+	// backend has produced no output for the window AND no tool has been in
+	// flight past its grace ceiling.
+	turnCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go watchBackendTurnInactivity(s, cancel, turnCtx.Done(), window)
+
+	ch, err := be.Prompt(turnCtx, agentbackend.PromptRequest{Message: content})
+	if err != nil {
+		slog.Error("dsh: prompt failed", "workspaceID", s.workspaceID, "err", err)
+		s.signalGooseTurnDone(ctx, msgId, true, err.Error())
+		return err
+	}
+
+	var lastErr string
+	for ev := range ch {
+		s.mu.Lock()
+		s.lastActivityAt = time.Now() // steady output resets the watchdog clock
+		s.mu.Unlock()
+		// DSH also speaks chunk-level deltas (like niuniu/cursor), so use the
+		// delta-aware mapping: broadcast each chunk, persist aggregated blocks.
+		s.handleNiuniuEvent(ctx, ev, msgId)
+		if ev.Type == agentbackend.EventError {
+			lastErr = ev.Error
+		}
+	}
+	s.signalGooseTurnDone(ctx, msgId, lastErr != "", lastErr)
+	return nil
+}
+
+// getOrStartDSHBackend returns the session's live DSH backend, starting one if
+// needed. Exactly one DSH process exists per workspace:
+//
+//   - a backend whose process exited (crash, watchdog kill, stop) is closed and
+//     replaced on the next turn;
+//   - a live backend is replaced when the provider snapshot changed (binding,
+//     group order, enabled/cooldown membership, resolved key) or when the
+//     permission mode now resolves to a different sandbox+approval preset —
+//     both are launch-time configuration of the child process, so the fallback
+//     chain / sandbox can only be rebuilt by restarting DSH.
+func (s *WorkspaceSession) getOrStartDSHBackend(ctx context.Context, workDir string) (agentbackend.Backend, error) {
+	s.dshSpawnMu.Lock()
+	defer s.dshSpawnMu.Unlock()
+
+	mode := ""
+	if s.q != nil {
+		mode = s.readPermissionMode(ctx)
+	}
+	sig, err := s.dshBackendSignature(ctx, mode)
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	cached := s.dshBackend
+	cachedKey := s.dshBackendKey
+	startedMode := s.dshStartedMode
+	s.mu.Unlock()
+
+	if cached != nil {
+		dead := false
+		if dc, ok := cached.(agentbackend.DeadChecker); ok && dc.Dead() {
+			dead = true
+		}
+		restart := dshPermissionRestartNeeded(startedMode, mode) || cachedKey != sig
+		if dead || restart {
+			if dead {
+				slog.Warn("dsh: backend process exited — starting a fresh backend",
+					"workspaceID", s.workspaceID)
+			} else {
+				slog.Info("dsh: provider/permission configuration changed — restarting backend",
+					"workspaceID", s.workspaceID,
+					"permissionChanged", dshPermissionRestartNeeded(startedMode, mode),
+					"chainChanged", cachedKey != sig)
+			}
+			_ = cached.Close(context.Background())
+			s.mu.Lock()
+			if s.dshBackend == cached {
+				s.dshBackend = nil
+				s.dshBackendKey = ""
+				s.dshStartedMode = ""
+			}
+			s.mu.Unlock()
+			cached = nil
+		}
+	}
+	if cached != nil {
+		return cached, nil
+	}
+
+	// TEST-ONLY seam: replace construct+Start while keeping the restart policy
+	// above under test.
+	if s.dshBackendFactory != nil {
+		be, ferr := s.dshBackendFactory(ctx, workDir)
+		if ferr != nil {
+			return nil, ferr
+		}
+		s.storeDSHBackend(be, sig, mode)
+		return be, nil
+	}
+
+	if s.q == nil {
+		return nil, errors.New("dsh: workspace store unavailable")
+	}
+	snap, ok := sceneenv.ResolveDSHProviders(ctx, s.q, s.workspaceID)
+	if !ok {
+		return nil, errDSHNoProvider
+	}
+	baseDir, err := s.dshBaseDir()
+	if err != nil {
+		return nil, err
+	}
+	paths, err := dshbackend.GenerateHome(dshbackend.HomeOptions{
+		WorkspaceID: s.workspaceID,
+		BaseDir:     baseDir,
+		Providers:   snap.Providers,
+		Fallback:    snap.Fallback,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	profile, extraArgs := dshProfileAndArgs(s.dshConfigArgs())
+	s.mu.Lock()
+	resumeSessionID := s.sessionId
+	s.mu.Unlock()
+
+	opts := dshbackend.Options{
+		Command:           s.dshCommand(),
+		Profile:           profile,
+		Args:              extraArgs,
+		WorkDir:           workDir,
+		Env:               paths.Env(snap.Keys),
+		SessionID:         resumeSessionID,
+		PermissionMode:    mode,
+		ResolvePermission: s.dshPermissionResolver(),
+	}
+	s.addDSHMcpServers(ctx, workDir, &opts)
+
+	impl := dshbackend.New(opts)
+	var be agentbackend.Backend = impl
+	if err := be.Start(ctx); err != nil {
+		return nil, err
+	}
+
+	// Surface the ACP session id through the normal session-capture path so the
+	// SPA and DB agree a session is live and the next turn can resume it.
+	if sid := impl.SessionID(); sid != "" {
+		s.handleEvent(ctx, ParsedEvent{Type: "system", Subtype: "init", SessionID: sid}, s.turnMsgID())
+	}
+
+	s.storeDSHBackend(be, sig, mode)
+	return be, nil
+}
+
+// storeDSHBackend installs a freshly started backend plus the signature it was
+// started with. A concurrent winner (two turns raced before dshSpawnMu existed)
+// is closed rather than leaked.
+func (s *WorkspaceSession) storeDSHBackend(be agentbackend.Backend, sig, mode string) {
+	s.mu.Lock()
+	if s.dshBackend != nil && s.dshBackend != be {
+		stale := s.dshBackend
+		s.mu.Unlock()
+		_ = stale.Close(context.Background())
+		s.mu.Lock()
+	}
+	s.dshBackend = be
+	s.dshBackendKey = sig
+	s.dshStartedMode = mode
+	s.mu.Unlock()
+}
+
+// dshBackendSignature fingerprints everything that is baked into the DSH
+// process at launch: provider protocol, the ordered provider set (binding /
+// group order / enabled membership), each provider's endpoint+model, and the
+// resolved API keys (a rotation must reach the child too). The permission mode
+// is included so a sandbox-preset change is detected even without a cached key.
+func (s *WorkspaceSession) dshBackendSignature(ctx context.Context, mode string) (string, error) {
+	if s.dshSignatureFn != nil {
+		return s.dshSignatureFn(ctx)
+	}
+	if s.q == nil {
+		return "", errors.New("dsh: workspace store unavailable")
+	}
+	snap, ok := sceneenv.ResolveDSHProviders(ctx, s.q, s.workspaceID)
+	if !ok {
+		return "", errDSHNoProvider
+	}
+	type fingerprint struct {
+		Protocol  string                 `json:"protocol"`
+		Mode      string                 `json:"mode"`
+		Fallback  []string               `json:"fallback"`
+		Providers []sceneenv.DSHProvider `json:"providers"`
+		Keys      []string               `json:"keys"`
+	}
+	keyIDs := make([]int64, 0, len(snap.Keys))
+	for id := range snap.Keys {
+		keyIDs = append(keyIDs, id)
+	}
+	sort.Slice(keyIDs, func(i, j int) bool { return keyIDs[i] < keyIDs[j] })
+	keys := make([]string, 0, len(keyIDs))
+	for _, id := range keyIDs {
+		keys = append(keys, strconv.FormatInt(id, 10)+"="+snap.Keys[id])
+	}
+	raw, err := json.Marshal(fingerprint{
+		Protocol:  snap.Protocol,
+		Mode:      dshbackend.PermissionProfileKey(mode),
+		Fallback:  snap.Fallback,
+		Providers: snap.Providers,
+		Keys:      keys,
+	})
+	if err != nil {
+		return "", fmt.Errorf("dsh: fingerprint provider snapshot: %w", err)
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// dshBaseDir is the owner-scoped data directory HomeOptions.GenerateHome
+// creates `<BaseDir>/dsh/<workspaceID>/` under. Mirrors service.OwnerRef.Root;
+// agentproxy cannot import service (import cycle), and this path is ABI-stable.
+func (s *WorkspaceSession) dshBaseDir() (string, error) {
+	dataDir := ""
+	if s.cfg != nil {
+		dataDir = s.cfg.DataDir
+	}
+	if strings.TrimSpace(dataDir) == "" {
+		return "", errors.New("dsh: data directory unavailable")
+	}
+	if s.ownerType != "user" && s.ownerType != "org" {
+		return "", fmt.Errorf("dsh: invalid owner type %q", s.ownerType)
+	}
+	if s.ownerID <= 0 {
+		return "", fmt.Errorf("dsh: workspace %d has no owner id", s.workspaceID)
+	}
+	dir := "users"
+	if s.ownerType == "org" {
+		dir = "orgs"
+	}
+	return filepath.Join(dataDir, dir, strconv.FormatInt(s.ownerID, 10)), nil
+}
+
+// dshCommand resolves the configured DSH binary.
+func (s *WorkspaceSession) dshCommand() string {
+	if s.cfg != nil {
+		if cmd := strings.TrimSpace(s.cfg.Agent.DshCli.Command); cmd != "" {
+			return cmd
+		}
+	}
+	return dshbackend.DefaultCommand
+}
+
+// dshConfigArgs returns the configured DSH args. The default config value is
+// ["--profile", "acp"], which dshProfileAndArgs folds into the Profile field so
+// the child is not launched with a duplicated `--profile` flag.
+func (s *WorkspaceSession) dshConfigArgs() []string {
+	if s.cfg == nil {
+		return nil
+	}
+	return append([]string(nil), s.cfg.Agent.DshCli.Args...)
+}
+
+// dshProfileAndArgs splits a configured arg list into the profile value and the
+// remaining extra args. Both `--profile acp` and `--profile=acp` are accepted.
+func dshProfileAndArgs(args []string) (profile string, extra []string) {
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--profile":
+			if i+1 < len(args) {
+				profile = args[i+1]
+				i++
+			}
+		case strings.HasPrefix(args[i], "--profile="):
+			profile = strings.TrimPrefix(args[i], "--profile=")
+		default:
+			extra = append(extra, args[i])
+		}
+	}
+	return profile, extra
+}
+
+// addDSHMcpServers hands niuniu-mcp (boards / data / memory / documents) to DSH
+// at session/new so the agent can move its own kanban card. Best-effort: a
+// missing niuniu-mcp binary leaves DSH running without niuniu's tools.
+func (s *WorkspaceSession) addDSHMcpServers(ctx context.Context, workDir string, opts *dshbackend.Options) {
+	if s.mcpWriter == nil || s.q == nil {
+		return
+	}
+	projectID, _ := s.q.GetProjectIDForWorkspace(ctx, s.workspaceID)
+	entry, err := s.mcpWriter.NiuniuMcpServer(config.MCPGenerateOptions{
+		ProjectID:    projectID,
+		WorkspaceID:  s.workspaceID,
+		InboxDir:     filepath.Join(workDir, ".team", "inboxes"),
+		SessionToken: s.sessionToken,
+	})
+	if err != nil {
+		slog.Warn("dsh: niuniu-mcp server resolution failed (running without niuniu MCP)",
+			"workspaceID", s.workspaceID, "err", err)
+		return
+	}
+	opts.McpServers = []dshbackend.McpServer{{
+		Name:    entry.Name,
+		Command: entry.Command,
+		Args:    entry.Args,
+		Env:     entry.Env,
+	}}
+}
+
+// turnMsgID reads the current turn's correlation id (guarded by s.mu).
+func (s *WorkspaceSession) turnMsgID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.turnMsgId
+}
