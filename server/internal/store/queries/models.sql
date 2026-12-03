@@ -14,8 +14,11 @@ SELECT * FROM models WHERE id = ?;
 SELECT * FROM models WHERE owner_type = ? AND owner_id = ? AND name = ?;
 
 -- name: CreateModel :one
-INSERT INTO models (owner_type, owner_id, name, display_name, enabled, source)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO models (
+    owner_type, owner_id, name, display_name, enabled, source,
+    context_window, max_output_tokens, api
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: UpdateModel :one
