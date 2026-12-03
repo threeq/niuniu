@@ -28,6 +28,13 @@ import (
 	"github.com/niuniu-dev/niuniu/internal/config"
 )
 
+// dshMcpDegradedReporter is implemented by backends that can report a survived
+// MCP startup failure (agentbackend/dsh.Backend). It is an interface so the
+// host's banner path is testable without spawning a real DSH process.
+type dshMcpDegradedReporter interface {
+	McpStartupError() error
+}
+
 // Scene prompt fragments are written by the scene projector between these
 // markers (service/scene_projection.go). Keep the strings in sync; agentproxy
 // cannot import service (it would create an import cycle).
@@ -212,6 +219,24 @@ func dshMcpDegradedNotice(err error) string {
 // requested DSH session could not be resumed and a fresh one was opened.
 func dshResumeFallbackNotice(err error) string {
 	return dshbackend.ResumeFallbackBanner(err)
+}
+
+// broadcastDSHMcpDegraded emits the degraded-mode banner when be reports that
+// it started without its configured MCP servers. Returns true when a banner was
+// emitted.
+func (s *WorkspaceSession) broadcastDSHMcpDegraded(ctx context.Context, msgId string, be any) bool {
+	reporter, ok := be.(dshMcpDegradedReporter)
+	if !ok {
+		return false
+	}
+	err := reporter.McpStartupError()
+	if err == nil {
+		return false
+	}
+	s.persistAndBroadcast(ctx,
+		NewOutputEvent(EventSystemInfo, dshMcpDegradedNotice(err), msgId, "system", s.workspaceID),
+		0)
+	return true
 }
 
 // asString converts a JSON scalar to a string ("" when absent/non-scalar).

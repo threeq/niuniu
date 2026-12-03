@@ -207,11 +207,7 @@ func (s *WorkspaceSession) getOrStartDSHBackend(ctx context.Context, workDir str
 	// MCP startup failure in interactive mode is non-fatal: the backend retried
 	// session/new without MCP. Surface the one-time banner so the user knows the
 	// kanban/memory tools are unavailable (design §12).
-	if degradedErr := impl.McpStartupError(); degradedErr != nil {
-		s.persistAndBroadcast(ctx,
-			NewOutputEvent(EventSystemInfo, dshMcpDegradedNotice(degradedErr), s.turnMsgID(), "system", s.workspaceID),
-			0)
-	}
+	s.broadcastDSHMcpDegraded(ctx, s.turnMsgID(), be)
 	// A requested resume that could not be honoured (missing session / cwd
 	// mismatch) leaves a fresh session: tell the user the prior context was
 	// not restored (design §7.4 / §12).
