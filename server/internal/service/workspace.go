@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	dshbackend "github.com/niuniu-dev/niuniu/internal/agentbackend/dsh"
 	"github.com/niuniu-dev/niuniu/internal/agentproxy"
 	"github.com/niuniu-dev/niuniu/internal/config"
 	"github.com/niuniu-dev/niuniu/internal/event"
@@ -1558,6 +1559,18 @@ func (s *WorkspaceService) performDelete(ctx context.Context, workspace store.Wo
 	if err := agentproxy.RemoveCodexProviderHome(workspaceID); err != nil {
 		slog.Warn("workspace delete: remove codex provider home failed",
 			"workspace_id", workspaceID, "error", err)
+	}
+	// DSH 的隔离 DSH_HOME（会话 / 状态 / bridge / patch）随工作空间一并清理。
+	// 只删 <owner root>/dsh/<workspaceID>，不碰其他工作空间或用户目录；
+	// 归档（Archive）只关闭进程、保留 home 以便恢复，不经过这里。
+	if owner := (OwnerRef{Type: workspace.OwnerType, ID: workspace.OwnerID}); owner.Validate() == nil {
+		if err := dshbackend.RemoveWorkspaceHome(owner.Root(s.dataDir), workspaceID); err != nil {
+			slog.Warn("workspace delete: remove dsh home failed",
+				"workspace_id", workspaceID, "error", err)
+		}
+	} else {
+		slog.Warn("workspace delete: skip dsh home cleanup for invalid owner",
+			"workspace_id", workspaceID, "owner_type", workspace.OwnerType, "owner_id", workspace.OwnerID)
 	}
 
 	if workspace.IsArchived == 1 {

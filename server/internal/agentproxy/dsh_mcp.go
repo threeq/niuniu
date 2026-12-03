@@ -208,6 +208,12 @@ func dshMcpDegradedNotice(err error) string {
 	return dshbackend.McpDegradedBanner(err)
 }
 
+// dshResumeFallbackNotice is the banner text the runtime broadcasts when a
+// requested DSH session could not be resumed and a fresh one was opened.
+func dshResumeFallbackNotice(err error) string {
+	return dshbackend.ResumeFallbackBanner(err)
+}
+
 // asString converts a JSON scalar to a string ("" when absent/non-scalar).
 func asString(v any) string {
 	switch s := v.(type) {

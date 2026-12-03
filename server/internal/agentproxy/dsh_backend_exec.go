@@ -212,6 +212,14 @@ func (s *WorkspaceSession) getOrStartDSHBackend(ctx context.Context, workDir str
 			NewOutputEvent(EventSystemInfo, dshMcpDegradedNotice(degradedErr), s.turnMsgID(), "system", s.workspaceID),
 			0)
 	}
+	// A requested resume that could not be honoured (missing session / cwd
+	// mismatch) leaves a fresh session: tell the user the prior context was
+	// not restored (design §7.4 / §12).
+	if resumeSessionID != "" && !impl.Resumed() {
+		s.persistAndBroadcast(ctx,
+			NewOutputEvent(EventSystemInfo, dshResumeFallbackNotice(impl.ResumeError()), s.turnMsgID(), "system", s.workspaceID),
+			0)
+	}
 
 	// Surface the ACP session id through the normal session-capture path so the
 	// SPA and DB agree a session is live and the next turn can resume it.

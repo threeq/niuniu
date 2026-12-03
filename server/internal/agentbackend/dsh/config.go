@@ -11,6 +11,7 @@ package dsh
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -66,7 +67,7 @@ func GenerateHome(opts HomeOptions) (HomePaths, error) {
 		return HomePaths{}, err
 	}
 
-	root := filepath.Join(opts.BaseDir, "dsh", strconv.FormatInt(opts.WorkspaceID, 10))
+	root := WorkspaceHomeRoot(opts.BaseDir, opts.WorkspaceID)
 	if abs, aerr := filepath.Abs(root); aerr == nil {
 		root = abs
 	}
@@ -118,6 +119,31 @@ func GenerateHome(opts HomeOptions) (HomePaths, error) {
 		return HomePaths{}, fmt.Errorf("dsh: generate home for workspace %d: write %s: %w", opts.WorkspaceID, paths.PatchFile, err)
 	}
 	return paths, nil
+}
+
+// WorkspaceHomeRoot is the per-workspace DSH data root: <BaseDir>/dsh/<id>/.
+// It holds home/, state/, bridge/ and patch.yml, and is deliberately outside
+// the workspace file tree so it never pollutes the checkout.
+func WorkspaceHomeRoot(baseDir string, workspaceID int64) string {
+	return filepath.Join(baseDir, "dsh", strconv.FormatInt(workspaceID, 10))
+}
+
+// RemoveWorkspaceHome deletes one workspace's DSH home tree (home/, state/,
+// bridge/, patch.yml) and nothing else. Workspace deletion calls this; archive
+// does NOT (archive only stops the process and keeps the data for resume).
+// Missing directories are success, mirroring os.RemoveAll.
+func RemoveWorkspaceHome(baseDir string, workspaceID int64) error {
+	if strings.TrimSpace(baseDir) == "" {
+		return errors.New("dsh: remove workspace home: empty base dir")
+	}
+	if workspaceID <= 0 {
+		return fmt.Errorf("dsh: remove workspace home: invalid workspace id %d", workspaceID)
+	}
+	root := WorkspaceHomeRoot(baseDir, workspaceID)
+	if err := os.RemoveAll(root); err != nil {
+		return fmt.Errorf("dsh: remove workspace home %s: %w", root, err)
+	}
+	return nil
 }
 
 // Env returns the environment slice for the DSH child process. keys maps a

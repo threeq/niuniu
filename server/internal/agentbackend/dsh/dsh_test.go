@@ -402,18 +402,6 @@ func TestCloseSettlesInFlightTurn(t *testing.T) {
 	assert.Equal(t, agentbackend.EventError, evs[len(evs)-1].Type)
 }
 
-func TestResumeRejectsMismatchedCwd(t *testing.T) {
-	ctx, cancel := ctxT(t)
-	defer cancel()
-
-	be := newBackend(t, "cwd-mismatch", func(o *Options) {
-		o.SessionID = "sess-resume"
-	})
-	err := be.Start(ctx)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "cwd")
-}
-
 func TestResumeUsesExistingSession(t *testing.T) {
 	ctx, cancel := ctxT(t)
 	defer cancel()
@@ -426,6 +414,7 @@ func TestResumeUsesExistingSession(t *testing.T) {
 	require.NoError(t, be.Start(ctx))
 	defer be.Close(ctx)
 
+	assert.True(t, be.Resumed())
 	assert.Equal(t, "sess-resume", be.SessionID())
 	ch, err := be.Prompt(ctx, agentbackend.PromptRequest{Message: "hi"})
 	require.NoError(t, err)

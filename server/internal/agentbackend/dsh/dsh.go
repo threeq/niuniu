@@ -132,6 +132,15 @@ type Backend struct {
 	closing bool
 	exited  bool
 	session string
+	// resumed records whether Start reopened Options.SessionID. When the
+	// resume attempt fails (missing session / cwd mismatch / runtime error)
+	// Start falls back to session/new and leaves resumed false so the host can
+	// tell the user the prior context was not restored.
+	resumed bool
+	// resumeErr is the failure that triggered the session/new fallback (nil
+	// when no resume was requested or it succeeded). Surfaced so the host can
+	// explain why the context was lost.
+	resumeErr error
 
 	// configOptions is DSH's raw `session/new` model/config option list.
 	configOptions json.RawMessage
@@ -249,31 +258,61 @@ func (b *Backend) Start(ctx context.Context) error {
 		return err
 	}
 	if b.opts.SessionID != "" {
-		if err := b.resumeSession(ctx, servers); err != nil {
-			_ = b.Close(context.Background())
-			return err
-		}
-	} else if err := b.createSession(ctx, servers); err != nil {
-		// MCP startup failure policy (design §12): interactive sessions degrade
-		// to a session without MCP and surface a banner; autohost fails the
-		// turn instead of silently losing niuniu's kanban/memory tools.
-		if len(servers) > 0 && !b.opts.FailOnMcpStartup {
-			retryErr := b.createSession(ctx, nil)
-			if retryErr == nil {
-				b.mu.Lock()
-				b.mcpDegraded = true
-				b.mcpErr = err
-				b.mu.Unlock()
-				slog.Warn("dsh acp: MCP startup failed; continuing without MCP servers",
-					"workDir", b.opts.WorkDir, "err", err)
-				return nil
+		if err := b.resumeSession(ctx, servers); err == nil {
+			b.mu.Lock()
+			b.resumed = true
+			b.mu.Unlock()
+			return nil
+		} else {
+			// Design §7.4 / §12: a missing session or a cwd mismatch is not a
+			// fatal start error — open a fresh session instead and let the host
+			// tell the user the prior context was not restored. A cancelled
+			// start context means the caller is going away, so do not retry.
+			if ctx.Err() != nil {
+				_ = b.Close(context.Background())
+				return err
 			}
-			_ = b.Close(context.Background())
-			return fmt.Errorf("dsh session/new with MCP failed: %v; retry without MCP failed: %w", err, retryErr)
+			slog.Warn("dsh acp: session resume failed; starting a new session",
+				"sessionID", b.opts.SessionID, "workDir", b.opts.WorkDir, "err", err)
+			b.mu.Lock()
+			b.resumeErr = err
+			b.mu.Unlock()
+			if newErr := b.createSessionWithPolicy(ctx, servers); newErr != nil {
+				_ = b.Close(context.Background())
+				return fmt.Errorf("dsh session/resume failed: %v; session/new also failed: %w", err, newErr)
+			}
+			return nil
 		}
+	}
+	if err := b.createSessionWithPolicy(ctx, servers); err != nil {
 		_ = b.Close(context.Background())
 		return err
 	}
+	return nil
+}
+
+// createSessionWithPolicy opens a new ACP session and applies the MCP
+// startup-failure policy (design §12): interactive sessions degrade to a session
+// without MCP and surface a banner; autohost fails the turn instead of silently
+// losing niuniu's kanban/memory tools.
+func (b *Backend) createSessionWithPolicy(ctx context.Context, servers []McpServer) error {
+	err := b.createSession(ctx, servers)
+	if err == nil {
+		return nil
+	}
+	if len(servers) == 0 || b.opts.FailOnMcpStartup {
+		return err
+	}
+	retryErr := b.createSession(ctx, nil)
+	if retryErr != nil {
+		return fmt.Errorf("dsh session/new with MCP failed: %v; retry without MCP failed: %w", err, retryErr)
+	}
+	b.mu.Lock()
+	b.mcpDegraded = true
+	b.mcpErr = err
+	b.mu.Unlock()
+	slog.Warn("dsh acp: MCP startup failed; continuing without MCP servers",
+		"workDir", b.opts.WorkDir, "err", err)
 	return nil
 }
 
@@ -426,6 +465,23 @@ func (b *Backend) SessionID() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.session
+}
+
+// Resumed reports whether Start reopened Options.SessionID/ResumeSessionID.
+// False means no resume was requested, or the requested session was unusable
+// (missing / cwd mismatch / runtime error) and Start opened a new session.
+func (b *Backend) Resumed() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.resumed
+}
+
+// ResumeError returns the failure that made Start fall back to session/new, or
+// nil when no resume was requested or it succeeded.
+func (b *Backend) ResumeError() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.resumeErr
 }
 
 // McpDegraded reports whether session/new failed with MCP servers configured
@@ -1222,6 +1278,18 @@ func nameValueArray(values map[string]string) []any {
 // startup failure by continuing without MCP servers.
 func McpDegradedBanner(err error) string {
 	msg := "MCP 启动失败，已降级为无 MCP 模式：看板 / 数据 / 记忆 / 收件箱工具暂不可用。"
+	if err != nil && strings.TrimSpace(err.Error()) != "" {
+		msg += "（" + err.Error() + "）"
+	}
+	return msg
+}
+
+// ResumeFallbackBanner is the user-visible notice shown when a requested
+// session could not be resumed (missing session, cwd mismatch or runtime error)
+// and the backend opened a fresh one instead. The ACP conversation history is
+// gone, while niuniu's own message/cost records remain the source of truth.
+func ResumeFallbackBanner(err error) string {
+	msg := "上下文未恢复：上次 DSH 会话不可用（会话不存在或工作目录已变化），已新建会话。"
 	if err != nil && strings.TrimSpace(err.Error()) != "" {
 		msg += "（" + err.Error() + "）"
 	}
