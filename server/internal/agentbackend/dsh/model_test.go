@@ -12,7 +12,7 @@ import (
 )
 
 func TestSelectModelOption(t *testing.T) {
-	opts := []ConfigOption{{ID: "model", Values: []ConfigValue{
+	opts := []ConfigOption{{ID: "model", Category: "model", Options: []ConfigValue{
 		{Value: `["niuniu-p12","glm-5.1"]`, Name: "GLM-5.1"},
 		{Value: `["niuniu-p13","glm-5.1"]`, Name: "GLM-5.1 (backup)"},
 	}}}
@@ -26,10 +26,10 @@ func TestSelectModelOption(t *testing.T) {
 // match, provider ids are not prefixes, and a model option is required.
 func TestSelectModelOptionExact(t *testing.T) {
 	opts := []ConfigOption{
-		{ID: "reasoning_effort", Values: []ConfigValue{
+		{ID: "reasoning_effort", Category: "model", Options: []ConfigValue{
 			{Value: `["niuniu-p12","glm-5.1"]`}, // must be ignored: wrong option id
 		}},
-		{ID: "model", Values: []ConfigValue{
+		{ID: "model", Category: "model", Options: []ConfigValue{
 			{Value: `["niuniu-p12","glm-5.1"]`},
 			{Value: `["niuniu-p120","glm-5.1"]`},
 			{Value: `["niuniu-p13","glm-5.1"]`},
@@ -63,7 +63,7 @@ func TestSelectModelOptionExact(t *testing.T) {
 func TestSelectModelOptionModelIDEncoded(t *testing.T) {
 	model := `deepseek-ai/DeepSeek-R1 "preview"`
 	value := ModelOptionValue(7, model)
-	opts := []ConfigOption{{ID: "model", Values: []ConfigValue{{Value: value}}}}
+	opts := []ConfigOption{{ID: "model", Category: "model", Options: []ConfigValue{{Value: value}}}}
 
 	got, ok := SelectModelOption(opts, 7, model)
 	require.True(t, ok)
@@ -75,11 +75,36 @@ func TestSelectModelOptionModelIDEncoded(t *testing.T) {
 // matches exactly, and the original string is echoed back.
 func TestSelectModelOptionWhitespaceTolerated(t *testing.T) {
 	const value = `[ "niuniu-p13" , "glm-5.1" ]`
-	opts := []ConfigOption{{ID: "model", Values: []ConfigValue{{Value: value}}}}
+	opts := []ConfigOption{{ID: "model", Category: "model", Options: []ConfigValue{{Value: value}}}}
 
 	got, ok := SelectModelOption(opts, 13, "glm-5.1")
 	require.True(t, ok)
 	assert.Equal(t, value, got)
+}
+
+// TestParseConfigOptionsRealDSHShape pins the wire shape T6 reports for DSH:
+// {id, name, category, options:[{value, name}]}. The selectable list lives in
+// `options`, not `values`.
+func TestParseConfigOptionsRealDSHShape(t *testing.T) {
+	raw := []byte(`[
+		{"id":"model","name":"Model","category":"model","options":[
+			{"value":"[\"niuniu-p12\",\"glm-5.1\"]","name":"GLM-5.1"},
+			{"value":"[\"niuniu-p13\",\"glm-5.1\"]","name":"GLM-5.1 (backup)"}
+		]},
+		{"id":"reasoning_effort","name":"Reasoning","category":"model","options":[
+			{"value":"high","name":"High"}
+		]}
+	]`)
+	opts, err := parseConfigOptions(raw)
+	require.NoError(t, err)
+	require.Len(t, opts, 2)
+	assert.Equal(t, "model", opts[0].ID)
+	assert.Equal(t, "model", opts[0].Category)
+	require.Len(t, opts[0].Options, 2)
+
+	got, ok := SelectModelOption(opts, 13, "glm-5.1")
+	require.True(t, ok)
+	assert.Equal(t, `["niuniu-p13","glm-5.1"]`, got)
 }
 
 func processPID(b *Backend) int {

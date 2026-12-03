@@ -67,9 +67,10 @@ func appendMarker(path, line string) {
 
 var configOptions = []any{
 	map[string]any{
-		"id":   "model",
-		"name": "Model",
-		"values": []any{
+		"id":       "model",
+		"name":     "Model",
+		"category": "model",
+		"options": []any{
 			map[string]any{"value": `["niuniu-p12","glm-5.1"]`, "name": "GLM-5.1"},
 			map[string]any{"value": `["niuniu-p13","glm-5.1"]`, "name": "GLM-5.1 (backup)"},
 		},

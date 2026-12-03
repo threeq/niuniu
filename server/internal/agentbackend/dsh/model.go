@@ -19,8 +19,11 @@ const ModelConfigID = "model"
 type ConfigOption struct {
 	ID          string        `json:"id"`
 	Name        string        `json:"name,omitempty"`
+	Category    string        `json:"category,omitempty"`
 	Description string        `json:"description,omitempty"`
-	Values      []ConfigValue `json:"values"`
+	// Options is the selectable value list. This is the field DSH's ACP
+	// `configOptions` actually uses (a `values` array is NOT emitted).
+	Options []ConfigValue `json:"options"`
 }
 
 // ConfigValue is one selectable value of a ConfigOption. For the `model`
@@ -62,7 +65,7 @@ func SelectModelOption(options []ConfigOption, providerID int64, modelID string)
 		if opt.ID != ModelConfigID {
 			continue
 		}
-		for _, v := range opt.Values {
+		for _, v := range opt.Options {
 			if v.Value == want {
 				return v.Value, true
 			}
@@ -105,11 +108,11 @@ func describeModelOptions(options []ConfigOption) string {
 		if opt.ID != ModelConfigID {
 			continue
 		}
-		if len(opt.Values) == 0 {
+		if len(opt.Options) == 0 {
 			return "(model option present but no values)"
 		}
 		out := ""
-		for i, v := range opt.Values {
+		for i, v := range opt.Options {
 			if i > 0 {
 				out += ", "
 			}
