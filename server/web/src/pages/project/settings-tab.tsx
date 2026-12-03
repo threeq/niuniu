@@ -27,6 +27,7 @@ import { useUpdateProjectStatus, useUpdateProjectColor } from '@/lib/hooks/use-p
 import { DeleteProjectDialog } from '@/components/dialogs/delete-project-dialog';
 import { ProjectColorPicker } from '@/components/shared/project-color-picker';
 import { DEFAULT_CLI_TYPE, cliTypeOptionsFor } from '@/lib/cli-types';
+import { useAvailableCliTypes } from '@/lib/hooks/use-cli-availability';
 
 type SettingsSection = 'basic' | 'repos' | 'labels' | 'board' | 'intake' | 'completion' | 'externalSources' | 'imbot' | 'cleanup' | 'danger';
 
@@ -50,6 +51,7 @@ export function ProjectSettingsTab({ projectId, initialSection, onIntakeDirtyCha
   const { t } = useTranslation(['projects', 'presets']);
   const { t: tIntake } = useTranslation('intake');
   const [intakeDirty, setIntakeDirty] = useState(false);
+  const availableCliTypes = useAvailableCliTypes();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const updateStatus = useUpdateProjectStatus();
@@ -329,7 +331,7 @@ export function ProjectSettingsTab({ projectId, initialSection, onIntakeDirtyCha
               {/* Driven by the shared selectable list so a newly supported
                   engine cannot be offered on the create-project dialog yet be
                   missing here. A hidden current value (niuniu) still renders. */}
-              {cliTypeOptionsFor(project.default_cli_type ?? DEFAULT_CLI_TYPE).map((opt) => (
+              {cliTypeOptionsFor(project.default_cli_type ?? DEFAULT_CLI_TYPE, availableCliTypes).map((opt) => (
                 <option key={opt} value={opt}>{t(`issue.workspace.cliType.${opt}`)}</option>
               ))}
             </select>

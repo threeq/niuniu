@@ -27,10 +27,11 @@ export const SELECTABLE_CLI_TYPES: readonly CliType[] = CLI_TYPES.filter(
 // Options for a picker that may be EDITING an existing value: a hidden engine
 // (currently `niuniu`) stays visible as the current selection so an existing
 // project/workspace can still display — and keep — its engine.
-export function cliTypeOptionsFor(current: CliType): readonly CliType[] {
-  return SELECTABLE_CLI_TYPES.includes(current)
-    ? SELECTABLE_CLI_TYPES
-    : [current, ...SELECTABLE_CLI_TYPES]
+export function cliTypeOptionsFor(
+  current: CliType,
+  available: readonly CliType[] = SELECTABLE_CLI_TYPES,
+): readonly CliType[] {
+  return available.includes(current) ? available : [current, ...available]
 }
 
 export const DEFAULT_CLI_TYPE: CliType = 'claude'
@@ -50,14 +51,18 @@ export function isCliType(value: string): value is CliType {
 // pickers wrap onto multiple rows — Up/Down there is as natural as Left/Right,
 // and treating them as one linear sequence keeps every option reachable
 // regardless of how many columns the current breakpoint renders.
-export function cliTypeForArrowKey(current: CliType, key: string): CliType | null {
-  const i = SELECTABLE_CLI_TYPES.indexOf(current)
+export function cliTypeForArrowKey(
+  current: CliType,
+  key: string,
+  options: readonly CliType[] = SELECTABLE_CLI_TYPES,
+): CliType | null {
+  const i = options.indexOf(current)
   if (i < 0) return null
   if (key === 'ArrowRight' || key === 'ArrowDown') {
-    return SELECTABLE_CLI_TYPES[(i + 1) % SELECTABLE_CLI_TYPES.length]
+    return options[(i + 1) % options.length]
   }
   if (key === 'ArrowLeft' || key === 'ArrowUp') {
-    return SELECTABLE_CLI_TYPES[(i - 1 + SELECTABLE_CLI_TYPES.length) % SELECTABLE_CLI_TYPES.length]
+    return options[(i - 1 + options.length) % options.length]
   }
   return null
 }
