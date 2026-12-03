@@ -79,6 +79,7 @@ var configOptions = []any{
 func main() {
 	mode := os.Getenv("FAKEDSH_MODE")
 	mcpMarker := os.Getenv("FAKEDSH_MCP_MARKER")
+	promptMarker := os.Getenv("FAKEDSH_PROMPT_MARKER")
 	closeMarker := os.Getenv("FAKEDSH_CLOSE_MARKER")
 	argsMarker := os.Getenv("FAKEDSH_ARGS_MARKER")
 	appendMarker(argsMarker, strings.Join(os.Args[1:], " "))
@@ -159,6 +160,10 @@ func main() {
 				}
 			}
 			appendMarker(mcpMarker, strings.Join(names, ","))
+			if mode == "mcp-error" && len(names) > 0 {
+				rpcErr(msg.ID, -32002, "mcp server failed to start")
+				continue
+			}
 			result(msg.ID, map[string]any{
 				"sessionId":     sessionID,
 				"configOptions": configOptions,
@@ -202,6 +207,18 @@ func main() {
 			result(msg.ID, map[string]any{})
 
 		case "session/prompt":
+			var p struct {
+				Prompt []struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"prompt"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			for _, b := range p.Prompt {
+				if b.Type == "text" || b.Text != "" {
+					appendMarker(promptMarker, b.Text)
+				}
+			}
 			go runTurn(msg.ID, sessionID, mode, permDecision, cancelCh)
 
 		case "session/cancel":

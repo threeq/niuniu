@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,6 +69,18 @@ type Options struct {
 	// session/new (or session/resume).
 	McpServers []McpServer
 
+	// FailOnMcpStartup controls what happens when session/new fails while MCP
+	// servers are configured. false (interactive default) retries session/new
+	// without MCP servers, keeps the backend usable and exposes the failure via
+	// McpDegraded/McpStartupError so the host can show a banner. true
+	// (autohost) returns the failure from Start so the unattended turn fails
+	// instead of silently running without niuniu's tools.
+	FailOnMcpStartup bool
+
+	// PromptPrefix is prepended once to the first user turn (scene prompt
+	// fragments). It is not re-sent on later turns of the same session.
+	PromptPrefix string
+
 	// PermissionMode is niuniu's permission mode; it feeds the sandbox/approval
 	// policy in permission.go. Empty behaves like "default".
 	PermissionMode string
@@ -81,13 +94,30 @@ type Options struct {
 	HandshakeTimeout time.Duration
 }
 
-// McpServer is an MCP server definition in the ACP `mcpServers` shape.
+// McpServer is an MCP server definition in the ACP `mcpServers` shape. Exactly
+// one of Command (stdio) or URL (HTTP) must be set. Type may be left empty to
+// infer the transport, but SSE is never supported.
 type McpServer struct {
 	Name    string
 	Command string
 	Args    []string
 	Env     map[string]string
+	// URL is the HTTP endpoint for a streamable-HTTP MCP server.
+	URL string
+	// Headers are extra HTTP headers for an HTTP MCP server.
+	Headers map[string]string
+	// Type optionally declares the transport: "stdio", "http" or "sse".
+	// Empty is inferred from Command/URL. "sse" is rejected by
+	// [ValidateMcpServers] because ACP's SSE transport is not supported.
+	Type string
 }
+
+// MCP transport names understood by [ValidateMcpServers].
+const (
+	McpTransportStdio = "stdio"
+	McpTransportHTTP  = "http"
+	McpTransportSSE   = "sse"
+)
 
 // Backend is the agentbackend.Backend implementation for DSH over ACP. Create
 // with [New]; safe for one in-flight Prompt at a time.
@@ -120,6 +150,15 @@ type Backend struct {
 	// openToolCalls tracks tool calls opened by `tool_call` so a later
 	// `tool_call_update` can be emitted as a tool_result carrying the right name.
 	openToolCalls map[string]string
+
+	// prompted flips false→true on the first Prompt so PromptPrefix is sent
+	// exactly once for the session.
+	prompted bool
+	// mcpDegraded/mcpErr record a session/new MCP failure that was survived by
+	// retrying without MCP servers (interactive mode).
+	mcpDegraded   bool
+	mcpErr        error
+	mcpNoticeSent bool
 
 	seq atomic.Int64
 }
@@ -165,6 +204,13 @@ func (b *Backend) Start(ctx context.Context) error {
 	}
 	b.mu.Unlock()
 
+	// Validate before spawning: an unsupported transport (SSE) or a malformed
+	// entry must be a clear error, not a confusing handshake failure.
+	servers, err := normalizeMcpServers(b.opts.McpServers)
+	if err != nil {
+		return err
+	}
+
 	args := []string{"--profile", b.opts.Profile}
 	args = append(args, b.opts.Args...)
 
@@ -203,11 +249,28 @@ func (b *Backend) Start(ctx context.Context) error {
 		return err
 	}
 	if b.opts.SessionID != "" {
-		if err := b.resumeSession(ctx); err != nil {
+		if err := b.resumeSession(ctx, servers); err != nil {
 			_ = b.Close(context.Background())
 			return err
 		}
-	} else if err := b.createSession(ctx); err != nil {
+	} else if err := b.createSession(ctx, servers); err != nil {
+		// MCP startup failure policy (design §12): interactive sessions degrade
+		// to a session without MCP and surface a banner; autohost fails the
+		// turn instead of silently losing niuniu's kanban/memory tools.
+		if len(servers) > 0 && !b.opts.FailOnMcpStartup {
+			retryErr := b.createSession(ctx, nil)
+			if retryErr == nil {
+				b.mu.Lock()
+				b.mcpDegraded = true
+				b.mcpErr = err
+				b.mu.Unlock()
+				slog.Warn("dsh acp: MCP startup failed; continuing without MCP servers",
+					"workDir", b.opts.WorkDir, "err", err)
+				return nil
+			}
+			_ = b.Close(context.Background())
+			return fmt.Errorf("dsh session/new with MCP failed: %v; retry without MCP failed: %w", err, retryErr)
+		}
 		_ = b.Close(context.Background())
 		return err
 	}
@@ -258,10 +321,10 @@ func (b *Backend) authenticate(ctx context.Context) error {
 	return nil
 }
 
-func (b *Backend) createSession(ctx context.Context) error {
+func (b *Backend) createSession(ctx context.Context, servers []McpServer) error {
 	params := newSessionParams{
 		Cwd:        b.opts.WorkDir,
-		McpServers: mcpServersParam(b.opts.McpServers),
+		McpServers: mcpServersParam(servers),
 	}
 	resp, err := b.request(ctx, "session/new", params, b.opts.HandshakeTimeout)
 	if err != nil {
@@ -282,7 +345,7 @@ func (b *Backend) createSession(ctx context.Context) error {
 }
 
 // resumeSession reopens a persisted session, enforcing DSH's cwd-match rule.
-func (b *Backend) resumeSession(ctx context.Context) error {
+func (b *Backend) resumeSession(ctx context.Context, servers []McpServer) error {
 	sessions, err := b.listSessions(ctx)
 	if err != nil {
 		// Older/limited builds may not expose session/list. The runtime still
@@ -309,7 +372,7 @@ func (b *Backend) resumeSession(ctx context.Context) error {
 	resp, err := b.request(ctx, "session/resume", resumeSessionParams{
 		SessionID:  b.opts.SessionID,
 		Cwd:        b.opts.WorkDir,
-		McpServers: mcpServersParam(b.opts.McpServers),
+		McpServers: mcpServersParam(servers),
 	}, b.opts.HandshakeTimeout)
 	if err != nil {
 		return err
@@ -363,6 +426,23 @@ func (b *Backend) SessionID() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.session
+}
+
+// McpDegraded reports whether session/new failed with MCP servers configured
+// and the backend recovered by opening the session without them. When true,
+// McpStartupError carries the original failure for the host's banner.
+func (b *Backend) McpDegraded() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.mcpDegraded
+}
+
+// McpStartupError returns the MCP startup failure that triggered degraded mode,
+// or nil when MCP started normally / was not configured.
+func (b *Backend) McpStartupError() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.mcpErr
 }
 
 // ConfigOptions returns the raw `session/new` config option list (model mapping
@@ -639,9 +719,23 @@ func (b *Backend) Prompt(ctx context.Context, req agentbackend.PromptRequest) (<
 	b.active = active
 	b.activeDone = turnDone
 	sessionID := b.session
+	prefix := ""
+	if !b.prompted {
+		prefix = strings.TrimSpace(b.opts.PromptPrefix)
+		b.prompted = true
+	}
+	notice := ""
+	if b.mcpDegraded && !b.mcpNoticeSent {
+		notice = McpDegradedBanner(b.mcpErr)
+		b.mcpNoticeSent = true
+	}
 	b.mu.Unlock()
 
-	blocks := promptBlocks(req)
+	if notice != "" {
+		b.emit(agentbackend.Event{Type: agentbackend.EventNotice, Text: notice})
+	}
+
+	blocks := promptBlocks(req, prefix)
 	go func() {
 		// No timeout: a turn legitimately runs for many minutes. Cancellation
 		// arrives via ctx (below) or Abort.
@@ -881,8 +975,14 @@ func (b *Backend) finishTurn(ev agentbackend.Event) {
 // --- helpers ---
 
 // promptBlocks renders a prompt as ACP content blocks (text + optional images).
-func promptBlocks(req agentbackend.PromptRequest) []any {
-	blocks := []any{map[string]any{"type": "text", "text": req.Message}}
+// prefix (scene prompt fragments) is folded into the first text block; callers
+// pass it only for the session's first turn.
+func promptBlocks(req agentbackend.PromptRequest, prefix string) []any {
+	text := req.Message
+	if prefix != "" {
+		text = prefix + "\n\n" + text
+	}
+	blocks := []any{map[string]any{"type": "text", "text": text}}
 	for _, img := range req.Images {
 		if img.Data == "" {
 			continue
@@ -908,28 +1008,144 @@ func imageBlock(data string) map[string]any {
 	return map[string]any{"type": "image", "data": data}
 }
 
-// mcpServersParam renders MCP servers in the ACP `mcpServers` shape.
+// ValidateMcpServers checks that every entry uses a transport ACP supports.
+// stdio (Command) and streamable HTTP (URL) are accepted; SSE is rejected
+// explicitly because DSH does not support it (design §9.1).
+func ValidateMcpServers(servers []McpServer) error {
+	seen := make(map[string]struct{}, len(servers))
+	for i, s := range servers {
+		name := strings.TrimSpace(s.Name)
+		if name == "" {
+			return fmt.Errorf("mcp servers[%d]: name is required", i)
+		}
+		if _, dup := seen[name]; dup {
+			return fmt.Errorf("mcp server %q: duplicate name", name)
+		}
+		seen[name] = struct{}{}
+
+		transport, err := mcpTransport(s)
+		if err != nil {
+			return fmt.Errorf("mcp server %q: %w", name, err)
+		}
+		switch transport {
+		case McpTransportSSE:
+			return fmt.Errorf("mcp server %q: SSE transport is not supported; use stdio or HTTP", name)
+		case McpTransportHTTP:
+			u, err := url.Parse(strings.TrimSpace(s.URL))
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return fmt.Errorf("mcp server %q: URL must be an absolute http(s) URL, got %q", name, s.URL)
+			}
+			if strings.TrimSpace(s.Command) != "" {
+				return fmt.Errorf("mcp server %q: URL and command are mutually exclusive", name)
+			}
+		case McpTransportStdio:
+			if strings.TrimSpace(s.Command) == "" {
+				return fmt.Errorf("mcp server %q: command is required for stdio", name)
+			}
+			if strings.TrimSpace(s.URL) != "" {
+				return fmt.Errorf("mcp server %q: URL and command are mutually exclusive", name)
+			}
+		default:
+			return fmt.Errorf("mcp server %q: unknown transport %q", name, transport)
+		}
+	}
+	return nil
+}
+
+// normalizeMcpServers validates a server set and trims the fields used on the
+// wire. It does not mutate the caller's slice.
+func normalizeMcpServers(servers []McpServer) ([]McpServer, error) {
+	if err := ValidateMcpServers(servers); err != nil {
+		return nil, err
+	}
+	out := make([]McpServer, 0, len(servers))
+	for _, s := range servers {
+		if transport, _ := mcpTransport(s); transport == McpTransportHTTP {
+			s.Type = McpTransportHTTP
+		} else {
+			s.Type = McpTransportStdio
+		}
+		s.Name = strings.TrimSpace(s.Name)
+		s.Command = strings.TrimSpace(s.Command)
+		s.URL = strings.TrimSpace(s.URL)
+		out = append(out, s)
+	}
+	return out, nil
+}
+
+// mcpTransport resolves an entry's transport, inferring it from Command/URL
+// when Type is empty. An unrecognized explicit Type is an error.
+func mcpTransport(s McpServer) (string, error) {
+	transport := strings.ToLower(strings.TrimSpace(s.Type))
+	switch transport {
+	case McpTransportStdio, McpTransportHTTP, McpTransportSSE:
+		return transport, nil
+	case "":
+	default:
+		return "", fmt.Errorf("unsupported transport %q", s.Type)
+	}
+	if strings.TrimSpace(s.URL) != "" {
+		return McpTransportHTTP, nil
+	}
+	if strings.TrimSpace(s.Command) != "" {
+		return McpTransportStdio, nil
+	}
+	return "", errors.New("either command (stdio) or url (HTTP) is required")
+}
+
+// mcpServersParam renders MCP servers in the ACP `mcpServers` shape. Stdio
+// entries carry command/args/env; HTTP entries carry url/headers. Env and
+// headers are name/value arrays per the ACP schema, not JSON objects.
 func mcpServersParam(servers []McpServer) []any {
 	out := make([]any, 0, len(servers))
 	for _, s := range servers {
-		entry := map[string]any{
-			"name":    s.Name,
-			"command": s.Command,
+		transport, err := mcpTransport(s)
+		if err != nil || transport == McpTransportSSE {
+			// Start validates before this point; skip a malformed entry rather
+			// than sending a shape DSH cannot parse.
+			continue
 		}
+		entry := map[string]any{"name": s.Name}
+		if transport == McpTransportHTTP {
+			// ACP's HTTP variant is discriminated by `type`; SSE uses the same
+			// url/headers shape but is rejected before this point.
+			entry["type"] = McpTransportHTTP
+			entry["url"] = s.URL
+			if len(s.Headers) > 0 {
+				entry["headers"] = nameValueArray(s.Headers)
+			}
+			out = append(out, entry)
+			continue
+		}
+		entry["command"] = s.Command
 		if len(s.Args) > 0 {
 			entry["args"] = s.Args
 		}
 		if len(s.Env) > 0 {
-			// ACP expresses env as a name/value array, not an object.
-			envArr := make([]any, 0, len(s.Env))
-			for k, v := range s.Env {
-				envArr = append(envArr, map[string]any{"name": k, "value": v})
-			}
-			entry["env"] = envArr
+			entry["env"] = nameValueArray(s.Env)
 		}
 		out = append(out, entry)
 	}
 	return out
+}
+
+// nameValueArray renders a map as ACP's [{name,value}] array.
+func nameValueArray(values map[string]string) []any {
+	out := make([]any, 0, len(values))
+	for k, v := range values {
+		out = append(out, map[string]any{"name": k, "value": v})
+	}
+	return out
+}
+
+// McpDegradedBanner is the user-visible notice shown when DSH survived an MCP
+// startup failure by continuing without MCP servers.
+func McpDegradedBanner(err error) string {
+	msg := "MCP 启动失败，已降级为无 MCP 模式：看板 / 数据 / 记忆 / 收件箱工具暂不可用。"
+	if err != nil && strings.TrimSpace(err.Error()) != "" {
+		msg += "（" + err.Error() + "）"
+	}
+	return msg
 }
 
 // compactJSON returns raw when valid JSON, else "{}" — so tool input/output is
