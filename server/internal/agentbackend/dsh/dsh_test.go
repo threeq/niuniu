@@ -517,3 +517,28 @@ func TestMcpServersParamShape(t *testing.T) {
 	require.Len(t, envArr, 1)
 	assert.Equal(t, "NIUNIU_MCP_TOKEN", envArr[0].(map[string]any)["name"])
 }
+
+// TestResumeSessionIDAlias: hosts may name the resume intent explicitly; the
+// alias must drive the same resume path as SessionID.
+func TestResumeSessionIDAlias(t *testing.T) {
+	be := New(Options{ResumeSessionID: "sess-alias"})
+	assert.Equal(t, "sess-alias", be.opts.SessionID)
+
+	be2 := New(Options{SessionID: "sess-primary", ResumeSessionID: "sess-alias"})
+	assert.Equal(t, "sess-primary", be2.opts.SessionID, "SessionID wins when both are set")
+}
+
+// TestDSHHomeEnvInjection: DSHHome is a convenience over Env; an explicit
+// DSH_HOME in Env (e.g. from HomePaths.Env) must win.
+func TestDSHHomeEnvInjection(t *testing.T) {
+	be := New(Options{DSHHome: "/tmp/dsh-home"})
+	assert.Contains(t, be.buildEnv(), "DSH_HOME=/tmp/dsh-home")
+
+	be2 := New(Options{
+		DSHHome: "/tmp/ignored",
+		Env:     []string{"DSH_HOME=/tmp/explicit"},
+	})
+	env := be2.buildEnv()
+	assert.Contains(t, env, "DSH_HOME=/tmp/explicit")
+	assert.NotContains(t, env, "DSH_HOME=/tmp/ignored")
+}

@@ -51,9 +51,18 @@ type Options struct {
 	// NIUNIU_DSH_KEY_P<id>, NIUNIU_DSH_STATE, ...).
 	Env []string
 
+	// DSHHome, when set, is injected as DSH_HOME=... unless Env already carries
+	// a DSH_HOME entry. Hosts may instead pass the full slice from
+	// HomePaths.Env(keys) through Env; both forms are supported.
+	DSHHome string
+
 	// SessionID, when set, resumes an existing ACP session instead of creating
 	// a new one. The cwd must match the original session.
 	SessionID string
+
+	// ResumeSessionID is an alias for SessionID, kept so host integration code
+	// can name the intent explicitly. SessionID wins when both are set.
+	ResumeSessionID string
 
 	// McpServers are MCP servers DSH consumes as a client, handed over at
 	// session/new (or session/resume).
@@ -128,6 +137,9 @@ func New(opts Options) *Backend {
 	}
 	if opts.Profile == "" {
 		opts.Profile = DefaultProfile
+	}
+	if opts.SessionID == "" {
+		opts.SessionID = opts.ResumeSessionID
 	}
 	if opts.HandshakeTimeout <= 0 {
 		opts.HandshakeTimeout = DefaultHandshakeTimeout
@@ -205,7 +217,22 @@ func (b *Backend) Start(ctx context.Context) error {
 // buildEnv composes the child environment. A non-nil cmd.Env REPLACES the
 // child's whole environment, so seed from os.Environ() or DSH loses PATH/HOME.
 func (b *Backend) buildEnv() []string {
-	return append(os.Environ(), b.opts.Env...)
+	env := append(os.Environ(), b.opts.Env...)
+	if b.opts.DSHHome != "" && !hasEnvKey(env, "DSH_HOME") {
+		env = append(env, "DSH_HOME="+b.opts.DSHHome)
+	}
+	return env
+}
+
+// hasEnvKey reports whether env already contains a KEY=... entry.
+func hasEnvKey(env []string, key string) bool {
+	prefix := key + "="
+	for _, kv := range env {
+		if strings.HasPrefix(kv, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *Backend) initialize(ctx context.Context) error {
