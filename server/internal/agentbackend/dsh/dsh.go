@@ -373,6 +373,76 @@ func (b *Backend) ConfigOptions() json.RawMessage {
 	return append(json.RawMessage(nil), b.configOptions...)
 }
 
+// SetModel switches the session's active model to the exact
+// (providerID, modelID) pairing offered by DSH. It sends
+// `session/set_config_option` on the EXISTING process — DSH applies the change
+// in place, so the backend and its conversation are never rebuilt (design
+// §3.2 / §5.5).
+//
+// A pairing that the session did not offer is an explicit error: this method
+// never guesses a "close enough" option. A request timeout or a JSON-RPC error
+// is returned to the caller and never swallowed into a silent fallback.
+func (b *Backend) SetModel(ctx context.Context, providerID int64, modelID string) error {
+	if providerID <= 0 {
+		return fmt.Errorf("dsh: invalid provider id %d", providerID)
+	}
+	if modelID == "" {
+		return errors.New("dsh: model id is empty")
+	}
+
+	b.mu.Lock()
+	if !b.started || b.closed || b.exited {
+		b.mu.Unlock()
+		return errors.New("dsh backend not started")
+	}
+	sessionID := b.session
+	raw := append(json.RawMessage(nil), b.configOptions...)
+	b.mu.Unlock()
+
+	if sessionID == "" {
+		return errors.New("dsh: session not created")
+	}
+	options, err := parseConfigOptions(raw)
+	if err != nil {
+		return err
+	}
+	value, ok := SelectModelOption(options, providerID, modelID)
+	if !ok {
+		return fmt.Errorf("dsh: no model config option matches provider %d (%s) / model %q; offered: %s",
+			providerID, ProviderTag(providerID), modelID, describeModelOptions(options))
+	}
+
+	resp, err := b.request(ctx, "session/set_config_option", setConfigOptionParams{
+		SessionID: sessionID,
+		ConfigID:  ModelConfigID,
+		Value:     value,
+	}, b.opts.HandshakeTimeout)
+	if err != nil {
+		return fmt.Errorf("dsh: switch model to %s / %s: %w", ProviderTag(providerID), modelID, err)
+	}
+
+	var result setConfigOptionResult
+	if err := json.Unmarshal(resp, &result); err == nil {
+		b.applyConfigOptions(result.ConfigOptions)
+	}
+	return nil
+}
+
+// applyConfigOptions replaces the cached option list when DSH reports a
+// refreshed one (set_config_option response or config_option_update).
+func (b *Backend) applyConfigOptions(raw json.RawMessage) {
+	if len(raw) == 0 {
+		return
+	}
+	if _, err := parseConfigOptions(raw); err != nil {
+		slog.Warn("dsh acp: ignoring malformed configOptions update", "err", err)
+		return
+	}
+	b.mu.Lock()
+	b.configOptions = append(json.RawMessage(nil), raw...)
+	b.mu.Unlock()
+}
+
 // Usage reports the latest DSH context pressure (used/size). It is NOT billable
 // token accounting (design §3.3).
 func (b *Backend) Usage() (used, size int64) {
@@ -471,8 +541,15 @@ func (b *Backend) handleNotification(raw []byte, method string) {
 	switch method {
 	case "session/update":
 		b.handleSessionUpdate(raw)
-	case "config_option_update", "$/progress":
-		// Config sync / progress are informational; no neutral event exists.
+	case "config_option_update":
+		var top struct {
+			Params configOptionUpdateNotification `json:"params"`
+		}
+		if err := json.Unmarshal(raw, &top); err == nil {
+			b.applyConfigOptions(top.Params.ConfigOptions)
+		}
+	case "$/progress":
+		// Progress is informational; no neutral event exists.
 	}
 }
 
@@ -531,8 +608,11 @@ func (b *Backend) handleSessionUpdate(raw []byte) {
 		b.contextUsed = upd.Used
 		b.contextSize = upd.Size
 		b.mu.Unlock()
-	case "user_message_chunk", "config_option_update", "available_commands_update",
-		"current_mode_update", "plan":
+	case "config_option_update":
+		// Keep the cached option list current so a later SetModel matches
+		// against what DSH currently offers (design §3.2).
+		b.applyConfigOptions(upd.ConfigOptions)
+	case "user_message_chunk", "available_commands_update", "current_mode_update", "plan":
 		// No neutral event for these.
 	}
 }

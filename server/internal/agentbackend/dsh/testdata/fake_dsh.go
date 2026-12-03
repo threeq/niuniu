@@ -81,6 +81,7 @@ func main() {
 	mcpMarker := os.Getenv("FAKEDSH_MCP_MARKER")
 	closeMarker := os.Getenv("FAKEDSH_CLOSE_MARKER")
 	argsMarker := os.Getenv("FAKEDSH_ARGS_MARKER")
+	configMarker := os.Getenv("FAKEDSH_CONFIG_MARKER")
 	appendMarker(argsMarker, strings.Join(os.Args[1:], " "))
 
 	// permDecision receives the client's answer to session/request_permission.
@@ -200,6 +201,30 @@ func main() {
 		case "session/close":
 			appendMarker(closeMarker, "closed")
 			result(msg.ID, map[string]any{})
+
+		case "session/set_config_option":
+			var p struct {
+				SessionID string `json:"sessionId"`
+				ConfigID  string `json:"configId"`
+				Value     string `json:"value"`
+			}
+			_ = json.Unmarshal(msg.Params, &p)
+			switch mode {
+			case "set-config-error":
+				rpcErr(msg.ID, -32002, "model not available")
+				continue
+			case "set-config-silent":
+				// Deliberately never answer: the host must time out rather
+				// than assume success.
+				continue
+			}
+			appendMarker(configMarker, p.ConfigID+"="+p.Value)
+			// Real DSH refreshes the option list after a switch.
+			notify("config_option_update", map[string]any{
+				"sessionId":     p.SessionID,
+				"configOptions": configOptions,
+			})
+			result(msg.ID, map[string]any{"configOptions": configOptions})
 
 		case "session/prompt":
 			go runTurn(msg.ID, sessionID, mode, permDecision, cancelCh)

@@ -1,0 +1,124 @@
+package dsh
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+)
+
+// ModelConfigID is the ACP config-option id that selects the active model
+// (design §3.2). DSH reports the selectable models in the `configOptions`
+// array returned by `session/new` / `session/resume`.
+const ModelConfigID = "model"
+
+// ConfigOption is one entry of DSH's `configOptions` array.
+//
+// The `model` option is the only one niuniu drives today; other options (for
+// example `reasoning_effort`) are read-only for display in this first release
+// (design §3.2).
+type ConfigOption struct {
+	ID          string        `json:"id"`
+	Name        string        `json:"name,omitempty"`
+	Description string        `json:"description,omitempty"`
+	Values      []ConfigValue `json:"values"`
+}
+
+// ConfigValue is one selectable value of a ConfigOption. For the `model`
+// option DSH hands back an opaque string whose (documented) shape is
+// `["provider-id","model-id"]` — for example `["niuniu-p13","glm-5.1"]`.
+type ConfigValue struct {
+	Value       string `json:"value"`
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+// ModelOptionValue renders the exact opaque value DSH uses for a
+// provider/model pair. json.Marshal is used instead of string formatting so
+// model ids containing quotes, backslashes, slashes or non-ASCII characters
+// still match DSH's encoded value byte for byte.
+func ModelOptionValue(providerID int64, modelID string) string {
+	encoded, _ := json.Marshal([]string{ProviderTag(providerID), modelID})
+	return string(encoded)
+}
+
+// ProviderTag is the provider half of a DSH model option value.
+func ProviderTag(providerID int64) string {
+	return "niuniu-p" + strconv.FormatInt(providerID, 10)
+}
+
+// SelectModelOption finds the `model` option value that exactly matches
+// providerID + modelID. It never guesses: an empty result with ok=false means
+// the session did not offer that pairing.
+//
+// Matching is exact on BOTH halves. The fast path compares against the
+// canonical value; a value that decodes to the same two-element array is also
+// accepted (DSH may re-encode the opaque value with different whitespace). The
+// original DSH value is always returned so it can be echoed verbatim to
+// `session/set_config_option`.
+func SelectModelOption(options []ConfigOption, providerID int64, modelID string) (string, bool) {
+	provider := ProviderTag(providerID)
+	want := ModelOptionValue(providerID, modelID)
+	for _, opt := range options {
+		if opt.ID != ModelConfigID {
+			continue
+		}
+		for _, v := range opt.Values {
+			if v.Value == want {
+				return v.Value, true
+			}
+			if optionValueMatches(v.Value, provider, modelID) {
+				return v.Value, true
+			}
+		}
+	}
+	return "", false
+}
+
+// optionValueMatches decodes a `["provider","model"]` option value and
+// compares both halves exactly.
+func optionValueMatches(value, provider, modelID string) bool {
+	var parts []string
+	if err := json.Unmarshal([]byte(value), &parts); err != nil {
+		return false
+	}
+	return len(parts) == 2 && parts[0] == provider && parts[1] == modelID
+}
+
+// parseConfigOptions decodes a raw `configOptions` payload. An empty payload
+// yields no options rather than an error so callers can report a precise
+// "session offered none" diagnostic.
+func parseConfigOptions(raw json.RawMessage) ([]ConfigOption, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var options []ConfigOption
+	if err := json.Unmarshal(raw, &options); err != nil {
+		return nil, fmt.Errorf("dsh: decode configOptions: %w", err)
+	}
+	return options, nil
+}
+
+// describeModelOptions renders the offered model values for an error message,
+// so a mismatch is actionable instead of mysterious.
+func describeModelOptions(options []ConfigOption) string {
+	for _, opt := range options {
+		if opt.ID != ModelConfigID {
+			continue
+		}
+		if len(opt.Values) == 0 {
+			return "(model option present but no values)"
+		}
+		out := ""
+		for i, v := range opt.Values {
+			if i > 0 {
+				out += ", "
+			}
+			out += v.Value
+			if v.Name != "" {
+				out += " (" + v.Name + ")"
+			}
+		}
+		return out
+	}
+	return "(no model config option)"
+}

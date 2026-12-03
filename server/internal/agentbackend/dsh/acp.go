@@ -88,6 +88,18 @@ type closeSessionParams struct {
 	SessionID string `json:"sessionId"`
 }
 
+// setConfigOptionParams updates one session config option (`model` today).
+// The value is the opaque string DSH itself offered in `configOptions`.
+type setConfigOptionParams struct {
+	SessionID string `json:"sessionId"`
+	ConfigID  string `json:"configId"`
+	Value     string `json:"value"`
+}
+
+type setConfigOptionResult struct {
+	ConfigOptions json.RawMessage `json:"configOptions"`
+}
+
 // promptParams delivers one user turn as ACP content blocks.
 type promptParams struct {
 	SessionID string `json:"sessionId"`
@@ -125,6 +137,9 @@ type sessionUpdate struct {
 	// usage_update: context pressure only (used/size), not billable tokens.
 	Used int64 `json:"used"`
 	Size int64 `json:"size"`
+
+	// config_option_update: the full refreshed option list.
+	ConfigOptions json.RawMessage `json:"configOptions"`
 }
 
 type contentBlock struct {
@@ -184,6 +199,13 @@ type sessionInfo struct {
 
 type listSessionsResult struct {
 	Sessions []sessionInfo `json:"sessions"`
+}
+
+// configOptionUpdateNotification is the top-level `config_option_update`
+// notification DSH may emit after the model changes.
+type configOptionUpdateNotification struct {
+	SessionID     string          `json:"sessionId"`
+	ConfigOptions json.RawMessage `json:"configOptions"`
 }
 
 // newSessionResult is the `session/new` response. configOptions is kept raw so
