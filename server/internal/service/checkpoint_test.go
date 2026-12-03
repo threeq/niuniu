@@ -165,6 +165,32 @@ func TestCheckpointService_TimelineDiffRevert(t *testing.T) {
 	require.Equal(t, "v2\n", readContent(t, codePath))
 }
 
+// ReviewUnchangedSinceConfirmed is the "user already approved this exact
+// content" predicate: it must follow real worktree content, not commit count or
+// mtimes, so an agent that ran again without changing code does not re-prompt.
+func TestCheckpointService_ReviewUnchangedSinceConfirmed(t *testing.T) {
+	e := setupCheckpointTest(t)
+	codePath := filepath.Join(e.repoDir, "code.txt")
+
+	require.False(t, e.svc.ReviewUnchangedSinceConfirmed(e.ctx, e.issueID),
+		"no confirmation yet -> keep asking")
+
+	res, err := e.svc.Snapshot(e.ctx, e.issueID, e.wsID,
+		service.CheckpointKindEpicReviewConfirm, "评审已确认", "")
+	require.NoError(t, err)
+	require.NotEmpty(t, res.Repos)
+	require.True(t, e.svc.ReviewUnchangedSinceConfirmed(e.ctx, e.issueID),
+		"unchanged worktree must reuse the confirmation")
+
+	// Uncommitted content changes count as code changes too.
+	writeF(t, codePath, "changed\n")
+	require.False(t, e.svc.ReviewUnchangedSinceConfirmed(e.ctx, e.issueID))
+
+	// Restoring identical content makes the prior confirmation valid again.
+	writeF(t, codePath, "base\n")
+	require.True(t, e.svc.ReviewUnchangedSinceConfirmed(e.ctx, e.issueID))
+}
+
 // TestCheckpointService_NilSafe verifies a nil / db-less service degrades to no-ops
 // rather than panicking, matching the "best-effort, never blocks" wiring contract.
 func TestCheckpointService_NilSafe(t *testing.T) {

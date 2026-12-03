@@ -45,8 +45,12 @@ const (
 	CheckpointKindGatePass      = "gate_pass"      // a gate run passed
 	CheckpointKindAutohostFinal = "autohost_final" // autohost 收尾 (finish) snapshot
 	CheckpointKindManual        = "manual"         // user/agent-requested snapshot
-	CheckpointGateStatusPass    = "pass"
-	CheckpointGateStatusFail    = "fail"
+	// CheckpointKindEpicReviewConfirm records the exact worktree content the
+	// user confirmed at an Epic review. A later agent-done with identical content
+	// skips the confirmation prompt instead of asking the same question again.
+	CheckpointKindEpicReviewConfirm = "epic_review_confirm"
+	CheckpointGateStatusPass        = "pass"
+	CheckpointGateStatusFail        = "fail"
 )
 
 // checkpointRepoTarget is one repo worktree to snapshot / revert.
@@ -140,6 +144,61 @@ func (s *CheckpointService) Snapshot(ctx context.Context, issueID, workspaceID i
 	}
 	slog.Info("checkpoint: snapshot", "issueID", issueID, "step", step, "kind", kind, "repos", len(repos))
 	return SnapshotResult{Step: step, Repos: repos}, nil
+}
+
+// ReviewUnchangedSinceConfirmed reports whether every worktree captured by the
+// latest Epic-review confirmation still has identical content. It is the
+// "already confirmed this exact state" predicate: the caller can skip the
+// redundant confirmation prompt and retry completion. Keyed by ISSUE (not
+// workspace) so a confirmation in the review workspace also covers a later
+// agent-done reported from the orchestration workspace.
+//
+// Fail-safe: no confirmation rows, or any worktree that cannot be read, returns
+// false — the caller keeps asking rather than reusing a confirmation it cannot
+// verify.
+func (s *CheckpointService) ReviewUnchangedSinceConfirmed(ctx context.Context, issueID int64) bool {
+	if s == nil || s.db == nil || issueID <= 0 {
+		return false
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT worktree_path, commit_hash FROM issue_checkpoints
+		WHERE issue_id = ? AND kind = ? AND step = (
+			SELECT MAX(step) FROM issue_checkpoints WHERE issue_id = ? AND kind = ?
+		)`, issueID, CheckpointKindEpicReviewConfirm, issueID, CheckpointKindEpicReviewConfirm)
+	if err != nil {
+		slog.Warn("checkpoint: review-confirm lookup failed", "issueID", issueID, "error", err)
+		return false
+	}
+	defer rows.Close()
+
+	compared := 0
+	for rows.Next() {
+		var path, commit string
+		if err := rows.Scan(&path, &commit); err != nil {
+			return false
+		}
+		if strings.TrimSpace(path) == "" || strings.TrimSpace(commit) == "" {
+			continue
+		}
+		confirmedTree, err := git.ResolveTree(path, commit)
+		if err != nil {
+			slog.Warn("checkpoint: resolve confirmed tree failed", "issueID", issueID, "path", path, "error", err)
+			return false
+		}
+		currentTree, err := git.WorktreeTreeHash(path)
+		if err != nil {
+			slog.Warn("checkpoint: hash current worktree failed", "issueID", issueID, "path", path, "error", err)
+			return false
+		}
+		if confirmedTree != currentTree {
+			return false
+		}
+		compared++
+	}
+	if err := rows.Err(); err != nil {
+		return false
+	}
+	return compared > 0
 }
 
 // Timeline returns the workspace's checkpoint steps in ascending order, each

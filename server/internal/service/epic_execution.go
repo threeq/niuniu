@@ -137,6 +137,12 @@ type EpicExecutionService struct {
 	// SetCompletionDirtyChecker. See ai_native_advance.go.
 	dirtyChecker func(ctx context.Context, ws store.Workspace) (bool, string)
 
+	// reviewUnchangedChecker overrides the "content unchanged since the user
+	// confirmed this epic" predicate. nil = the checkpoints-backed default
+	// (CheckpointService.ReviewUnchangedSinceConfirmed). Tests inject a fake via
+	// SetReviewUnchangedChecker.
+	reviewUnchangedChecker func(ctx context.Context, issueID int64) bool
+
 	// routeStepLimit / columnReentryLimit bound advance_issue routing (spec §23.2):
 	// the total routing steps for an issue and how many times it may re-enter any one
 	// column, before it lands blocked-needs-human. <=0 => the package defaults. Wired
@@ -887,6 +893,22 @@ func (s *EpicExecutionService) OnAgentDone(ctx context.Context, workspaceID int6
 	// confirm blocks on the user, so it runs in its own goroutine — OnAgentDone is on
 	// the epic worker path and must not stall. nil confirmer => auto-finalize.
 	if issue.IssueType == "epic" && s.reviewConfirmer != nil {
+		// The user already confirmed this EXACT worktree content and nothing has
+		// changed since: skip the redundant prompt and retry completion silently.
+		// Any code change invalidates the confirmation, so the ask returns.
+		if s.reviewUnchangedSinceConfirm(ctx, issue.ID) {
+			if s.completer != nil {
+				res, err := s.completer.RequestWorkspaceCompletion(ctx, workspaceID, TriggerAuto)
+				if err != nil {
+					slog.Warn("epic OnAgentDone: retry completion after prior confirm",
+						"workspaceID", workspaceID, "issueID", issue.ID, "error", err)
+				} else {
+					slog.Info("epic OnAgentDone: prior confirmation still valid (content unchanged), completion retried",
+						"workspaceID", workspaceID, "issueID", issue.ID, "status", res.Status)
+				}
+			}
+			return
+		}
 		if s.beginEpicConfirm(issue.ID) {
 			children, _ := s.kanban.ListChildIssues(ctx, issue.ID)
 			go s.confirmEpicReviewThenComplete(context.WithoutCancel(ctx), ws, issue, children)
@@ -922,6 +944,16 @@ func (s *EpicExecutionService) confirmEpicReviewThenComplete(ctx context.Context
 	if !ok {
 		slog.Info("epic review confirm: not confirmed; epic left for review", "epicID", epic.ID, "workspaceID", ws.ID)
 		return
+	}
+	// Record the exact content the user just approved. A later agent-done with
+	// identical content skips the prompt (OnAgentDone); a code change produces a
+	// different tree hash and asks again. Best-effort: without the snapshot the
+	// only cost is one redundant question.
+	if s.checkpoints != nil {
+		if _, err := s.checkpoints.Snapshot(ctx, epic.ID, ws.ID,
+			CheckpointKindEpicReviewConfirm, "评审已确认", ""); err != nil {
+			slog.Warn("epic review confirm: snapshot failed", "epicID", epic.ID, "workspaceID", ws.ID, "error", err)
+		}
 	}
 	res, err := s.completer.RequestWorkspaceCompletion(ctx, ws.ID, TriggerAuto)
 	if err != nil {

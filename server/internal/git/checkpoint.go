@@ -111,37 +111,9 @@ func WriteCheckpoint(worktreePath, ref, parent, message string) (commit string, 
 		return "", "", fmt.Errorf("checkpoint: ref is required")
 	}
 
-	// Throwaway index: create a temp name, then remove it so git writes a fresh
-	// index (an existing empty file is rejected as a malformed index).
-	tmp, terr := os.CreateTemp("", "niuniu-ckpt-index-*")
+	tree, terr := writeWorktreeTree(worktreePath)
 	if terr != nil {
-		return "", "", fmt.Errorf("checkpoint: temp index: %w", terr)
-	}
-	tmpPath := tmp.Name()
-	_ = tmp.Close()
-	_ = os.Remove(tmpPath)
-	defer os.Remove(tmpPath)
-
-	env := checkpointEnv(tmpPath)
-
-	// Stage the full worktree into the throwaway index. -A captures tracked and
-	// untracked paths (gitignore-respected); with a fresh index everything is an
-	// addition, so write-tree yields a tree of the complete worktree.
-	addCmd := exec.Command("git", "-C", worktreePath, "add", "-A")
-	addCmd.Env = env
-	if out, aerr := addCmd.CombinedOutput(); aerr != nil {
-		return "", "", fmt.Errorf("checkpoint: git add -A: %s: %w", strings.TrimSpace(string(out)), aerr)
-	}
-
-	writeTree := exec.Command("git", "-C", worktreePath, "write-tree")
-	writeTree.Env = env
-	treeOut, werr := writeTree.Output()
-	if werr != nil {
-		return "", "", fmt.Errorf("checkpoint: git write-tree: %w", werr)
-	}
-	tree := strings.TrimSpace(string(treeOut))
-	if tree == "" {
-		return "", "", fmt.Errorf("checkpoint: empty tree from write-tree")
+		return "", "", terr
 	}
 
 	// Resolve the parent: explicit parent first, then HEAD, else parentless.
@@ -180,6 +152,69 @@ func WriteCheckpoint(worktreePath, ref, parent, message string) (commit string, 
 		return "", "", fmt.Errorf("checkpoint: git update-ref %s: %s: %w", ref, strings.TrimSpace(string(out)), uerr)
 	}
 	return commit, parentHash, nil
+}
+
+// WorktreeTreeHash returns the tree object hash of worktreePath's full content
+// (tracked + untracked, gitignore respected) without creating a commit or
+// touching the real index. Identical content always yields the same tree hash,
+// so it is a stable "did the code change?" fingerprint.
+func WorktreeTreeHash(worktreePath string) (string, error) {
+	return writeWorktreeTree(worktreePath)
+}
+
+// ResolveTree resolves rev's tree object hash inside worktreePath.
+func ResolveTree(worktreePath, rev string) (string, error) {
+	if strings.TrimSpace(rev) == "" {
+		return "", fmt.Errorf("checkpoint: revision is required")
+	}
+	out, err := exec.Command("git", "-C", worktreePath, "rev-parse", "--verify", rev+"^{tree}").Output()
+	if err != nil {
+		return "", fmt.Errorf("checkpoint: rev-parse %s^{tree}: %w", rev, err)
+	}
+	tree := strings.TrimSpace(string(out))
+	if tree == "" {
+		return "", fmt.Errorf("checkpoint: empty tree for revision %s", rev)
+	}
+	return tree, nil
+}
+
+// writeWorktreeTree stages the complete worktree into a throwaway index and
+// returns the resulting tree hash (the shared core of WriteCheckpoint and
+// WorktreeTreeHash).
+func writeWorktreeTree(worktreePath string) (string, error) {
+	// Throwaway index: create a temp name, then remove it so git writes a fresh
+	// index (an existing empty file is rejected as a malformed index).
+	tmp, terr := os.CreateTemp("", "niuniu-ckpt-index-*")
+	if terr != nil {
+		return "", fmt.Errorf("checkpoint: temp index: %w", terr)
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	_ = os.Remove(tmpPath)
+	defer os.Remove(tmpPath)
+
+	env := checkpointEnv(tmpPath)
+
+	// Stage the full worktree into the throwaway index. -A captures tracked and
+	// untracked paths (gitignore-respected); with a fresh index everything is an
+	// addition, so write-tree yields a tree of the complete worktree.
+	addCmd := exec.Command("git", "-C", worktreePath, "add", "-A")
+	addCmd.Env = env
+	if out, aerr := addCmd.CombinedOutput(); aerr != nil {
+		return "", fmt.Errorf("checkpoint: git add -A: %s: %w", strings.TrimSpace(string(out)), aerr)
+	}
+
+	writeTree := exec.Command("git", "-C", worktreePath, "write-tree")
+	writeTree.Env = env
+	treeOut, werr := writeTree.Output()
+	if werr != nil {
+		return "", fmt.Errorf("checkpoint: git write-tree: %w", werr)
+	}
+	tree := strings.TrimSpace(string(treeOut))
+	if tree == "" {
+		return "", fmt.Errorf("checkpoint: empty tree from write-tree")
+	}
+	return tree, nil
 }
 
 // ListCheckpoints returns every checkpoint under prefix (e.g. the output of
