@@ -530,7 +530,7 @@ func (s *WorkspaceSession) buildCodexAppServerRuntime(ctx context.Context, workD
 			ProjectID:           projectID,
 			WorkspaceID:         s.workspaceID,
 			InboxDir:            filepath.Join(workDir, ".team", "inboxes"),
-			SessionToken:        s.sessionToken,
+			SessionToken:        s.mcpToken(),
 			CodexSandboxMode:    out.sandboxMode,
 			CodexApprovalPolicy: out.approvalPolicy,
 		}

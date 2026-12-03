@@ -17,7 +17,8 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { WORKSPACE_STATUS_LABELS } from '@/lib/workspace-status'
-import { CLI_TYPES, DEFAULT_CLI_TYPE, cliTypeForArrowKey, type CliType } from '@/lib/cli-types'
+import { DEFAULT_CLI_TYPE, cliTypeForArrowKey, type CliType } from '@/lib/cli-types'
+import { useAvailableCliTypes } from '@/lib/hooks/use-cli-availability'
 import { toast } from 'sonner'
 
 const statusColors: Record<WorkspaceStatus, string> = {
@@ -115,6 +116,12 @@ export function IssueWorkspace({ issueId, issueTitle }: IssueWorkspaceProps) {
   const [loadingBranches, setLoadingBranches] = useState<Set<number>>(new Set())
   const [searchKeyword, setSearchKeyword] = useState('')
   const [cliType, setCliType] = useState<CliType>(DEFAULT_CLI_TYPE)
+  const availableCliTypes = useAvailableCliTypes()
+  useEffect(() => {
+    if (!availableCliTypes.includes(cliType)) {
+      setCliType(availableCliTypes[0] ?? DEFAULT_CLI_TYPE)
+    }
+  }, [availableCliTypes, cliType])
 
   const agentStatusLabels: Record<string, string> = {
     idle: t('issue.workspace.agentIdle'),
@@ -386,7 +393,7 @@ export function IssueWorkspace({ issueId, issueTitle }: IssueWorkspaceProps) {
                 aria-label={t('issue.workspace.cliType.label')}
                 className="grid gap-1.5"
                 onKeyDown={(e) => {
-                  const next = cliTypeForArrowKey(cliType, e.key)
+                  const next = cliTypeForArrowKey(cliType, e.key, availableCliTypes)
                   if (!next) return
                   e.preventDefault()
                   setCliType(next)
@@ -396,9 +403,9 @@ export function IssueWorkspace({ issueId, issueTitle }: IssueWorkspaceProps) {
                 {/* Fixed-column grid, not a flex row: this panel is narrower
                     than the new-workspace dialog, so a single row ran out of
                     width first. Wrapping keeps every engine legible and lets
-                    additions to CLI_TYPES flow onto a new row. */}
+                    additions to SELECTABLE_CLI_TYPES flow onto a new row. */}
                 <div className="grid grid-cols-3 gap-1.5">
-                  {CLI_TYPES.map((opt) => (
+                  {availableCliTypes.map((opt) => (
                     <button
                       key={opt}
                       type="button"

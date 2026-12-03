@@ -169,7 +169,7 @@ func (s *WorkspaceSession) getOrStartGooseBackend(ctx context.Context, workDir s
 			ProjectID:    projectID,
 			WorkspaceID:  s.workspaceID,
 			InboxDir:     filepath.Join(workDir, ".team", "inboxes"),
-			SessionToken: s.sessionToken,
+			SessionToken: s.mcpToken(),
 		})
 		if err != nil {
 			slog.Warn("goose: niuniu-mcp server resolution failed (running without niuniu MCP)",

@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { CLI_TYPES, DEFAULT_CLI_TYPE, isCliType, cliTypeForArrowKey } from './cli-types'
+import {
+  CLI_TYPES,
+  SELECTABLE_CLI_TYPES,
+  DEFAULT_CLI_TYPE,
+  isCliType,
+  cliTypeForArrowKey,
+  cliTypeOptionsFor,
+} from './cli-types'
 
 import enProjects from '@/i18n/locales/en/projects.json'
 import enWorkspaces from '@/i18n/locales/en/workspaces.json'
@@ -35,26 +42,37 @@ describe('CLI_TYPES', () => {
     expect(CLI_TYPES[CLI_TYPES.length - 1]).toBe('dsh')
     expect(isCliType('dsh')).toBe(true)
   })
+
+  it('offers niuniu because it ships with the server', () => {
+    expect(isCliType('niuniu')).toBe(true)
+    expect(SELECTABLE_CLI_TYPES).toContain('niuniu')
+    expect(SELECTABLE_CLI_TYPES).toEqual(CLI_TYPES)
+  })
+
+  it('keeps an unavailable engine visible when it is the current selection', () => {
+    expect(cliTypeOptionsFor('qwen', ['claude'])).toContain('qwen')
+    expect(cliTypeOptionsFor('claude', ['claude'])).not.toContain('qwen')
+  })
 })
 
 describe('cliTypeForArrowKey', () => {
-  const last = CLI_TYPES[CLI_TYPES.length - 1]
+  const last = SELECTABLE_CLI_TYPES[SELECTABLE_CLI_TYPES.length - 1]
 
   it('advances and wraps forward', () => {
-    expect(cliTypeForArrowKey(CLI_TYPES[0], 'ArrowRight')).toBe(CLI_TYPES[1])
-    expect(cliTypeForArrowKey(last, 'ArrowDown')).toBe(CLI_TYPES[0])
+    expect(cliTypeForArrowKey(SELECTABLE_CLI_TYPES[0], 'ArrowRight')).toBe(SELECTABLE_CLI_TYPES[1])
+    expect(cliTypeForArrowKey(last, 'ArrowDown')).toBe(SELECTABLE_CLI_TYPES[0])
   })
 
   it('retreats and wraps backward', () => {
-    expect(cliTypeForArrowKey(CLI_TYPES[1], 'ArrowLeft')).toBe(CLI_TYPES[0])
-    expect(cliTypeForArrowKey(CLI_TYPES[0], 'ArrowUp')).toBe(last)
+    expect(cliTypeForArrowKey(SELECTABLE_CLI_TYPES[1], 'ArrowLeft')).toBe(SELECTABLE_CLI_TYPES[0])
+    expect(cliTypeForArrowKey(SELECTABLE_CLI_TYPES[0], 'ArrowUp')).toBe(last)
   })
 
   // Returning null (rather than the current engine) is what lets callers skip
   // preventDefault and leave Tab, Enter and typing to the browser.
   it('ignores non-navigation keys', () => {
-    expect(cliTypeForArrowKey(CLI_TYPES[0], 'Enter')).toBeNull()
-    expect(cliTypeForArrowKey(CLI_TYPES[0], 'a')).toBeNull()
+    expect(cliTypeForArrowKey(SELECTABLE_CLI_TYPES[0], 'Enter')).toBeNull()
+    expect(cliTypeForArrowKey(SELECTABLE_CLI_TYPES[0], 'a')).toBeNull()
   })
 })
 

@@ -8,7 +8,7 @@ func TestPolicyHeadless(t *testing.T) {
 	if p.Check("Read") != Allow || p.Check("LS") != Allow || p.Check("Grep") != Allow {
 		t.Error("read-only tools must be allowed")
 	}
-	for _, name := range []string{"Write", "Edit", "Bash"} {
+	for _, name := range []string{"Write", "Edit", "Bash", "Computer"} {
 		if got := p.Check(name); got != Deny {
 			t.Errorf("strict headless %s = %v, want Deny", name, got)
 		}
@@ -19,7 +19,7 @@ func TestPolicyHeadless(t *testing.T) {
 
 	// -y: mutations allowed.
 	y := NewPolicy(true)
-	for _, name := range []string{"Write", "Edit", "Bash"} {
+	for _, name := range []string{"Write", "Edit", "Bash", "Computer"} {
 		if got := y.Check(name); got != Allow {
 			t.Errorf("-y %s = %v, want Allow", name, got)
 		}

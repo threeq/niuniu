@@ -16,7 +16,8 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Label } from '@/components/ui/label';
-import { CLI_TYPES, DEFAULT_CLI_TYPE, cliTypeForArrowKey, isCliType, type CliType } from '@/lib/cli-types';
+import { DEFAULT_CLI_TYPE, cliTypeForArrowKey, isCliType, type CliType } from '@/lib/cli-types';
+import { useAvailableCliTypes } from '@/lib/hooks/use-cli-availability';
 import { toast } from 'sonner';
 
 interface NewWorkspaceDialogProps {
@@ -52,6 +53,12 @@ export function NewWorkspaceDialog({ open, onOpenChange, defaultIssueId, default
   const [projectId, setProjectId] = useState<string>('');
   const [workspaceName, setWorkspaceName] = useState(defaultWorkspaceName || '');
   const [cliType, setCliType] = useState<CliType>(DEFAULT_CLI_TYPE);
+  const availableCliTypes = useAvailableCliTypes();
+  useEffect(() => {
+    if (!availableCliTypes.includes(cliType)) {
+      setCliType(availableCliTypes[0] ?? DEFAULT_CLI_TYPE);
+    }
+  }, [availableCliTypes, cliType]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const queryClient = useQueryClient();
 
@@ -188,13 +195,13 @@ export function NewWorkspaceDialog({ open, onOpenChange, defaultIssueId, default
                 aria-labelledby="cliTypeLabel"
                 className="grid grid-cols-3 gap-2"
                 onKeyDown={(e) => {
-                  const next = cliTypeForArrowKey(cliType, e.key);
+                  const next = cliTypeForArrowKey(cliType, e.key, availableCliTypes);
                   if (!next) return;
                   e.preventDefault();
                   setCliType(next);
                 }}
               >
-                {CLI_TYPES.map((opt) => (
+                {availableCliTypes.map((opt) => (
                   <Button
                     key={opt}
                     type="button"

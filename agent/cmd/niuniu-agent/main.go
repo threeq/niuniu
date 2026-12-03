@@ -35,6 +35,8 @@ func newRegistry() *tools.Registry {
 	return tools.NewRegistry(
 		tools.LS{}, tools.Read{}, tools.Grep{}, tools.Glob{},
 		tools.Write{}, tools.Edit{}, tools.Bash{}, tools.BashOutput{}, tools.Monitor{}, tools.TodoWrite{},
+		// Desktop eyes/hands: screenshot (vision), mouse, scroll, type, key.
+		tools.Computer{},
 		tools.NewWebFetch(false), // SSRF protection ON in production wiring
 		// Search defaults ON via the zero-key DuckDuckGo backend so reasoning
 		// always has fresh material; NIUNIU_AGENT_SEARCH=off opts out.

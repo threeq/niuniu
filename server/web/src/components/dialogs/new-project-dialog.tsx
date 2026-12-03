@@ -16,7 +16,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { CLI_TYPES, DEFAULT_CLI_TYPE, type CliType } from '@/lib/cli-types';
+import { DEFAULT_CLI_TYPE, type CliType } from '@/lib/cli-types';
+import { useAvailableCliTypes } from '@/lib/hooks/use-cli-availability';
 
 interface NewProjectDialogProps {
   open: boolean;
@@ -31,6 +32,13 @@ export function NewProjectDialog({ open, onOpenChange }: NewProjectDialogProps) 
   // Project default agent CLI — pre-selected when creating workspaces under this
   // project and used verbatim for issue-auto-created workspaces. Default Claude.
   const [defaultCliType, setDefaultCliType] = useState<CliType>(DEFAULT_CLI_TYPE);
+  const availableCliTypes = useAvailableCliTypes();
+  // A selected engine that is not installed here must not linger invisibly.
+  useEffect(() => {
+    if (!availableCliTypes.includes(defaultCliType)) {
+      setDefaultCliType(availableCliTypes[0] ?? DEFAULT_CLI_TYPE);
+    }
+  }, [availableCliTypes, defaultCliType]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const currentUser = useAuthStore((s) => s.user);
@@ -183,7 +191,7 @@ export function NewProjectDialog({ open, onOpenChange }: NewProjectDialogProps) 
                 disabled={isSubmitting}
                 className="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
               >
-                {CLI_TYPES.map((opt) => (
+                {availableCliTypes.map((opt) => (
                   <option key={opt} value={opt}>{t(`issue.workspace.cliType.${opt}`)}</option>
                 ))}
               </select>

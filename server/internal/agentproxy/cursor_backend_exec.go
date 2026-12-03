@@ -145,7 +145,7 @@ func (s *WorkspaceSession) getOrStartCursorBackend(ctx context.Context, workDir 
 			ProjectID:    projectID,
 			WorkspaceID:  s.workspaceID,
 			InboxDir:     filepath.Join(workDir, ".team", "inboxes"),
-			SessionToken: s.sessionToken,
+			SessionToken: s.mcpToken(),
 		})
 		if err != nil {
 			slog.Warn("cursor: niuniu-mcp server resolution failed (running without niuniu MCP)",
