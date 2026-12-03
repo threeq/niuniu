@@ -38,15 +38,15 @@ describe('CLI_TYPES', () => {
     expect(isCliType('not-an-agent')).toBe(false)
   })
 
-  it('keeps niuniu valid for persisted workspaces but hides it from pickers', () => {
+  it('offers niuniu because it ships with the server', () => {
     expect(isCliType('niuniu')).toBe(true)
-    expect(SELECTABLE_CLI_TYPES).not.toContain('niuniu')
-    expect(SELECTABLE_CLI_TYPES.length).toBe(CLI_TYPES.length - 1)
+    expect(SELECTABLE_CLI_TYPES).toContain('niuniu')
+    expect(SELECTABLE_CLI_TYPES).toEqual(CLI_TYPES)
   })
 
-  it('keeps a hidden engine visible when it is the current selection', () => {
-    expect(cliTypeOptionsFor('niuniu')).toContain('niuniu')
-    expect(cliTypeOptionsFor('claude')).not.toContain('niuniu')
+  it('keeps an unavailable engine visible when it is the current selection', () => {
+    expect(cliTypeOptionsFor('qwen', ['claude'])).toContain('qwen')
+    expect(cliTypeOptionsFor('claude', ['claude'])).not.toContain('qwen')
   })
 })
 

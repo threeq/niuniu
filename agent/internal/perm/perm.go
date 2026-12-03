@@ -24,9 +24,10 @@ type Checker interface {
 
 // writeTools are the mutating tools — everything else is read-only/safe.
 var writeTools = map[string]bool{
-	"Write": true,
-	"Edit":  true,
-	"Bash":  true,
+	"Write":    true,
+	"Edit":     true,
+	"Bash":     true,
+	"Computer": true, // desktop input can destroy data; same gate as Bash
 }
 
 // IsWrite reports whether the named tool can mutate the system.

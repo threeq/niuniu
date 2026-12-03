@@ -1,0 +1,223 @@
+package tools
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/kbinani/screenshot"
+
+	"github.com/niuniu-dev/niuniu/agent/internal/model"
+)
+
+// Computer gives the agent eyes and hands on the local desktop: take a
+// screenshot (returned as an image block to vision models), move/click the
+// mouse, scroll, type text and press key combos. Input control is
+// platform-specific (native Win32 on Windows; osascript/cliclick on macOS;
+// xdotool on Linux) and reports a clear error when the platform tooling or
+// display server is unavailable.
+//
+// It is a MUTATING tool: clicks and keystrokes can destroy data, so the
+// permission layer treats it like Bash/Write and escalates accordingly.
+type Computer struct{}
+
+type computerInput struct {
+	Action string `json:"action"`
+	X      *int   `json:"x"`
+	Y      *int   `json:"y"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	Button string `json:"button"`
+	Double bool   `json:"double"`
+	Amount int    `json:"amount"`
+	Text   string `json:"text"`
+	Key    string `json:"key"`
+	// Path optionally overrides where a screenshot is saved.
+	Path string `json:"path"`
+}
+
+func (Computer) Def() model.ToolDef {
+	return model.ToolDef{
+		Name: "Computer",
+		Description: "Control the local desktop. action=screenshot captures the screen (or a region via x/y/width/height) to a PNG and shows it to you; " +
+			"move/click/scroll/type/key drive the mouse and keyboard. Coordinates are physical screen pixels with the origin at the top-left. " +
+			"Click button is left|right|middle; double=true double-clicks. scroll uses amount>0 for up, amount<0 for down. " +
+			"key takes a combo like \"ctrl+s\", \"cmd+shift+t\", \"enter\". Take a screenshot first to locate targets; " +
+			"this tool changes the desktop, so prefer non-destructive actions and avoid clicking destructive UI without need.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
+			`"action":{"type":"string","enum":["screenshot","move","click","scroll","type","key"],"description":"Desktop action to perform"},` +
+			`"x":{"type":"integer","description":"Screen x in pixels (move/click/screenshot region)"},` +
+			`"y":{"type":"integer","description":"Screen y in pixels (move/click/screenshot region)"},` +
+			`"width":{"type":"integer","description":"Screenshot region width (0 = full screen)"},` +
+			`"height":{"type":"integer","description":"Screenshot region height (0 = full screen)"},` +
+			`"button":{"type":"string","enum":["left","right","middle"],"description":"Mouse button (default left)"},` +
+			`"double":{"type":"boolean","description":"Double-click when action=click"},` +
+			`"amount":{"type":"integer","description":"Scroll wheel steps; positive=up, negative=down"},` +
+			`"text":{"type":"string","description":"Text to type when action=type"},` +
+			`"key":{"type":"string","description":"Key combo when action=key, e.g. ctrl+s"},` +
+			`"path":{"type":"string","description":"Optional screenshot output path (default .niuniu/computer/screenshot-<ts>.png)"}},` +
+			`"required":["action"]}`),
+	}
+}
+
+// Execute implements Tool (text-only callers); ExecuteWithImages is the path
+// the loop uses when the model supports vision.
+func (c Computer) Execute(ctx context.Context, input json.RawMessage) (string, error) {
+	text, _, err := c.ExecuteWithImages(ctx, input)
+	return text, err
+}
+
+func (c Computer) ExecuteWithImages(_ context.Context, input json.RawMessage) (string, []model.Block, error) {
+	var in computerInput
+	if err := json.Unmarshal(input, &in); err != nil {
+		return "", nil, fmt.Errorf("invalid input: %w", err)
+	}
+	in.Action = strings.ToLower(strings.TrimSpace(in.Action))
+	if in.Action == "" {
+		return "", nil, fmt.Errorf("action is required")
+	}
+	switch in.Action {
+	case "screenshot":
+		return computerScreenshot(in)
+	case "move":
+		if err := in.requirePoint(); err != nil {
+			return "", nil, err
+		}
+	case "click":
+		if err := in.requirePoint(); err != nil {
+			return "", nil, err
+		}
+		switch strings.ToLower(strings.TrimSpace(in.Button)) {
+		case "", "left", "right", "middle":
+		default:
+			return "", nil, fmt.Errorf("button must be left, right or middle")
+		}
+	case "scroll":
+		if in.Amount == 0 {
+			return "", nil, fmt.Errorf("scroll requires a non-zero amount")
+		}
+	case "type":
+		if in.Text == "" {
+			return "", nil, fmt.Errorf("type requires text")
+		}
+	case "key":
+		if strings.TrimSpace(in.Key) == "" {
+			return "", nil, fmt.Errorf("key requires a key combo, e.g. ctrl+s")
+		}
+	default:
+		return "", nil, fmt.Errorf("unknown action %q (want screenshot|move|click|scroll|type|key)", in.Action)
+	}
+	if err := computerInputAction(in); err != nil {
+		return "", nil, err
+	}
+	return fmt.Sprintf("%s ok", in.Action), nil, nil
+}
+
+// computerScreenshot captures and saves a PNG; small enough images are also
+// attached as an image block so a vision model sees the desktop directly.
+func computerScreenshot(in computerInput) (string, []model.Block, error) {
+	if screenshot.NumActiveDisplays() <= 0 {
+		return "", nil, fmt.Errorf("no active display available for screenshot")
+	}
+	var (
+		img *image.RGBA
+		err error
+	)
+	if in.Width > 0 && in.Height > 0 {
+		img, err = screenshot.CaptureRect(image.Rect(in.x(), in.y(), in.x()+in.Width, in.y()+in.Height))
+	} else {
+		img, err = screenshot.CaptureDisplay(0)
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("capture screen: %w", err)
+	}
+
+	path := strings.TrimSpace(in.Path)
+	if path == "" {
+		path = filepath.Join(".niuniu", "computer",
+			fmt.Sprintf("screenshot-%d.png", time.Now().UnixMilli()))
+	}
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return "", nil, fmt.Errorf("create screenshot dir: %w", err)
+		}
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return "", nil, fmt.Errorf("create screenshot file: %w", err)
+	}
+	if err := png.Encode(f, img); err != nil {
+		_ = f.Close()
+		return "", nil, fmt.Errorf("encode screenshot: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return "", nil, fmt.Errorf("close screenshot file: %w", err)
+	}
+
+	b := img.Bounds()
+	text := fmt.Sprintf("screenshot saved to %s (%dx%d, origin top-left)", path, b.Dx(), b.Dy())
+	if in.Width > 0 && in.Height > 0 {
+		text += fmt.Sprintf("; region x=%d y=%d", in.x(), in.y())
+	}
+	const maxInline = 5 << 20
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) > maxInline {
+		return text + " (image too large to attach; open the file to view it)", nil, nil
+	}
+	return text, []model.Block{{
+		Type:  model.BlockImage,
+		MIME:  "image/png",
+		Media: base64.StdEncoding.EncodeToString(raw),
+	}}, nil
+}
+
+func (in computerInput) x() int {
+	if in.X == nil {
+		return 0
+	}
+	return *in.X
+}
+
+func (in computerInput) y() int {
+	if in.Y == nil {
+		return 0
+	}
+	return *in.Y
+}
+
+// requirePoint rejects a move/click with no coordinates: (0,0) is a valid
+// screen position, so "absent" must be distinguishable from zero.
+func (in computerInput) requirePoint() error {
+	if in.X == nil || in.Y == nil {
+		return fmt.Errorf("move/click requires both x and y")
+	}
+	if *in.X < 0 || *in.Y < 0 {
+		return fmt.Errorf("move/click requires non-negative x and y")
+	}
+	return nil
+}
+
+// keyCombo splits "ctrl+shift+s" into modifiers and the final key.
+func keyCombo(combo string) (mods []string, key string) {
+	parts := strings.Split(strings.ToLower(strings.TrimSpace(combo)), "+")
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		switch p {
+		case "ctrl", "control", "shift", "alt", "option", "cmd", "command", "meta", "win", "super":
+			mods = append(mods, p)
+		default:
+			key = p
+		}
+	}
+	return mods, key
+}

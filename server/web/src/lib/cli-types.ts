@@ -17,12 +17,11 @@ export const CLI_TYPES = ['niuniu', 'claude', 'codex', 'qwen', 'cursor', 'goose'
 
 export type CliType = (typeof CLI_TYPES)[number]
 
-// Engines offered in the creation/settings pickers. `niuniu` stays a valid
-// persisted cli_type (existing workspaces keep working and keep their label),
-// but it is temporarily hidden from selection at the user's request.
-export const SELECTABLE_CLI_TYPES: readonly CliType[] = CLI_TYPES.filter(
-  (t) => t !== 'niuniu',
-)
+// Engines offered in the creation/settings pickers. niuniu ships with the
+// server (the niuniu-agent sidecar), so it is always selectable and is the
+// fallback default when no external agent CLI is installed. Picker components
+// further filter this by the system-deps probe (see cli-availability).
+export const SELECTABLE_CLI_TYPES: readonly CliType[] = CLI_TYPES
 
 // Options for a picker that may be EDITING an existing value: a hidden engine
 // (currently `niuniu`) stays visible as the current selection so an existing
