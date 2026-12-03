@@ -18,6 +18,11 @@ func TestComputerDef(t *testing.T) {
 			t.Errorf("schema missing action %q", action)
 		}
 	}
+	// Screenshot output is fixed under .niuniu/computer; model-supplied paths
+	// would allow arbitrary file overwrite.
+	if strings.Contains(schema, `"path"`) {
+		t.Errorf("schema must not accept a path override")
+	}
 }
 
 func TestComputerValidation(t *testing.T) {

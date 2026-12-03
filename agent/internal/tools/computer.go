@@ -39,8 +39,6 @@ type computerInput struct {
 	Amount int    `json:"amount"`
 	Text   string `json:"text"`
 	Key    string `json:"key"`
-	// Path optionally overrides where a screenshot is saved.
-	Path string `json:"path"`
 }
 
 func (Computer) Def() model.ToolDef {
@@ -61,8 +59,7 @@ func (Computer) Def() model.ToolDef {
 			`"double":{"type":"boolean","description":"Double-click when action=click"},` +
 			`"amount":{"type":"integer","description":"Scroll wheel steps; positive=up, negative=down"},` +
 			`"text":{"type":"string","description":"Text to type when action=type"},` +
-			`"key":{"type":"string","description":"Key combo when action=key, e.g. ctrl+s"},` +
-			`"path":{"type":"string","description":"Optional screenshot output path (default .niuniu/computer/screenshot-<ts>.png)"}},` +
+			`"key":{"type":"string","description":"Key combo when action=key, e.g. ctrl+s"}},` +
 			`"required":["action"]}`),
 	}
 }
@@ -139,17 +136,15 @@ func computerScreenshot(in computerInput) (string, []model.Block, error) {
 		return "", nil, fmt.Errorf("capture screen: %w", err)
 	}
 
-	path := strings.TrimSpace(in.Path)
-	if path == "" {
-		path = filepath.Join(".niuniu", "computer",
-			fmt.Sprintf("screenshot-%d.png", time.Now().UnixMilli()))
+	// Screenshots contain sensitive desktop content and the path comes from
+	// model output, so keep the destination fixed under the working directory
+	// rather than honoring an arbitrary path.
+	dir := filepath.Join(".niuniu", "computer")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", nil, fmt.Errorf("create screenshot dir: %w", err)
 	}
-	if dir := filepath.Dir(path); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return "", nil, fmt.Errorf("create screenshot dir: %w", err)
-		}
-	}
-	f, err := os.Create(path)
+	path := filepath.Join(dir, fmt.Sprintf("screenshot-%d.png", time.Now().UnixMilli()))
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return "", nil, fmt.Errorf("create screenshot file: %w", err)
 	}
