@@ -57,7 +57,12 @@ const defaultVersionTimeout = 3 * time.Second
 // progress + resume) into <dataDir>/bin/ffmpeg/<goos>-<goarch>/, which
 // internal/ffmpegbin resolves. Probed off PATH as well as PATH, and it is fully
 // OPTIONAL: without it media_compose degrades to assets-only output.
-var toolNames = []string{"node", "python3", "git", "claude", "codex", "qwen", "omp", "goose", "cursor-agent", "tesseract", "uv", "cairosvg", "ffmpeg"}
+// "dsh" (added 2026-12 for the DeepSeek Harness ACP integration, Epic #854) is
+// the eighth agent engine (`dsh --profile acp`). Like the other engine CLIs it
+// is OPTIONAL: niuniu works without it; only dsh-type workspaces need it. Node
+// is a runtime prerequisite for dsh, so the node row above doubles as its
+// version check on this page.
+var toolNames = []string{"node", "python3", "git", "claude", "codex", "qwen", "omp", "goose", "cursor-agent", "dsh", "tesseract", "uv", "cairosvg", "ffmpeg"}
 
 // ocrGuideURL is the canonical Tesseract install guide on the marketing site
 // (website/src/content/docs-zh/install/ocr-tesseract.mdx, issue #284). It is

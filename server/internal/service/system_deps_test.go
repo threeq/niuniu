@@ -103,7 +103,7 @@ func TestProbe_Python3FallsBackToPython_OnWindows(t *testing.T) {
 	svc := newTestService(map[string]string{
 		"node":   `C:\Program Files\nodejs\node.exe`,
 		"python": `C:\Python313\python.exe`, // python3 not found, python is
-		"git":   `C:\Program Files\Git\cmd\git.exe`,
+		"git":    `C:\Program Files\Git\cmd\git.exe`,
 		"claude": `C:\Users\me\AppData\npm\claude.cmd`,
 		"winget": `C:\winget.exe`,
 	}, map[string]string{
@@ -898,4 +898,44 @@ func TestSetDataDir_PinsBaseDir(t *testing.T) {
 	if got != dir {
 		t.Fatalf("baseDir = %q, want %q (SetDataDir must win over the ~/.niuniu fallback)", got, dir)
 	}
+}
+
+// TestSystemDeps_ToolNamesIncludeDsh guards the DeepSeek Harness engine's row
+// on the System Dependencies page: without it a dsh workspace would report a
+// missing binary with no install hint.
+func TestSystemDeps_ToolNamesIncludeDsh(t *testing.T) {
+	for _, name := range toolNames {
+		if name == "dsh" {
+			return
+		}
+	}
+	t.Fatalf("toolNames must include dsh, got %v", toolNames)
+}
+
+// TestSystemDeps_ProbesDsh verifies dsh is probed like the other engine CLIs:
+// LookPath plus its version, surfaced as a normal tool row.
+func TestSystemDeps_ProbesDsh(t *testing.T) {
+	svc := newTestService(
+		map[string]string{"dsh": "/usr/local/bin/dsh"},
+		map[string]string{"dsh": "dsh 0.1.0\n"},
+		"linux",
+	)
+
+	info := svc.Probe(context.Background())
+	for _, tool := range info.Tools {
+		if tool.Name != "dsh" {
+			continue
+		}
+		if !tool.Found {
+			t.Fatalf("dsh must be found when on PATH: %+v", tool)
+		}
+		if tool.Version != "dsh 0.1.0" {
+			t.Fatalf("dsh version = %q, want %q", tool.Version, "dsh 0.1.0")
+		}
+		if tool.Path != "/usr/local/bin/dsh" {
+			t.Fatalf("dsh path = %q, want %q", tool.Path, "/usr/local/bin/dsh")
+		}
+		return
+	}
+	t.Fatal("dsh row missing from probe")
 }
