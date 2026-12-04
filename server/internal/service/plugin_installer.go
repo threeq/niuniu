@@ -336,6 +336,15 @@ func (pi *PluginInstaller) installOne(ctx context.Context, cliType, configDir st
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
+		// `claude plugin install` first installs from the catalog, then
+		// refreshes the marketplace. A refresh failure (e.g. git clone
+		// timeout) makes the process exit non-zero even though the plugin
+		// itself was installed successfully. Trust the success line rather
+		// than surfacing a false "install failed".
+		if cliType != "codex" && outputReportsInstallSuccess(out) {
+			res.Status = PluginInstallStatusInstalled
+			return res
+		}
 		res.Status = PluginInstallStatusFailed
 		res.Stderr = truncStderr(out)
 		return res
@@ -456,6 +465,12 @@ func parsePluginSource(src string) (marketplace, name string, ok bool) {
 		return "local", filepath.Base(filepath.Clean(path)), true
 	}
 	return "", "", false
+}
+
+// outputReportsInstallSuccess matches the CLI's success line, which can be
+// followed by a non-fatal marketplace refresh warning and a non-zero exit.
+func outputReportsInstallSuccess(out []byte) bool {
+	return strings.Contains(strings.ToLower(string(out)), "successfully installed plugin")
 }
 
 func truncStderr(b []byte) string {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"testing"
 
 	"github.com/niuniu-dev/niuniu/internal/store"
@@ -17,14 +18,21 @@ import (
 // Windows (Go's os/exec runs it via cmd.exe), a POSIX script elsewhere.
 func writeFakeCLI(t *testing.T, body string) string {
 	t.Helper()
+	return writeFakeCLIExit(t, body, 0)
+}
+
+func writeFakeCLIExit(t *testing.T, body string, exitCode int) string {
+	t.Helper()
 	dir := t.TempDir()
 	var p string
 	if runtime.GOOS == "windows" {
 		p = filepath.Join(dir, "claude.bat")
-		require.NoError(t, os.WriteFile(p, []byte("@echo off\r\n"+body+"\r\nexit /b 0\r\n"), 0o644))
+		script := "@echo off\r\n" + body + "\r\nexit /b " + strconv.Itoa(exitCode) + "\r\n"
+		require.NoError(t, os.WriteFile(p, []byte(script), 0o644))
 	} else {
 		p = filepath.Join(dir, "claude")
-		require.NoError(t, os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\nexit 0\n"), 0o755))
+		script := "#!/bin/sh\n" + body + "\nexit " + strconv.Itoa(exitCode) + "\n"
+		require.NoError(t, os.WriteFile(p, []byte(script), 0o755))
 	}
 	return p
 }
