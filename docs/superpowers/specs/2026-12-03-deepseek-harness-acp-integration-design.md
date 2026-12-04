@@ -656,15 +656,26 @@ Bridge 每轮写入：
 
 ## 16. 验收标准
 
-- [ ] 可以创建、打开、归档 `cli_type=dsh` 的 workspace。
-- [ ] DSH 使用牛牛 provider 的 base URL / Key / model，不存在 DSH 侧独立 Key。
-- [ ] 主 provider 429 时，同一 turn 内切换到组内备用 provider，上下文不丢。
-- [ ] 切换后牛牛记录 cooldown，下一轮按策略切回。
-- [ ] 每轮 token 用量写入牛牛统计，owner 预算能阻止下一轮。
-- [ ] `niuniu-mcp` 在 DSH 内可调用，能推进看板任务。
-- [ ] 权限请求显示牛牛审批卡，allow / reject / 超时行为正确。
-- [ ] DSH 进程重启后能按 `session_id` 恢复；cwd 不一致时安全降级。
-- [ ] 未创建 dsh workspace 时现有引擎无行为变化。
+- [x] 可以创建、打开、归档 `cli_type=dsh` 的 workspace。
+  验证：`TestDSHE2ECreateOpenArchive`（创建 → Send 打开 → 归档关闭进程并保留 DSH home 以便恢复）+ `TestDSHE2EDeleteCleanupBoundary`（删除只清理本 workspace 的 DSH home，兄弟目录与 owner 根文件保留）+ `TestWorkspaceDeleteCleansDSHHome`（service.Delete 接入该清理）。
+- [x] DSH 使用牛牛 provider 的 base URL / Key / model，不存在 DSH 侧独立 Key。
+  验证：`TestDSHE2EProviderUsesNiuniuKey`（patch.yml 只有 `apiKeyEnv`，密钥仅经 `NIUNIU_DSH_KEY_P<id>` 环境变量注入）。
+- [x] 主 provider 429 时，同一 turn 内切换到组内备用 provider，上下文不丢。
+  验证：`dsh-bridge/src/fallback.test.ts`（`withFallback` 的 RATE_LIMIT / AUTH / QUOTA 用例）+ `dsh-bridge/src/index.test.ts`（`re-dispatches the same request`）+ `TestDSHE2ESameTurnFallbackCooldown`（host 在同一轮应用 switch 事件且对话文本正常返回）。
+- [x] 切换后牛牛记录 cooldown，下一轮按策略切回。
+  验证：`TestDSHE2ESameTurnFallbackCooldown`（cooldown 生效时链首为备用，过期后恢复绑定主 provider）。
+- [x] 每轮 token 用量写入牛牛统计，owner 预算能阻止下一轮。
+  验证：`TestDSHE2EUsageAndBudget`（usage.jsonl → workspace_token_hourly / model_usage_hourly，estimated=0；预算耗尽后下一轮在启动 DSH 前被拒绝）。
+- [x] `niuniu-mcp` 在 DSH 内可调用，能推进看板任务。
+  验证：`TestDSHE2EMcpInjectedAndAdvanceCallable`（session/new 注入 niuniu-mcp + 实际调用 `advance_issue` 打到 `/mcp/issues/{id}/advance`）+ `TestAdvanceIssue_NoneColumn_PlainMove`（看板列移动语义）。
+- [x] 权限请求显示牛牛审批卡，allow / reject / 超时行为正确。
+  验证：`TestDSHE2EPermissionDecisions`（allow-once / reject-once / timeout 全部 fail-closed）+ `TestPermissionTimeoutRejects`。
+- [x] DSH 进程重启后能按 `session_id` 恢复；cwd 不一致时安全降级。
+  验证：`TestDSHE2EResumeAndCwdMismatchDegrade`（匹配 cwd 恢复 `sess-resume`；cwd 不一致新建会话并广播“上下文未恢复”提示）。
+- [x] 未创建 dsh workspace 时现有引擎无行为变化。
+  验证：`TestDSHE2ENonDshEnginesUnchanged`（7 个既有引擎 adapter 身份不变、默认 cli_type 仍为 claude、claude turn 不进入 DSH 分支）+ `go test ./internal/agentbackend/dsh ./internal/agentproxy ./internal/sceneenv ./internal/store ./internal/api -race` 全绿；`internal/service` 全量（1749 个用例）在默认 SQLite 驱动下 `NIUNIU_TEST_SQLITE_ONLY=1 go test ./internal/service -race` 通过，其中 DSH/预算/看板验收用例（`TestAdvanceIssue_*`、`TestBudget*`、`TestE2E_OwnerBudgetBlocksNewSessionThenRecovers`）另行 `-race` 通过。
+
+实现覆盖核对（Task 15）：§2 目标/非目标、§3 ACP 契约、§4 架构与 DSH_HOME、§5 Provider 与模型、§6 fallback、§7 运行时/恢复、§8 权限、§9 MCP/场景、§10 用量/预算、§11 Schema/API/UI/系统依赖、§12 失败与边界、§13 测试，均已由实施计划 Task 1-15 落地；§15 的首期假设保持不变（bridge 必需、`reasoning_effort` 只读、图片提示不支持、场景只复用 MCP 与 prompt 片段、Windows 标记实验性）。
 
 ---
 

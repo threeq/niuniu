@@ -7,22 +7,29 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"time"
 )
 
 const createModel = `-- name: CreateModel :one
-INSERT INTO models (owner_type, owner_id, name, display_name, enabled, source)
-VALUES (?, ?, ?, ?, ?, ?)
-RETURNING id, owner_type, owner_id, name, display_name, enabled, source, created_at, updated_at
+INSERT INTO models (
+    owner_type, owner_id, name, display_name, enabled, source,
+    context_window, max_output_tokens, api
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, owner_type, owner_id, name, display_name, enabled, source, context_window, max_output_tokens, api, created_at, updated_at
 `
 
 type CreateModelParams struct {
-	OwnerType   string `json:"owner_type"`
-	OwnerID     int64  `json:"owner_id"`
-	Name        string `json:"name"`
-	DisplayName string `json:"display_name"`
-	Enabled     int64  `json:"enabled"`
-	Source      string `json:"source"`
+	OwnerType       string         `json:"owner_type"`
+	OwnerID         int64          `json:"owner_id"`
+	Name            string         `json:"name"`
+	DisplayName     string         `json:"display_name"`
+	Enabled         int64          `json:"enabled"`
+	Source          string         `json:"source"`
+	ContextWindow   sql.NullInt64  `json:"context_window"`
+	MaxOutputTokens sql.NullInt64  `json:"max_output_tokens"`
+	Api             sql.NullString `json:"api"`
 }
 
 func (q *Queries) CreateModel(ctx context.Context, arg CreateModelParams) (Model, error) {
@@ -33,6 +40,9 @@ func (q *Queries) CreateModel(ctx context.Context, arg CreateModelParams) (Model
 		arg.DisplayName,
 		arg.Enabled,
 		arg.Source,
+		arg.ContextWindow,
+		arg.MaxOutputTokens,
+		arg.Api,
 	)
 	var i Model
 	err := row.Scan(
@@ -43,6 +53,9 @@ func (q *Queries) CreateModel(ctx context.Context, arg CreateModelParams) (Model
 		&i.DisplayName,
 		&i.Enabled,
 		&i.Source,
+		&i.ContextWindow,
+		&i.MaxOutputTokens,
+		&i.Api,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -87,7 +100,7 @@ func (q *Queries) DeleteModelBudget(ctx context.Context, arg DeleteModelBudgetPa
 }
 
 const getModel = `-- name: GetModel :one
-SELECT id, owner_type, owner_id, name, display_name, enabled, source, created_at, updated_at FROM models WHERE id = ?
+SELECT id, owner_type, owner_id, name, display_name, enabled, source, context_window, max_output_tokens, api, created_at, updated_at FROM models WHERE id = ?
 `
 
 func (q *Queries) GetModel(ctx context.Context, id int64) (Model, error) {
@@ -101,6 +114,9 @@ func (q *Queries) GetModel(ctx context.Context, id int64) (Model, error) {
 		&i.DisplayName,
 		&i.Enabled,
 		&i.Source,
+		&i.ContextWindow,
+		&i.MaxOutputTokens,
+		&i.Api,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -135,7 +151,7 @@ func (q *Queries) GetModelBudget(ctx context.Context, arg GetModelBudgetParams) 
 }
 
 const getModelByName = `-- name: GetModelByName :one
-SELECT id, owner_type, owner_id, name, display_name, enabled, source, created_at, updated_at FROM models WHERE owner_type = ? AND owner_id = ? AND name = ?
+SELECT id, owner_type, owner_id, name, display_name, enabled, source, context_window, max_output_tokens, api, created_at, updated_at FROM models WHERE owner_type = ? AND owner_id = ? AND name = ?
 `
 
 type GetModelByNameParams struct {
@@ -155,6 +171,9 @@ func (q *Queries) GetModelByName(ctx context.Context, arg GetModelByNameParams) 
 		&i.DisplayName,
 		&i.Enabled,
 		&i.Source,
+		&i.ContextWindow,
+		&i.MaxOutputTokens,
+		&i.Api,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -455,7 +474,7 @@ func (q *Queries) ListModelUsageByWorkspace(ctx context.Context, arg ListModelUs
 
 const listModelsForOwner = `-- name: ListModelsForOwner :many
 
-SELECT id, owner_type, owner_id, name, display_name, enabled, source, created_at, updated_at FROM models
+SELECT id, owner_type, owner_id, name, display_name, enabled, source, context_window, max_output_tokens, api, created_at, updated_at FROM models
 WHERE (owner_type = 'user' AND owner_id = 0)
    OR (owner_type = ? AND owner_id = ?)
 ORDER BY name ASC
@@ -485,6 +504,9 @@ func (q *Queries) ListModelsForOwner(ctx context.Context, arg ListModelsForOwner
 			&i.DisplayName,
 			&i.Enabled,
 			&i.Source,
+			&i.ContextWindow,
+			&i.MaxOutputTokens,
+			&i.Api,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -547,7 +569,7 @@ func (q *Queries) SumModelUsageByProject(ctx context.Context, arg SumModelUsageB
 
 const updateModel = `-- name: UpdateModel :one
 UPDATE models SET display_name = ?, enabled = ?, updated_at = CURRENT_TIMESTAMP
-WHERE id = ? RETURNING id, owner_type, owner_id, name, display_name, enabled, source, created_at, updated_at
+WHERE id = ? RETURNING id, owner_type, owner_id, name, display_name, enabled, source, context_window, max_output_tokens, api, created_at, updated_at
 `
 
 type UpdateModelParams struct {
@@ -567,6 +589,9 @@ func (q *Queries) UpdateModel(ctx context.Context, arg UpdateModelParams) (Model
 		&i.DisplayName,
 		&i.Enabled,
 		&i.Source,
+		&i.ContextWindow,
+		&i.MaxOutputTokens,
+		&i.Api,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

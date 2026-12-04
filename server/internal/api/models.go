@@ -50,15 +50,21 @@ type modelOwnerPayload struct {
 }
 
 type upsertModelRequest struct {
-	Name        string             `json:"name" binding:"required"`
-	DisplayName string             `json:"display_name"`
-	Enabled     *bool              `json:"enabled"`
-	Owner       *modelOwnerPayload `json:"owner,omitempty"`
+	Name            string             `json:"name" binding:"required"`
+	DisplayName     string             `json:"display_name"`
+	Enabled         *bool              `json:"enabled"`
+	ContextWindow   *int64             `json:"context_window"`
+	MaxOutputTokens *int64             `json:"max_output_tokens"`
+	API             *string            `json:"api"`
+	Owner           *modelOwnerPayload `json:"owner,omitempty"`
 }
 
 type updateModelRequest struct {
-	DisplayName *string `json:"display_name"`
-	Enabled     *bool   `json:"enabled"`
+	DisplayName     *string `json:"display_name"`
+	Enabled         *bool   `json:"enabled"`
+	ContextWindow   *int64  `json:"context_window"`
+	MaxOutputTokens *int64  `json:"max_output_tokens"`
+	API             *string `json:"api"`
 }
 
 type refreshPreviewRequest struct {
@@ -192,7 +198,12 @@ func (h *ModelHandler) Upsert(c *gin.Context) {
 			}
 		}
 	}
-	model, err := h.library.Upsert(c.Request.Context(), owner, name, req.DisplayName, enabled)
+	model, err := h.library.Upsert(c.Request.Context(), owner, name, req.DisplayName, enabled,
+		service.ModelSpec{
+			ContextWindow:   req.ContextWindow,
+			MaxOutputTokens: req.MaxOutputTokens,
+			API:             req.API,
+		})
 	if err != nil {
 		BadRequest(c, err.Error())
 		return
@@ -221,7 +232,12 @@ func (h *ModelHandler) Update(c *gin.Context) {
 	}
 	updated, err := h.library.Update(c.Request.Context(),
 		service.OwnerRef{Type: model.OwnerType, ID: model.OwnerID},
-		id, req.DisplayName, req.Enabled)
+		id, req.DisplayName, req.Enabled,
+		service.ModelSpec{
+			ContextWindow:   req.ContextWindow,
+			MaxOutputTokens: req.MaxOutputTokens,
+			API:             req.API,
+		})
 	if err != nil {
 		h.writeLibraryError(c, err)
 		return

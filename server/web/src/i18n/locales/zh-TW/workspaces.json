@@ -397,7 +397,9 @@
         "cursor": "Cursor Agent",
         "cursorHint": "需要本機安裝 Cursor CLI（agent 命令）。走 ACP 協議，支援逐次工具授權與多輪會話；用 agent login 登入或配置 CURSOR_API_KEY。實驗性。",
         "niuniu": "Niuniu Agent",
-        "niuniuHint": "牛牛自研 agent（niuniu-agent 二進位制，隨服務端釋出）。走 ACP 協議，支援逐次工具授權與多輪會話。"
+        "niuniuHint": "牛牛自研 agent（niuniu-agent 二進位制，隨服務端釋出）。走 ACP 協議，支援逐次工具授權與多輪會話。",
+        "dsh": "DeepSeek Harness",
+        "dshHint": "標準 ACP 執行時，模型由牛牛 provider 提供。實驗性。"
       }
     },
     "deleteWorkspace": {
@@ -524,6 +526,7 @@
       "queueSendToInput": "傳送到輸入框",
       "scheduleToast": "定時任務觸發",
       "scheduleDesc": "正在執行佇列訊息",
+      "providerSwitched": "已切換到備用 provider（{{from}} → {{to}}）",
       "builtin": {
         "unsupported": "⚠️ {{command}} 僅在 Claude CLI 互動模式下可用，會話 chat 不支援此命令。",
         "cleared": "會話已清除，開始新對話",

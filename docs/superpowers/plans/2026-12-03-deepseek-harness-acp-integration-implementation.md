@@ -1162,7 +1162,7 @@ git commit -m "docs(dsh): 依赖提示、版本锁定与 runbook"
 
 **完成目标：** 设计文档 §16 的 9 条验收标准全部有自动化或可复现验证；现有引擎无回归。
 
-- [ ] **Step 1: 写端到端测试**
+- [x] **Step 1: 写端到端测试**
 
 覆盖：
 
@@ -1174,17 +1174,17 @@ git commit -m "docs(dsh): 依赖提示、版本锁定与 runbook"
 - 进程重启恢复；cwd 不一致降级；
 - 非 dsh workspace 行为不变。
 
-- [ ] **Step 2: 运行全量相关测试**
+- [x] **Step 2: 运行全量相关测试**
 
 Run: `cd server && go test ./internal/agentbackend/dsh ./internal/agentproxy ./internal/sceneenv ./internal/store ./internal/service -race`
 Run: `cd server/web && pnpm test:run`
 Expected: PASS。
 
-- [ ] **Step 3: 更新验收清单**
+- [x] **Step 3: 更新验收清单**
 
 把设计文档 §16 的 `[ ]` 改为 `[x]`，并在每项后标注对应测试名。
 
-- [ ] **Step 4: 提交**
+- [x] **Step 4: 提交**
 
 ```bash
 git add server/internal/agentproxy/dsh_e2e_test.go \

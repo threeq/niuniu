@@ -1,0 +1,28 @@
+{
+  "name": "niuniu-dsh-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Niuniu DSH plugin: same-turn provider fallback and provider switch events",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fallback": "./src/fallback.ts",
+    "./usage": "./src/usage.ts"
+  },
+  "files": [
+    "src/index.ts",
+    "src/fallback.ts",
+    "src/usage.ts"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "~5.9.3",
+    "vitest": "^4.1.0"
+  }
+}

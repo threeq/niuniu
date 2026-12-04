@@ -27,6 +27,9 @@ const toolLabels: Record<string, { label: string; downloadUrl: string; labelKey?
   omp:       { label: 'Oh My Pi (omp) CLI', downloadUrl: 'https://github.com/can1357/oh-my-pi' },
   goose:     { label: 'Goose CLI', downloadUrl: 'https://github.com/block/goose' },
   'cursor-agent': { label: 'Cursor Agent CLI', downloadUrl: 'https://cursor.com/docs/cli/overview' },
+  // dsh (DeepSeek Harness, Epic #854): pinned npm package. The exact install
+  // command comes from the backend's install_hint so the pin lives in one place.
+  dsh:       { label: 'DeepSeek Harness (dsh)', downloadUrl: 'https://www.npmjs.com/package/@deepseek-ai/dsh' },
   tesseract: { label: 'Tesseract OCR', downloadUrl: 'https://www.niu6ai.com/docs/install/ocr-tesseract' },
   // cairosvg (issue #472): optional pip package powering PNG export for the
   // fireworks diagram scene; SVG always works without it. Installs via pip on
@@ -371,7 +374,9 @@ export function ToolCard(props: {
   const { t } = useTranslation('settings')
   const { tool, info, installing, loginPending, isRefreshing, onInstall, onRefresh, onClaudeLogin, onCodexLogin, canBrowserLogin = true, nodeFound } = props
   const meta = toolLabels[tool.name]
-  const cmd = commandFor(tool.name, info)
+  // Pinned tools (dsh) carry their exact install command from the backend so
+  // the version pin is never duplicated here. Others derive it from the OS PM.
+  const cmd = tool.install_hint || commandFor(tool.name, info)
   // The ToolStatus.name union in types/api.ts predates the optional tools the
   // backend already probes (tesseract/cairosvg/ffmpeg), so widen once here
   // instead of comparing the narrowed literal type per branch.
@@ -514,6 +519,24 @@ export function ToolCard(props: {
       </div>
       {tool.found && tool.path && (
         <div className="mt-1 ml-4 text-xs text-muted-foreground font-mono truncate">{tool.path}</div>
+      )}
+      {(tool.install_hint || tool.node_requirement || tool.platform_note) && (
+        <div className="mt-1 ml-4 space-y-0.5 text-xs text-muted-foreground">
+          {tool.install_hint && (tool.found || !tool.installable) && (
+            <div className="font-mono">
+              {t('systemDeps.tool.installHint', { cmd: tool.install_hint })}
+            </div>
+          )}
+          {tool.node_requirement && (
+            <div>{t('systemDeps.tool.nodeRequirement', { range: tool.node_requirement })}</div>
+          )}
+          {tool.version_error && (
+            <div className="text-destructive">{tool.version_error}</div>
+          )}
+          {tool.platform_note && (
+            <div className="text-amber-700 dark:text-amber-400">{tool.platform_note}</div>
+          )}
+        </div>
       )}
       {!tool.found && tool.installable && (isFfmpeg ? (
         <div className="mt-1 ml-4 text-xs text-muted-foreground">{t('systemDeps.tool.ffmpegWillDownload')}</div>

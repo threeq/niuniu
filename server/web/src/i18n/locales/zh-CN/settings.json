@@ -483,7 +483,14 @@
         "name": "模型名",
         "namePlaceholder": "例如 glm-5.1",
         "displayName": "显示名",
-        "displayNamePlaceholder": "可选，默认与模型名相同"
+        "displayNamePlaceholder": "可选，默认与模型名相同",
+        "contextWindow": "上下文窗口（token）",
+        "contextWindowPlaceholder": "例如 128000",
+        "maxOutputTokens": "最大输出（token）",
+        "maxOutputTokensPlaceholder": "例如 8192",
+        "api": "API 协议",
+        "apiNone": "默认（跟随 provider 协议）",
+        "specHint": "供 DSH 自定义 provider 使用；留空时采用保守默认值。"
       },
       "sources": {
         "builtin": "内置",
@@ -548,6 +555,8 @@
       "empty": "本期暂无用量",
       "totalTokens": "总 token",
       "totalRequests": "请求数",
+      "estimated": "用量未精确归因",
+      "estimatedHint": "数据源无法上报精确 token；当前窗口为下限而非实测值。",
       "groups": {
         "model": "模型",
         "cli": "CLI",
@@ -1012,6 +1021,8 @@
       "manualDownload": "手动下载 →",
       "needNodeFirst": "请先安装 node",
       "willRun": "将运行：{{cmd}}",
+      "installHint": "安装 / 升级：{{cmd}}",
+      "nodeRequirement": "需要 Node.js {{range}}",
       "ffmpegLabel": "FFmpeg（视频合成）",
       "ffmpegWillDownload": "应用内下载（约 160 MB，支持断点续传）",
       "ffmpegResumeHint": "下载中断后无需重新开始，再次点击将从中断处继续。",

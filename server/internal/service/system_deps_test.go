@@ -103,7 +103,7 @@ func TestProbe_Python3FallsBackToPython_OnWindows(t *testing.T) {
 	svc := newTestService(map[string]string{
 		"node":   `C:\Program Files\nodejs\node.exe`,
 		"python": `C:\Python313\python.exe`, // python3 not found, python is
-		"git":   `C:\Program Files\Git\cmd\git.exe`,
+		"git":    `C:\Program Files\Git\cmd\git.exe`,
 		"claude": `C:\Users\me\AppData\npm\claude.cmd`,
 		"winget": `C:\winget.exe`,
 	}, map[string]string{
@@ -897,5 +897,231 @@ func TestSetDataDir_PinsBaseDir(t *testing.T) {
 	}
 	if got != dir {
 		t.Fatalf("baseDir = %q, want %q (SetDataDir must win over the ~/.niuniu fallback)", got, dir)
+	}
+}
+
+// TestSystemDeps_ToolNamesIncludeDsh guards the DeepSeek Harness engine's row
+// on the System Dependencies page: without it a dsh workspace would report a
+// missing binary with no install hint.
+func TestSystemDeps_ToolNamesIncludeDsh(t *testing.T) {
+	for _, name := range toolNames {
+		if name == "dsh" {
+			return
+		}
+	}
+	t.Fatalf("toolNames must include dsh, got %v", toolNames)
+}
+
+// TestSystemDeps_ProbesDsh verifies dsh is probed like the other engine CLIs:
+// LookPath plus its version, surfaced as a normal tool row.
+func TestSystemDeps_ProbesDsh(t *testing.T) {
+	svc := newTestService(
+		map[string]string{"dsh": "/usr/local/bin/dsh"},
+		map[string]string{"dsh": "dsh 0.1.0\n"},
+		"linux",
+	)
+
+	info := svc.Probe(context.Background())
+	for _, tool := range info.Tools {
+		if tool.Name != "dsh" {
+			continue
+		}
+		if !tool.Found {
+			t.Fatalf("dsh must be found when on PATH: %+v", tool)
+		}
+		if tool.Version != "dsh 0.1.0" {
+			t.Fatalf("dsh version = %q, want %q", tool.Version, "dsh 0.1.0")
+		}
+		if tool.Path != "/usr/local/bin/dsh" {
+			t.Fatalf("dsh path = %q, want %q", tool.Path, "/usr/local/bin/dsh")
+		}
+		return
+	}
+	t.Fatal("dsh row missing from probe")
+}
+
+// TestDshSystemDepHint guards the System Dependencies page's dsh guidance:
+// a pinned (never `latest`) npm install command, the exact pinned version, and
+// the Node.js range required by the ACP runtime (design §11.3).
+func TestDshSystemDepHint(t *testing.T) {
+	svc := newTestService(map[string]string{
+		"node":    "/usr/bin/node",
+		"npm":     "/usr/bin/npm",
+		"dsh":     "/usr/local/bin/dsh",
+		"apt-get": "/usr/bin/apt-get",
+	}, map[string]string{
+		"node": "v22.19.0\n",
+		"dsh":  "dsh " + DshPinnedVersion + "\n",
+	}, "linux")
+
+	info := svc.Probe(context.Background())
+	dsh := findTool(t, info, "dsh")
+
+	if !strings.Contains(dsh.InstallHint, "@deepseek-ai/dsh@") {
+		t.Fatalf("missing pinned install hint: %+v", dsh)
+	}
+	if !strings.Contains(dsh.InstallHint, DshPinnedVersion) {
+		t.Fatalf("install hint must pin %s, got %q", DshPinnedVersion, dsh.InstallHint)
+	}
+	if strings.Contains(dsh.InstallHint, "latest") {
+		t.Fatalf("install hint must never float to latest: %q", dsh.InstallHint)
+	}
+	if dsh.PinnedVersion != DshPinnedVersion {
+		t.Fatalf("PinnedVersion = %q, want %q", dsh.PinnedVersion, DshPinnedVersion)
+	}
+	if dsh.NodeRequirement != DshNodeRequirement {
+		t.Fatalf("NodeRequirement = %q, want %q", dsh.NodeRequirement, DshNodeRequirement)
+	}
+	if dsh.VersionError != "" {
+		t.Fatalf("matching dsh + node must have no version error, got %q", dsh.VersionError)
+	}
+	if dsh.VersionOK == nil || !*dsh.VersionOK {
+		t.Fatalf("VersionOK = %v, want true", dsh.VersionOK)
+	}
+	if !dsh.Installable {
+		t.Fatalf("dsh must be installable via npm")
+	}
+}
+
+// TestDshSystemDep_VersionMismatchReportsError verifies the pinned-version
+// check surfaces a readable error instead of silently accepting a different
+// dsh build (design §12).
+func TestDshSystemDep_VersionMismatchReportsError(t *testing.T) {
+	svc := newTestService(map[string]string{
+		"node": "/usr/bin/node",
+		"dsh":  "/usr/local/bin/dsh",
+	}, map[string]string{
+		"node": "v22.19.0\n",
+		"dsh":  "dsh 0.1.0\n",
+	}, "linux")
+
+	info := svc.Probe(context.Background())
+	dsh := findTool(t, info, "dsh")
+	if dsh.VersionOK == nil || *dsh.VersionOK {
+		t.Fatalf("VersionOK = %v, want false", dsh.VersionOK)
+	}
+	if !strings.Contains(dsh.VersionError, "DSH 版本不符") {
+		t.Fatalf("VersionError must explain the mismatch, got %q", dsh.VersionError)
+	}
+	if !strings.Contains(dsh.VersionError, DshPinnedVersion) || !strings.Contains(dsh.VersionError, "0.1.0") {
+		t.Fatalf("VersionError must show expected/actual versions, got %q", dsh.VersionError)
+	}
+	if !strings.Contains(dsh.VersionError, DshInstallCommand()) {
+		t.Fatalf("VersionError must include the upgrade command, got %q", dsh.VersionError)
+	}
+}
+
+func TestDshSystemDep_NodeRequirement(t *testing.T) {
+	tests := []struct {
+		node    string
+		wantOK  bool
+		wantSub string
+	}{
+		{node: "v22.19.0\n", wantOK: true},
+		{node: "v22.20.3\n", wantOK: true},
+		{node: "v24.0.0\n", wantOK: true},
+		{node: "v25.1.0\n", wantOK: true},
+		{node: "v22.18.0\n", wantOK: false, wantSub: "Node.js 版本不符"},
+		{node: "v23.5.0\n", wantOK: false, wantSub: "Node.js 版本不符"},
+	}
+	for _, tt := range tests {
+		t.Run(strings.TrimSpace(tt.node), func(t *testing.T) {
+			svc := newTestService(map[string]string{
+				"node": "/usr/bin/node",
+				"dsh":  "/usr/local/bin/dsh",
+			}, map[string]string{
+				"node": tt.node,
+				"dsh":  "dsh " + DshPinnedVersion + "\n",
+			}, "linux")
+
+			info := svc.Probe(context.Background())
+			dsh := findTool(t, info, "dsh")
+			if dsh.VersionOK == nil || *dsh.VersionOK != tt.wantOK {
+				t.Fatalf("VersionOK = %v, want %v (node %q)", dsh.VersionOK, tt.wantOK, tt.node)
+			}
+			if tt.wantOK && dsh.VersionError != "" {
+				t.Fatalf("unexpected VersionError: %q", dsh.VersionError)
+			}
+			if !tt.wantOK && !strings.Contains(dsh.VersionError, tt.wantSub) {
+				t.Fatalf("VersionError = %q, want substring %q", dsh.VersionError, tt.wantSub)
+			}
+		})
+	}
+}
+
+// Windows DSH sandbox validation is still outstanding (design §11.3/§13.3), so
+// the page must label it experimental instead of implying full parity.
+func TestDshSystemDep_WindowsSandboxNote(t *testing.T) {
+	svc := newTestService(map[string]string{
+		"node":   `C:\Program Files\nodejs\node.exe`,
+		"dsh":    `C:\Users\me\AppData\Roaming\npm\dsh.cmd`,
+		"winget": `C:\winget.exe`,
+	}, map[string]string{
+		"node": "v22.19.0\n",
+		"dsh":  "dsh " + DshPinnedVersion + "\n",
+	}, "windows")
+
+	dsh := findTool(t, svc.Probe(context.Background()), "dsh")
+	if dsh.PlatformNote == "" {
+		t.Fatal("windows dsh row must carry a sandbox note")
+	}
+	if !strings.Contains(dsh.PlatformNote, "实验性") {
+		t.Fatalf("PlatformNote must mark the Windows sandbox experimental, got %q", dsh.PlatformNote)
+	}
+
+	linux := newTestService(map[string]string{"node": "/usr/bin/node", "dsh": "/usr/local/bin/dsh"},
+		map[string]string{"node": "v22.19.0\n", "dsh": "dsh " + DshPinnedVersion + "\n"}, "linux")
+	if got := findTool(t, linux.Probe(context.Background()), "dsh"); got.PlatformNote != "" {
+		t.Fatalf("linux dsh row must not carry a platform note, got %q", got.PlatformNote)
+	}
+}
+
+func TestNodeSatisfiesDshRequirement(t *testing.T) {
+	cases := map[string]bool{
+		"v22.18.9": false,
+		"v22.19.0": true,
+		"v22.99.0": true,
+		"v23.0.0":  false,
+		"v24.0.0":  true,
+		"v30.2.1":  true,
+		"22.19.0":  true,
+		"":         false,
+		"garbage":  false,
+	}
+	for version, want := range cases {
+		if got := NodeSatisfiesDshRequirement(version); got != want {
+			t.Errorf("NodeSatisfiesDshRequirement(%q) = %v, want %v", version, got, want)
+		}
+	}
+}
+
+// TestInstall_DshUsesPinnedNpmVersion proves the one-click install path also
+// locks the version; only the hint would be pinned otherwise.
+func TestInstall_DshUsesPinnedNpmVersion(t *testing.T) {
+	os.Unsetenv("NIUNIU_EDITION")
+	svc := newTestService(map[string]string{
+		"npm":     "/usr/bin/npm",
+		"apt-get": "/usr/bin/apt-get",
+	}, nil, "linux")
+	var ranName string
+	var ranArgs []string
+	svc.runInstall = func(ctx context.Context, name string, args []string, emit func(string)) int {
+		ranName = name
+		ranArgs = args
+		return 0
+	}
+
+	jobID, fallback, err := svc.Install(context.Background(), "dsh")
+	if err != nil || jobID == "" || fallback != "" {
+		t.Fatalf("install: err=%v job=%q fallback=%q", err, jobID, fallback)
+	}
+	drainInstall(t, svc, jobID)
+
+	if ranName != "npm" {
+		t.Fatalf("dsh install must use npm, got %q", ranName)
+	}
+	wantPkg := DshNpmPackage + "@" + DshPinnedVersion
+	if len(ranArgs) != 3 || ranArgs[0] != "install" || ranArgs[1] != "-g" || ranArgs[2] != wantPkg {
+		t.Fatalf("npm args = %v, want [install -g %s]", ranArgs, wantPkg)
 	}
 }

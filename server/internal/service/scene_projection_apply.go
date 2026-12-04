@@ -340,19 +340,28 @@ func (p *SceneProjector) Apply(ctx context.Context, wsID int64) (*ApplyResult, e
 	//    2026-05-20: wiring external services must stay a deliberate click).
 	var installPlan []PluginInstallResult
 	if p.pluginInst != nil && len(proj.Plugins) > 0 {
-		if ws.CliType == "codex" {
+		if ws.CliType == "codex" || ws.CliType == "dsh" {
 			// Codex CLI 0.x has no `codex plugin install` — codex plugins are
 			// MCP servers declared in .codex/config.toml [mcp_servers.*], which
 			// niuniu already projects from scene.MCPNames above. Surface each
 			// claude-marketplace plugin as 'unsupported' so the SPA can show an
 			// explanatory banner without retry CTAs.
+			//
+			// DSH has no Claude plugin surface either: only official, explicitly
+			// whitelisted plugins may ever load, and enabling a scene must never
+			// auto-install a third-party marketplace plugin (design §9.2). MCP
+			// servers are injected via session/new instead.
 			installPlan = make([]PluginInstallResult, 0, len(proj.Plugins))
 			for _, pl := range proj.Plugins {
+				stderr := "codex workspaces do not use the claude marketplace; configure plugins as MCP servers in the scene's MCP list"
+				if ws.CliType == "dsh" {
+					stderr = "dsh workspaces do not auto-install marketplace plugins; scene MCP servers are injected instead"
+				}
 				installPlan = append(installPlan, PluginInstallResult{
 					Source: pl.Source,
 					Ref:    pl.Ref,
 					Status: PluginInstallStatusUnsupported,
-					Stderr: "codex workspaces do not use the claude marketplace; configure plugins as MCP servers in the scene's MCP list",
+					Stderr: stderr,
 				})
 			}
 		} else {
@@ -749,7 +758,10 @@ func (p *SceneProjector) writeScenePromptFiles(wsDir, cliType string, proj *Proj
 	if err := p.writeScenePromptFile(filepath.Join(wsDir, "CLAUDE.md"), proj); err != nil {
 		return err
 	}
-	if cliType == "codex" {
+	// DSH reads AGENTS.md (the open cross-tool convention), like codex. Keeping
+	// the managed block there makes scene prompt fragments effective even before
+	// the host prefixes them onto the first ACP turn.
+	if cliType == "codex" || cliType == "dsh" {
 		if err := p.writeScenePromptFile(filepath.Join(wsDir, "AGENTS.md"), proj); err != nil {
 			return err
 		}
