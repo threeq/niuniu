@@ -18,6 +18,7 @@ describe('availableCliTypes', () => {
       tool('omp', false),
       tool('goose', false),
       tool('cursor-agent', false),
+      tool('dsh', false),
     ])
     // niuniu ships with the server: no probe row, always available.
     expect(got).toEqual(['niuniu', 'claude'])
