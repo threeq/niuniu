@@ -14,6 +14,7 @@ export const CLI_TOOL_NAME: Partial<Record<CliType, string>> = {
   omp: 'omp',
   goose: 'goose',
   cursor: 'cursor-agent',
+  dsh: 'dsh',
 }
 
 /**
