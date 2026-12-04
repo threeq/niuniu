@@ -291,6 +291,7 @@ type AgentConfig struct {
 	GooseCli       GooseCliConfig       `mapstructure:"goose_cli"`
 	CursorCli      CursorCliConfig      `mapstructure:"cursor_cli"`
 	NiuniuAgentCli NiuniuAgentCliConfig `mapstructure:"niuniu_agent_cli"`
+	DshCli         DshCliConfig         `mapstructure:"dsh_cli"`
 }
 
 type LogConfig struct {
@@ -366,6 +367,16 @@ type NiuniuAgentCliConfig struct {
 	Args    []string `mapstructure:"args"`
 }
 
+// DshCliConfig configures the DeepSeek Harness (dsh) binary used by dsh-type
+// workspaces (niuniu's eighth agent engine). Mirrors CursorCliConfig. Default
+// Command "dsh" and Args ["--profile", "acp"] are set in the Viper defaults
+// block. The engine is driven over the Agent Client Protocol
+// (`dsh --profile acp`) on stdio by agentbackend/dsh.
+type DshCliConfig struct {
+	Command string   `mapstructure:"command"`
+	Args    []string `mapstructure:"args"`
+}
+
 // McpServerEntry is a resolved MCP server definition (command/args/env) in the
 // Agent Client Protocol `mcpServers` shape, used by agent backends that consume
 // MCP servers as a client — goose consuming niuniu-mcp (boards / data sources /
@@ -423,6 +434,28 @@ type MCPGenerateOptions struct {
 	EnableToolGroups []string
 }
 
+// applyAgentCLIDefaults registers the built-in command/args for every agent
+// engine. Extracted from Load so tests can assert the shipped defaults without
+// touching the global viper or the user's real ~/.niuniu/config.yaml.
+func applyAgentCLIDefaults(v *viper.Viper) {
+	v.SetDefault("agent.claude_code.command", "claude")
+	v.SetDefault("agent.claude_code.args", []string{})
+	v.SetDefault("agent.codex_cli.command", "codex")
+	v.SetDefault("agent.codex_cli.args", []string{})
+	v.SetDefault("agent.qwen_cli.command", "qwen")
+	v.SetDefault("agent.qwen_cli.args", []string{})
+	v.SetDefault("agent.omp_cli.command", "omp")
+	v.SetDefault("agent.omp_cli.args", []string{})
+	v.SetDefault("agent.goose_cli.command", "goose")
+	v.SetDefault("agent.goose_cli.args", []string{})
+	v.SetDefault("agent.cursor_cli.command", "agent")
+	v.SetDefault("agent.cursor_cli.args", []string{})
+	v.SetDefault("agent.niuniu_agent_cli.command", "niuniu-agent")
+	v.SetDefault("agent.niuniu_agent_cli.args", []string{})
+	v.SetDefault("agent.dsh_cli.command", "dsh")
+	v.SetDefault("agent.dsh_cli.args", []string{"--profile", "acp"})
+}
+
 func Load() (*Config, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -461,20 +494,7 @@ func Load() (*Config, error) {
 	viper.SetDefault("storage.sqlite.mmap_size", int64(134217728)) // 128MB
 	viper.SetDefault("storage.sqlite.agent_message_retention_days", 90)
 	viper.SetDefault("workspace.base_dir", filepath.Join(niuniuDir, "workspaces"))
-	viper.SetDefault("agent.claude_code.command", "claude")
-	viper.SetDefault("agent.claude_code.args", []string{})
-	viper.SetDefault("agent.codex_cli.command", "codex")
-	viper.SetDefault("agent.codex_cli.args", []string{})
-	viper.SetDefault("agent.qwen_cli.command", "qwen")
-	viper.SetDefault("agent.qwen_cli.args", []string{})
-	viper.SetDefault("agent.omp_cli.command", "omp")
-	viper.SetDefault("agent.omp_cli.args", []string{})
-	viper.SetDefault("agent.goose_cli.command", "goose")
-	viper.SetDefault("agent.goose_cli.args", []string{})
-	viper.SetDefault("agent.cursor_cli.command", "agent")
-	viper.SetDefault("agent.cursor_cli.args", []string{})
-	viper.SetDefault("agent.niuniu_agent_cli.command", "niuniu-agent")
-	viper.SetDefault("agent.niuniu_agent_cli.args", []string{})
+	applyAgentCLIDefaults(viper.GetViper())
 	viper.SetDefault("log.level", "debug")
 	viper.SetDefault("log.output", "terminal")
 	viper.SetDefault("log.file_dir", "")
@@ -611,6 +631,8 @@ func Save(cfg *Config) error {
 	viper.Set("agent.cursor_cli.args", cfg.Agent.CursorCli.Args)
 	viper.Set("agent.niuniu_agent_cli.command", cfg.Agent.NiuniuAgentCli.Command)
 	viper.Set("agent.niuniu_agent_cli.args", cfg.Agent.NiuniuAgentCli.Args)
+	viper.Set("agent.dsh_cli.command", cfg.Agent.DshCli.Command)
+	viper.Set("agent.dsh_cli.args", cfg.Agent.DshCli.Args)
 	viper.Set("editor.vscode_mode", cfg.Editor.VSCodeMode)
 	viper.Set("editor.vscode_remote_url", cfg.Editor.VSCodeRemoteURL)
 	viper.Set("telemetry.enabled", cfg.Telemetry.Enabled)

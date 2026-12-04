@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Label } from '@/components/ui/label';
-import { DEFAULT_CLI_TYPE, cliTypeForArrowKey, type CliType } from '@/lib/cli-types';
+import { DEFAULT_CLI_TYPE, cliTypeForArrowKey, isCliType, type CliType } from '@/lib/cli-types';
 import { useAvailableCliTypes } from '@/lib/hooks/use-cli-availability';
 import { toast } from 'sonner';
 
@@ -88,6 +88,14 @@ export function NewWorkspaceDialog({ open, onOpenChange, defaultIssueId, default
     enabled: open && !!projectId,
     staleTime: Infinity,
   });
+
+  // The project's default agent (including dsh) is preselected, matching the
+  // issue-side create panel. The user can still override it before submitting.
+  useEffect(() => {
+    if (!open || !projectId) return;
+    const def = projectDefaults?.default_cli_type;
+    if (def && isCliType(def)) setCliType(def);
+  }, [open, projectId, projectDefaults?.default_cli_type]);
 
   // Pre-selected issue (opened from an issue panel): derive its project so the
   // dialog lands on the right project without an extra click.

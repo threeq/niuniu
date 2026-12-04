@@ -13,6 +13,13 @@ export interface OwnerParam {
   id: number
 }
 
+/** Optional DSH-facing model configuration (context window / max output / API). */
+export interface ModelSpecInput {
+  context_window?: number | null
+  max_output_tokens?: number | null
+  api?: string | null
+}
+
 function ownerParams(owner?: OwnerParam): Record<string, string> | undefined {
   if (!owner) return undefined
   return { owner_type: owner.type, owner_id: String(owner.id) }
@@ -29,18 +36,20 @@ export function listModels(includeDisabled = false): Promise<ModelItem[]> {
 export function upsertModel(
   name: string,
   displayName: string,
-  enabled = true
+  enabled = true,
+  spec?: ModelSpecInput
 ): Promise<ModelItem> {
   return api.post<ModelItem>('/models', {
     name,
     display_name: displayName,
     enabled,
+    ...spec,
   })
 }
 
 export function updateModel(
   id: number,
-  patch: { display_name?: string; enabled?: boolean }
+  patch: { display_name?: string; enabled?: boolean } & ModelSpecInput
 ): Promise<ModelItem> {
   return api.patch<ModelItem>(`/models/${id}`, patch)
 }

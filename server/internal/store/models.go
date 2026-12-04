@@ -1099,15 +1099,18 @@ type MfaTrustedDevice struct {
 }
 
 type Model struct {
-	ID          int64     `json:"id"`
-	OwnerType   string    `json:"owner_type"`
-	OwnerID     int64     `json:"owner_id"`
-	Name        string    `json:"name"`
-	DisplayName string    `json:"display_name"`
-	Enabled     int64     `json:"enabled"`
-	Source      string    `json:"source"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID              int64          `json:"id"`
+	OwnerType       string         `json:"owner_type"`
+	OwnerID         int64          `json:"owner_id"`
+	Name            string         `json:"name"`
+	DisplayName     string         `json:"display_name"`
+	Enabled         int64          `json:"enabled"`
+	Source          string         `json:"source"`
+	ContextWindow   sql.NullInt64  `json:"context_window"`
+	MaxOutputTokens sql.NullInt64  `json:"max_output_tokens"`
+	Api             sql.NullString `json:"api"`
+	CreatedAt       time.Time      `json:"created_at"`
+	UpdatedAt       time.Time      `json:"updated_at"`
 }
 
 type ModelBudgetSetting struct {

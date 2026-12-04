@@ -62,6 +62,36 @@ describe('NewWorkspaceDialog (issue-bound flow)', () => {
     expect(submit).toBeDisabled();
   });
 
+  it('offers DeepSeek Harness in the engine picker', async () => {
+    render(withQuery(<NewWorkspaceDialog open={true} onOpenChange={() => {}} />));
+    expect(await screen.findByText('DeepSeek Harness')).toBeInTheDocument();
+  });
+
+  it('preselects the project default engine (dsh) and creates with it', async () => {
+    vi.mocked(apiModule.api.getProjectWorkspaceDefaults).mockResolvedValue({
+      ...inheritRepos,
+      default_cli_type: 'dsh',
+    });
+
+    render(withQuery(<NewWorkspaceDialog open={true} onOpenChange={() => {}} />));
+    await pickProject('7');
+
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'DeepSeek Harness' })).toHaveAttribute(
+        'aria-checked',
+        'true'
+      )
+    );
+
+    const user = userEvent.setup();
+    await user.type(screen.getByPlaceholderText(/会话名称|Session name/i), 'dsh session');
+    await user.click(screen.getByRole('button', { name: '创建' }));
+
+    await waitFor(() => expect(apiModule.api.createWorkspace).toHaveBeenCalledTimes(1));
+    const payload = vi.mocked(apiModule.api.createWorkspace).mock.calls[0][0] as any;
+    expect(payload.cli_type).toBe('dsh');
+  });
+
   it('creates with project_id + name when no issue is picked (name becomes the new issue title)', async () => {
     const onCreated = vi.fn();
     render(withQuery(<NewWorkspaceDialog open={true} onOpenChange={() => {}} onCreated={onCreated} />));

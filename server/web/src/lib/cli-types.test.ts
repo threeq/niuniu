@@ -38,6 +38,11 @@ describe('CLI_TYPES', () => {
     expect(isCliType('not-an-agent')).toBe(false)
   })
 
+  it('includes dsh last', () => {
+    expect(CLI_TYPES[CLI_TYPES.length - 1]).toBe('dsh')
+    expect(isCliType('dsh')).toBe(true)
+  })
+
   it('offers niuniu because it ships with the server', () => {
     expect(isCliType('niuniu')).toBe(true)
     expect(SELECTABLE_CLI_TYPES).toContain('niuniu')

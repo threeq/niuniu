@@ -483,7 +483,14 @@
         "name": "Model name",
         "namePlaceholder": "e.g. glm-5.1",
         "displayName": "Display name",
-        "displayNamePlaceholder": "Optional; defaults to the model name"
+        "displayNamePlaceholder": "Optional; defaults to the model name",
+        "contextWindow": "Context window (tokens)",
+        "contextWindowPlaceholder": "e.g. 128000",
+        "maxOutputTokens": "Max output (tokens)",
+        "maxOutputTokensPlaceholder": "e.g. 8192",
+        "api": "API protocol",
+        "apiNone": "Default (follow the provider protocol)",
+        "specHint": "Used by DSH custom providers. Leave blank to use conservative defaults."
       },
       "sources": {
         "builtin": "Built-in",
@@ -548,6 +555,8 @@
       "empty": "No usage in this period yet",
       "totalTokens": "Total tokens",
       "totalRequests": "Requests",
+      "estimated": "Usage is not precisely attributed",
+      "estimatedHint": "The source could not report exact tokens; this window is a floor, not a measurement.",
       "groups": {
         "model": "Model",
         "cli": "CLI",
@@ -1012,6 +1021,8 @@
       "manualDownload": "Manual download →",
       "needNodeFirst": "Please install node first",
       "willRun": "Will run: {{cmd}}",
+      "installHint": "Install / upgrade: {{cmd}}",
+      "nodeRequirement": "Requires Node.js {{range}}",
       "ffmpegLabel": "FFmpeg (video compose)",
       "ffmpegWillDownload": "In-app download (about 160 MB, resumable)",
       "ffmpegResumeHint": "If the download is interrupted, no need to start over — click again to resume from where it left off.",

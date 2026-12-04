@@ -1578,6 +1578,20 @@ export interface ToolStatus {
    *  gate per-tool install buttons; can_install is the page-level signal for
    *  the top-of-page message. */
   installable: boolean;
+  /** Copy-pasteable install/upgrade command for tools whose version is pinned
+   *  (currently dsh). Empty/undefined for the normal one-click tools. */
+  install_hint?: string;
+  /** Exact version niuniu expects for a pinned tool. */
+  pinned_version?: string;
+  /** Node.js range the tool requires (dsh: "^22.19 || >=24"). */
+  node_requirement?: string;
+  /** Whether the found version satisfies pinned_version (and Node.js for dsh).
+   *  undefined means the tool has no pinned-version requirement. */
+  version_ok?: boolean;
+  /** Human-readable explanation when version_ok is false. */
+  version_error?: string;
+  /** Per-tool platform caveat (dsh on Windows: sandbox is experimental). */
+  platform_note?: string;
   /** Whether this CLI already holds credentials on the server. Only present for
    *  agent CLIs that have a login flow (claude/codex); undefined means "login
    *  not applicable to this tool". Best-effort: on macOS the Claude CLI keeps

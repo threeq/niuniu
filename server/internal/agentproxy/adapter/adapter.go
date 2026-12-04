@@ -35,6 +35,13 @@ const (
 	// TypeNiuniuAgent workspaces to the agentbackend.niuniuagent Backend (see
 	// agentproxy.Send). This is the engine niuniu controls end-to-end.
 	TypeNiuniuAgent Type = "niuniu"
+	// TypeDSH is DeepSeek Harness (DSH), driven over the Agent Client Protocol
+	// (ACP) on stdio (`dsh --profile acp`). Like omp/goose/niuniu it is not a
+	// parse-the-stdout adapter — the session layer routes TypeDSH workspaces to
+	// the agentbackend.dsh Backend (see agentproxy.Send). This Type value keeps
+	// the workspace cli_type enum uniform and gives the bridge a stable
+	// dispatch key.
+	TypeDSH Type = "dsh"
 )
 
 // Adapter encapsulates the CLI-specific concerns that vary between Claude and
@@ -105,6 +112,8 @@ func For(t Type) Adapter {
 		return CursorAdapter{}
 	case TypeNiuniuAgent:
 		return NiuniuAgentAdapter{}
+	case TypeDSH:
+		return DshAdapter{}
 	}
 	return ClaudeAdapter{}
 }

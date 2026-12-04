@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS projects (
     -- Default agent CLI for workspaces created under this project. Pre-selected
     -- in the create UI and used verbatim when a workspace is auto-created from
     -- an issue. Mirrors workspaces.cli_type's closed set.
-    default_cli_type TEXT NOT NULL DEFAULT 'claude' CHECK (default_cli_type IN ('claude','codex','qwen','omp','goose','cursor','niuniu')),
+    default_cli_type TEXT NOT NULL DEFAULT 'claude' CHECK (default_cli_type IN ('claude','codex','qwen','omp','goose','cursor','niuniu','dsh')),
     -- Default subscription-platform provider for workspaces created under this
     -- project. Inherited by a new workspace's env_provider_id at creation time
     -- (a snapshot; the workspace can override afterward). NULL = no default.
@@ -260,7 +260,7 @@ CREATE TABLE IF NOT EXISTS workspaces (
     is_archived    INTEGER NOT NULL DEFAULT 0,
     archived_at    TIMESTAMP DEFAULT NULL,
     mcp_servers TEXT NOT NULL DEFAULT '[]',
-    cli_type TEXT NOT NULL DEFAULT 'claude' CHECK (cli_type IN ('claude','codex','qwen','omp','goose','cursor','niuniu')),
+    cli_type TEXT NOT NULL DEFAULT 'claude' CHECK (cli_type IN ('claude','codex','qwen','omp','goose','cursor','niuniu','dsh')),
     codex_sandbox_mode TEXT NOT NULL DEFAULT 'danger-full-access'
         CHECK (codex_sandbox_mode IN ('read-only','workspace-write','danger-full-access')),
     codex_approval_policy TEXT NOT NULL DEFAULT 'never'
@@ -2634,6 +2634,9 @@ CREATE TABLE IF NOT EXISTS models (
     display_name TEXT NOT NULL DEFAULT '',
     enabled      INTEGER NOT NULL DEFAULT 1,
     source       TEXT NOT NULL DEFAULT 'manual',
+    context_window    INTEGER,
+    max_output_tokens INTEGER,
+    api               TEXT,
     created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(owner_type, owner_id, name)

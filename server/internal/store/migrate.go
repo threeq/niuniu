@@ -859,6 +859,11 @@ func Migrate(db *sql.DB) {
 	// the cursor widening so the old→new enum chain stays incremental.
 	migrateAllowNiuniuCLIType(db)
 
+	// 2026-12-03 DeepSeek Harness ACP 接入: admit 'dsh' (the DeepSeek Harness
+	// ACP backend) to the same cli_type enums. Runs after the niuniu widening
+	// so the old→new enum chain stays incremental.
+	migrateAllowDshCLIType(db)
+
 	// 2026-08-12 KB first-class citizen: admit 'mcp' to knowledge_bases.source_kind
 	// so an external knowledge-base MCP endpoint can be a KB source kind (managed
 	// in the unified KB list) instead of a hand-configured scene MCP server.
@@ -900,11 +905,16 @@ func Migrate(db *sql.DB) {
 	migrateModels(db)
 }
 
-// migrateModels creates the model-library indexes on existing databases. The
-// models / model_usage_hourly / model_budget_settings tables themselves are
-// created by the schema files (CREATE TABLE IF NOT EXISTS) before Migrate runs,
-// so this pass is index-only and safe to repeat.
+// migrateModels retrofits the DSH model-window columns onto existing models
+// tables and creates the model-library indexes. The models /
+// model_usage_hourly / model_budget_settings tables themselves are created by
+// the schema files (CREATE TABLE IF NOT EXISTS) before Migrate runs, so the
+// column adds are no-ops on fresh DBs and the pass is safe to repeat.
 func migrateModels(db *sql.DB) {
+	addColumnIfNotExists(db, "models", "context_window", "INTEGER")
+	addColumnIfNotExists(db, "models", "max_output_tokens", "INTEGER")
+	addColumnIfNotExists(db, "models", "api", "TEXT")
+
 	indexes := []string{
 		`CREATE INDEX IF NOT EXISTS idx_models_owner ON models(owner_type, owner_id, enabled)`,
 		`CREATE INDEX IF NOT EXISTS idx_model_usage_owner_time ON model_usage_hourly(owner_type, owner_id, bucket_hour)`,
@@ -1471,7 +1481,63 @@ func migrateAllowNiuniuCLITypeSQLite(db *sql.DB, w *DB, oldEnum, newEnum string)
 	}
 	markMigration(w, "allow_niuniu_cli_type_v1")
 	slog.Info("migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'")
-} // (an external knowledge-base MCP endpoint as a first-class KB source kind).
+}
+
+// migrateAllowDshCLIType widens the cli_type enums on workspaces.cli_type and
+// projects.default_cli_type to admit 'dsh' (the DeepSeek Harness ACP backend).
+// Same dual-driver strategy as the niuniu widening: it advances the enum from
+// the 7-value set to the 8-value set.
+func migrateAllowDshCLIType(db *sql.DB) {
+	oldEnum := "('claude','codex','qwen','omp','goose','cursor','niuniu')"
+	newEnum := "('claude','codex','qwen','omp','goose','cursor','niuniu','dsh')"
+	if Driver == "postgres" {
+		migrateAllowDshCLITypePostgres(db)
+		return
+	}
+	migrateAllowDshCLITypeSQLite(db, Wrap(db), oldEnum, newEnum)
+}
+
+func migrateAllowDshCLITypePostgres(db *sql.DB) {
+	w := Wrap(db)
+	if migrationApplied(w, "allow_dsh_cli_type_v1") {
+		return
+	}
+	stmts := []string{
+		`ALTER TABLE workspaces DROP CONSTRAINT IF EXISTS workspaces_cli_type_check`,
+		`ALTER TABLE workspaces ADD CONSTRAINT workspaces_cli_type_check
+			CHECK (cli_type IN ('claude','codex','qwen','omp','goose','cursor','niuniu','dsh'))`,
+		`ALTER TABLE projects DROP CONSTRAINT IF EXISTS projects_default_cli_type_check`,
+		`ALTER TABLE projects ADD CONSTRAINT projects_default_cli_type_check
+			CHECK (default_cli_type IN ('claude','codex','qwen','omp','goose','cursor','niuniu','dsh'))`,
+	}
+	for _, s := range stmts {
+		if _, err := db.Exec(s); err != nil {
+			slog.Warn("migrateAllowDshCLIType (pg): step failed", "error", err)
+			return // leave marker unset; next start retries
+		}
+	}
+	markMigration(w, "allow_dsh_cli_type_v1")
+	slog.Info("migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'")
+}
+
+// migrateAllowDshCLITypeSQLite rebuilds the workspaces and projects tables
+// with the widened cli_type CHECK (reusing the stored-DDL rebuild helper).
+func migrateAllowDshCLITypeSQLite(db *sql.DB, w *DB, oldEnum, newEnum string) {
+	if migrationApplied(w, "allow_dsh_cli_type_v1") {
+		return
+	}
+	for _, table := range []string{"workspaces", "projects"} {
+		if err := rebuildSQLiteWidenCheck(db, table, oldEnum, newEnum); err != nil {
+			slog.Warn("migrateAllowDshCLIType (sqlite): rebuild failed", "table", table, "error", err)
+			return // leave marker unset; next start retries
+		}
+	}
+	markMigration(w, "allow_dsh_cli_type_v1")
+	slog.Info("migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'")
+}
+
+// migrateAllowMcpKBSource widens knowledge_bases.source_kind to admit 'mcp'
+// (an external knowledge-base MCP endpoint as a first-class KB source kind).
 // Dual-driver, marker-gated. On fresh installs the schema files already carry
 // 'mcp', so the rebuild is a one-time no-op that reproduces the same table.
 //

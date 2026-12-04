@@ -34,6 +34,17 @@ interface ChatPanelProps {
   readOnly?: boolean;
 }
 
+// The DSH backend broadcasts a provider-switch notice as a system_info event,
+// e.g. "... provider（niuniu-p12 → niuniu-p13）". Extract both ids so the toast
+// can be localized instead of echoing the backend's Chinese sentence.
+const PROVIDER_SWITCH_PATTERN = /provider\uFF08(.+?)\s*→\s*(.+?)\uFF09/;
+
+function parseProviderSwitchNotice(content: string): { from: string; to: string } | null {
+  const match = content.match(PROVIDER_SWITCH_PATTERN);
+  if (!match) return null;
+  return { from: match[1].trim(), to: match[2].trim() };
+}
+
 function recordToEvent(r: AgentMessageRecord): TimelineEvent {
   let attachments: ChatAttachment[] | undefined;
   if (r.attachments) {
@@ -401,6 +412,25 @@ export function ChatPanel({ workspace, readOnly }: ChatPanelProps) {
 
         case 'system_info': {
           if (msg.cliType === 'claude' || msg.cliType === 'codex') setCliType(msg.cliType);
+          const providerSwitch = parseProviderSwitchNotice(msg.content ?? '');
+          if (providerSwitch) {
+            const notice = t('panels.chat.providerSwitched', {
+              from: providerSwitch.from,
+              to: providerSwitch.to,
+            });
+            toast.info(notice);
+            enqueueEvents((prev) => [
+              ...prev,
+              {
+                id: msg.messageId + '-provider-switch-' + Date.now(),
+                messageId: msg.messageId,
+                type: 'system_info',
+                role: msg.role,
+                content: notice,
+              },
+            ]);
+            break;
+          }
           // Update context window usage from token data
           if (msg.inputTokens && msg.inputTokens > 0) {
             // Fallback context window size — real percentage comes from /claude-status API.

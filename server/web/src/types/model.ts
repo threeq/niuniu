@@ -6,6 +6,10 @@ export interface ModelItem {
   display_name: string
   enabled: boolean
   source: string
+  /** Optional DSH-facing model configuration. */
+  context_window?: number | null
+  max_output_tokens?: number | null
+  api?: string
 }
 
 export interface ModelCandidate {
@@ -45,6 +49,8 @@ export type ModelUsageGroup = 'model' | 'provider' | 'project' | 'workspace' | '
 export interface ModelUsageSummary {
   total_tokens: number
   requests: number
+  /** True when at least one row was estimated (a floor, not a measurement). */
+  estimated?: boolean
   by_model?: ModelUsageRow[]
   by_provider?: ModelUsageRow[]
   by_project?: ModelUsageRow[]
