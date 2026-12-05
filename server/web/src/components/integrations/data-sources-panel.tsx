@@ -11,6 +11,7 @@ import {
   ChevronsUpDown,
   RefreshCw,
   BookOpen,
+  Search,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { confirm } from '@/lib/confirm';
@@ -217,6 +218,17 @@ export function DataSourcesPanel() {
   });
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<DataSource | null>(null);
+  const [filter, setFilter] = useState('');
+
+  const filtered = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    if (!q || !data) return data ?? [];
+    return data.filter((s) =>
+      [s.name, s.kind, KIND_META[s.kind]?.label ?? '', s.config.host ?? ''].some(
+        (v) => v.toLowerCase().includes(q),
+      ),
+    );
+  }, [data, filter]);
 
   const handleAdd = () => {
     setEditing(null);
@@ -229,17 +241,32 @@ export function DataSourcesPanel() {
 
   return (
     <section className="flex flex-col gap-3 rounded border border-warm-border p-4">
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-medium">{t('sources.sectionTitle')}</h2>
           <p className="text-xs text-warm-text-muted mt-1">
             {t('sources.sectionDescription')}
           </p>
         </div>
-        <Button size="sm" onClick={handleAdd}>
-          <Plus className="size-4 mr-1" />
-          {t('sources.addSource')}
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-warm-text-muted"
+              aria-hidden
+            />
+            <Input
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              placeholder={t('sources.filterPlaceholder')}
+              aria-label={t('sources.filterLabel')}
+              className="h-9 w-56 pl-8"
+            />
+          </div>
+          <Button size="sm" onClick={handleAdd}>
+            <Plus className="size-4 mr-1" />
+            {t('sources.addSource')}
+          </Button>
+        </div>
       </div>
 
       {isLoading && (
@@ -254,9 +281,15 @@ export function DataSourcesPanel() {
         </div>
       )}
 
-      {!isLoading && data && data.length > 0 && (
+      {!isLoading && data && data.length > 0 && filtered.length === 0 && (
+        <div className="text-sm text-warm-text-muted py-2">
+          {t('sources.filterEmpty')}
+        </div>
+      )}
+
+      {!isLoading && filtered.length > 0 && (
         <div className="flex flex-col divide-y divide-warm-border/60">
-          {data.map((s) => (
+          {filtered.map((s) => (
             <DataSourceRow key={s.id} source={s} onEdit={() => handleEdit(s)} />
           ))}
         </div>
