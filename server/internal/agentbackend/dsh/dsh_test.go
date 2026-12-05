@@ -531,3 +531,28 @@ func TestDSHHomeEnvInjection(t *testing.T) {
 	assert.Contains(t, env, "DSH_HOME=/tmp/explicit")
 	assert.NotContains(t, env, "DSH_HOME=/tmp/ignored")
 }
+
+// A child that dies during the handshake must explain itself: its stderr is
+// appended to the startup error instead of only reporting "connection closed".
+func TestStartFailureSurfacesStderr(t *testing.T) {
+	be := newBackend(t, "crash-with-stderr", nil)
+	ctx, cancel := ctxT(t)
+	defer cancel()
+
+	err := be.Start(ctx)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "fake dsh: unsupported Node.js version v20")
+}
+
+// A silent early exit (the observed unsupported-Node.js behavior) still gets
+// an actionable hint.
+func TestStartFailureWithoutStderrAddsNodeHint(t *testing.T) {
+	be := newBackend(t, "crash-silent", nil)
+	ctx, cancel := ctxT(t)
+	defer cancel()
+
+	err := be.Start(ctx)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "exited during startup without output")
+	assert.Contains(t, err.Error(), "Node.js")
+}

@@ -2,6 +2,7 @@ package dsh
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -226,8 +227,11 @@ func (b *Backend) Start(ctx context.Context) error {
 	cmd := exec.CommandContext(ctx, b.opts.Command, args...)
 	cmd.Dir = b.opts.WorkDir
 	cmd.Env = b.buildEnv()
-	// stdout carries the protocol; DSH logs go to stderr.
-	cmd.Stderr = nil
+	// stdout carries the protocol; DSH logs go to stderr. Keep a bounded tail
+	// so a startup crash explains itself instead of surfacing only as
+	// "initialize: connection closed".
+	var stderrTail stderrTailBuffer
+	cmd.Stderr = &stderrTail
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -251,11 +255,11 @@ func (b *Backend) Start(ctx context.Context) error {
 
 	if err := b.initialize(ctx); err != nil {
 		_ = b.Close(context.Background())
-		return err
+		return withDSHStderr(err, stderrTail.String())
 	}
 	if err := b.authenticate(ctx); err != nil {
 		_ = b.Close(context.Background())
-		return err
+		return withDSHStderr(err, stderrTail.String())
 	}
 	if b.opts.SessionID != "" {
 		if err := b.resumeSession(ctx, servers); err == nil {
@@ -270,7 +274,7 @@ func (b *Backend) Start(ctx context.Context) error {
 			// start context means the caller is going away, so do not retry.
 			if ctx.Err() != nil {
 				_ = b.Close(context.Background())
-				return err
+				return withDSHStderr(err, stderrTail.String())
 			}
 			slog.Warn("dsh acp: session resume failed; starting a new session",
 				"sessionID", b.opts.SessionID, "workDir", b.opts.WorkDir, "err", err)
@@ -279,16 +283,63 @@ func (b *Backend) Start(ctx context.Context) error {
 			b.mu.Unlock()
 			if newErr := b.createSessionWithPolicy(ctx, servers); newErr != nil {
 				_ = b.Close(context.Background())
-				return fmt.Errorf("dsh session/resume failed: %v; session/new also failed: %w", err, newErr)
+				return withDSHStderr(
+					fmt.Errorf("dsh session/resume failed: %v; session/new also failed: %w", err, newErr),
+					stderrTail.String(),
+				)
 			}
 			return nil
 		}
 	}
 	if err := b.createSessionWithPolicy(ctx, servers); err != nil {
 		_ = b.Close(context.Background())
-		return err
+		return withDSHStderr(err, stderrTail.String())
 	}
 	return nil
+}
+
+// withDSHStderr appends DSH's captured stderr to a startup failure. DSH can
+// also exit silently when its runtime prerequisites are missing (for example,
+// no supported Node.js on PATH), so the empty case carries an actionable hint
+// instead of the opaque "connection closed" alone.
+func withDSHStderr(err error, stderr string) error {
+	stderr = strings.TrimSpace(stderr)
+	if stderr == "" {
+		return fmt.Errorf("%w (dsh exited during startup without output; check `dsh --version` and Node.js ^22.19 || >=24)", err)
+	}
+	const maxLen = 2000
+	if len(stderr) > maxLen {
+		stderr = "…" + stderr[len(stderr)-maxLen:]
+	}
+	return fmt.Errorf("%w (dsh stderr: %s)", err, stderr)
+}
+
+// stderrTailBuffer keeps at most the last 8 KiB written to it, so a noisy
+// long-running child cannot grow the buffer without bound.
+type stderrTailBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+const stderrTailLimit = 8 * 1024
+
+func (s *stderrTailBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.buf.Write(p)
+	if s.buf.Len() > stderrTailLimit {
+		b := s.buf.Bytes()
+		keep := append([]byte(nil), b[len(b)-stderrTailLimit:]...)
+		s.buf.Reset()
+		s.buf.Write(keep)
+	}
+	return len(p), nil
+}
+
+func (s *stderrTailBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.String()
 }
 
 // createSessionWithPolicy opens a new ACP session and applies the MCP
