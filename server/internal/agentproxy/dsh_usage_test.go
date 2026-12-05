@@ -270,3 +270,39 @@ func TestDSHProviderIDFromNameNativeRoute(t *testing.T) {
 		}
 	}
 }
+
+func TestDSHSettingsRead(t *testing.T) {
+	s := newDSHTestSession(t)
+	ctx := context.Background()
+	setWorkspaceEnv(t, s.q, s.workspaceID, dshEnvReasoningEffort, "max")
+	setWorkspaceEnv(t, s.q, s.workspaceID, dshEnvThinking, "disabled")
+	setWorkspaceEnv(t, s.q, s.workspaceID, dshEnvThinkingFormat, "qwen")
+	setWorkspaceEnv(t, s.q, s.workspaceID, dshEnvMaxOutputTokens, "32768")
+	setWorkspaceEnv(t, s.q, s.workspaceID, dshEnvMaxSwitches, "0")
+	setWorkspaceEnv(t, s.q, s.workspaceID, dshEnvCapVision, "off")
+	setWorkspaceEnv(t, s.q, s.workspaceID, dshEnvCapReasoning, "bogus")
+	setWorkspaceEnv(t, s.q, s.workspaceID, dshEnvCompactPercent, "65")
+
+	got := s.dshSettings(ctx)
+	if got.ReasoningEffort != "max" || got.Thinking != "disabled" ||
+		got.ThinkingFormat != "qwen" || got.MaxOutputTokens != 32768 {
+		t.Fatalf("settings = %+v", got)
+	}
+	if got.MaxSwitches == nil || *got.MaxSwitches != 0 {
+		t.Fatalf("max switches = %v, want explicit 0", got.MaxSwitches)
+	}
+	if got.VisionOverride != "off" || got.ReasoningOverride != "" {
+		t.Fatalf("overrides = vision:%q reasoning:%q", got.VisionOverride, got.ReasoningOverride)
+	}
+	if got.CompactThreshold != 0.65 {
+		t.Fatalf("compact threshold = %v, want 0.65", got.CompactThreshold)
+	}
+
+	// Invalid persisted values degrade to auto/default instead of failing.
+	setWorkspaceEnv(t, s.q, s.workspaceID, dshEnvReasoningEffort, "bogus")
+	setWorkspaceEnv(t, s.q, s.workspaceID, dshEnvMaxOutputTokens, "-1")
+	setWorkspaceEnv(t, s.q, s.workspaceID, dshEnvCompactPercent, "100")
+	if got := s.dshSettings(ctx); got.ReasoningEffort != "" || got.MaxOutputTokens != 0 || got.CompactThreshold != 0 {
+		t.Fatalf("invalid settings were not ignored: %+v", got)
+	}
+}

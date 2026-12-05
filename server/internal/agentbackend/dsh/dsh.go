@@ -631,6 +631,52 @@ func (b *Backend) SetModelRoute(ctx context.Context, route, modelID string) erro
 	return nil
 }
 
+// SetReasoningEffort applies an explicit thinking level on the existing
+// session. Resumed sessions keep their persisted level, so a workspace setting
+// must be re-applied rather than relying only on the generated patch default.
+// An empty effort is a no-op; a level the session does not offer returns
+// ErrModelOptionNotFound so the host can log and continue.
+func (b *Backend) SetReasoningEffort(ctx context.Context, effort string) error {
+	effort = strings.TrimSpace(effort)
+	if effort == "" {
+		return nil
+	}
+
+	b.mu.Lock()
+	if !b.started || b.closed || b.exited {
+		b.mu.Unlock()
+		return errors.New("dsh backend not started")
+	}
+	sessionID := b.session
+	raw := append(json.RawMessage(nil), b.configOptions...)
+	b.mu.Unlock()
+	if sessionID == "" {
+		return errors.New("dsh: session not created")
+	}
+	options, err := parseConfigOptions(raw)
+	if err != nil {
+		return err
+	}
+	value, ok := SelectOptionValue(options, ReasoningEffortConfigID, effort)
+	if !ok {
+		return fmt.Errorf("%w: reasoning_effort %q; offered: %s",
+			ErrModelOptionNotFound, effort, describeConfigOption(options, ReasoningEffortConfigID))
+	}
+	resp, err := b.request(ctx, "session/set_config_option", setConfigOptionParams{
+		SessionID: sessionID,
+		ConfigID:  ReasoningEffortConfigID,
+		Value:     value,
+	}, b.opts.HandshakeTimeout)
+	if err != nil {
+		return fmt.Errorf("dsh: set reasoning_effort %s: %w", effort, err)
+	}
+	var result setConfigOptionResult
+	if err := json.Unmarshal(resp, &result); err == nil {
+		b.applyConfigOptions(result.ConfigOptions)
+	}
+	return nil
+}
+
 // applyConfigOptions replaces the cached option list when DSH reports a
 // refreshed one (set_config_option response or config_option_update).
 func (b *Backend) applyConfigOptions(raw json.RawMessage) {

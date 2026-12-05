@@ -80,6 +80,21 @@ var defaultConfigOptions = []any{
 			map[string]any{"value": `["niuniu-p13","glm-5.1"]`, "name": "GLM-5.1 (backup)"},
 		},
 	},
+	reasoningEffortOption(),
+}
+
+func reasoningEffortOption() map[string]any {
+	return map[string]any{
+		"id":       "reasoning_effort",
+		"name":     "Reasoning effort",
+		"category": "model",
+		"options": []any{
+			map[string]any{"value": "off", "name": "Off"},
+			map[string]any{"value": "low", "name": "Low"},
+			map[string]any{"value": "high", "name": "High"},
+			map[string]any{"value": "max", "name": "Max"},
+		},
+	}
 }
 
 // fakePatchEntry mirrors the home-level DSH patch layer niuniu generates.
@@ -143,12 +158,15 @@ func modelConfigOptions() []any {
 					}
 				}
 				if len(options) > 0 {
-					return []any{map[string]any{
-						"id":       "model",
-						"name":     "Model",
-						"category": "model",
-						"options":  options,
-					}}
+					return []any{
+						map[string]any{
+							"id":       "model",
+							"name":     "Model",
+							"category": "model",
+							"options":  options,
+						},
+						reasoningEffortOption(),
+					}
 				}
 			}
 		}

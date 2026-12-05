@@ -124,7 +124,9 @@ dsh --profile acp
 2. 找到与当前 provider/model 匹配的选项；
 3. 调用 `session/set_config_option({ configId: "model", value })`；
 4. 监听 `config_option_update` 同步 UI；
-5. `reasoning_effort` 作为可选能力，首期可只读展示。
+5. `reasoning_effort` 由 chat-input 的 **DSH Agent 设置** 弹窗写入
+   `NIUNIU_DSH_REASONING_EFFORT`，生成到 pi-ai 的 route `reasoning` 或原生
+   `reasoningEffort`。
 
 模型切换不需要重建 DSH 进程。
 
@@ -296,6 +298,38 @@ DSH 自定义 provider 的模型条目需要 `contextWindow` / `maxTokens`，牛
 - 若主 provider 在 cooldown，自动选择组内下一个可用成员。
 - 初始模型沿用 workspace 当前模型；模型库名用于 DSH `id` 映射。
 - 通过 `session/set_config_option` 应用；不重建进程。
+
+### 5.6 能力画像与每会话设置
+
+`llm-pi-ai` 的厂商目录只在 route key 等于已知 provider id 时生效；牛牛为了多账号
+fallback 使用 `niuniu-p<id>` 自定义路由，因此由 `sceneenv` 生成一份最小能力画像：
+
+| 平台 | 协议 | 推理 | 视觉 | OpenAI 兼容开关 |
+|---|---|---|---|---|
+| 智谱 / GLM | anthropic-messages | 是 | 否 | 不适用 |
+| 腾讯云 DeepSeek | openai-completions | 是 | 否 | `thinkingFormat: deepseek`、`supportsStore: false`、reasoning_content 回放 |
+| 火山 ARK DeepSeek | openai-completions | 是 | 否 | 同上 |
+| Kimi | openai-completions | 是 | 是 | `thinkingFormat: deepseek`、`supportsStore: false` |
+| MiniMax | anthropic-messages | 是 | 否 | 不适用 |
+| 官方 DeepSeek | 原生 llm-deepseek | 是 | Flash 支持 | 原生适配器 |
+| Anthropic / OpenAI 官方 | anthropic / responses | 是 | 是 | OpenAI 使用 `thinkingFormat: openai` |
+
+每会话（workspace）可在 chat-input 工具栏的 **DSH Agent 设置** 弹窗覆盖以下
+`workspace_env`（保存后下一轮重启 DSH 进程生效）：
+
+| 键 | 作用 |
+|---|---|
+| `NIUNIU_DSH_REASONING_EFFORT` | `off` / `low` / `high` / `max` |
+| `NIUNIU_DSH_THINKING` | `enabled` / `disabled`（原生 DeepSeek 同时把 effort 锁到 off） |
+| `NIUNIU_DSH_THINKING_FORMAT` | `auto` / `deepseek` / `qwen` / `zai` / `openai` 等 |
+| `NIUNIU_DSH_MAX_OUTPUT_TOKENS` | 单次输出上限；原生与 pi-ai 路由都生效 |
+| `NIUNIU_DSH_MAX_SWITCHES` | bridge 同轮最大 provider 切换次数 |
+| `NIUNIU_DSH_CAP_VISION` | `auto` / `on` / `off` |
+| `NIUNIU_DSH_CAP_REASONING` | `auto` / `on` / `off` |
+| `NIUNIU_DSH_COMPACT_THRESHOLD` | 上下文压缩阈值百分比（1–99，生成 `compaction-basic.thresholdRatio`） |
+
+这些设置参与 DSH backend 指纹：任一键变化都会在下一次 turn 前重启进程并重新生成
+`cordis.patch.yml`。
 
 ---
 
@@ -583,6 +617,10 @@ Bridge 每轮写入：
 - 三语言新增 `dialogs.newWorkspace.cliType.dsh` 与 hint。
 - 新建项目、新建会话、issue 内新建会话自动带出。
 - 环境变量 Provider 预览的 CLI 列表增加 `dsh`（若提供 DSH 预览）。
+- chat-input 工具栏新增 **DSH Agent 设置** 弹窗（`dsh-settings-dialog.tsx`）：
+  推理档位 / 思考开关 / 思考协议 / 推理与视觉能力覆盖 / 最大输出 / 同轮切换次数 /
+  上下文压缩阈值；
+  读写 `workspace_env` 的 `NIUNIU_DSH_*` 键，仅影响当前会话。
 
 ### 11.3 系统依赖
 
@@ -686,7 +724,7 @@ Bridge 每轮写入：
 待确认：
 
 1. 是否接受“bridge 插件”作为首期必需项；没有它预算只能估算。
-2. 是否首期支持 `reasoning_effort` UI。
+2. ~~是否首期支持 `reasoning_effort` UI。~~ 已支持：见 §5.6。
 3. 是否首期支持图片提示。
 4. DSH 插件与场景的长期映射策略。
 5. Windows 是否作为首发支持平台。
@@ -714,7 +752,7 @@ Bridge 每轮写入：
 - [x] 未创建 dsh workspace 时现有引擎无行为变化。
   验证：`TestDSHE2ENonDshEnginesUnchanged`（7 个既有引擎 adapter 身份不变、默认 cli_type 仍为 claude、claude turn 不进入 DSH 分支）+ `go test ./internal/agentbackend/dsh ./internal/agentproxy ./internal/sceneenv ./internal/store ./internal/api -race` 全绿；`internal/service` 全量（1749 个用例）在默认 SQLite 驱动下 `NIUNIU_TEST_SQLITE_ONLY=1 go test ./internal/service -race` 通过，其中 DSH/预算/看板验收用例（`TestAdvanceIssue_*`、`TestBudget*`、`TestE2E_OwnerBudgetBlocksNewSessionThenRecovers`）另行 `-race` 通过。
 
-实现覆盖核对（Task 15）：§2 目标/非目标、§3 ACP 契约、§4 架构与 DSH_HOME、§5 Provider 与模型、§6 fallback、§7 运行时/恢复、§8 权限、§9 MCP/场景、§10 用量/预算、§11 Schema/API/UI/系统依赖、§12 失败与边界、§13 测试，均已由实施计划 Task 1-15 落地；§15 的首期假设保持不变（bridge 必需、`reasoning_effort` 只读、图片提示不支持、场景只复用 MCP 与 prompt 片段、Windows 标记实验性）。
+实现覆盖核对（Task 15）：§2 目标/非目标、§3 ACP 契约、§4 架构与 DSH_HOME、§5 Provider 与模型、§6 fallback、§7 运行时/恢复、§8 权限、§9 MCP/场景、§10 用量/预算、§11 Schema/API/UI/系统依赖、§12 失败与边界、§13 测试，均已由实施计划 Task 1-15 落地；§15 的首期假设为 bridge 必需、图片提示按能力画像降级、场景只复用 MCP 与 prompt 片段、Windows 标记实验性；推理档位与能力覆盖已由 §5.6 的 Agent 设置弹窗接管。
 
 ---
 

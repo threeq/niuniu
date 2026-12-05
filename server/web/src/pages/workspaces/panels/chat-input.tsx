@@ -10,6 +10,7 @@ import { WorkspaceScenesDialog } from './workspace-scenes-dialog';
 import { ClaudeSettingsDialog } from './claude-settings-dialog';
 import { CodexSettingsDialog } from './codex-settings-dialog';
 import { QwenSettingsDialog } from './qwen-settings-dialog';
+import { DshSettingsDialog } from './dsh-settings-dialog';
 import { PermissionSelector } from './permission-selector';
 import { PermissionSettingsDialog } from './permission-settings-dialog';
 import { PermissionIndicator } from '@/components/agent/PermissionIndicator';
@@ -630,6 +631,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           {cliType === 'claude' && <ClaudeSettingsDialog workspaceId={workspace.id} />}
           {cliType === 'codex' && <CodexSettingsDialog workspace={workspace} />}
           {cliType === 'qwen' && <QwenSettingsDialog />}
+          {cliType === 'dsh' && <DshSettingsDialog workspaceId={workspace.id} />}
           <PermissionSelector workspaceId={workspace.id} />
           <PermissionSettingsDialog workspaceId={workspace.id} />
           {messagesScrollRef && (

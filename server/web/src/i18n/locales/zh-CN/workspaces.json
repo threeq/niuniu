@@ -751,6 +751,77 @@
       "approvalLabel": "审批策略",
       "saving": "保存中…"
     },
+    "dshSettings": {
+      "trigger": "DSH",
+      "triggerTitle": "DSH Agent 设置",
+      "title": "DSH Agent 设置",
+      "description": "配置本会话的 DeepSeek Harness 行为（仅对当前会话生效）",
+      "saving": "保存中…",
+      "sections": {
+        "reasoning": "推理与思考",
+        "output": "输出与回退"
+      },
+      "reasoningEffort": {
+        "label": "推理档位",
+        "desc": "自动时按模型与平台能力选择；off 关闭思考。",
+        "options": {
+          "auto": "自动",
+          "off": "关闭",
+          "low": "低",
+          "high": "高",
+          "max": "最高"
+        }
+      },
+      "thinking": {
+        "label": "思考开关",
+        "options": {
+          "auto": "自动",
+          "enabled": "开启",
+          "disabled": "关闭"
+        }
+      },
+      "thinkingFormat": {
+        "label": "思考协议",
+        "desc": "仅对 OpenAI 兼容网关生效；自动时按平台匹配，网关拒绝默认字段时再手动指定。",
+        "options": {
+          "auto": "自动",
+          "deepseek": "DeepSeek",
+          "qwen": "Qwen",
+          "zai": "ZAI / GLM",
+          "openai": "OpenAI",
+          "openrouter": "OpenRouter",
+          "string-thinking": "字符串 thinking"
+        }
+      },
+      "capReasoning": {
+        "label": "推理能力"
+      },
+      "capVision": {
+        "label": "视觉输入"
+      },
+      "tristate": {
+        "auto": "自动",
+        "on": "开启",
+        "off": "关闭"
+      },
+      "capabilityNote": "自动时会按平台与模型匹配能力：智谱 / GLM、Kimi、MiniMax、DeepSeek 网关（腾讯云、火山）等。",
+      "maxOutputTokens": {
+        "label": "最大输出 tokens",
+        "desc": "留空使用模型或适配器默认值。",
+        "placeholder": "例: 32768"
+      },
+      "maxSwitches": {
+        "label": "同轮最大切换次数",
+        "desc": "遇到 429 / 额度 / 鉴权失败时，本轮最多切换到几个备用 provider。留空使用默认 3。",
+        "placeholder": "例: 3"
+      },
+      "compactPercent": {
+        "label": "上下文压缩阈值（%）",
+        "desc": "上下文占用达到窗口的该百分比时触发压缩。留空使用 DSH 默认 80。",
+        "placeholder": "例: 80"
+      },
+      "restartNote": "保存后会在下一轮对话重启 DSH 进程使配置生效。"
+    },
     "qwenSettings": {
       "trigger": "Qwen Code",
       "triggerTitle": "Qwen 设置",

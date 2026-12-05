@@ -12,6 +12,10 @@ import (
 // array returned by `session/new` / `session/resume`.
 const ModelConfigID = "model"
 
+// ReasoningEffortConfigID is the ACP config-option id DSH uses for thinking
+// effort (design §3.2).
+const ReasoningEffortConfigID = "reasoning_effort"
+
 // ConfigOption is one entry of DSH's `configOptions` array.
 //
 // The `model` option is the only one niuniu drives today; other options (for
@@ -93,6 +97,27 @@ func SelectModelOptionByRoute(options []ConfigOption, route, modelID string) (st
 	return "", false
 }
 
+// SelectOptionValue finds an option value by config id and value/name. DSH
+// reports reasoning_effort values as plain strings; matching is
+// case-insensitive so "HIGH" from env still selects "high".
+func SelectOptionValue(options []ConfigOption, id, want string) (string, bool) {
+	want = strings.TrimSpace(want)
+	if id == "" || want == "" {
+		return "", false
+	}
+	for _, opt := range options {
+		if opt.ID != id {
+			continue
+		}
+		for _, v := range opt.Options {
+			if strings.EqualFold(v.Value, want) || strings.EqualFold(v.Name, want) {
+				return v.Value, true
+			}
+		}
+	}
+	return "", false
+}
+
 // optionValueMatches decodes a `["provider","model"]` option value and
 // compares both halves exactly.
 func optionValueMatches(value, route, modelID string) bool {
@@ -120,12 +145,16 @@ func parseConfigOptions(raw json.RawMessage) ([]ConfigOption, error) {
 // describeModelOptions renders the offered model values for an error message,
 // so a mismatch is actionable instead of mysterious.
 func describeModelOptions(options []ConfigOption) string {
+	return describeConfigOption(options, ModelConfigID)
+}
+
+func describeConfigOption(options []ConfigOption, id string) string {
 	for _, opt := range options {
-		if opt.ID != ModelConfigID {
+		if opt.ID != id {
 			continue
 		}
 		if len(opt.Options) == 0 {
-			return "(model option present but no values)"
+			return "(" + id + " option present but no values)"
 		}
 		out := ""
 		for i, v := range opt.Options {
@@ -139,5 +168,5 @@ func describeModelOptions(options []ConfigOption) string {
 		}
 		return out
 	}
-	return "(no model config option)"
+	return "(no " + id + " config option)"
 }

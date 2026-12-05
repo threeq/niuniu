@@ -3,6 +3,8 @@ package sceneenv
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -251,5 +253,85 @@ func TestIsDeepSeekOfficialEndpoint(t *testing.T) {
 		if got := isDeepSeekOfficialEndpoint(raw); got != want {
 			t.Errorf("isDeepSeekOfficialEndpoint(%q) = %v, want %v", raw, got, want)
 		}
+	}
+}
+
+func TestDSHCapabilityProfiles(t *testing.T) {
+	cases := []struct {
+		name           string
+		platform       string
+		baseURL        string
+		protocol       string
+		model          string
+		wantReasoning  bool
+		wantInput      string
+		wantFormat     string
+		wantStore      string
+		wantRequiresRC bool
+	}{
+		{
+			name: "zhipu anthropic", platform: "zhipu",
+			baseURL: "https://open.bigmodel.cn/api/anthropic", protocol: DSHAPIAnthropicMessages,
+			model: "GLM-5.3-Flash[1m]", wantReasoning: true, wantInput: "text",
+		},
+		{
+			name: "tencent deepseek gateway", platform: "tencent",
+			baseURL: "https://tokenhub.tencentmaas.com", protocol: DSHAPIOpenAICompletions,
+			model: "deepseek/deepseek-flash", wantReasoning: true, wantInput: "text",
+			wantFormat: "deepseek", wantStore: "false", wantRequiresRC: true,
+		},
+		{
+			name: "volcengine deepseek gateway", platform: "hs-zyzy",
+			baseURL: "https://ark.cn-beijing.volces.com/api/v3", protocol: DSHAPIOpenAICompletions,
+			model: "deepseek-v4-1-flash-economy-261017", wantReasoning: true, wantInput: "text",
+			wantFormat: "deepseek", wantStore: "false", wantRequiresRC: true,
+		},
+		{
+			name: "kimi", platform: "moonshot",
+			baseURL: "https://api.moonshot.cn/v1", protocol: DSHAPIOpenAICompletions,
+			model: "kimi-k2.6", wantReasoning: true, wantInput: "text,image",
+			wantFormat: "deepseek", wantStore: "false",
+		},
+		{
+			name: "minimax", platform: "minimax",
+			baseURL: "https://api.minimaxi.com/anthropic", protocol: DSHAPIAnthropicMessages,
+			model: "MiniMax-M2.7", wantReasoning: true, wantInput: "text",
+		},
+		{
+			name: "unknown gateway", platform: "custom",
+			baseURL: "https://gateway.example/v1", protocol: DSHAPIOpenAICompletions,
+			model: "my-model", wantReasoning: false, wantInput: "text",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := store.EnvProvider{
+				ID: 1, Name: tc.name, Platform: tc.platform, Model: tc.model,
+				BaseUrls: fmt.Sprintf(`{"%s":%q}`,
+					map[string]string{DSHAPIAnthropicMessages: "anthropic", DSHAPIOpenAICompletions: "openai"}[tc.protocol],
+					tc.baseURL),
+			}
+			dp, ok := ExpandDSHProviderForProtocol(p, tc.protocol)
+			if !ok {
+				t.Fatalf("expand failed")
+			}
+			if dp.Reasoning != tc.wantReasoning {
+				t.Errorf("reasoning = %v, want %v", dp.Reasoning, tc.wantReasoning)
+			}
+			if got := strings.Join(dp.InputModalities, ","); got != tc.wantInput {
+				t.Errorf("input = %q, want %q", got, tc.wantInput)
+			}
+			if dp.ThinkingFormat != tc.wantFormat {
+				t.Errorf("thinkingFormat = %q, want %q", dp.ThinkingFormat, tc.wantFormat)
+			}
+			if tc.wantStore != "" {
+				if dp.SupportsStore == nil || fmt.Sprint(*dp.SupportsStore) != tc.wantStore {
+					t.Errorf("supportsStore = %v, want %s", dp.SupportsStore, tc.wantStore)
+				}
+			}
+			if dp.RequiresReasoningContent != tc.wantRequiresRC {
+				t.Errorf("requiresReasoningContent = %v, want %v", dp.RequiresReasoningContent, tc.wantRequiresRC)
+			}
+		})
 	}
 }

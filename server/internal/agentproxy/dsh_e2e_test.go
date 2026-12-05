@@ -409,12 +409,14 @@ func TestDSHE2ENativeDeepSeekRoute(t *testing.T) {
 	p, _ := addE2EProvider(t, s.q, 1, "e2e-official", "", 0,
 		"https://api.deepseek.com/anthropic", "deepseek-v4-flash[1m]")
 	bindE2EProvider(t, s.q, s.workspaceID, p.ID)
+	setWorkspaceEnv(t, s.q, s.workspaceID, dshEnvReasoningEffort, "low")
 
 	require.NoError(t, s.runDSHBackendTurn(ctx, s.workDir, "hi", "msg-native"))
 
 	raw, err := os.ReadFile(marker)
 	require.NoError(t, err)
 	require.Contains(t, string(raw), `model=["deepseek-official","deepseek-v4-flash[1m]"]`)
+	require.Contains(t, string(raw), "reasoning_effort=low")
 
 	base, err := s.dshBaseDir()
 	require.NoError(t, err)

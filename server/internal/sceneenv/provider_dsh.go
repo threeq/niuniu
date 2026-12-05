@@ -68,6 +68,19 @@ type DSHProvider struct {
 	// native route.
 	OfficialDeepSeek bool `json:"-"`
 
+	// Platform is the env_providers.platform value; the capability profile uses
+	// it alongside the endpoint and model id.
+	Platform string `json:"platform,omitempty"`
+	// Capability profile for llm-pi-ai routes. The native llm-deepseek entry
+	// brings its own DeepSeek defaults and ignores these.
+	Reasoning                bool     `json:"reasoning,omitempty"`
+	DefaultReasoning         string   `json:"default_reasoning,omitempty"`
+	InputModalities          []string `json:"input_modalities,omitempty"`
+	ThinkingFormat           string   `json:"thinking_format,omitempty"`
+	SupportsStore            *bool    `json:"supports_store,omitempty"`
+	SupportsReasoningEffort  *bool    `json:"supports_reasoning_effort,omitempty"`
+	RequiresReasoningContent bool     `json:"requires_reasoning_content,omitempty"`
+
 	DisplayName   string `json:"display_name"`
 	API           string `json:"api"`
 	BaseURL       string `json:"base_url"`
@@ -160,10 +173,11 @@ func ExpandDSHProviderForProtocol(p store.EnvProvider, protocol string) (DSHProv
 		// 8192 cap here would silently shrink DeepSeek's output budget.
 		maxTokens = 0
 	}
-	return DSHProvider{
+	dp := DSHProvider{
 		ID:               p.ID,
 		Route:            DSHProviderName(p.ID),
 		OfficialDeepSeek: official,
+		Platform:         p.Platform,
 		DisplayName:      name,
 		API:              protocol,
 		BaseURL:          baseURL,
@@ -171,7 +185,9 @@ func ExpandDSHProviderForProtocol(p store.EnvProvider, protocol string) (DSHProv
 		ModelName:        p.Model,
 		ContextWindow:    ctxWindow,
 		MaxTokens:        maxTokens,
-	}, true
+	}
+	applyDSHCapabilityProfile(p, protocol, &dp)
+	return dp, true
 }
 
 // isDeepSeekOfficialEndpoint reports whether baseURL points at DeepSeek's own

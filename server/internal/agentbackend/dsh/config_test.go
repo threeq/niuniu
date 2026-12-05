@@ -133,6 +133,7 @@ func nativeDeepSeekProvider() sceneenv.DSHProvider {
 	p.ModelName = "deepseek-v4-flash[1m]"
 	p.ContextWindow = sceneenv.DSHDeepSeekContextWindow
 	p.MaxTokens = 0
+	p.InputModalities = []string{"text", "image"}
 	return p
 }
 
@@ -174,6 +175,98 @@ func TestGenerateHomeNativeDeepSeek(t *testing.T) {
 	}
 	if strings.Contains(patch, "sk-") {
 		t.Errorf("patch leaked a key: %s", patch)
+	}
+}
+
+func TestGenerateHomeSettingsNative(t *testing.T) {
+	maxSwitches := 0
+	paths, err := GenerateHome(HomeOptions{
+		WorkspaceID: 7,
+		BaseDir:     t.TempDir(),
+		BridgePath:  "/b",
+		Providers:   []sceneenv.DSHProvider{nativeDeepSeekProvider()},
+		Settings: Settings{
+			Thinking:        "disabled",
+			ReasoningEffort: "high",
+			MaxOutputTokens: 12345,
+			VisionOverride:  "off",
+			MaxSwitches:     &maxSwitches,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(paths.PatchFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := string(raw)
+	for _, want := range []string{
+		"thinking: disabled",
+		`reasoningEffort: "off"`,
+		"maxTokens: 12345",
+	} {
+		if !strings.Contains(patch, want) {
+			t.Errorf("native settings patch missing %q:\n%s", want, patch)
+		}
+	}
+	if strings.Contains(patch, "image") {
+		t.Errorf("vision override off must drop image input:\n%s", patch)
+	}
+	env := strings.Join(paths.Env(nil), "\n")
+	if !strings.Contains(env, "NIUNIU_DSH_MAX_SWITCHES=0") {
+		t.Errorf("max switches not injected:\n%s", env)
+	}
+}
+
+func TestGenerateHomeSettingsPiAI(t *testing.T) {
+	deny := false
+	p := testProvider(12)
+	p.Reasoning = true
+	p.DefaultReasoning = "high"
+	p.API = sceneenv.DSHAPIOpenAICompletions
+	p.InputModalities = []string{"text", "image"}
+	p.ThinkingFormat = "deepseek"
+	p.SupportsStore = &deny
+	p.SupportsReasoningEffort = &deny
+	p.RequiresReasoningContent = true
+
+	paths, err := GenerateHome(HomeOptions{
+		WorkspaceID: 7,
+		BaseDir:     t.TempDir(),
+		BridgePath:  "/b",
+		Providers:   []sceneenv.DSHProvider{p},
+		Settings: Settings{
+			ReasoningOverride: "off",
+			VisionOverride:    "off",
+			ThinkingFormat:    "qwen",
+			MaxOutputTokens:   32768,
+			CompactThreshold:  0.65,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(paths.PatchFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := string(raw)
+	for _, want := range []string{
+		"maxTokens: 32768",
+		`reasoning: "off"`,
+		"thinkingFormat: qwen",
+		"supportsStore: false",
+		"requiresReasoningContentOnAssistantMessages: true",
+		"- id: compaction-basic",
+		"thresholdRatio: 0.65",
+	} {
+		if !strings.Contains(patch, want) {
+			t.Errorf("pi-ai settings patch missing %q:\n%s", want, patch)
+		}
+	}
+	if strings.Contains(patch, "image") {
+		t.Errorf("vision override off must drop image input:\n%s", patch)
 	}
 }
 

@@ -205,11 +205,13 @@ func (s *WorkspaceSession) getOrStartDSHBackend(ctx context.Context, workDir str
 	if err != nil {
 		return nil, err
 	}
+	settings := s.dshSettings(ctx)
 	paths, err := dshbackend.GenerateHome(dshbackend.HomeOptions{
 		WorkspaceID: s.workspaceID,
 		BaseDir:     baseDir,
 		Providers:   snap.Providers,
 		Fallback:    snap.Fallback,
+		Settings:    settings,
 	})
 	if err != nil {
 		return nil, err
@@ -244,6 +246,14 @@ func (s *WorkspaceSession) getOrStartDSHBackend(ctx context.Context, workDir str
 	if err := selectPrimaryDSHModel(ctx, be, snap.Providers[0]); err != nil {
 		_ = be.Close(context.Background())
 		return nil, err
+	}
+	if effort := dshEffortSetting(settings); effort != "" {
+		// Best-effort: a route that does not expose reasoning_effort keeps its
+		// patch-level default instead of failing the turn.
+		if rerr := impl.SetReasoningEffort(ctx, effort); rerr != nil {
+			slog.Warn("dsh: apply reasoning_effort failed",
+				"workspaceID", s.workspaceID, "effort", effort, "err", rerr)
+		}
 	}
 
 	// MCP startup failure in interactive mode is non-fatal: the backend retried
@@ -305,6 +315,15 @@ func selectPrimaryDSHModel(ctx context.Context, be agentbackend.Backend, primary
 	return fmt.Errorf("dsh: select model %s on %s: %w", primary.ModelID, route, err)
 }
 
+// dshEffortSetting resolves the per-session reasoning level to push through
+// ACP. Auto (empty) leaves the generated route default in charge.
+func dshEffortSetting(settings dshbackend.Settings) string {
+	if settings.Thinking == "disabled" {
+		return "off"
+	}
+	return settings.ReasoningEffort
+}
+
 // storeDSHBackend installs a freshly started backend plus the signature it was
 // started with. A concurrent winner (two turns raced before dshSpawnMu existed)
 // is closed rather than leaked.
@@ -338,9 +357,11 @@ func (s *WorkspaceSession) dshBackendSignature(ctx context.Context, mode string)
 	if !ok {
 		return "", errDSHNoProvider
 	}
+	settings := s.dshSettings(ctx)
 	type fingerprint struct {
 		Protocol  string                 `json:"protocol"`
 		Mode      string                 `json:"mode"`
+		Settings  dshbackend.Settings    `json:"settings"`
 		Fallback  []string               `json:"fallback"`
 		Providers []sceneenv.DSHProvider `json:"providers"`
 		Keys      []string               `json:"keys"`
@@ -357,6 +378,7 @@ func (s *WorkspaceSession) dshBackendSignature(ctx context.Context, mode string)
 	raw, err := json.Marshal(fingerprint{
 		Protocol:  snap.Protocol,
 		Mode:      dshbackend.PermissionProfileKey(mode),
+		Settings:  settings,
 		Fallback:  snap.Fallback,
 		Providers: snap.Providers,
 		Keys:      keys,
