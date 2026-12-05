@@ -168,3 +168,88 @@ func TestResolveDSHProvidersNoUsableMember(t *testing.T) {
 		t.Fatal("expected ok=false when every member is cooling down")
 	}
 }
+
+func officialDeepSeekProvider(id, pos int64, name, key string) store.EnvProvider {
+	p := dshProvider(id, pos, name, `{"anthropic":"https://api.deepseek.com/anthropic"}`, key)
+	p.Model = "deepseek-v4-flash[1m]"
+	p.ContextWindow = 0
+	return p
+}
+
+// TestResolveDSHProvidersNativeDeepSeekPrimary pins the llm-deepseek mapping:
+// the official primary takes deepseek-official, gets the native 1M window /
+// native output default, and the fallback chain names that route.
+func TestResolveDSHProvidersNativeDeepSeekPrimary(t *testing.T) {
+	primary := officialDeepSeekProvider(31, 1, "DeepSeek 主账号", "sk-main")
+	primary.GroupName = ""
+	q := fakeQuerier{
+		boundProvider: &primary,
+		cliType:       "dsh",
+		providers:     []store.EnvProvider{primary},
+	}
+	snap, ok := ResolveDSHProviders(context.Background(), q, 7)
+	if !ok {
+		t.Fatal("expected a usable snapshot")
+	}
+	if len(snap.Providers) != 1 {
+		t.Fatalf("providers = %+v", snap.Providers)
+	}
+	p := snap.Providers[0]
+	if p.Route != DSHDeepSeekOfficialRoute || !p.Native || !p.OfficialDeepSeek {
+		t.Fatalf("official primary must use the native route: %+v", p)
+	}
+	if p.ContextWindow != DSHDeepSeekContextWindow {
+		t.Fatalf("context window = %d, want native %d", p.ContextWindow, DSHDeepSeekContextWindow)
+	}
+	if p.MaxTokens != 0 {
+		t.Fatalf("native provider must defer to the adapter's output default, got %d", p.MaxTokens)
+	}
+	if len(snap.Fallback) != 1 || snap.Fallback[0] != DSHDeepSeekOfficialRoute {
+		t.Fatalf("fallback = %v", snap.Fallback)
+	}
+}
+
+// A second official DeepSeek account cannot own deepseek-official (the adapter
+// registers it once), so it stays a pi-ai fallback route.
+func TestResolveDSHProvidersSecondOfficialStaysPiAI(t *testing.T) {
+	primary := officialDeepSeekProvider(41, 1, "DeepSeek 主账号", "sk-main")
+	backup := officialDeepSeekProvider(42, 2, "DeepSeek 备用", "sk-backup")
+	q := fakeQuerier{
+		boundProvider: &primary,
+		cliType:       "dsh",
+		providers:     []store.EnvProvider{primary, backup},
+	}
+	snap, ok := ResolveDSHProviders(context.Background(), q, 7)
+	if !ok {
+		t.Fatal("expected a usable snapshot")
+	}
+	if len(snap.Providers) != 2 {
+		t.Fatalf("providers = %+v", snap.Providers)
+	}
+	if snap.Providers[0].Route != DSHDeepSeekOfficialRoute || !snap.Providers[0].Native {
+		t.Fatalf("primary = %+v", snap.Providers[0])
+	}
+	if snap.Providers[1].Route != DSHProviderName(42) || snap.Providers[1].Native {
+		t.Fatalf("backup must stay on pi-ai: %+v", snap.Providers[1])
+	}
+	want := []string{DSHDeepSeekOfficialRoute, DSHProviderName(42)}
+	if len(snap.Fallback) != 2 || snap.Fallback[0] != want[0] || snap.Fallback[1] != want[1] {
+		t.Fatalf("fallback = %v, want %v", snap.Fallback, want)
+	}
+}
+
+func TestIsDeepSeekOfficialEndpoint(t *testing.T) {
+	cases := map[string]bool{
+		"https://api.deepseek.com/anthropic": true,
+		"https://API.DEEPSEEK.COM":           true,
+		"https://api.deepseek.com/v1":        true,
+		"https://tokenhub.tencentmaas.com":   false,
+		"https://api.deepseek.com.example":   false,
+		"":                                   false,
+	}
+	for raw, want := range cases {
+		if got := isDeepSeekOfficialEndpoint(raw); got != want {
+			t.Errorf("isDeepSeekOfficialEndpoint(%q) = %v, want %v", raw, got, want)
+		}
+	}
+}

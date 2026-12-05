@@ -3,11 +3,13 @@ package agentproxy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/niuniu-dev/niuniu/internal/agentbackend"
+	dshbackend "github.com/niuniu-dev/niuniu/internal/agentbackend/dsh"
 	"github.com/niuniu-dev/niuniu/internal/agentproxy/adapter"
 	"github.com/niuniu-dev/niuniu/internal/sceneenv"
 	"github.com/niuniu-dev/niuniu/internal/store"
@@ -71,9 +73,10 @@ type fakeDSHBackend struct {
 	closeCalls int
 	dead       bool
 	modelCalls int
-	modelPID   int64
+	modelRoute string
 	modelID    string
 	modelErr   error
+	routeErrs  map[string]error
 }
 
 func (f *fakeDSHBackend) Start(context.Context) error { return nil }
@@ -90,12 +93,15 @@ func (f *fakeDSHBackend) ResolvePermission(context.Context, agentbackend.Permiss
 
 func (f *fakeDSHBackend) Abort(context.Context) error { return nil }
 
-func (f *fakeDSHBackend) SetModel(_ context.Context, providerID int64, modelID string) error {
+func (f *fakeDSHBackend) SetModelRoute(_ context.Context, route, modelID string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.modelCalls++
-	f.modelPID = providerID
+	f.modelRoute = route
 	f.modelID = modelID
+	if err := f.routeErrs[route]; err != nil {
+		return err
+	}
 	return f.modelErr
 }
 
@@ -215,14 +221,14 @@ func TestDSHProfileArgsSplit(t *testing.T) {
 // leaving DSH on its built-in deepseek-official route (which has no key).
 func TestSelectPrimaryDSHModel(t *testing.T) {
 	be := &fakeDSHBackend{}
-	primary := sceneenv.DSHProvider{ID: 23, ModelID: "deepseek-flash[1m]"}
+	primary := sceneenv.DSHProvider{ID: 23, Route: "niuniu-p23", ModelID: "deepseek-flash[1m]"}
 
 	if err := selectPrimaryDSHModel(context.Background(), be, primary); err != nil {
 		t.Fatalf("selectPrimaryDSHModel: %v", err)
 	}
-	if be.modelCalls != 1 || be.modelPID != 23 || be.modelID != "deepseek-flash[1m]" {
-		t.Fatalf("model switch = calls:%d provider:%d model:%q",
-			be.modelCalls, be.modelPID, be.modelID)
+	if be.modelCalls != 1 || be.modelRoute != "niuniu-p23" || be.modelID != "deepseek-flash[1m]" {
+		t.Fatalf("model switch = calls:%d route:%q model:%q",
+			be.modelCalls, be.modelRoute, be.modelID)
 	}
 }
 
@@ -242,5 +248,25 @@ func TestSelectPrimaryDSHModelError(t *testing.T) {
 	err := selectPrimaryDSHModel(context.Background(), be, sceneenv.DSHProvider{ID: 7, ModelID: "glm-5.1"})
 	if err == nil || !strings.Contains(err.Error(), "select model glm-5.1 on niuniu-p7") {
 		t.Fatalf("error = %v, want provider/model context", err)
+	}
+}
+
+// An official DeepSeek workspace prefers deepseek-official, then retries the
+// account route when the session does not offer the API-key pairing.
+func TestSelectPrimaryDSHModelFallsBackToDeepSeekAccount(t *testing.T) {
+	be := &fakeDSHBackend{routeErrs: map[string]error{
+		sceneenv.DSHDeepSeekOfficialRoute: fmt.Errorf("%w: no pair", dshbackend.ErrModelOptionNotFound),
+	}}
+	primary := sceneenv.DSHProvider{
+		ID:               23,
+		Route:            sceneenv.DSHDeepSeekOfficialRoute,
+		ModelID:          "deepseek-v4-flash[1m]",
+		OfficialDeepSeek: true,
+	}
+	if err := selectPrimaryDSHModel(context.Background(), be, primary); err != nil {
+		t.Fatalf("selectPrimaryDSHModel: %v", err)
+	}
+	if be.modelRoute != sceneenv.DSHDeepSeekAccountRoute || be.modelID != "deepseek-v4-flash[1m]" {
+		t.Fatalf("account fallback = route:%q model:%q", be.modelRoute, be.modelID)
 	}
 }

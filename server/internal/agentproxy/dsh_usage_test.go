@@ -250,3 +250,23 @@ type stubBudgetChecker struct {
 func (s stubBudgetChecker) Check(context.Context, string, int64, int64) (BudgetDecision, error) {
 	return s.decision, s.err
 }
+
+// Native DeepSeek route names carry no provider id, so attribution and
+// cooldown depend on the route→provider map recorded at backend start.
+func TestDSHProviderIDFromNameNativeRoute(t *testing.T) {
+	s := &WorkspaceSession{dshProviderIDs: map[string]int64{
+		sceneenv.DSHDeepSeekOfficialRoute: 23,
+		sceneenv.DSHDeepSeekAccountRoute:  23,
+		"niuniu-p12":                      12,
+	}}
+	for name, want := range map[string]int64{
+		sceneenv.DSHDeepSeekOfficialRoute: 23,
+		sceneenv.DSHDeepSeekAccountRoute:  23,
+		"niuniu-p12":                      12,
+		"unknown":                         0,
+	} {
+		if got := s.dshProviderIDFromName(name); got != want {
+			t.Errorf("dshProviderIDFromName(%q) = %d, want %d", name, got, want)
+		}
+	}
+}

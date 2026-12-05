@@ -13,7 +13,9 @@ package sceneenv
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/niuniu-dev/niuniu/internal/store"
@@ -32,13 +34,40 @@ const (
 const (
 	DSHDefaultContextWindow int64 = 128000
 	DSHDefaultMaxTokens     int64 = 8192
+
+	// DSHDeepSeekContextWindow is the official DeepSeek catalog window. The
+	// native llm-deepseek adapter also defaults unlisted models to it.
+	DSHDeepSeekContextWindow int64 = 1048576
 )
 
-// DSHProvider is one provider entry in the generated DSH patch.yml. It carries
-// no credential: the API key is injected separately as the NIUNIU_DSH_KEY_P<ID>
-// process environment variable so it never reaches YAML, logs or prompts.
+// Native DeepSeek routes owned by the llm-deepseek adapter. A DSH process can
+// register each route once, so only the first official DeepSeek member in the
+// chain claims DSHDeepSeekOfficialRoute; other official members stay on
+// llm-pi-ai so they remain available as fallback targets.
+const (
+	DSHDeepSeekOfficialRoute = "deepseek-official"
+	DSHDeepSeekAccountRoute  = "deepseek-account"
+)
+
+// DSHProvider is one provider entry in the generated DSH patch (an llm-pi-ai
+// route, or the native llm-deepseek route). It carries no credential: the API
+// key is injected separately as the NIUNIU_DSH_KEY_P<ID> process environment
+// variable so it never reaches YAML, logs or prompts.
 type DSHProvider struct {
-	ID            int64  `json:"id"`
+	ID int64 `json:"id"`
+	// Route is the DSH provider route the session selects. It is
+	// "niuniu-p<id>" for llm-pi-ai entries and "deepseek-official" for the
+	// native llm-deepseek entry.
+	Route string `json:"route"`
+	// Native marks the one provider registered through llm-deepseek. Native
+	// providers get DeepSeek's system-prompt/tool-update cache shaping and
+	// native thinking effort; credentials still travel by env var.
+	Native bool `json:"native,omitempty"`
+	// OfficialDeepSeek records that this endpoint is the official DeepSeek
+	// API. It is internal: ResolveDSHProviders uses it to assign the single
+	// native route.
+	OfficialDeepSeek bool `json:"-"`
+
 	DisplayName   string `json:"display_name"`
 	API           string `json:"api"`
 	BaseURL       string `json:"base_url"`
@@ -116,21 +145,44 @@ func ExpandDSHProviderForProtocol(p store.EnvProvider, protocol string) (DSHProv
 	if name == "" {
 		name = DSHProviderName(p.ID)
 	}
+	official := protocol == DSHAPIAnthropicMessages && isDeepSeekOfficialEndpoint(baseURL)
 	ctxWindow := p.ContextWindow
 	if ctxWindow <= 0 {
-		ctxWindow = DSHDefaultContextWindow
+		if official {
+			ctxWindow = DSHDeepSeekContextWindow
+		} else {
+			ctxWindow = DSHDefaultContextWindow
+		}
 	}
 	maxTokens := DSHDefaultMaxTokens
+	if official {
+		// The native adapter owns its 256k output default; a pi-ai-sized
+		// 8192 cap here would silently shrink DeepSeek's output budget.
+		maxTokens = 0
+	}
 	return DSHProvider{
-		ID:            p.ID,
-		DisplayName:   name,
-		API:           protocol,
-		BaseURL:       baseURL,
-		ModelID:       p.Model,
-		ModelName:     p.Model,
-		ContextWindow: ctxWindow,
-		MaxTokens:     maxTokens,
+		ID:               p.ID,
+		Route:            DSHProviderName(p.ID),
+		OfficialDeepSeek: official,
+		DisplayName:      name,
+		API:              protocol,
+		BaseURL:          baseURL,
+		ModelID:          p.Model,
+		ModelName:        p.Model,
+		ContextWindow:    ctxWindow,
+		MaxTokens:        maxTokens,
 	}, true
+}
+
+// isDeepSeekOfficialEndpoint reports whether baseURL points at DeepSeek's own
+// API. Only the official endpoint gets the native llm-deepseek route; custom
+// gateways keep the generic llm-pi-ai route even when they proxy DeepSeek.
+func isDeepSeekOfficialEndpoint(baseURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(u.Hostname(), "api.deepseek.com")
 }
 
 // DSHProtocolForProvider returns the protocol a provider should be expanded
@@ -239,6 +291,21 @@ func ResolveDSHProviders(ctx context.Context, q Querier, wsID int64) (DSHProvide
 	}
 	if len(snap.Providers) == 0 {
 		return DSHProviderSnapshot{}, false
+	}
+	// llm-deepseek owns exactly one deepseek-official route. Give it to the
+	// first official member (the primary when it is official); other official
+	// DeepSeek members remain llm-pi-ai routes so they stay usable in the
+	// fallback chain.
+	for i := range snap.Providers {
+		if snap.Providers[i].OfficialDeepSeek {
+			snap.Providers[i].Route = DSHDeepSeekOfficialRoute
+			snap.Providers[i].Native = true
+			break
+		}
+	}
+	snap.Fallback = snap.Fallback[:0]
+	for _, dp := range snap.Providers {
+		snap.Fallback = append(snap.Fallback, dp.Route)
 	}
 	return snap, true
 }

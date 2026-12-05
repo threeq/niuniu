@@ -147,7 +147,7 @@ Workspace (cli_type=dsh)
   │    env_providers / env_accounts / group / cooldown
   │
   ├─ 生成 DSH_HOME
-  │    home/cordis.patch.yml: llm-pi-ai providers（fallback 走 bridge env）
+  │    home/cordis.patch.yml: 官方 DeepSeek → llm-deepseek；其余 → llm-pi-ai
   │    bridge 插件: fallback + usage + provider events
   │
   ├─ 注入环境
@@ -197,6 +197,43 @@ workspace 启动时读取：
 
 只有能为当前模型提供对应协议的组内成员才能进入 fallback chain；跨协议不能盲目 fallback。
 
+### 5.2.1 官方 DeepSeek：原生 `llm-deepseek` 路由
+
+当主 provider 的 `anthropic` 端点主机是 `api.deepseek.com`（官方 API）时，不生成
+`llm-pi-ai` 条目，而是 patch DSH 自带的 `llm-deepseek` 行：
+
+```yaml
+- id: llm-deepseek
+  name: '@deepseek-ai/dsh-llm-deepseek-api-key'
+  config:
+    apiKeyEnv: NIUNIU_DSH_KEY_P23
+    baseURL: https://api.deepseek.com/anthropic
+    models:
+      - id: deepseek-v4-flash[1m]
+        name: deepseek-v4-flash[1m]
+        contextWindow: 1048576
+        systemPromptUpdate: in-history
+        toolUpdate: addition-only
+```
+
+这样会启用 DSH 针对 DeepSeek 的原生优化：`output_config.effort` thinking
+（默认 `high`）、256k 默认输出上限、官方模型能力和前缀缓存友好的 system/tool
+更新。API Key 仍只经 `NIUNIU_DSH_KEY_P<id>` 注入，不写 YAML。
+
+约束：
+
+- `deepseek-official` 每条 DSH 进程只能注册一次，因此只给组内**第一个**官方 DeepSeek
+  成员（主 provider 是官方时即主 provider）原生路由；其他官方成员仍生成 `llm-pi-ai`
+  路由，作为 fallback。
+- 牛牛按绑定的模型生成单条 `models` 目录，因此不使用 DSH 的官方模型列表自动发现；
+  代价是模型选择器只出现牛牛绑定的模型，换来精确的上下文/输出能力和缓存优化。
+- 同时 patch `acp` 行的 `provider/model` 默认值，避免 DSH 内置默认模型
+  （`deepseek-v4-flash`）不在单条目录中导致 session/new 建会话失败。
+- 会话仍用 `session/set_config_option(model)` 切到 `["deepseek-official", model]`；
+  若该 pair 未被提供但用户已登录 DSH 的 DeepSeek 账号，则回退
+  `["deepseek-account", model]`。
+- 自定义网关（含代理 DeepSeek 的网关）不判定为官方，继续走 `llm-pi-ai`。
+
 ### 5.3 生成 DSH provider
 
 每个可参与 fallback 的 provider 生成一个条目：
@@ -233,7 +270,7 @@ Key 只通过进程环境注入：
 ```text
 NIUNIU_DSH_KEY_P12=<env_account key>
 NIUNIU_DSH_KEY_P13=<env_account key>
-NIUNIU_DSH_FALLBACK_CHAIN=["niuniu-p12","niuniu-p13"]
+NIUNIU_DSH_FALLBACK_CHAIN=[{"providerId":"niuniu-p12","modelId":"glm-5.1"},{"providerId":"niuniu-p13","modelId":"glm-5.1"}]
 ```
 
 要求：
@@ -688,6 +725,7 @@ Bridge 每轮写入：
 - [DSH headless README](https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/master/packages/bundle/headless/README.md)
 - [DSH Token 计量](https://deepseek-harness.github.io/deepseek-harness/reference/subsystems/token-meter)
 - [DSH llm-pi-ai Provider 配置](https://github.com/deepseek-ai/deepseek-harness/blob/25d959aa085865f9d889e3a663ce018669258207/packages/llm/llm-pi-ai/README.zh.md)
+- [DSH llm-deepseek 原生适配器](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/llm/llm-deepseek/README.zh.md)
 - [DSH 权限预设](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/permission-presets.md)
 - [ACP Prompt Turn 规范](https://agentclientprotocol.com/protocol/v1/prompt-turn)
 - [dsh-llm-fallbacks（社区 fallback 插件，仅作对比）](https://github.com/omdsh-dev/dsh-llm-fallbacks)

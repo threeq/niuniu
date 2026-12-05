@@ -85,12 +85,16 @@ var defaultConfigOptions = []any{
 // fakePatchEntry mirrors the home-level DSH patch layer niuniu generates.
 type fakePatchEntry struct {
 	ID     string `yaml:"id"`
+	Name   string `yaml:"name"`
 	Config struct {
 		Providers map[string]struct {
 			Models []struct {
 				ID string `yaml:"id"`
 			} `yaml:"models"`
 		} `yaml:"providers"`
+		Models []struct {
+			ID string `yaml:"id"`
+		} `yaml:"models"`
 	} `yaml:"config"`
 }
 
@@ -105,16 +109,26 @@ func modelConfigOptions() []any {
 		if raw, err := os.ReadFile(filepath.Join(home, "cordis.patch.yml")); err == nil {
 			var entries []fakePatchEntry
 			if yaml.Unmarshal(raw, &entries) == nil {
-				var providers []string
 				models := map[string][]string{}
 				for _, entry := range entries {
-					for name, p := range entry.Config.Providers {
-						if _, seen := models[name]; !seen {
-							providers = append(providers, name)
+					if entry.ID == "llm-deepseek" ||
+						entry.Name == "@deepseek-ai/dsh-llm-deepseek-api-key" {
+						route := "deepseek-official"
+						for _, m := range entry.Config.Models {
+							models[route] = append(models[route], m.ID)
 						}
+						continue
+					}
+					for name, p := range entry.Config.Providers {
 						for _, m := range p.Models {
 							models[name] = append(models[name], m.ID)
 						}
+					}
+				}
+				providers := make([]string, 0, len(models))
+				for name, ids := range models {
+					if len(ids) > 0 {
+						providers = append(providers, name)
 					}
 				}
 				sort.Strings(providers)

@@ -111,7 +111,7 @@ func TestGenerateHomeLayoutAndIsolation(t *testing.T) {
 		"NIUNIU_DSH_BRIDGE=" + a.BridgeDir,
 		"NIUNIU_DSH_KEY_P1=sk-1",
 		"NIUNIU_DSH_KEY_P2=sk-2",
-		`NIUNIU_DSH_FALLBACK_CHAIN=["niuniu-p1","niuniu-p2"]`,
+		`NIUNIU_DSH_FALLBACK_CHAIN=[{"providerId":"niuniu-p1","modelId":"glm-5.1"},{"providerId":"niuniu-p2","modelId":"glm-5.1"}]`,
 	} {
 		if !strings.Contains(env, want) {
 			t.Errorf("env missing %q in:\n%s", want, env)
@@ -119,6 +119,61 @@ func TestGenerateHomeLayoutAndIsolation(t *testing.T) {
 	}
 	if strings.Contains(env, "NIUNIU_DSH_KEY_P99") {
 		t.Errorf("env must only include providers present in this home:\n%s", env)
+	}
+}
+
+func nativeDeepSeekProvider() sceneenv.DSHProvider {
+	p := testProvider(23)
+	p.Route = sceneenv.DSHDeepSeekOfficialRoute
+	p.Native = true
+	p.OfficialDeepSeek = true
+	p.API = sceneenv.DSHAPIAnthropicMessages
+	p.BaseURL = "https://api.deepseek.com/anthropic"
+	p.ModelID = "deepseek-v4-flash[1m]"
+	p.ModelName = "deepseek-v4-flash[1m]"
+	p.ContextWindow = sceneenv.DSHDeepSeekContextWindow
+	p.MaxTokens = 0
+	return p
+}
+
+// TestGenerateHomeNativeDeepSeek covers the native llm-deepseek route: one
+// DeepSeek patch entry, no pi-ai twin for the same provider, and the model
+// entry that opts into DSH's prefix-preserving prompt/tool updates.
+func TestGenerateHomeNativeDeepSeek(t *testing.T) {
+	paths, err := GenerateHome(HomeOptions{
+		WorkspaceID: 7,
+		BaseDir:     t.TempDir(),
+		BridgePath:  "/b",
+		Providers:   []sceneenv.DSHProvider{nativeDeepSeekProvider()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(paths.PatchFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := string(raw)
+	for _, want := range []string{
+		"- id: llm-deepseek",
+		"name: '@deepseek-ai/dsh-llm-deepseek-api-key'",
+		"apiKeyEnv: NIUNIU_DSH_KEY_P23",
+		"baseURL: https://api.deepseek.com/anthropic",
+		"id: deepseek-v4-flash[1m]",
+		"systemPromptUpdate: in-history",
+		"toolUpdate: addition-only",
+		"- id: acp",
+		"provider: deepseek-official",
+	} {
+		if !strings.Contains(patch, want) {
+			t.Errorf("native patch missing %q:\n%s", want, patch)
+		}
+	}
+	if strings.Contains(patch, "llm-pi-ai") {
+		t.Errorf("a lone native provider must not also register a pi-ai route:\n%s", patch)
+	}
+	if strings.Contains(patch, "sk-") {
+		t.Errorf("patch leaked a key: %s", patch)
 	}
 }
 

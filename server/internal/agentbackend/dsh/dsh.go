@@ -560,6 +560,11 @@ func (b *Backend) ConfigOptions() json.RawMessage {
 	return append(json.RawMessage(nil), b.configOptions...)
 }
 
+// ErrModelOptionNotFound reports that the session's model option list does not
+// offer the requested route/model pair. The host treats it as "try the account
+// DeepSeek route" rather than as a transport failure.
+var ErrModelOptionNotFound = errors.New("dsh: model option not offered")
+
 // SetModel switches the session's active model to the exact
 // (providerID, modelID) pairing offered by DSH. It sends
 // `session/set_config_option` on the EXISTING process — DSH applies the change
@@ -572,6 +577,17 @@ func (b *Backend) ConfigOptions() json.RawMessage {
 func (b *Backend) SetModel(ctx context.Context, providerID int64, modelID string) error {
 	if providerID <= 0 {
 		return fmt.Errorf("dsh: invalid provider id %d", providerID)
+	}
+	return b.SetModelRoute(ctx, ProviderTag(providerID), modelID)
+}
+
+// SetModelRoute is SetModel for an explicit DSH route name. Official DeepSeek
+// sessions use "deepseek-official" (with a possible "deepseek-account"
+// fallback) instead of a niuniu-p<id> pi-ai route.
+func (b *Backend) SetModelRoute(ctx context.Context, route, modelID string) error {
+	route = strings.TrimSpace(route)
+	if route == "" {
+		return errors.New("dsh: model route is empty")
 	}
 	if modelID == "" {
 		return errors.New("dsh: model id is empty")
@@ -593,10 +609,10 @@ func (b *Backend) SetModel(ctx context.Context, providerID int64, modelID string
 	if err != nil {
 		return err
 	}
-	value, ok := SelectModelOption(options, providerID, modelID)
+	value, ok := SelectModelOptionByRoute(options, route, modelID)
 	if !ok {
-		return fmt.Errorf("dsh: no model config option matches provider %d (%s) / model %q; offered: %s",
-			providerID, ProviderTag(providerID), modelID, describeModelOptions(options))
+		return fmt.Errorf("%w: route %s / model %q; offered: %s",
+			ErrModelOptionNotFound, route, modelID, describeModelOptions(options))
 	}
 
 	resp, err := b.request(ctx, "session/set_config_option", setConfigOptionParams{
@@ -605,7 +621,7 @@ func (b *Backend) SetModel(ctx context.Context, providerID int64, modelID string
 		Value:     value,
 	}, b.opts.HandshakeTimeout)
 	if err != nil {
-		return fmt.Errorf("dsh: switch model to %s / %s: %w", ProviderTag(providerID), modelID, err)
+		return fmt.Errorf("dsh: switch model to %s / %s: %w", route, modelID, err)
 	}
 
 	var result setConfigOptionResult

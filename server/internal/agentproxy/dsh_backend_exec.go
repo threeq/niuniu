@@ -188,6 +188,19 @@ func (s *WorkspaceSession) getOrStartDSHBackend(ctx context.Context, workDir str
 	if !ok {
 		return nil, errDSHNoProvider
 	}
+	// Record which env provider owns each route so bridge usage/switch events
+	// can be attributed and cooled down. Native DeepSeek routes carry no id in
+	// their name; the account route shares the official provider's id.
+	routeProviders := make(map[string]int64, len(snap.Providers))
+	for _, p := range snap.Providers {
+		routeProviders[p.Route] = p.ID
+		if p.Native {
+			routeProviders[sceneenv.DSHDeepSeekAccountRoute] = p.ID
+		}
+	}
+	s.mu.Lock()
+	s.dshProviderIDs = routeProviders
+	s.mu.Unlock()
 	baseDir, err := s.dshBaseDir()
 	if err != nil {
 		return nil, err
@@ -260,7 +273,7 @@ func (s *WorkspaceSession) getOrStartDSHBackend(ctx context.Context, workDir str
 // model on an existing session. *dshbackend.Backend implements it; test fakes
 // may omit it.
 type dshModelSelector interface {
-	SetModel(ctx context.Context, providerID int64, modelID string) error
+	SetModelRoute(ctx context.Context, route, modelID string) error
 }
 
 // selectPrimaryDSHModel applies the workspace's primary provider/model to the
@@ -272,11 +285,24 @@ func selectPrimaryDSHModel(ctx context.Context, be agentbackend.Backend, primary
 	if !ok {
 		return nil
 	}
-	if err := sel.SetModel(ctx, primary.ID, primary.ModelID); err != nil {
-		return fmt.Errorf("dsh: select model %s on %s: %w",
-			primary.ModelID, dshbackend.ProviderTag(primary.ID), err)
+	route := primary.Route
+	if route == "" {
+		route = dshbackend.ProviderTag(primary.ID)
 	}
-	return nil
+	err := sel.SetModelRoute(ctx, route, primary.ModelID)
+	if err == nil {
+		return nil
+	}
+	// An official DeepSeek workspace normally uses the API-key route. If DSH
+	// did not offer that pairing but the user is signed in to DSH's own
+	// DeepSeek account, use the native account route rather than failing the
+	// turn on a missing option.
+	if primary.OfficialDeepSeek && errors.Is(err, dshbackend.ErrModelOptionNotFound) {
+		if accountErr := sel.SetModelRoute(ctx, sceneenv.DSHDeepSeekAccountRoute, primary.ModelID); accountErr == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("dsh: select model %s on %s: %w", primary.ModelID, route, err)
 }
 
 // storeDSHBackend installs a freshly started backend plus the signature it was

@@ -52,9 +52,17 @@ type HomePaths struct {
 	PatchFile string
 	BridgeDir string
 
-	fallback    []string
+	steps       []dshFallbackStep
 	bridgeRef   string
 	providerIDs []int64
+}
+
+// dshFallbackStep is one provider/model slot in NIUNIU_DSH_FALLBACK_CHAIN. The
+// bridge accepts explicit pairs, which lets a native deepseek-official primary
+// fall back to an llm-pi-ai provider with a different model id.
+type dshFallbackStep struct {
+	ProviderID string `json:"providerId"`
+	ModelID    string `json:"modelId"`
 }
 
 // GenerateHome validates opts, creates the isolated directory tree, and writes
@@ -84,7 +92,7 @@ func GenerateHome(opts HomeOptions) (HomePaths, error) {
 		// a patch file outside DSH_HOME is never read.
 		PatchFile: filepath.Join(root, "home", "cordis.patch.yml"),
 		BridgeDir: filepath.Join(root, "bridge"),
-		fallback:  fallback,
+		steps:     fallbackSteps(providers, fallback),
 		bridgeRef: bridgeRef,
 	}
 	for _, p := range providers {
@@ -161,8 +169,8 @@ func (p HomePaths) Env(keys map[int64]string) []string {
 		"NIUNIU_DSH_STATE=" + p.State,
 		"NIUNIU_DSH_BRIDGE=" + p.bridgeRef,
 	}
-	if len(p.fallback) > 0 {
-		if raw, err := json.Marshal(p.fallback); err == nil {
+	if len(p.steps) > 0 {
+		if raw, err := json.Marshal(p.steps); err == nil {
 			env = append(env, "NIUNIU_DSH_FALLBACK_CHAIN="+string(raw))
 		}
 	}
@@ -200,14 +208,17 @@ func normalizeHomeOptions(opts HomeOptions) ([]sceneenv.DSHProvider, []string, e
 	}
 
 	providers := make([]sceneenv.DSHProvider, 0, len(opts.Providers))
-	known := make(map[int64]string, len(opts.Providers))
+	known := make(map[string]int64, len(opts.Providers))
 	for _, p := range opts.Providers {
 		if p.ID <= 0 {
 			return nil, nil, fmt.Errorf("dsh: generate home for workspace %d: provider id must be > 0", opts.WorkspaceID)
 		}
-		name := sceneenv.DSHProviderName(p.ID)
-		if prev, dup := known[p.ID]; dup {
-			return nil, nil, fmt.Errorf("dsh: generate home for workspace %d: duplicate provider %s (ids %s)", opts.WorkspaceID, name, prev)
+		if strings.TrimSpace(p.Route) == "" {
+			p.Route = sceneenv.DSHProviderName(p.ID)
+		}
+		name := p.Route
+		if prev, dup := known[name]; dup {
+			return nil, nil, fmt.Errorf("dsh: generate home for workspace %d: duplicate provider route %s (ids %d and %d)", opts.WorkspaceID, name, prev, p.ID)
 		}
 		if strings.TrimSpace(p.API) == "" {
 			return nil, nil, fmt.Errorf("dsh: generate home for workspace %d: provider %s has no api protocol", opts.WorkspaceID, name)
@@ -225,12 +236,16 @@ func normalizeHomeOptions(opts HomeOptions) ([]sceneenv.DSHProvider, []string, e
 			p.ModelName = p.ModelID
 		}
 		if p.ContextWindow <= 0 {
-			p.ContextWindow = sceneenv.DSHDefaultContextWindow
+			if p.Native {
+				p.ContextWindow = sceneenv.DSHDeepSeekContextWindow
+			} else {
+				p.ContextWindow = sceneenv.DSHDefaultContextWindow
+			}
 		}
-		if p.MaxTokens <= 0 {
+		if p.MaxTokens <= 0 && !p.Native {
 			p.MaxTokens = sceneenv.DSHDefaultMaxTokens
 		}
-		known[p.ID] = name
+		known[name] = p.ID
 		providers = append(providers, p)
 	}
 
@@ -238,7 +253,7 @@ func normalizeHomeOptions(opts HomeOptions) ([]sceneenv.DSHProvider, []string, e
 	if len(fallback) == 0 {
 		fallback = make([]string, 0, len(providers))
 		for _, p := range providers {
-			fallback = append(fallback, sceneenv.DSHProviderName(p.ID))
+			fallback = append(fallback, p.Route)
 		}
 	}
 	seen := make(map[string]struct{}, len(fallback))
@@ -262,11 +277,29 @@ func normalizeHomeOptions(opts HomeOptions) ([]sceneenv.DSHProvider, []string, e
 
 func providerByName(providers []sceneenv.DSHProvider, name string) (sceneenv.DSHProvider, bool) {
 	for _, p := range providers {
-		if sceneenv.DSHProviderName(p.ID) == name {
+		if p.Route == name {
 			return p, true
 		}
 	}
 	return sceneenv.DSHProvider{}, false
+}
+
+// fallbackSteps resolves the validated route chain into the explicit
+// provider/model pairs the bridge consumes.
+func fallbackSteps(providers []sceneenv.DSHProvider, chain []string) []dshFallbackStep {
+	byRoute := make(map[string]sceneenv.DSHProvider, len(providers))
+	for _, p := range providers {
+		byRoute[p.Route] = p
+	}
+	steps := make([]dshFallbackStep, 0, len(chain))
+	for _, route := range chain {
+		p, ok := byRoute[route]
+		if !ok {
+			continue
+		}
+		steps = append(steps, dshFallbackStep{ProviderID: route, ModelID: p.ModelID})
+	}
+	return steps
 }
 
 // patchDocument is a DSH patch layer: an array of entries, each addressing one
@@ -274,15 +307,18 @@ func providerByName(providers []sceneenv.DSHProvider, name string) (sceneenv.DSH
 type patchDocument []patchEntry
 
 type patchEntry struct {
-	ID     string         `yaml:"id"`
-	Config patchEntryBody `yaml:"config"`
+	ID     string `yaml:"id"`
+	Name   string `yaml:"name,omitempty"`
+	Config any    `yaml:"config"`
 }
 
-type patchEntryBody struct {
-	Providers map[string]patchProvider `yaml:"providers"`
+// patchPiAIConfig configures the generic multi-provider adapter for every
+// provider that is not the single native DeepSeek route.
+type patchPiAIConfig struct {
+	Providers map[string]patchPiAIProvider `yaml:"providers"`
 }
 
-type patchProvider struct {
+type patchPiAIProvider struct {
 	DisplayName string       `yaml:"displayName"`
 	APIKeyEnv   string       `yaml:"apiKeyEnv"`
 	API         string       `yaml:"api"`
@@ -297,19 +333,49 @@ type patchModel struct {
 	MaxTokens     int64  `yaml:"maxTokens"`
 }
 
+// patchDeepSeekConfig configures the native llm-deepseek adapter for the
+// official DeepSeek endpoint. Leaving reasoningEffort/maxTokens unset keeps
+// DSH's native defaults (thinking high, 256k output). The model entry opts into
+// the prefix-preserving prompt/tool updates that make DeepSeek's context cache
+// effective.
+type patchDeepSeekConfig struct {
+	APIKeyEnv string               `yaml:"apiKeyEnv"`
+	BaseURL   string               `yaml:"baseURL"`
+	Models    []patchDeepSeekModel `yaml:"models"`
+}
+
+type patchDeepSeekModel struct {
+	ID                 string `yaml:"id"`
+	Name               string `yaml:"name,omitempty"`
+	ContextWindow      int64  `yaml:"contextWindow,omitempty"`
+	SystemPromptUpdate string `yaml:"systemPromptUpdate,omitempty"`
+	ToolUpdate         string `yaml:"toolUpdate,omitempty"`
+}
+
+// patchACPConfig points the shipped ACP session default at the native DeepSeek
+// model. The bundle hardcodes deepseek-v4-flash, which our single-entry catalog
+// may not include; without this, session/new would create a session whose
+// default model is absent from the route.
+type patchACPConfig struct {
+	Provider string `yaml:"provider"`
+	Model    string `yaml:"model"`
+}
+
 // renderPatch produces the home-level cordis.patch.yml. It never receives a
 // key: apiKeyEnv names the environment variable only. The fallback chain is
 // not a DSH config field — it travels to the bridge as
 // NIUNIU_DSH_FALLBACK_CHAIN instead.
 func renderPatch(providers []sceneenv.DSHProvider) ([]byte, error) {
-	doc := patchDocument{{
-		ID: "llm-pi-ai",
-		Config: patchEntryBody{
-			Providers: make(map[string]patchProvider, len(providers)),
-		},
-	}}
+	doc := patchDocument{}
+	piAI := patchPiAIConfig{Providers: make(map[string]patchPiAIProvider, len(providers))}
+	var native *sceneenv.DSHProvider
 	for _, p := range providers {
-		doc[0].Config.Providers[sceneenv.DSHProviderName(p.ID)] = patchProvider{
+		if p.Native {
+			provider := p
+			native = &provider
+			continue
+		}
+		piAI.Providers[p.Route] = patchPiAIProvider{
 			DisplayName: p.DisplayName,
 			APIKeyEnv:   "NIUNIU_DSH_KEY_P" + strconv.FormatInt(p.ID, 10),
 			API:         p.API,
@@ -321,6 +387,33 @@ func renderPatch(providers []sceneenv.DSHProvider) ([]byte, error) {
 				MaxTokens:     p.MaxTokens,
 			}},
 		}
+	}
+	if len(piAI.Providers) > 0 {
+		doc = append(doc, patchEntry{ID: "llm-pi-ai", Config: piAI})
+	}
+	if native != nil {
+		doc = append(doc, patchEntry{
+			ID:   "llm-deepseek",
+			Name: "@deepseek-ai/dsh-llm-deepseek-api-key",
+			Config: patchDeepSeekConfig{
+				APIKeyEnv: "NIUNIU_DSH_KEY_P" + strconv.FormatInt(native.ID, 10),
+				BaseURL:   native.BaseURL,
+				Models: []patchDeepSeekModel{{
+					ID:                 native.ModelID,
+					Name:               native.ModelName,
+					ContextWindow:      native.ContextWindow,
+					SystemPromptUpdate: "in-history",
+					ToolUpdate:         "addition-only",
+				}},
+			},
+		})
+		doc = append(doc, patchEntry{
+			ID: "acp",
+			Config: patchACPConfig{
+				Provider: sceneenv.DSHDeepSeekOfficialRoute,
+				Model:    native.ModelID,
+			},
+		})
 	}
 
 	var buf bytes.Buffer
