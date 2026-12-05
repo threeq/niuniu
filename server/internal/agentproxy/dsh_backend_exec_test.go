@@ -2,11 +2,14 @@ package agentproxy
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/niuniu-dev/niuniu/internal/agentbackend"
 	"github.com/niuniu-dev/niuniu/internal/agentproxy/adapter"
+	"github.com/niuniu-dev/niuniu/internal/sceneenv"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
 
@@ -67,6 +70,10 @@ type fakeDSHBackend struct {
 	mu         sync.Mutex
 	closeCalls int
 	dead       bool
+	modelCalls int
+	modelPID   int64
+	modelID    string
+	modelErr   error
 }
 
 func (f *fakeDSHBackend) Start(context.Context) error { return nil }
@@ -82,6 +89,15 @@ func (f *fakeDSHBackend) ResolvePermission(context.Context, agentbackend.Permiss
 }
 
 func (f *fakeDSHBackend) Abort(context.Context) error { return nil }
+
+func (f *fakeDSHBackend) SetModel(_ context.Context, providerID int64, modelID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.modelCalls++
+	f.modelPID = providerID
+	f.modelID = modelID
+	return f.modelErr
+}
 
 func (f *fakeDSHBackend) Close(context.Context) error {
 	f.mu.Lock()
@@ -191,5 +207,40 @@ func TestDSHProfileArgsSplit(t *testing.T) {
 	profile, extra = dshProfileAndArgs([]string{"--profile=foo", "--verbose"})
 	if profile != "foo" || len(extra) != 1 || extra[0] != "--verbose" {
 		t.Fatalf("inline profile: profile=%q extra=%v", profile, extra)
+	}
+}
+
+// TestSelectPrimaryDSHModel pins design §5.5: after Start created or resumed
+// the ACP session, the host must select the primary provider/model instead of
+// leaving DSH on its built-in deepseek-official route (which has no key).
+func TestSelectPrimaryDSHModel(t *testing.T) {
+	be := &fakeDSHBackend{}
+	primary := sceneenv.DSHProvider{ID: 23, ModelID: "deepseek-flash[1m]"}
+
+	if err := selectPrimaryDSHModel(context.Background(), be, primary); err != nil {
+		t.Fatalf("selectPrimaryDSHModel: %v", err)
+	}
+	if be.modelCalls != 1 || be.modelPID != 23 || be.modelID != "deepseek-flash[1m]" {
+		t.Fatalf("model switch = calls:%d provider:%d model:%q",
+			be.modelCalls, be.modelPID, be.modelID)
+	}
+}
+
+// A backend that cannot switch models (a test double, or a future runtime
+// without the capability) must not fail startup.
+func TestSelectPrimaryDSHModelWithoutSetter(t *testing.T) {
+	var be agentbackend.Backend = struct{ agentbackend.Backend }{}
+	if err := selectPrimaryDSHModel(context.Background(), be, sceneenv.DSHProvider{ID: 1, ModelID: "m"}); err != nil {
+		t.Fatalf("backend without SetModel must be tolerated: %v", err)
+	}
+}
+
+// A rejected switch must surface DSH's offered options instead of prompting on
+// a route that reports a missing provider key at turn time.
+func TestSelectPrimaryDSHModelError(t *testing.T) {
+	be := &fakeDSHBackend{modelErr: errors.New("no model config option matches")}
+	err := selectPrimaryDSHModel(context.Background(), be, sceneenv.DSHProvider{ID: 7, ModelID: "glm-5.1"})
+	if err == nil || !strings.Contains(err.Error(), "select model glm-5.1 on niuniu-p7") {
+		t.Fatalf("error = %v, want provider/model context", err)
 	}
 }

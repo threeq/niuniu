@@ -147,7 +147,7 @@ Workspace (cli_type=dsh)
   │    env_providers / env_accounts / group / cooldown
   │
   ├─ 生成 DSH_HOME
-  │    patch.yml: llm-pi-ai providers + fallback chain
+  │    home/cordis.patch.yml: llm-pi-ai providers（fallback 走 bridge env）
   │    bridge 插件: fallback + usage + provider events
   │
   ├─ 注入环境
@@ -202,29 +202,30 @@ workspace 启动时读取：
 每个可参与 fallback 的 provider 生成一个条目：
 
 ```yaml
-llm-pi-ai:
-  providers:
-    niuniu-p12:
-      displayName: 智谱主账号
-      apiKeyEnv: NIUNIU_DSH_KEY_P12
-      api: anthropic-messages
-      baseURL: https://open.bigmodel.cn/api/anthropic
-      models:
-        - id: glm-5.1
-          name: GLM-5.1
-          contextWindow: 128000
-          maxTokens: 8192
+- id: llm-pi-ai
+  config:
+    providers:
+      niuniu-p12:
+        displayName: 智谱主账号
+        apiKeyEnv: NIUNIU_DSH_KEY_P12
+        api: anthropic-messages
+        baseURL: https://open.bigmodel.cn/api/anthropic
+        models:
+          - id: glm-5.1
+            name: GLM-5.1
+            contextWindow: 128000
+            maxTokens: 8192
 
-    niuniu-p13:
-      displayName: 智谱备用
-      apiKeyEnv: NIUNIU_DSH_KEY_P13
-      api: anthropic-messages
-      baseURL: https://open.bigmodel.cn/api/anthropic
-      models:
-        - id: glm-5.1
-          name: GLM-5.1
-          contextWindow: 128000
-          maxTokens: 8192
+      niuniu-p13:
+        displayName: 智谱备用
+        apiKeyEnv: NIUNIU_DSH_KEY_P13
+        api: anthropic-messages
+        baseURL: https://open.bigmodel.cn/api/anthropic
+        models:
+          - id: glm-5.1
+            name: GLM-5.1
+            contextWindow: 128000
+            maxTokens: 8192
 ```
 
 Key 只通过进程环境注入：
@@ -232,6 +233,7 @@ Key 只通过进程环境注入：
 ```text
 NIUNIU_DSH_KEY_P12=<env_account key>
 NIUNIU_DSH_KEY_P13=<env_account key>
+NIUNIU_DSH_FALLBACK_CHAIN=["niuniu-p12","niuniu-p13"]
 ```
 
 要求：
@@ -397,11 +399,11 @@ agent:
   home/
     profiles/acp/
     storages/
+    cordis.patch.yml
   state/
     usage.jsonl
     provider-events.jsonl
   bridge/
-  patch.yml
 ```
 
 设置：
@@ -659,7 +661,7 @@ Bridge 每轮写入：
 - [x] 可以创建、打开、归档 `cli_type=dsh` 的 workspace。
   验证：`TestDSHE2ECreateOpenArchive`（创建 → Send 打开 → 归档关闭进程并保留 DSH home 以便恢复）+ `TestDSHE2EDeleteCleanupBoundary`（删除只清理本 workspace 的 DSH home，兄弟目录与 owner 根文件保留）+ `TestWorkspaceDeleteCleansDSHHome`（service.Delete 接入该清理）。
 - [x] DSH 使用牛牛 provider 的 base URL / Key / model，不存在 DSH 侧独立 Key。
-  验证：`TestDSHE2EProviderUsesNiuniuKey`（patch.yml 只有 `apiKeyEnv`，密钥仅经 `NIUNIU_DSH_KEY_P<id>` 环境变量注入）。
+  验证：`TestDSHE2EProviderUsesNiuniuKey` / `TestDSHE2EPrimaryModelSelected`（home 级 `cordis.patch.yml` 只有 `apiKeyEnv`，密钥仅经 `NIUNIU_DSH_KEY_P<id>` 环境变量注入；会话随后用 `session/set_config_option` 切到该 provider）。
 - [x] 主 provider 429 时，同一 turn 内切换到组内备用 provider，上下文不丢。
   验证：`dsh-bridge/src/fallback.test.ts`（`withFallback` 的 RATE_LIMIT / AUTH / QUOTA 用例）+ `dsh-bridge/src/index.test.ts`（`re-dispatches the same request`）+ `TestDSHE2ESameTurnFallbackCooldown`（host 在同一轮应用 switch 事件且对话文本正常返回）。
 - [x] 切换后牛牛记录 cooldown，下一轮按策略切回。

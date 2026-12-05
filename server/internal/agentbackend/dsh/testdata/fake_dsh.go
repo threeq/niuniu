@@ -19,8 +19,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
+
+	"gopkg.in/yaml.v3"
 )
 
 var (
@@ -66,7 +70,7 @@ func appendMarker(path, line string) {
 	f.WriteString(line + "\n")
 }
 
-var configOptions = []any{
+var defaultConfigOptions = []any{
 	map[string]any{
 		"id":       "model",
 		"name":     "Model",
@@ -76,6 +80,66 @@ var configOptions = []any{
 			map[string]any{"value": `["niuniu-p13","glm-5.1"]`, "name": "GLM-5.1 (backup)"},
 		},
 	},
+}
+
+// fakePatchEntry mirrors the home-level DSH patch layer niuniu generates.
+type fakePatchEntry struct {
+	ID     string `yaml:"id"`
+	Config struct {
+		Providers map[string]struct {
+			Models []struct {
+				ID string `yaml:"id"`
+			} `yaml:"models"`
+		} `yaml:"providers"`
+	} `yaml:"config"`
+}
+
+// modelConfigOptions mirrors the model options a real DSH session offers for
+// the generated home patch. Reading $DSH_HOME/cordis.patch.yml keeps the fake
+// honest about BOTH halves of the contract: the provider patch must be inside
+// DSH_HOME, and the host must switch to one of the advertised pairs. Backend
+// unit tests that spawn the fake without a generated home fall back to the
+// static pair.
+func modelConfigOptions() []any {
+	if home := os.Getenv("DSH_HOME"); home != "" {
+		if raw, err := os.ReadFile(filepath.Join(home, "cordis.patch.yml")); err == nil {
+			var entries []fakePatchEntry
+			if yaml.Unmarshal(raw, &entries) == nil {
+				var providers []string
+				models := map[string][]string{}
+				for _, entry := range entries {
+					for name, p := range entry.Config.Providers {
+						if _, seen := models[name]; !seen {
+							providers = append(providers, name)
+						}
+						for _, m := range p.Models {
+							models[name] = append(models[name], m.ID)
+						}
+					}
+				}
+				sort.Strings(providers)
+				options := make([]any, 0)
+				for _, name := range providers {
+					for _, modelID := range models[name] {
+						value, _ := json.Marshal([]string{name, modelID})
+						options = append(options, map[string]any{
+							"value": string(value),
+							"name":  modelID,
+						})
+					}
+				}
+				if len(options) > 0 {
+					return []any{map[string]any{
+						"id":       "model",
+						"name":     "Model",
+						"category": "model",
+						"options":  options,
+					}}
+				}
+			}
+		}
+	}
+	return defaultConfigOptions
 }
 
 func main() {
@@ -179,7 +243,7 @@ func main() {
 			}
 			result(msg.ID, map[string]any{
 				"sessionId":     sessionID,
-				"configOptions": configOptions,
+				"configOptions": modelConfigOptions(),
 			})
 
 		case "session/list":
@@ -212,7 +276,7 @@ func main() {
 			_ = json.Unmarshal(msg.Params, &p)
 			result(msg.ID, map[string]any{
 				"sessionId":     p.SessionID,
-				"configOptions": configOptions,
+				"configOptions": modelConfigOptions(),
 			})
 
 		case "session/close":
@@ -239,9 +303,9 @@ func main() {
 			// Real DSH refreshes the option list after a switch.
 			notify("config_option_update", map[string]any{
 				"sessionId":     p.SessionID,
-				"configOptions": configOptions,
+				"configOptions": modelConfigOptions(),
 			})
-			result(msg.ID, map[string]any{"configOptions": configOptions})
+			result(msg.ID, map[string]any{"configOptions": modelConfigOptions()})
 
 		case "session/prompt":
 			var p struct {

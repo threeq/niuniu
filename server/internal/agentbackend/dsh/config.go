@@ -1,6 +1,6 @@
 // Package dsh generates the per-workspace DeepSeek Harness home directory:
-// an isolated DSH_HOME, a patch.yml carrying provider/fallback configuration,
-// and the environment slice injected into the DSH child process.
+// an isolated DSH_HOME, a home-level cordis.patch.yml carrying provider
+// configuration, and the environment slice injected into the DSH child process.
 //
 // Generation is all-or-nothing: inputs are validated before any directory or
 // file is created, so a failed generation never leaves a half-written home the
@@ -76,9 +76,13 @@ func GenerateHome(opts HomeOptions) (HomePaths, error) {
 		bridgeRef = filepath.Join(root, "bridge")
 	}
 	paths := HomePaths{
-		Home:      filepath.Join(root, "home"),
-		State:     filepath.Join(root, "state"),
-		PatchFile: filepath.Join(root, "patch.yml"),
+		Home:  filepath.Join(root, "home"),
+		State: filepath.Join(root, "state"),
+		// DSH composes a profile from its bundle layers, then the profile's own
+		// cordis.patch.yml, then the home-level $DSH_HOME/cordis.patch.yml. The
+		// provider routes are machine-local, so they belong to the home layer;
+		// a patch file outside DSH_HOME is never read.
+		PatchFile: filepath.Join(root, "home", "cordis.patch.yml"),
 		BridgeDir: filepath.Join(root, "bridge"),
 		fallback:  fallback,
 		bridgeRef: bridgeRef,
@@ -109,7 +113,7 @@ func GenerateHome(opts HomeOptions) (HomePaths, error) {
 		return HomePaths{}, fmt.Errorf("dsh: generate home for workspace %d: %w", opts.WorkspaceID, err)
 	}
 
-	raw, err := renderPatch(providers, fallback)
+	raw, err := renderPatch(providers)
 	if err != nil {
 		return HomePaths{}, fmt.Errorf("dsh: generate home for workspace %d: render patch: %w", opts.WorkspaceID, err)
 	}
@@ -265,13 +269,17 @@ func providerByName(providers []sceneenv.DSHProvider, name string) (sceneenv.DSH
 	return sceneenv.DSHProvider{}, false
 }
 
-type patchDocument struct {
-	LLMPiAI patchLLMPiAI `yaml:"llm-pi-ai"`
+// patchDocument is a DSH patch layer: an array of entries, each addressing one
+// row of the composed config tree by id.
+type patchDocument []patchEntry
+
+type patchEntry struct {
+	ID     string         `yaml:"id"`
+	Config patchEntryBody `yaml:"config"`
 }
 
-type patchLLMPiAI struct {
+type patchEntryBody struct {
 	Providers map[string]patchProvider `yaml:"providers"`
-	Fallback  []string                 `yaml:"fallback"`
 }
 
 type patchProvider struct {
@@ -289,15 +297,19 @@ type patchModel struct {
 	MaxTokens     int64  `yaml:"maxTokens"`
 }
 
-// renderPatch produces patch.yml. It never receives a key: apiKeyEnv names the
-// environment variable only.
-func renderPatch(providers []sceneenv.DSHProvider, fallback []string) ([]byte, error) {
-	doc := patchDocument{LLMPiAI: patchLLMPiAI{
-		Providers: make(map[string]patchProvider, len(providers)),
-		Fallback:  fallback,
+// renderPatch produces the home-level cordis.patch.yml. It never receives a
+// key: apiKeyEnv names the environment variable only. The fallback chain is
+// not a DSH config field — it travels to the bridge as
+// NIUNIU_DSH_FALLBACK_CHAIN instead.
+func renderPatch(providers []sceneenv.DSHProvider) ([]byte, error) {
+	doc := patchDocument{{
+		ID: "llm-pi-ai",
+		Config: patchEntryBody{
+			Providers: make(map[string]patchProvider, len(providers)),
+		},
 	}}
 	for _, p := range providers {
-		doc.LLMPiAI.Providers[sceneenv.DSHProviderName(p.ID)] = patchProvider{
+		doc[0].Config.Providers[sceneenv.DSHProviderName(p.ID)] = patchProvider{
 			DisplayName: p.DisplayName,
 			APIKeyEnv:   "NIUNIU_DSH_KEY_P" + strconv.FormatInt(p.ID, 10),
 			API:         p.API,

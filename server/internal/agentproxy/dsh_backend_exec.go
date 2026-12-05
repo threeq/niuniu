@@ -224,6 +224,14 @@ func (s *WorkspaceSession) getOrStartDSHBackend(ctx context.Context, workDir str
 	if err := be.Start(ctx); err != nil {
 		return nil, err
 	}
+	// Start only created or resumed the ACP session; DSH's shipped acp profile
+	// defaults that session to its built-in `deepseek-official` route, which has
+	// no niuniu credential. Select the workspace's primary provider/model on the
+	// existing session so the turn uses the injected NIUNIU_DSH_KEY_P<id>.
+	if err := selectPrimaryDSHModel(ctx, be, snap.Providers[0]); err != nil {
+		_ = be.Close(context.Background())
+		return nil, err
+	}
 
 	// MCP startup failure in interactive mode is non-fatal: the backend retried
 	// session/new without MCP. Surface the one-time banner so the user knows the
@@ -246,6 +254,29 @@ func (s *WorkspaceSession) getOrStartDSHBackend(ctx context.Context, workDir str
 
 	s.storeDSHBackend(be, sig, mode)
 	return be, nil
+}
+
+// dshModelSelector is the optional backend capability that switches the active
+// model on an existing session. *dshbackend.Backend implements it; test fakes
+// may omit it.
+type dshModelSelector interface {
+	SetModel(ctx context.Context, providerID int64, modelID string) error
+}
+
+// selectPrimaryDSHModel applies the workspace's primary provider/model to the
+// session Start created or resumed (design §5.5). Never guessing on a mismatch:
+// a failure is returned so the turn fails with DSH's offered model list rather
+// than prompting on the built-in route and reporting a missing DEEPSEEK_API_KEY.
+func selectPrimaryDSHModel(ctx context.Context, be agentbackend.Backend, primary sceneenv.DSHProvider) error {
+	sel, ok := be.(dshModelSelector)
+	if !ok {
+		return nil
+	}
+	if err := sel.SetModel(ctx, primary.ID, primary.ModelID); err != nil {
+		return fmt.Errorf("dsh: select model %s on %s: %w",
+			primary.ModelID, dshbackend.ProviderTag(primary.ID), err)
+	}
+	return nil
 }
 
 // storeDSHBackend installs a freshly started backend plus the signature it was

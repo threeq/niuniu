@@ -48,8 +48,13 @@ func TestGenerateHomeOmitsKeys(t *testing.T) {
 	if !strings.Contains(string(raw), "api: anthropic-messages") {
 		t.Fatalf("missing api protocol: %s", raw)
 	}
-	if !strings.Contains(string(raw), "fallback:") || !strings.Contains(string(raw), "- niuniu-p12") {
-		t.Fatalf("missing fallback chain: %s", raw)
+	// The file must be a DSH patch layer (array of {id, config} entries), and
+	// the fallback chain is env-only: llm-pi-ai has no `fallback` config field.
+	if !strings.Contains(string(raw), "- id: llm-pi-ai") || !strings.Contains(string(raw), "config:") {
+		t.Fatalf("not a DSH patch layer: %s", raw)
+	}
+	if strings.Contains(string(raw), "fallback:") {
+		t.Fatalf("fallback chain must not be written into the patch: %s", raw)
 	}
 
 	// The key is available to the child process only through Env, and the
@@ -83,6 +88,9 @@ func TestGenerateHomeLayoutAndIsolation(t *testing.T) {
 	}
 	if a.Home == b.Home || a.State == b.State || a.PatchFile == b.PatchFile {
 		t.Fatalf("workspaces must not share a DSH home: %+v vs %+v", a, b)
+	}
+	if want := filepath.Join(a.Home, "cordis.patch.yml"); a.PatchFile != want {
+		t.Fatalf("provider patch = %s, want the DSH home-level layer %s", a.PatchFile, want)
 	}
 	for _, p := range []string{
 		filepath.Join(a.Home, "profiles", "acp"),
