@@ -17,6 +17,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -85,6 +86,16 @@ func main() {
 	argsMarker := os.Getenv("FAKEDSH_ARGS_MARKER")
 	configMarker := os.Getenv("FAKEDSH_CONFIG_MARKER")
 	appendMarker(argsMarker, strings.Join(os.Args[1:], " "))
+
+	switch mode {
+	case "crash-with-stderr":
+		fmt.Fprintln(os.Stderr, "fake dsh: unsupported Node.js version v20")
+		os.Exit(1)
+	case "crash-silent":
+		// Mirrors a dsh runtime that exits before answering initialize without
+		// writing anything (e.g. an unsupported Node.js on PATH).
+		os.Exit(0)
+	}
 
 	// permDecision receives the client's answer to session/request_permission.
 	permDecision := make(chan string, 1)
