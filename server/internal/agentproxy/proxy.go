@@ -424,6 +424,11 @@ type WorkspaceSession struct {
 	// sandbox preset is launch-time configuration, so a mode change that alters
 	// the resolved profile requires a restart. Guarded by s.mu.
 	dshStartedMode string
+	// dshProviderIDs maps a DSH route name to the env provider id behind it.
+	// niuniu-p<id> routes are self-describing, but the native DeepSeek route
+	// ("deepseek-official", and its "deepseek-account" fallback) is not, so
+	// usage attribution and cooldown need this map. Guarded by s.mu.
+	dshProviderIDs map[string]int64
 	// dshSpawnMu serializes getOrStartDSHBackend. The cached-check and the
 	// spawn are far apart (Start performs the ACP handshake), so without it two
 	// concurrent entries could start two DSH processes for one workspace.

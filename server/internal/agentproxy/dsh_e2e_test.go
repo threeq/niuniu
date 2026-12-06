@@ -377,6 +377,59 @@ func TestDSHE2EProviderUsesNiuniuKey(t *testing.T) {
 	require.Contains(t, env, "NIUNIU_DSH_KEY_P"+fmt.Sprintf("%d", p.ID)+"="+secret)
 }
 
+// TestDSHE2EPrimaryModelSelected covers the prompt-time half of §16.2: the
+// session starts on the generated provider route, not DSH's built-in
+// deepseek-official route. Without this switch DSH fails with
+// "llm-deepseek: no API key for provider route \"deepseek-official\"", because
+// niuniu injects the key only for its own NIUNIU_DSH_KEY_P<id> routes.
+func TestDSHE2EPrimaryModelSelected(t *testing.T) {
+	ctx := context.Background()
+	marker := filepath.Join(t.TempDir(), "config.txt")
+	t.Setenv("FAKEDSH_CONFIG_MARKER", marker)
+	s := newDSHE2ESession(t)
+	p, _ := addE2EProvider(t, s.q, 1, "e2e-model", "", 0, "https://model.e2e.test/anthropic", "deepseek-chat")
+	bindE2EProvider(t, s.q, s.workspaceID, p.ID)
+
+	require.NoError(t, s.runDSHBackendTurn(ctx, s.workDir, "hi", "msg-model"))
+
+	raw, err := os.ReadFile(marker)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `model=["niuniu-p`+fmt.Sprintf("%d", p.ID)+`","deepseek-chat"]`)
+}
+
+// TestDSHE2ENativeDeepSeekRoute: an official DeepSeek provider must use
+// llm-deepseek's deepseek-official route, not a generic pi-ai route, so DSH's
+// native thinking/prefix-cache behavior applies. The generated patch carries
+// the native adapter config and the session switches to that route.
+func TestDSHE2ENativeDeepSeekRoute(t *testing.T) {
+	ctx := context.Background()
+	marker := filepath.Join(t.TempDir(), "config.txt")
+	t.Setenv("FAKEDSH_CONFIG_MARKER", marker)
+	s := newDSHE2ESession(t)
+	p, _ := addE2EProvider(t, s.q, 1, "e2e-official", "", 0,
+		"https://api.deepseek.com/anthropic", "deepseek-v4-flash[1m]")
+	bindE2EProvider(t, s.q, s.workspaceID, p.ID)
+	setWorkspaceEnv(t, s.q, s.workspaceID, dshEnvReasoningEffort, "low")
+
+	require.NoError(t, s.runDSHBackendTurn(ctx, s.workDir, "hi", "msg-native"))
+
+	raw, err := os.ReadFile(marker)
+	require.NoError(t, err)
+	require.Contains(t, string(raw), `model=["deepseek-official","deepseek-v4-flash[1m]"]`)
+	require.Contains(t, string(raw), "reasoning_effort=low")
+
+	base, err := s.dshBaseDir()
+	require.NoError(t, err)
+	patchPath := filepath.Join(dshbackend.WorkspaceHomeRoot(base, s.workspaceID), "home", "cordis.patch.yml")
+	patch, err := os.ReadFile(patchPath)
+	require.NoError(t, err)
+	require.Contains(t, string(patch), "- id: llm-deepseek")
+	require.Contains(t, string(patch), "apiKeyEnv: NIUNIU_DSH_KEY_P"+fmt.Sprintf("%d", p.ID))
+	require.Contains(t, string(patch), "systemPromptUpdate: in-history")
+	require.Contains(t, string(patch), "toolUpdate: addition-only")
+	require.NotContains(t, string(patch), "llm-pi-ai")
+}
+
 // TestDSHE2ESameTurnFallbackCooldown covers §16.3/§16.4 on the host side. The
 // bridge reports a same-turn switch; after the turn the host must have applied
 // the switch, attributed the turn's usage to the provider that served it,

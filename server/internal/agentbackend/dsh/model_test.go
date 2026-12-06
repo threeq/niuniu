@@ -153,6 +153,29 @@ func TestSetModelSwitchesOnExistingProcess(t *testing.T) {
 	assert.Equal(t, agentbackend.EventDone, evs[len(evs)-1].Type)
 }
 
+// TestSetReasoningEffort covers the per-session reasoning setting: a resumed
+// session must receive an explicit set_config_option, and an unsupported level
+// is a typed "not offered" error rather than a transport failure.
+func TestSetReasoningEffort(t *testing.T) {
+	ctx, cancel := ctxT(t)
+	defer cancel()
+
+	marker := filepath.Join(t.TempDir(), "config.txt")
+	be := newBackend(t, "text-only", func(o *Options) {
+		o.Env = append(o.Env, "FAKEDSH_CONFIG_MARKER="+marker)
+	})
+	require.NoError(t, be.Start(ctx))
+	defer be.Close(ctx)
+
+	require.NoError(t, be.SetReasoningEffort(ctx, "HIGH"))
+	raw, err := os.ReadFile(marker)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), "reasoning_effort=high")
+
+	err = be.SetReasoningEffort(ctx, "ultra")
+	require.ErrorIs(t, err, ErrModelOptionNotFound)
+}
+
 // TestSetModelUnknownPairFailsLoudly pins that a pairing the session did not
 // offer produces an actionable error and sends NOTHING upstream.
 func TestSetModelUnknownPairFailsLoudly(t *testing.T) {

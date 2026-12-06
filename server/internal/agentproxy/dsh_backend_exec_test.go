@@ -2,11 +2,16 @@ package agentproxy
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
 	"github.com/niuniu-dev/niuniu/internal/agentbackend"
+	dshbackend "github.com/niuniu-dev/niuniu/internal/agentbackend/dsh"
 	"github.com/niuniu-dev/niuniu/internal/agentproxy/adapter"
+	"github.com/niuniu-dev/niuniu/internal/sceneenv"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
 
@@ -67,6 +72,11 @@ type fakeDSHBackend struct {
 	mu         sync.Mutex
 	closeCalls int
 	dead       bool
+	modelCalls int
+	modelRoute string
+	modelID    string
+	modelErr   error
+	routeErrs  map[string]error
 }
 
 func (f *fakeDSHBackend) Start(context.Context) error { return nil }
@@ -82,6 +92,18 @@ func (f *fakeDSHBackend) ResolvePermission(context.Context, agentbackend.Permiss
 }
 
 func (f *fakeDSHBackend) Abort(context.Context) error { return nil }
+
+func (f *fakeDSHBackend) SetModelRoute(_ context.Context, route, modelID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.modelCalls++
+	f.modelRoute = route
+	f.modelID = modelID
+	if err := f.routeErrs[route]; err != nil {
+		return err
+	}
+	return f.modelErr
+}
 
 func (f *fakeDSHBackend) Close(context.Context) error {
 	f.mu.Lock()
@@ -191,5 +213,60 @@ func TestDSHProfileArgsSplit(t *testing.T) {
 	profile, extra = dshProfileAndArgs([]string{"--profile=foo", "--verbose"})
 	if profile != "foo" || len(extra) != 1 || extra[0] != "--verbose" {
 		t.Fatalf("inline profile: profile=%q extra=%v", profile, extra)
+	}
+}
+
+// TestSelectPrimaryDSHModel pins design §5.5: after Start created or resumed
+// the ACP session, the host must select the primary provider/model instead of
+// leaving DSH on its built-in deepseek-official route (which has no key).
+func TestSelectPrimaryDSHModel(t *testing.T) {
+	be := &fakeDSHBackend{}
+	primary := sceneenv.DSHProvider{ID: 23, Route: "niuniu-p23", ModelID: "deepseek-flash[1m]"}
+
+	if err := selectPrimaryDSHModel(context.Background(), be, primary); err != nil {
+		t.Fatalf("selectPrimaryDSHModel: %v", err)
+	}
+	if be.modelCalls != 1 || be.modelRoute != "niuniu-p23" || be.modelID != "deepseek-flash[1m]" {
+		t.Fatalf("model switch = calls:%d route:%q model:%q",
+			be.modelCalls, be.modelRoute, be.modelID)
+	}
+}
+
+// A backend that cannot switch models (a test double, or a future runtime
+// without the capability) must not fail startup.
+func TestSelectPrimaryDSHModelWithoutSetter(t *testing.T) {
+	var be agentbackend.Backend = struct{ agentbackend.Backend }{}
+	if err := selectPrimaryDSHModel(context.Background(), be, sceneenv.DSHProvider{ID: 1, ModelID: "m"}); err != nil {
+		t.Fatalf("backend without SetModel must be tolerated: %v", err)
+	}
+}
+
+// A rejected switch must surface DSH's offered options instead of prompting on
+// a route that reports a missing provider key at turn time.
+func TestSelectPrimaryDSHModelError(t *testing.T) {
+	be := &fakeDSHBackend{modelErr: errors.New("no model config option matches")}
+	err := selectPrimaryDSHModel(context.Background(), be, sceneenv.DSHProvider{ID: 7, ModelID: "glm-5.1"})
+	if err == nil || !strings.Contains(err.Error(), "select model glm-5.1 on niuniu-p7") {
+		t.Fatalf("error = %v, want provider/model context", err)
+	}
+}
+
+// An official DeepSeek workspace prefers deepseek-official, then retries the
+// account route when the session does not offer the API-key pairing.
+func TestSelectPrimaryDSHModelFallsBackToDeepSeekAccount(t *testing.T) {
+	be := &fakeDSHBackend{routeErrs: map[string]error{
+		sceneenv.DSHDeepSeekOfficialRoute: fmt.Errorf("%w: no pair", dshbackend.ErrModelOptionNotFound),
+	}}
+	primary := sceneenv.DSHProvider{
+		ID:               23,
+		Route:            sceneenv.DSHDeepSeekOfficialRoute,
+		ModelID:          "deepseek-v4-flash[1m]",
+		OfficialDeepSeek: true,
+	}
+	if err := selectPrimaryDSHModel(context.Background(), be, primary); err != nil {
+		t.Fatalf("selectPrimaryDSHModel: %v", err)
+	}
+	if be.modelRoute != sceneenv.DSHDeepSeekAccountRoute || be.modelID != "deepseek-v4-flash[1m]" {
+		t.Fatalf("account fallback = route:%q model:%q", be.modelRoute, be.modelID)
 	}
 }

@@ -91,6 +91,28 @@ describe('ChatInput send-shortcut preference', () => {
   });
 });
 
+describe('ChatInput DSH agent settings', () => {
+  it('shows the DSH settings dialog trigger for dsh workspaces', () => {
+    const workspace = { ...baseWorkspace, cli_type: 'dsh' } as Workspace;
+    render(withQuery(
+      <ChatInput workspace={workspace} onSend={vi.fn()} sessionState="idle" />
+    ));
+    expect(
+      screen.getByTitle(i18n.t('panels.dshSettings.triggerTitle', { ns: 'workspaces' })),
+    ).toBeInTheDocument();
+  });
+
+  it('hides the DSH settings dialog trigger for other engines', () => {
+    const workspace = { ...baseWorkspace, cli_type: 'claude' } as Workspace;
+    render(withQuery(
+      <ChatInput workspace={workspace} onSend={vi.fn()} sessionState="idle" />
+    ));
+    expect(
+      screen.queryByTitle(i18n.t('panels.dshSettings.triggerTitle', { ns: 'workspaces' })),
+    ).not.toBeInTheDocument();
+  });
+});
+
 // The drop path is plain HTML5 drag and drop — the same code runs in the
 // browser and inside the desktop webview. The desktop shell used to swallow the
 // events natively (Tauri's drag-drop handler); these tests pin the web side, so
