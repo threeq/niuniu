@@ -118,10 +118,32 @@ dsh --profile acp
 ["provider-id", "model-id"]
 ```
 
+真实 ACP 返回的 `model` 选项是**分组**结构，`options` 的第一层是 provider 分组，
+模型值在分组的 `options` 里；`reasoning_effort` 则是扁平结构：
+
+```json
+{
+  "id": "model",
+  "category": "model",
+  "type": "select",
+  "currentValue": "[\"deepseek-official\",\"deepseek-flash\"]",
+  "options": [
+    {
+      "group": "deepseek-official",
+      "name": "DeepSeek",
+      "options": [
+        { "value": "[\"deepseek-official\",\"deepseek-flash\"]", "name": "deepseek-flash" }
+      ]
+    }
+  ]
+}
+```
+
 牛牛必须：
 
 1. 读取 `configOptions`；
-2. 找到与当前 provider/model 匹配的选项；
+2. 先把 `model.options[].options[]` 扁平化（不能把分组名 `DeepSeek` 当成模型），
+   再找到与当前 provider/model 匹配的选项；
 3. 调用 `session/set_config_option({ configId: "model", value })`；
 4. 监听 `config_option_update` 同步 UI；
 5. `reasoning_effort` 由 chat-input 的 **DSH Agent 设置** 弹窗写入
