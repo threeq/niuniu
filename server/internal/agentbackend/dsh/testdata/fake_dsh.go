@@ -72,12 +72,24 @@ func appendMarker(path, line string) {
 
 var defaultConfigOptions = []any{
 	map[string]any{
-		"id":       "model",
-		"name":     "Model",
-		"category": "model",
+		"id":           "model",
+		"name":         "Model",
+		"category":     "model",
+		"type":         "select",
+		"currentValue": `["niuniu-p12","glm-5.1"]`,
 		"options": []any{
-			map[string]any{"value": `["niuniu-p12","glm-5.1"]`, "name": "GLM-5.1"},
-			map[string]any{"value": `["niuniu-p13","glm-5.1"]`, "name": "GLM-5.1 (backup)"},
+			map[string]any{
+				"group": "niuniu-p12", "name": "niuniu-p12",
+				"options": []any{
+					map[string]any{"value": `["niuniu-p12","glm-5.1"]`, "name": "GLM-5.1"},
+				},
+			},
+			map[string]any{
+				"group": "niuniu-p13", "name": "niuniu-p13",
+				"options": []any{
+					map[string]any{"value": `["niuniu-p13","glm-5.1"]`, "name": "GLM-5.1 (backup)"},
+				},
+			},
 		},
 	},
 	reasoningEffortOption(),
@@ -158,12 +170,34 @@ func modelConfigOptions() []any {
 					}
 				}
 				if len(options) > 0 {
+					groups := make([]any, 0, len(providers))
+					currentValue := ""
+					for _, name := range providers {
+						entries := make([]any, 0, len(models[name]))
+						for _, modelID := range models[name] {
+							value, _ := json.Marshal([]string{name, modelID})
+							if currentValue == "" {
+								currentValue = string(value)
+							}
+							entries = append(entries, map[string]any{
+								"value": string(value),
+								"name":  modelID,
+							})
+						}
+						groups = append(groups, map[string]any{
+							"group":   name,
+							"name":    name,
+							"options": entries,
+						})
+					}
 					return []any{
 						map[string]any{
-							"id":       "model",
-							"name":     "Model",
-							"category": "model",
-							"options":  options,
+							"id":           "model",
+							"name":         "Model",
+							"category":     "model",
+							"type":         "select",
+							"currentValue": currentValue,
+							"options":      groups,
 						},
 						reasoningEffortOption(),
 					}

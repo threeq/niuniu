@@ -22,10 +22,12 @@ const ReasoningEffortConfigID = "reasoning_effort"
 // example `reasoning_effort`) are read-only for display in this first release
 // (design §3.2).
 type ConfigOption struct {
-	ID          string `json:"id"`
-	Name        string `json:"name,omitempty"`
-	Category    string `json:"category,omitempty"`
-	Description string `json:"description,omitempty"`
+	ID           string `json:"id"`
+	Name         string `json:"name,omitempty"`
+	Category     string `json:"category,omitempty"`
+	Description  string `json:"description,omitempty"`
+	Type         string `json:"type,omitempty"`
+	CurrentValue string `json:"currentValue,omitempty"`
 	// Options is the selectable value list. This is the field DSH's ACP
 	// `configOptions` actually uses (a `values` array is NOT emitted).
 	Options []ConfigValue `json:"options"`
@@ -38,6 +40,28 @@ type ConfigValue struct {
 	Value       string `json:"value"`
 	Name        string `json:"name,omitempty"`
 	Description string `json:"description,omitempty"`
+	// Group/Options describe the nested shape DSH uses for the `model` option:
+	// each top-level entry is a provider group carrying its own model options.
+	Group   string        `json:"group,omitempty"`
+	Options []ConfigValue `json:"options,omitempty"`
+}
+
+// values flattens a select option's provider groups into selectable entries.
+// reasoning_effort options are already flat.
+func (o ConfigOption) values() []ConfigValue {
+	out := make([]ConfigValue, 0, len(o.Options))
+	var walk func([]ConfigValue)
+	walk = func(values []ConfigValue) {
+		for _, v := range values {
+			if len(v.Options) > 0 {
+				walk(v.Options)
+				continue
+			}
+			out = append(out, v)
+		}
+	}
+	walk(o.Options)
+	return out
 }
 
 // ModelOptionValue renders the exact opaque value DSH uses for a
@@ -85,7 +109,7 @@ func SelectModelOptionByRoute(options []ConfigOption, route, modelID string) (st
 		if opt.ID != ModelConfigID {
 			continue
 		}
-		for _, v := range opt.Options {
+		for _, v := range opt.values() {
 			if v.Value == want {
 				return v.Value, true
 			}
@@ -109,7 +133,7 @@ func SelectOptionValue(options []ConfigOption, id, want string) (string, bool) {
 		if opt.ID != id {
 			continue
 		}
-		for _, v := range opt.Options {
+		for _, v := range opt.values() {
 			if strings.EqualFold(v.Value, want) || strings.EqualFold(v.Name, want) {
 				return v.Value, true
 			}
@@ -153,11 +177,12 @@ func describeConfigOption(options []ConfigOption, id string) string {
 		if opt.ID != id {
 			continue
 		}
-		if len(opt.Options) == 0 {
+		values := opt.values()
+		if len(values) == 0 {
 			return "(" + id + " option present but no values)"
 		}
 		out := ""
-		for i, v := range opt.Options {
+		for i, v := range values {
 			if i > 0 {
 				out += ", "
 			}
