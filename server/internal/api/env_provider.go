@@ -435,7 +435,7 @@ func toEnvProviderResponse(p store.EnvProvider) EnvProviderResponse {
 		ID: p.ID, Name: p.Name, Platform: p.Platform, Description: p.Description,
 		BaseUrls: baseURLs, ApiKey: p.ApiKey, Model: p.Model,
 		HaikuModel: p.HaikuModel, SonnetModel: p.SonnetModel, OpusModel: p.OpusModel,
-		SubagentModel: p.SubagentModel, ExtraEnv: extra,
+		SubagentModel: p.SubagentModel, CodexModel: p.CodexModel, ExtraEnv: extra,
 		ContextWindow: p.ContextWindow,
 		GroupName:     p.GroupName,
 		GroupPosition: p.GroupPosition,

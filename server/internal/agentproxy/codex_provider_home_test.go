@@ -29,6 +29,9 @@ func TestPrepareCodexProviderHome(t *testing.T) {
 	cfgStr := string(cfg)
 	require.Contains(t, cfgStr, `model = "GLM-5.3-Flash[1m]"`)
 	require.Contains(t, cfgStr, `model_provider = "niuniu-provider"`)
+	require.Contains(t, cfgStr, `forced_login_method = "api"`)
+	// Current codex ignores this deprecated key and warns on every spawn.
+	require.NotContains(t, cfgStr, "preferred_auth_method")
 	require.Contains(t, cfgStr, `wire_api = "responses"`)
 	require.Contains(t, cfgStr, `experimental_bearer_token = "sk-test-key"`)
 	require.Contains(t, cfgStr, `base_url = "https://open.bigmodel.cn/api/v1"`)

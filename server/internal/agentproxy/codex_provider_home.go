@@ -49,9 +49,12 @@ func prepareCodexProviderHome(workspaceID int64, e codexProviderEnv) (string, er
 	if err := os.WriteFile(catalog, []byte(codexModelsJSON(e.Model, e.ContextWindow)), 0o600); err != nil {
 		return "", fmt.Errorf("codex provider home: write models.json: %w", err)
 	}
+	// `preferred_auth_method` was removed in current codex releases: writing
+	// it only produces an "unrecognized configuration setting" warning on
+	// every spawn. `forced_login_method = "api"` is the supported switch that
+	// keeps the provider API-key path selected.
 	cfg := "model = " + strconv.Quote(e.Model) + "\n" +
 		"model_provider = \"niuniu-provider\"\n" +
-		"preferred_auth_method = \"apikey\"\n" +
 		"forced_login_method = \"api\"\n" +
 		"model_catalog_json = " + strconv.Quote(catalog) + "\n" +
 		"\n[model_providers.niuniu-provider]\n" +
