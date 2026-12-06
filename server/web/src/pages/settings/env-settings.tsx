@@ -574,7 +574,7 @@ export function EnvSettings({ mode = 'all' }: { mode?: 'all' | 'presets' | 'prov
   const openCreateProviderDialog = () => {
     setEditingProvider(null)
     setProvName(''); setProvPlatform(''); setProvDesc(''); setProvBaseUrls([]); setProvApiKey('')
-    setProvModel(''); setProvHaiku(''); setProvSonnet(''); setProvOpus(''); setProvSubagent('')
+    setProvModel(''); setProvHaiku(''); setProvSonnet(''); setProvOpus(''); setProvSubagent(''); setProvCodexModel('')
     setProvExtra([]); setProvGroup('')
     setProvOwner({ type: 'user', id: currentUser?.id ?? 0 })
     setProviderDialogOpen(true)
