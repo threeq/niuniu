@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 // ModelConfigID is the ACP config-option id that selects the active model
@@ -11,16 +12,20 @@ import (
 // array returned by `session/new` / `session/resume`.
 const ModelConfigID = "model"
 
+// ReasoningEffortConfigID is the ACP config-option id DSH uses for thinking
+// effort (design §3.2).
+const ReasoningEffortConfigID = "reasoning_effort"
+
 // ConfigOption is one entry of DSH's `configOptions` array.
 //
 // The `model` option is the only one niuniu drives today; other options (for
 // example `reasoning_effort`) are read-only for display in this first release
 // (design §3.2).
 type ConfigOption struct {
-	ID          string        `json:"id"`
-	Name        string        `json:"name,omitempty"`
-	Category    string        `json:"category,omitempty"`
-	Description string        `json:"description,omitempty"`
+	ID          string `json:"id"`
+	Name        string `json:"name,omitempty"`
+	Category    string `json:"category,omitempty"`
+	Description string `json:"description,omitempty"`
 	// Options is the selectable value list. This is the field DSH's ACP
 	// `configOptions` actually uses (a `values` array is NOT emitted).
 	Options []ConfigValue `json:"options"`
@@ -40,7 +45,14 @@ type ConfigValue struct {
 // model ids containing quotes, backslashes, slashes or non-ASCII characters
 // still match DSH's encoded value byte for byte.
 func ModelOptionValue(providerID int64, modelID string) string {
-	encoded, _ := json.Marshal([]string{ProviderTag(providerID), modelID})
+	return ModelOptionValueForRoute(ProviderTag(providerID), modelID)
+}
+
+// ModelOptionValueForRoute is ModelOptionValue for a DSH route name. Routes are
+// not always niuniu-p<id>: an official DeepSeek session uses llm-deepseek's
+// "deepseek-official" (and may fall back to "deepseek-account").
+func ModelOptionValueForRoute(route, modelID string) string {
+	encoded, _ := json.Marshal([]string{route, modelID})
 	return string(encoded)
 }
 
@@ -59,8 +71,16 @@ func ProviderTag(providerID int64) string {
 // original DSH value is always returned so it can be echoed verbatim to
 // `session/set_config_option`.
 func SelectModelOption(options []ConfigOption, providerID int64, modelID string) (string, bool) {
-	provider := ProviderTag(providerID)
-	want := ModelOptionValue(providerID, modelID)
+	return SelectModelOptionByRoute(options, ProviderTag(providerID), modelID)
+}
+
+// SelectModelOptionByRoute is SelectModelOption for an explicit DSH route name.
+func SelectModelOptionByRoute(options []ConfigOption, route, modelID string) (string, bool) {
+	route = strings.TrimSpace(route)
+	if route == "" || modelID == "" {
+		return "", false
+	}
+	want := ModelOptionValueForRoute(route, modelID)
 	for _, opt := range options {
 		if opt.ID != ModelConfigID {
 			continue
@@ -69,7 +89,28 @@ func SelectModelOption(options []ConfigOption, providerID int64, modelID string)
 			if v.Value == want {
 				return v.Value, true
 			}
-			if optionValueMatches(v.Value, provider, modelID) {
+			if optionValueMatches(v.Value, route, modelID) {
+				return v.Value, true
+			}
+		}
+	}
+	return "", false
+}
+
+// SelectOptionValue finds an option value by config id and value/name. DSH
+// reports reasoning_effort values as plain strings; matching is
+// case-insensitive so "HIGH" from env still selects "high".
+func SelectOptionValue(options []ConfigOption, id, want string) (string, bool) {
+	want = strings.TrimSpace(want)
+	if id == "" || want == "" {
+		return "", false
+	}
+	for _, opt := range options {
+		if opt.ID != id {
+			continue
+		}
+		for _, v := range opt.Options {
+			if strings.EqualFold(v.Value, want) || strings.EqualFold(v.Name, want) {
 				return v.Value, true
 			}
 		}
@@ -79,12 +120,12 @@ func SelectModelOption(options []ConfigOption, providerID int64, modelID string)
 
 // optionValueMatches decodes a `["provider","model"]` option value and
 // compares both halves exactly.
-func optionValueMatches(value, provider, modelID string) bool {
+func optionValueMatches(value, route, modelID string) bool {
 	var parts []string
 	if err := json.Unmarshal([]byte(value), &parts); err != nil {
 		return false
 	}
-	return len(parts) == 2 && parts[0] == provider && parts[1] == modelID
+	return len(parts) == 2 && parts[0] == route && parts[1] == modelID
 }
 
 // parseConfigOptions decodes a raw `configOptions` payload. An empty payload
@@ -104,12 +145,16 @@ func parseConfigOptions(raw json.RawMessage) ([]ConfigOption, error) {
 // describeModelOptions renders the offered model values for an error message,
 // so a mismatch is actionable instead of mysterious.
 func describeModelOptions(options []ConfigOption) string {
+	return describeConfigOption(options, ModelConfigID)
+}
+
+func describeConfigOption(options []ConfigOption, id string) string {
 	for _, opt := range options {
-		if opt.ID != ModelConfigID {
+		if opt.ID != id {
 			continue
 		}
 		if len(opt.Options) == 0 {
-			return "(model option present but no values)"
+			return "(" + id + " option present but no values)"
 		}
 		out := ""
 		for i, v := range opt.Options {
@@ -123,5 +168,5 @@ func describeModelOptions(options []ConfigOption) string {
 		}
 		return out
 	}
-	return "(no model config option)"
+	return "(no " + id + " config option)"
 }

@@ -48,8 +48,13 @@ func TestGenerateHomeOmitsKeys(t *testing.T) {
 	if !strings.Contains(string(raw), "api: anthropic-messages") {
 		t.Fatalf("missing api protocol: %s", raw)
 	}
-	if !strings.Contains(string(raw), "fallback:") || !strings.Contains(string(raw), "- niuniu-p12") {
-		t.Fatalf("missing fallback chain: %s", raw)
+	// The file must be a DSH patch layer (array of {id, config} entries), and
+	// the fallback chain is env-only: llm-pi-ai has no `fallback` config field.
+	if !strings.Contains(string(raw), "- id: llm-pi-ai") || !strings.Contains(string(raw), "config:") {
+		t.Fatalf("not a DSH patch layer: %s", raw)
+	}
+	if strings.Contains(string(raw), "fallback:") {
+		t.Fatalf("fallback chain must not be written into the patch: %s", raw)
 	}
 
 	// The key is available to the child process only through Env, and the
@@ -84,6 +89,9 @@ func TestGenerateHomeLayoutAndIsolation(t *testing.T) {
 	if a.Home == b.Home || a.State == b.State || a.PatchFile == b.PatchFile {
 		t.Fatalf("workspaces must not share a DSH home: %+v vs %+v", a, b)
 	}
+	if want := filepath.Join(a.Home, "cordis.patch.yml"); a.PatchFile != want {
+		t.Fatalf("provider patch = %s, want the DSH home-level layer %s", a.PatchFile, want)
+	}
 	for _, p := range []string{
 		filepath.Join(a.Home, "profiles", "acp"),
 		filepath.Join(a.Home, "storages"),
@@ -103,7 +111,7 @@ func TestGenerateHomeLayoutAndIsolation(t *testing.T) {
 		"NIUNIU_DSH_BRIDGE=" + a.BridgeDir,
 		"NIUNIU_DSH_KEY_P1=sk-1",
 		"NIUNIU_DSH_KEY_P2=sk-2",
-		`NIUNIU_DSH_FALLBACK_CHAIN=["niuniu-p1","niuniu-p2"]`,
+		`NIUNIU_DSH_FALLBACK_CHAIN=[{"providerId":"niuniu-p1","modelId":"glm-5.1"},{"providerId":"niuniu-p2","modelId":"glm-5.1"}]`,
 	} {
 		if !strings.Contains(env, want) {
 			t.Errorf("env missing %q in:\n%s", want, env)
@@ -111,6 +119,154 @@ func TestGenerateHomeLayoutAndIsolation(t *testing.T) {
 	}
 	if strings.Contains(env, "NIUNIU_DSH_KEY_P99") {
 		t.Errorf("env must only include providers present in this home:\n%s", env)
+	}
+}
+
+func nativeDeepSeekProvider() sceneenv.DSHProvider {
+	p := testProvider(23)
+	p.Route = sceneenv.DSHDeepSeekOfficialRoute
+	p.Native = true
+	p.OfficialDeepSeek = true
+	p.API = sceneenv.DSHAPIAnthropicMessages
+	p.BaseURL = "https://api.deepseek.com/anthropic"
+	p.ModelID = "deepseek-v4-flash[1m]"
+	p.ModelName = "deepseek-v4-flash[1m]"
+	p.ContextWindow = sceneenv.DSHDeepSeekContextWindow
+	p.MaxTokens = 0
+	p.InputModalities = []string{"text", "image"}
+	return p
+}
+
+// TestGenerateHomeNativeDeepSeek covers the native llm-deepseek route: one
+// DeepSeek patch entry, no pi-ai twin for the same provider, and the model
+// entry that opts into DSH's prefix-preserving prompt/tool updates.
+func TestGenerateHomeNativeDeepSeek(t *testing.T) {
+	paths, err := GenerateHome(HomeOptions{
+		WorkspaceID: 7,
+		BaseDir:     t.TempDir(),
+		BridgePath:  "/b",
+		Providers:   []sceneenv.DSHProvider{nativeDeepSeekProvider()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(paths.PatchFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := string(raw)
+	for _, want := range []string{
+		"- id: llm-deepseek",
+		"name: '@deepseek-ai/dsh-llm-deepseek-api-key'",
+		"apiKeyEnv: NIUNIU_DSH_KEY_P23",
+		"baseURL: https://api.deepseek.com/anthropic",
+		"id: deepseek-v4-flash[1m]",
+		"systemPromptUpdate: in-history",
+		"toolUpdate: addition-only",
+		"- id: acp",
+		"provider: deepseek-official",
+	} {
+		if !strings.Contains(patch, want) {
+			t.Errorf("native patch missing %q:\n%s", want, patch)
+		}
+	}
+	if strings.Contains(patch, "llm-pi-ai") {
+		t.Errorf("a lone native provider must not also register a pi-ai route:\n%s", patch)
+	}
+	if strings.Contains(patch, "sk-") {
+		t.Errorf("patch leaked a key: %s", patch)
+	}
+}
+
+func TestGenerateHomeSettingsNative(t *testing.T) {
+	maxSwitches := 0
+	paths, err := GenerateHome(HomeOptions{
+		WorkspaceID: 7,
+		BaseDir:     t.TempDir(),
+		BridgePath:  "/b",
+		Providers:   []sceneenv.DSHProvider{nativeDeepSeekProvider()},
+		Settings: Settings{
+			Thinking:        "disabled",
+			ReasoningEffort: "high",
+			MaxOutputTokens: 12345,
+			VisionOverride:  "off",
+			MaxSwitches:     &maxSwitches,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(paths.PatchFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := string(raw)
+	for _, want := range []string{
+		"thinking: disabled",
+		`reasoningEffort: "off"`,
+		"maxTokens: 12345",
+	} {
+		if !strings.Contains(patch, want) {
+			t.Errorf("native settings patch missing %q:\n%s", want, patch)
+		}
+	}
+	if strings.Contains(patch, "image") {
+		t.Errorf("vision override off must drop image input:\n%s", patch)
+	}
+	env := strings.Join(paths.Env(nil), "\n")
+	if !strings.Contains(env, "NIUNIU_DSH_MAX_SWITCHES=0") {
+		t.Errorf("max switches not injected:\n%s", env)
+	}
+}
+
+func TestGenerateHomeSettingsPiAI(t *testing.T) {
+	deny := false
+	p := testProvider(12)
+	p.Reasoning = true
+	p.DefaultReasoning = "high"
+	p.API = sceneenv.DSHAPIOpenAICompletions
+	p.InputModalities = []string{"text", "image"}
+	p.ThinkingFormat = "deepseek"
+	p.SupportsStore = &deny
+	p.SupportsReasoningEffort = &deny
+	p.RequiresReasoningContent = true
+
+	paths, err := GenerateHome(HomeOptions{
+		WorkspaceID: 7,
+		BaseDir:     t.TempDir(),
+		BridgePath:  "/b",
+		Providers:   []sceneenv.DSHProvider{p},
+		Settings: Settings{
+			ReasoningOverride: "off",
+			VisionOverride:    "off",
+			ThinkingFormat:    "qwen",
+			MaxOutputTokens:   32768,
+			CompactThreshold:  0.65,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(paths.PatchFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch := string(raw)
+	for _, want := range []string{
+		"maxTokens: 32768",
+		`reasoning: "off"`,
+		"thinkingFormat: qwen",
+		"supportsStore: false",
+		"requiresReasoningContentOnAssistantMessages: true",
+		"- id: compaction-basic",
+		"thresholdRatio: 0.65",
+	} {
+		if !strings.Contains(patch, want) {
+			t.Errorf("pi-ai settings patch missing %q:\n%s", want, patch)
+		}
+	}
+	if strings.Contains(patch, "image") {
+		t.Errorf("vision override off must drop image input:\n%s", patch)
 	}
 }
 

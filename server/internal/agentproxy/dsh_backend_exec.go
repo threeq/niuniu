@@ -188,15 +188,30 @@ func (s *WorkspaceSession) getOrStartDSHBackend(ctx context.Context, workDir str
 	if !ok {
 		return nil, errDSHNoProvider
 	}
+	// Record which env provider owns each route so bridge usage/switch events
+	// can be attributed and cooled down. Native DeepSeek routes carry no id in
+	// their name; the account route shares the official provider's id.
+	routeProviders := make(map[string]int64, len(snap.Providers))
+	for _, p := range snap.Providers {
+		routeProviders[p.Route] = p.ID
+		if p.Native {
+			routeProviders[sceneenv.DSHDeepSeekAccountRoute] = p.ID
+		}
+	}
+	s.mu.Lock()
+	s.dshProviderIDs = routeProviders
+	s.mu.Unlock()
 	baseDir, err := s.dshBaseDir()
 	if err != nil {
 		return nil, err
 	}
+	settings := s.dshSettings(ctx)
 	paths, err := dshbackend.GenerateHome(dshbackend.HomeOptions{
 		WorkspaceID: s.workspaceID,
 		BaseDir:     baseDir,
 		Providers:   snap.Providers,
 		Fallback:    snap.Fallback,
+		Settings:    settings,
 	})
 	if err != nil {
 		return nil, err
@@ -224,6 +239,22 @@ func (s *WorkspaceSession) getOrStartDSHBackend(ctx context.Context, workDir str
 	if err := be.Start(ctx); err != nil {
 		return nil, err
 	}
+	// Start only created or resumed the ACP session; DSH's shipped acp profile
+	// defaults that session to its built-in `deepseek-official` route, which has
+	// no niuniu credential. Select the workspace's primary provider/model on the
+	// existing session so the turn uses the injected NIUNIU_DSH_KEY_P<id>.
+	if err := selectPrimaryDSHModel(ctx, be, snap.Providers[0]); err != nil {
+		_ = be.Close(context.Background())
+		return nil, err
+	}
+	if effort := dshEffortSetting(settings); effort != "" {
+		// Best-effort: a route that does not expose reasoning_effort keeps its
+		// patch-level default instead of failing the turn.
+		if rerr := impl.SetReasoningEffort(ctx, effort); rerr != nil {
+			slog.Warn("dsh: apply reasoning_effort failed",
+				"workspaceID", s.workspaceID, "effort", effort, "err", rerr)
+		}
+	}
 
 	// MCP startup failure in interactive mode is non-fatal: the backend retried
 	// session/new without MCP. Surface the one-time banner so the user knows the
@@ -246,6 +277,51 @@ func (s *WorkspaceSession) getOrStartDSHBackend(ctx context.Context, workDir str
 
 	s.storeDSHBackend(be, sig, mode)
 	return be, nil
+}
+
+// dshModelSelector is the optional backend capability that switches the active
+// model on an existing session. *dshbackend.Backend implements it; test fakes
+// may omit it.
+type dshModelSelector interface {
+	SetModelRoute(ctx context.Context, route, modelID string) error
+}
+
+// selectPrimaryDSHModel applies the workspace's primary provider/model to the
+// session Start created or resumed (design §5.5). Never guessing on a mismatch:
+// a failure is returned so the turn fails with DSH's offered model list rather
+// than prompting on the built-in route and reporting a missing DEEPSEEK_API_KEY.
+func selectPrimaryDSHModel(ctx context.Context, be agentbackend.Backend, primary sceneenv.DSHProvider) error {
+	sel, ok := be.(dshModelSelector)
+	if !ok {
+		return nil
+	}
+	route := primary.Route
+	if route == "" {
+		route = dshbackend.ProviderTag(primary.ID)
+	}
+	err := sel.SetModelRoute(ctx, route, primary.ModelID)
+	if err == nil {
+		return nil
+	}
+	// An official DeepSeek workspace normally uses the API-key route. If DSH
+	// did not offer that pairing but the user is signed in to DSH's own
+	// DeepSeek account, use the native account route rather than failing the
+	// turn on a missing option.
+	if primary.OfficialDeepSeek && errors.Is(err, dshbackend.ErrModelOptionNotFound) {
+		if accountErr := sel.SetModelRoute(ctx, sceneenv.DSHDeepSeekAccountRoute, primary.ModelID); accountErr == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("dsh: select model %s on %s: %w", primary.ModelID, route, err)
+}
+
+// dshEffortSetting resolves the per-session reasoning level to push through
+// ACP. Auto (empty) leaves the generated route default in charge.
+func dshEffortSetting(settings dshbackend.Settings) string {
+	if settings.Thinking == "disabled" {
+		return "off"
+	}
+	return settings.ReasoningEffort
 }
 
 // storeDSHBackend installs a freshly started backend plus the signature it was
@@ -281,9 +357,11 @@ func (s *WorkspaceSession) dshBackendSignature(ctx context.Context, mode string)
 	if !ok {
 		return "", errDSHNoProvider
 	}
+	settings := s.dshSettings(ctx)
 	type fingerprint struct {
 		Protocol  string                 `json:"protocol"`
 		Mode      string                 `json:"mode"`
+		Settings  dshbackend.Settings    `json:"settings"`
 		Fallback  []string               `json:"fallback"`
 		Providers []sceneenv.DSHProvider `json:"providers"`
 		Keys      []string               `json:"keys"`
@@ -300,6 +378,7 @@ func (s *WorkspaceSession) dshBackendSignature(ctx context.Context, mode string)
 	raw, err := json.Marshal(fingerprint{
 		Protocol:  snap.Protocol,
 		Mode:      dshbackend.PermissionProfileKey(mode),
+		Settings:  settings,
 		Fallback:  snap.Fallback,
 		Providers: snap.Providers,
 		Keys:      keys,

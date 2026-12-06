@@ -124,7 +124,9 @@ dsh --profile acp
 2. 找到与当前 provider/model 匹配的选项；
 3. 调用 `session/set_config_option({ configId: "model", value })`；
 4. 监听 `config_option_update` 同步 UI；
-5. `reasoning_effort` 作为可选能力，首期可只读展示。
+5. `reasoning_effort` 由 chat-input 的 **DSH Agent 设置** 弹窗写入
+   `NIUNIU_DSH_REASONING_EFFORT`，生成到 pi-ai 的 route `reasoning` 或原生
+   `reasoningEffort`。
 
 模型切换不需要重建 DSH 进程。
 
@@ -147,7 +149,7 @@ Workspace (cli_type=dsh)
   │    env_providers / env_accounts / group / cooldown
   │
   ├─ 生成 DSH_HOME
-  │    patch.yml: llm-pi-ai providers + fallback chain
+  │    home/cordis.patch.yml: 官方 DeepSeek → llm-deepseek；其余 → llm-pi-ai
   │    bridge 插件: fallback + usage + provider events
   │
   ├─ 注入环境
@@ -197,34 +199,72 @@ workspace 启动时读取：
 
 只有能为当前模型提供对应协议的组内成员才能进入 fallback chain；跨协议不能盲目 fallback。
 
+### 5.2.1 官方 DeepSeek：原生 `llm-deepseek` 路由
+
+当主 provider 的 `anthropic` 端点主机是 `api.deepseek.com`（官方 API）时，不生成
+`llm-pi-ai` 条目，而是 patch DSH 自带的 `llm-deepseek` 行：
+
+```yaml
+- id: llm-deepseek
+  name: '@deepseek-ai/dsh-llm-deepseek-api-key'
+  config:
+    apiKeyEnv: NIUNIU_DSH_KEY_P23
+    baseURL: https://api.deepseek.com/anthropic
+    models:
+      - id: deepseek-v4-flash[1m]
+        name: deepseek-v4-flash[1m]
+        contextWindow: 1048576
+        systemPromptUpdate: in-history
+        toolUpdate: addition-only
+```
+
+这样会启用 DSH 针对 DeepSeek 的原生优化：`output_config.effort` thinking
+（默认 `high`）、256k 默认输出上限、官方模型能力和前缀缓存友好的 system/tool
+更新。API Key 仍只经 `NIUNIU_DSH_KEY_P<id>` 注入，不写 YAML。
+
+约束：
+
+- `deepseek-official` 每条 DSH 进程只能注册一次，因此只给组内**第一个**官方 DeepSeek
+  成员（主 provider 是官方时即主 provider）原生路由；其他官方成员仍生成 `llm-pi-ai`
+  路由，作为 fallback。
+- 牛牛按绑定的模型生成单条 `models` 目录，因此不使用 DSH 的官方模型列表自动发现；
+  代价是模型选择器只出现牛牛绑定的模型，换来精确的上下文/输出能力和缓存优化。
+- 同时 patch `acp` 行的 `provider/model` 默认值，避免 DSH 内置默认模型
+  （`deepseek-v4-flash`）不在单条目录中导致 session/new 建会话失败。
+- 会话仍用 `session/set_config_option(model)` 切到 `["deepseek-official", model]`；
+  若该 pair 未被提供但用户已登录 DSH 的 DeepSeek 账号，则回退
+  `["deepseek-account", model]`。
+- 自定义网关（含代理 DeepSeek 的网关）不判定为官方，继续走 `llm-pi-ai`。
+
 ### 5.3 生成 DSH provider
 
 每个可参与 fallback 的 provider 生成一个条目：
 
 ```yaml
-llm-pi-ai:
-  providers:
-    niuniu-p12:
-      displayName: 智谱主账号
-      apiKeyEnv: NIUNIU_DSH_KEY_P12
-      api: anthropic-messages
-      baseURL: https://open.bigmodel.cn/api/anthropic
-      models:
-        - id: glm-5.1
-          name: GLM-5.1
-          contextWindow: 128000
-          maxTokens: 8192
+- id: llm-pi-ai
+  config:
+    providers:
+      niuniu-p12:
+        displayName: 智谱主账号
+        apiKeyEnv: NIUNIU_DSH_KEY_P12
+        api: anthropic-messages
+        baseURL: https://open.bigmodel.cn/api/anthropic
+        models:
+          - id: glm-5.1
+            name: GLM-5.1
+            contextWindow: 128000
+            maxTokens: 8192
 
-    niuniu-p13:
-      displayName: 智谱备用
-      apiKeyEnv: NIUNIU_DSH_KEY_P13
-      api: anthropic-messages
-      baseURL: https://open.bigmodel.cn/api/anthropic
-      models:
-        - id: glm-5.1
-          name: GLM-5.1
-          contextWindow: 128000
-          maxTokens: 8192
+      niuniu-p13:
+        displayName: 智谱备用
+        apiKeyEnv: NIUNIU_DSH_KEY_P13
+        api: anthropic-messages
+        baseURL: https://open.bigmodel.cn/api/anthropic
+        models:
+          - id: glm-5.1
+            name: GLM-5.1
+            contextWindow: 128000
+            maxTokens: 8192
 ```
 
 Key 只通过进程环境注入：
@@ -232,6 +272,7 @@ Key 只通过进程环境注入：
 ```text
 NIUNIU_DSH_KEY_P12=<env_account key>
 NIUNIU_DSH_KEY_P13=<env_account key>
+NIUNIU_DSH_FALLBACK_CHAIN=[{"providerId":"niuniu-p12","modelId":"glm-5.1"},{"providerId":"niuniu-p13","modelId":"glm-5.1"}]
 ```
 
 要求：
@@ -257,6 +298,38 @@ DSH 自定义 provider 的模型条目需要 `contextWindow` / `maxTokens`，牛
 - 若主 provider 在 cooldown，自动选择组内下一个可用成员。
 - 初始模型沿用 workspace 当前模型；模型库名用于 DSH `id` 映射。
 - 通过 `session/set_config_option` 应用；不重建进程。
+
+### 5.6 能力画像与每会话设置
+
+`llm-pi-ai` 的厂商目录只在 route key 等于已知 provider id 时生效；牛牛为了多账号
+fallback 使用 `niuniu-p<id>` 自定义路由，因此由 `sceneenv` 生成一份最小能力画像：
+
+| 平台 | 协议 | 推理 | 视觉 | OpenAI 兼容开关 |
+|---|---|---|---|---|
+| 智谱 / GLM | anthropic-messages | 是 | 否 | 不适用 |
+| 腾讯云 DeepSeek | openai-completions | 是 | 否 | `thinkingFormat: deepseek`、`supportsStore: false`、reasoning_content 回放 |
+| 火山 ARK DeepSeek | openai-completions | 是 | 否 | 同上 |
+| Kimi | openai-completions | 是 | 是 | `thinkingFormat: deepseek`、`supportsStore: false` |
+| MiniMax | anthropic-messages | 是 | 否 | 不适用 |
+| 官方 DeepSeek | 原生 llm-deepseek | 是 | Flash 支持 | 原生适配器 |
+| Anthropic / OpenAI 官方 | anthropic / responses | 是 | 是 | OpenAI 使用 `thinkingFormat: openai` |
+
+每会话（workspace）可在 chat-input 工具栏的 **DSH Agent 设置** 弹窗覆盖以下
+`workspace_env`（保存后下一轮重启 DSH 进程生效）：
+
+| 键 | 作用 |
+|---|---|
+| `NIUNIU_DSH_REASONING_EFFORT` | `off` / `low` / `high` / `max` |
+| `NIUNIU_DSH_THINKING` | `enabled` / `disabled`（原生 DeepSeek 同时把 effort 锁到 off） |
+| `NIUNIU_DSH_THINKING_FORMAT` | `auto` / `deepseek` / `qwen` / `zai` / `openai` 等 |
+| `NIUNIU_DSH_MAX_OUTPUT_TOKENS` | 单次输出上限；原生与 pi-ai 路由都生效 |
+| `NIUNIU_DSH_MAX_SWITCHES` | bridge 同轮最大 provider 切换次数 |
+| `NIUNIU_DSH_CAP_VISION` | `auto` / `on` / `off` |
+| `NIUNIU_DSH_CAP_REASONING` | `auto` / `on` / `off` |
+| `NIUNIU_DSH_COMPACT_THRESHOLD` | 上下文压缩阈值百分比（1–99，生成 `compaction-basic.thresholdRatio`） |
+
+这些设置参与 DSH backend 指纹：任一键变化都会在下一次 turn 前重启进程并重新生成
+`cordis.patch.yml`。
 
 ---
 
@@ -397,11 +470,11 @@ agent:
   home/
     profiles/acp/
     storages/
+    cordis.patch.yml
   state/
     usage.jsonl
     provider-events.jsonl
   bridge/
-  patch.yml
 ```
 
 设置：
@@ -544,6 +617,10 @@ Bridge 每轮写入：
 - 三语言新增 `dialogs.newWorkspace.cliType.dsh` 与 hint。
 - 新建项目、新建会话、issue 内新建会话自动带出。
 - 环境变量 Provider 预览的 CLI 列表增加 `dsh`（若提供 DSH 预览）。
+- chat-input 工具栏新增 **DSH Agent 设置** 弹窗（`dsh-settings-dialog.tsx`）：
+  推理档位 / 思考开关 / 思考协议 / 推理与视觉能力覆盖 / 最大输出 / 同轮切换次数 /
+  上下文压缩阈值；
+  读写 `workspace_env` 的 `NIUNIU_DSH_*` 键，仅影响当前会话。
 
 ### 11.3 系统依赖
 
@@ -647,7 +724,7 @@ Bridge 每轮写入：
 待确认：
 
 1. 是否接受“bridge 插件”作为首期必需项；没有它预算只能估算。
-2. 是否首期支持 `reasoning_effort` UI。
+2. ~~是否首期支持 `reasoning_effort` UI。~~ 已支持：见 §5.6。
 3. 是否首期支持图片提示。
 4. DSH 插件与场景的长期映射策略。
 5. Windows 是否作为首发支持平台。
@@ -659,7 +736,7 @@ Bridge 每轮写入：
 - [x] 可以创建、打开、归档 `cli_type=dsh` 的 workspace。
   验证：`TestDSHE2ECreateOpenArchive`（创建 → Send 打开 → 归档关闭进程并保留 DSH home 以便恢复）+ `TestDSHE2EDeleteCleanupBoundary`（删除只清理本 workspace 的 DSH home，兄弟目录与 owner 根文件保留）+ `TestWorkspaceDeleteCleansDSHHome`（service.Delete 接入该清理）。
 - [x] DSH 使用牛牛 provider 的 base URL / Key / model，不存在 DSH 侧独立 Key。
-  验证：`TestDSHE2EProviderUsesNiuniuKey`（patch.yml 只有 `apiKeyEnv`，密钥仅经 `NIUNIU_DSH_KEY_P<id>` 环境变量注入）。
+  验证：`TestDSHE2EProviderUsesNiuniuKey` / `TestDSHE2EPrimaryModelSelected`（home 级 `cordis.patch.yml` 只有 `apiKeyEnv`，密钥仅经 `NIUNIU_DSH_KEY_P<id>` 环境变量注入；会话随后用 `session/set_config_option` 切到该 provider）。
 - [x] 主 provider 429 时，同一 turn 内切换到组内备用 provider，上下文不丢。
   验证：`dsh-bridge/src/fallback.test.ts`（`withFallback` 的 RATE_LIMIT / AUTH / QUOTA 用例）+ `dsh-bridge/src/index.test.ts`（`re-dispatches the same request`）+ `TestDSHE2ESameTurnFallbackCooldown`（host 在同一轮应用 switch 事件且对话文本正常返回）。
 - [x] 切换后牛牛记录 cooldown，下一轮按策略切回。
@@ -675,7 +752,7 @@ Bridge 每轮写入：
 - [x] 未创建 dsh workspace 时现有引擎无行为变化。
   验证：`TestDSHE2ENonDshEnginesUnchanged`（7 个既有引擎 adapter 身份不变、默认 cli_type 仍为 claude、claude turn 不进入 DSH 分支）+ `go test ./internal/agentbackend/dsh ./internal/agentproxy ./internal/sceneenv ./internal/store ./internal/api -race` 全绿；`internal/service` 全量（1749 个用例）在默认 SQLite 驱动下 `NIUNIU_TEST_SQLITE_ONLY=1 go test ./internal/service -race` 通过，其中 DSH/预算/看板验收用例（`TestAdvanceIssue_*`、`TestBudget*`、`TestE2E_OwnerBudgetBlocksNewSessionThenRecovers`）另行 `-race` 通过。
 
-实现覆盖核对（Task 15）：§2 目标/非目标、§3 ACP 契约、§4 架构与 DSH_HOME、§5 Provider 与模型、§6 fallback、§7 运行时/恢复、§8 权限、§9 MCP/场景、§10 用量/预算、§11 Schema/API/UI/系统依赖、§12 失败与边界、§13 测试，均已由实施计划 Task 1-15 落地；§15 的首期假设保持不变（bridge 必需、`reasoning_effort` 只读、图片提示不支持、场景只复用 MCP 与 prompt 片段、Windows 标记实验性）。
+实现覆盖核对（Task 15）：§2 目标/非目标、§3 ACP 契约、§4 架构与 DSH_HOME、§5 Provider 与模型、§6 fallback、§7 运行时/恢复、§8 权限、§9 MCP/场景、§10 用量/预算、§11 Schema/API/UI/系统依赖、§12 失败与边界、§13 测试，均已由实施计划 Task 1-15 落地；§15 的首期假设为 bridge 必需、图片提示按能力画像降级、场景只复用 MCP 与 prompt 片段、Windows 标记实验性；推理档位与能力覆盖已由 §5.6 的 Agent 设置弹窗接管。
 
 ---
 
@@ -686,6 +763,7 @@ Bridge 每轮写入：
 - [DSH headless README](https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/master/packages/bundle/headless/README.md)
 - [DSH Token 计量](https://deepseek-harness.github.io/deepseek-harness/reference/subsystems/token-meter)
 - [DSH llm-pi-ai Provider 配置](https://github.com/deepseek-ai/deepseek-harness/blob/25d959aa085865f9d889e3a663ce018669258207/packages/llm/llm-pi-ai/README.zh.md)
+- [DSH llm-deepseek 原生适配器](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/llm/llm-deepseek/README.zh.md)
 - [DSH 权限预设](https://deepseek-harness.github.io/deepseek-harness/en/reference/subsystems/permission-presets.md)
 - [ACP Prompt Turn 规范](https://agentclientprotocol.com/protocol/v1/prompt-turn)
 - [dsh-llm-fallbacks（社区 fallback 插件，仅作对比）](https://github.com/omdsh-dev/dsh-llm-fallbacks)

@@ -217,7 +217,7 @@ func (s *WorkspaceSession) applyDSHUsage(ctx context.Context, ev DSHEvent) {
 		return
 	}
 	at := ev.occurredAt()
-	providerID := dshProviderIDFromName(ev.Provider)
+	providerID := s.dshProviderIDFromName(ev.Provider)
 	if providerID <= 0 {
 		s.mu.Lock()
 		providerID = s.activeProviderID
@@ -271,7 +271,7 @@ func (s *WorkspaceSession) applyDSHProviderSwitch(ctx context.Context, ev DSHEve
 	if s.q == nil {
 		return
 	}
-	fromID := dshProviderIDFromName(ev.From)
+	fromID := s.dshProviderIDFromName(ev.From)
 	if fromID <= 0 {
 		return
 	}
@@ -281,7 +281,7 @@ func (s *WorkspaceSession) applyDSHProviderSwitch(ctx context.Context, ev DSHEve
 		slog.Warn("dsh: mark provider cooldown failed",
 			"workspaceID", s.workspaceID, "providerID", fromID, "error", err)
 	}
-	if toID := dshProviderIDFromName(ev.To); toID > 0 {
+	if toID := s.dshProviderIDFromName(ev.To); toID > 0 {
 		s.mu.Lock()
 		s.activeProviderID = toID
 		s.mu.Unlock()
@@ -434,9 +434,19 @@ func dshDelta(cur, prev int) int {
 	return cur
 }
 
-func dshProviderIDFromName(name string) int64 {
-	const prefix = "niuniu-p"
+// dshProviderIDFromName resolves a bridge provider name to the env provider id
+// it belongs to. Route names are normally niuniu-p<id>; a native DeepSeek
+// route (deepseek-official / deepseek-account) is resolved through the map the
+// host recorded when it resolved the snapshot.
+func (s *WorkspaceSession) dshProviderIDFromName(name string) int64 {
 	name = strings.TrimSpace(name)
+	s.mu.Lock()
+	id := s.dshProviderIDs[name]
+	s.mu.Unlock()
+	if id > 0 {
+		return id
+	}
+	const prefix = "niuniu-p"
 	if !strings.HasPrefix(name, prefix) {
 		return 0
 	}

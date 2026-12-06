@@ -560,6 +560,11 @@ func (b *Backend) ConfigOptions() json.RawMessage {
 	return append(json.RawMessage(nil), b.configOptions...)
 }
 
+// ErrModelOptionNotFound reports that the session's model option list does not
+// offer the requested route/model pair. The host treats it as "try the account
+// DeepSeek route" rather than as a transport failure.
+var ErrModelOptionNotFound = errors.New("dsh: model option not offered")
+
 // SetModel switches the session's active model to the exact
 // (providerID, modelID) pairing offered by DSH. It sends
 // `session/set_config_option` on the EXISTING process — DSH applies the change
@@ -572,6 +577,17 @@ func (b *Backend) ConfigOptions() json.RawMessage {
 func (b *Backend) SetModel(ctx context.Context, providerID int64, modelID string) error {
 	if providerID <= 0 {
 		return fmt.Errorf("dsh: invalid provider id %d", providerID)
+	}
+	return b.SetModelRoute(ctx, ProviderTag(providerID), modelID)
+}
+
+// SetModelRoute is SetModel for an explicit DSH route name. Official DeepSeek
+// sessions use "deepseek-official" (with a possible "deepseek-account"
+// fallback) instead of a niuniu-p<id> pi-ai route.
+func (b *Backend) SetModelRoute(ctx context.Context, route, modelID string) error {
+	route = strings.TrimSpace(route)
+	if route == "" {
+		return errors.New("dsh: model route is empty")
 	}
 	if modelID == "" {
 		return errors.New("dsh: model id is empty")
@@ -593,10 +609,10 @@ func (b *Backend) SetModel(ctx context.Context, providerID int64, modelID string
 	if err != nil {
 		return err
 	}
-	value, ok := SelectModelOption(options, providerID, modelID)
+	value, ok := SelectModelOptionByRoute(options, route, modelID)
 	if !ok {
-		return fmt.Errorf("dsh: no model config option matches provider %d (%s) / model %q; offered: %s",
-			providerID, ProviderTag(providerID), modelID, describeModelOptions(options))
+		return fmt.Errorf("%w: route %s / model %q; offered: %s",
+			ErrModelOptionNotFound, route, modelID, describeModelOptions(options))
 	}
 
 	resp, err := b.request(ctx, "session/set_config_option", setConfigOptionParams{
@@ -605,9 +621,55 @@ func (b *Backend) SetModel(ctx context.Context, providerID int64, modelID string
 		Value:     value,
 	}, b.opts.HandshakeTimeout)
 	if err != nil {
-		return fmt.Errorf("dsh: switch model to %s / %s: %w", ProviderTag(providerID), modelID, err)
+		return fmt.Errorf("dsh: switch model to %s / %s: %w", route, modelID, err)
 	}
 
+	var result setConfigOptionResult
+	if err := json.Unmarshal(resp, &result); err == nil {
+		b.applyConfigOptions(result.ConfigOptions)
+	}
+	return nil
+}
+
+// SetReasoningEffort applies an explicit thinking level on the existing
+// session. Resumed sessions keep their persisted level, so a workspace setting
+// must be re-applied rather than relying only on the generated patch default.
+// An empty effort is a no-op; a level the session does not offer returns
+// ErrModelOptionNotFound so the host can log and continue.
+func (b *Backend) SetReasoningEffort(ctx context.Context, effort string) error {
+	effort = strings.TrimSpace(effort)
+	if effort == "" {
+		return nil
+	}
+
+	b.mu.Lock()
+	if !b.started || b.closed || b.exited {
+		b.mu.Unlock()
+		return errors.New("dsh backend not started")
+	}
+	sessionID := b.session
+	raw := append(json.RawMessage(nil), b.configOptions...)
+	b.mu.Unlock()
+	if sessionID == "" {
+		return errors.New("dsh: session not created")
+	}
+	options, err := parseConfigOptions(raw)
+	if err != nil {
+		return err
+	}
+	value, ok := SelectOptionValue(options, ReasoningEffortConfigID, effort)
+	if !ok {
+		return fmt.Errorf("%w: reasoning_effort %q; offered: %s",
+			ErrModelOptionNotFound, effort, describeConfigOption(options, ReasoningEffortConfigID))
+	}
+	resp, err := b.request(ctx, "session/set_config_option", setConfigOptionParams{
+		SessionID: sessionID,
+		ConfigID:  ReasoningEffortConfigID,
+		Value:     value,
+	}, b.opts.HandshakeTimeout)
+	if err != nil {
+		return fmt.Errorf("dsh: set reasoning_effort %s: %w", effort, err)
+	}
 	var result setConfigOptionResult
 	if err := json.Unmarshal(resp, &result); err == nil {
 		b.applyConfigOptions(result.ConfigOptions)

@@ -751,6 +751,77 @@
       "approvalLabel": "Approval policy",
       "saving": "Saving..."
     },
+    "dshSettings": {
+      "trigger": "DSH",
+      "triggerTitle": "DSH Agent settings",
+      "title": "DSH Agent settings",
+      "description": "DeepSeek Harness behavior for this session only.",
+      "saving": "Saving...",
+      "sections": {
+        "reasoning": "Reasoning and thinking",
+        "output": "Output and fallback"
+      },
+      "reasoningEffort": {
+        "label": "Reasoning effort",
+        "desc": "Auto follows the model/platform capability; off disables thinking.",
+        "options": {
+          "auto": "Auto",
+          "off": "Off",
+          "low": "Low",
+          "high": "High",
+          "max": "Max"
+        }
+      },
+      "thinking": {
+        "label": "Thinking",
+        "options": {
+          "auto": "Auto",
+          "enabled": "Enabled",
+          "disabled": "Disabled"
+        }
+      },
+      "thinkingFormat": {
+        "label": "Thinking protocol",
+        "desc": "Only applies to OpenAI-compatible gateways. Auto matches the platform; set it manually only when the gateway rejects the default fields.",
+        "options": {
+          "auto": "Auto",
+          "deepseek": "DeepSeek",
+          "qwen": "Qwen",
+          "zai": "ZAI / GLM",
+          "openai": "OpenAI",
+          "openrouter": "OpenRouter",
+          "string-thinking": "String thinking"
+        }
+      },
+      "capReasoning": {
+        "label": "Reasoning capability"
+      },
+      "capVision": {
+        "label": "Vision input"
+      },
+      "tristate": {
+        "auto": "Auto",
+        "on": "On",
+        "off": "Off"
+      },
+      "capabilityNote": "Auto derives capabilities from the platform and model: Zhipu/GLM, Kimi, MiniMax, and DeepSeek gateways (Tencent Cloud, Volcengine).",
+      "maxOutputTokens": {
+        "label": "Max output tokens",
+        "desc": "Leave empty to use the model or adapter default.",
+        "placeholder": "e.g. 32768"
+      },
+      "maxSwitches": {
+        "label": "Max switches per turn",
+        "desc": "On 429 / quota / auth failures, how many backup providers this turn may try. Empty uses the default 3.",
+        "placeholder": "e.g. 3"
+      },
+      "compactPercent": {
+        "label": "Compaction threshold (%)",
+        "desc": "Compact when context occupancy reaches this percentage of the window. Empty uses the DSH default of 80.",
+        "placeholder": "e.g. 80"
+      },
+      "restartNote": "The DSH process restarts on the next turn so the new settings take effect."
+    },
     "qwenSettings": {
       "trigger": "Qwen Code",
       "triggerTitle": "Qwen settings",
