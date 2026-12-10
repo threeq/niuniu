@@ -9,8 +9,13 @@ import type { SyntaxLine } from './tokenizer';
  * only plain values — the same reason `lib/file-type.ts` is its own module).
  */
 
-/** Keeps a blank line's row at full height instead of collapsing to zero. */
-const ZERO_WIDTH_SPACE = '​';
+/**
+ * Keeps a blank line's row at full height instead of collapsing to zero.
+ * Deliberately a <br>, not a zero-width space: any text character here ends up
+ * in a selection / clipboard copy, and U+200B inside a pasted SQL statement or
+ * code snippet makes it fail to parse.
+ */
+const BLANK_LINE = <br />;
 
 /**
  * Render a tokenized line.
@@ -25,8 +30,8 @@ const ZERO_WIDTH_SPACE = '​';
  * color.
  */
 export function renderTokens(tokens: SyntaxLine | undefined, fallback: string): ReactNode {
-  if (!tokens) return fallback.length > 0 ? fallback : ZERO_WIDTH_SPACE;
-  if (tokens.length === 0) return ZERO_WIDTH_SPACE;
+  if (!tokens) return fallback.length > 0 ? fallback : BLANK_LINE;
+  if (tokens.length === 0) return BLANK_LINE;
 
   return tokens.map((token, i) =>
     token.className ? (

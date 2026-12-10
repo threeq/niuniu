@@ -152,7 +152,10 @@ function CodeBlock({ children, ...props }: ComponentPropsWithoutRef<'pre'>) {
     : i18n.t('workspaces:chatMessage.copy');
 
   const handleCopy = () => {
-    const text = preRef.current?.textContent ?? '';
+    // Copy the fenced source, not the rendered DOM: the highlighted path
+    // renders each line as a <div>, so textContent drops every newline and
+    // includes the blank-line placeholder — pasted SQL/code then fails.
+    const text = fenced?.code ?? preRef.current?.textContent ?? '';
     if (!text) return;
     void copyTextToClipboard(text).then((ok) => {
       if (!ok) {

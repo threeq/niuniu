@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MarkdownMessage } from './markdown-message';
+import { copyTextToClipboard } from '@/lib/copy-to-clipboard';
 
 const initialize = vi.fn();
 const renderMermaid = vi.fn();
@@ -11,6 +12,12 @@ vi.mock('mermaid', () => ({
     render: (...args: unknown[]) => renderMermaid(...args),
   },
 }));
+
+vi.mock('@/lib/copy-to-clipboard', () => ({
+  copyTextToClipboard: vi.fn(),
+}));
+
+const copyMock = vi.mocked(copyTextToClipboard);
 
 const ER_DIAGRAM = [
   '```mermaid',
@@ -24,6 +31,7 @@ beforeEach(() => {
   renderMermaid.mockResolvedValue({
     svg: '<svg data-testid="rendered-mermaid"><g /></svg>',
   });
+  copyMock.mockResolvedValue(true);
 });
 
 describe('MarkdownMessage mermaid blocks', () => {
@@ -84,5 +92,25 @@ describe('MarkdownMessage common render blocks', () => {
     await waitFor(() => expect(container.querySelector('pre span')).toBeTruthy(), {
       timeout: 8000,
     });
+  });
+});
+
+describe('MarkdownMessage code block copy', () => {
+  it('copies the fenced source verbatim, keeping newlines and no placeholder characters', async () => {
+    const source = 'SELECT 1;\n\nSELECT 2;';
+    const { container } = render(
+      <MarkdownMessage role="assistant" content={'```sql\n' + source + '\n```'} />,
+    );
+    // Wait for the highlighted path: per-line divs are what used to lose the
+    // newlines and inject U+200B on blank lines.
+    await waitFor(() => expect(container.querySelector('pre div')).toBeTruthy(), {
+      timeout: 8000,
+    });
+    expect(container.querySelector('pre')?.textContent).not.toContain('\u200b');
+
+    fireEvent.click(screen.getByRole('button', { name: '复制消息' }));
+    const copied = copyMock.mock.calls[0][0] as string;
+    expect(copied).toContain('SELECT 1;\n\nSELECT 2;');
+    expect(copied).not.toContain('\u200b');
   });
 });
