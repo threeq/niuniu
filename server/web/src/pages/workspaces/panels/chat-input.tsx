@@ -38,7 +38,13 @@ import { computeUsagePillTone } from './chat-input-helpers';
 // JSON structure from Claude Code's statusline (written by --statusline-command)
 interface ClaudeStatusData {
   model?: { display_name?: string };
-  context_window?: { used_percentage?: number; input_tokens?: number; max_tokens?: number };
+  context_window?: {
+    used_percentage?: number;
+    input_tokens?: number;
+    max_tokens?: number;
+    compaction_mode?: 'auto' | 'manual';
+    warning_level?: 'warning' | 'critical';
+  };
   cost?: { total_cost_usd?: number; total_lines_added?: number; total_lines_removed?: number };
   rate_limits?: { five_hour?: { status?: string; resets_at?: number; overage_status?: string } };
   agent?: { name?: string };
@@ -111,7 +117,9 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   const { data: claudeStatus = null } = useQuery({
     queryKey: ['claude-status', workspace.id],
     queryFn: () => api.get<ClaudeStatusData>(`/workspaces/${workspace.id}/claude-status`),
-    enabled: isClaudeWorkspace,
+    // The endpoint is engine-agnostic: non-Claude sessions also report context
+    // occupancy so they can surface the manual compaction warning.
+    enabled: true,
     refetchInterval: 60_000,
     staleTime: 55_000,
     refetchOnWindowFocus: false,
@@ -401,7 +409,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             const rateStatus = hasRealStatus ? claudeStatus.rate_limits?.five_hour : undefined;
 
             const rateAlert = !!rateStatus?.status && rateStatus.status !== 'allowed';
-            const tone = computeUsagePillTone(ctxPct, rateStatus);
+            const ctxInfo = hasRealStatus ? claudeStatus.context_window : undefined;
+            // Manual engines (no native /compact) escalate earlier: the backend
+            // reports 70% = warning, 85% = critical so the user starts a fresh
+            // session before the window overflows.
+            const manualWarning = ctxInfo?.compaction_mode === 'manual' ? ctxInfo.warning_level : undefined;
+            const baseTone = computeUsagePillTone(ctxPct, rateStatus);
+            const tone = manualWarning === 'critical' ? 'critical' : manualWarning === 'warning' ? 'warning' : baseTone;
             if (tone === null) return null;
 
             const resetTimeText = rateStatus?.resets_at
@@ -416,7 +430,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             // Token detail (e.g. "650k / 1000k") only available from the real
             // backend status; the local SSE fallback carries percent only.
             const fmtK = (n: number) => `${Math.round(n / 1000)}k`;
-            const ctxInfo = hasRealStatus ? claudeStatus.context_window : undefined;
             const ctxTokensText =
               ctxInfo?.input_tokens != null && ctxInfo?.max_tokens != null
                 ? `${fmtK(ctxInfo.input_tokens)} / ${fmtK(ctxInfo.max_tokens)}`
@@ -459,6 +472,20 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                           {ctxPctText}
                           {ctxTokensText && ` · ${ctxTokensText}`}
                         </span>
+                      </div>
+                    )}
+                    {manualWarning && (
+                      <div
+                        className={cn(
+                          'rounded px-2 py-1.5 text-[10px] leading-relaxed',
+                          manualWarning === 'critical'
+                            ? 'bg-destructive/10 text-destructive dark:bg-red-950/30 dark:text-red-300'
+                            : 'bg-warning/10 text-warning dark:bg-amber-950/30 dark:text-amber-300',
+                        )}
+                      >
+                        {manualWarning === 'critical'
+                          ? t('panels.chatInput.compactCriticalHint')
+                          : t('panels.chatInput.compactWarningHint')}
                       </div>
                     )}
                     {rateStatus && (

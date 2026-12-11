@@ -319,6 +319,8 @@ Niuniu 有两块可复用的基础，但没有通用桌面控制：
 
 > **2026-12-11 落地记录**：大工具结果 spill 已实现——`SpillService`（按 workspace 隔离、7 天 TTL、单 workspace 200 文件上限、UTF-8 安全分页）、`POST/GET /mcp/spill`、MCP `spill_read`，并接入 `kb_search`、`memory_search`、`run_data_query`、`read_document` 默认路径（阈值 8KB，头 4KB + 尾 1KB）。跨引擎压缩矩阵尚未开始。
 
+> **2026-12-11 落地记录（跨引擎压缩矩阵）**：`auto_compact.go` 增加引擎白名单 `NIUNIU_AUTO_COMPACT_ENGINES`（默认 `claude`，其他引擎需显式 opt-in 才注入 `/compact`）；`/workspaces/:id/claude-status` 的 `context_window` 新增 `compaction_mode`（`auto` / `manual`）与 `warning_level`（manual 引擎 ≥70% 为 `warning`、≥85% 为 `critical`）；chat-input 用量 pill 对 manual 引擎提前变色并在气泡内提示“新建会话 + 交接摘要”。当前只做“警告 + 手动路径”，自动 handoff/摘要重启留待 P2。
+
 ---
 
 ## 3. 优化路线图
@@ -358,8 +360,8 @@ Niuniu 有两块可复用的基础，但没有通用桌面控制：
 
 - [ ] 电脑操作只读 MVP 可在 Windows 个人版开启，能列出应用/窗口、读取 AX 树、截取指定窗口。
 - [ ] 电脑操作工具默认不出现；场景/工作区显式开启且桌面 helper 在线时才注册。
-- [ ] 大工具结果（≥8K 字符）返回头尾 + spill 定位符；模型可按定位符取回。
-- [ ] 非 Claude 引擎在 70% 预算时有明确路径（自动或手动）避免撞上下文。
+- [x] 大工具结果（≥8K 字符）返回头尾 + spill 定位符；模型可按定位符取回。
+- [x] 非 Claude 引擎在 70% 预算时有明确路径（自动或手动）避免撞上下文。
 - [ ] `thinking_level` 在支持引擎上生效；不支持时 UI/日志明确标注。
 - [ ] autohost 能持久化 goal phase 与 blocked reason；blocked 不会无限续跑。
 - [ ] 高风险变更可被计划审批门拦截；agent 不能自行绕过。

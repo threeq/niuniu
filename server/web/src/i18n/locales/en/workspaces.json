@@ -568,6 +568,8 @@
       "rateLimit5h": "Rate limit (5h)",
       "rateResetsAt": "Resets {{time}}",
       "contextWindow": "Context window",
+      "compactWarningHint": "This engine can't compact automatically. Start a fresh session soon and have the agent write a handoff summary first.",
+      "compactCriticalHint": "Context is near the limit. Start a fresh session now: ask the agent for a handoff summary, then continue there.",
       "claudeAccountFollow": "(Default)",
       "claudeAccountTooltip": "Claude account: {{name}}",
       "resizeHandle": "Drag to resize input",

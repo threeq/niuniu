@@ -1256,6 +1256,12 @@ type ClaudeStatusCtx struct {
 	UsedPercentage float64 `json:"used_percentage"`
 	InputTokens    int     `json:"input_tokens"`
 	MaxTokens      int     `json:"max_tokens"`
+	// CompactionMode is "auto" when this engine compacts itself (native
+	// /compact injected by the proxy), "manual" otherwise.
+	CompactionMode string `json:"compaction_mode,omitempty"`
+	// WarningLevel is "" | "warning" (>=70%) | "critical" (>=85%) and is only
+	// set for manual engines — automatic ones already act on the pressure.
+	WarningLevel string `json:"warning_level,omitempty"`
 }
 
 type ClaudeStatusCost struct {
@@ -1347,20 +1353,28 @@ func (s *WorkspaceSession) GetClaudeStatus(ctx context.Context) *ClaudeStatus {
 	// compaction fires at 70%. With no override, autoCompactBudget returns its
 	// own default (autoCompactDefaultBudget, 1M).
 	maxTokens := s.autoCompactBudget(ctx)
+	mode := s.compactionMode(ctx)
 	if occupancy > 0 {
 		pct := float64(occupancy) / float64(maxTokens) * 100
 		if pct > 100 {
 			pct = 100
 		}
+		warning := ""
+		if mode == "manual" {
+			warning = compactionWarningLevel(pct)
+		}
 		status.ContextWindow = &ClaudeStatusCtx{
 			UsedPercentage: pct,
 			InputTokens:    occupancy,
 			MaxTokens:      maxTokens,
+			CompactionMode: mode,
+			WarningLevel:   warning,
 		}
 	} else {
 		// Always return context window info with max_tokens so frontend knows the limit
 		status.ContextWindow = &ClaudeStatusCtx{
-			MaxTokens: maxTokens,
+			MaxTokens:      maxTokens,
+			CompactionMode: mode,
 		}
 	}
 
