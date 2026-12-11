@@ -474,8 +474,19 @@ func (h *MemoryHandler) MCPList(c *gin.Context) {
 		return
 	}
 	memType := c.Query("type")
+	// Bound the result so a broad query cannot flood the agent context; the
+	// full store remains reachable with narrower queries.
+	limit := 20
+	if v := c.Query("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	if limit > 100 {
+		limit = 100
+	}
 	if q := c.Query("q"); q != "" {
-		rows, err := h.svc.Search(c.Request.Context(), owner, q)
+		rows, err := h.svc.SearchLimit(c.Request.Context(), owner, q, limit)
 		if err != nil {
 			InternalError(c, err)
 			return
@@ -487,6 +498,9 @@ func (h *MemoryHandler) MCPList(c *gin.Context) {
 	if err != nil {
 		InternalError(c, err)
 		return
+	}
+	if len(rows) > limit {
+		rows = rows[:limit]
 	}
 	c.JSON(http.StatusOK, toMemoryResponses(rows))
 }

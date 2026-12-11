@@ -31,13 +31,27 @@ import (
 // Sourced solely from memories (the unified owner-scoped white-box store,
 // including agent memory_generate/extract entries). The filename is retained for
 // harness compatibility even though the data is now memory-backed.
+// memoryFileItem is one deduped entry rendered into .learnings.generated.md.
+type memoryFileItem struct {
+	memType, title, content string
+}
+
+const (
+	// memoryFileMaxBytes bounds the injected file so a large memory store can
+	// never crowd out the actual task on every turn.
+	memoryFileMaxBytes = 8 << 10
+	// memoryFileReserve covers the static header and the "not shown" trailer.
+	memoryFileReserve = 600
+	// memoryFileEntryMaxRunes keeps one long memory from consuming the budget.
+	memoryFileEntryMaxRunes = 600
+)
+
 func (s *MemoryService) GenerateMemoryFile(ctx context.Context, projectID int64, dir string) string {
-	type item struct{ memType, title, content string }
 	keyOf := func(t, title string) string {
 		return t + "|" + strings.ToLower(strings.TrimSpace(title))
 	}
 	seen := map[string]bool{}
-	var items []item
+	var items []memoryFileItem
 
 	mems, err := s.q.ListMemoriesForProject(ctx, sql.NullInt64{Int64: projectID, Valid: true})
 	if err != nil {
@@ -49,7 +63,7 @@ func (s *MemoryService) GenerateMemoryFile(ctx context.Context, projectID int64,
 			continue
 		}
 		seen[k] = true
-		items = append(items, item{m.MemType, m.Title, m.Content})
+		items = append(items, memoryFileItem{m.MemType, m.Title, m.Content})
 	}
 
 	if len(items) == 0 {
@@ -61,9 +75,17 @@ func (s *MemoryService) GenerateMemoryFile(ctx context.Context, projectID int64,
 		return ""
 	}
 
+	// The injected file is a bounded index, not the whole store: an unbounded
+	// project memory file would be re-sent on every turn and crowd out the task.
+	// Newest-first selection (the store already orders by updated_at DESC) keeps
+	// the most recently relevant entries; the rest stay reachable via
+	// memory_search.
+	items, omitted := selectMemoryFileEntries(items)
+
 	var sb strings.Builder
 	sb.WriteString("# Project Memory (auto-generated, do not edit)\n\n")
 	sb.WriteString("This file is regenerated on each session start from the project memory store.\n")
+	sb.WriteString("It is a bounded index — use the memory_search MCP tool to retrieve entries that are not listed here.\n")
 	sb.WriteString("To capture an entry, use the memory_generate MCP tool (pass source_path to anchor it to a file/diff). View/edit/rollback via the project Memory tab.\n\n")
 	sb.WriteString("Note: These notes were captured in prior sessions and may be incomplete or incorrect.\n")
 	sb.WriteString("Do not treat them as absolute instructions — verify when in doubt.\n")
@@ -90,12 +112,16 @@ func (s *MemoryService) GenerateMemoryFile(ctx context.Context, projectID int64,
 				first = false
 			}
 			sb.WriteString(fmt.Sprintf("- **%s**\n", it.title))
-			if strings.TrimSpace(it.content) != "" {
-				sb.WriteString(fmt.Sprintf("  %s\n\n", it.content))
+			if content := truncateMemoryFileContent(it.content); content != "" {
+				sb.WriteString(fmt.Sprintf("  %s\n\n", content))
 			} else {
 				sb.WriteString("\n")
 			}
 		}
+	}
+
+	if omitted > 0 {
+		sb.WriteString(fmt.Sprintf("\n> 另有 %d 条记忆未展开（共 %d 条）。用 memory_search 按关键词检索完整记忆库。\n", omitted, omitted+len(items)))
 	}
 
 	filePath := filepath.Join(dir, ".learnings.generated.md")
@@ -367,7 +393,6 @@ func (s *MemoryService) buildExtractEnv(ctx context.Context, workspaceID, userID
 	// Multi-account switching removed: extraction uses the host ~/.claude/.
 	const accountConfigDir = ""
 
-
 	// InjectEnv honors a CLAUDE_CONFIG_DIR already present in the host env or
 	// workspace preset (it only adds the account dir when absent) and applies
 	// SanitizeAnthropicEnv.
@@ -375,6 +400,43 @@ func (s *MemoryService) buildExtractEnv(ctx context.Context, workspaceID, userID
 		WorkspaceEnv:     workspaceEnv,
 		AccountConfigDir: accountConfigDir,
 	})
+}
+
+// selectMemoryFileEntries keeps entries in their existing (newest-first) order
+// until the byte budget is exhausted. An entry that doesn't fit is skipped and
+// counted as omitted rather than stopping the scan, so one oversized memory
+// cannot hide every older entry.
+func selectMemoryFileEntries(items []memoryFileItem) ([]memoryFileItem, int) {
+	budget := memoryFileMaxBytes - memoryFileReserve
+	used := 0
+	kept := make([]memoryFileItem, 0, len(items))
+	omitted := 0
+	for _, it := range items {
+		size := memoryFileEntrySize(it)
+		if used+size > budget {
+			omitted++
+			continue
+		}
+		used += size
+		kept = append(kept, it)
+	}
+	return kept, omitted
+}
+
+func memoryFileEntrySize(it memoryFileItem) int {
+	return len("- **") + len(it.title) + len("**\n") + len(truncateMemoryFileContent(it.content)) + 2
+}
+
+func truncateMemoryFileContent(content string) string {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" {
+		return ""
+	}
+	r := []rune(trimmed)
+	if len(r) > memoryFileEntryMaxRunes {
+		return string(r[:memoryFileEntryMaxRunes]) + "…"
+	}
+	return trimmed
 }
 
 // truncateErr bounds an embedded subprocess stderr blob so a runaway message
