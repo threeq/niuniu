@@ -159,7 +159,11 @@ func main() {
 	// meta_only=true. Always registered: it operates on local file paths and
 	// needs no project/workspace context or API calls. On parse failure it emits
 	// a {fallback:"read",...} envelope steering the agent to the built-in Read.
-	registerDocumentTools(s)
+	registerDocumentTools(s, api)
+	// spill_read: lets the agent page back tool results that were replaced by a
+	// spill:// locator instead of re-running the tool. Workspace-scoped by the
+	// MCP bearer token server-side.
+	registerSpillTool(s, api)
 
 	// Read-accel image fast path + optional OCR (#283) — read_image OCRs
 	// images to text when Tesseract is installed, else degrades to model
@@ -1720,7 +1724,7 @@ func registerMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
-			return mcp.NewToolResultText(string(data)), nil
+			return mcp.NewToolResultText(spillToolResult(api, string(data))), nil
 		},
 	)
 

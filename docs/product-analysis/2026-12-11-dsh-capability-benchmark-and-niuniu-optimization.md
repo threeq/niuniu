@@ -317,6 +317,8 @@ Niuniu 有两块可复用的基础，但没有通用桌面控制：
 
 **验收口径**：非 Claude 引擎在 70% 预算时有可用的压缩路径；spill 后模型能按定位符取回内容；压力仪表与实际 usage 误差在可接受范围；压缩后任务可继续且不丢关键结论。
 
+> **2026-12-11 落地记录**：大工具结果 spill 已实现——`SpillService`（按 workspace 隔离、7 天 TTL、单 workspace 200 文件上限、UTF-8 安全分页）、`POST/GET /mcp/spill`、MCP `spill_read`，并接入 `kb_search`、`memory_search`、`run_data_query`、`read_document` 默认路径（阈值 8KB，头 4KB + 尾 1KB）。跨引擎压缩矩阵尚未开始。
+
 ---
 
 ## 3. 优化路线图

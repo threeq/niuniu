@@ -112,6 +112,8 @@ type Server struct {
 	workspaceMessageHandler *api.WorkspaceMessageHandler
 	memorySvc               *service.MemoryService
 	memoryHandler           *api.MemoryHandler
+	spillSvc                *service.SpillService
+	spillHandler            *api.SpillHandler
 	cleanupSvc              *service.WorkspaceCleanupService
 	cleanupHandler          *api.WorkspaceCleanupHandler
 	projectFloorSvc         *service.ProjectFloorService
@@ -980,6 +982,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// otherwise a bare `claude -p` fails with "exit status 1" when credentials
 	// live in a niuniu-managed config dir rather than ~/.claude.
 	s.memoryHandler = api.NewMemoryHandler(s.memorySvc, authz, db, s.notifyHub)
+	// Spill cache for oversized MCP tool results (context-window protection).
+	s.spillSvc = service.NewSpillService(s.cfg.DataDir)
+	s.spillHandler = api.NewSpillHandler(s.spillSvc)
 	s.agentProxy.SetMemoryFileWriter(s.memorySvc)
 
 	// Workspace auto-cleanup: an hourly sweeper runs (a) the global expiry pass

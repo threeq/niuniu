@@ -49,7 +49,7 @@ func registerKBTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
-			return mcp.NewToolResultText(prettyJSON(data)), nil
+			return mcp.NewToolResultText(spillToolResult(api, prettyJSON(data))), nil
 		},
 	)
 
