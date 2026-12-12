@@ -39,6 +39,7 @@ import { useWorkspaceComments } from '@/lib/hooks/use-workspace-comments';
 import { buildFileTree, type TreeNode } from '@/lib/changes-file-tree';
 import { DiffViewer } from './diff-viewer';
 import type { ComposeTarget } from './diff-comments';
+import { useWorkspaceCheckpoints } from '@/lib/hooks/use-workspace-checkpoints';
 import { CheckpointTimeline } from './checkpoint-timeline';
 
 interface ChangesPanelProps {
@@ -839,6 +840,16 @@ export function ChangesPanel({ workspaceId }: ChangesPanelProps) {
   // Which view the panel shows: working-tree file changes (default), the commit
   // history ahead of the base branch, or the hidden-ref checkpoint timeline.
   const [view, setView] = useState<ChangesView>('files');
+  // The checkpoints tab only exists while the workspace actually has
+  // checkpoints — an always-empty view is dead weight in the tab strip.
+  const { data: checkpointData } = useWorkspaceCheckpoints(workspaceId);
+  const hasCheckpoints = (checkpointData?.checkpoints?.length ?? 0) > 0;
+  const views: ChangesView[] = hasCheckpoints
+    ? ['files', 'commits', 'checkpoints']
+    : ['files', 'commits'];
+  // If the last checkpoint disappears while its tab is open, fall back to files
+  // instead of rendering a view the tab strip no longer offers.
+  const activeView = views.includes(view) ? view : 'files';
   // File-list search (path filter), stored per-workspace in the panel store so
   // it survives remounts.
   const fileSearch = useWorkspacePanelStore((s) => s.changesFileSearch?.[workspaceId] ?? '');
@@ -995,16 +1006,16 @@ export function ChangesPanel({ workspaceId }: ChangesPanelProps) {
           their message + files; files open in the central viewer like
           working-tree diffs do. */}
       <div role="tablist" aria-label={t('panels.changes.title')} className="flex shrink-0 border-b border-border">
-        {(['files', 'commits', 'checkpoints'] as const).map((v) => (
+        {views.map((v) => (
           <button
             key={v}
             type="button"
             role="tab"
-            aria-selected={view === v}
+            aria-selected={activeView === v}
             onClick={() => setView(v)}
             className={cn(
               '-mb-px flex-1 border-b-2 px-2 py-1.5 text-[11px] transition-colors',
-              view === v
+              activeView === v
                 ? 'border-brand font-medium text-brand'
                 : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
@@ -1014,7 +1025,7 @@ export function ChangesPanel({ workspaceId }: ChangesPanelProps) {
         ))}
       </div>
 
-      {view === 'files' ? (
+      {activeView === 'files' ? (
         <>
           {/* File tree (+ search when many files). Clicking a file opens its diff in
               the central content viewer; the clicked row stays highlighted. */}

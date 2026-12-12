@@ -5,7 +5,8 @@ import {
   Undo2, GitCommitVertical, ShieldCheck, Flag, Camera,
 } from 'lucide-react'
 import { checkpointApi } from '@/lib/api'
-import type { CheckpointListResponse, CheckpointStep, CheckpointRepo } from '@/types/api'
+import type { CheckpointStep, CheckpointRepo } from '@/types/api'
+import { useWorkspaceCheckpoints } from '@/lib/hooks/use-workspace-checkpoints'
 import { useWorkspacePanelStore } from '@/stores/workspace-panel-store'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -52,11 +53,7 @@ export function CheckpointTimeline({ workspaceId }: Props) {
   const { t } = useTranslation('projects')
   const queryClient = useQueryClient()
 
-  const { data } = useQuery<CheckpointListResponse>({
-    queryKey: ['workspace-checkpoints', workspaceId],
-    queryFn: () => checkpointApi.timeline(workspaceId),
-    staleTime: 15_000,
-  })
+  const { data } = useWorkspaceCheckpoints(workspaceId)
 
   const revert = useMutation({
     mutationFn: (step: number) => checkpointApi.revert(workspaceId, step),

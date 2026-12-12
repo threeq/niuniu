@@ -1,10 +1,30 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { server } from '@/mocks/server-node';
 import { ChangesPanel } from './changes-panel';
 import { useWorkspacePanelStore } from '@/stores/workspace-panel-store';
+
+// The files view links out to the repository; these tests mount no router, so
+// stub Link as a plain anchor (same approach as workspace-sidebar.test.tsx).
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    children,
+    to,
+    className,
+    title,
+  }: {
+    children?: React.ReactNode;
+    to?: string;
+    className?: string;
+    title?: string;
+  }) => (
+    <a href={to} className={className} title={title}>
+      {children}
+    </a>
+  ),
+}));
 
 const HASH = 'a'.repeat(40);
 
@@ -131,11 +151,37 @@ describe('ChangesPanel commit history view', () => {
     expect(await screen.findByText('没有领先基线的提交')).toBeInTheDocument();
   });
 
-  it('shows the checkpoint timeline in its own tab', async () => {
+  it('hides the checkpoints tab when the workspace has no checkpoints', async () => {
+    renderPanel();
+
+    // The files view is up; an always-empty checkpoints view must not take a
+    // slot in the tab strip.
+    expect(await screen.findByRole('tab', { name: '文件' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: '检查点' })).not.toBeInTheDocument();
+  });
+
+  it('shows the checkpoint timeline in its own tab when checkpoints exist', async () => {
+    server.use(
+      http.get('*/api/workspaces/42/checkpoints', () =>
+        HttpResponse.json({
+          workspace_id: 42,
+          checkpoints: [
+            {
+              step: 1,
+              kind: 'manual',
+              gate_status: 'pass',
+              label: 'snapshot one',
+              created_at: '2026-12-12T10:00:00Z',
+              repos: [],
+            },
+          ],
+        }),
+      ),
+    );
     renderPanel();
 
     fireEvent.click(await screen.findByRole('tab', { name: '检查点' }));
 
-    expect(await screen.findByText('暂无检查点')).toBeInTheDocument();
+    expect(await screen.findByText('snapshot one')).toBeInTheDocument();
   });
 });
