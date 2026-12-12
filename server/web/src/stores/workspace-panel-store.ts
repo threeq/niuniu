@@ -17,6 +17,19 @@ export type ContentViewerTarget =
   // rather than at the top of the file.
   | { kind: 'file'; path: string; title?: string; line?: number }
   | { kind: 'diff'; repo: string; path: string }
+  // One file's diff as introduced by a specific commit in a worktree. `repo` is
+  // the display name (DiffViewer breadcrumb); `worktree` is the worktree
+  // directory name the commit endpoints address. The commit's full per-file
+  // diff is cached under the same query key as the history view, so opening a
+  // file costs no extra request.
+  | {
+      kind: 'commit-diff';
+      repo: string;
+      worktree: string;
+      commit: string;
+      shortHash: string;
+      path: string;
+    }
   // Autohost 安全网: one file's diff inside a hidden-ref checkpoint step. checkpointId
   // is the per-repo checkpoint row id; path selects the file within that step's diff.
   | { kind: 'checkpoint-diff'; checkpointId: number; path: string; repoName: string; step: number }
@@ -94,6 +107,10 @@ const VALID_PANELS: ReadonlySet<string> = new Set([
 function sameTarget(a: ContentViewerTarget | null, b: ContentViewerTarget): boolean {
   if (!a || a.kind !== b.kind) return false;
   if (a.kind === 'diff' && b.kind === 'diff') return a.repo === b.repo && a.path === b.path;
+  if (a.kind === 'commit-diff' && b.kind === 'commit-diff')
+    return (
+      a.worktree === b.worktree && a.commit === b.commit && a.path === b.path
+    );
   if (a.kind === 'checkpoint-diff' && b.kind === 'checkpoint-diff')
     return a.checkpointId === b.checkpointId && a.path === b.path;
   // A file re-opened at a DIFFERENT line is a new target, not a re-click: two

@@ -67,6 +67,11 @@ export interface DiffFileRow extends WorkspaceFileDiff {
 export interface RepoDiffGroup {
   /** Repository display name (the diff map key). */
   name: string;
+  /**
+   * Worktree directory name (basename of worktreePath). The commit-history
+   * endpoints address worktrees by directory name, not by repository name.
+   */
+  worktreeName: string;
   /** Repository id, when resolvable — for the on-demand line-level diff load. */
   repoId: string | null;
   /** Baseline branch this repo is diffed against (base...HEAD). */
@@ -169,6 +174,9 @@ export function useWorkspaceDiff(workspaceId: string): WorkspaceDiffData {
         }));
         return {
           name: g.name,
+          worktreeName: g.worktree_path
+            ? (g.worktree_path.split(/[\\/]/).filter(Boolean).pop() ?? g.name)
+            : g.name,
           repoId: g.repository_id > 0 ? String(g.repository_id) : null,
           baseBranch: g.base_branch ?? '',
           currentBranch: g.current_branch ?? '',

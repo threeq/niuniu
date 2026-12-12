@@ -1791,6 +1791,42 @@ func (h *WorkspaceHandler) GetWorktreeCommitDetail(c *gin.Context) {
 	c.JSON(http.StatusOK, detail)
 }
 
+// GetWorktreeCommitDiff returns the structured diff a single commit introduced
+// in a worktree, file by file — what the commit history view renders.
+func (h *WorkspaceHandler) GetWorktreeCommitDiff(c *gin.Context) {
+	userID := c.GetInt64("auth_user_id")
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		BadRequest(c, "invalid workspace ID")
+		return
+	}
+	if userID > 0 && h.Authz != nil {
+		if _, err := h.Authz.CanAccessWorkspace(c.Request.Context(), userID, id); err != nil {
+			writeAuthzError(c, err)
+			return
+		}
+	}
+
+	name := c.Param("name")
+	hash := c.Param("hash")
+
+	// Validate hash is a hex string to prevent argument injection
+	for _, ch := range hash {
+		if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')) {
+			BadRequest(c, "invalid commit hash")
+			return
+		}
+	}
+
+	diff, err := h.Svc.GetWorktreeCommitDiff(c.Request.Context(), id, name, hash)
+	if err != nil {
+		slog.Warn("GetWorktreeCommitDiff failed", "id", id, "name", name, "hash", hash, "error", err)
+		InternalError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, diff)
+}
+
 func (h *WorkspaceHandler) Archive(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)

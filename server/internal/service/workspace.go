@@ -2245,6 +2245,23 @@ func (s *WorkspaceService) GetWorktreeCommitDetail(ctx context.Context, workspac
 	return git.GetCommitDetail(worktreePath, commitHash)
 }
 
+// GetWorktreeCommitDiff returns the structured per-file diff a single commit
+// introduced. The commit history view renders it with the same DiffViewer as
+// workspace diffs, so no client ever parses a unified patch itself.
+func (s *WorkspaceService) GetWorktreeCommitDiff(ctx context.Context, workspaceID int64, worktreeName, commitHash string) ([]git.FileDiff, error) {
+	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("workspace not found: %w", err)
+	}
+
+	worktreePath := filepath.Join(ws.Path, ".worktrees", worktreeName)
+	if _, err := os.Stat(worktreePath); os.IsNotExist(err) {
+		return nil, fmt.Errorf("worktree not found: %s", worktreePath)
+	}
+
+	return git.CommitDiff(worktreePath, commitHash)
+}
+
 // WorkspaceRepoWithDetails holds a worktree with its repository details
 type WorkspaceRepoWithDetails struct {
 	ID           int64  `json:"id"`

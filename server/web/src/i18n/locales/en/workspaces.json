@@ -463,6 +463,15 @@
       "expandRepo": "Expand",
       "commitHint": "All {{count}} commit(s) in this session are included",
       "noChanges": "No changes",
+      "viewFiles": "Files",
+      "viewCommits": "Commits",
+      "commits": {
+        "commitCount": "{{count}} commits",
+        "empty": "No commits ahead of base",
+        "loadFailed": "Failed to load commits",
+        "diffLoadFailed": "Failed to load the commit's files",
+        "noFiles": "This commit has no file changes"
+      },
       "syncFromBranchTitle": "Sync latest code",
       "syncFromBranchPickerTitle": "Pick a branch to merge in",
       "syncFromBranchSearchPlaceholder": "Search branches...",

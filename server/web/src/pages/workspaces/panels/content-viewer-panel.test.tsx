@@ -158,6 +158,50 @@ describe('CodeView preview tab (diff-opened files)', () => {
   });
 });
 
+describe('commit diff view', () => {
+  it('renders the file diff introduced by a commit', async () => {
+    const hash = 'a'.repeat(40);
+    server.use(
+      http.get(`*/api/workspaces/w1/worktrees/acme-main/commits/${hash}/diff`, () =>
+        HttpResponse.json([
+          {
+            path: 'src/app.ts',
+            status: 'modified',
+            additions: 1,
+            deletions: 1,
+            hunks: [
+              hunk([
+                { type: 'delete', content: 'old line', old_line: 1 },
+                { type: 'add', content: 'new line', new_line: 1 },
+              ]),
+            ],
+          },
+        ]),
+      ),
+    );
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <ContentViewerPanel
+          workspaceId="w1"
+          target={{
+            kind: 'commit-diff',
+            repo: 'acme',
+            worktree: 'acme-main',
+            commit: hash,
+            shortHash: 'aaaaaaa',
+            path: 'src/app.ts',
+          }}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText(/new line/)).toBeInTheDocument();
+    expect(screen.getByText('aaaaaaa')).toBeInTheDocument();
+  });
+});
+
 describe('diff view download', () => {
   it('downloads the underlying working-tree file from the diff toolbar', async () => {
     const user = userEvent.setup();
