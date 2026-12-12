@@ -165,16 +165,6 @@ func (c Computer) ExecuteWithImages(_ context.Context, input json.RawMessage) (s
 	return fmt.Sprintf("%s ok", in.Action), nil, nil
 }
 
-// IsReadOnly implements ReadOnlyInput: enumerating windows only observes; it
-// never changes the desktop, so it can run without the mutation gate.
-func (Computer) IsReadOnly(input json.RawMessage) bool {
-	var in computerInput
-	if err := json.Unmarshal(input, &in); err != nil {
-		return false
-	}
-	return strings.EqualFold(strings.TrimSpace(in.Action), "windows")
-}
-
 // computerWindowList serializes the visible-window observation as JSON. The
 // payload is always an object (never a bare array) so the untrusted marker and
 // note travel with the data the model reads.

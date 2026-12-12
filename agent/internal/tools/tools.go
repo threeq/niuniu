@@ -26,14 +26,6 @@ type ImageResult interface {
 	ExecuteWithImages(ctx context.Context, input json.RawMessage) (string, []model.Block, error)
 }
 
-// ReadOnlyInput is an optional interface for tools whose risk depends on the
-// requested action. A tool that reports true for an invocation only observes
-// (e.g. Computer action=windows), so the loop may run it without the mutation
-// permission gate. Anything unrecognized must return false.
-type ReadOnlyInput interface {
-	IsReadOnly(input json.RawMessage) bool
-}
-
 // Registry maps tool names to implementations and holds the ToolDef list
 // sent to the model.
 type Registry struct {

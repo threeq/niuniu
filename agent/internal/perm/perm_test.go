@@ -31,6 +31,28 @@ func TestPolicyHeadless(t *testing.T) {
 	}
 }
 
+func TestIsObservationOnly(t *testing.T) {
+	cases := []struct {
+		tool  string
+		input string
+		want  bool
+	}{
+		{"Computer", `{"action":"windows"}`, true},
+		{"Computer", `{"action":"WINDOWS"}`, true},
+		{"Computer", `{"action":"screenshot"}`, false},
+		{"Computer", `{"action":"click","x":1,"y":2}`, false},
+		{"Computer", `{}`, false},
+		{"Computer", `not json`, false},
+		{"Bash", `{"action":"windows"}`, false},
+		{"Unknown", `{"action":"windows"}`, false},
+	}
+	for _, tc := range cases {
+		if got := IsObservationOnly(tc.tool, []byte(tc.input)); got != tc.want {
+			t.Errorf("IsObservationOnly(%s, %s) = %v, want %v", tc.tool, tc.input, got, tc.want)
+		}
+	}
+}
+
 func TestAllowAllChecker(t *testing.T) {
 	c := AllowAllChecker()
 	for _, name := range []string{"Write", "Bash", "LS", "Anything"} {

@@ -79,25 +79,6 @@ func TestComputerWindowsAction(t *testing.T) {
 	}
 }
 
-func TestComputerIsReadOnly(t *testing.T) {
-	cases := []struct {
-		input string
-		want  bool
-	}{
-		{`{"action":"windows"}`, true},
-		{`{"action":"WINDOWS"}`, true},
-		{`{"action":"screenshot"}`, false},
-		{`{"action":"click","x":1,"y":2}`, false},
-		{`{}`, false},
-		{`not json`, false},
-	}
-	for _, tc := range cases {
-		if got := (Computer{}).IsReadOnly(json.RawMessage(tc.input)); got != tc.want {
-			t.Errorf("IsReadOnly(%s) = %v, want %v", tc.input, got, tc.want)
-		}
-	}
-}
-
 func TestKeyComboParsing(t *testing.T) {
 	mods, key := keyCombo("Ctrl+Shift+S")
 	if key != "s" {

@@ -25,8 +25,6 @@ func (w *windowTool) Execute(_ context.Context, _ json.RawMessage) (string, erro
 	return "windows", nil
 }
 
-func (w *windowTool) IsReadOnly(json.RawMessage) bool { return true }
-
 type denyChecker struct{}
 
 func (denyChecker) Check(string, bool) perm.Decision { return perm.Deny }
