@@ -17,9 +17,12 @@ const (
 	Ask
 )
 
-// Checker decides whether a tool may run.
+// Checker decides whether a tool may run. observationOnly reports that this
+// particular invocation was classified as read-only by the tool itself
+// (tools.ReadOnlyInput); a checker may use it to skip mutation approval. A
+// Deny the checker returns is final — the caller never overrides it.
 type Checker interface {
-	Check(toolName string) Decision
+	Check(toolName string, observationOnly bool) Decision
 }
 
 // writeTools are the mutating tools — everything else is read-only/safe.
@@ -45,11 +48,11 @@ func NewPolicy(approveAll bool) *Policy { return &Policy{ApproveAll: approveAll}
 
 // Check implements Checker. Without ApproveAll, headless mode has nobody to
 // ask, so Ask degrades to Deny with a clear message to the model.
-func (p *Policy) Check(toolName string) Decision {
+func (p *Policy) Check(toolName string, observationOnly bool) Decision {
 	if !IsWrite(toolName) {
 		return Allow
 	}
-	if p.ApproveAll {
+	if observationOnly || p.ApproveAll {
 		return Allow
 	}
 	return Deny
@@ -62,7 +65,7 @@ const DenyMessage = "ERROR: permission denied — tool modifies the system and m
 // AllowAll is the checker that approves everything (library default).
 type allowAll struct{}
 
-func (allowAll) Check(string) Decision { return Allow }
+func (allowAll) Check(string, bool) Decision { return Allow }
 
 // AllowAllChecker approves every tool.
 func AllowAllChecker() Checker { return allowAll{} }

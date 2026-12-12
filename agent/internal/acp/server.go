@@ -448,9 +448,13 @@ func (r *promptRun) onEvent(e loop.Event) {
 	}
 }
 
-// Check implements perm.Checker: read-only tools pass; mutating tools are
-// escalated to the client via session/request_permission.
-func (r *promptRun) Check(toolName string) perm.Decision {
+// Check implements perm.Checker: read-only tools and observation-only
+// invocations pass; mutating tools are escalated to the client via
+// session/request_permission.
+func (r *promptRun) Check(toolName string, observationOnly bool) perm.Decision {
+	if observationOnly {
+		return perm.Allow
+	}
 	// Default: allow everything. The niuniu server / desktop app is a local
 	// single-user host — mutating tools run without per-call approval,
 	// matching claude's bypassPermissions contract. The ACP approval flow is
