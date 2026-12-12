@@ -536,6 +536,9 @@ export const api = {
   getWorktreeCommitDetail: (workspaceId: string, name: string, hash: string): Promise<CommitDetail> =>
     api.get<CommitDetail>(`/workspaces/${workspaceId}/worktrees/${name}/commits/${hash}`),
 
+  getWorktreeCommitDiff: (workspaceId: string, name: string, hash: string): Promise<GitFileDiff[]> =>
+    api.get<GitFileDiff[]>(`/workspaces/${workspaceId}/worktrees/${name}/commits/${hash}/diff`),
+
   updateIssueLifecycle: (issueId: number, data: UpdateLifecycleData) =>
     api.put<Issue>(`/issues/${issueId}/lifecycle`, data),
 

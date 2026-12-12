@@ -463,6 +463,15 @@
       "expandRepo": "展開",
       "commitHint": "本會話 {{count}} 次提交已全部包含",
       "noChanges": "暫無變更",
+      "viewFiles": "檔案",
+      "viewCommits": "提交",
+      "commits": {
+        "commitCount": "{{count}} 個提交",
+        "empty": "沒有領先基線的提交",
+        "loadFailed": "載入提交失敗",
+        "diffLoadFailed": "載入提交檔案變更失敗",
+        "noFiles": "該提交沒有檔案變更"
+      },
       "syncFromBranchTitle": "同步最新程式碼",
       "syncFromBranchPickerTitle": "選擇要合併的分支",
       "syncFromBranchSearchPlaceholder": "搜尋分支...",

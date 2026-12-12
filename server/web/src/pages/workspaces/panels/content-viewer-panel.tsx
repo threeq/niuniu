@@ -96,6 +96,14 @@ export function ContentViewerPanel({ workspaceId, target }: ContentViewerPanelPr
           {dirPart && <span className="min-w-0 truncate text-muted-foreground">{dirPart}</span>}
           <span className="shrink-0 text-foreground">{filePart}</span>
         </span>
+        {target.kind === 'commit-diff' && (
+          <span
+            className="shrink-0 rounded-md bg-muted px-1.5 py-px font-mono text-[10px] text-muted-foreground"
+            title={target.commit}
+          >
+            {target.shortHash}
+          </span>
+        )}
         {/* Files and diagrams (excalidraw/drawio) can be submitted as an
             artifact or downloaded straight from the viewer header. */}
         {(target.kind === 'file' || target.kind === 'canvas' || target.kind === 'drawio') && (
@@ -135,6 +143,15 @@ export function ContentViewerPanel({ workspaceId, target }: ContentViewerPanelPr
         )}
         {target.kind === 'diff' && (
           <CodeView workspaceId={workspaceId} repo={target.repo} relPath={path} allowDiff showDownload />
+        )}
+        {target.kind === 'commit-diff' && (
+          <CommitDiffBody
+            workspaceId={workspaceId}
+            repo={target.repo}
+            worktree={target.worktree}
+            commit={target.commit}
+            path={path}
+          />
         )}
         {target.kind === 'checkpoint-diff' && (
           <CheckpointDiffBody
@@ -252,6 +269,42 @@ function CheckpointDiffBody({
   return (
     <div className="h-full overflow-auto">
       <DiffViewer fileDiff={fd} repoName={repoName} mode="unified" disableCollapse />
+    </div>
+  );
+}
+
+/** Commit diff body: one file's diff as introduced by a specific commit. Read-only
+ *  — the commit is a historical snapshot, not the live worktree that review
+ *  comments anchor to. Shares its query key with the Changes panel's commit
+ *  history view, so expanding a commit warms the cache this body reads. */
+function CommitDiffBody({
+  workspaceId,
+  repo,
+  worktree,
+  commit,
+  path,
+}: {
+  workspaceId: string;
+  /** Repository display name (DiffViewer breadcrumb). */
+  repo: string;
+  /** Worktree directory name — what the commit endpoints address. */
+  worktree: string;
+  commit: string;
+  path: string;
+}) {
+  const { t } = useTranslation('workspaces');
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['tree-commit-diff', workspaceId, worktree, commit],
+    queryFn: () => api.getWorktreeCommitDiff(workspaceId, worktree, commit),
+    staleTime: 5 * 60_000,
+  });
+  if (isLoading) return <CenterNote>{t('panels.loading')}</CenterNote>;
+  if (error) return <CenterNote>{t('panels.changes.diff.loadError')}</CenterNote>;
+  const fd = (data ?? []).find((f) => f.path === path || f.old_path === path);
+  if (!fd) return <CenterNote>{t('panels.changes.diff.noDiff')}</CenterNote>;
+  return (
+    <div className="h-full overflow-auto">
+      <DiffViewer fileDiff={fd} repoName={repo} mode="unified" />
     </div>
   );
 }

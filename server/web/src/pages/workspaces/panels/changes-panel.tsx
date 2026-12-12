@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -24,7 +24,7 @@ import {
 import { useWorkspacePanelStore } from '@/stores/workspace-panel-store';
 import { api } from '@/lib/api';
 import { openInVSCode } from '@/lib/vscode';
-import type { WorkspaceComment } from '@/types/api';
+import type { CommitDetail, GitLogEntry, WorkspaceComment } from '@/types/api';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -34,7 +34,7 @@ import {
   type DiffFileRow,
   type RepoDiffGroup,
 } from '@/lib/hooks/use-workspace-diff';
-import { useRepoDiff } from '@/lib/hooks/use-file-diff';
+import { useRepoDiff, type GitFileDiff } from '@/lib/hooks/use-file-diff';
 import { useWorkspaceComments } from '@/lib/hooks/use-workspace-comments';
 import { buildFileTree, type TreeNode } from '@/lib/changes-file-tree';
 import { DiffViewer } from './diff-viewer';
@@ -246,6 +246,15 @@ function InlineNote({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Quiet note used inside the panel's file/commit lists. */
+function PanelNote({ children, error = false }: { children: React.ReactNode; error?: boolean }) {
+  return (
+    <div className={cn('px-3 py-2 text-[11px]', error ? 'text-destructive' : 'text-muted-foreground')}>
+      {children}
+    </div>
+  );
+}
+
 function RepoSection({
   workspaceId,
   repo,
@@ -379,6 +388,266 @@ function RepoSection({
           searching={!!q}
         />
       )}
+    </div>
+  );
+}
+
+// --- Commit history ----------------------------------------------------------
+
+/**
+ * One commit in the history list. Expanding it lazily loads the commit's full
+ * message and its per-file structured diff, then clicking a file opens that
+ * file's diff in the central viewer (which reads the same cached query).
+ */
+function CommitRow({
+  workspaceId,
+  repoName,
+  worktreeName,
+  commit,
+}: {
+  workspaceId: string;
+  /** Repository display name (DiffViewer breadcrumb). */
+  repoName: string;
+  /** Worktree directory name — what the commit endpoints address. */
+  worktreeName: string;
+  commit: GitLogEntry;
+}) {
+  const { t } = useTranslation('workspaces');
+  const [expanded, setExpanded] = useState(false);
+  const openViewer = useWorkspacePanelStore((s) => s.openContentViewer);
+  const viewerTarget = useWorkspacePanelStore((s) => s.contentViewer[workspaceId] ?? null);
+
+  const detail = useQuery<CommitDetail>({
+    queryKey: ['tree-commit-detail', workspaceId, worktreeName, commit.hash],
+    queryFn: () => api.getWorktreeCommitDetail(workspaceId, worktreeName, commit.hash),
+    enabled: expanded,
+    staleTime: 60_000,
+  });
+  const diff = useQuery<GitFileDiff[]>({
+    queryKey: ['tree-commit-diff', workspaceId, worktreeName, commit.hash],
+    queryFn: () => api.getWorktreeCommitDiff(workspaceId, worktreeName, commit.hash),
+    enabled: expanded,
+    staleTime: 5 * 60_000,
+  });
+
+  const shortHash = commit.hash.slice(0, 7);
+  const shortDate = commit.date.length >= 10 ? commit.date.slice(0, 10) : commit.date;
+
+  return (
+    <div className="border-b border-border last:border-b-0">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        title={`${commit.hash}\n${commit.date}`}
+        aria-expanded={expanded}
+        className="flex w-full flex-col gap-0.5 px-3 py-1.5 text-left transition-colors hover:bg-accent"
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          <ChevronRight
+            className={cn(
+              'h-3 w-3 shrink-0 text-muted-foreground transition-transform',
+              expanded && 'rotate-90',
+            )}
+          />
+          <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{shortHash}</span>
+          <span className="truncate text-xs text-foreground">{commit.message}</span>
+        </span>
+        <span className="flex min-w-0 items-center gap-1 pl-4 text-[10px] text-muted-foreground/80">
+          <span className="truncate">{commit.author}</span>
+          <span className="shrink-0">·</span>
+          <span className="shrink-0 tabular-nums">{shortDate}</span>
+        </span>
+      </button>
+      {expanded && (
+        <div className="border-t border-border bg-background px-2 py-1.5">
+          {/* The list already shows the subject line; only a longer body needs
+              the extra block. */}
+          {detail.data?.message && detail.data.message.trim() !== commit.message ? (
+            <pre className="mb-1 whitespace-pre-wrap break-words font-sans text-[11px] text-muted-foreground">
+              {detail.data.message.trim()}
+            </pre>
+          ) : null}
+          {diff.isLoading ? (
+            <PanelNote>{t('panels.loading')}</PanelNote>
+          ) : diff.error ? (
+            <PanelNote error>{t('panels.changes.commits.diffLoadFailed')}</PanelNote>
+          ) : (diff.data?.length ?? 0) === 0 ? (
+            <PanelNote>{t('panels.changes.commits.noFiles')}</PanelNote>
+          ) : (
+            diff.data!.map((f) => {
+              const badge = statusBadge(f.status);
+              const active =
+                viewerTarget?.kind === 'commit-diff' &&
+                viewerTarget.worktree === worktreeName &&
+                viewerTarget.commit === commit.hash &&
+                viewerTarget.path === f.path;
+              return (
+                <button
+                  key={f.path}
+                  type="button"
+                  title={f.path}
+                  onClick={() =>
+                    openViewer(workspaceId, {
+                      kind: 'commit-diff',
+                      repo: repoName,
+                      worktree: worktreeName,
+                      commit: commit.hash,
+                      shortHash,
+                      path: f.path,
+                    })
+                  }
+                  className={cn(
+                    'flex w-full items-center gap-1.5 rounded px-1 py-0.5 text-left transition-colors',
+                    active ? 'bg-brand-soft' : 'hover:bg-accent',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'grid h-4 w-4 shrink-0 place-items-center rounded text-[10px] font-semibold',
+                      badge.cls,
+                    )}
+                  >
+                    {badge.letter}
+                  </span>
+                  <span
+                    className={cn(
+                      'flex-1 truncate font-mono text-[11px]',
+                      active ? 'font-semibold text-brand' : 'text-foreground',
+                    )}
+                  >
+                    {f.path}
+                  </span>
+                  <StatChips additions={f.additions} deletions={f.deletions} />
+                </button>
+              );
+            })
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One repo's collapsible commit list (commits ahead of its base branch). */
+function CommitRepoSection({
+  workspaceId,
+  repo,
+  commits,
+  isLoading,
+  isError,
+}: {
+  workspaceId: string;
+  repo: RepoDiffGroup;
+  commits: GitLogEntry[] | undefined;
+  isLoading: boolean;
+  isError: boolean;
+}) {
+  const { t } = useTranslation('workspaces');
+  const [collapsed, setCollapsed] = useState(false);
+  const count = commits?.length ?? 0;
+
+  return (
+    <div>
+      <div className="sticky top-0 z-[1] flex items-center gap-2 border-t border-border bg-muted px-3 py-2 first:border-t-0">
+        <button
+          type="button"
+          onClick={() => setCollapsed((c) => !c)}
+          title={t(collapsed ? 'panels.changes.expandRepo' : 'panels.changes.collapseRepo')}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        >
+          <ChevronRight
+            className={cn(
+              'h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform',
+              !collapsed && 'rotate-90',
+            )}
+          />
+          <Package className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0 truncate text-[12.5px] font-semibold text-foreground">
+            {repo.name}
+          </span>
+          {repo.currentBranch && (
+            <span
+              title={t('panels.changes.repoCurrent', { branch: repo.currentBranch })}
+              className="inline-flex min-w-0 shrink items-center gap-1 rounded-md border border-border bg-background px-1.5 py-px text-[10px] text-foreground"
+            >
+              <GitBranch className="h-2.5 w-2.5 shrink-0" />
+              <span className="truncate">{repo.currentBranch}</span>
+            </span>
+          )}
+        </button>
+        {commits && (
+          <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/80">
+            {t('panels.changes.commits.commitCount', { count })}
+          </span>
+        )}
+      </div>
+      {!collapsed &&
+        (isLoading ? (
+          <PanelNote>{t('panels.loading')}</PanelNote>
+        ) : isError ? (
+          <PanelNote error>{t('panels.changes.commits.loadFailed')}</PanelNote>
+        ) : count === 0 ? (
+          <PanelNote>{t('panels.changes.commits.empty')}</PanelNote>
+        ) : (
+          commits!.map((commit) => (
+            <CommitRow
+              key={commit.hash}
+              workspaceId={workspaceId}
+              repoName={repo.name}
+              worktreeName={repo.worktreeName}
+              commit={commit}
+            />
+          ))
+        ))}
+    </div>
+  );
+}
+
+/** The "提交" view: every repo's commits ahead of its base branch. */
+function CommitsView({
+  workspaceId,
+  repos,
+  isLoading,
+}: {
+  workspaceId: string;
+  repos: RepoDiffGroup[];
+  isLoading: boolean;
+}) {
+  const { t } = useTranslation('workspaces');
+  const commitQueries = useQueries({
+    queries: repos.map((repo) => ({
+      queryKey: ['tree-commits', workspaceId, repo.worktreeName],
+      queryFn: () => api.getWorktreeCommits(workspaceId, repo.worktreeName),
+      staleTime: 15_000,
+    })),
+  });
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-8 text-xs text-muted-foreground">
+        {t('panels.loading')}
+      </div>
+    );
+  }
+  if (repos.length === 0) {
+    return (
+      <div className="flex items-center justify-center py-8 text-xs text-muted-foreground">
+        {t('panels.changes.noChanges')}
+      </div>
+    );
+  }
+  return (
+    <div>
+      {repos.map((repo, i) => (
+        <CommitRepoSection
+          key={repo.name}
+          workspaceId={workspaceId}
+          repo={repo}
+          commits={commitQueries[i]?.data}
+          isLoading={commitQueries[i]?.isLoading ?? false}
+          isError={!!commitQueries[i]?.error}
+        />
+      ))}
     </div>
   );
 }
@@ -559,6 +828,9 @@ function LocalToolbar({
 
 export function ChangesPanel({ workspaceId }: ChangesPanelProps) {
   const { t } = useTranslation('workspaces');
+  // Which view the panel shows: the working-tree file changes (default) or the
+  // commit history ahead of the base branch.
+  const [view, setView] = useState<'files' | 'commits'>('files');
   // File-list search (path filter), stored per-workspace in the panel store so
   // it survives remounts.
   const fileSearch = useWorkspacePanelStore((s) => s.changesFileSearch?.[workspaceId] ?? '');
@@ -710,15 +982,46 @@ export function ChangesPanel({ workspaceId }: ChangesPanelProps) {
         onToggleHideResolved={toggleHideResolved}
       />
 
-      {/* Autohost 安全网: per-worktree hidden-ref checkpoint timeline (collapsed by
-          default), bound to this workspace — view step diffs / one-click revert. */}
-      <CheckpointTimeline workspaceId={workspaceId} />
+      {/* Two views over the same repos: working-tree changes vs commits ahead
+          of the base branch. Commit rows expand to their message + files; the
+          files open in the central viewer like working-tree diffs do. */}
+      <div role="tablist" aria-label={t('panels.changes.title')} className="flex shrink-0 border-b border-border">
+        {(['files', 'commits'] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            aria-selected={view === v}
+            onClick={() => setView(v)}
+            className={cn(
+              '-mb-px flex-1 border-b-2 px-2 py-1.5 text-[11px] transition-colors',
+              view === v
+                ? 'border-brand font-medium text-brand'
+                : 'border-transparent text-muted-foreground hover:text-foreground',
+            )}
+          >
+            {t(v === 'files' ? 'panels.changes.viewFiles' : 'panels.changes.viewCommits')}
+          </button>
+        ))}
+      </div>
 
-      {/* File tree (+ search when many files). Clicking a file opens its diff in
-          the central content viewer; the clicked row stays highlighted. */}
-      {showSearch && searchBox}
-      <div className="min-h-0 flex-1 overflow-y-auto">{treeFileBody}</div>
-      {commitHint}
+      {view === 'files' ? (
+        <>
+          {/* Autohost 安全网: per-worktree hidden-ref checkpoint timeline (collapsed by
+              default), bound to this workspace — view step diffs / one-click revert. */}
+          <CheckpointTimeline workspaceId={workspaceId} />
+
+          {/* File tree (+ search when many files). Clicking a file opens its diff in
+              the central content viewer; the clicked row stays highlighted. */}
+          {showSearch && searchBox}
+          <div className="min-h-0 flex-1 overflow-y-auto">{treeFileBody}</div>
+          {commitHint}
+        </>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <CommitsView workspaceId={workspaceId} repos={repos} isLoading={isLoading} />
+        </div>
+      )}
     </div>
   );
 }

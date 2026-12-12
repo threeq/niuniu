@@ -1135,6 +1135,7 @@ func (s *Server) setupRoutes() {
 		// Worktree commit history
 		workspaces.GET("/:id/worktrees/:name/commits", s.workspaceHandler.GetWorktreeCommits)
 		workspaces.GET("/:id/worktrees/:name/commits/:hash", s.workspaceHandler.GetWorktreeCommitDetail)
+		workspaces.GET("/:id/worktrees/:name/commits/:hash/diff", s.workspaceHandler.GetWorktreeCommitDiff)
 
 		// Git operations on worktrees
 		workspaces.POST("/:id/worktrees/:name/commit", s.workspaceOpsHandler.Commit)
