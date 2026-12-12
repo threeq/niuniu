@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+	"time"
 
 	"github.com/niuniu-dev/niuniu/internal/store"
 	"github.com/stretchr/testify/require"
@@ -27,6 +28,28 @@ func newMemorySvc(t *testing.T) (*MemoryService, context.Context) {
 	t.Helper()
 	db := setupMemoryTestDB(t)
 	return NewMemoryService(store.New(db), db, "claude"), context.Background()
+}
+
+func TestRankMemories_TitleMatchFirst(t *testing.T) {
+	now := time.Now()
+	rows := []store.Memory{
+		{Title: "unrelated", Content: "needle appears in body", UpdatedAt: now},
+		{Title: "needle in title", Content: "no body match", UpdatedAt: now.Add(-time.Hour)},
+	}
+	rankMemories(rows, "needle")
+	require.Equal(t, "needle in title", rows[0].Title)
+	require.Equal(t, "unrelated", rows[1].Title)
+}
+
+func TestRankMemories_EmptyQueryKeepsOrder(t *testing.T) {
+	now := time.Now()
+	rows := []store.Memory{
+		{Title: "a", UpdatedAt: now},
+		{Title: "b", UpdatedAt: now.Add(-time.Hour)},
+	}
+	rankMemories(rows, "  ")
+	require.Equal(t, "a", rows[0].Title)
+	require.Equal(t, "b", rows[1].Title)
 }
 
 func TestMemory_CreateRecordsProvenance(t *testing.T) {

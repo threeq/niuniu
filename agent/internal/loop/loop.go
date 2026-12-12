@@ -291,7 +291,11 @@ func (s *Session) PromptBlocks(ctx context.Context, userBlocks []model.Block, op
 // execToolUse executes one tool_use with permission gating and error
 // backfill, emitting the matching events.
 func (s *Session) execToolUse(ctx context.Context, use model.Block, opts Options, emit func(Event)) model.Block {
-	decision := opts.Perms.Check(use.Name)
+	// The invocation's risk is classified centrally (perm owns both the
+	// mutating tool list and the verified observation actions), then reported
+	// to the checker, which may skip mutation approval. The decision itself is
+	// the checker's: nothing here overrides a Deny.
+	decision := opts.Perms.Check(use.Name, perm.IsObservationOnly(use.Name, use.Input))
 	if decision == perm.Ask {
 		// No interactive escalation is wired in this context; treat like a
 		// denial (the ACP server never uses a plain Ask).

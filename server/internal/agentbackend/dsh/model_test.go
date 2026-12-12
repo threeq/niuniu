@@ -82,16 +82,25 @@ func TestSelectModelOptionWhitespaceTolerated(t *testing.T) {
 	assert.Equal(t, value, got)
 }
 
-// TestParseConfigOptionsRealDSHShape pins the wire shape T6 reports for DSH:
-// {id, name, category, options:[{value, name}]}. The selectable list lives in
-// `options`, not `values`.
+// TestParseConfigOptionsRealDSHShape pins DSH's real model option shape. The
+// `model` option is GROUPED: options[].group carries a provider name and
+// options[].options carries that provider's models. A previous flat parser
+// mistook the group name "DeepSeek" for a model value.
 func TestParseConfigOptionsRealDSHShape(t *testing.T) {
 	raw := []byte(`[
-		{"id":"model","name":"Model","category":"model","options":[
-			{"value":"[\"niuniu-p12\",\"glm-5.1\"]","name":"GLM-5.1"},
-			{"value":"[\"niuniu-p13\",\"glm-5.1\"]","name":"GLM-5.1 (backup)"}
+		{"id":"model","name":"Model","category":"model","type":"select",
+		 "currentValue":"[\"deepseek-official\",\"deepseek-flash\"]",
+		 "options":[
+			{"group":"deepseek-official","name":"DeepSeek","options":[
+				{"value":"[\"deepseek-official\",\"deepseek-flash\"]","name":"deepseek-flash"}
+			]},
+			{"group":"niuniu-p13","name":"Zhipu","options":[
+				{"value":"[\"niuniu-p13\",\"glm-5.1\"]","name":"GLM-5.1"}
+			]}
 		]},
-		{"id":"reasoning_effort","name":"Reasoning","category":"model","options":[
+		{"id":"reasoning_effort","name":"Reasoning effort","category":"thought_level","type":"select",
+		 "currentValue":"high","options":[
+			{"value":"off","name":"Off"},
 			{"value":"high","name":"High"}
 		]}
 	]`)
@@ -101,10 +110,19 @@ func TestParseConfigOptionsRealDSHShape(t *testing.T) {
 	assert.Equal(t, "model", opts[0].ID)
 	assert.Equal(t, "model", opts[0].Category)
 	require.Len(t, opts[0].Options, 2)
+	require.Len(t, opts[0].values(), 2)
 
 	got, ok := SelectModelOption(opts, 13, "glm-5.1")
 	require.True(t, ok)
 	assert.Equal(t, `["niuniu-p13","glm-5.1"]`, got)
+
+	got, ok = SelectModelOptionByRoute(opts, "deepseek-official", "deepseek-flash")
+	require.True(t, ok)
+	assert.Equal(t, `["deepseek-official","deepseek-flash"]`, got)
+
+	effort, ok := SelectOptionValue(opts, ReasoningEffortConfigID, "high")
+	require.True(t, ok)
+	assert.Equal(t, "high", effort)
 }
 
 func processPID(b *Backend) int {

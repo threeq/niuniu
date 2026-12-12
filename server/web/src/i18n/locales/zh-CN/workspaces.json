@@ -568,6 +568,8 @@
       "rateLimit5h": "5 小时限流",
       "rateResetsAt": "{{time}} 重置",
       "contextWindow": "上下文窗口",
+      "compactWarningHint": "当前引擎不支持自动压缩。请尽快新建会话，先让 agent 输出交接摘要，再在新会话中继续。",
+      "compactCriticalHint": "上下文已接近上限。请立即新建会话：让 agent 输出交接摘要后，在新会话中继续任务。",
       "claudeAccountFollow": "（默认）",
       "claudeAccountTooltip": "Claude 账号：{{name}}",
       "resizeHandle": "拖动调整输入框高度",

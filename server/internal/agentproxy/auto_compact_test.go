@@ -463,6 +463,80 @@ func TestGetClaudeStatus_DenominatorTracksConfiguredBudget(t *testing.T) {
 	}
 }
 
+func TestCompactionWarningLevel(t *testing.T) {
+	cases := []struct {
+		pct  float64
+		want string
+	}{
+		{0, ""}, {69.9, ""}, {70, "warning"}, {84.9, "warning"}, {85, "critical"}, {100, "critical"},
+	}
+	for _, tc := range cases {
+		if got := compactionWarningLevel(tc.pct); got != tc.want {
+			t.Fatalf("compactionWarningLevel(%.1f) = %q, want %q", tc.pct, got, tc.want)
+		}
+	}
+}
+
+// The capability matrix: Claude compacts automatically; engines without the
+// native command report "manual" and surface 70/85% warnings instead of being
+// silently left to overflow.
+func TestCompactionMode_EngineMatrix(t *testing.T) {
+	ctx := context.Background()
+
+	claude, _ := newCondTestSession(t)
+	claude.cliType = "claude"
+	if got := claude.compactionMode(ctx); got != "auto" {
+		t.Fatalf("claude mode = %q, want auto", got)
+	}
+
+	codex, q := newCondTestSession(t)
+	codex.cliType = "codex"
+	if got := codex.compactionMode(ctx); got != "manual" {
+		t.Fatalf("codex mode = %q, want manual", got)
+	}
+	// Opting an engine into the native command flips it to auto.
+	setWorkspaceEnv(t, q, codex.workspaceID, "NIUNIU_AUTO_COMPACT_ENGINES", "claude,codex")
+	if got := codex.compactionMode(ctx); got != "auto" {
+		t.Fatalf("opted-in codex mode = %q, want auto", got)
+	}
+
+	// Disabling the global switch forces manual even for Claude.
+	off, q2 := newCondTestSession(t)
+	off.cliType = "claude"
+	setWorkspaceEnv(t, q2, off.workspaceID, "NIUNIU_AUTO_COMPACT", "0")
+	if got := off.compactionMode(ctx); got != "manual" {
+		t.Fatalf("claude with auto off mode = %q, want manual", got)
+	}
+}
+
+func TestGetClaudeStatus_ManualEngineWarns(t *testing.T) {
+	s, q := newCondTestSession(t)
+	s.cliType = "codex"
+	ctx := context.Background()
+	setWorkspaceEnv(t, q, s.workspaceID, "NIUNIU_AUTO_COMPACT_BUDGET", "100000")
+
+	setContext(s, 70000)
+	st := s.GetClaudeStatus(ctx)
+	if st.ContextWindow == nil || st.ContextWindow.CompactionMode != "manual" || st.ContextWindow.WarningLevel != "warning" {
+		t.Fatalf("70%% manual engine should warn, got %+v", st.ContextWindow)
+	}
+
+	setContext(s, 85000)
+	st = s.GetClaudeStatus(ctx)
+	if st.ContextWindow.WarningLevel != "critical" {
+		t.Fatalf("85%% manual engine should be critical, got %+v", st.ContextWindow)
+	}
+
+	// Claude (auto engine) is not nagged by the manual warning tier.
+	claude, _ := newCondTestSession(t)
+	claude.cliType = "claude"
+	setContext(claude, 850000)
+	st = claude.GetClaudeStatus(ctx)
+	if st.ContextWindow.CompactionMode != "auto" || st.ContextWindow.WarningLevel != "" {
+		t.Fatalf("auto engine should not emit manual warnings, got %+v", st.ContextWindow)
+	}
+}
+
 func TestContextWindowSize(t *testing.T) {
 	cases := []struct {
 		model string

@@ -40,6 +40,17 @@ const (
 	// command accepts, steering the summary toward what matters for resuming work.
 	autoCompactCommand = "/compact 请保留关键决策、改动过的文件路径、未完成的任务状态与重要上下文，简明扼要，省略无关的中间过程。"
 
+	// autoCompactDefaultEngines is the engine allowlist for injecting the native
+	// /compact command. Only Claude supports it today; users can opt other
+	// engines in via NIUNIU_AUTO_COMPACT_ENGINES if their CLI grows the command.
+	autoCompactDefaultEngines = "claude"
+
+	// Warning thresholds shown to the user when automatic compaction is not
+	// available for the engine. They deliberately sit below the hard limit so
+	// there is room to start a fresh session / hand off before overflow.
+	compactWarnPercent     = 70
+	compactCriticalPercent = 85
+
 	// autoCompactNoticeMsg is the transient (non-persisted) ping shown when an
 	// automatic compaction fires, so the user understands the /compact system
 	// message was injected by niuniu rather than typed by them. Leads with ♻️.
@@ -50,6 +61,54 @@ const (
 // workspace. Default on; set workspace env NIUNIU_AUTO_COMPACT=0 to disable.
 func (s *WorkspaceSession) autoCompactEnabled(ctx context.Context) bool {
 	return s.readAutohostIntEnv(ctx, "NIUNIU_AUTO_COMPACT", 1) != 0
+}
+
+// compactCLIType normalizes the session's engine for the capability matrix.
+// Tests construct sessions without a cliType; production sessions default to
+// "claude" via normalizedCliType.
+func (s *WorkspaceSession) compactCLIType() string {
+	if s.cliType == "" {
+		return "claude"
+	}
+	return s.cliType
+}
+
+// autoCompactEngineAllowed reports whether the engine is on the allowlist for
+// injecting the CLI-native /compact command. Default: Claude only. An explicit
+// NIUNIU_AUTO_COMPACT_ENGINES (comma-separated) can opt other engines in.
+func (s *WorkspaceSession) autoCompactEngineAllowed(ctx context.Context) bool {
+	list := s.readAutohostStringEnv(ctx, "NIUNIU_AUTO_COMPACT_ENGINES", autoCompactDefaultEngines)
+	cli := s.compactCLIType()
+	for _, e := range strings.Split(list, ",") {
+		if strings.EqualFold(strings.TrimSpace(e), cli) {
+			return true
+		}
+	}
+	return false
+}
+
+// compactionMode returns "auto" when this session can compact its own context
+// (native command injected by maybeAutoCompact), otherwise "manual". Manual
+// engines still get 70/85% warnings in the status payload so the UI can prompt
+// the user to start a fresh session before the window overflows.
+func (s *WorkspaceSession) compactionMode(ctx context.Context) string {
+	if s.autoCompactEnabled(ctx) && s.autoCompactEngineAllowed(ctx) {
+		return "auto"
+	}
+	return "manual"
+}
+
+// compactionWarningLevel maps context occupancy to a warning tier. Only useful
+// for manual engines; automatic ones are already handling the pressure.
+func compactionWarningLevel(pct float64) string {
+	switch {
+	case pct >= compactCriticalPercent:
+		return "critical"
+	case pct >= compactWarnPercent:
+		return "warning"
+	default:
+		return ""
+	}
 }
 
 // autoCompactBudget returns the context-window token budget. Resolution order:
@@ -121,13 +180,10 @@ func shouldAutoCompact(occupancy, budget, percent int, suppressed bool) bool {
 // in the running CLI, occupancy stays high, the flag stays set, and we simply
 // never compact again this session — one wasted turn, never a loop.
 func (s *WorkspaceSession) maybeAutoCompact(ctx context.Context) (bool, string) {
-	// Codex has no /compact command. Qwen Code (Gemini-CLI lineage) does not use
-	// Claude's /compact either, so injecting it would burn a turn on an
-	// unrecognized command; its own context management is a PoC follow-up.
-	if s.cliType == "codex" || s.cliType == "qwen" || s.cliType == "omp" || s.cliType == "goose" || s.cliType == "cursor" || s.cliType == "niuniu" {
-		return false, ""
-	}
-	if !s.autoCompactEnabled(ctx) {
+	// Only engines on the allowlist speak the CLI-native /compact command.
+	// Others (Codex/Qwen/DSH/...) get the manual warning path instead of a
+	// wasted turn on an unrecognized command.
+	if !s.autoCompactEnabled(ctx) || !s.autoCompactEngineAllowed(ctx) {
 		return false, ""
 	}
 	budget := s.autoCompactBudget(ctx)

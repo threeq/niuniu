@@ -75,7 +75,7 @@ func registerDataProxyTools(s *server.MCPServer, api *apiClient) {
 			if err != nil {
 				return mcp.NewToolResultError(extractWriteDisabledMessage(err.Error())), nil
 			}
-			return mcp.NewToolResultText(string(data)), nil
+			return mcp.NewToolResultText(spillToolResult(api, string(data))), nil
 		},
 	)
 

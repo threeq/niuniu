@@ -4,6 +4,11 @@
 // mode, or escalated to the client via ACP request_permission.
 package perm
 
+import (
+	"encoding/json"
+	"strings"
+)
+
 // Decision is the outcome of a permission check.
 type Decision int
 
@@ -17,9 +22,12 @@ const (
 	Ask
 )
 
-// Checker decides whether a tool may run.
+// Checker decides whether a tool may run. observationOnly reports that this
+// particular invocation was classified as read-only (IsObservationOnly); a
+// checker may use it to skip mutation approval. A Deny the checker returns is
+// final — the caller never overrides it.
 type Checker interface {
-	Check(toolName string) Decision
+	Check(toolName string, observationOnly bool) Decision
 }
 
 // writeTools are the mutating tools — everything else is read-only/safe.
@@ -33,6 +41,30 @@ var writeTools = map[string]bool{
 // IsWrite reports whether the named tool can mutate the system.
 func IsWrite(toolName string) bool { return writeTools[toolName] }
 
+// observationOnlyActions maps a mutating tool to the one action verified to
+// only observe. Kept here next to writeTools so the risk classification has a
+// single owner: a tool cannot widen its own read-only surface by self-reporting.
+var observationOnlyActions = map[string]string{
+	"Computer": "windows",
+}
+
+// IsObservationOnly reports whether this invocation is the verified
+// observation action of a mutating tool. Anything else — unknown tool,
+// unparsable input, absent or different action — is not observation-only.
+func IsObservationOnly(toolName string, input json.RawMessage) bool {
+	want, ok := observationOnlyActions[toolName]
+	if !ok {
+		return false
+	}
+	var in struct {
+		Action string `json:"action"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(in.Action), want)
+}
+
 // Policy is a static rule set. Headless mode uses it; ACP uses an
 // interactive checker instead.
 type Policy struct {
@@ -45,11 +77,11 @@ func NewPolicy(approveAll bool) *Policy { return &Policy{ApproveAll: approveAll}
 
 // Check implements Checker. Without ApproveAll, headless mode has nobody to
 // ask, so Ask degrades to Deny with a clear message to the model.
-func (p *Policy) Check(toolName string) Decision {
+func (p *Policy) Check(toolName string, observationOnly bool) Decision {
 	if !IsWrite(toolName) {
 		return Allow
 	}
-	if p.ApproveAll {
+	if observationOnly || p.ApproveAll {
 		return Allow
 	}
 	return Deny
@@ -62,7 +94,7 @@ const DenyMessage = "ERROR: permission denied — tool modifies the system and m
 // AllowAll is the checker that approves everything (library default).
 type allowAll struct{}
 
-func (allowAll) Check(string) Decision { return Allow }
+func (allowAll) Check(string, bool) Decision { return Allow }
 
 // AllowAllChecker approves every tool.
 func AllowAllChecker() Checker { return allowAll{} }

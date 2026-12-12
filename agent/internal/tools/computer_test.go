@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -13,10 +14,13 @@ func TestComputerDef(t *testing.T) {
 		t.Fatalf("name = %q", def.Name)
 	}
 	schema := string(def.InputSchema)
-	for _, action := range []string{"screenshot", "move", "click", "scroll", "type", "key"} {
+	for _, action := range []string{"windows", "screenshot", "move", "click", "scroll", "type", "key"} {
 		if !strings.Contains(schema, `"`+action+`"`) {
 			t.Errorf("schema missing action %q", action)
 		}
+	}
+	if !strings.Contains(schema, `"window"`) {
+		t.Errorf("schema missing window capture parameter")
 	}
 	// Screenshot output is fixed under .niuniu/computer; model-supplied paths
 	// would allow arbitrary file overwrite.
@@ -39,6 +43,8 @@ func TestComputerValidation(t *testing.T) {
 		{"scroll zero", `{"action":"scroll"}`, "scroll requires a non-zero amount"},
 		{"type empty", `{"action":"type"}`, "type requires text"},
 		{"key empty", `{"action":"key"}`, "key requires a key combo"},
+		{"window zero", `{"action":"screenshot","window":0}`, "non-zero id"},
+		{"window and region", `{"action":"screenshot","window":12,"width":10,"height":10}`, "not both"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -47,6 +53,29 @@ func TestComputerValidation(t *testing.T) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestComputerWindowsAction(t *testing.T) {
+	out, err := (Computer{}).Execute(context.Background(), json.RawMessage(`{"action":"windows"}`))
+	if runtime.GOOS != "windows" {
+		if err == nil || !strings.Contains(err.Error(), "Windows only") {
+			t.Fatalf("non-Windows windows action: out=%q err=%v, want Windows-only error", out, err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatalf("windows action: %v", err)
+	}
+	var res windowListResult
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("output is not JSON: %v\n%s", err, out)
+	}
+	if !res.UntrustedObservation || res.Note == "" {
+		t.Errorf("observation must be marked untrusted: %+v", res)
+	}
+	if res.Count != len(res.Windows) {
+		t.Errorf("count = %d, len(windows) = %d", res.Count, len(res.Windows))
 	}
 }
 
