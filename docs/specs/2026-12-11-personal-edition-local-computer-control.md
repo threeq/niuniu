@@ -501,6 +501,20 @@ desktop-v2/src/computer/
 
 ## 10. 分阶段落地
 
+### 10.0 现状：引擎侧已落地的只读切片
+
+在本方案的服务端/桌面端通道建设之前，自研引擎 `agent/` 已先行落地了不依赖 helper 的只读观察部分，用于验证工具 API 与提示注入防护：
+
+| 能力 | 落地位置 | 状态 |
+|------|----------|------|
+| 可见窗口枚举（id/标题/类名/PID/进程/边界/焦点/最小化） | `agent/internal/tools/computer_windows.go`（`EnumWindows`） | 已实现，仅 Windows |
+| 指定窗口截图（`PrintWindow` 优先，区域回退） | 同上（`computerCaptureWindow`） | 已实现，仅 Windows |
+| 不可信观察标记 | `windowListResult.untrusted_observation` + 截图文本附注 | 已实现 |
+| 只读动作免变更审批 | `tools.ReadOnlyInput` + `loop.execToolUse` | 已实现 |
+| 按应用授权、审计、AX 树、前台校验 | — | 未实现，依赖 Phase 0/1 的 `computerhost` |
+
+因此 Phase 0 剩余的实质工作是：设置开关、桌面端 `computerhost`（AX 树 + 服务端通道）、服务端 `ComputerService`、`computer-use` 工具组投影与审计；窗口枚举与截图可直接复用上述引擎实现。
+
 ### Phase 0：只读观察 MVP（Windows）
 
 **目标**：验证“agent 能看见并描述本机界面”，不开放输入。
