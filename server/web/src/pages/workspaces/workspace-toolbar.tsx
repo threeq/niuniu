@@ -6,6 +6,7 @@ import { useWorkspacePanelStore, type PanelId } from '@/stores/workspace-panel-s
 import { useConfigStore } from '@/stores/config-store';
 import { Button } from '@/components/ui/button';
 import { useExtractMemory, useExtractStatus } from '@/lib/hooks/use-memory';
+import { useWorkspaceDiff } from '@/lib/hooks/use-workspace-diff';
 import { useIsPinned, usePinnedWorkspacesStore } from '@/stores/pinned-workspaces-store';
 import { WorkspaceDataButton } from './panels/workspace-data-drawer';
 import { WorkspaceShareDialog } from '@/components/dialogs/workspace-share-dialog';
@@ -52,6 +53,9 @@ export function WorkspaceToolbar({ workspace, onOpenSearch, onOpenWorkspaceList 
   // errored status poll can't leave the spinner stuck on.
   const isExtracting =
     (extractStatus.isSuccess && !!extractStatus.data?.data?.running) || extractMemory.isPending;
+  // Same diff query the chat input badge reads: a red dot on the "变更" toggle
+  // tells the user there is something to review even while the panel is closed.
+  const { totalFiles } = useWorkspaceDiff(String(workspace.id));
 
   const panelButtons = useMemo(
     () => allPanelButtons.filter((btn) => btn.id !== 'issue' || !!workspace.issue_id),
@@ -138,6 +142,7 @@ export function WorkspaceToolbar({ workspace, onOpenSearch, onOpenWorkspaceList 
           {panelButtons.map(({ id, icon: Icon, i18nKey }) => {
             const isOpen = isPanelOpen(id);
             const label = t(i18nKey);
+            const showChangesDot = id === 'changes' && totalFiles > 0;
             return (
               <Button
                 key={id}
@@ -153,7 +158,16 @@ export function WorkspaceToolbar({ workspace, onOpenSearch, onOpenWorkspaceList 
                     : 'text-warm-text-muted hover:bg-warm-muted hover:text-warm-text',
                 )}
               >
-                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="relative inline-flex shrink-0">
+                  <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                  {showChangesDot && (
+                    <span
+                      data-testid="changes-indicator"
+                      aria-hidden="true"
+                      className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-destructive"
+                    />
+                  )}
+                </span>
                 <span className="hidden sm:inline">{label}</span>
               </Button>
             );
