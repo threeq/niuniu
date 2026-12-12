@@ -2230,6 +2230,18 @@ func (s *WorkspaceService) GetWorktreeCommits(ctx context.Context, workspaceID i
 	return git.LogRange(worktreePath, baseBranch+"..HEAD")
 }
 
+// worktreePathFor resolves a client-supplied worktree directory name under the
+// workspace's .worktrees directory. Worktree directory names are single path
+// segments (e.g. "niuniu-main"); names containing separators, "." or ".." are
+// rejected so a route param can never make git operate outside the workspace.
+func worktreePathFor(workspacePath, worktreeName string) (string, error) {
+	if worktreeName == "" || worktreeName == "." || worktreeName == ".." ||
+		strings.ContainsAny(worktreeName, `/\`) {
+		return "", fmt.Errorf("invalid worktree name: %q", worktreeName)
+	}
+	return filepath.Join(workspacePath, ".worktrees", worktreeName), nil
+}
+
 // GetWorktreeCommitDetail returns detail info for a single commit in a worktree.
 func (s *WorkspaceService) GetWorktreeCommitDetail(ctx context.Context, workspaceID int64, worktreeName, commitHash string) (*git.CommitDetail, error) {
 	ws, err := s.q.GetWorkspace(ctx, workspaceID)
@@ -2237,7 +2249,10 @@ func (s *WorkspaceService) GetWorktreeCommitDetail(ctx context.Context, workspac
 		return nil, fmt.Errorf("workspace not found: %w", err)
 	}
 
-	worktreePath := filepath.Join(ws.Path, ".worktrees", worktreeName)
+	worktreePath, err := worktreePathFor(ws.Path, worktreeName)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := os.Stat(worktreePath); os.IsNotExist(err) {
 		return nil, fmt.Errorf("worktree not found: %s", worktreePath)
 	}
@@ -2254,7 +2269,10 @@ func (s *WorkspaceService) GetWorktreeCommitDiff(ctx context.Context, workspaceI
 		return nil, fmt.Errorf("workspace not found: %w", err)
 	}
 
-	worktreePath := filepath.Join(ws.Path, ".worktrees", worktreeName)
+	worktreePath, err := worktreePathFor(ws.Path, worktreeName)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := os.Stat(worktreePath); os.IsNotExist(err) {
 		return nil, fmt.Errorf("worktree not found: %s", worktreePath)
 	}
