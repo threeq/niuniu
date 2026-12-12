@@ -39,6 +39,7 @@ import { useWorkspaceComments } from '@/lib/hooks/use-workspace-comments';
 import { buildFileTree, type TreeNode } from '@/lib/changes-file-tree';
 import { DiffViewer } from './diff-viewer';
 import type { ComposeTarget } from './diff-comments';
+import { useWorkspaceCheckpoints } from '@/lib/hooks/use-workspace-checkpoints';
 import { CheckpointTimeline } from './checkpoint-timeline';
 
 interface ChangesPanelProps {
@@ -46,6 +47,14 @@ interface ChangesPanelProps {
 }
 
 type ViewMode = 'unified' | 'split';
+
+type ChangesView = 'files' | 'commits' | 'checkpoints';
+
+const VIEW_LABEL: Record<ChangesView, string> = {
+  files: 'panels.changes.view.files',
+  commits: 'panels.changes.view.commits',
+  checkpoints: 'panels.changes.view.checkpoints',
+};
 
 // Maps the backend status word to a single-letter badge + a semantic color.
 // Tokens only (no hardcoded green/red) — see docs/design-system.md.
@@ -828,9 +837,19 @@ function LocalToolbar({
 
 export function ChangesPanel({ workspaceId }: ChangesPanelProps) {
   const { t } = useTranslation('workspaces');
-  // Which view the panel shows: the working-tree file changes (default) or the
-  // commit history ahead of the base branch.
-  const [view, setView] = useState<'files' | 'commits'>('files');
+  // Which view the panel shows: working-tree file changes (default), the commit
+  // history ahead of the base branch, or the hidden-ref checkpoint timeline.
+  const [view, setView] = useState<ChangesView>('files');
+  // The checkpoints tab only exists while the workspace actually has
+  // checkpoints — an always-empty view is dead weight in the tab strip.
+  const { data: checkpointData } = useWorkspaceCheckpoints(workspaceId);
+  const hasCheckpoints = (checkpointData?.checkpoints?.length ?? 0) > 0;
+  const views: ChangesView[] = hasCheckpoints
+    ? ['files', 'commits', 'checkpoints']
+    : ['files', 'commits'];
+  // If the last checkpoint disappears while its tab is open, fall back to files
+  // instead of rendering a view the tab strip no longer offers.
+  const activeView = views.includes(view) ? view : 'files';
   // File-list search (path filter), stored per-workspace in the panel store so
   // it survives remounts.
   const fileSearch = useWorkspacePanelStore((s) => s.changesFileSearch?.[workspaceId] ?? '');
@@ -982,44 +1001,45 @@ export function ChangesPanel({ workspaceId }: ChangesPanelProps) {
         onToggleHideResolved={toggleHideResolved}
       />
 
-      {/* Two views over the same repos: working-tree changes vs commits ahead
-          of the base branch. Commit rows expand to their message + files; the
-          files open in the central viewer like working-tree diffs do. */}
+      {/* Three views over the same repos: working-tree changes, commits ahead
+          of the base branch, and the checkpoint timeline. Commit rows expand to
+          their message + files; files open in the central viewer like
+          working-tree diffs do. */}
       <div role="tablist" aria-label={t('panels.changes.title')} className="flex shrink-0 border-b border-border">
-        {(['files', 'commits'] as const).map((v) => (
+        {views.map((v) => (
           <button
             key={v}
             type="button"
             role="tab"
-            aria-selected={view === v}
+            aria-selected={activeView === v}
             onClick={() => setView(v)}
             className={cn(
               '-mb-px flex-1 border-b-2 px-2 py-1.5 text-[11px] transition-colors',
-              view === v
+              activeView === v
                 ? 'border-brand font-medium text-brand'
                 : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
           >
-            {t(v === 'files' ? 'panels.changes.viewFiles' : 'panels.changes.viewCommits')}
+            {t(VIEW_LABEL[v])}
           </button>
         ))}
       </div>
 
-      {view === 'files' ? (
+      {activeView === 'files' ? (
         <>
-          {/* Autohost 安全网: per-worktree hidden-ref checkpoint timeline (collapsed by
-              default), bound to this workspace — view step diffs / one-click revert. */}
-          <CheckpointTimeline workspaceId={workspaceId} />
-
           {/* File tree (+ search when many files). Clicking a file opens its diff in
               the central content viewer; the clicked row stays highlighted. */}
           {showSearch && searchBox}
           <div className="min-h-0 flex-1 overflow-y-auto">{treeFileBody}</div>
           {commitHint}
         </>
-      ) : (
+      ) : view === 'commits' ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <CommitsView workspaceId={workspaceId} repos={repos} isLoading={isLoading} />
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <CheckpointTimeline workspaceId={workspaceId} />
         </div>
       )}
     </div>

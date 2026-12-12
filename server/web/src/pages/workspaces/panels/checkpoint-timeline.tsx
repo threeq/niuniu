@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
-  History, Undo2, GitCommitVertical, ShieldCheck, Flag, Camera, ChevronRight, ChevronDown,
+  Undo2, GitCommitVertical, ShieldCheck, Flag, Camera,
 } from 'lucide-react'
 import { checkpointApi } from '@/lib/api'
-import type { CheckpointListResponse, CheckpointStep, CheckpointRepo } from '@/types/api'
+import type { CheckpointStep, CheckpointRepo } from '@/types/api'
+import { useWorkspaceCheckpoints } from '@/lib/hooks/use-workspace-checkpoints'
 import { useWorkspacePanelStore } from '@/stores/workspace-panel-store'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -47,17 +48,12 @@ function formatTime(s: string): string {
 // (refs/niuniu/<ws>/<issue>/<step>). Each step lists its changed FILES (like the
 // Changes panel); clicking a file opens that step's diff for it in the central
 // content viewer. A one-click "revert to this step" rewinds the worktree without
-// losing later work. Rendered as a collapsible section (collapsed by default).
+// losing later work. Rendered as the body of the Changes panel's "检查点" tab.
 export function CheckpointTimeline({ workspaceId }: Props) {
   const { t } = useTranslation('projects')
   const queryClient = useQueryClient()
-  const [expanded, setExpanded] = useState(false)
 
-  const { data } = useQuery<CheckpointListResponse>({
-    queryKey: ['workspace-checkpoints', workspaceId],
-    queryFn: () => checkpointApi.timeline(workspaceId),
-    staleTime: 15_000,
-  })
+  const { data } = useWorkspaceCheckpoints(workspaceId)
 
   const revert = useMutation({
     mutationFn: (step: number) => checkpointApi.revert(workspaceId, step),
@@ -81,46 +77,23 @@ export function CheckpointTimeline({ workspaceId }: Props) {
   }
 
   return (
-    <div className="border-b border-border">
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-center gap-1.5 px-3 py-2 text-xs font-medium text-muted-foreground hover:bg-muted/50"
-      >
-        {expanded ? (
-          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-        ) : (
-          <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-        )}
-        <History className="h-3.5 w-3.5" aria-hidden="true" />
-        <span>{t('kanban.checkpointTimeline.title')}</span>
-        {count > 0 && (
-          <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal">
-            {count}
-          </Badge>
-        )}
-      </button>
-
-      {expanded && (
-        <div className="px-2 pb-2">
-          {count === 0 ? (
-            <p className="px-1 py-1 text-xs text-muted-foreground">
-              {t('kanban.checkpointTimeline.empty')}
-            </p>
-          ) : (
-            <ol className="flex flex-col gap-1.5">
-              {steps.map((s) => (
-                <CheckpointRow
-                  key={s.step}
-                  workspaceId={workspaceId}
-                  step={s}
-                  reverting={revert.isPending}
-                  onRevert={() => onRevert(s.step)}
-                />
-              ))}
-            </ol>
-          )}
-        </div>
+    <div className="p-2">
+      {count === 0 ? (
+        <p className="px-1 py-1 text-xs text-muted-foreground">
+          {t('kanban.checkpointTimeline.empty')}
+        </p>
+      ) : (
+        <ol className="flex flex-col gap-1.5">
+          {steps.map((s) => (
+            <CheckpointRow
+              key={s.step}
+              workspaceId={workspaceId}
+              step={s}
+              reverting={revert.isPending}
+              onRevert={() => onRevert(s.step)}
+            />
+          ))}
+        </ol>
       )}
     </div>
   )
