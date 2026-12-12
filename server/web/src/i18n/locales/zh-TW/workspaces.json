@@ -463,8 +463,11 @@
       "expandRepo": "展開",
       "commitHint": "本會話 {{count}} 次提交已全部包含",
       "noChanges": "暫無變更",
-      "viewFiles": "檔案",
-      "viewCommits": "提交",
+      "view": {
+        "files": "檔案",
+        "commits": "提交",
+        "checkpoints": "檢查點"
+      },
       "commits": {
         "commitCount": "{{count}} 個提交",
         "empty": "沒有領先基線的提交",

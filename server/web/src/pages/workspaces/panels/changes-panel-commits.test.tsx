@@ -130,4 +130,12 @@ describe('ChangesPanel commit history view', () => {
 
     expect(await screen.findByText('没有领先基线的提交')).toBeInTheDocument();
   });
+
+  it('shows the checkpoint timeline in its own tab', async () => {
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole('tab', { name: '检查点' }));
+
+    expect(await screen.findByText('暂无检查点')).toBeInTheDocument();
+  });
 });

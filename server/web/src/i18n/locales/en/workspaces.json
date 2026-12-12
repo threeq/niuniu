@@ -463,8 +463,11 @@
       "expandRepo": "Expand",
       "commitHint": "All {{count}} commit(s) in this session are included",
       "noChanges": "No changes",
-      "viewFiles": "Files",
-      "viewCommits": "Commits",
+      "view": {
+        "files": "Files",
+        "commits": "Commits",
+        "checkpoints": "Checkpoints"
+      },
       "commits": {
         "commitCount": "{{count}} commits",
         "empty": "No commits ahead of base",
