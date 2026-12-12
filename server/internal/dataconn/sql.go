@@ -48,6 +48,9 @@ func (s *SQLConnector) Ping(ctx context.Context, conn ConnConfig) error {
 // (MySQL/Postgres and all compat variants) as defense-in-depth. When
 // readOnlyTx is false (ClickHouse, MSSQL, Trino) the read runs directly
 // because those drivers do not support sql.TxOptions{ReadOnly:true}.
+// If the read-only transaction cannot be opened, the read falls back to a
+// direct query: some servers (e.g. ClickHouse's MySQL-compatible port) reject
+// `START TRANSACTION READ ONLY` with a syntax error but can serve the SELECT.
 func (s *SQLConnector) Execute(ctx context.Context, conn ConnConfig, op Operation) (*ResultSet, error) {
 	db, err := s.open(s.dsn(conn))
 	if err != nil {
@@ -85,19 +88,22 @@ func (s *SQLConnector) Execute(ctx context.Context, conn ConnConfig, op Operatio
 
 	if s.readOnlyTx {
 		tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-		if err != nil {
-			return nil, err
+		if err == nil {
+			defer tx.Rollback()
+			rows, err := tx.QueryContext(ctx, op.Statement, op.Params...)
+			if err != nil {
+				return nil, err
+			}
+			return s.collectRows(rows, limit)
 		}
-		defer tx.Rollback()
-		rows, err := tx.QueryContext(ctx, op.Statement, op.Params...)
-		if err != nil {
-			return nil, err
-		}
-		return s.collectRows(rows, limit)
+		// The server refused a read-only transaction. MySQL-protocol servers
+		// without transaction support (ClickHouse's compat port among them)
+		// answer `START TRANSACTION READ ONLY` with a syntax error; the access
+		// mode was already checked upstream, so serve the read directly.
 	}
 
-	// readOnlyTx=false: the driver cannot enforce a read-only transaction, so
-	// the read runs directly (writes took the ExecContext branch above).
+	// No read-only transaction: the read runs directly (writes took the
+	// ExecContext branch above).
 	rows, err := db.QueryContext(ctx, op.Statement, op.Params...)
 	if err != nil {
 		return nil, err

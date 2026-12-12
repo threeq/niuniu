@@ -3,7 +3,10 @@ package dataconn
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -83,6 +86,90 @@ func TestExecuteWriteMode_RunsCommitted(t *testing.T) {
 	}
 	if updated != 2 {
 		t.Fatalf("write was not committed: %d rows updated", updated)
+	}
+}
+
+// noTxConn mimics a MySQL-protocol server without transaction support, such as
+// ClickHouse's MySQL-compatible port: BEGIN ... READ ONLY is a syntax error,
+// plain queries work.
+type noTxConn struct {
+	beginAttempts int
+	queries       []string
+}
+
+func (c *noTxConn) Prepare(string) (driver.Stmt, error) {
+	return nil, errors.New("prepare not supported")
+}
+func (c *noTxConn) Close() error { return nil }
+func (c *noTxConn) Begin() (driver.Tx, error) {
+	return nil, errors.New("transactions not supported")
+}
+func (c *noTxConn) BeginTx(_ context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	c.beginAttempts++
+	if opts.ReadOnly {
+		return nil, errors.New("Code: 62. DB::Exception: Syntax error: failed at position 19 (READ): READ ONLY.")
+	}
+	return nil, errors.New("transactions not supported")
+}
+func (c *noTxConn) QueryContext(_ context.Context, query string, _ []driver.NamedValue) (driver.Rows, error) {
+	c.queries = append(c.queries, query)
+	return &oneIntRow{}, nil
+}
+
+type oneIntRow struct{ served bool }
+
+func (*oneIntRow) Columns() []string { return []string{"v"} }
+func (*oneIntRow) Close() error      { return nil }
+func (r *oneIntRow) Next(dest []driver.Value) error {
+	if r.served {
+		return io.EOF
+	}
+	r.served = true
+	dest[0] = int64(42)
+	return nil
+}
+
+type noTxConnector struct{ conn driver.Conn }
+
+func (c noTxConnector) Connect(context.Context) (driver.Conn, error) { return c.conn, nil }
+func (c noTxConnector) Driver() driver.Driver                        { return noTxDriver{} }
+
+type noTxDriver struct{}
+
+func (noTxDriver) Open(string) (driver.Conn, error) {
+	return nil, errors.New("noTxDriver.Open is unused")
+}
+
+// TestExecuteReadFallsBackWhenReadOnlyTxRejected covers connecting to a
+// MySQL-protocol server that cannot start a READ ONLY transaction (ClickHouse
+// compat port): the read must still execute instead of surfacing the BEGIN
+// syntax error.
+func TestExecuteReadFallsBackWhenReadOnlyTxRejected(t *testing.T) {
+	conn := &noTxConn{}
+	c := &SQLConnector{
+		kind:       KindMySQL,
+		readOnlyTx: true,
+		open: func(string) (*sql.DB, error) {
+			return sql.OpenDB(noTxConnector{conn: conn}), nil
+		},
+		dsn: func(ConnConfig) string { return "" },
+	}
+
+	rs, err := c.Execute(context.Background(), ConnConfig{}, Operation{
+		Statement: "SELECT 42",
+		Mode:      ModeRead,
+	})
+	if err != nil {
+		t.Fatalf("read execute: %v", err)
+	}
+	if conn.beginAttempts != 1 {
+		t.Fatalf("BEGIN attempts: got %d want 1", conn.beginAttempts)
+	}
+	if len(conn.queries) != 1 || conn.queries[0] != "SELECT 42" {
+		t.Fatalf("direct queries: %v", conn.queries)
+	}
+	if len(rs.Rows) != 1 || rs.Rows[0][0] != int64(42) {
+		t.Fatalf("rows: %+v", rs.Rows)
 	}
 }
 
