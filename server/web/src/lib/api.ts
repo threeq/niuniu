@@ -60,6 +60,7 @@ import type {
   TaskBriefInput,
   CheckpointListResponse,
   CheckpointRevertResponse,
+  CheckpointDeleteResponse,
   Scene,
   SceneLayer,
   ApplyResult,
@@ -1165,6 +1166,8 @@ export const checkpointApi = {
       `/workspaces/${workspaceId}/checkpoints/${checkpointId}/diff`),
   revert: (workspaceId: string, step: number) =>
     api.post<CheckpointRevertResponse>(`/workspaces/${workspaceId}/checkpoints/revert`, { step }),
+  remove: (workspaceId: string, step: number) =>
+    api.delete<CheckpointDeleteResponse>(`/workspaces/${workspaceId}/checkpoints/${step}`),
 };
 
 // Video-project (video creation · P3 layer-2 interactive product editing).

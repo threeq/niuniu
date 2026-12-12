@@ -338,6 +338,56 @@ func (s *CheckpointService) Revert(ctx context.Context, workspaceID int64, step 
 	return results, nil
 }
 
+// Delete removes a checkpoint step from the workspace timeline: each repo's
+// hidden ref for that step is deleted (best-effort — a missing worktree or an
+// already-pruned ref must not keep a dead step on the timeline) and then the
+// metadata rows are dropped. The worktrees themselves are untouched, and the
+// snapshot commits stay reachable as ancestors of later checkpoint refs, so
+// remaining steps can still be diffed and reverted to.
+func (s *CheckpointService) Delete(ctx context.Context, workspaceID int64, step int) error {
+	if s == nil || s.db == nil {
+		return fmt.Errorf("checkpoint delete: service unavailable")
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT worktree_path, git_ref FROM issue_checkpoints
+		 WHERE workspace_id = ? AND step = ? ORDER BY id ASC`, workspaceID, step)
+	if err != nil {
+		return fmt.Errorf("checkpoint delete: load step: %w", err)
+	}
+	type refTarget struct{ path, ref string }
+	var targets []refTarget
+	for rows.Next() {
+		var t refTarget
+		if err := rows.Scan(&t.path, &t.ref); err != nil {
+			rows.Close()
+			return fmt.Errorf("checkpoint delete scan: %w", err)
+		}
+		targets = append(targets, t)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(targets) == 0 {
+		return fmt.Errorf("checkpoint delete: no checkpoint at step %d for workspace %d", step, workspaceID)
+	}
+	for _, t := range targets {
+		if strings.TrimSpace(t.path) == "" || strings.TrimSpace(t.ref) == "" {
+			continue
+		}
+		if err := git.DeleteCheckpoint(t.path, t.ref); err != nil {
+			slog.Warn("checkpoint: delete ref failed",
+				"workspaceID", workspaceID, "step", step, "path", t.path, "ref", t.ref, "error", err)
+		}
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM issue_checkpoints WHERE workspace_id = ? AND step = ?`, workspaceID, step); err != nil {
+		return fmt.Errorf("checkpoint delete: delete rows: %w", err)
+	}
+	slog.Info("checkpoint: deleted", "workspaceID", workspaceID, "step", step, "repos", len(targets))
+	return nil
+}
+
 // LastPassingStep returns the highest step whose gate_status='pass' (a gate_run
 // that passed), if any. Used by the gate auto-revert path to rewind to a
 // known-good baseline before re-engaging the agent.

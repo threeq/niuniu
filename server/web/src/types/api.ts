@@ -285,6 +285,13 @@ export interface CheckpointRevertResponse {
   repos: CheckpointRevertRepo[]
 }
 
+/** Returned by DELETE /workspaces/:id/checkpoints/:step. */
+export interface CheckpointDeleteResponse {
+  workspace_id: number
+  step: number
+  deleted: boolean
+}
+
 // Server-side setting (key/value pair) — admin-managed via /api/admin/settings.
 export interface ServerSetting {
   key: string;

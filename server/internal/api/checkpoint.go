@@ -98,6 +98,30 @@ func (h *CheckpointHandler) RevertForWorkspace(c *gin.Context) {
 	h.writeRevert(c, wsID)
 }
 
+// DeleteForWorkspace removes a checkpoint step from the workspace timeline.
+// DELETE /api /workspaces/:id/checkpoints/:step
+func (h *CheckpointHandler) DeleteForWorkspace(c *gin.Context) {
+	userID := c.GetInt64("auth_user_id")
+	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		BadRequest(c, "invalid workspace ID")
+		return
+	}
+	if !h.authzWorkspace(c, userID, wsID) {
+		return
+	}
+	step, err := strconv.Atoi(c.Param("step"))
+	if err != nil || step <= 0 {
+		BadRequest(c, "step must be a positive checkpoint step")
+		return
+	}
+	if err := h.svc.Delete(c.Request.Context(), wsID, step); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"workspace_id": wsID, "step": step, "deleted": true})
+}
+
 // CreateForWorkspace takes a manual checkpoint of the workspace's worktree(s).
 // POST /mcp/workspaces/:id/checkpoints  body: {"label":"..."}
 func (h *CheckpointHandler) CreateForWorkspace(c *gin.Context) {
