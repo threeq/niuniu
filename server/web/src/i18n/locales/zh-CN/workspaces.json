@@ -429,6 +429,13 @@
     "loading": "加载中...",
     "noTasks": "无任务",
     "archivedNotice": "此面板依赖的文件系统已随归档清除",
+    "fileTree": {
+      "searchPlaceholder": "搜索文件…",
+      "clearSearch": "清除搜索",
+      "refresh": "刷新",
+      "noMatches": "没有匹配的文件",
+      "searchFailed": "搜索文件失败"
+    },
     "changes": {
       "title": "变更",
       "changedFilesCount": "变更文件 ({{count}})",

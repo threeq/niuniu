@@ -429,6 +429,13 @@
     "loading": "載入中...",
     "noTasks": "無任務",
     "archivedNotice": "此面板依賴的檔案系統已隨歸檔清除",
+    "fileTree": {
+      "searchPlaceholder": "搜尋檔案…",
+      "clearSearch": "清除搜尋",
+      "refresh": "重新整理",
+      "noMatches": "沒有符合的檔案",
+      "searchFailed": "搜尋檔案失敗"
+    },
     "changes": {
       "title": "變更",
       "changedFilesCount": "變更檔案 ({{count}})",

@@ -429,6 +429,13 @@
     "loading": "Loading...",
     "noTasks": "No tasks",
     "archivedNotice": "The filesystem this panel depends on was cleared with archive",
+    "fileTree": {
+      "searchPlaceholder": "Search files…",
+      "clearSearch": "Clear search",
+      "refresh": "Refresh",
+      "noMatches": "No matching files",
+      "searchFailed": "Failed to search files"
+    },
     "changes": {
       "title": "Changes",
       "changedFilesCount": "Changed files ({{count}})",
