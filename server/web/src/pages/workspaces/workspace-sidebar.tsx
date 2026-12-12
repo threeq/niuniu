@@ -547,6 +547,8 @@ export function WorkspaceSidebar() {
               projectsByKey={projectsByKey}
               projectKeyForWs={projectKeyForWs}
               activeWorkspaceId={activeId}
+              isParentCollapsed={isParentCollapsed}
+              onToggleParentCollapse={toggleParentCollapse}
             />
           </>
         )}

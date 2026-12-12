@@ -274,6 +274,37 @@ describe('WorkspaceSidebar', () => {
     expect(document.querySelector('[data-sidebar-zone="pending-auth"]')).toBeNull();
   });
 
+  it("shows a pinned Epic's child sessions nested, with expand/collapse", async () => {
+    localStorage.setItem('workspaceSidebarScope', 'all');
+    MOCK_PROJECTS = [makeProject(1, 'Epic project')];
+    MOCK_WORKSPACES = [
+      makeWs(60, 'running', 'Epic session', 'Epic project', {
+        issue_id: '100',
+        issue_type: 'epic',
+      }),
+      makeWs(61, 'implement', 'Child session', 'Epic project', {
+        issue_id: '101',
+        parent_issue_id: 100,
+      }),
+    ];
+    usePinnedWorkspacesStore.setState({ uid: 42, pinnedIds: ['60'] });
+
+    const WorkspaceSidebar = await importSidebar();
+    renderWithProviders(<WorkspaceSidebar />);
+
+    const pinnedZone = document.querySelector('[data-sidebar-zone="pinned"]') as HTMLElement;
+    expect(pinnedZone).not.toBeNull();
+    // Child task sessions start expanded under their pinned Epic.
+    expect(within(pinnedZone).getByText('Child session')).toBeInTheDocument();
+
+    fireEvent.click(within(pinnedZone).getByRole('button', { name: '收起子任务' }));
+    expect(within(pinnedZone).queryByText('Child session')).not.toBeInTheDocument();
+    // Collapse state is shared with the project tree (same per-parent key).
+    expect(JSON.parse(localStorage.getItem('sidebarParentCollapse:u42') ?? '{}')).toEqual({
+      '60': true,
+    });
+  });
+
   it('removes the project chip row and CreatorScopeChip', async () => {
     const WorkspaceSidebar = await importSidebar();
     renderWithProviders(<WorkspaceSidebar />);

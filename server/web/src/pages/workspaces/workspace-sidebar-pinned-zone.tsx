@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/stores/auth-store';
 import { usePinnedWorkspacesStore } from '@/stores/pinned-workspaces-store';
 import { WorkspaceCard } from './workspace-sidebar-card';
+import { buildWorkspaceTree, type WorkspaceTreeNode } from './workspace-tree';
 import type { Workspace, Project } from '@/types/api';
 
 // Whole-zone collapse, persisted per user (mirrors the priority zone's own
@@ -17,6 +18,10 @@ export interface PinnedZoneProps {
   projectsByKey: Map<string, Project>;
   projectKeyForWs: (ws: Workspace) => string;
   activeWorkspaceId?: string;
+  /** Shared parent/child collapse state, so a pinned Epic's child sessions
+   *  expand/collapse the same way they do in the project list. */
+  isParentCollapsed: (parentId: string) => boolean;
+  onToggleParentCollapse: (parentId: string) => void;
 }
 
 export function PinnedZone({
@@ -24,6 +29,8 @@ export function PinnedZone({
   projectsByKey,
   projectKeyForWs,
   activeWorkspaceId,
+  isParentCollapsed,
+  onToggleParentCollapse,
 }: PinnedZoneProps) {
   const { t } = useTranslation('workspaces');
   const currentUserId = useAuthStore((s) => s.user?.id ?? 0);
@@ -58,6 +65,42 @@ export function PinnedZone({
       .filter((ws): ws is Workspace => ws !== undefined);
   }, [workspaces, pinnedIds]);
 
+  // Parent/child hierarchy, built per project group exactly like the project
+  // list does. A pinned Epic can then surface its child-task sessions beneath
+  // it, with the same expand/collapse state as the main tree.
+  const { nodeByWsId, rootIdByChildId } = useMemo(() => {
+    const byKey = new Map<string, Workspace[]>();
+    for (const ws of workspaces) {
+      const key = projectKeyForWs(ws);
+      const group = byKey.get(key);
+      if (group) group.push(ws);
+      else byKey.set(key, [ws]);
+    }
+    const nodeByWsId = new Map<string, WorkspaceTreeNode>();
+    const rootIdByChildId = new Map<string, string>();
+    for (const group of byKey.values()) {
+      for (const node of buildWorkspaceTree(group)) {
+        nodeByWsId.set(String(node.ws.id), node);
+        for (const child of node.children) {
+          rootIdByChildId.set(String(child.id), String(node.ws.id));
+        }
+      }
+    }
+    return { nodeByWsId, rootIdByChildId };
+  }, [workspaces, projectKeyForWs]);
+
+  const pinnedIdSet = useMemo(() => new Set(pinned.map((ws) => String(ws.id))), [pinned]);
+  // A pinned child whose pinned ancestor is visible too is shown nested under
+  // that ancestor — never twice in the same zone.
+  const pinnedRoots = useMemo(
+    () =>
+      pinned.filter((ws) => {
+        const rootId = rootIdByChildId.get(String(ws.id));
+        return !rootId || !pinnedIdSet.has(rootId);
+      }),
+    [pinned, pinnedIdSet, rootIdByChildId],
+  );
+
   if (pinned.length === 0) return null;
 
   return (
@@ -87,14 +130,63 @@ export function PinnedZone({
       </div>
       {!collapsed && (
         <div className="space-y-0.5">
-          {pinned.map((ws) => (
-            <WorkspaceCard
-              key={ws.id}
-              ws={ws}
-              project={projectsByKey.get(projectKeyForWs(ws))}
-              isActive={String(activeWorkspaceId) === String(ws.id)}
-            />
-          ))}
+          {pinnedRoots.map((ws) => {
+            const children = nodeByWsId.get(String(ws.id))?.children ?? [];
+            const hasChildren = children.length > 0;
+            const parentCollapsed = hasChildren && isParentCollapsed(String(ws.id));
+            return (
+              <div key={ws.id}>
+                <div className="flex items-start">
+                  {hasChildren ? (
+                    <button
+                      type="button"
+                      onClick={() => onToggleParentCollapse(String(ws.id))}
+                      aria-expanded={!parentCollapsed}
+                      aria-label={t(parentCollapsed ? 'sidebar.tree.expand' : 'sidebar.tree.collapse')}
+                      className="shrink-0 mt-2 p-0.5 rounded text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+                    >
+                      {parentCollapsed ? (
+                        <ChevronRight className="w-3 h-3" />
+                      ) : (
+                        <ChevronDown className="w-3 h-3" />
+                      )}
+                    </button>
+                  ) : (
+                    <span className="w-4 shrink-0" aria-hidden />
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <WorkspaceCard
+                      ws={ws}
+                      project={projectsByKey.get(projectKeyForWs(ws))}
+                      isActive={String(activeWorkspaceId) === String(ws.id)}
+                    />
+                  </div>
+                </div>
+                {hasChildren &&
+                  !parentCollapsed &&
+                  children.map((child, i) => (
+                    <div key={child.id} className="ml-4 flex items-stretch">
+                      <div className="relative w-5 shrink-0" aria-hidden>
+                        <span
+                          className={cn(
+                            'absolute top-0 left-2 w-px bg-warm-border',
+                            i === children.length - 1 ? 'h-1/2' : 'h-full',
+                          )}
+                        />
+                        <span className="absolute top-1/2 left-2 right-0 h-px bg-warm-border" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <WorkspaceCard
+                          ws={child}
+                          project={projectsByKey.get(projectKeyForWs(child))}
+                          isActive={String(activeWorkspaceId) === String(child.id)}
+                        />
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
