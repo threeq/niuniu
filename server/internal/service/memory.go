@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 
@@ -312,6 +313,37 @@ func (s *MemoryService) Search(ctx context.Context, owner OwnerRef, q string) ([
 		}
 	}
 	return out, nil
+}
+
+// SearchLimit is Search bounded to `limit` results. A title match ranks before
+// a content-only match; within each group the newest entry wins. limit <= 0
+// means no bound. Used by the MCP memory_search tool so a broad query returns a
+// usable top-K instead of the whole store.
+func (s *MemoryService) SearchLimit(ctx context.Context, owner OwnerRef, query string, limit int) ([]store.Memory, error) {
+	rows, err := s.Search(ctx, owner, query)
+	if err != nil {
+		return nil, err
+	}
+	rankMemories(rows, query)
+	if limit > 0 && len(rows) > limit {
+		rows = rows[:limit]
+	}
+	return rows, nil
+}
+
+func rankMemories(rows []store.Memory, query string) {
+	needle := strings.ToLower(strings.TrimSpace(query))
+	if needle == "" {
+		return // Search already returns newest-first
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		ti := strings.Contains(strings.ToLower(rows[i].Title), needle)
+		tj := strings.Contains(strings.ToLower(rows[j].Title), needle)
+		if ti != tj {
+			return ti
+		}
+		return rows[i].UpdatedAt.After(rows[j].UpdatedAt)
+	})
 }
 
 func (s *MemoryService) ListVersions(ctx context.Context, id int64) ([]store.MemoryVersion, error) {

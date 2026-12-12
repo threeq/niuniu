@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -125,6 +126,41 @@ func TestStartExtractionAsync_TracksStatus(t *testing.T) {
 	require.False(t, st.Running)
 	require.Equal(t, 0, st.Extracted) // no session messages -> nothing extracted
 	require.Empty(t, st.Error)
+}
+
+// A large store must not inflate the injected context file: the file stays
+// within the byte budget and points the agent at memory_search for the rest.
+func TestGenerateMemoryFile_BoundedBudget(t *testing.T) {
+	db := setupMemoryTestDB(t)
+	q := store.New(db)
+	ctx := context.Background()
+	memSvc := NewMemoryService(q, db, "claude")
+
+	proj, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "big", OwnerType: "user"})
+	require.NoError(t, err)
+	pid := proj.ID
+
+	for i := 0; i < 20; i++ {
+		_, err = memSvc.Create(ctx, CreateMemoryInput{
+			Owner: OwnerRef{Type: "user", ID: 0}, ProjectID: &pid,
+			MemType: "note", Title: fmt.Sprintf("entry-%02d", i),
+			Content: strings.Repeat("内容", 500), // 1000 runes, truncation applies
+		})
+		require.NoError(t, err)
+	}
+
+	dir := t.TempDir()
+	path := memSvc.GenerateMemoryFile(ctx, pid, dir)
+	require.NotEmpty(t, path)
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(data), memoryFileMaxBytes, "generated file must respect the byte budget")
+
+	content := string(data)
+	require.Contains(t, content, "未展开", "omitted count must be reported")
+	require.Contains(t, content, "memory_search")
+	require.Less(t, strings.Count(content, "- **entry-"), 20, "not every entry should be expanded")
 }
 
 // Empty knowledge base removes any stale generated file.

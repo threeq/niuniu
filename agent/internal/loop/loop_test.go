@@ -8,8 +8,75 @@ import (
 	"testing"
 
 	"github.com/niuniu-dev/niuniu/agent/internal/model"
+	"github.com/niuniu-dev/niuniu/agent/internal/perm"
 	"github.com/niuniu-dev/niuniu/agent/internal/tools"
 )
+
+// windowTool is a stand-in for the Computer observation action: it reports
+// every invocation as read-only.
+type windowTool struct{ executed int }
+
+func (w *windowTool) Def() model.ToolDef {
+	return model.ToolDef{Name: "Computer", Description: "observe", InputSchema: json.RawMessage(`{"type":"object"}`)}
+}
+
+func (w *windowTool) Execute(_ context.Context, _ json.RawMessage) (string, error) {
+	w.executed++
+	return "windows", nil
+}
+
+type denyChecker struct{}
+
+func (denyChecker) Check(string, bool) perm.Decision { return perm.Deny }
+
+type recordingChecker struct{ observationOnly []bool }
+
+func (c *recordingChecker) Check(_ string, observationOnly bool) perm.Decision {
+	c.observationOnly = append(c.observationOnly, observationOnly)
+	return perm.Allow
+}
+
+// An explicit Deny is final, even for a read-only invocation.
+func TestDenyWinsOverObservationOnly(t *testing.T) {
+	fm := &fakeModel{script: []*model.Response{
+		toolUseResp("tu_1", "Computer", json.RawMessage(`{"action":"windows"}`)),
+		textResp("stopped"),
+	}}
+	tool := &windowTool{}
+	res, err := Run(context.Background(), fm, tools.NewRegistry(tool), "sys", "observe", Options{Perms: denyChecker{}})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if tool.executed != 0 {
+		t.Errorf("denied tool ran %d times", tool.executed)
+	}
+	tr := fm.reqs[1].Messages[2].Blocks[0]
+	if !tr.IsError || tr.Text == "" {
+		t.Errorf("tool_result = %+v, want error", tr)
+	}
+	if res.Text != "stopped" {
+		t.Errorf("answer = %q", res.Text)
+	}
+}
+
+// The checker learns that the invocation is observation-only.
+func TestCheckerSeesObservationOnly(t *testing.T) {
+	fm := &fakeModel{script: []*model.Response{
+		toolUseResp("tu_1", "Computer", json.RawMessage(`{"action":"windows"}`)),
+		textResp("done"),
+	}}
+	checker := &recordingChecker{}
+	tool := &windowTool{}
+	if _, err := Run(context.Background(), fm, tools.NewRegistry(tool), "sys", "observe", Options{Perms: checker}); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(checker.observationOnly) != 1 || !checker.observationOnly[0] {
+		t.Errorf("observationOnly flags = %v, want [true]", checker.observationOnly)
+	}
+	if tool.executed != 1 {
+		t.Errorf("tool ran %d times, want 1", tool.executed)
+	}
+}
 
 // fakeModel replays a scripted sequence of responses.
 type fakeModel struct {

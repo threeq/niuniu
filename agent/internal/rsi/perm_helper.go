@@ -6,6 +6,6 @@ import "github.com/niuniu-dev/niuniu/agent/internal/perm"
 // throwaway sandbox with -y semantics).
 type allPerms struct{}
 
-func (allPerms) Check(string) perm.Decision { return perm.Allow }
+func (allPerms) Check(string, bool) perm.Decision { return perm.Allow }
 
 func newAllPerms() perm.Checker { return allPerms{} }

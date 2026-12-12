@@ -159,7 +159,11 @@ func main() {
 	// meta_only=true. Always registered: it operates on local file paths and
 	// needs no project/workspace context or API calls. On parse failure it emits
 	// a {fallback:"read",...} envelope steering the agent to the built-in Read.
-	registerDocumentTools(s)
+	registerDocumentTools(s, api)
+	// spill_read: lets the agent page back tool results that were replaced by a
+	// spill:// locator instead of re-running the tool. Workspace-scoped by the
+	// MCP bearer token server-side.
+	registerSpillTool(s, api)
 
 	// Read-accel image fast path + optional OCR (#283) — read_image OCRs
 	// images to text when Tesseract is installed, else degrades to model
@@ -1699,9 +1703,11 @@ func registerMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 
 	s.AddTool(
 		mcp.NewTool("memory_search",
-			mcp.WithDescription("Search durable memories by keyword (title/content), optionally filtered by type"),
-			mcp.WithString("query", mcp.Description("Search keyword; empty returns all")),
+			mcp.WithDescription("Search durable memories by keyword (title/content), optionally filtered by type. "+
+				"Returns the top matches (title matches rank first, then newest). The project memory file injected at session start is only a bounded index — use this tool to retrieve older/unlisted memories."),
+			mcp.WithString("query", mcp.Description("Search keyword; empty returns the newest memories")),
 			mcp.WithString("mem_type", mcp.Description(memTypeDesc)),
+			mcp.WithNumber("limit", mcp.Description("Max memories to return (default 20, max 100)")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
@@ -1713,6 +1719,9 @@ func registerMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if v, ok := args["mem_type"].(string); ok && v != "" {
 				q.Set("type", v)
 			}
+			if v, ok := args["limit"].(float64); ok && int(v) > 0 {
+				q.Set("limit", strconv.Itoa(int(v)))
+			}
 			if enc := q.Encode(); enc != "" {
 				path += "?" + enc
 			}
@@ -1720,7 +1729,7 @@ func registerMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
-			return mcp.NewToolResultText(string(data)), nil
+			return mcp.NewToolResultText(spillToolResult(api, string(data))), nil
 		},
 	)
 

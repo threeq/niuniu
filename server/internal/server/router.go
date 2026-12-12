@@ -272,6 +272,12 @@ func (s *Server) setupRoutes() {
 		mcpGroup.POST("/local-runner/read", s.localRunnerHandler.MCPRead)
 		mcpGroup.POST("/local-runner/sync", s.localRunnerHandler.MCPSync)
 
+		// Spill cache for oversized tool results: niuniu-mcp stores a payload
+		// here and hands the agent a spill:// locator + head/tail preview; the
+		// spill_read tool pages it back. Workspace comes from the MCP token.
+		mcpGroup.POST("/spill", s.spillHandler.MCPStore)
+		mcpGroup.GET("/spill/:id", s.spillHandler.MCPRead)
+
 		// Workspace tools
 		mcpGroup.GET("/workspaces/:id/team/blackboard", s.teamHandler.ListBlackboard)
 		mcpGroup.POST("/workspaces/:id/team/blackboard", s.teamHandler.WriteBlackboard)

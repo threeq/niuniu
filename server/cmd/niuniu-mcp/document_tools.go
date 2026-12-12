@@ -35,17 +35,18 @@ const defaultMaxBytes = 100_000
 // into memory. Above this we steer the agent to Read (which streams/offsets).
 const maxInputFileBytes = 100 << 20 // 100 MiB
 
-func registerDocumentTools(s *server.MCPServer) {
+func registerDocumentTools(s *server.MCPServer, api *apiClient) {
 	s.AddTool(
 		mcp.NewTool("read_document",
 			mcp.WithDescription("Extract text from PDF / Word (docx) / Excel (xlsx) / PowerPoint (pptx) in pure Go, avoiding loading the whole binary into context. "+
 				"Supports page ranges, keyword search, and byte-capped chunked reads. Prefer this over the built-in Read for large documents. "+
+				"Large extracted text is stored under a spill:// locator and previewed; continue with spill_read(locator=...) instead of re-extracting. "+
 				"Pass meta_only=true for a cheap metadata probe (format + unit count/labels: pages/slides/sheets) — do this first to decide which pages/sheets to read instead of extracting everything. "+
 				"If native extraction fails/is unsupported/yields no text, it returns a {\"fallback\":\"read\",...} signal — then use the built-in Read on the file and do not call this tool again."),
 			mcp.WithString("path", mcp.Description("Absolute path to the document"), mcp.Required()),
 			mcp.WithBoolean("meta_only", mcp.Description("Return only lightweight metadata (format, unit count, per-unit labels) instead of extracted text. Cheap probe to plan a targeted read.")),
 			mcp.WithString("pages", mcp.Description("Page/slide range, e.g. \"1-5,10,12-15\" (PDF pages, pptx slides). Omit = all. Ignored for docx/xlsx.")),
-			mcp.WithNumber("max_bytes", mcp.Description("Byte cap on returned text (default 100000). Over the cap it truncates and suggests narrowing with pages/search.")),
+			mcp.WithNumber("max_bytes", mcp.Description("Explicit byte cap on the returned text. When omitted, the full text is returned (oversized results become a spill:// preview, readable via spill_read); when set, output is truncated at this cap.")),
 			mcp.WithString("search", mcp.Description("Keyword search (case-insensitive): returns only matching lines tagged with page/slide/sheet — good for locating content in a large document.")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -59,8 +60,10 @@ func registerDocumentTools(s *server.MCPServer) {
 				search = v
 			}
 			maxBytes := defaultMaxBytes
+			explicitMax := false
 			if v, ok := args["max_bytes"].(float64); ok && int(v) > 0 {
 				maxBytes = int(v)
+				explicitMax = true
 			}
 
 			data, fileFmt, errRes := readDocFile(path)
@@ -100,7 +103,14 @@ func registerDocumentTools(s *server.MCPServer) {
 				}
 				return mcp.NewToolResultError(err.Error()), nil
 			}
-			return mcp.NewToolResultText(renderExtract(path, res, search, maxBytes)), nil
+			// An explicit max_bytes is the caller's own cap; the default path spills
+			// oversized text so it stays retrievable via spill_read instead of
+			// being silently truncated.
+			text := renderExtract(path, res, search, 0)
+			if explicitMax {
+				return mcp.NewToolResultText(capBytes(text, maxBytes)), nil
+			}
+			return mcp.NewToolResultText(spillToolResult(api, text)), nil
 		},
 	)
 }
