@@ -11,6 +11,7 @@ niuniu 的自研编码 agent（issue #708 / #709）。可行性分析与总体�
 - ✅ `acp` server：stdio JSON-RPC（initialize / session/new / session/prompt / session/update / session/request_permission / session/cancel），session cwd 经 chdir 生效
 - ✅ 双协议模型层：Anthropic `/v1/messages` 兼容（含 Bearer 网关）、OpenAI `/chat/completions` 兼容
 - ✅ 工具全集：`LS`、`Read`、`Grep`、`Glob`、`Write`、`Edit`、`Bash`、`TodoWrite` / `HistorySearch`（检索被压缩归档的历史） / `Monitor`（后台任务事件同步）/ `LSP`（definition/references/hover/symbols 导航）（零依赖、跨平台）
+- ✅ 电脑操作（Windows 原生 Win32）：`Computer` 工具 `action=windows` 只读枚举可见顶层窗口（id/标题/类/进程/bounds/焦点/最小化，输出带 `untrusted_observation` 标记防提示注入）；`action=screenshot` 支持全屏/区域/指定窗口（`PrintWindow(PW_RENDERFULLCONTENT)` 优先，失败回退屏幕区域）；`move/click/scroll/type/key` 驱动鼠标键盘。`windows` 声明为只读动作，免变更审批
 - ✅ 权限层：读/写分类；headless 默认拒绝变更类，`-y` 放行；ACP 路径走 request_permission 审批
 - ✅ niuniu 引擎接入：`cli_type=niuniu`（agentbackend/niuniuagent 后端 + proxy 调度），真实二进制端到端验收通过
 - ✅ P2 usage 链路：loop 逐轮聚合（含 cache 读/写分解）→ ACP `session/prompt` result 携带 → 服务端 `EventDone` tokens 落库；headless 结束时 stderr 打印 `[usage]` 汇总

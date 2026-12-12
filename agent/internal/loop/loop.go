@@ -292,6 +292,15 @@ func (s *Session) PromptBlocks(ctx context.Context, userBlocks []model.Block, op
 // backfill, emitting the matching events.
 func (s *Session) execToolUse(ctx context.Context, use model.Block, opts Options, emit func(Event)) model.Block {
 	decision := opts.Perms.Check(use.Name)
+	// Action-level read-only override: a tool that declares this invocation as
+	// observation-only (Computer action=windows) needs no mutation approval.
+	if decision != perm.Allow {
+		if tool, ok := s.reg.Lookup(use.Name); ok {
+			if ro, ok := tool.(tools.ReadOnlyInput); ok && ro.IsReadOnly(use.Input) {
+				decision = perm.Allow
+			}
+		}
+	}
 	if decision == perm.Ask {
 		// No interactive escalation is wired in this context; treat like a
 		// denial (the ACP server never uses a plain Ask).
