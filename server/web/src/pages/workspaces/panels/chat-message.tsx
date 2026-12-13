@@ -5,9 +5,17 @@ import { toast } from 'sonner';
 import i18n from '@/i18n';
 import { cn } from '@/lib/utils';
 import { copyTextToClipboard } from '@/lib/copy-to-clipboard';
-import { parseFileRef, toWorkspaceRelative } from '@/lib/chat-file-links';
+import { parseFileRef } from '@/lib/chat-file-links';
 import { api } from '@/lib/api';
 import { MarkdownMessage } from '@/components/shared/markdown-message';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { ThinkingBlock } from '@/components/shared/thinking-block';
 import { stripAttachmentPrefix } from '@/lib/strip-attachment-prefix';
 import { contentTargetForPath, useWorkspacePanelStore } from '@/stores/workspace-panel-store';
@@ -349,13 +357,6 @@ interface ChatMessageProps {
   toolResults: Map<string, { content: string; isError?: boolean }>;
   workspaceId: string;
   /**
-   * Workspace root path on the host (workspace.path). Lets file references
-   * written as absolute host paths be resolved to workspace-relative before
-   * opening the content viewer. Optional: resolution falls back to the
-   * `.worktrees/` heuristic without it.
-   */
-  workspacePath?: string;
-  /**
    * Stable per-block DOM key. The first block of an assistant turn keeps the
    * bare messageId; later blocks (text split across tool calls) get
    * `messageId#N`. Used for the `msg-<key>` anchor and pin identity so pinning
@@ -368,17 +369,62 @@ interface ChatMessageProps {
   onTogglePin?: (event: TimelineEvent) => void;
 }
 
-function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspaceId, workspacePath, blockKey, isPinned, onTogglePin }: ChatMessageProps) {
+// FilePickerDialog asks which exact workspace-relative path the user meant.
+// The resolver only hands back paths it verified on disk, so whatever the user
+// picks is exactly what the content viewer (and its download button) fetches.
+function FilePickerDialog({
+  candidates,
+  line,
+  onPick,
+  onClose,
+}: {
+  candidates: string[] | null;
+  line?: number;
+  onPick: (path: string, line?: number) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open={candidates !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{i18n.t('workspaces:chatMessage.filePickerTitle')}</DialogTitle>
+          <DialogDescription>{i18n.t('workspaces:chatMessage.filePickerDescription')}</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-1">
+          {candidates?.map((candidate) => (
+            <Button
+              key={candidate}
+              type="button"
+              variant="ghost"
+              className="h-auto w-full justify-start px-2 py-1.5 font-mono text-xs"
+              title={candidate}
+              onClick={() => onPick(candidate, line)}
+            >
+              <span className="truncate">{candidate}</span>
+            </Button>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspaceId, blockKey, isPinned, onTogglePin }: ChatMessageProps) {
   const openViewer = useWorkspacePanelStore((s) => s.openContentViewer);
   const anchorId = `msg-${blockKey ?? event.messageId}`;
+  // Ambiguous file references: when the resolver finds several real files for
+  // one ref, hold the verified candidates here and let the user pick. Opening
+  // `path` blindly would preview/download the wrong file.
+  const [fileCandidates, setFileCandidates] = useState<{ paths: string[]; line?: number } | null>(null);
 
   // Click on a file reference in assistant output → resolve to a
   // workspace-relative path and open the central content viewer. Resolution
-  // goes through the server-side smart matcher first (agent output is often
-  // repo-relative, missing middle segments, or a bare filename); when the
-  // endpoint is unavailable it degrades to local prefix/.worktrees
-  // normalization. Line-number suffixes (`app.ts:42`) land the view on that
-  // line, mirroring the content search panel.
+  // goes through the server-side matcher (agent output is often repo-relative,
+  // missing middle segments, or a bare filename). Only server-resolved paths
+  // reach the viewer: the raw ref is never sent to the file-content endpoint,
+  // which would 404 for anything but the exact workspace-relative path.
+  // Line-number suffixes (`app.ts:42`) land the view on that line, mirroring
+  // the content search panel.
   const handleOpenFile = useCallback(
     (rawRef: string) => {
       const ref = parseFileRef(rawRef);
@@ -386,17 +432,23 @@ function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspac
       void api
         .resolveWorkspaceFile(workspaceId, ref.path)
         .then((res) => {
+          if ((res.candidates?.length ?? 0) > 1) {
+            setFileCandidates({ paths: res.candidates, line: ref.line });
+            return;
+          }
           openViewer(workspaceId, contentTargetForPath(res.path, undefined, ref.line));
         })
         .catch(() => {
-          // Older backend (no resolve-file route) or transient failure —
-          // keep the previous client-side behavior instead of dead-ending.
-          const rel = toWorkspaceRelative(ref.path, workspacePath);
-          openViewer(workspaceId, contentTargetForPath(rel, undefined, ref.line));
+          toast.error(i18n.t('workspaces:chatMessage.fileNotFound', { ref: ref.path }));
         });
     },
-    [openViewer, workspaceId, workspacePath],
+    [openViewer, workspaceId],
   );
+
+  const openPickedFile = (path: string, line?: number) => {
+    openViewer(workspaceId, contentTargetForPath(path, undefined, line));
+    setFileCandidates(null);
+  };
   switch (event.type) {
     case 'text': {
       if (event.role === 'user') {
@@ -441,38 +493,46 @@ function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspac
       }
       // assistant text
       return (
-        <div id={anchorId} className="group relative py-1 min-w-0 overflow-hidden">
-          <MessageActions
-            markdown={event.content}
-            pinned={!!isPinned}
-            onTogglePin={onTogglePin ? () => onTogglePin(event) : undefined}
+        <>
+          <div id={anchorId} className="group relative py-1 min-w-0 overflow-hidden">
+            <MessageActions
+              markdown={event.content}
+              pinned={!!isPinned}
+              onTogglePin={onTogglePin ? () => onTogglePin(event) : undefined}
+            />
+            {showAgentLabel && (
+              <div className="flex items-center gap-2 text-xs mb-1">
+                <span className="text-success font-semibold">🐂Niuniu({cliType})</span>
+                {formatTime(event.createdAt) && <span className="text-muted-foreground">{formatTime(event.createdAt)}</span>}
+              </div>
+            )}
+            {/* Agent-produced images (codex imagegen) arrive as attachments on
+                the assistant message; AttachmentPreview renders inline previews
+                with the lightbox. */}
+            {event.attachments && event.attachments.length > 0 && (
+              <div className="flex flex-wrap gap-2 mb-2">
+                {event.attachments.map((a) => (
+                  <AttachmentPreview key={a.path} attachment={a} workspaceId={workspaceId} />
+                ))}
+              </div>
+            )}
+            <AssistantContent
+              content={event.content}
+              workspaceId={workspaceId}
+              createdAt={event.createdAt}
+              onOpenFile={handleOpenFile}
+            />
+            {event.streaming && (
+              <span className="inline-block w-1.5 h-3.5 bg-muted-foreground animate-pulse ml-0.5 align-text-bottom" />
+            )}
+          </div>
+          <FilePickerDialog
+            candidates={fileCandidates?.paths ?? null}
+            line={fileCandidates?.line}
+            onPick={openPickedFile}
+            onClose={() => setFileCandidates(null)}
           />
-          {showAgentLabel && (
-            <div className="flex items-center gap-2 text-xs mb-1">
-              <span className="text-success font-semibold">🐂Niuniu({cliType})</span>
-              {formatTime(event.createdAt) && <span className="text-muted-foreground">{formatTime(event.createdAt)}</span>}
-            </div>
-          )}
-          {/* Agent-produced images (codex imagegen) arrive as attachments on
-              the assistant message; AttachmentPreview renders inline previews
-              with the lightbox. */}
-          {event.attachments && event.attachments.length > 0 && (
-            <div className="flex flex-wrap gap-2 mb-2">
-              {event.attachments.map((a) => (
-                <AttachmentPreview key={a.path} attachment={a} workspaceId={workspaceId} />
-              ))}
-            </div>
-          )}
-          <AssistantContent
-            content={event.content}
-            workspaceId={workspaceId}
-            createdAt={event.createdAt}
-            onOpenFile={handleOpenFile}
-          />
-          {event.streaming && (
-            <span className="inline-block w-1.5 h-3.5 bg-muted-foreground animate-pulse ml-0.5 align-text-bottom" />
-          )}
-        </div>
+        </>
       );
     }
 

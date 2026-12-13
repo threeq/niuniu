@@ -84,6 +84,9 @@ func TestResolveFile_Ladder(t *testing.T) {
 
 	// Workspace-root file (outside any worktree).
 	writeWorkspaceRootFile(t, wsDir, "CLAUDE.md", "# root")
+	// Agent deliverable outside any repo worktree: clicking this from chat used
+	// to 404 because the index only enumerated .worktrees/.
+	writeWorkspaceRootFile(t, wsDir, "shuyun_gap_report/crm_insert_sql/all_in_one.sql", "select 1")
 
 	// Two repos with overlapping layouts, plus one with a shallow lookalike.
 	writeRepoFile(t, wsDir, "alpha", "server/web/src/lib/api.ts", "package api")
@@ -136,6 +139,31 @@ func TestResolveFile_Ladder(t *testing.T) {
 	t.Run("bare filename matches by suffix", func(t *testing.T) {
 		expectResolved(t, h, wsID, "nested.txt",
 			".worktrees/beta/942/nested.txt", "suffix")
+	})
+
+	t.Run("workspace-root relative path is exact", func(t *testing.T) {
+		expectResolved(t, h, wsID,
+			"shuyun_gap_report/crm_insert_sql/all_in_one.sql",
+			"shuyun_gap_report/crm_insert_sql/all_in_one.sql", "exact")
+	})
+
+	t.Run("workspace-root deliverable resolves by bare filename", func(t *testing.T) {
+		expectResolved(t, h, wsID, "all_in_one.sql",
+			"shuyun_gap_report/crm_insert_sql/all_in_one.sql", "suffix")
+	})
+
+	t.Run("ambiguous worktree ref returns every candidate", func(t *testing.T) {
+		code, body := doResolve(t, h, wsID, "server/web/src/lib/api.ts")
+		if code != http.StatusOK {
+			t.Fatalf("ambiguous worktree ref: status %d, want 200", code)
+		}
+		if body["path"] != ".worktrees/alpha/server/web/src/lib/api.ts" {
+			t.Fatalf("ambiguous worktree ref: path %v, want alpha first", body["path"])
+		}
+		cands, _ := body["candidates"].([]any)
+		if len(cands) != 2 {
+			t.Fatalf("ambiguous worktree ref: candidates %v, want both repos", body["candidates"])
+		}
 	})
 
 	t.Run("suffix ranks shorter path over deep lookalike", func(t *testing.T) {

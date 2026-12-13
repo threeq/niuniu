@@ -121,7 +121,9 @@ func (h *FileTreeHandler) Search(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"files": files})
 }
 
-// listGitFiles lists all files across all worktrees under wsPath/.worktrees/.
+// listGitFiles lists every file the workspace can serve: repo worktree files
+// under wsPath/.worktrees/, plus files that live directly at the workspace root
+// (agent deliverables such as `report/sql/all_in_one.sql`, which have no repo).
 // Falls back to wsPath itself if no .worktrees/ directory exists.
 func listGitFiles(wsPath string) ([]fileEntry, error) {
 	worktreesDir := filepath.Join(wsPath, ".worktrees")
@@ -167,10 +169,50 @@ func listGitFiles(wsPath string) ([]fileEntry, error) {
 	}
 
 	if !foundAny {
-		return listFilesWalk(wsPath)
+		walked, walkErr := listFilesWalk(wsPath)
+		if walkErr != nil {
+			return nil, walkErr
+		}
+		return append(walked, listWorkspaceRootFiles(wsPath)...), nil
 	}
 
-	return all, nil
+	return append(all, listWorkspaceRootFiles(wsPath)...), nil
+}
+
+// listWorkspaceRootFiles walks the workspace root itself, excluding the
+// `.worktrees/` tree (enumerated separately by listGitFiles) and the same
+// build/cache directories the repo fallback skips. These are files the agent
+// created outside any attached repo — the resolver's index must include them,
+// or clicking such a deliverable in chat dead-ends at a 404.
+func listWorkspaceRootFiles(wsPath string) []fileEntry {
+	var entries []fileEntry
+	_ = filepath.WalkDir(wsPath, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil // skip unreadable entries
+		}
+		if path == wsPath {
+			return nil
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if name == ".worktrees" || skipDirs[name] {
+				return filepath.SkipDir
+			}
+		} else if skipDirs[name] {
+			return nil
+		}
+		rel, relErr := filepath.Rel(wsPath, path)
+		if relErr != nil {
+			return nil
+		}
+		entries = append(entries, fileEntry{
+			Path:  filepath.ToSlash(rel),
+			Name:  name,
+			IsDir: d.IsDir(),
+		})
+		return nil
+	})
+	return entries
 }
 
 // gitLsFiles runs `git ls-files --cached --others --exclude-standard` in repoPath

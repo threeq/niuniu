@@ -1024,7 +1024,10 @@
     "copy": "Copy message",
     "copied": "Copied",
     "copyFailed": "Copy failed",
-    "openFile": "Open file"
+    "openFile": "Open file",
+    "filePickerTitle": "Choose a file",
+    "filePickerDescription": "Multiple files match this reference. Choose the file to open.",
+    "fileNotFound": "File not found: {{ref}}"
   },
   "pinnedPanel": {
     "title": "Pinned",

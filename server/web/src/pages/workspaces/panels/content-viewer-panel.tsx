@@ -2,10 +2,9 @@ import { Suspense, lazy, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Loader2, PackagePlus, RefreshCw, Save, Send, X } from 'lucide-react';
+import { Loader2, PackagePlus, RefreshCw, Save, Send, X } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { fetchFileWithProgress, saveBlobToLocal } from '@/lib/download-file';
 import { Button } from '@/components/ui/button';
 import { getFileContentUrl } from '@/lib/workspace-file-url';
 import { useThemeStore } from '@/stores/theme-store';
@@ -19,6 +18,7 @@ import { useCanvasBridge } from '@/hooks/use-canvas-bridge';
 import type { WorkspaceComment } from '@/types/api';
 import type { CanvasExporter } from '@/components/canvas/embedded-canvas-panel';
 import { isMarkdownFile, isTextLikeFile, extOf, RICH_PREVIEW_EXTS } from '@/lib/file-type';
+import { FileDownloadButton } from '../components/file-download-button';
 import { FilePreview } from '../components/file-preview';
 import { DiffPane } from './changes-panel';
 import { CodeFileView } from './code-file-view';
@@ -310,69 +310,6 @@ function CommitDiffBody({
 }
 
 /** 提交为产物 + 下载 — carried over from the retired file modal header. */
-/** Download one workspace file (raw bytes) with progress + completion toast.
- *  Shared by the viewer header and the diff view's own toolbar so a diff can
- *  download the underlying file without switching to the file tab. */
-function FileDownloadButton({
-  workspaceId,
-  path,
-  name,
-}: {
-  workspaceId: string;
-  path: string;
-  name: string;
-}) {
-  const { t } = useTranslation('workspaces');
-  // Download feedback: the bare `<a download>` this replaces gave the webview
-  // no signal at all — no progress, no completion, no failure.
-  const [downloading, setDownloading] = useState(false);
-  const [progress, setProgress] = useState(100);
-
-  const handleDownload = async () => {
-    if (downloading) return;
-    setDownloading(true);
-    setProgress(100);
-    try {
-      // Built at CLICK time with a cache-buster: the raw endpoint sets
-      // max-age=3600 and some webviews ignore fetch's cache mode for
-      // subresources, so a render-time URL could still hand back the previous
-      // version of the file.
-      const url = `${getFileContentUrl(workspaceId, path, 'raw')}&_ts=${Date.now()}`;
-      const blob = await fetchFileWithProgress(url, setProgress);
-      saveBlobToLocal(blob, name);
-      toast.success(t('filePreview.downloadDone', { name }));
-    } catch {
-      toast.error(t('filePreview.downloadFailed'));
-    } finally {
-      setDownloading(false);
-    }
-  };
-
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      className="h-6 shrink-0 gap-1 px-2 text-xs"
-      onClick={handleDownload}
-      disabled={downloading}
-      title={t('filePreview.download')}
-      aria-label={t('filePreview.download')}
-    >
-      {downloading ? (
-        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-      ) : (
-        <Download className="h-3.5 w-3.5" aria-hidden="true" />
-      )}
-      <span className="hidden sm:inline">
-        {downloading
-          ? progress < 100
-            ? `${progress}%`
-            : t('filePreview.downloading')
-          : t('filePreview.download')}
-      </span>
-    </Button>
-  );
-}
 
 function FileHeaderActions({
   workspaceId,
@@ -414,7 +351,10 @@ function FileHeaderActions({
         <PackagePlus className="h-3.5 w-3.5" aria-hidden="true" />
         <span className="hidden sm:inline">{t('filePreview.submitArtifact')}</span>
       </Button>
-      <FileDownloadButton workspaceId={workspaceId} path={path} name={name} />
+      <FileDownloadButton
+        getUrl={() => getFileContentUrl(workspaceId, path, 'raw')}
+        name={name}
+      />
     </>
   );
 }
@@ -741,8 +681,7 @@ function CodeView({
         <div className="ml-auto flex items-center gap-2">
           {showDownload && (
             <FileDownloadButton
-              workspaceId={workspaceId}
-              path={fileRawPath}
+              getUrl={() => getFileContentUrl(workspaceId, fileRawPath, 'raw')}
               name={baseName(fileRawPath)}
             />
           )}

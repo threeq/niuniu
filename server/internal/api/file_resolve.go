@@ -32,13 +32,14 @@ import (
 //                      fixes repo-relative AND missing-middle-segment refs
 //  6. basename       — index entry's filename equals the ref's filename
 //
-// Rungs 5-6 rank candidates by (fewest path segments, shortest, alphabetical)
-// so a repo-root README beats a deep lookalike. Response:
+// Rungs 2-3 and 5-6 can hit several real files. The response then carries every
+// hit in `candidates` (the first, deterministically ranked one stays in `path`)
+// so the client can ask the user which exact relative path to view/download —
+// guessing would silently open the wrong file. Response:
 //
 //	{"path": "<workspace-relative>", "strategy": "<rung>", "candidates": [...]}
 //
-// 404 when nothing matches — the client then falls back to opening the
-// normalized ref as-is (same behavior as before this endpoint existed).
+// 404 when nothing matches.
 func (h *FileTreeHandler) ResolveFile(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -78,14 +79,19 @@ func (h *FileTreeHandler) ResolveFile(c *gin.Context) {
 		return
 	}
 
-	// Rung 2: joined under each repo worktree (sorted for determinism).
+	// Rung 2: joined under each repo worktree (sorted for determinism). The
+	// same repo-relative path can exist in several repos; collect them all so
+	// the client can disambiguate.
 	repos := workspaceRepoNames(ws.Path)
+	var worktreeHits []string
 	for _, repo := range repos {
 		cand := ".worktrees/" + repo + "/" + ref
 		if isWorkspaceFile(filepath.Join(ws.Path, filepath.FromSlash(cand))) {
-			respondResolved(c, cand, "worktree", nil)
-			return
+			worktreeHits = append(worktreeHits, cand)
 		}
+	}
+	if respondIfHits(c, worktreeHits, "worktree") {
+		return
 	}
 
 	// Rung 3: ref names a repo itself ("niuniu-main/server/…") — re-anchor the
@@ -96,15 +102,18 @@ func (h *FileTreeHandler) ResolveFile(c *gin.Context) {
 	if slash := strings.Index(ref, "/"); slash > 0 {
 		first, rest := ref[:slash], ref[slash+1:]
 		if rest != "" && !hasDotDotSegment(rest) {
+			var prefixedHits []string
 			for _, repo := range repos {
 				if repo != first && !strings.HasPrefix(repo, first) {
 					continue
 				}
 				cand := ".worktrees/" + repo + "/" + rest
 				if isWorkspaceFile(filepath.Join(ws.Path, filepath.FromSlash(cand))) {
-					respondResolved(c, cand, "repo-prefixed", nil)
-					return
+					prefixedHits = append(prefixedHits, cand)
 				}
+			}
+			if respondIfHits(c, prefixedHits, "repo-prefixed") {
+				return
 			}
 		}
 	}
@@ -128,7 +137,7 @@ func (h *FileTreeHandler) ResolveFile(c *gin.Context) {
 
 	// Rungs 5-6 need the workspace file index. If enumeration fails (broken
 	// git, unreadable dir) we report no-match rather than erroring: the client
-	// falls back to opening the normalized ref as-is.
+	// surfaces a not-found message instead of opening an unverified path.
 	index, indexErr := listGitFiles(ws.Path)
 	if indexErr != nil {
 		NotFound(c, "file")
@@ -241,15 +250,38 @@ func sortFileEntryCandidates(entries []fileEntry) {
 	})
 }
 
+// maxResolvedCandidates bounds the chooser payload; well past what a user will
+// scan, but still a hard ceiling for pathological duplicate filenames.
+const maxResolvedCandidates = 20
+
 func candidatePaths(entries []fileEntry) []string {
-	out := make([]string, 0, len(entries))
-	for i, e := range entries {
-		if i >= 5 {
-			break
-		}
-		out = append(out, e.Path)
+	paths := make([]string, 0, len(entries))
+	for _, e := range entries {
+		paths = append(paths, e.Path)
 	}
-	return out
+	return limitPaths(paths)
+}
+
+func limitPaths(paths []string) []string {
+	if len(paths) > maxResolvedCandidates {
+		return paths[:maxResolvedCandidates]
+	}
+	return paths
+}
+
+// respondIfHits writes the response when `hits` is non-empty and reports
+// whether it did. A single hit has no ambiguity, so `candidates` stays empty;
+// multiple hits are all returned in ranked order for the client's chooser.
+func respondIfHits(c *gin.Context, hits []string, strategy string) bool {
+	if len(hits) == 0 {
+		return false
+	}
+	var candidates []string
+	if len(hits) > 1 {
+		candidates = limitPaths(hits)
+	}
+	respondResolved(c, hits[0], strategy, candidates)
+	return true
 }
 
 func respondResolved(c *gin.Context, path, strategy string, candidates []string) {

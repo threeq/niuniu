@@ -1024,7 +1024,10 @@
     "copy": "复制消息",
     "copied": "已复制",
     "copyFailed": "复制失败",
-    "openFile": "打开文件"
+    "openFile": "打开文件",
+    "filePickerTitle": "选择文件",
+    "filePickerDescription": "找到多个匹配的文件，请选择要打开的文件。",
+    "fileNotFound": "未找到文件：{{ref}}"
   },
   "pinnedPanel": {
     "title": "Pin 消息",

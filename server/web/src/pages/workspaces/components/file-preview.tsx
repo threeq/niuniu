@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PptxViewer } from '@aiden0z/pptx-renderer';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, ChevronRight, Download, FileText, Pause, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, Pause, Play } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { getFileContentUrl } from '@/lib/workspace-file-url';
+import { FileDownloadButton } from './file-download-button';
 import { MarkdownMessage } from '@/components/shared/markdown-message';
 import { CodeSurface, buildFileRows, findRowForLine, type CodeLineRenderer } from '@/pages/workspaces/panels/code-surface';
 import { useSyntaxHighlight, renderTokens } from '@/lib/syntax';
@@ -87,15 +88,15 @@ export function FilePreviewByUrl({
   // so a source change always remounts a clean player, independent of whether
   // the caller happens to remount FilePreview.
   if (VIDEO_EXTS.includes(ext)) {
-    return <VideoFilePreview key={url} url={url} />;
+    return <VideoFilePreview key={url} url={url} name={baseName(path)} />;
   }
 
   if (ext === 'm3u8') {
-    return <HlsFilePreview key={url} url={url} />;
+    return <HlsFilePreview key={url} url={url} name={baseName(path)} />;
   }
 
   if (ext === 'flv') {
-    return <FlvFilePreview key={url} url={url} />;
+    return <FlvFilePreview key={url} url={url} name={baseName(path)} />;
   }
 
   if (ext === 'pdf') {
@@ -151,25 +152,27 @@ export function FilePreviewByUrl({
   // else (code, config, and extensionless/specially-named files like Makefile,
   // .gitignore, go.mod, Dockerfile, LICENSE, …) renders as text/code.
   if (BINARY_EXTS.has(ext)) {
-    return <DownloadFallback url={url} />;
+    return <DownloadFallback url={url} name={baseName(path)} />;
   }
   return <TextFilePreview url={url} ext={ext} path={path} targetLine={targetLine} targetKey={targetKey} />;
 }
 
 // DownloadFallback is the shared "can't preview — download instead" state, used
 // both for unknown binaries and for video formats the browser can't play.
-function DownloadFallback({ url, message }: { url: string; message?: string }) {
+function DownloadFallback({ url, name, message }: { url: string; name: string; message?: string }) {
   const { t } = useTranslation('workspaces');
   return (
     <div className="flex flex-col items-center gap-2 p-8 text-sm text-muted-foreground">
       <FileText className="w-8 h-8" />
       <span>{message ?? t('filePreview.unsupported')}</span>
-      <a href={url} download className="inline-flex items-center gap-1 text-info hover:underline">
-        <Download className="w-3.5 h-3.5" />
-        {t('filePreview.download')}
-      </a>
+      <FileDownloadButton getUrl={() => url} name={name} />
     </div>
   );
+}
+
+function baseName(path: string): string {
+  const i = path.lastIndexOf('/');
+  return i >= 0 ? path.slice(i + 1) : path;
 }
 
 // ImageFilePreview renders raster/vector images (png/jpg/svg/webp/…). A neutral
@@ -213,10 +216,10 @@ function ImageFilePreview({ url, path }: { url: string; path: string }) {
 // VideoFilePreview renders a natively-playable container with <video controls>.
 // If the browser can't decode it (e.g. some .mov codecs), it degrades to a
 // download link rather than showing a broken player.
-function VideoFilePreview({ url }: { url: string }) {
+function VideoFilePreview({ url, name }: { url: string; name: string }) {
   const { t } = useTranslation('workspaces');
   const [failed, setFailed] = useState(false);
-  if (failed) return <DownloadFallback url={url} message={t('filePreview.playbackFailed')} />;
+  if (failed) return <DownloadFallback url={url} name={name} message={t('filePreview.playbackFailed')} />;
   return (
     <div className="p-4">
       <video
@@ -234,7 +237,7 @@ function VideoFilePreview({ url }: { url: string }) {
 // HlsFilePreview plays an HLS (.m3u8) stream. Safari plays HLS natively; other
 // browsers get hls.js, lazy-loaded so the demuxer only ships when an HLS file is
 // opened. Unsupported environments degrade to a download link.
-function HlsFilePreview({ url }: { url: string }) {
+function HlsFilePreview({ url, name }: { url: string; name: string }) {
   const { t } = useTranslation('workspaces');
   const videoRef = useRef<HTMLVideoElement>(null);
   const [loading, setLoading] = useState(true);
@@ -272,7 +275,7 @@ function HlsFilePreview({ url }: { url: string }) {
     })();
     return () => { cancelled = true; hls?.destroy(); };
   }, [url]);
-  if (failed) return <DownloadFallback url={url} message={t('filePreview.playbackFailed')} />;
+  if (failed) return <DownloadFallback url={url} name={name} message={t('filePreview.playbackFailed')} />;
   return (
     <div className="p-4">
       {loading && <PreviewStatus>{t('filePreview.loading')}</PreviewStatus>}
@@ -286,7 +289,7 @@ function HlsFilePreview({ url }: { url: string }) {
 // FlvFilePreview plays an FLV (.flv) stream via mpegts.js, lazy-loaded for the
 // same code-splitting reason as HLS. Unsupported environments fall back to a
 // download link.
-function FlvFilePreview({ url }: { url: string }) {
+function FlvFilePreview({ url, name }: { url: string; name: string }) {
   const { t } = useTranslation('workspaces');
   const videoRef = useRef<HTMLVideoElement>(null);
   const [loading, setLoading] = useState(true);
@@ -316,7 +319,7 @@ function FlvFilePreview({ url }: { url: string }) {
     })();
     return () => { cancelled = true; player?.destroy(); };
   }, [url]);
-  if (failed) return <DownloadFallback url={url} message={t('filePreview.playbackFailed')} />;
+  if (failed) return <DownloadFallback url={url} name={name} message={t('filePreview.playbackFailed')} />;
   return (
     <div className="p-4">
       {loading && <PreviewStatus>{t('filePreview.loading')}</PreviewStatus>}
