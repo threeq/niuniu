@@ -1024,7 +1024,10 @@
     "copy": "複製訊息",
     "copied": "已複製",
     "copyFailed": "複製失敗",
-    "openFile": "開啟檔案"
+    "openFile": "開啟檔案",
+    "filePickerTitle": "選擇檔案",
+    "filePickerDescription": "找到多個符合的檔案，請選擇要開啟的檔案。",
+    "fileNotFound": "找不到檔案：{{ref}}"
   },
   "pinnedPanel": {
     "title": "Pin 訊息",

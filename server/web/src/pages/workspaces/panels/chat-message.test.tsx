@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
+import { toast } from 'sonner';
 import { ChatMessage, type TimelineEvent } from './chat-message';
 import { MarkdownMessage } from '@/components/shared/markdown-message';
 import { useWorkspacePanelStore } from '@/stores/workspace-panel-store';
@@ -194,11 +195,12 @@ describe('ChatMessage workspace file links', () => {
 
   beforeEach(() => {
     useWorkspacePanelStore.setState({ contentViewer: {} });
+    vi.mocked(toast.error).mockClear();
   });
 
   /** Mock the resolver; the handler sees the raw ref the client sends. */
   function resolveWith(
-    impl: (ref: string) => number | { path: string; strategy?: string },
+    impl: (ref: string) => number | { path: string; strategy?: string; candidates?: string[] },
   ): void {
     server.use(
       http.get(RESOLVE, ({ request }) => {
@@ -210,7 +212,7 @@ describe('ChatMessage workspace file links', () => {
         return HttpResponse.json({
           path: out.path,
           strategy: out.strategy ?? 'suffix',
-          candidates: [] as string[],
+          candidates: out.candidates ?? [],
         });
       }),
     );
@@ -224,7 +226,6 @@ describe('ChatMessage workspace file links', () => {
           cliType="claude"
           toolResults={new Map()}
           workspaceId="42"
-          workspacePath="C:\\Users\\u\\ws942"
         />,
       ),
     );
@@ -304,7 +305,7 @@ describe('ChatMessage workspace file links', () => {
     );
   });
 
-  it('falls back to local normalization when the resolver has no match', async () => {
+  it('shows an error instead of opening an unverified literal path when the resolver has no match', async () => {
     resolveWith(() => 404);
     render(
       withQuery(
@@ -317,15 +318,14 @@ describe('ChatMessage workspace file links', () => {
       ),
     );
     fireEvent.click(screen.getByText('/host/.niuniu/ws/942/.worktrees/niuniu-main/README.md'));
-    await waitFor(() =>
-      expect(viewerState()).toMatchObject({
-        kind: 'file',
-        path: '.worktrees/niuniu-main/README.md',
-      }),
-    );
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalled());
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toContain('README.md');
+    // Never open a path the server said does not exist — its preview/download
+    // would 404.
+    expect(viewerState()).toBeUndefined();
   });
 
-  it('falls back to local normalization when the resolver errors (older backend)', async () => {
+  it('shows an error instead of opening the raw ref when the resolver request fails', async () => {
     server.use(http.get(RESOLVE, () => HttpResponse.error()));
     render(
       withQuery(
@@ -334,13 +334,50 @@ describe('ChatMessage workspace file links', () => {
           cliType="claude"
           toolResults={new Map()}
           workspaceId="42"
-          workspacePath="C:\\Users\\u\\ws942"
         />,
       ),
     );
     fireEvent.click(screen.getByText('C:\\Users\\u\\ws942\\src\\main.go'));
+    await waitFor(() => expect(vi.mocked(toast.error)).toHaveBeenCalled());
+    expect(viewerState()).toBeUndefined();
+  });
+
+  it('offers every verified candidate and opens the chosen exact path', async () => {
+    resolveWith(() => ({
+      path: 'shuyun_gap_report/crm_insert_sql/all_in_one.sql',
+      strategy: 'suffix',
+      candidates: [
+        'shuyun_gap_report/crm_insert_sql/all_in_one.sql',
+        '.worktrees/alpha/crm_insert_sql/all_in_one.sql',
+      ],
+    }));
+    render(
+      withQuery(
+        <ChatMessage
+          event={baseEvent('产出在 all_in_one.sql')}
+          cliType="claude"
+          toolResults={new Map()}
+          workspaceId="42"
+        />,
+      ),
+    );
+    fireEvent.click(screen.getByText('all_in_one.sql'));
+
+    // Multiple matches → chooser, not a silent pick of the first candidate.
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByText('shuyun_gap_report/crm_insert_sql/all_in_one.sql'),
+    ).toBeInTheDocument();
+    expect(viewerState()).toBeUndefined();
+
+    fireEvent.click(
+      within(dialog).getByText('.worktrees/alpha/crm_insert_sql/all_in_one.sql'),
+    );
     await waitFor(() =>
-      expect(viewerState()).toMatchObject({ kind: 'file', path: 'src/main.go' }),
+      expect(viewerState()).toMatchObject({
+        kind: 'file',
+        path: '.worktrees/alpha/crm_insert_sql/all_in_one.sql',
+      }),
     );
   });
 
