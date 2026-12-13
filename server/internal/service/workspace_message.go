@@ -29,11 +29,23 @@ import (
 // Epic integration: an orchestration workspace addresses a child by
 // TargetIssueID, and a child can reach its parent epic the same way; see the
 // prompt hints added in epic_execution.go.
+//
+// A peer whose workspace already completed is NOT dead: messaging it restarts
+// that same workspace (ReopenForMessage) so the agent that owns the work
+// finishes its own job. The sender must never be pushed into spawning a
+// replacement workspace/sub-task for work that already has an owner.
 
 // WorkspaceMessageDeliverer is the delivery side; *agentproxy.AgentProxy (via
 // the service shim) satisfies it.
 type WorkspaceMessageDeliverer interface {
 	Deliver(ctx context.Context, workspaceID int64, workDir, content, attachments string) (queued bool, queueID int64, err error)
+}
+
+// WorkspaceMessageReopener restarts a completed workspace so a peer message
+// re-engages the SAME workspace's agent instead of forcing the sender to spawn
+// a replacement. *WorkspaceOpsService satisfies it.
+type WorkspaceMessageReopener interface {
+	ReopenForMessage(ctx context.Context, workspaceID int64) error
 }
 
 // WorkspaceMessageTarget is one addressable peer workspace.
@@ -75,6 +87,9 @@ const (
 type WorkspaceMessageService struct {
 	q         *store.Queries
 	deliverer WorkspaceMessageDeliverer
+	// reopener is optional; when set, a completed target is restarted in place
+	// instead of being rejected. Wired once at boot (server.New).
+	reopener WorkspaceMessageReopener
 
 	mu   sync.Mutex
 	hits map[string][]time.Time
@@ -84,6 +99,9 @@ type WorkspaceMessageService struct {
 func NewWorkspaceMessageService(q *store.Queries, d WorkspaceMessageDeliverer) *WorkspaceMessageService {
 	return &WorkspaceMessageService{q: q, deliverer: d, hits: map[string][]time.Time{}, now: time.Now}
 }
+
+// SetReopener wires the completed-workspace restart path. Optional.
+func (s *WorkspaceMessageService) SetReopener(r WorkspaceMessageReopener) { s.reopener = r }
 
 // List returns the sender's peers: live workspaces of the same project.
 func (s *WorkspaceMessageService) List(ctx context.Context, senderWorkspaceID int64) ([]WorkspaceMessageTarget, error) {
@@ -172,6 +190,19 @@ func (s *WorkspaceMessageService) Send(ctx context.Context, senderWorkspaceID in
 		return WorkspaceMessageResult{}, err
 	}
 
+	// A completed peer owns its work: restart it in place so the message reaches
+	// the original agent instead of the sender being told to create a new
+	// workspace/sub-task. Archived workspaces stay unreachable (their path is
+	// cleared on archive, so there is nothing to restart).
+	if targetWs.Status == "completed" {
+		if s.reopener == nil {
+			return WorkspaceMessageResult{}, errors.New("target workspace is completed and cannot be restarted")
+		}
+		if err := s.reopener.ReopenForMessage(ctx, target.WorkspaceID); err != nil {
+			return WorkspaceMessageResult{}, fmt.Errorf("restart completed workspace %d: %w", target.WorkspaceID, err)
+		}
+	}
+
 	messageID := uuid.NewString()
 	body := composeInboundMessage(messageID, sender, target, text, replyTo)
 	queued, _, err := s.deliverer.Deliver(ctx, target.WorkspaceID, targetWs.Path, body, "")
@@ -195,25 +226,35 @@ func (s *WorkspaceMessageService) resolveTarget(ctx context.Context, req Workspa
 		if err != nil {
 			return WorkspaceMessageTarget{}, fmt.Errorf("load workspaces of issue %d: %w", req.TargetIssueID, err)
 		}
-		for _, ws := range wss {
-			if ws.IsArchived != 0 || ws.Status == "completed" {
+		// Prefer a live workspace; fall back to the newest completed one, which
+		// Send restarts in place. Archived workspaces are never addressable.
+		var completed *store.Workspace
+		for i := range wss {
+			ws := wss[i]
+			if ws.IsArchived != 0 {
 				continue
 			}
-			return targetFromWorkspace(ctx, s.q, ws)
+			if ws.Status != "completed" {
+				return targetFromWorkspace(ctx, s.q, ws)
+			}
+			if completed == nil {
+				completed = &wss[i]
+			}
 		}
-		return WorkspaceMessageTarget{}, fmt.Errorf("issue %d has no live workspace yet — create one first (start_workspace)", req.TargetIssueID)
+		if completed != nil {
+			return targetFromWorkspace(ctx, s.q, *completed)
+		}
+		return WorkspaceMessageTarget{}, fmt.Errorf("issue %d has no workspace yet — create one first (start_workspace)", req.TargetIssueID)
 	default:
 		return WorkspaceMessageTarget{}, errors.New("target_workspace_id or target_issue_id is required")
 	}
 }
 
-// targetFromWorkspace validates the peer is live and builds its descriptor.
+// targetFromWorkspace validates the peer is addressable and builds its
+// descriptor. Completed workspaces are addressable — Send restarts them.
 func targetFromWorkspace(ctx context.Context, q *store.Queries, ws store.Workspace) (WorkspaceMessageTarget, error) {
 	if ws.IsArchived != 0 {
 		return WorkspaceMessageTarget{}, errors.New("target workspace is archived")
-	}
-	if ws.Status == "completed" {
-		return WorkspaceMessageTarget{}, errors.New("target workspace is already completed")
 	}
 	out := WorkspaceMessageTarget{
 		WorkspaceID: ws.ID,

@@ -1086,6 +1086,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	workspaceOpsSvc.SetExecEventService(execEventSvc)
 	workspaceOpsSvc.SetCheckpointService(s.checkpointSvc)
 	workspaceOpsSvc.SetGitIdentityService(s.gitIdentitySvc)
+	// Completed workspaces addressed by a peer agent are restarted in place
+	// (same workspace finishes its own work) rather than rejected.
+	s.workspaceMessageSvc.SetReopener(workspaceOpsSvc)
 	s.workspaceOpsHandler = api.NewWorkspaceOpsHandler(workspaceOpsSvc, s.workspaceSvc)
 	s.workspaceOpsHandler.Authz = authz
 
