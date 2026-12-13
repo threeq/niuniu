@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
-  Undo2, GitCommitVertical, ShieldCheck, Flag, Camera,
+  Undo2, GitCommitVertical, ShieldCheck, Flag, Camera, Trash2,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { checkpointApi } from '@/lib/api'
 import type { CheckpointStep, CheckpointRepo } from '@/types/api'
 import { useWorkspaceCheckpoints } from '@/lib/hooks/use-workspace-checkpoints'
@@ -63,6 +64,14 @@ export function CheckpointTimeline({ workspaceId }: Props) {
     },
   })
 
+  const remove = useMutation({
+    mutationFn: (step: number) => checkpointApi.remove(workspaceId, step),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['workspace-checkpoints', workspaceId] })
+    },
+    onError: () => toast.error(t('kanban.checkpointTimeline.deleteFailed')),
+  })
+
   // Latest step first — the most recent snapshot is the most relevant.
   const steps = [...(data?.checkpoints ?? [])].reverse()
   const count = steps.length
@@ -74,6 +83,15 @@ export function CheckpointTimeline({ workspaceId }: Props) {
       confirmText: t('kanban.checkpointTimeline.revert'),
     })
     if (ok) revert.mutate(step)
+  }
+
+  const onDelete = async (step: number) => {
+    const ok = await confirm({
+      description: t('kanban.checkpointTimeline.deleteConfirm', { step }),
+      destructive: true,
+      confirmText: t('kanban.checkpointTimeline.delete'),
+    })
+    if (ok) remove.mutate(step)
   }
 
   return (
@@ -90,7 +108,9 @@ export function CheckpointTimeline({ workspaceId }: Props) {
               workspaceId={workspaceId}
               step={s}
               reverting={revert.isPending}
+              deleting={remove.isPending}
               onRevert={() => onRevert(s.step)}
+              onDelete={() => onDelete(s.step)}
             />
           ))}
         </ol>
@@ -103,10 +123,12 @@ interface RowProps {
   workspaceId: string
   step: CheckpointStep
   reverting: boolean
+  deleting: boolean
   onRevert: () => void
+  onDelete: () => void
 }
 
-function CheckpointRow({ workspaceId, step, reverting, onRevert }: RowProps) {
+function CheckpointRow({ workspaceId, step, reverting, deleting, onRevert, onDelete }: RowProps) {
   const { t } = useTranslation('projects')
   const [open, setOpen] = useState(false)
   const Icon = KIND_ICON[step.kind] ?? GitCommitVertical
@@ -161,6 +183,17 @@ function CheckpointRow({ workspaceId, step, reverting, onRevert }: RowProps) {
         >
           <Undo2 className="mr-0.5 h-3 w-3" aria-hidden="true" />
           {t('kanban.checkpointTimeline.revert')}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-6 px-1.5 text-[10px] text-muted-foreground hover:text-destructive"
+          disabled={deleting}
+          onClick={onDelete}
+          title={t('kanban.checkpointTimeline.delete')}
+          aria-label={t('kanban.checkpointTimeline.delete')}
+        >
+          <Trash2 className="h-3 w-3" aria-hidden="true" />
         </Button>
       </div>
 

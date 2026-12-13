@@ -731,9 +731,6 @@ function LocalToolbar({
   totalCommentCount,
   onSendAll,
   sendingAll,
-  totalFiles,
-  totalAdditions,
-  totalDeletions,
   hideResolved,
   onToggleHideResolved,
 }: {
@@ -745,9 +742,6 @@ function LocalToolbar({
   totalCommentCount: number;
   onSendAll: () => void;
   sendingAll: boolean;
-  totalFiles: number;
-  totalAdditions: number;
-  totalDeletions: number;
   /** Whether resolved comments are currently hidden in the viewer. */
   hideResolved: boolean;
   onToggleHideResolved: () => void;
@@ -770,16 +764,10 @@ function LocalToolbar({
           <span className="truncate">{t('panels.changes.repoBase', { branch })}</span>
         </span>
       ))}
-      {/* Right cluster: all-repos total summary + send-queue action. The diff
-          itself (and its view-mode toggle) now lives in the central content
-          viewer, opened by clicking a file below. */}
+      {/* Right cluster: review progress + send-queue action. The changed-file
+          total lives on the files tab title; the diff itself (and its
+          view-mode toggle) opens in the central content viewer, below. */}
       <span className="ml-auto flex items-center gap-2.5">
-        <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
-          <span className="font-semibold text-foreground">
-            {t('panels.changes.changedFilesCount', { count: totalFiles })}
-          </span>
-          {totalFiles > 0 && <StatChips additions={totalAdditions} deletions={totalDeletions} />}
-        </span>
         {/* Review progress — the question this whole loop exists to answer:
             "of the N comments I raised, how many have I actually judged?".
             Counted off `resolved` (the verdict), never off `sent_to_agent`
@@ -873,7 +861,7 @@ export function ChangesPanel({ workspaceId }: ChangesPanelProps) {
     openViewer(workspaceId, { kind: 'diff', repo, path });
   };
 
-  const { repos, totalFiles, totalAdditions, totalDeletions, totalAhead, baseBranches, isLoading } =
+  const { repos, totalFiles, totalAhead, baseBranches, isLoading } =
     useWorkspaceDiff(workspaceId);
 
   const { comments, pendingCount, unresolvedCount, sendAllPending } =
@@ -994,9 +982,6 @@ export function ChangesPanel({ workspaceId }: ChangesPanelProps) {
         totalCommentCount={comments.length}
         onSendAll={handleSendAll}
         sendingAll={sendingAll}
-        totalFiles={totalFiles}
-        totalAdditions={totalAdditions}
-        totalDeletions={totalDeletions}
         hideResolved={hideResolved}
         onToggleHideResolved={toggleHideResolved}
       />
@@ -1020,7 +1005,9 @@ export function ChangesPanel({ workspaceId }: ChangesPanelProps) {
                 : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
           >
-            {t(VIEW_LABEL[v])}
+            {v === 'files'
+              ? t('panels.changes.view.filesWithCount', { count: totalFiles })
+              : t(VIEW_LABEL[v])}
           </button>
         ))}
       </div>

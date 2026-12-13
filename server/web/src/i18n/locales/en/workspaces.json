@@ -465,6 +465,7 @@
       "noChanges": "No changes",
       "view": {
         "files": "Files",
+        "filesWithCount": "Files ({{count}})",
         "commits": "Commits",
         "checkpoints": "Checkpoints"
       },

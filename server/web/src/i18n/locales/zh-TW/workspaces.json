@@ -465,6 +465,7 @@
       "noChanges": "暫無變更",
       "view": {
         "files": "檔案",
+        "filesWithCount": "檔案 ({{count}})",
         "commits": "提交",
         "checkpoints": "檢查點"
       },

@@ -156,8 +156,39 @@ describe('ChangesPanel commit history view', () => {
 
     // The files view is up; an always-empty checkpoints view must not take a
     // slot in the tab strip.
-    expect(await screen.findByRole('tab', { name: '文件' })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: '文件 (0)' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: '检查点' })).not.toBeInTheDocument();
+  });
+
+  it('shows the changed-file total on the files tab title', async () => {
+    server.use(
+      http.get('*/api/workspaces/42/diff', () =>
+        HttpResponse.json([
+          {
+            ...REPO,
+            files: [
+              {
+                path: 'src/a.ts',
+                status: 'modified',
+                additions: 1,
+                deletions: 0,
+                hunks: [],
+              },
+              {
+                path: 'src/b.ts',
+                status: 'added',
+                additions: 2,
+                deletions: 0,
+                hunks: [],
+              },
+            ],
+          },
+        ]),
+      ),
+    );
+    renderPanel();
+
+    expect(await screen.findByRole('tab', { name: '文件 (2)' })).toBeInTheDocument();
   });
 
   it('shows the checkpoint timeline in its own tab when checkpoints exist', async () => {

@@ -222,6 +222,51 @@ func readContent(t *testing.T, path string) string {
 	return string(b)
 }
 
+// TestCheckpointService_Delete: deleting a step drops its hidden ref and
+// metadata row, but leaves the worktree and the remaining steps fully usable —
+// later snapshots still diff against their (now ref-less) parent commits.
+func TestCheckpointService_Delete(t *testing.T) {
+	e := setupCheckpointTest(t)
+	codePath := filepath.Join(e.repoDir, "code.txt")
+
+	writeF(t, codePath, "v1\n")
+	r1, err := e.svc.Snapshot(e.ctx, e.issueID, e.wsID, service.CheckpointKindAdvance, "one", "")
+	require.NoError(t, err)
+	require.Equal(t, 1, r1.Step)
+
+	writeF(t, codePath, "v2\n")
+	r2, err := e.svc.Snapshot(e.ctx, e.issueID, e.wsID, service.CheckpointKindManual, "two", "")
+	require.NoError(t, err)
+	require.Equal(t, 2, r2.Step)
+
+	require.NoError(t, e.svc.Delete(e.ctx, e.wsID, 1))
+
+	tl, err := e.svc.Timeline(e.ctx, e.wsID)
+	require.NoError(t, err)
+	require.Len(t, tl, 1)
+	require.Equal(t, 2, tl[0].Step)
+
+	// The step-1 hidden ref is gone from the repo; the worktree is untouched.
+	refCheck := exec.Command("git", "-C", e.repoDir, "show-ref", "--verify", "--quiet", r1.Repos[0].GitRef)
+	require.Error(t, refCheck.Run(), "deleted checkpoint ref must no longer exist")
+	require.Equal(t, "v2\n", readContent(t, codePath))
+
+	// Step 2 still diffs: its parent commit object stays reachable even though
+	// the parent's ref was deleted.
+	diffs, err := e.svc.StepDiff(e.ctx, tl[0].Repos[0].ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, diffs)
+
+	// Deleting an unknown step errors instead of silently succeeding.
+	require.Error(t, e.svc.Delete(e.ctx, e.wsID, 99))
+
+	// Deleting the last remaining step empties the timeline.
+	require.NoError(t, e.svc.Delete(e.ctx, e.wsID, 2))
+	tl, err = e.svc.Timeline(e.ctx, e.wsID)
+	require.NoError(t, err)
+	require.Empty(t, tl)
+}
+
 // TestCheckpointService_IssuelessWorkspace：工作空间可以不关联 issue——快照、
 // 时间线、回滚全程按 workspace 键控工作，快照行 issue_id 落 NULL（v2 迁移放宽），
 // 不再报 "workspace has no linked issue"。

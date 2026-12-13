@@ -994,6 +994,7 @@ func (s *Server) setupRoutes() {
 		workspaces.GET("/:id/checkpoints", s.checkpointHandler.TimelineForWorkspace)
 		workspaces.GET("/:id/checkpoints/:cid/diff", s.checkpointHandler.DiffForWorkspace)
 		workspaces.POST("/:id/checkpoints/revert", s.checkpointHandler.RevertForWorkspace)
+		workspaces.DELETE("/:id/checkpoints/:step", s.checkpointHandler.DeleteForWorkspace)
 
 		// 视频创作 P3 (plan §4.2): video-project thin API — aggregate read of
 		// <ws>/video-project/, revision-guarded product saves, change requests,
