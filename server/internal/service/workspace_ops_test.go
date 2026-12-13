@@ -282,3 +282,44 @@ func TestMarkWorkspaceDone_PartialSuccessOnLifecycleFail(t *testing.T) {
 		t.Errorf("workspace status = %q, want %q", ws.Status, "completed")
 	}
 }
+
+// TestReopenForMessage_RestoresCompletedWorkspace: a peer message addressed to
+// a completed workspace reopens it in place and re-projects the linked issue as
+// active, so the same agent and the same card own the follow-up work.
+func TestReopenForMessage_RestoresCompletedWorkspace(t *testing.T) {
+	ctx := context.Background()
+	ops, _, q, wsID, issueID := setupMarkDoneTest(t, "completed")
+	_, err := q.UpdateIssueLifecycle(ctx, store.UpdateIssueLifecycleParams{ID: issueID, LifecycleStatus: "completed"})
+	require.NoError(t, err)
+	require.NoError(t, q.SetIssueExecStatus(ctx, store.SetIssueExecStatusParams{ExecStatus: "done", ID: issueID}))
+
+	require.NoError(t, ops.ReopenForMessage(ctx, wsID))
+
+	ws, err := q.GetWorkspace(ctx, wsID)
+	require.NoError(t, err)
+	require.Equal(t, "created", ws.Status, "next agent turn promotes it to running")
+	issue, err := q.GetIssue(ctx, issueID)
+	require.NoError(t, err)
+	require.Equal(t, "implement", issue.LifecycleStatus, "card leaves Done")
+	require.Equal(t, "running", issue.ExecStatus, "exec badge no longer claims done")
+
+	// Idempotent: a second message must not regress the active workspace.
+	require.NoError(t, ops.ReopenForMessage(ctx, wsID))
+	ws, err = q.GetWorkspace(ctx, wsID)
+	require.NoError(t, err)
+	require.Equal(t, "created", ws.Status)
+}
+
+// TestReopenForMessage_RejectsArchived: archiving clears the workspace path, so
+// there is no agent left to restart; the reopen must refuse and leave the row
+// untouched.
+func TestReopenForMessage_RejectsArchived(t *testing.T) {
+	ctx := context.Background()
+	ops, _, q, wsID, _ := setupMarkDoneTest(t, "completed")
+	require.NoError(t, q.ArchiveWorkspace(ctx, wsID))
+
+	require.Error(t, ops.ReopenForMessage(ctx, wsID))
+	ws, err := q.GetWorkspace(ctx, wsID)
+	require.NoError(t, err)
+	require.Equal(t, "completed", ws.Status)
+}

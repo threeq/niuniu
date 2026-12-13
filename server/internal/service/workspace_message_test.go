@@ -160,16 +160,64 @@ func TestWorkspaceMessage_RejectsSelfAndDeadTargets(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "running in")
 
-	// A completed workspace cannot receive messages.
-	issueC, _ := e.makeProjectWorkspaceInSameProject(t, e.projectIDOf(t, wsA), "C", "completed")
-	_, err = svc.Send(e.ctx, wsA, service.WorkspaceMessageRequest{TargetIssueID: issueC, Text: "hi"})
+	// An archived workspace cannot receive messages (its path is cleared, so
+	// there is nothing left to restart).
+	_, wsC := e.makeProjectWorkspaceInSameProject(t, e.projectIDOf(t, wsA), "C", "created")
+	require.NoError(t, e.q.ArchiveWorkspace(e.ctx, wsC))
+	_, err = svc.Send(e.ctx, wsA, service.WorkspaceMessageRequest{TargetWorkspaceID: wsC, Text: "hi"})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no live workspace")
+	assert.Contains(t, err.Error(), "archived")
 
 	// Empty text is rejected.
 	_, err = svc.Send(e.ctx, wsA, service.WorkspaceMessageRequest{TargetWorkspaceID: wsA})
 	require.Error(t, err)
 	assert.Zero(t, d.count())
+}
+
+// newMessageServiceWithReopener wires the production goroutine-free equivalent:
+// the real WorkspaceOpsService as the reopen path.
+func newMessageServiceWithReopener(t *testing.T, e *epicTestEnv, d service.WorkspaceMessageDeliverer) *service.WorkspaceMessageService {
+	t.Helper()
+	wsSvc := service.NewWorkspaceService(e.q, e.db, nil, t.TempDir(), nil, nil)
+	ops := service.NewWorkspaceOpsService(e.q, wsSvc, e.kanban, nil)
+	svc := service.NewWorkspaceMessageService(e.q, d)
+	svc.SetReopener(ops)
+	return svc
+}
+
+// TestWorkspaceMessage_ReopensCompletedWorkspace: messaging an issue whose
+// workspace already completed must restart THAT workspace — the same agent
+// finishes its own work — instead of erroring the sender into spawning a
+// replacement workspace/sub-task.
+func TestWorkspaceMessage_ReopensCompletedWorkspace(t *testing.T) {
+	e := setupEpicTest(t)
+	d := &fakeWSMessageDeliverer{}
+	svc := newMessageServiceWithReopener(t, e, d)
+
+	_, wsA := e.makeProjectWorkspace(t, "A", "running")
+	issueB, wsB := e.makeProjectWorkspaceInSameProject(t, e.projectIDOf(t, wsA), "B", "completed")
+	// A finalized child is terminal on both the card and the exec badge.
+	_, err := e.kanban.UpdateIssueLifecycle(e.ctx, issueB, "completed")
+	require.NoError(t, err)
+	require.NoError(t, e.q.SetIssueExecStatus(e.ctx, store.SetIssueExecStatusParams{ExecStatus: "done", ID: issueB}))
+
+	res, err := svc.Send(e.ctx, wsA, service.WorkspaceMessageRequest{
+		TargetIssueID: issueB,
+		Text:          "复核一下你刚才的改动",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, wsB, res.WorkspaceID, "must reuse the completed workspace")
+	require.Equal(t, 1, d.count())
+	assert.Equal(t, wsB, d.calls[0].WorkspaceID, "message goes to the original agent")
+	assert.Contains(t, d.calls[0].Content, "复核一下你刚才的改动")
+
+	ws, err := e.q.GetWorkspace(e.ctx, wsB)
+	require.NoError(t, err)
+	assert.Equal(t, "created", ws.Status, "completed workspace is reopened for the next turn")
+	issue, err := e.q.GetIssue(e.ctx, issueB)
+	require.NoError(t, err)
+	assert.Equal(t, "implement", issue.LifecycleStatus, "card leaves Done so the child owns the rework")
+	assert.Equal(t, "running", issue.ExecStatus)
 }
 
 // TestWorkspaceMessage_RateLimitBoundsPingPong: two agents must not be able to

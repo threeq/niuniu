@@ -1623,9 +1623,11 @@ func registerWorkspaceMessageTools(s *server.MCPServer, api *apiClient) {
 		mcp.NewTool("send_workspace_message",
 			mcp.WithDescription("Send a message to ANOTHER workspace's agent in the same project (agent-to-agent). "+
 				"Address it by workspace_id or issue_id. The message is delivered into that workspace's chat and "+
-				"starts its agent if idle (queued if busy). Returns message_id; pass it as reply_to when answering."),
+				"starts its agent if idle (queued if busy). A completed target workspace is restarted in place so "+
+				"its original agent continues — do not create a replacement workspace or sub-task for it. "+
+				"Returns message_id; pass it as reply_to when answering."),
 			mcp.WithNumber("workspace_id", mcp.Description("Target workspace ID (from list_workspaces)")),
-			mcp.WithNumber("issue_id", mcp.Description("Target issue ID — resolves to that issue's live workspace (natural for Epic orchestration)")),
+			mcp.WithNumber("issue_id", mcp.Description("Target issue ID — resolves to that issue's workspace; a completed workspace is restarted (natural for Epic orchestration)")),
 			mcp.WithString("text", mcp.Description("Message body for the other agent"), mcp.Required()),
 			mcp.WithString("reply_to", mcp.Description("message_id of the peer message you are answering (optional)")),
 		),

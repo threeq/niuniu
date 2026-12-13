@@ -504,3 +504,51 @@ func lifecycleForRestoredStatus(previousStatus string) string {
 		return "implement"
 	}
 }
+
+// ReopenForMessage returns a completed workspace to the active state so a
+// message from a peer agent re-engages the SAME workspace's agent instead of
+// leaving the sender to spawn a replacement ("自己的事情自己干完").
+//
+// The workspace drops back to 'created'; the next agent interaction promotes
+// it to 'running' through the normal first-turn path (and the agent status
+// hook also reports running). The linked issue is projected back to the
+// 实现 lifecycle — UpdateIssueLifecycle moves the card to the column mapped to
+// it — and its exec_status is set to 'running', so neither the board nor the
+// Epic wave engine still treats the child as terminal.
+//
+// Idempotent: a non-completed workspace is a no-op. Archived workspaces are
+// never reopened (archive clears their path; there is nothing to restart).
+func (s *WorkspaceOpsService) ReopenForMessage(ctx context.Context, workspaceID int64) error {
+	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	if err != nil {
+		return fmt.Errorf("workspace not found: %w", err)
+	}
+	if ws.IsArchived != 0 {
+		return errors.New("workspace is archived")
+	}
+	if ws.Status != "completed" {
+		return nil
+	}
+	if err := s.q.UpdateWorkspaceStatus(ctx, store.UpdateWorkspaceStatusParams{
+		Status: "created",
+		ID:     workspaceID,
+	}); err != nil {
+		return fmt.Errorf("update workspace status: %w", err)
+	}
+	if !ws.IssueID.Valid {
+		return nil
+	}
+	if _, lcErr := s.kanbanSvc.UpdateIssueLifecycle(ctx, ws.IssueID.Int64, "implement"); lcErr != nil {
+		slog.Warn("reopen for message: revert issue lifecycle",
+			"workspaceID", workspaceID, "issueID", ws.IssueID.Int64, "error", lcErr)
+	}
+	if err := s.q.SetIssueExecStatus(ctx, store.SetIssueExecStatusParams{
+		ExecStatus: "running",
+		ID:         ws.IssueID.Int64,
+	}); err != nil {
+		slog.Warn("reopen for message: set issue exec_status running",
+			"workspaceID", workspaceID, "issueID", ws.IssueID.Int64, "error", err)
+	}
+	s.recordIssueExec(ctx, ws, "intervention", "收到跨工作空间消息，自动重新启动")
+	return nil
+}
