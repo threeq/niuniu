@@ -1,8 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import i18n from '@/i18n';
 import { server } from '@/mocks/server-node';
+import { fetchFileWithProgress, saveBlobToLocal } from '@/lib/download-file';
 import { FilePreview, FilePreviewByUrl } from './file-preview';
+
+vi.mock('@/lib/download-file', () => ({
+  fetchFileWithProgress: vi.fn(async () => new Blob(['file-bytes'])),
+  saveBlobToLocal: vi.fn(),
+}));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const FILE_CONTENT = '/api/workspaces/:id/file-content';
 
@@ -32,12 +40,32 @@ describe('FilePreview video support', () => {
     expect(container.querySelector('video')).not.toBeNull();
   });
 
-  it('falls back to a download link for unsupported binaries', () => {
+  it('downloads unsupported binaries through the shared progress download flow', async () => {
+    const fetchMock = vi.mocked(fetchFileWithProgress);
+    const saveMock = vi.mocked(saveBlobToLocal);
+    fetchMock.mockClear();
+    saveMock.mockClear();
+
     const { container } = render(<FilePreview workspaceId="1" path="archive.zip" />);
     expect(container.querySelector('video')).toBeNull();
-    const link = container.querySelector('a[download]');
-    expect(link).not.toBeNull();
-    expect(link?.getAttribute('href')).toContain('path=archive.zip');
+    // Not a bare <a download>: the fallback must share the header's download
+    // logic (progress state, cache-busting, completion toast).
+    expect(container.querySelector('a[download]')).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: i18n.t('filePreview.download', { ns: 'workspaces' }),
+      }),
+    );
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const url = fetchMock.mock.calls[0][0] as string;
+    expect(url).toContain('/api/workspaces/1/file-content');
+    expect(url).toContain('path=archive.zip');
+    expect(url).toContain('mode=raw');
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(expect.any(Blob), 'archive.zip'),
+    );
   });
 });
 
