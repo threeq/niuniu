@@ -141,7 +141,6 @@ func (s *WorkspaceSession) buildCodexOneShotExec(ctx context.Context, workDir st
 		GitAuthorName:    gitName,
 		GitAuthorEmail:   gitEmail,
 	})
-	env = s.appendGitRemoteEnv(ctx, env)
 
 	// provider 中转接入：生成官方式 CODEX_HOME（config.toml + models.json，
 	// wire_api=responses），codex 以 CODEX_HOME 指向它——环境变量切换不了

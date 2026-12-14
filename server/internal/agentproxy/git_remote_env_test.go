@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/niuniu-dev/niuniu/internal/agentproxy/adapter"
 	"github.com/niuniu-dev/niuniu/internal/config"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
@@ -79,48 +80,66 @@ func createGitEnvTestWorkspace(t *testing.T, q *store.Queries, name, cliType str
 	return ws
 }
 
-func TestBuildCodexOneShotExec_AppendsGitRemoteEnv(t *testing.T) {
-	q := setupDispatchDB(t)
-	ws := createGitEnvTestWorkspace(t, q, "codex-git-env-test", "codex")
-	gotIDs := stubGitRemoteEnv(t, "GIT_SSH_COMMAND=ssh -F /tmp/gitcfg")
-	s := &WorkspaceSession{
-		workspaceID: ws.ID,
-		q:           q,
-		cfg: &config.Config{
-			Agent: config.AgentConfig{CodexCli: config.CodexCliConfig{Command: "codex"}},
+// TestBuildOneShotExec_AppendsGitRemoteEnv pins the unified entry contract:
+// Codex one-shot, Codex app-server (nil adapter → Codex fallback) and Qwen all
+// spawn through buildOneShotExec, so the git credentials are injected there
+// once rather than inside each engine builder.
+func TestBuildOneShotExec_AppendsGitRemoteEnv(t *testing.T) {
+	cases := []struct {
+		name       string
+		cliType    string
+		cliAdapter adapter.Adapter
+		cfg        config.Config
+	}{
+		{
+			name:       "codex one-shot",
+			cliType:    "codex",
+			cliAdapter: adapter.CodexAdapter{},
+			cfg: config.Config{Agent: config.AgentConfig{
+				CodexCli: config.CodexCliConfig{Command: "codex"},
+			}},
+		},
+		{
+			name:       "codex app-server fallback (nil adapter)",
+			cliType:    "codex",
+			cliAdapter: nil,
+			cfg: config.Config{Agent: config.AgentConfig{
+				CodexCli: config.CodexCliConfig{Command: "codex"},
+			}},
+		},
+		{
+			name:       "qwen one-shot",
+			cliType:    "qwen",
+			cliAdapter: adapter.QwenAdapter{},
+			cfg: config.Config{Agent: config.AgentConfig{
+				QwenCli: config.QwenCliConfig{Command: "qwen"},
+			}},
 		},
 	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			q := setupDispatchDB(t)
+			ws := createGitEnvTestWorkspace(t, q, tc.cliType+"-git-env-test", tc.cliType)
+			gotIDs := stubGitRemoteEnv(t, "GIT_SSH_COMMAND=ssh -F /tmp/gitcfg")
+			cfg := tc.cfg
+			s := &WorkspaceSession{
+				workspaceID: ws.ID,
+				q:           q,
+				cliAdapter:  tc.cliAdapter,
+				cfg:         &cfg,
+			}
 
-	_, _, env, err := s.buildCodexOneShotExec(context.Background(), ws.Path)
-	if err != nil {
-		t.Fatalf("buildCodexOneShotExec: %v", err)
-	}
-	if got := envLastValue(env, "GIT_SSH_COMMAND"); got != "ssh -F /tmp/gitcfg" {
-		t.Fatalf("GIT_SSH_COMMAND = %q, want appended git env; env=%v", got, env)
-	}
-	if !slices.Contains(*gotIDs, ws.ID) {
-		t.Fatalf("GitRemoteEnvFunc called with %v, want workspaceID %d", *gotIDs, ws.ID)
-	}
-}
-
-func TestBuildQwenOneShotExec_AppendsGitRemoteEnv(t *testing.T) {
-	q := setupDispatchDB(t)
-	ws := createGitEnvTestWorkspace(t, q, "qwen-git-env-test", "qwen")
-	stubGitRemoteEnv(t, "GIT_SSH_COMMAND=ssh -F /tmp/qwencfg")
-	s := &WorkspaceSession{
-		workspaceID: ws.ID,
-		q:           q,
-		cfg: &config.Config{
-			Agent: config.AgentConfig{QwenCli: config.QwenCliConfig{Command: "qwen"}},
-		},
-	}
-
-	_, _, env, err := s.buildQwenOneShotExec(context.Background(), ws.Path)
-	if err != nil {
-		t.Fatalf("buildQwenOneShotExec: %v", err)
-	}
-	if got := envLastValue(env, "GIT_SSH_COMMAND"); got != "ssh -F /tmp/qwencfg" {
-		t.Fatalf("GIT_SSH_COMMAND = %q, want appended git env; env=%v", got, env)
+			_, _, env, err := s.buildOneShotExec(context.Background(), ws.Path)
+			if err != nil {
+				t.Fatalf("buildOneShotExec: %v", err)
+			}
+			if got := envLastValue(env, "GIT_SSH_COMMAND"); got != "ssh -F /tmp/gitcfg" {
+				t.Fatalf("GIT_SSH_COMMAND = %q, want appended git env; env=%v", got, env)
+			}
+			if !slices.Contains(*gotIDs, ws.ID) {
+				t.Fatalf("GitRemoteEnvFunc called with %v, want workspaceID %d", *gotIDs, ws.ID)
+			}
+		})
 	}
 }
 
