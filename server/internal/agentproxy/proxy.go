@@ -340,6 +340,19 @@ func SetGitRemoteEnvFunc(fn func(ctx context.Context, workspaceID int64) []strin
 	GitRemoteEnvFunc = fn
 }
 
+// appendGitRemoteEnv appends the git credential environment for this session's
+// workspace user to a child-process env. Shared by every chat engine spawn
+// (Claude, Codex app-server + one-shot, Qwen, niuniu-agent) so in-session
+// `git push/pull/fetch` authenticates even when the host has no global git
+// credential config. Appended last on purpose: exec dedupes duplicate keys
+// keeping the last value, so these win over inherited os.Environ() entries.
+func (s *WorkspaceSession) appendGitRemoteEnv(ctx context.Context, env []string) []string {
+	if GitRemoteEnvFunc == nil {
+		return env
+	}
+	return append(env, GitRemoteEnvFunc(ctx, s.workspaceID)...)
+}
+
 type WorkspaceSession struct {
 	workspaceID      int64
 	issueID          int64  // workspaces.issue_id, 0 if unlinked; cached at session start
@@ -2687,10 +2700,7 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 		GitAuthorName:    gitName,
 		GitAuthorEmail:   gitEmail,
 	})
-	if GitRemoteEnvFunc != nil {
-		cmdEnv = append(cmdEnv, GitRemoteEnvFunc(cmdCtx, s.workspaceID)...)
-	}
-	cmd.Env = cmdEnv
+	cmd.Env = s.appendGitRemoteEnv(cmdCtx, cmdEnv)
 
 	// Claude Code prints a "[claude-code:unrecognized_model]" stderr diagnostic
 	// for every non-catalog model ID (third-party provider names like
