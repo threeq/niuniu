@@ -102,7 +102,7 @@ function TreeFileRow({
       type="button"
       onClick={onSelect}
       title={file.path}
-      style={{ paddingLeft: `${8 + depth * 16}px` }}
+      style={{ paddingLeft: `${12 + depth * 16}px` }}
       className={cn(
         'flex w-full items-center gap-1.5 py-1 pr-3 text-left text-[13px] transition-colors',
         selected ? 'bg-brand-soft' : 'hover:bg-accent',
@@ -111,7 +111,7 @@ function TreeFileRow({
       {/* Spacer matches the chevron slot on dir rows so the file icon / badge
           column lines up vertically with the folder-icon column on sibling dirs
           at the same depth. */}
-      <span className="w-3 shrink-0" aria-hidden />
+      <span className="w-3.5 shrink-0" aria-hidden />
       <span
         className={cn(
           'grid h-[18px] w-[18px] shrink-0 place-items-center rounded-md text-[10px] font-semibold',
@@ -221,13 +221,13 @@ function TreeDir({
       <button
         type="button"
         onClick={() => setCollapsed((c) => !c)}
-        style={{ paddingLeft: `${8 + depth * 16}px` }}
-        className="flex w-full items-center gap-1 py-1 pr-3 text-left text-[12.5px] text-foreground transition-colors hover:bg-accent"
+        style={{ paddingLeft: `${12 + depth * 16}px` }}
+        className="flex w-full items-center gap-2 py-1 pr-3 text-left text-[12.5px] text-foreground transition-colors hover:bg-accent"
       >
         {open ? (
-          <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
+          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         ) : (
-          <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
+          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         )}
         <Folder className="h-3.5 w-3.5 shrink-0 text-info" />
         <span className="truncate">{node.name}</span>
