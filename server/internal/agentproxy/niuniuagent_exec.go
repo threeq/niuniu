@@ -106,6 +106,33 @@ func (s *WorkspaceSession) getOrStartNiuniuAgentBackend(ctx context.Context, wor
 		s.mu.Unlock()
 	}
 
+	envSlice := s.buildNiuniuAgentEnv(ctx)
+
+	opts := niuniuagent.Options{
+		Command:           resolveNiuniuAgentCommand(s.cfg.Agent.NiuniuAgentCli.Command),
+		Args:              s.cfg.Agent.NiuniuAgentCli.Args,
+		WorkDir:           workDir,
+		Env:               envSlice,
+		ResolvePermission: s.niuniuAgentResolvePermission,
+	}
+	var be agentbackend.Backend = niuniuagent.New(opts)
+	if err := be.Start(ctx); err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	if s.niuniuAgentBackend == nil {
+		s.niuniuAgentBackend = be
+	}
+	be = s.niuniuAgentBackend
+	s.mu.Unlock()
+	return be, nil
+}
+
+// buildNiuniuAgentEnv resolves the workspace environment for the niuniu-agent
+// ACP process and appends the workspace user's git credentials last, so
+// in-agent git operations authenticate without host-global git config.
+func (s *WorkspaceSession) buildNiuniuAgentEnv(ctx context.Context) []string {
 	var envSlice []string
 	var model string
 	var openaiEndpoint bool
@@ -161,26 +188,7 @@ func (s *WorkspaceSession) getOrStartNiuniuAgentBackend(ctx context.Context, wor
 			envSlice = append(envSlice, "ANTHROPIC_MODEL="+model)
 		}
 	}
-
-	opts := niuniuagent.Options{
-		Command:           resolveNiuniuAgentCommand(s.cfg.Agent.NiuniuAgentCli.Command),
-		Args:              s.cfg.Agent.NiuniuAgentCli.Args,
-		WorkDir:           workDir,
-		Env:               envSlice,
-		ResolvePermission: s.niuniuAgentResolvePermission,
-	}
-	var be agentbackend.Backend = niuniuagent.New(opts)
-	if err := be.Start(ctx); err != nil {
-		return nil, err
-	}
-
-	s.mu.Lock()
-	if s.niuniuAgentBackend == nil {
-		s.niuniuAgentBackend = be
-	}
-	be = s.niuniuAgentBackend
-	s.mu.Unlock()
-	return be, nil
+	return s.appendGitRemoteEnv(ctx, envSlice)
 }
 
 // niuniuAgentResolvePermission bridges the agent's session/request_permission

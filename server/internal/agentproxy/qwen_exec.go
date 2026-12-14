@@ -86,6 +86,7 @@ func (s *WorkspaceSession) buildQwenOneShotExec(ctx context.Context, workDir str
 		GitAuthorName:  gitName,
 		GitAuthorEmail: gitEmail,
 	})
+	env = s.appendGitRemoteEnv(ctx, env)
 
 	// MCP collaboration: Qwen Code reads the project-root .mcp.json (its
 	// "project" MCP scope) — the same file the Claude path writes — so the
