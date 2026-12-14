@@ -14,6 +14,7 @@ import {
   GitCompareArrows,
   GitMerge,
   Package,
+  PackageOpen,
   Search,
   Send,
   X,
@@ -315,13 +316,15 @@ function RepoSection({
           title={t(collapsed ? 'panels.changes.expandRepo' : 'panels.changes.collapseRepo')}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
-          <ChevronRight
-            className={cn(
-              'h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform',
-              !collapsed && 'rotate-90',
-            )}
-          />
-          <Package className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          {/* One icon carries both identity and open/closed state: an open box
+              while expanded, a closed box while collapsed. The extra chevron
+              repeated the same affordance and pushed the repo title deeper than
+              its own files. */}
+          {expanded ? (
+            <PackageOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          ) : (
+            <Package className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          )}
           <span className="min-w-0 truncate text-[12.5px] font-semibold text-foreground">
             {repo.name}
           </span>
@@ -564,13 +567,11 @@ function CommitRepoSection({
           title={t(collapsed ? 'panels.changes.expandRepo' : 'panels.changes.collapseRepo')}
           className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
-          <ChevronRight
-            className={cn(
-              'h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform',
-              !collapsed && 'rotate-90',
-            )}
-          />
-          <Package className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          {!collapsed ? (
+            <PackageOpen className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          ) : (
+            <Package className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          )}
           <span className="min-w-0 truncate text-[12.5px] font-semibold text-foreground">
             {repo.name}
           </span>

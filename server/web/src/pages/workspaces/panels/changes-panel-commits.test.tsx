@@ -111,6 +111,45 @@ beforeEach(() => {
   );
 });
 
+describe('ChangesPanel files view repo header', () => {
+  it('uses one box icon as the repo open/close toggle', async () => {
+    server.use(
+      http.get('*/api/workspaces/42/diff', () =>
+        HttpResponse.json([
+          {
+            ...REPO,
+            files: [
+              {
+                path: 'src/a.ts',
+                status: 'modified',
+                additions: 1,
+                deletions: 0,
+                hunks: [],
+              },
+            ],
+          },
+        ]),
+      ),
+    );
+    renderPanel();
+
+    const repoTitle = await screen.findByText('acme');
+    const header = repoTitle.closest('button');
+    expect(header).not.toBeNull();
+    // Expanded: an open box is the only state icon — no chevron.
+    expect(header!.querySelector('.lucide-package-open')).not.toBeNull();
+    expect(header!.querySelector('.lucide-chevron-right')).toBeNull();
+    expect(screen.getByText('a.ts')).toBeInTheDocument();
+
+    fireEvent.click(header!);
+
+    // Collapsed: the box closes and the file list hides.
+    expect(header!.querySelector('.lucide-package')).not.toBeNull();
+    expect(header!.querySelector('.lucide-package-open')).toBeNull();
+    expect(screen.queryByText('a.ts')).not.toBeInTheDocument();
+  });
+});
+
 describe('ChangesPanel commit history view', () => {
   it('lists commits, expands a commit, and opens a changed file', async () => {
     renderPanel();
