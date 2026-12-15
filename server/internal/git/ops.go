@@ -389,7 +389,19 @@ func validateCommitish(s string) error {
 
 // LogRange returns commit history between two refs (e.g., "main..feature").
 func LogRange(worktreePath string, rangeExpr string) ([]LogEntry, error) {
-	args := []string{"-C", worktreePath, "log", "--format=%H|%an|%ai|%s", rangeExpr}
+	return logRange(worktreePath, rangeExpr)
+}
+
+// LogRangeNoMerges is LogRange without merge commits. Paired with
+// AheadCountNoMerges so the commit list matches the sidebar ahead badge and a
+// sync merge with no work of its own does not appear as an unmerged commit.
+func LogRangeNoMerges(worktreePath string, rangeExpr string) ([]LogEntry, error) {
+	return logRange(worktreePath, rangeExpr, "--no-merges")
+}
+
+func logRange(worktreePath string, rangeExpr string, extraArgs ...string) ([]LogEntry, error) {
+	args := append([]string{"-C", worktreePath, "log", "--format=%H|%an|%ai|%s"}, extraArgs...)
+	args = append(args, rangeExpr)
 
 	cmd := exec.Command("git", args...)
 	out, err := cmd.Output()
@@ -489,10 +501,10 @@ func WorktreeChangeCheck(worktreePath, repoName, branch, baseBranch string) Work
 
 	// Commits ahead of base branch (not merged to base)
 	if baseBranch != "" && baseBranch != branch {
-		aheadBase, _ := AheadCount(worktreePath, baseBranch, branch)
+		aheadBase, _ := AheadCountNoMerges(worktreePath, baseBranch, branch)
 		status.AheadOfBaseCount = aheadBase
 		if aheadBase > 0 {
-			commits, _ := LogRange(worktreePath, baseBranch+".."+branch)
+			commits, _ := LogRangeNoMerges(worktreePath, baseBranch+".."+branch)
 			status.AheadOfBaseCommits = commits
 		}
 	}

@@ -231,6 +231,88 @@ func TestSidebarGitStatus_ReportsPerWorkspaceCounts(t *testing.T) {
 	}
 }
 
+// TestSidebarGitStatus_IgnoresSyncMergeCommits pins the fix for the mismatch
+// where a branch that only sync-merged main back in showed an "ahead" badge in
+// the sidebar while the changes panel had an empty diff and listed no work.
+func TestSidebarGitStatus_IgnoresSyncMergeCommits(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not in PATH")
+	}
+
+	db := openWorkspaceTestDB(t)
+	q := store.New(db)
+
+	parentRepo := filepath.Join(t.TempDir(), "parent-repo")
+	initRepoOnBranch(t, parentRepo, "main")
+
+	wsDir := t.TempDir()
+	wtName := "wt1"
+	wtPath := filepath.Join(wsDir, ".worktrees", wtName)
+	if err := os.MkdirAll(filepath.Dir(wtPath), 0o755); err != nil {
+		t.Fatalf("mkdir parent: %v", err)
+	}
+	mustGit(t, parentRepo, "worktree", "add", "-b", "feat", wtPath)
+
+	// main moves ahead after the worktree branched off.
+	if err := os.WriteFile(filepath.Join(parentRepo, "main.txt"), []byte("main"), 0o644); err != nil {
+		t.Fatalf("write main file: %v", err)
+	}
+	mustGit(t, parentRepo, "add", "-A")
+	mustGit(t, parentRepo, "commit", "-q", "-m", "main work")
+
+	// Sync-merge main back into feat without any work of its own: HEAD is a
+	// merge commit ahead of main, but the worktree tree equals main.
+	mustGit(t, wtPath, "merge", "--no-ff", "-m", "sync main", "main")
+
+	ctx := context.Background()
+	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
+		Name:      "sync-merge-ws",
+		Path:      wsDir,
+		Status:    "created",
+		OwnerType: "user",
+		OwnerID:   1,
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	repo, err := q.CreateRepository(ctx, store.CreateRepositoryParams{
+		Name:      "repo",
+		Path:      parentRepo,
+		OwnerType: "user",
+		OwnerID:   1,
+	})
+	if err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+	if _, err := q.CreateWorktree(ctx, store.CreateWorktreeParams{
+		WorkspaceID:  ws.ID,
+		RepositoryID: repo.ID,
+		WorktreePath: wtPath,
+		Branch:       "feat",
+		BaseBranch:   "main",
+	}); err != nil {
+		t.Fatalf("CreateWorktree: %v", err)
+	}
+
+	svc := newWorkspaceServiceForGitStatus(t, q)
+	got := svc.sidebarGitStatus(ctx, []store.Workspace{ws})
+	if len(got) != 1 || len(got[0].Worktrees) != 1 {
+		t.Fatalf("sidebarGitStatus = %+v, want 1 workspace with 1 worktree", got)
+	}
+	if got[0].AheadCount != 0 || got[0].Worktrees[0].AheadCount != 0 {
+		t.Fatalf("ahead_count = %d (worktree %d), want 0 for a sync merge with no work",
+			got[0].AheadCount, got[0].Worktrees[0].AheadCount)
+	}
+
+	commits, err := svc.GetWorktreeCommits(ctx, ws.ID, wtName)
+	if err != nil {
+		t.Fatalf("GetWorktreeCommits: %v", err)
+	}
+	if len(commits) != 0 {
+		t.Fatalf("GetWorktreeCommits = %+v, want no commits for a sync merge with no work", commits)
+	}
+}
+
 // TestGetWorktreeGitStatus_HealthyWorktreeUnchanged verifies the happy path:
 // a real worktree on a real parent repo returns a normal (non-broken) result.
 func TestGetWorktreeGitStatus_HealthyWorktreeUnchanged(t *testing.T) {
