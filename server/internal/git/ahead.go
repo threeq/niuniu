@@ -10,7 +10,20 @@ import (
 // AheadCount returns the number of commits on currentBranch that are not on targetBranch.
 // Returns 0 if either branch does not exist.
 func AheadCount(repoPath, targetBranch, currentBranch string) (int, error) {
-	cmd := exec.Command("git", "-C", repoPath, "rev-list", "--count", targetBranch+".."+currentBranch)
+	return revListCount(repoPath, "--count", targetBranch+".."+currentBranch)
+}
+
+// AheadCountNoMerges returns the number of non-merge commits on currentBranch
+// that are not on targetBranch. A sync merge (merging targetBranch back into
+// currentBranch) adds a commit to the range without adding any work of its own,
+// so counting it would show an ahead badge while the worktree diff is empty.
+func AheadCountNoMerges(repoPath, targetBranch, currentBranch string) (int, error) {
+	return revListCount(repoPath, "--count", "--no-merges", targetBranch+".."+currentBranch)
+}
+
+func revListCount(repoPath string, args ...string) (int, error) {
+	cmdArgs := append([]string{"-C", repoPath, "rev-list"}, args...)
+	cmd := exec.Command("git", cmdArgs...)
 	out, err := cmd.Output()
 	if err != nil {
 		// Branch may not exist; treat as 0
