@@ -313,6 +313,95 @@ func TestSidebarGitStatus_IgnoresSyncMergeCommits(t *testing.T) {
 	}
 }
 
+// TestSidebarGitStatus_IgnoresCommitsAlreadyInBase pins the diff-truth gate:
+// when the branch's content already landed in base under a different commit
+// hash (squash merge / cherry-pick) and the branch sync-merged base, there is
+// no diff left, so the sidebar and commits endpoint must both report nothing.
+func TestSidebarGitStatus_IgnoresCommitsAlreadyInBase(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not in PATH")
+	}
+
+	db := openWorkspaceTestDB(t)
+	q := store.New(db)
+
+	parentRepo := filepath.Join(t.TempDir(), "parent-repo")
+	initRepoOnBranch(t, parentRepo, "main")
+
+	wsDir := t.TempDir()
+	wtName := "wt1"
+	wtPath := filepath.Join(wsDir, ".worktrees", wtName)
+	if err := os.MkdirAll(filepath.Dir(wtPath), 0o755); err != nil {
+		t.Fatalf("mkdir parent: %v", err)
+	}
+	mustGit(t, parentRepo, "worktree", "add", "-b", "feat", wtPath)
+
+	// feat commits work; main receives the same content under another commit
+	// (the squash/cherry-pick outcome).
+	if err := os.WriteFile(filepath.Join(wtPath, "feature.txt"), []byte("feature"), 0o644); err != nil {
+		t.Fatalf("write feature file: %v", err)
+	}
+	mustGit(t, wtPath, "add", "-A")
+	mustGit(t, wtPath, "commit", "-q", "-m", "feature work")
+
+	if err := os.WriteFile(filepath.Join(parentRepo, "feature.txt"), []byte("feature"), 0o644); err != nil {
+		t.Fatalf("write picked file: %v", err)
+	}
+	mustGit(t, parentRepo, "add", "-A")
+	mustGit(t, parentRepo, "commit", "-q", "-m", "feature work (picked)")
+
+	// Sync-merge main back: tree now equals main, old commit hash remains.
+	mustGit(t, wtPath, "merge", "--no-ff", "-m", "sync main", "main")
+
+	ctx := context.Background()
+	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
+		Name:      "contained-work-ws",
+		Path:      wsDir,
+		Status:    "created",
+		OwnerType: "user",
+		OwnerID:   1,
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	repo, err := q.CreateRepository(ctx, store.CreateRepositoryParams{
+		Name:      "repo",
+		Path:      parentRepo,
+		OwnerType: "user",
+		OwnerID:   1,
+	})
+	if err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+	if _, err := q.CreateWorktree(ctx, store.CreateWorktreeParams{
+		WorkspaceID:  ws.ID,
+		RepositoryID: repo.ID,
+		WorktreePath: wtPath,
+		Branch:       "feat",
+		BaseBranch:   "main",
+	}); err != nil {
+		t.Fatalf("CreateWorktree: %v", err)
+	}
+
+	svc := newWorkspaceServiceForGitStatus(t, q)
+	got := svc.sidebarGitStatus(ctx, []store.Workspace{ws})
+	if len(got) != 1 || len(got[0].Worktrees) != 1 {
+		t.Fatalf("sidebarGitStatus = %+v, want 1 workspace with 1 worktree", got)
+	}
+	if got[0].AheadCount != 0 || got[0].Worktrees[0].AheadCount != 0 {
+		t.Fatalf("ahead_count = %d (worktree %d), want 0 when tree matches base",
+			got[0].AheadCount, got[0].Worktrees[0].AheadCount)
+	}
+
+	commits, err := svc.GetWorktreeCommits(ctx, ws.ID, wtName)
+	if err != nil {
+		t.Fatalf("GetWorktreeCommits: %v", err)
+	}
+	if len(commits) != 0 {
+		t.Fatalf("GetWorktreeCommits = %+v, want no commits when tree matches base", commits)
+	}
+}
+
 // TestGetWorktreeGitStatus_HealthyWorktreeUnchanged verifies the happy path:
 // a real worktree on a real parent repo returns a normal (non-broken) result.
 func TestGetWorktreeGitStatus_HealthyWorktreeUnchanged(t *testing.T) {

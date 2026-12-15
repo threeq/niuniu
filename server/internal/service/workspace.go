@@ -535,7 +535,7 @@ func computeWorktreeGitInfo(worktreePath, baseBranch string) worktreeGitInfo {
 		targetBranch = git.DetectDefaultBranch(worktreePath)
 	}
 	if currentBranch, err := git.CurrentBranch(worktreePath); err == nil && currentBranch != targetBranch {
-		if ahead, err := git.AheadCountNoMerges(worktreePath, targetBranch, currentBranch); err == nil {
+		if ahead, err := git.BaseAheadCount(worktreePath, targetBranch, currentBranch); err == nil {
 			gi.aheadCount = ahead
 		}
 	}
@@ -2227,7 +2227,7 @@ func (s *WorkspaceService) GetWorktreeCommits(ctx context.Context, workspaceID i
 		return []git.LogEntry{}, nil
 	}
 
-	return git.LogRangeNoMerges(worktreePath, baseBranch+"..HEAD")
+	return git.BaseAheadCommits(worktreePath, baseBranch, "HEAD")
 }
 
 // worktreePathFor resolves a client-supplied worktree directory name under the

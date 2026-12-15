@@ -501,10 +501,10 @@ func WorktreeChangeCheck(worktreePath, repoName, branch, baseBranch string) Work
 
 	// Commits ahead of base branch (not merged to base)
 	if baseBranch != "" && baseBranch != branch {
-		aheadBase, _ := AheadCountNoMerges(worktreePath, baseBranch, branch)
+		aheadBase, _ := BaseAheadCount(worktreePath, baseBranch, branch)
 		status.AheadOfBaseCount = aheadBase
 		if aheadBase > 0 {
-			commits, _ := LogRangeNoMerges(worktreePath, baseBranch+".."+branch)
+			commits, _ := BaseAheadCommits(worktreePath, baseBranch, branch)
 			status.AheadOfBaseCommits = commits
 		}
 	}
