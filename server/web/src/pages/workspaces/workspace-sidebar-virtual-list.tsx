@@ -1,7 +1,7 @@
 import { useRef, useState, useLayoutEffect } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useNavigate } from '@tanstack/react-router';
-import { ChevronDown, ChevronRight, FolderKanban, SquareArrowOutUpRight } from 'lucide-react';
+import { ChevronDown, ChevronRight, Folder, FolderOpen, SquareArrowOutUpRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { WorkspaceCard } from './workspace-sidebar-card';
@@ -37,14 +37,14 @@ export function WorkspaceVirtualList(props: WorkspaceVirtualListProps) {
           <button
             type="button"
             onClick={() => props.onToggleProjectExpand(row.projKey)}
+            aria-expanded={row.expanded}
             className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
           >
             {row.expanded ? (
-              <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+              <FolderOpen className={cn('w-3.5 h-3.5 shrink-0', pcs.text)} aria-hidden />
             ) : (
-              <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+              <Folder className="w-3.5 h-3.5 shrink-0 text-muted-foreground" aria-hidden />
             )}
-            <FolderKanban className={cn('w-3.5 h-3.5 shrink-0', row.expanded ? pcs.text : 'text-muted-foreground')} aria-hidden />
             <span className={cn('text-xs font-semibold truncate', row.expanded ? pcs.text : 'text-muted-foreground')}>
               {row.project.name}
             </span>
