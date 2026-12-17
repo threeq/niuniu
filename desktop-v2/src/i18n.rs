@@ -120,7 +120,24 @@ pub fn t_runners(lang: &str) -> &'static str {
     if lang == "zh" { "执行器管理" } else { "Runner Manage" }
 }
 
-/// 远端连接窗口标题。
+/// 远端连接窗口标题：「{连接名}@{品牌}*{远端} ({url})」。
 pub fn remote_title(lang: &str, name: &str, host_port: &str) -> String {
-    format!("{} · {} · {} ({})", brand(lang), t(lang, "remote"), name, host_port)
+    format!("{}@{}*{} ({})", name, brand(lang), t(lang, "remote"), host_port)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remote_title_orders_name_brand_type_then_url() {
+        assert_eq!(
+            remote_title("zh", "Orca", "https://orca.dujiaoshou.pro"),
+            "Orca@牛牛*远端 (https://orca.dujiaoshou.pro)"
+        );
+        assert_eq!(
+            remote_title("en", "Orca", "https://orca.dujiaoshou.pro"),
+            "Orca@Niuniu*Remote (https://orca.dujiaoshou.pro)"
+        );
+    }
 }
