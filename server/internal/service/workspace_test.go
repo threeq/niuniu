@@ -631,6 +631,11 @@ func TestWorkspaceService_GenerateWorkspaceAgentInstructions_BranchDiscipline(t 
 		"`dev`, `test`, `UAT`",
 		"branch --show-current",
 		"branch: `ws-1/main`",
+		"No automatic merges (mandatory)",
+		"NEVER run `git merge`, `git rebase`",
+		"explicit human review and authorization",
+		"in **both directions**",
+		"Stop after committing your work on the worktree branch",
 	} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("CLAUDE.md missing branch-discipline text %q:\n%s", want, content)
@@ -642,8 +647,9 @@ func TestWorkspaceService_GenerateWorkspaceAgentInstructions_BranchDiscipline(t 
 	svc.generateWorkspaceAgentInstructions(ctx, noRepoDir, "office", "claude", nil, true, "zh-CN")
 	noRepo, err := os.ReadFile(filepath.Join(noRepoDir, "CLAUDE.md"))
 	require.NoError(t, err)
-	if strings.Contains(string(noRepo), "develop ONLY on the current worktree branch") {
-		t.Fatalf("no-repo CLAUDE.md must not carry the git branch rule:\n%s", noRepo)
+	if strings.Contains(string(noRepo), "develop ONLY on the current worktree branch") ||
+		strings.Contains(string(noRepo), "No automatic merges (mandatory)") {
+		t.Fatalf("no-repo CLAUDE.md must not carry the git branch/merge rules:\n%s", noRepo)
 	}
 }
 
