@@ -1,8 +1,7 @@
 //! 桌面配置（~/.niuniu/desktop/config.json）的加载/保存。字段与 Wails 版
 //! internal/config 保持一致（同样的 JSON 布局，升级无缝衔接）。
 //!
-//! 配置承载：已保存的远端连接、通知开关、开机自启、主窗口状态、全局快捷键、
-//! AI 直达窗口的本地状态（自定义服务 / 隐藏内置 / 默认/上次服务 / 提示词库）。
+//! 配置承载：已保存的远端连接、通知开关、开机自启、主窗口状态、全局快捷键。
 //!
 //! 容错：所有字段都带 `#[serde(default)]` —— Go 老版本可能写出 null 字段，必须
 //! 容忍，否则 load 失败会用默认值覆盖（把用户已有连接清空）。
@@ -44,11 +43,6 @@ pub struct HotkeyConfig {
     pub toggle_window: String,
     #[serde(rename = "toggle_window_enabled")]
     pub toggle_window_enabled: bool,
-    /// AI 直达窗口切换全局快捷键（默认 Ctrl/Cmd+Shift+A，issue #670 规定）。
-    #[serde(rename = "toggle_ai")]
-    pub toggle_ai: String,
-    #[serde(rename = "toggle_ai_enabled")]
-    pub toggle_ai_enabled: bool,
 }
 
 impl Default for HotkeyConfig {
@@ -56,44 +50,8 @@ impl Default for HotkeyConfig {
         Self {
             toggle_window: default_window_accelerator(),
             toggle_window_enabled: true,
-            toggle_ai: default_ai_accelerator(),
-            toggle_ai_enabled: true,
         }
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(default)]
-pub struct AIService {
-    pub id: String,
-    pub name: String,
-    pub url: String,
-    #[serde(rename = "created_at")]
-    pub created_at: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(default)]
-pub struct AIPrompt {
-    pub id: String,
-    pub title: String,
-    pub content: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tags: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(default)]
-pub struct AIConfig {
-    #[serde(rename = "custom_services")]
-    pub custom_services: Vec<AIService>,
-    #[serde(rename = "hidden_builtins")]
-    pub hidden_builtins: Vec<String>,
-    #[serde(rename = "default_service_id")]
-    pub default_service_id: String,
-    #[serde(rename = "last_service_id")]
-    pub last_service_id: String,
-    pub prompts: Vec<AIPrompt>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -119,7 +77,6 @@ pub struct DesktopConfig {
     pub hotkey: HotkeyConfig,
     #[serde(rename = "skipped_version")]
     pub skipped_version: String,
-    pub ai: AIConfig,
     #[serde(rename = "relay", skip_serializing_if = "is_empty_legacy")]
     pub legacy_relay: LegacyRelayConfig,
 }
@@ -134,7 +91,6 @@ impl Default for DesktopConfig {
             window_state: WindowState::default(),
             hotkey: HotkeyConfig::default(),
             skipped_version: String::new(),
-            ai: AIConfig::default(),
             legacy_relay: LegacyRelayConfig::default(),
         }
     }
@@ -149,15 +105,6 @@ pub fn default_window_accelerator() -> String {
         "Cmd+Shift+N".into()
     } else {
         "Ctrl+Shift+N".into()
-    }
-}
-
-pub fn default_ai_accelerator() -> String {
-    // issue #670 规定：Ctrl/Cmd+Shift+A 打开 AI 直达。
-    if cfg!(target_os = "macos") {
-        "Cmd+Shift+A".into()
-    } else {
-        "Ctrl+Shift+A".into()
     }
 }
 

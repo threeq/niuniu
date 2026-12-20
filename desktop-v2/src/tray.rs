@@ -1,4 +1,4 @@
-//! 系统托盘：图标 + 菜单（显示/重启 server、AI 直达、连接管理、退出），
+//! 系统托盘：图标 + 菜单（显示/重启 server、连接管理、退出），
 //! 并随连接变化重建（rebuild_tray）。左键单击 → 显示主窗口。
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -33,9 +33,6 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
             "show" => show_main_closure(app.clone())(),
             "restart" => {
                 let _ = crate::commands::restart_server(app);
-            }
-            "ai" => {
-                crate::commands::toggle_ai_window(app);
             }
             "picker" => {
                 crate::commands::open_picker(app);
@@ -128,13 +125,6 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let restart = MenuItem::with_id(app, "restart", "Restart Server", owned, None::<&str>)?;
     let sep1 = PredefinedMenuItem::separator(app)?;
 
-    let ai = MenuItem::with_id(
-        app,
-        "ai",
-        format!("{}…", i18n::ai_title(&lang)),
-        true,
-        None::<&str>,
-    )?;
     let runners = MenuItem::with_id(
         app,
         "runners",
@@ -159,7 +149,7 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let sep_tail = PredefinedMenuItem::separator(app)?;
 
     let mut items: Vec<&dyn IsMenuItem<tauri::Wry>> =
-        vec![&show, &restart, &sep1, &ai, &runners, &sep_nodes];
+        vec![&show, &restart, &sep1, &runners, &sep_nodes];
 
     // 活跃连接子菜单
     let mut subs: Vec<Submenu<tauri::Wry>> = Vec::new();

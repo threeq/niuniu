@@ -47,13 +47,6 @@ fn t(lang: &str, key: &str) -> &'static str {
                 "Manage Connections"
             }
         }
-        "ai" => {
-            if zh {
-                "AI 直达"
-            } else {
-                "AI Hub"
-            }
-        }
         "runners" => {
             if zh {
                 "执行器管理"
@@ -102,11 +95,6 @@ pub fn local_boot_heading(lang: &str) -> String {
 /// picker（连接管理）窗口标题。
 pub fn manage_title(lang: &str) -> String {
     format!("{} · {}", brand(lang), t(lang, "manage"))
-}
-
-/// AI 直达窗口标题。
-pub fn ai_title(lang: &str) -> String {
-    format!("{} · {}", brand(lang), t(lang, "ai"))
 }
 
 /// 执行器管理窗口标题。

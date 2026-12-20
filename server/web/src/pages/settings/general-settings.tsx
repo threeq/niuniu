@@ -33,7 +33,7 @@ import {
 } from '@/lib/desktop-hotkey'
 import { KeybindingInput } from '@/components/ui/keybinding-input'
 
-/** Reactive state for one configurable desktop global hotkey (window | ai). */
+/** Reactive state for the configurable desktop global hotkey (window). */
 interface DesktopHotkeyState {
   enabled: boolean
   accel: string
@@ -58,7 +58,7 @@ function useDesktopHotkey(
 ): DesktopHotkeyState {
   const boot = readBootstrapHotkey(target)
   const [enabled, setEnabledState] = useState(boot ? boot.enabled : true)
-  const [accel, setAccelState] = useState(boot ? boot.accelerator : defaultAccelerator(target))
+  const [accel, setAccelState] = useState(boot ? boot.accelerator : defaultAccelerator())
   const [label, setLabel] = useState('')
   // True once we've applied the real (injected) config, so later polls/echoes
   // don't fight an in-session user edit.
@@ -68,7 +68,7 @@ function useDesktopHotkey(
     if (!isDesktop) return
     const onConfig = (e: Event) => {
       const d = (e as CustomEvent<DesktopHotkeyConfig>).detail
-      if (!d || (d.target ?? 'ai') !== target) return
+      if (!d || (d.target ?? 'window') !== target) return
       settledRef.current = true
       setEnabledState(d.enabled)
       if (d.accelerator) setAccelState(d.accelerator)
@@ -264,16 +264,15 @@ export function GeneralSettings() {
     },
   })
 
-  // The two configurable global hotkeys (desktop edition only): the local main
-  // window and the AI-aggregation window. State is driven by the desktop shell
-  // over the raw bridge; the section self-hides in a plain browser.
+  // The configurable global hotkey for the local main window (desktop edition
+  // only). State is driven by the desktop shell over the raw bridge; the section
+  // self-hides in a plain browser.
   const isDesktop = isDesktopShell()
   const onHotkeySaveError = useCallback(
     (error: string) => toast.error(t('general.globalShortcuts.saveFailed', { error })),
     [t]
   )
   const windowHotkey = useDesktopHotkey('window', isDesktop, onHotkeySaveError)
-  const aiHotkey = useDesktopHotkey('ai', isDesktop, onHotkeySaveError)
 
   const [vscodeMode, setVscodeMode] = useState<string>('local')
   const [remoteUrl, setRemoteUrl] = useState('')
@@ -450,7 +449,7 @@ export function GeneralSettings() {
         </div>
       )}
 
-      {/* Global shortcuts for the local main window + AI window (desktop only) */}
+      {/* Global shortcut for the local main window (desktop only) */}
       {isDesktop && (
         <div className="space-y-4">
           <div>
@@ -461,11 +460,6 @@ export function GeneralSettings() {
             titleKey="general.globalShortcuts.toggleWindow.title"
             descKey="general.globalShortcuts.toggleWindow.description"
             state={windowHotkey}
-          />
-          <HotkeyRow
-            titleKey="general.globalShortcuts.toggleAI.title"
-            descKey="general.globalShortcuts.toggleAI.description"
-            state={aiHotkey}
           />
         </div>
       )}

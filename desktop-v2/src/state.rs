@@ -25,7 +25,7 @@ pub struct AppMeta {
     pub flags: Flags,
 }
 
-/// 桌面配置（连接/快捷键/AI 本地状态等）。
+/// 桌面配置（连接/快捷键等）。
 pub struct CfgState {
     pub inner: Mutex<DesktopConfig>,
 }
@@ -102,31 +102,6 @@ impl ConnState {
     }
     pub fn remove(&self, key: &str) {
         self.inner.lock().unwrap().remove(key);
-    }
-}
-
-/// AI 直达窗口状态。
-pub struct AiState {
-    pub inner: Mutex<AiInner>,
-}
-
-#[derive(Default)]
-pub struct AiInner {
-    pub active: Option<String>,
-    /// hub stage 矩形（物理像素，前端上报）。
-    pub stage: (i32, i32, i32, i32),
-    /// hub 上是否有 HTML 覆盖层（模态/设置/加载页）——有则隐藏服务窗口。
-    pub overlay_open: bool,
-    /// 已按 ID 创建的服务窗口（每服务一个独立窗口，对应 Wails 非 Windows 回退）。
-    pub service_windows: HashMap<String, tauri::WebviewWindow>,
-}
-
-impl AiState {
-    pub fn new() -> Self {
-        Self { inner: Mutex::new(AiInner::default()) }
-    }
-    pub fn lock(&self) -> std::sync::MutexGuard<'_, AiInner> {
-        self.inner.lock().unwrap()
     }
 }
 

@@ -29,14 +29,6 @@ export async function openExternalUrl(url: string): Promise<void> {
   await api.post('/shell/open-external', { url })
 }
 
-// Raises the native "AI 直达" aggregation window (personal/desktop edition only).
-// The SPA runs inside the Wails webview but can't call the Wails runtime
-// directly, so we signal the local server, which publishes an event the desktop
-// shell's SSE listener acts on. Returns 403 in hosted mode (button is hidden there).
-export async function openAIWindow(): Promise<void> {
-  await api.post('/shell/open-ai-window', {})
-}
-
 // Opens an external URL the right way for the current runtime.
 //
 // In personal/bundled mode the app runs inside a Wails webview (macOS WKWebView)

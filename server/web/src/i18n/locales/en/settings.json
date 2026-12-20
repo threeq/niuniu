@@ -923,14 +923,10 @@
     },
     "globalShortcuts": {
       "title": "Global shortcuts",
-      "description": "Set the global shortcuts that show or hide the local main window and the AI Hub window (desktop only).",
+      "description": "Set the global shortcut that shows or hides the local main window (desktop only).",
       "toggleWindow": {
         "title": "Enable local window shortcut",
         "description": "Press the shortcut anywhere to show or hide the local main window (default Ctrl+Shift+N)."
-      },
-      "toggleAI": {
-        "title": "Enable AI window shortcut",
-        "description": "Press the shortcut anywhere to show or hide the AI Hub window (default Ctrl+Shift+Z)."
       },
       "combo": {
         "title": "Shortcut combo",

@@ -1244,9 +1244,6 @@ func (s *Server) setupRoutes() {
 	// Codex twin: opens a terminal and runs `codex login`. Same personal-mode
 	// gate. Surfaced from system-deps and the Codex accounts default row.
 	api.POST("/shell/codex-login", s.shellHandler.CodexLogin)
-	// Raise the native AI 直达 window from the SPA top-nav button (personal
-	// edition). Publishes a bus signal the desktop shell's SSE listener acts on.
-	api.POST("/shell/open-ai-window", s.shellHandler.OpenAIWindow)
 
 	// Comment actions (outside workspace context)
 	comments := api.Group("/comments")
