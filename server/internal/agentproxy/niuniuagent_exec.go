@@ -23,7 +23,7 @@ func (s *WorkspaceSession) runNiuniuAgentBackendTurn(ctx context.Context, workDi
 	be, err := s.getOrStartNiuniuAgentBackend(ctx, workDir)
 	if err != nil {
 		slog.Error("niuniu-agent: backend start failed", "workspaceID", s.workspaceID, "workDir", workDir, "err", err)
-		errEv := NewOutputEvent(EventError, "Failed to start niuniu-agent: "+err.Error(), msgId, "assistant", s.workspaceID)
+		errEv := NewOutputEvent(EventError, niuniuAgentStartFailureMessage(err), msgId, "assistant", s.workspaceID)
 		s.hub.Broadcast(s.workspaceID, errEv)
 		s.signalGooseTurnDone(ctx, msgId, true, err.Error())
 		return err
@@ -46,6 +46,7 @@ func (s *WorkspaceSession) runNiuniuAgentBackendTurn(ctx context.Context, workDi
 	ch, err := be.Prompt(turnCtx, agentbackend.PromptRequest{Message: content})
 	if err != nil {
 		slog.Error("niuniu-agent: prompt failed", "workspaceID", s.workspaceID, "err", err)
+		s.hub.Broadcast(s.workspaceID, NewOutputEvent(EventError, "niuniu-agent prompt failed: "+err.Error(), msgId, "assistant", s.workspaceID))
 		s.signalGooseTurnDone(ctx, msgId, true, err.Error())
 		return err
 	}
@@ -62,6 +63,27 @@ func (s *WorkspaceSession) runNiuniuAgentBackendTurn(ctx context.Context, workDi
 	}
 	s.signalGooseTurnDone(ctx, msgId, lastErr != "", lastErr)
 	return nil
+}
+
+// niuniuAgentStartFailureMessage turns a backend start error into a user-facing
+// chat message. The common first-run failure is a missing model/provider
+// configuration, which otherwise surfaces as an opaque RPC error with no hint
+// about where to fix it.
+func niuniuAgentStartFailureMessage(err error) string {
+	msg := err.Error()
+	for _, needle := range []string{
+		"no model configured",
+		"no anthropic credentials",
+		"no openai credentials",
+		"unknown provider",
+	} {
+		if strings.Contains(msg, needle) {
+			return "Niuniu Agent is not configured with a model/provider. " +
+				"Configure a provider and model in Settings → Environment Variables, bind it to this session's settings, then retry. " +
+				"Details: " + msg
+		}
+	}
+	return "Failed to start niuniu-agent: " + msg
 }
 
 // getOrStartNiuniuAgentBackend lazily creates and starts the session's

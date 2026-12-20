@@ -69,6 +69,7 @@ type Backend struct {
 
 	mu       sync.Mutex
 	cmd      *exec.Cmd
+	cmdDone  chan struct{}
 	stdin    io.WriteCloser
 	started  bool
 	closed   bool
@@ -161,8 +162,10 @@ func (b *Backend) Start(ctx context.Context) error {
 		b.mu.Unlock()
 	}
 
+	cmdDone := make(chan struct{})
 	b.mu.Lock()
 	b.cmd = cmd
+	b.cmdDone = cmdDone
 	b.stdin = stdin
 	b.started = true
 	b.mu.Unlock()
@@ -171,7 +174,10 @@ func (b *Backend) Start(ctx context.Context) error {
 
 	// Reap the process: without Wait the exit is never observed (and the
 	// handle leaks); with it, Dead() can report death accurately and exitErr
-	// explains WHY the agent went away.
+	// explains WHY the agent went away. This is the ONLY goroutine allowed to
+	// call cmd.Wait(): a second Wait competes for the same exec.Cmd wait state
+	// and blocks forever, which used to wedge Start when session/new failed and
+	// Close tried to wait again.
 	go func() {
 		waitErr := cmd.Wait()
 		b.mu.Lock()
@@ -180,6 +186,7 @@ func (b *Backend) Start(ctx context.Context) error {
 			b.exitErr = waitErr
 		}
 		b.mu.Unlock()
+		close(cmdDone)
 	}()
 
 	if err := b.initialize(ctx); err != nil {
@@ -541,6 +548,7 @@ func (b *Backend) Close(ctx context.Context) error {
 	}
 	b.closed = true
 	cmd := b.cmd
+	cmdDone := b.cmdDone
 	stdin := b.stdin
 	b.mu.Unlock()
 
@@ -548,14 +556,14 @@ func (b *Backend) Close(ctx context.Context) error {
 	if stdin != nil {
 		_ = stdin.Close()
 	}
-	if cmd != nil {
-		done := make(chan struct{})
-		go func() { _ = cmd.Wait(); close(done) }()
+	if cmdDone != nil {
 		select {
-		case <-done:
+		case <-cmdDone:
 		case <-time.After(2 * time.Second):
-			_ = cmd.Process.Kill()
-			<-done
+			if cmd != nil && cmd.Process != nil {
+				_ = cmd.Process.Kill()
+			}
+			<-cmdDone
 		}
 	}
 	// Drop the job handle: kills any processes the agent left behind (its MCP

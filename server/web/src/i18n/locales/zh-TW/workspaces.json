@@ -572,6 +572,7 @@
       "running": "輸入訊息加入佇列…",
       "waitingConfirm": "輸入修改意見或點選繼續...",
       "idle": "向 Agent 提問…（{{shortcut}} 傳送，@ 引用檔案）",
+      "idleNiuniu": "向 Niuniu Agent 提問…（{{shortcut}} 傳送，@ 引用檔案）",
       "idleCodex": "向 Codex 提問…（{{shortcut}} 傳送，@ 引用檔案）",
       "idleQwen": "向 Qwen Code 提問…（{{shortcut}} 傳送，@ 引用檔案）",
       "shortcutCtrlEnter": "Ctrl+Enter",

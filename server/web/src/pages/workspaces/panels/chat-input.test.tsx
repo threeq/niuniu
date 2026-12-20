@@ -91,6 +91,45 @@ describe('ChatInput send-shortcut preference', () => {
   });
 });
 
+describe('ChatInput engine placeholder', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('uses the Niuniu Agent prompt (not Codex) for niuniu workspaces', () => {
+    const workspace = { ...baseWorkspace, cli_type: 'niuniu' } as Workspace;
+    render(withQuery(
+      <ChatInput workspace={workspace} onSend={vi.fn()} sessionState="idle" />
+    ));
+    const shortcut = i18n.t('panels.chatInput.shortcutCtrlEnter', { ns: 'workspaces' });
+    const placeholder = screen.getByRole('textbox').getAttribute('placeholder');
+    expect(placeholder).toBe(
+      i18n.t('panels.chatInput.idleNiuniu', { ns: 'workspaces', shortcut }),
+    );
+    expect(placeholder).toContain('Niuniu Agent');
+    expect(placeholder).not.toContain('Codex');
+  });
+
+  it('keeps CLI-specific prompts for Codex and Qwen and generic fallback for others', () => {
+    const shortcut = i18n.t('panels.chatInput.shortcutCtrlEnter', { ns: 'workspaces' });
+    const cases: Array<[string, string]> = [
+      ['codex', 'panels.chatInput.idleCodex'],
+      ['qwen', 'panels.chatInput.idleQwen'],
+      ['cursor', 'panels.chatInput.idle'],
+      ['dsh', 'panels.chatInput.idle'],
+    ];
+    for (const [cli_type, key] of cases) {
+      const workspace = { ...baseWorkspace, cli_type } as Workspace;
+      const { unmount } = render(withQuery(
+        <ChatInput workspace={workspace} onSend={vi.fn()} sessionState="idle" />
+      ));
+      expect(screen.getByRole('textbox')).toHaveAttribute(
+        'placeholder',
+        i18n.t(key, { ns: 'workspaces', shortcut }),
+      );
+      unmount();
+    }
+  });
+});
+
 describe('ChatInput DSH agent settings', () => {
   it('shows the DSH settings dialog trigger for dsh workspaces', () => {
     const workspace = { ...baseWorkspace, cli_type: 'dsh' } as Workspace;

@@ -607,9 +607,15 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           placeholder={
             sessionState === 'running' ? t('panels.chatInput.running')
               : sessionState === 'waiting_confirm' ? t('panels.chatInput.waitingConfirm')
-              : t(cliType === 'claude' ? 'panels.chatInput.idle' : cliType === 'qwen' ? 'panels.chatInput.idleQwen' : 'panels.chatInput.idleCodex', {
-                  shortcut: t(sendShortcut === 'enter' ? 'panels.chatInput.shortcutEnter' : 'panels.chatInput.shortcutCtrlEnter'),
-                })
+              : t(
+                  cliType === 'codex' ? 'panels.chatInput.idleCodex'
+                    : cliType === 'qwen' ? 'panels.chatInput.idleQwen'
+                    : cliType === 'niuniu' ? 'panels.chatInput.idleNiuniu'
+                    : 'panels.chatInput.idle',
+                  {
+                    shortcut: t(sendShortcut === 'enter' ? 'panels.chatInput.shortcutEnter' : 'panels.chatInput.shortcutCtrlEnter'),
+                  }
+                )
           }
           onKeyDown={handleKeyDown}
           onInput={handleInput}

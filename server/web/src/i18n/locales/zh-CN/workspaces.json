@@ -572,6 +572,7 @@
       "running": "输入消息加入队列…",
       "waitingConfirm": "输入修改意见或点击继续...",
       "idle": "向 Agent 提问…（{{shortcut}} 发送，@ 引用文件）",
+      "idleNiuniu": "向 Niuniu Agent 提问…（{{shortcut}} 发送，@ 引用文件）",
       "idleCodex": "向 Codex 提问…（{{shortcut}} 发送，@ 引用文件）",
       "idleQwen": "向 Qwen Code 提问…（{{shortcut}} 发送，@ 引用文件）",
       "shortcutCtrlEnter": "Ctrl+Enter",

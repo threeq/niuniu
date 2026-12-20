@@ -17,7 +17,9 @@ func TestResolveNiuniuAgentCommandExplicitWins(t *testing.T) {
 	}
 }
 
-// exe 同目录（sidecar 布局）优先于 ~/.niuniu/bin。
+// exe 同目录（sidecar 布局）优先于 ~/.niuniu/bin；配置里的默认裸名
+// "niuniu-agent" 也必须走同一条自动发现链，不能被当成显式命令原样返回
+//（否则新装桌面端会直接去 PATH 查找并报 executable file not found）。
 func TestResolveNiuniuAgentCommandSidecarLayout(t *testing.T) {
 	suffix := ""
 	if runtime.GOOS == "windows" {
@@ -36,9 +38,32 @@ func TestResolveNiuniuAgentCommandSidecarLayout(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Remove(sidecar) })
 
-	got := resolveNiuniuAgentCommand("")
-	if got != sidecar {
-		t.Errorf("got %q, want sidecar %q", got, sidecar)
+	for _, configured := range []string{"", "niuniu-agent", "niuniu-agent" + suffix} {
+		got := resolveNiuniuAgentCommand(configured)
+		if got != sidecar {
+			t.Errorf("resolveNiuniuAgentCommand(%q) = %q, want sidecar %q", configured, got, sidecar)
+		}
+	}
+}
+
+func TestIsDefaultNiuniuAgentCommand(t *testing.T) {
+	cases := []struct {
+		cmd  string
+		want bool
+	}{
+		{"", true},
+		{"niuniu-agent", true},
+		{"niuniu-agent.exe", true},
+		{"Niuniu-Agent", true},
+		{"agent-in-path", false},
+		{"./niuniu-agent", false},
+		{`C:\tools\niuniu-agent.exe`, false},
+		{"/usr/local/bin/niuniu-agent", false},
+	}
+	for _, tc := range cases {
+		if got := isDefaultNiuniuAgentCommand(tc.cmd); got != tc.want {
+			t.Errorf("isDefaultNiuniuAgentCommand(%q) = %v, want %v", tc.cmd, got, tc.want)
+		}
 	}
 }
 
