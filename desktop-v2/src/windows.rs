@@ -1,5 +1,5 @@
-//! 窗口创建/管理：主窗口、picker、AI hub、远端连接窗口、AI 服务窗口，以及
-//! 关闭→托盘、加载过渡页（data: URL，与 Wails 版同款）、快捷键 hash 注入。
+//! 窗口创建/管理：主窗口、picker、runners、远端连接窗口，以及关闭→托盘、
+//! 加载过渡页（data: URL，与 Wails 版同款）、快捷键 hash 注入。
 
 use base64::Engine;
 use tauri::{Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
@@ -24,7 +24,7 @@ use crate::state::{ConnInfo, RebuildingState};
 /// 应用没有任何代码消费 Tauri 的原生拖放事件（tauri://drag-drop），所以关掉拦截
 /// 不丢任何能力：前端沿用标准 HTML5 拖放（与浏览器同一套代码），拖拽上传恢复。
 /// 未命中落点的文件拖放由前端 `installFileDropGuard` 兜底，不会触发 WebView2
-/// 默认的「导航到该文件」。内嵌的外部 AI 网页同理受益（其附件区也是 HTML5 拖放）。
+/// 默认的「导航到该文件」。
 ///
 /// 用 trait 而非裸调用：策略有名可 grep（新增窗口漏带时一查即知），说明只此一处。
 pub trait Html5DragDrop: Sized {
@@ -67,11 +67,11 @@ fn webview_data_dir() -> std::path::PathBuf {
 }
 
 /// RGBA 窗口底色：WebView2 默认白底，webview 首帧渲染前会白屏一闪。设成各页面
-/// 自身背景色（splash #111111 / picker #0a0a0a / ai·runners #0b1220），窗口出现
+/// 自身背景色（splash #111111 / picker #0a0a0a / runners #0b1220），窗口出现
 /// 到首帧之间无感。
 const SPLASH_BG: tauri::utils::config::Color = tauri::utils::config::Color(0x11, 0x11, 0x11, 0xFF);
 const PICKER_BG: tauri::utils::config::Color = tauri::utils::config::Color(0x0A, 0x0A, 0x0A, 0xFF);
-const HUB_BG: tauri::utils::config::Color = tauri::utils::config::Color(0x0B, 0x12, 0x20, 0xFF);
+const RUNNERS_BG: tauri::utils::config::Color = tauri::utils::config::Color(0x0B, 0x12, 0x20, 0xFF);
 
 /// 应用图标（512x512 appicon.png，编译期内嵌）。供全部窗口标题栏/任务栏与系统
 /// 托盘使用，高分辨率源对齐 v1（Wails 的 app 级 Icon 对所有窗口生效），避免
@@ -89,8 +89,7 @@ fn workarea_of(win: &WebviewWindow) -> Option<(tauri::PhysicalPosition<i32>, tau
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
-    // tauri 的 hwnd() 返回其依赖版本 windows crate 的 HWND，.0 跨版本搬运裸句柄
-    // （同 ai_embed_windows.rs 的做法）。
+    // tauri 的 hwnd() 返回其依赖版本 windows crate 的 HWND，.0 跨版本搬运裸句柄。
     let hwnd_raw = win.hwnd().ok()?.0;
     unsafe {
         let mon = MonitorFromWindow(HWND(hwnd_raw), MONITOR_DEFAULTTONEAREST);
@@ -279,47 +278,6 @@ pub fn create_picker_window(app: &tauri::AppHandle, lang: &str) -> tauri::Result
     Ok(win)
 }
 
-/// AI 直达窗口：内嵌 /ai.html。hub 自带关闭钩子（spawn_aux_window 对 ai-hub
-/// 跳过通用的 close-to-tray）：X = 隐藏到托盘，且必须联动 stash 全部停靠的
-/// 服务窗口——它们是 owned 顶层窗口，Windows 上 owner 被 SW_HIDE 隐藏时
-/// owned 窗口不会跟着隐藏，不联动的话关掉 hub 后 AI 网页会孤零零留在屏幕上
-/// （对应 v1 main.go 的 WindowClosing → Cancel + Hide + setHubVisible(false)）。
-/// 另注册 hub 移动/缩放跟随——服务窗口不会自动跟着 owner 走，hub 每次移动/
-/// 缩放都要按 stage 矩形重贴（对应 v1 WindowDidMove/WindowDidResize →
-/// repositionActiveAIService；Tauri 的 Moved/Resized 事件逐次触发无 debounce，
-/// 拖动过程中即跟随）。
-pub fn create_ai_hub_window(app: &tauri::AppHandle, lang: &str) -> tauri::Result<WebviewWindow> {
-    let win = crate::webview_gate::gated_create(app, || {
-        WebviewWindowBuilder::new(app, "ai-hub", WebviewUrl::App("ai.html".into()))
-            .html5_drag_drop()
-            .open_new_windows_externally()
-            .title(i18n::ai_title(lang))
-            .inner_size(980.0, 720.0)
-            .visible(false)
-            .icon(app_icon())?
-            .background_color(HUB_BG)
-            .data_directory(webview_data_dir())
-            .build()
-    })?;
-    clamp_to_monitor(&win);
-    let app2 = app.clone();
-    let w2 = win.clone();
-    win.on_window_event(move |event| match event {
-        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-            crate::commands::reposition_active_ai_service(&app2);
-        }
-        WindowEvent::CloseRequested { api, .. } => {
-            api.prevent_close();
-            let _ = w2.hide();
-            // hide() 是异步派发：读 is_visible 会拿到旧态 true 导致服务窗被
-            // reveal 而非 stash——显式传隐藏意图。
-            crate::commands::update_ai_service_visibility_at(&app2, false);
-        }
-        _ => {}
-    });
-    Ok(win)
-}
-
 /// 执行器管理窗口（占位页；执行器子系统 v2 尚未移植）。
 pub fn create_runners_window(app: &tauri::AppHandle, lang: &str) -> tauri::Result<WebviewWindow> {
     let win = crate::webview_gate::gated_create(app, || {
@@ -330,7 +288,7 @@ pub fn create_runners_window(app: &tauri::AppHandle, lang: &str) -> tauri::Resul
             .inner_size(900.0, 640.0)
             .visible(false)
             .icon(app_icon())?
-            .background_color(HUB_BG)
+            .background_color(RUNNERS_BG)
             .data_directory(webview_data_dir())
             .build()
     })?;
@@ -461,14 +419,6 @@ pub fn hotkey_config_json(cfg: &DesktopConfig) -> serde_json::Value {
                 crate::config::default_window_accelerator()
             } else {
                 cfg.hotkey.toggle_window.clone()
-            },
-        },
-        "ai": {
-            "enabled": cfg.hotkey.toggle_ai_enabled,
-            "accelerator": if cfg.hotkey.toggle_ai.trim().is_empty() {
-                crate::config::default_ai_accelerator()
-            } else {
-                cfg.hotkey.toggle_ai.clone()
             },
         },
     })

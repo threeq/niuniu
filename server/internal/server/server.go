@@ -1582,9 +1582,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.relaySvc = service.NewRelayService()
 	s.relayHandler = api.NewRelayHandler(s.relaySvc)
 	s.shellHandler = api.NewShellHandler(!s.cfg.Auth.Enabled)
-	// Bus lets /shell/open-ai-window signal the desktop shell to raise the AI 直达
-	// window (personal-edition top-nav button bridge).
-	s.shellHandler.EventBus = s.eventBus
 	// Browser-hosted agent-CLI login (runs `claude` / `codex login` in a
 	// server-side PTY bridged to xterm.js). Unlike shellHandler's native-window
 	// launch this works in the team-edition container, which is the only way team

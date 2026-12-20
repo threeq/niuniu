@@ -1,9 +1,9 @@
 /**
- * Desktop global-hotkey bridge for the two configurable window toggles:
- * the LOCAL main window ("本地牛牛窗口") and the AI-aggregation window ("AI 直达").
+ * Desktop global-hotkey bridge for the configurable LOCAL main window
+ * ("本地牛牛窗口") global shortcut.
  *
- * The 通用设置 page uses this to read and change each global shortcut, addressed
- * by a `target` ("window" | "ai"). Messages travel over the same raw bridge as
+ * The 通用设置 page uses this to read and change the global shortcut, addressed
+ * by a `target` ("window"). Messages travel over the same raw bridge as
  * the local runner (WebView2 on Windows / WKWebView on macOS — see
  * desktop-runner-context.ts). The desktop replies by dispatching a
  * `niuniu:hotkey-config` CustomEvent (carrying `target`) into the window (see
@@ -17,13 +17,11 @@ import { isMacPlatform } from './accelerator';
 export const DESKTOP_HOTKEY_EVENT = 'niuniu:hotkey-config';
 
 /** Which global hotkey a query/set/config message addresses. */
-export type DesktopHotkeyTarget = 'window' | 'ai';
+export type DesktopHotkeyTarget = 'window';
 
-/** The platform-conventional default combo for a target (Cmd on macOS). */
-export function defaultAccelerator(target: DesktopHotkeyTarget): string {
-  const mac = isMacPlatform();
-  if (target === 'window') return mac ? 'Cmd+Shift+N' : 'Ctrl+Shift+N';
-  return mac ? 'Cmd+Shift+Z' : 'Ctrl+Shift+Z';
+/** The platform-conventional default combo (Cmd on macOS). */
+export function defaultAccelerator(): string {
+  return isMacPlatform() ? 'Cmd+Shift+N' : 'Ctrl+Shift+N';
 }
 
 /**
@@ -64,11 +62,11 @@ export function writeBootstrapHotkey(target: DesktopHotkeyTarget, enabled: boole
 
 /** Shape of the `niuniu:hotkey-config` CustomEvent detail from the desktop shell. */
 export interface DesktopHotkeyConfig {
-  /** Which hotkey this state describes (defaults to "ai" from older shells). */
+  /** Which hotkey this state describes (defaults to "window" from older shells). */
   target: DesktopHotkeyTarget;
   /** Whether this global hotkey is currently registered. */
   enabled: boolean;
-  /** The configured accelerator string, e.g. "Cmd+Shift+Z". */
+  /** The configured accelerator string, e.g. "Cmd+Shift+N". */
   accelerator: string;
   /** Human label of the combo that actually bound (may differ on OS conflict). */
   label: string;
@@ -83,20 +81,20 @@ export interface DesktopHotkeyConfig {
  * asynchronously as a DESKTOP_HOTKEY_EVENT CustomEvent on window. Returns false
  * in a plain browser (no desktop bridge).
  */
-export function queryDesktopHotkey(target: DesktopHotkeyTarget = 'ai'): boolean {
+export function queryDesktopHotkey(target: DesktopHotkeyTarget = 'window'): boolean {
   return postDesktopShellMessage({ type: 'niuniu-hotkey-query', target });
 }
 
 /**
  * Change / enable / disable a target's global hotkey. `accelerator` is a
- * "+"-joined string like "Ctrl+Shift+Z"; pass the current one when only toggling
+ * "+"-joined string like "Ctrl+Shift+N"; pass the current one when only toggling
  * `enabled`. The result (including validation failures) arrives as a
  * DESKTOP_HOTKEY_EVENT. Returns false in a plain browser.
  */
 export function setDesktopHotkey(
   enabled: boolean,
   accelerator: string,
-  target: DesktopHotkeyTarget = 'ai',
+  target: DesktopHotkeyTarget = 'window',
 ): boolean {
   return postDesktopShellMessage({
     type: 'niuniu-hotkey-set',

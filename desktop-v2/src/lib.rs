@@ -1,16 +1,6 @@
 //! 牛牛桌面版 v2（Tauri）—— 模块聚合 + 启动装配 + 后台 boot 序列。
 //! 壳层职责与 Wails 版 cmd/personal 对应；Go server 作为子进程保留。
 
-#[cfg(not(windows))]
-mod ai_embed_other;
-#[cfg(windows)]
-mod ai_embed_windows;
-#[cfg(not(windows))]
-use ai_embed_other as ai_embed;
-#[cfg(windows)]
-use ai_embed_windows as ai_embed;
-
-mod ai;
 mod commands;
 mod config;
 mod discovery;
@@ -61,7 +51,6 @@ pub fn run() {
         .plugin(hotkeys::plugin())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_clipboard_manager::init())
         .manage(AppMeta {
             data_dir,
             lang,
@@ -70,7 +59,6 @@ pub fn run() {
         .manage(CfgState::new(cfg))
         .manage(ServerState::new())
         .manage(state::ConnState::new())
-        .manage(state::AiState::new())
         .manage(state::DiscoverState::new())
         .manage(state::RebuildingState::new())
         .setup(|app| {
@@ -80,7 +68,7 @@ pub fn run() {
             boot_log("setup: begin");
 
             // 主窗口（loading splash，随后导航到本地 server）。aux 窗口（picker/
-            // ai-hub/runners）不在 setup 里建——Tauri v2 在 run() 事件循环启动前
+            // runners）不在 setup 里建——Tauri v2 在 run() 事件循环启动前
             // 连续创建多个 webview 窗口会因 WebView2 初始化需要消息泵而死锁
             // （实测第 4 个 build() 挂住主线程）。改为首次打开时懒创建。
             boot_log("setup: create main window");
@@ -127,21 +115,6 @@ pub fn run() {
             commands::connect_to_address,
             commands::connect_to_address_from_picker,
             commands::refresh_tray_menu,
-            commands::get_ai_hotkey,
-            commands::get_ai_services,
-            commands::activate_ai_service,
-            commands::set_ai_stage_rect,
-            commands::set_ai_overlay_open,
-            commands::reload_active_ai_service,
-            commands::add_ai_service,
-            commands::remove_ai_service,
-            commands::set_default_ai_service,
-            commands::get_ai_prompts,
-            commands::add_ai_prompt,
-            commands::remove_ai_prompt,
-            commands::show_local_window,
-            commands::copy_to_clipboard,
-            commands::open_service_in_browser,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

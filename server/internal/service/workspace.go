@@ -1338,11 +1338,19 @@ func (s *WorkspaceService) generateWorkspaceAgentInstructions(ctx context.Contex
 		}
 	}
 
+	// Branch discipline is stated before the merge target: the agent must
+	// develop ONLY on the worktree branch, never edit/commit directly on
+	// main/master or shared environment branches (dev/test/UAT), and never
+	// merge automatically — every merge (in either direction, into or from
+	// another worktree / main / environment branch) requires explicit human
+	// review and authorization.
 	// Make the merge target explicit. Without this the agent has to infer the
 	// "target branch" from context; Codex in particular defaulted to main and
 	// merged Epic sub-task work into main instead of the Epic branch.
 	sb.WriteString("\n## Git Workflow\n\n")
-	sb.WriteString("Commit your work on the worktree branch listed above. When the task is complete, merge that branch into its **target branch** — never into `main`/`master` unless the target branch is `main`/`master`.\n")
+	sb.WriteString("**Branch rule (mandatory): develop ONLY on the current worktree branch listed above.** Do NOT make code changes or commits directly on `main`, `master`, or any shared environment branch (e.g. `dev`, `test`, `UAT`). Before editing any repository, confirm the checked-out branch with `git -C .worktrees/<dir> branch --show-current`; if it is not the worktree branch assigned to this workspace, switch to (or create) that worktree branch first — never edit files on an environment branch.\n")
+	sb.WriteString("**No automatic merges (mandatory):** NEVER run `git merge`, `git rebase`, or any other merge-producing operation on your own. Any merge requires explicit human review and authorization first — this applies in **both directions**: merging another branch (e.g. `main`, `master`, `dev`, `test`, `UAT`, or another worktree branch) INTO this worktree, and merging this worktree branch INTO any other branch (target branch, Epic branch, or environment branch). Stop after committing your work on the worktree branch and wait for the human to review and explicitly authorize the merge. On conflicts, stop immediately and report — do not force-resolve or discard changes.\n")
+	sb.WriteString("Once the human has reviewed and explicitly authorized it, merge the worktree branch into its **target branch** — never into `main`/`master` unless the target branch is `main`/`master`.\n")
 	sb.WriteString("For Epic sub-tasks the target is the Epic feature branch (e.g. `epic/<id>`); the platform also merges the worktree into it when the sub-task completes.\n")
 
 	// Codex workspaces should surface repository-level AGENTS.md instructions

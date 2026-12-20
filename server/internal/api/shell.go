@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/niuniu-dev/niuniu/internal/event"
 )
 
 // ShellHandler exposes host-shell operations that help the frontend bridge
@@ -38,10 +37,6 @@ type ShellHandler struct {
 	// buildCodexCmd composes the codex-login *exec.Cmd; injected for tests.
 	// Defaults to buildCodexLoginCmd with nil lookPath/getEnv.
 	buildCodexCmd func(goos, home string) (*exec.Cmd, error)
-
-	// EventBus, when set, lets OpenAIWindow publish the desktop "open_ai_window"
-	// signal. nil in tests → OpenAIWindow still returns 204 (no-op publish).
-	EventBus *event.Bus
 }
 
 // NewShellHandler returns a handler. `personalMode` should be `!cfg.Auth.Enabled`.
@@ -98,30 +93,6 @@ func (h *ShellHandler) OpenExternal(c *gin.Context) {
 	// We don't Wait — the launcher exits quickly once it's handed the URL
 	// off to the OS. Wait() would block the request while the browser loads.
 	go func() { _ = cmd.Wait() }()
-	c.Status(http.StatusNoContent)
-}
-
-// OpenAIWindow — POST /api/shell/open-ai-window
-//
-// Personal/embedded mode only. Publishes an "open_ai_window" signal on the
-// event bus; the desktop shell's local SSE listener receives it and raises the
-// native AI-aggregation ("AI 直达") window. This is the SPA→desktop bridge for
-// the always-visible top-nav button — the SPA can't call the Wails runtime
-// directly (it's served from the local server origin, not the Wails asset
-// origin), so it round-trips through the server the desktop already listens to.
-// Hosted/team deployments have no desktop to receive it → 403 (the SPA also
-// hides the button off personal mode).
-func (h *ShellHandler) OpenAIWindow(c *gin.Context) {
-	if !h.personalMode {
-		c.JSON(http.StatusForbidden, gin.H{"error": "not_supported_in_hosted_mode"})
-		return
-	}
-	if h.EventBus != nil {
-		// WorkspaceId 0 → the events stream broadcasts it to every client
-		// unfiltered (see events.go), which is what we want: the local desktop
-		// shell is the sole consumer that acts on it.
-		h.EventBus.Publish(event.OutputEvent{Type: "open_ai_window"})
-	}
 	c.Status(http.StatusNoContent)
 }
 

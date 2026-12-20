@@ -923,14 +923,10 @@
     },
     "globalShortcuts": {
       "title": "全局快捷键",
-      "description": "设置唤起/隐藏本地牛牛窗口与「AI 直达」窗口的全局快捷键（仅桌面版可用）。",
+      "description": "设置唤起/隐藏本地牛牛窗口的全局快捷键（仅桌面版可用）。",
       "toggleWindow": {
         "title": "启用本地窗口快捷键",
         "description": "在任意位置按下快捷键即可显示或隐藏本地牛牛主窗口（默认 Ctrl+Shift+N）。"
-      },
-      "toggleAI": {
-        "title": "启用 AI 窗口快捷键",
-        "description": "在任意位置按下快捷键即可显示或隐藏 AI 直达窗口（默认 Ctrl+Shift+Z）。"
       },
       "combo": {
         "title": "快捷键组合",

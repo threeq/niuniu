@@ -1,14 +1,12 @@
 import { useState } from 'react';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
-import { Bell, Bot, LogOut, Menu, Settings, Zap } from 'lucide-react';
+import { Bell, LogOut, Menu, Settings, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
-import { openAIWindow } from '@/lib/shell';
 import { IME_BRAND_FOCUS_ID } from '@/lib/ime-caret-fix';
 import { useWorkspaces } from '@/lib/hooks/use-workspaces';
 import { useAuthStore } from '@/stores/auth-store';
-import { useConfigStore } from '@/stores/config-store';
 import { usePermissionPendingTotal } from '@/stores/notification-ws-store';
 import { listDashboards } from '@/lib/dashboards-api';
 import { intakeApi } from '@/lib/intake-api';
@@ -61,12 +59,6 @@ export function GlobalNav() {
   const visibleNavLinks = navLinks.filter(
     (link) => link.to !== '/intake' || intakePending > 0,
   );
-
-  // Edition detection for the AI 直达 entry: gate on configLoaded so team
-  // edition doesn't flash it before /api/health resolves (personalMode
-  // defaults true until then).
-  const personalMode = useConfigStore((s) => s.personalMode);
-  const configLoaded = useConfigStore((s) => s.loaded);
 
   function handleLogout() {
     const refreshToken = useAuthStore.getState().refreshToken;
@@ -195,21 +187,6 @@ export function GlobalNav() {
       </div>
 
       <div className="flex items-center gap-1 shrink-0">
-        {/* AI 直达 — personal/desktop edition only. Always visible so the native
-            AI aggregation window has a reliable entry point that doesn't depend
-            on the (easily-conflicting) global hotkey. Signals the desktop shell
-            via the backend (see lib/shell.openAIWindow). */}
-        {configLoaded && personalMode && (
-          <button
-            type="button"
-            onClick={() => { void openAIWindow(); }}
-            className="hidden items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-info transition-colors hover:bg-info/10 sm:flex"
-            title={t('menu.aiHub')}
-          >
-            <Bot className="w-3.5 h-3.5" />
-            {t('menu.aiHub')}
-          </button>
-        )}
         <Link
           to="/schedules"
           className={cn(
@@ -325,19 +302,6 @@ export function GlobalNav() {
               <Zap className="h-4 w-4" />
               {t('actions.autoAi')}
             </Link>
-            {configLoaded && personalMode && (
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  void openAIWindow();
-                }}
-                className="h-10 justify-start gap-2 px-3 text-sm font-medium text-info hover:bg-info/10"
-              >
-                <Bot className="h-4 w-4" />
-                {t('menu.aiHub')}
-              </Button>
-            )}
           </nav>
         </SheetContent>
       </Sheet>

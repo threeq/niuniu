@@ -24,9 +24,9 @@ describe('desktop-hotkey bridge', () => {
   })
   afterEach(removeBridge)
 
-  it('queryDesktopHotkey defaults to the ai target', () => {
+  it('queryDesktopHotkey defaults to the window target', () => {
     expect(queryDesktopHotkey()).toBe(true)
-    expect(posted).toContainEqual({ type: 'niuniu-hotkey-query', target: 'ai' })
+    expect(posted).toContainEqual({ type: 'niuniu-hotkey-query', target: 'window' })
   })
 
   it('queryDesktopHotkey carries an explicit window target', () => {
@@ -35,12 +35,12 @@ describe('desktop-hotkey bridge', () => {
   })
 
   it('setDesktopHotkey posts target + enabled + accelerator', () => {
-    expect(setDesktopHotkey(true, 'Ctrl+Shift+Z')).toBe(true)
+    expect(setDesktopHotkey(true, 'Ctrl+Shift+N')).toBe(true)
     expect(posted).toContainEqual({
       type: 'niuniu-hotkey-set',
-      target: 'ai',
+      target: 'window',
       enabled: true,
-      accelerator: 'Ctrl+Shift+Z',
+      accelerator: 'Ctrl+Shift+N',
     })
   })
 
@@ -55,18 +55,18 @@ describe('desktop-hotkey bridge', () => {
   })
 
   it('setDesktopHotkey carries a disable request', () => {
-    expect(setDesktopHotkey(false, 'Cmd+Shift+Z')).toBe(true)
+    expect(setDesktopHotkey(false, 'Cmd+Shift+N')).toBe(true)
     expect(posted).toContainEqual({
       type: 'niuniu-hotkey-set',
-      target: 'ai',
+      target: 'window',
       enabled: false,
-      accelerator: 'Cmd+Shift+Z',
+      accelerator: 'Cmd+Shift+N',
     })
   })
 
   it('returns false with no desktop bridge (plain browser)', () => {
     removeBridge()
     expect(queryDesktopHotkey()).toBe(false)
-    expect(setDesktopHotkey(true, 'Ctrl+Shift+Z')).toBe(false)
+    expect(setDesktopHotkey(true, 'Ctrl+Shift+N')).toBe(false)
   })
 })

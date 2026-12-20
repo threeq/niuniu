@@ -12,8 +12,7 @@
     "scenes": "Scenes",
     "harness": "Harness",
     "agents": "Agents",
-    "ops": "Ops",
-    "aiHub": "AI Hub"
+    "ops": "Ops"
   },
   "actions": {
     "menu": "Menu",

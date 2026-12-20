@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "牛牛桌面版 v2 默认能力：核心窗口/IPC + 通知 + 全局快捷键 + 打开外部链接 + 剪贴板",
-  "windows": ["main", "picker", "ai-hub", "conn-*", "ai-service-*", "runners"],
+  "description": "牛牛桌面版 v2 默认能力：核心窗口/IPC + 通知 + 全局快捷键 + 打开外部链接",
+  "windows": ["main", "picker", "conn-*", "runners"],
   "permissions": [
     "core:default",
     "core:window:allow-show",
@@ -20,8 +20,6 @@
     "core:webview:allow-create-webview-window",
     "notification:default",
     "global-shortcut:default",
-    "opener:default",
-    "clipboard-manager:allow-write-text",
-    "clipboard-manager:allow-read-text"
+    "opener:default"
   ]
 }
