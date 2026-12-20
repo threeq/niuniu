@@ -626,7 +626,7 @@ pub fn update_ai_service_visibility_at(app: &tauri::AppHandle, hub_visible: bool
         });
     } else {
         for (id, win) in ai.service_windows.iter() {
-            if show_any && Some(id.clone()) == active {
+            if show_any && active_label.as_deref() == Some(id.as_str()) {
                 let _ = win.show();
             } else {
                 let _ = win.hide();
