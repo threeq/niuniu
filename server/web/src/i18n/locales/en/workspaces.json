@@ -572,6 +572,7 @@
       "running": "Type to queue a message...",
       "waitingConfirm": "Type feedback or click continue...",
       "idle": "Ask Agent... ({{shortcut}} to send, @ to reference files)",
+      "idleNiuniu": "Ask Niuniu Agent... ({{shortcut}} to send, @ to reference files)",
       "idleCodex": "Ask OpenAI Codex... ({{shortcut}} to send, @ to reference files)",
       "idleQwen": "Ask Qwen Code... ({{shortcut}} to send, @ to reference files)",
       "shortcutCtrlEnter": "Ctrl+Enter",
