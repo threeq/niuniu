@@ -605,6 +605,48 @@ func TestWorkspaceService_GenerateWorkspaceAgentInstructions_CodexPrefersRepoAge
 	}
 }
 
+// TestWorkspaceService_GenerateWorkspaceAgentInstructions_BranchDiscipline
+// verifies that a workspace WITH git repositories embeds the mandatory branch
+// rule: develop only on the current worktree branch, never directly on
+// main/master or shared environment branches (dev/test/UAT).
+func TestWorkspaceService_GenerateWorkspaceAgentInstructions_BranchDiscipline(t *testing.T) {
+	ctx := context.Background()
+	db := setupTestDB(t)
+	q := store.New(db)
+	svc := &WorkspaceService{q: q}
+
+	wsDir := t.TempDir()
+	repoDir := filepath.Join(wsDir, ".worktrees", "alpha")
+	require.NoError(t, os.MkdirAll(repoDir, 0o755))
+	svc.generateWorkspaceAgentInstructions(ctx, wsDir, "ws", "claude", []WorkspaceRepoResult{
+		{RepositoryID: 1, WorktreePath: repoDir, Branch: "ws-1/main", BaseBranch: "main"},
+	}, false, "zh-CN")
+
+	raw, err := os.ReadFile(filepath.Join(wsDir, "CLAUDE.md"))
+	require.NoError(t, err)
+	content := string(raw)
+	for _, want := range []string{
+		"develop ONLY on the current worktree branch",
+		"Do NOT make code changes or commits directly on `main`, `master`",
+		"`dev`, `test`, `UAT`",
+		"branch --show-current",
+		"branch: `ws-1/main`",
+	} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("CLAUDE.md missing branch-discipline text %q:\n%s", want, content)
+		}
+	}
+
+	// No-repo workspaces have no git checkouts, so the branch rule must not appear.
+	noRepoDir := t.TempDir()
+	svc.generateWorkspaceAgentInstructions(ctx, noRepoDir, "office", "claude", nil, true, "zh-CN")
+	noRepo, err := os.ReadFile(filepath.Join(noRepoDir, "CLAUDE.md"))
+	require.NoError(t, err)
+	if strings.Contains(string(noRepo), "develop ONLY on the current worktree branch") {
+		t.Fatalf("no-repo CLAUDE.md must not carry the git branch rule:\n%s", noRepo)
+	}
+}
+
 // TestLanguageDirective verifies the User Language block: a recognized code
 // pins a concrete default plus the follow-the-user clause, while an empty or
 // unknown code falls back to the generic directive.
