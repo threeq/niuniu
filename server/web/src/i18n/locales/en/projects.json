@@ -504,6 +504,19 @@
     "nameExists": "A project named \"{{name}}\" already exists. Please use a different name.",
     "createFailed": "Failed to create the project. Please try again."
   },
+  "projectRepos": {
+    "label": "Linked repositories",
+    "hint": "Pick existing repositories or add new ones; they are linked automatically when the project is created.",
+    "loading": "Loading repositories…",
+    "noExisting": "No repositories available — add a new one",
+    "addNew": "Add repository",
+    "addressLabel": "Repository address",
+    "addressPlaceholder": "Enter a local path or remote Git URL",
+    "nameLabel": "Repository name",
+    "removeNew": "Remove repository",
+    "add": "Add",
+    "partialFailure": "Project created, but some repositories failed to link:\n{{details}}"
+  },
   "deleteProject": {
     "title": "Permanently delete project",
     "confirm": "Are you sure you want to permanently delete project ",

@@ -2,8 +2,10 @@ import { useState, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronsUpDown, X, Search, Package } from 'lucide-react';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import type { AvailableIssue, Project } from '@/types/api';
+import type { OwnerRef } from '@/types/org';
+import { useAuthStore } from '@/stores/auth-store';
 import {
   Dialog,
   DialogContent,
@@ -16,9 +18,19 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Label } from '@/components/ui/label';
+import { ProjectRepositoriesField } from '@/components/shared/project-repositories-field';
 import { DEFAULT_CLI_TYPE, cliTypeForArrowKey, isCliType, type CliType } from '@/lib/cli-types';
 import { useAvailableCliTypes } from '@/lib/hooks/use-cli-availability';
+import {
+  createProjectWithRepositories,
+  emptyRepositorySelection,
+  formatRepositoryFailure,
+  useSelectableRepositories,
+  type RepositorySelection,
+} from '@/lib/project-repositories';
 import { toast } from 'sonner';
+
+const NEW_PROJECT_VALUE = '__new__';
 
 interface NewWorkspaceDialogProps {
   open: boolean;
@@ -46,11 +58,16 @@ interface NewWorkspaceDialogProps {
  */
 export function NewWorkspaceDialog({ open, onOpenChange, defaultIssueId, defaultWorkspaceName, onCreated }: NewWorkspaceDialogProps) {
   const { t } = useTranslation('workspaces');
+  const { t: tProjects } = useTranslation('projects');
+  const { t: tRepos } = useTranslation('repositories');
   const [issueId, setIssueId] = useState(defaultIssueId || '');
   const [issueName, setIssueName] = useState('');
   const [issuePickerOpen, setIssuePickerOpen] = useState(false);
   const [issueSearch, setIssueSearch] = useState('');
   const [projectId, setProjectId] = useState<string>('');
+  const [creatingProject, setCreatingProject] = useState(false);
+  const [newProjectName, setNewProjectName] = useState('');
+  const [repoSelection, setRepoSelection] = useState<RepositorySelection>(() => emptyRepositorySelection());
   const [workspaceName, setWorkspaceName] = useState(defaultWorkspaceName || '');
   const [cliType, setCliType] = useState<CliType>(DEFAULT_CLI_TYPE);
   const availableCliTypes = useAvailableCliTypes();
@@ -61,6 +78,16 @@ export function NewWorkspaceDialog({ open, onOpenChange, defaultIssueId, default
   }, [availableCliTypes, cliType]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const queryClient = useQueryClient();
+  const currentUser = useAuthStore((s) => s.user);
+  const userId = currentUser?.id ?? 0;
+  const newProjectOwner = useMemo<OwnerRef | undefined>(
+    () => (userId > 0 ? { type: 'user', id: userId } : undefined),
+    [userId],
+  );
+  const { data: selectableRepos = [], isLoading: reposLoading } = useSelectableRepositories(
+    newProjectOwner,
+    open && creatingProject,
+  );
 
   const { data: projects = [] } = useQuery({
     queryKey: ['projects', 'active'],
@@ -116,6 +143,9 @@ export function NewWorkspaceDialog({ open, onOpenChange, defaultIssueId, default
       setIssueSearch('');
       setIssuePickerOpen(false);
       setProjectId('');
+      setCreatingProject(false);
+      setNewProjectName('');
+      setRepoSelection(emptyRepositorySelection());
       setWorkspaceName(defaultWorkspaceName || '');
       setCliType(DEFAULT_CLI_TYPE);
     }
@@ -133,10 +163,29 @@ export function NewWorkspaceDialog({ open, onOpenChange, defaultIssueId, default
     setIssueName('');
   };
 
+  const handleProjectSelectChange = (value: string) => {
+    // The issue list is project-scoped; a stale pick from another project
+    // would create a cross-project mismatch.
+    handleClearIssue();
+    if (value === NEW_PROJECT_VALUE) {
+      setCreatingProject(true);
+      setProjectId('');
+      return;
+    }
+    setCreatingProject(false);
+    setNewProjectName('');
+    setRepoSelection(emptyRepositorySelection());
+    setProjectId(value);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!projectId) {
+    if (!projectId && !creatingProject) {
       toast.warning(t('dialogs.newWorkspace.projectRequired'));
+      return;
+    }
+    if (creatingProject && !newProjectName.trim()) {
+      toast.warning(t('dialogs.newWorkspace.newProjectNameRequired'));
       return;
     }
     // Without a picked issue the typed name becomes a NEW issue's title, so it
@@ -147,10 +196,54 @@ export function NewWorkspaceDialog({ open, onOpenChange, defaultIssueId, default
       return;
     }
     setIsSubmitting(true);
+    let resolvedProjectId = projectId;
     try {
+      if (creatingProject) {
+        let created;
+        try {
+          created = await createProjectWithRepositories({
+            project: {
+              name: newProjectName.trim(),
+              ...(cliType !== DEFAULT_CLI_TYPE ? { default_cli_type: cliType } : {}),
+              ...(newProjectOwner ? { owner: newProjectOwner } : {}),
+            },
+            selection: repoSelection,
+            repositories: selectableRepos,
+            owner: newProjectOwner,
+          });
+        } catch (err) {
+          if (err instanceof ApiError && err.code === 'PROJECT_NAME_TAKEN') {
+            toast.error(tProjects('newProject.nameExists', { name: newProjectName.trim() }));
+          } else {
+            console.error('Failed to create project:', err);
+            toast.error(t('dialogs.newWorkspace.createProjectFailed'));
+          }
+          return;
+        }
+        resolvedProjectId = String(created.project.id);
+        queryClient.setQueryData<Project[]>(['projects', 'active'], (prev) =>
+          prev && prev.some((p) => p.id === created.project.id) ? prev : [...(prev ?? []), created.project],
+        );
+        queryClient.invalidateQueries({ queryKey: ['projects'] });
+        queryClient.invalidateQueries({ queryKey: ['repositories'] });
+        queryClient.invalidateQueries({ queryKey: ['project-repos', resolvedProjectId] });
+        if (created.failures.length > 0) {
+          const details = created.failures
+            .map((f) => `${f.name}: ${formatRepositoryFailure(f, tRepos)}`)
+            .join('\n');
+          toast.warning(tProjects('projectRepos.partialFailure', { details }));
+        }
+        // The project now exists; collapse the inline form and select it so a
+        // retry after a workspace failure does not create a duplicate project.
+        setCreatingProject(false);
+        setNewProjectName('');
+        setRepoSelection(emptyRepositorySelection());
+        setProjectId(resolvedProjectId);
+      }
+
       const result = await api.createWorkspace({
         name: workspaceName.trim(),
-        project_id: Number(projectId),
+        project_id: Number(resolvedProjectId),
         ...(issueId ? { issue_id: Number(issueId) } : {}),
         // Repositories are inherited server-side from the project's defaults —
         // the same set the issue-based flow uses.
@@ -232,14 +325,9 @@ export function NewWorkspaceDialog({ open, onOpenChange, defaultIssueId, default
               </label>
               <select
                 id="projectSelect"
-                value={projectId}
-                onChange={(e) => {
-                  setProjectId(e.target.value);
-                  // The issue list is project-scoped; a stale pick from another
-                  // project would create a cross-project mismatch.
-                  handleClearIssue();
-                }}
-                disabled={isSubmitting || projects.length === 0}
+                value={creatingProject ? NEW_PROJECT_VALUE : projectId}
+                onChange={(e) => handleProjectSelectChange(e.target.value)}
+                disabled={isSubmitting}
                 className="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <option value="">
@@ -252,8 +340,41 @@ export function NewWorkspaceDialog({ open, onOpenChange, defaultIssueId, default
                     {p.name}
                   </option>
                 ))}
+                <option value={NEW_PROJECT_VALUE}>
+                  {t('dialogs.newWorkspace.createNewProject')}
+                </option>
               </select>
             </div>
+
+            {/* New project inline: created and linked in the same submit as
+                the workspace, so the user does not need a separate project
+                round-trip first. */}
+            {creatingProject && (
+              <div className="grid gap-3 rounded-md border border-border p-3">
+                <div className="grid gap-2">
+                  <label htmlFor="newProjectName" className="text-sm font-medium">
+                    {t('dialogs.newWorkspace.newProjectName')} <span className="text-destructive">*</span>
+                  </label>
+                  <Input
+                    id="newProjectName"
+                    value={newProjectName}
+                    onChange={(e) => setNewProjectName(e.target.value)}
+                    placeholder={t('dialogs.newWorkspace.newProjectNamePlaceholder')}
+                    disabled={isSubmitting}
+                  />
+                </div>
+                <ProjectRepositoriesField
+                  repositories={selectableRepos}
+                  isLoading={reposLoading}
+                  value={repoSelection}
+                  onChange={setRepoSelection}
+                  disabled={isSubmitting}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {t('dialogs.newWorkspace.newProjectHint')}
+                </p>
+              </div>
+            )}
 
             {/* Issue — optional. Leaving it empty creates a new issue titled
                 with the workspace name. */}
@@ -379,7 +500,7 @@ export function NewWorkspaceDialog({ open, onOpenChange, defaultIssueId, default
             >
               {t('common:actions.cancel')}
             </Button>
-            <Button type="submit" disabled={isSubmitting || !projectId}>
+            <Button type="submit" disabled={isSubmitting || (!projectId && !creatingProject)}>
               {isSubmitting ? t('dialogs.newWorkspace.submitting') : t('dialogs.newWorkspace.submit')}
             </Button>
           </DialogFooter>

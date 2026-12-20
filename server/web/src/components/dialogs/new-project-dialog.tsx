@@ -1,11 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { api, ApiError } from '@/lib/api';
+import { toast } from 'sonner';
+import { ApiError } from '@/lib/api';
 import { projectBlueprintApi } from '@/lib/project-blueprint-api';
 import { useAuthStore } from '@/stores/auth-store';
 import { OwnerPicker } from '@/components/shared/owner-picker';
+import { ProjectRepositoriesField } from '@/components/shared/project-repositories-field';
 import type { OwnerRef } from '@/types/org';
+import type { Project } from '@/types/api';
 import {
   Dialog,
   DialogContent,
@@ -18,14 +21,23 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { DEFAULT_CLI_TYPE, type CliType } from '@/lib/cli-types';
 import { useAvailableCliTypes } from '@/lib/hooks/use-cli-availability';
+import {
+  createProjectWithRepositories,
+  emptyRepositorySelection,
+  formatRepositoryFailure,
+  useSelectableRepositories,
+  type RepositorySelection,
+} from '@/lib/project-repositories';
 
 interface NewProjectDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onCreated?: (project: Project) => void;
 }
 
-export function NewProjectDialog({ open, onOpenChange }: NewProjectDialogProps) {
+export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDialogProps) {
   const { t } = useTranslation('projects');
+  const { t: tRepos } = useTranslation('repositories');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [blueprintId, setBlueprintId] = useState<number | ''>('');
@@ -44,7 +56,14 @@ export function NewProjectDialog({ open, onOpenChange }: NewProjectDialogProps) 
   const currentUser = useAuthStore((s) => s.user);
   const userId = currentUser?.id ?? 0;
   const [owner, setOwner] = useState<OwnerRef>({ type: 'user', id: userId });
+  const [repoSelection, setRepoSelection] = useState<RepositorySelection>(() => emptyRepositorySelection());
   const queryClient = useQueryClient();
+  const { data: selectableRepos = [], isLoading: reposLoading } = useSelectableRepositories(owner, open);
+
+  const handleOwnerChange = (next: OwnerRef) => {
+    setOwner(next);
+    setRepoSelection((prev) => ({ existingIds: [], newRepos: prev.newRepos }));
+  };
 
   // Templates usable by the selected owner (builtins + owner's own).
   const ownerParam = { type: owner.type, id: owner.id };
@@ -70,6 +89,16 @@ export function NewProjectDialog({ open, onOpenChange }: NewProjectDialogProps) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultRes?.blueprint_id, owner.type, owner.id, blueprints.length, open]);
 
+  const resetForm = () => {
+    setName('');
+    setDescription('');
+    setBlueprintId('');
+    setDefaultCliType(DEFAULT_CLI_TYPE);
+    setOwner({ type: 'user', id: userId });
+    setRepoSelection(emptyRepositorySelection());
+    setError(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !blueprintId) return;
@@ -80,21 +109,32 @@ export function NewProjectDialog({ open, onOpenChange }: NewProjectDialogProps) 
       // Personal-edition note: when the SPA can't resolve a real caller id
       // (no token + no /api/auth/me bootstrap), `userId` falls back to 0.
       // Sending `owner: {type:'user', id:0}` makes EnsureOwnerWritable reject
-      // because 0 != the IdentityResolver-supplied caller id. Instead, omit
-      // `owner` and let the handler default to `{type:'user', id: caller}`
-      // (project.go ~244-246).
-      const body: { name: string; description: string; owner?: OwnerRef; blueprint_id?: number; default_cli_type?: string } =
-        { name, description };
-      if (owner.id > 0) body.owner = owner;
-      if (blueprintId) body.blueprint_id = blueprintId as number;
-      if (defaultCliType !== DEFAULT_CLI_TYPE) body.default_cli_type = defaultCliType;
-      await api.post('/projects', body);
+      // because 0 != the IdentityResolver-supplied caller id. The helper omits
+      // `owner` (and lets the handler default to the caller) when id <= 0.
+      const { project, failures } = await createProjectWithRepositories({
+        project: {
+          name,
+          description,
+          ...(owner.id > 0 ? { owner } : {}),
+          ...(blueprintId ? { blueprint_id: blueprintId as number } : {}),
+          ...(defaultCliType !== DEFAULT_CLI_TYPE ? { default_cli_type: defaultCliType } : {}),
+        },
+        selection: repoSelection,
+        repositories: selectableRepos,
+        owner,
+      });
       queryClient.invalidateQueries({ queryKey: ['projects'] });
-      setName('');
-      setDescription('');
-      setBlueprintId('');
-      setDefaultCliType(DEFAULT_CLI_TYPE);
+      queryClient.invalidateQueries({ queryKey: ['repositories'] });
+      queryClient.invalidateQueries({ queryKey: ['project-repos', String(project.id)] });
+      if (failures.length > 0) {
+        const details = failures
+          .map((f) => `${f.name}: ${formatRepositoryFailure(f, tRepos)}`)
+          .join('\n');
+        toast.warning(t('projectRepos.partialFailure', { details }));
+      }
+      resetForm();
       onOpenChange(false);
+      onCreated?.(project);
     } catch (err) {
       console.error('Failed to create project:', err);
       // Surface a clear, localized message. A duplicate name carries the stable
@@ -112,19 +152,14 @@ export function NewProjectDialog({ open, onOpenChange }: NewProjectDialogProps) 
 
   const handleOpenChange = (newOpen: boolean) => {
     if (!newOpen) {
-      setName('');
-      setDescription('');
-      setBlueprintId('');
-      setDefaultCliType(DEFAULT_CLI_TYPE);
-      setOwner({ type: 'user', id: userId });
-      setError(null);
+      resetForm();
     }
     onOpenChange(newOpen);
   };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[425px]">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t('newProject.title')}</DialogTitle>
           <DialogDescription>
@@ -133,7 +168,7 @@ export function NewProjectDialog({ open, onOpenChange }: NewProjectDialogProps) 
         </DialogHeader>
         <form onSubmit={handleSubmit}>
           <div className="grid gap-4 py-4">
-            <OwnerPicker value={owner} onChange={setOwner} userId={userId} />
+            <OwnerPicker value={owner} onChange={handleOwnerChange} userId={userId} />
             <div className="grid gap-2">
               <label htmlFor="new-project-name" className="text-sm font-medium">
                 {t('newProject.nameLabel')} <span className="text-destructive">*</span>
@@ -196,6 +231,13 @@ export function NewProjectDialog({ open, onOpenChange }: NewProjectDialogProps) 
                 ))}
               </select>
             </div>
+            <ProjectRepositoriesField
+              repositories={selectableRepos}
+              isLoading={reposLoading}
+              value={repoSelection}
+              onChange={setRepoSelection}
+              disabled={isSubmitting}
+            />
           </div>
           {error && (
             <p role="alert" className="text-sm text-destructive">
