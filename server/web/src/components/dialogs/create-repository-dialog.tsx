@@ -26,30 +26,11 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { Folder, ChevronLeft, Loader2, HardDrive, ChevronDown } from 'lucide-react';
+import { detectRepositoryAddressType, deriveRepositoryName } from '@/lib/repository-address';
 
 interface CreateRepositoryDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-}
-
-type DetectedType = 'local' | 'remote';
-
-/** Auto-detect whether the input is a local path or remote URL. */
-function detectRepoType(input: string): DetectedType {
-  const trimmed = input.trim();
-  if (!trimmed) return 'local';
-  // URL schemes
-  if (/^(https?|git|ssh|ftp|ftps|file):\/\//i.test(trimmed)) return 'remote';
-  // SCP-style: git@host:path
-  if (/^git@/.test(trimmed)) return 'remote';
-  // Windows drive letter
-  if (/^[a-zA-Z]:[\\/]/.test(trimmed)) return 'local';
-  // Unix absolute path
-  if (/^\//.test(trimmed)) return 'local';
-  // Tilde
-  if (/^~/.test(trimmed)) return 'local';
-  // Default to local
-  return 'local';
 }
 
 interface SystemInfo {
@@ -103,7 +84,7 @@ export function CreateRepositoryDialog({ open, onOpenChange }: CreateRepositoryD
   const [disks, setDisks] = useState<string[]>([]);
   const [diskOpen, setDiskOpen] = useState(false);
 
-  const detectedType = useMemo(() => detectRepoType(address), [address]);
+  const detectedType = useMemo(() => detectRepositoryAddressType(address), [address]);
   const isRemote = detectedType === 'remote';
 
   // Fetch system info on mount
@@ -126,18 +107,7 @@ export function CreateRepositoryDialog({ open, onOpenChange }: CreateRepositoryD
   }, [address, isRemote, systemInfo]);
 
   // Auto-derive name from address
-  const derivedName = useMemo(() => {
-    if (!address.trim()) return '';
-    if (isRemote) {
-      // Extract repo name from remote URL
-      const m = address.trim().match(/(?:^|\/)([^/]+?)(?:\.git)?$/);
-      return m ? m[1] : '';
-    }
-    // Extract last dir from local path
-    const cleaned = address.trim().replace(/[\\/]+$/, '');
-    const lastSep = Math.max(cleaned.lastIndexOf('/'), cleaned.lastIndexOf('\\'));
-    return lastSep >= 0 ? cleaned.slice(lastSep + 1) : cleaned;
-  }, [address, isRemote]);
+  const derivedName = useMemo(() => deriveRepositoryName(address, detectedType), [address, detectedType]);
 
   const loadDirectory = async (path: string) => {
     setIsLoading(true);

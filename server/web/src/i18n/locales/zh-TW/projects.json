@@ -92,7 +92,7 @@
       "revert": "回退到此",
       "revertConfirm": "將所有工作樹回退到檢查點 step {{step}}？後續檢查點會保留、不丟改動，可再次向前回退。",
       "delete": "刪除",
-      "deleteConfirm": "刪除檢查點 step {{step}}？該步的快照引用會被移除，工作樹目前內容不受影響。",
+      "deleteConfirm": "刪除檢查點 step {{step}}？該步的快照引用會被移除，工作樹當前內容不受影響。",
       "deleteFailed": "刪除檢查點失敗",
       "gatePass": "門禁透過",
       "loading": "正在載入 diff…",
@@ -503,6 +503,19 @@
     "creating": "建立中...",
     "nameExists": "專案名稱「{{name}}」已存在，請使用其他名稱",
     "createFailed": "建立專案失敗，請稍後重試"
+  },
+  "projectRepos": {
+    "label": "關聯倉庫",
+    "hint": "選擇已有倉庫，或直接新增倉庫；建立專案時會自動完成繫結。",
+    "loading": "正在載入倉庫…",
+    "noExisting": "暫無可選倉庫，可直接新增倉庫",
+    "addNew": "新增倉庫",
+    "addressLabel": "倉庫地址",
+    "addressPlaceholder": "輸入本地路徑或遠端 Git 地址",
+    "nameLabel": "倉庫名稱",
+    "removeNew": "移除倉庫",
+    "add": "新增",
+    "partialFailure": "專案已建立，但部分倉庫未能關聯：\n{{details}}"
   },
   "deleteProject": {
     "title": "永久刪除專案",

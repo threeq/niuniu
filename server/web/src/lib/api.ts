@@ -469,7 +469,8 @@ export const api = {
   // repo). suppressError lets callers map ApiError.code to an inline message
   // instead of the generic toast (e.g. the workspace dialog's directory source).
   createRepository: (data: {
-    path: string;
+    path?: string;
+    remote_url?: string;
     name?: string;
     auto_init?: boolean;
     owner?: { type: 'user' | 'org'; id: number };

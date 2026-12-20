@@ -504,6 +504,19 @@
     "nameExists": "项目名称「{{name}}」已存在，请使用其他名称",
     "createFailed": "创建项目失败，请稍后重试"
   },
+  "projectRepos": {
+    "label": "关联仓库",
+    "hint": "选择已有仓库，或直接新增仓库；创建项目时会自动完成绑定。",
+    "loading": "正在加载仓库…",
+    "noExisting": "暂无可选仓库，可直接新增仓库",
+    "addNew": "新增仓库",
+    "addressLabel": "仓库地址",
+    "addressPlaceholder": "输入本地路径或远程 Git 地址",
+    "nameLabel": "仓库名称",
+    "removeNew": "移除仓库",
+    "add": "添加",
+    "partialFailure": "项目已创建，但部分仓库未能关联：\n{{details}}"
+  },
   "deleteProject": {
     "title": "永久删除项目",
     "confirm": "确定要永久删除项目 ",

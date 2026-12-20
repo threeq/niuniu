@@ -357,6 +357,12 @@
       "selectProject": "選擇專案",
       "noProject": "暫無可用專案",
       "projectRequired": "請選擇專案",
+      "createNewProject": "+ 新建專案",
+      "newProjectName": "新專案名稱",
+      "newProjectNamePlaceholder": "輸入專案名稱",
+      "newProjectNameRequired": "請填寫新專案名稱",
+      "newProjectHint": "提交後將自動建立專案並繫結所選倉庫，會話會繼承這些倉庫",
+      "createProjectFailed": "建立專案失敗，請稍後重試",
       "nameAndNewIssue": "會話名稱 / 新問題標題",
       "nameRequiredForNewIssue": "請填寫名稱（將作為新問題的標題）",
       "inheritTitle": "將繼承專案預設配置",
@@ -433,7 +439,7 @@
       "searchPlaceholder": "搜尋檔案…",
       "clearSearch": "清除搜尋",
       "refresh": "重新整理",
-      "noMatches": "沒有符合的檔案",
+      "noMatches": "沒有匹配的檔案",
       "searchFailed": "搜尋檔案失敗"
     },
     "changes": {
@@ -588,8 +594,8 @@
       "rateLimit5h": "5 小時限流",
       "rateResetsAt": "{{time}} 重置",
       "contextWindow": "上下文視窗",
-      "compactWarningHint": "目前引擎不支援自動壓縮。請儘快開啟新會話，先讓 agent 輸出交接摘要，再在新會話中繼續。",
-      "compactCriticalHint": "上下文已接近上限。請立即開啟新會話：讓 agent 輸出交接摘要後，在新會話中繼續任務。",
+      "compactWarningHint": "當前引擎不支援自動壓縮。請儘快新建會話，先讓 agent 輸出交接摘要，再在新會話中繼續。",
+      "compactCriticalHint": "上下文已接近上限。請立即新建會話：讓 agent 輸出交接摘要後，在新會話中繼續任務。",
       "claudeAccountFollow": "（預設）",
       "claudeAccountTooltip": "Claude 賬號：{{name}}",
       "resizeHandle": "拖動調整輸入框高度",
@@ -777,7 +783,7 @@
       "trigger": "DSH",
       "triggerTitle": "DSH Agent 設定",
       "title": "DSH Agent 設定",
-      "description": "設定本會話的 DeepSeek Harness 行為（僅對目前會話生效）",
+      "description": "配置本會話的 DeepSeek Harness 行為（僅對當前會話生效）",
       "saving": "儲存中…",
       "sections": {
         "reasoning": "推理與思考",
@@ -785,7 +791,7 @@
       },
       "reasoningEffort": {
         "label": "推理檔位",
-        "desc": "自動時依模型與平台能力選擇；off 關閉思考。",
+        "desc": "自動時按模型與平臺能力選擇；off 關閉思考。",
         "options": {
           "auto": "自動",
           "off": "關閉",
@@ -803,8 +809,8 @@
         }
       },
       "thinkingFormat": {
-        "label": "思考協定",
-        "desc": "僅對 OpenAI 相容閘道生效；自動時依平台匹配，閘道拒絕預設欄位時再手動指定。",
+        "label": "思考協議",
+        "desc": "僅對 OpenAI 相容閘道器生效；自動時按平臺匹配，閘道器拒絕預設欄位時再手動指定。",
         "options": {
           "auto": "自動",
           "deepseek": "DeepSeek",
@@ -826,15 +832,15 @@
         "on": "開啟",
         "off": "關閉"
       },
-      "capabilityNote": "自動時會依平台與模型匹配能力：智譜 / GLM、Kimi、MiniMax、DeepSeek 閘道（騰訊雲、火山）等。",
+      "capabilityNote": "自動時會按平臺與模型匹配能力：智譜 / GLM、Kimi、MiniMax、DeepSeek 閘道器（騰訊雲、火山）等。",
       "maxOutputTokens": {
         "label": "最大輸出 tokens",
-        "desc": "留空使用模型或適配器預設值。",
+        "desc": "留空使用模型或介面卡預設值。",
         "placeholder": "例: 32768"
       },
       "maxSwitches": {
         "label": "同輪最大切換次數",
-        "desc": "遇到 429 / 額度 / 驗證失敗時，本輪最多切換到幾個備用 provider。留空使用預設 3。",
+        "desc": "遇到 429 / 額度 / 鑑權失敗時，本輪最多切換到幾個備用 provider。留空使用預設 3。",
         "placeholder": "例: 3"
       },
       "compactPercent": {
@@ -842,7 +848,7 @@
         "desc": "上下文佔用達到視窗的該百分比時觸發壓縮。留空使用 DSH 預設 80。",
         "placeholder": "例: 80"
       },
-      "restartNote": "儲存後會在下一輪對話重啟 DSH 程序使設定生效。"
+      "restartNote": "儲存後會在下一輪對話重啟 DSH 程序使配置生效。"
     },
     "qwenSettings": {
       "trigger": "Qwen Code",
@@ -1026,8 +1032,8 @@
     "copyFailed": "複製失敗",
     "openFile": "開啟檔案",
     "filePickerTitle": "選擇檔案",
-    "filePickerDescription": "找到多個符合的檔案，請選擇要開啟的檔案。",
-    "fileNotFound": "找不到檔案：{{ref}}"
+    "filePickerDescription": "找到多個匹配的檔案，請選擇要開啟的檔案。",
+    "fileNotFound": "未找到檔案：{{ref}}"
   },
   "pinnedPanel": {
     "title": "Pin 訊息",

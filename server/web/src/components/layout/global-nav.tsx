@@ -19,8 +19,8 @@ import { ThemeToggle } from './theme-toggle';
 // Primary workspace loop only. Scenes and the agent registry moved into
 // Settings (they are low-frequency configuration, not daily destinations).
 const navLinks = [
-  { to: '/projects', labelKey: 'menu.projects' },
   { to: '/workspaces', labelKey: 'menu.workspaces' },
+  { to: '/projects', labelKey: 'menu.projects' },
   { to: '/intake', labelKey: 'menu.intake' },
   { to: '/repositories', labelKey: 'menu.repositories' },
   { to: '/knowledge-bases', labelKey: 'menu.knowledgeBases' },
