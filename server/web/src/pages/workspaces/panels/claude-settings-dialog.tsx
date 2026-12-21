@@ -67,19 +67,22 @@ export function ClaudeSettingsDialog({ workspaceId }: ClaudeSettingsDialogProps)
   useEffect(() => {
     if (!open) return;
     api
-      .get<{ env: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
+      .get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
       .then((res) => {
+        // Edit only explicit workspace_env rows — never resolved provider/scene
+        // env (writing those back materializes stale provider config).
+        const env = res.explicit_env ?? res.env;
         const known: Record<string, string> = {};
-        for (const [key, value] of Object.entries(res.env)) {
+        for (const [key, value] of Object.entries(env)) {
           if (allKnownKeys.has(key)) {
             known[key] = value;
           }
         }
         setFields(known);
         // Absent key => default ON (matches the backend default).
-        setAutoCompact(res.env[AUTO_COMPACT_KEY] !== '0');
-        setCompactPercent(res.env[AUTO_COMPACT_PERCENT_KEY] || AUTO_COMPACT_PERCENT_DEFAULT);
-        setCompactBudget(budgetRawToK(res.env[AUTO_COMPACT_BUDGET_KEY]));
+        setAutoCompact(env[AUTO_COMPACT_KEY] !== '0');
+        setCompactPercent(env[AUTO_COMPACT_PERCENT_KEY] || AUTO_COMPACT_PERCENT_DEFAULT);
+        setCompactBudget(budgetRawToK(env[AUTO_COMPACT_BUDGET_KEY]));
       })
       .catch(() => {
         setFields({});
@@ -95,8 +98,8 @@ export function ClaudeSettingsDialog({ workspaceId }: ClaudeSettingsDialogProps)
     try {
       // Get all existing env vars so we don't lose unrelated ones
       const existing = await api
-        .get<{ env: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
-        .then((r) => r.env)
+        .get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
+        .then((r) => r.explicit_env ?? r.env)
         .catch(() => ({}) as Record<string, string>);
 
       const envMap: Record<string, string> = { ...existing };

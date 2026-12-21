@@ -567,6 +567,14 @@ func TestWorkspaceService_GetWorkspaceEnvIncludesProjectDefaultSceneEnv(t *testi
 	require.NoError(t, err)
 	require.Equal(t, "https://scene.example", env["ANTHROPIC_BASE_URL"])
 	require.Equal(t, "member-token", env["ANTHROPIC_AUTH_TOKEN"], "explicit workspace env must override scene env")
+
+	// explicit_env (what settings dialogs edit and PUT back) must contain ONLY
+	// the workspace_env table rows — scene/provider-derived keys must never be
+	// loaded there, or the full-replace PUT materializes them permanently.
+	explicit, err := svc.GetWorkspaceExplicitEnv(ctx, res.Workspace.ID)
+	require.NoError(t, err)
+	require.Equal(t, "member-token", explicit["ANTHROPIC_AUTH_TOKEN"])
+	require.NotContains(t, explicit, "ANTHROPIC_BASE_URL", "scene-derived base URL must not be materialized into explicit env")
 }
 
 func TestWorkspaceService_GenerateWorkspaceAgentInstructions_CodexPrefersRepoAgents(t *testing.T) {

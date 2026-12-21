@@ -2,7 +2,9 @@ package agentproxy
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -88,12 +90,41 @@ func (s *WorkspaceSession) ensureCodexAppServer(ctx context.Context, workDir str
 	s.codexSpawnMu.Lock()
 	defer s.codexSpawnMu.Unlock()
 
+	sig := codexAppServerRuntimeSignature(runtime)
+	var retiring *codexAppServerClient
 	s.procMu.Lock()
-	if s.alive && s.codexApp != nil && s.codexThreadID != "" {
-		s.procMu.Unlock()
-		return nil
+	if s.codexApp != nil {
+		if s.alive && s.codexThreadID != "" && s.codexApp.runtimeSig == sig {
+			s.procMu.Unlock()
+			return nil
+		}
+		// The live app-server was started with a DIFFERENT runtime: provider
+		// bound/unbound/cleaned, model or env edited, sandbox/approval/MCP
+		// args changed. Keeping it would silently run the stale provider/model
+		// config forever (the "provider 清理过后还存在" symptom). Retire it and
+		// start a fresh one; keep s.codexThreadID so resume reattaches the
+		// existing thread when possible.
+		retiring = s.codexApp
+		s.codexApp = nil
+		s.cmd = nil
+		s.stdin = nil
+		s.reader = nil
+		s.stderrBuf = nil
+		s.alive = false
 	}
 	s.procMu.Unlock()
+	if retiring != nil {
+		retiring.killRequested.Store(true)
+		_ = retiring.Close()
+		if retiring.loopDone != nil {
+			select {
+			case <-retiring.loopDone:
+			case <-time.After(2 * time.Second):
+			}
+		}
+		slog.Info("codex app-server: runtime changed; respawned with fresh config",
+			"workspaceID", s.workspaceID)
+	}
 
 	if info, err := os.Stat(workDir); err != nil {
 		return fmt.Errorf("workspace directory not found: %w", err)
@@ -105,6 +136,7 @@ func (s *WorkspaceSession) ensureCodexAppServer(ctx context.Context, workDir str
 	if err != nil {
 		return err
 	}
+	app.runtimeSig = sig
 
 	s.mu.Lock()
 	sessionID := s.sessionId
@@ -195,8 +227,35 @@ func (s *WorkspaceSession) ensureCodexAppServer(ctx context.Context, workDir str
 	s.rebindTopLevelAgent(ctx)
 	s.hub.Broadcast(s.workspaceID, NewOutputEvent(EventSystemInfo, "session started", "", "system", s.workspaceID))
 
-	go s.codexAppServerEventLoop(ctx, app)
+	app.loopDone = make(chan struct{})
+	go func() {
+		defer close(app.loopDone)
+		s.codexAppServerEventLoop(ctx, app)
+	}()
 	return nil
+}
+
+// codexAppServerRuntimeSignature fingerprints everything that must be in place
+// when the app-server process starts. Two runtimes with the same signature can
+// safely reuse the live process; any difference retires it so a stale provider
+// credential/model/env can never outlive the workspace configuration that
+// produced it.
+func codexAppServerRuntimeSignature(r codexAppServerRuntime) string {
+	h := sha256.New()
+	write := func(parts ...string) {
+		for _, p := range parts {
+			_, _ = h.Write([]byte(p))
+			_, _ = h.Write([]byte{0})
+		}
+	}
+	write("cmd", r.command)
+	write("model", r.model)
+	write("sandbox", r.sandboxMode)
+	write("approval", r.approvalPolicy)
+	write("configArgs", strings.Join(r.configArgs, "\x01"))
+	write("roots", strings.Join(r.runtimeRoots, "\x01"))
+	write("env", strings.Join(r.env, "\x01"))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (s *WorkspaceSession) codexAppServerEventLoop(ctx context.Context, app *codexAppServerClient) {

@@ -32,9 +32,9 @@ export function PermissionSelector({ workspaceId }: PermissionSelectorProps) {
 
   useEffect(() => {
     api
-      .get<{ env: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
+      .get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
       .then((res) => {
-        const m = res.env['NIUNIU_PERMISSION_MODE'];
+        const m = (res.explicit_env ?? res.env)['NIUNIU_PERMISSION_MODE'];
         if (m) setMode(m);
       })
       .catch(() => {});
@@ -60,8 +60,8 @@ export function PermissionSelector({ workspaceId }: PermissionSelectorProps) {
     setMode(value);
     setOpen(false);
     const existing = await api
-      .get<{ env: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
-      .then((r) => r.env)
+      .get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
+      .then((r) => r.explicit_env ?? r.env)
       .catch(() => ({}) as Record<string, string>);
     existing['NIUNIU_PERMISSION_MODE'] = value;
     await api.put(`/workspaces/${workspaceId}/env`, { env: existing }).catch(() => {});

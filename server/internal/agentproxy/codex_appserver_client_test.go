@@ -87,6 +87,38 @@ func TestCodexAppendRuntimeRoot_DedupesAndSkipsBlank(t *testing.T) {
 	}
 }
 
+// TestCodexAppServerRuntimeSignature_ChangesWithProviderEnv guards the respawn
+// trigger: binding/unbinding a provider or editing model/env must change the
+// signature so a live app-server started with the old config is retired.
+func TestCodexAppServerRuntimeSignature_ChangesWithProviderEnv(t *testing.T) {
+	base := codexAppServerRuntime{
+		command:        "codex",
+		env:            []string{"PATH=/bin", "CODEX_HOME=/tmp/ws-1"},
+		model:          "deepseek-v4-1-flash-economy-261017",
+		sandboxMode:    "danger-full-access",
+		approvalPolicy: "never",
+		runtimeRoots:   []string{"/ws"},
+	}
+	same := base
+	same.env = append([]string{}, base.env...)
+	if codexAppServerRuntimeSignature(base) != codexAppServerRuntimeSignature(same) {
+		t.Fatal("identical runtime must produce identical signature")
+	}
+
+	unbound := base
+	unbound.env = []string{"PATH=/bin"}
+	unbound.model = ""
+	if codexAppServerRuntimeSignature(base) == codexAppServerRuntimeSignature(unbound) {
+		t.Fatal("provider removal (env + model change) must change the signature")
+	}
+
+	modelChanged := base
+	modelChanged.model = "gpt-5-codex"
+	if codexAppServerRuntimeSignature(base) == codexAppServerRuntimeSignature(modelChanged) {
+		t.Fatal("model change must change the signature")
+	}
+}
+
 func TestCodexAppServerClient_StartThreadSmoke(t *testing.T) {
 	codexPath, err := exec.LookPath("codex")
 	if err != nil {

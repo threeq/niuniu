@@ -14,6 +14,7 @@ package agentproxy
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -33,6 +34,17 @@ type codexProviderEnv struct {
 // 同级保护），每次 spawn 覆盖写以跟随 provider 配置变化。
 func prepareCodexProviderHome(workspaceID int64, e codexProviderEnv) (string, error) {
 	if e.BaseURL == "" || e.APIKey == "" || e.Model == "" {
+		// Provider unbound / cleaned / incomplete: purge any previously
+		// generated CODEX_HOME so the stale config.toml + models.json (and the
+		// bearer token inside them) do not linger after cleanup.
+		if workspaceID > 0 {
+			if dir, derr := CodexProviderHomeDir(workspaceID); derr == nil {
+				if rerr := os.RemoveAll(dir); rerr != nil {
+					slog.Warn("codex provider home: remove stale dir failed",
+						"workspaceID", workspaceID, "dir", dir, "err", rerr)
+				}
+			}
+		}
 		return "", nil
 	}
 	dir, err := CodexProviderHomeDir(workspaceID)
@@ -89,6 +101,18 @@ func RemoveCodexProviderHome(workspaceID int64) error {
 		return fmt.Errorf("codex provider home: remove %s: %w", dir, err)
 	}
 	return nil
+}
+
+// RemoveCodexProviderHomeBestEffort removes the workspace's provider CODEX_HOME
+// and only logs on failure. Used when a workspace's provider binding changes /
+// is cleared so stale provider config never lingers after cleanup.
+func RemoveCodexProviderHomeBestEffort(workspaceID int64) {
+	if workspaceID <= 0 {
+		return
+	}
+	if err := RemoveCodexProviderHome(workspaceID); err != nil {
+		slog.Warn("codex provider home: cleanup failed", "workspaceID", workspaceID, "err", err)
+	}
 }
 
 // codexModelsJSON 生成 codex 0.144+ 的模型目录文件。解析是严格模式（缺字段

@@ -190,7 +190,86 @@ func (s *EnvProviderService) ReorderGroup(ctx context.Context, groupName string,
 }
 
 func (s *EnvProviderService) Delete(ctx context.Context, id int64) error {
+	// Deleting a provider must not leave workspaces/projects pointing at the
+	// dead id, nor leave provider-derived env materialized in workspace_env or
+	// a generated provider CODEX_HOME behind — otherwise the "cleaned up"
+	// provider keeps feeding the agent (Codex then fails e.g. with a provider
+	// model against a ChatGPT account). Unbind + prune first, then delete.
+	if s.db != nil {
+		groupName := ""
+		if p, err := s.q.GetEnvProvider(ctx, id); err == nil {
+			groupName = p.GroupName
+		}
+		for _, wsID := range s.boundWorkspaceIDs(ctx, id, groupName) {
+			oldEnv := sceneenv.ActiveProviderEnv(ctx, s.q, wsID)
+			cleanupWorkspaceProviderResidue(ctx, s.q, wsID, oldEnv)
+			if err := unbindWorkspaceProvider(ctx, s.q, wsID); err != nil {
+				slog.Warn("env provider delete: unbind workspace failed",
+					"provider_id", id, "workspace_id", wsID, "error", err)
+			}
+		}
+		for _, projectID := range s.boundProjectIDs(ctx, id) {
+			if err := unbindProjectProvider(ctx, s.q, projectID); err != nil {
+				slog.Warn("env provider delete: unbind project failed",
+					"provider_id", id, "project_id", projectID, "error", err)
+			}
+		}
+	}
 	return s.q.DeleteEnvProvider(ctx, id)
+}
+
+// boundWorkspaceIDs lists workspaces whose provider binding references id
+// (directly or through its provider group).
+func (s *EnvProviderService) boundWorkspaceIDs(ctx context.Context, providerID int64, groupName string) []int64 {
+	var ids []int64
+	if groupName != "" {
+		rows, err := s.db.QueryContext(ctx,
+			`SELECT id FROM workspaces WHERE env_provider_id = ? OR (env_provider_group <> '' AND env_provider_group = ?)`,
+			providerID, groupName)
+		if err != nil {
+			slog.Warn("env provider delete: list bound workspaces failed", "provider_id", providerID, "error", err)
+			return ids
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err == nil {
+				ids = append(ids, id)
+			}
+		}
+		return ids
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM workspaces WHERE env_provider_id = ?`, providerID)
+	if err != nil {
+		slog.Warn("env provider delete: list bound workspaces failed", "provider_id", providerID, "error", err)
+		return ids
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// boundProjectIDs lists projects whose default provider binding references id.
+func (s *EnvProviderService) boundProjectIDs(ctx context.Context, providerID int64) []int64 {
+	var ids []int64
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM projects WHERE env_provider_id = ?`, providerID)
+	if err != nil {
+		slog.Warn("env provider delete: list bound projects failed", "provider_id", providerID, "error", err)
+		return ids
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // Expand turns a provider's natural fields into the environment key/value pair

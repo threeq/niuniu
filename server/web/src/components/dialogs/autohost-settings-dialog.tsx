@@ -55,13 +55,14 @@ export function AutohostSettingsDialog({ open, onOpenChange, workspaceId }: Auto
   useEffect(() => {
     if (!open) return;
     api
-      .get<{ env: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
+      .get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
       .then((res) => {
-        setBudget(res.env[AUTOHOST_BUDGET_KEY] || AUTOHOST_BUDGET_DEFAULT);
-        setErrorBudget(res.env[AUTOHOST_ERROR_BUDGET_KEY] || AUTOHOST_ERROR_BUDGET_DEFAULT);
-        setContinuePrompt(res.env[AUTOHOST_CONTINUE_PROMPT_KEY] ?? '');
-        setRecoverPrompt(res.env[AUTOHOST_RECOVER_PROMPT_KEY] ?? '');
-        setFallbackCondition(res.env[AUTOHOST_GOAL_CONDITION_KEY] ?? '');
+        const env = res.explicit_env ?? res.env;
+        setBudget(env[AUTOHOST_BUDGET_KEY] || AUTOHOST_BUDGET_DEFAULT);
+        setErrorBudget(env[AUTOHOST_ERROR_BUDGET_KEY] || AUTOHOST_ERROR_BUDGET_DEFAULT);
+        setContinuePrompt(env[AUTOHOST_CONTINUE_PROMPT_KEY] ?? '');
+        setRecoverPrompt(env[AUTOHOST_RECOVER_PROMPT_KEY] ?? '');
+        setFallbackCondition(env[AUTOHOST_GOAL_CONDITION_KEY] ?? '');
       })
       .catch(() => {});
   }, [open, workspaceId]);
@@ -75,9 +76,11 @@ export function AutohostSettingsDialog({ open, onOpenChange, workspaceId }: Auto
     setIsSubmitting(true);
     try {
       // Read latest env so we don't clobber unrelated keys, then patch.
+      // Patch only explicit workspace_env rows; resolved provider/scene env
+      // must never be written back (it would outlive provider cleanup).
       const existing = await api
-        .get<{ env: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
-        .then((r) => r.env)
+        .get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
+        .then((r) => r.explicit_env ?? r.env)
         .catch(() => ({}) as Record<string, string>);
       existing[AUTOHOST_BUDGET_KEY] = normalizeInt(budget, AUTOHOST_BUDGET_DEFAULT);
       existing[AUTOHOST_ERROR_BUDGET_KEY] = normalizeInt(errorBudget, AUTOHOST_ERROR_BUDGET_DEFAULT);

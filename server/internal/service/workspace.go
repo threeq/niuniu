@@ -2362,6 +2362,25 @@ func (s *WorkspaceService) GetWorkspaceEnv(ctx context.Context, workspaceID int6
 	return result, nil
 }
 
+// GetWorkspaceExplicitEnv returns ONLY the env vars explicitly stored in
+// workspace_env for the workspace (no provider / scene overlays, no account
+// substitution). The settings dialogs edit this raw set: loading the resolved
+// env (GetWorkspaceEnv) into a full-replace PUT used to bake provider/scene
+// keys — including credentials and provider model names — into workspace_env,
+// where they survived provider unbind/cleanup and then broke the agent (e.g.
+// Codex receiving a provider model while running on a ChatGPT account).
+func (s *WorkspaceService) GetWorkspaceExplicitEnv(ctx context.Context, workspaceID int64) (map[string]string, error) {
+	rows, err := s.q.ListWorkspaceEnv(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[string]string, len(rows))
+	for _, e := range rows {
+		result[e.Key] = e.Value
+	}
+	return result, nil
+}
+
 // SetWorkspaceEnv sets an env var for a workspace
 func (s *WorkspaceService) SetWorkspaceEnv(ctx context.Context, workspaceID int64, key, value string) error {
 	if err := s.q.SetWorkspaceEnv(ctx, store.SetWorkspaceEnvParams{
@@ -2425,14 +2444,25 @@ func (s *WorkspaceService) SetWorkspaceEnvVars(ctx context.Context, workspaceID 
 // bound provider per the workspace's cli_type — the common "this workspace uses
 // DeepSeek" path that needs no scene.
 func (s *WorkspaceService) SetEnvProvider(ctx context.Context, workspaceID, providerID int64) error {
+	// Snapshot what the OLD binding contributed so any materialized rows can be
+	// pruned once the binding changes (see pruneProviderDerivedWorkspaceEnv).
+	oldProviderEnv := sceneenv.ActiveProviderEnv(ctx, s.q, workspaceID)
 	var v sql.NullInt64
 	if providerID > 0 {
 		v = sql.NullInt64{Int64: providerID, Valid: true}
 	}
-	return s.q.SetWorkspaceEnvProvider(ctx, store.SetWorkspaceEnvProviderParams{
+	if err := s.q.SetWorkspaceEnvProvider(ctx, store.SetWorkspaceEnvProviderParams{
 		ID:            workspaceID,
 		EnvProviderID: v,
-	})
+	}); err != nil {
+		return err
+	}
+	// Provider binding changed (bound / rebound / unbound): drop residual
+	// provider config — stale materialized workspace_env rows and the previous
+	// generated CODEX_HOME (config.toml/models.json/token). The next Codex
+	// spawn regenerates it from the new binding.
+	cleanupWorkspaceProviderResidue(ctx, s.q, workspaceID, oldProviderEnv)
+	return nil
 }
 
 // SetEnvProviderGroup binds the workspace to a provider GROUP (” unbinds)
@@ -2440,10 +2470,17 @@ func (s *WorkspaceService) SetEnvProvider(ctx context.Context, workspaceID, prov
 // the group's best usable member in manual order, so a rate-limited or disabled
 // member is skipped automatically.
 func (s *WorkspaceService) SetEnvProviderGroup(ctx context.Context, workspaceID int64, group string) error {
-	return s.q.SetWorkspaceEnvProviderGroup(ctx, store.SetWorkspaceEnvProviderGroupParams{
+	oldProviderEnv := sceneenv.ActiveProviderEnv(ctx, s.q, workspaceID)
+	if err := s.q.SetWorkspaceEnvProviderGroup(ctx, store.SetWorkspaceEnvProviderGroupParams{
 		ID:               workspaceID,
 		EnvProviderGroup: group,
-	})
+	}); err != nil {
+		return err
+	}
+	// Group binding changed/unbound: drop residual provider config (materialized
+	// env rows + stale CODEX_HOME); the next Codex spawn regenerates it.
+	cleanupWorkspaceProviderResidue(ctx, s.q, workspaceID, oldProviderEnv)
+	return nil
 }
 
 // WorktreeChangesSummary holds per-worktree change counts

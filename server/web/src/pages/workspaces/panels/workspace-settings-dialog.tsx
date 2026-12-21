@@ -217,18 +217,23 @@ export function WorkspaceSettingsDialog({ workspace }: WorkspaceSettingsDialogPr
     setSelectedBranch('');
     setBranches([]);
     api
-      .get<{ env: Record<string, string> }>(`/workspaces/${workspace.id}/env`)
+      .get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(`/workspaces/${workspace.id}/env`)
       .then((res) => {
+        // Edit ONLY the explicit workspace_env rows (explicit_env), never the
+        // resolved env: resolved provider/scene keys written back by the
+        // full-replace PUT would materialize provider config (secrets, model)
+        // into workspace_env and outlive provider cleanup.
+        const explicit = res.explicit_env ?? res.env;
         // Hide autohost-managed keys — they have their own dialog. Showing them
         // here would let users edit the same row from two places and the
         // full-replace PUT would race.
-        const entries = Object.entries(res.env)
+        const entries = Object.entries(explicit)
           .filter(([key]) => !AUTOHOST_MANAGED_KEYS.has(key) && !SHARED_AGENT_KEYS.has(key))
           .map(([key, value]) => ({ key, value }));
         setEnvVars(entries.length > 0 ? entries : []);
         const af: Record<string, string> = {};
         for (const { key } of SHARED_AGENT_FIELDS) {
-          if (res.env[key]) af[key] = res.env[key];
+          if (explicit[key]) af[key] = explicit[key];
         }
         setAgentFields(af);
       })
@@ -284,10 +289,11 @@ export function WorkspaceSettingsDialog({ workspace }: WorkspaceSettingsDialogPr
       // the autohost sub-dialog had saved would silently overwrite those
       // values on next parent save (PUT is full-replace, see service.SetWorkspaceEnvVars).
       try {
-        const latest = await api.get<{ env: Record<string, string> }>(`/workspaces/${workspace.id}/env`);
+        const latest = await api.get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(`/workspaces/${workspace.id}/env`);
+        const latestExplicit = latest.explicit_env ?? latest.env;
         for (const key of AUTOHOST_MANAGED_KEYS) {
-          if (latest.env[key] !== undefined) {
-            envMap[key] = latest.env[key];
+          if (latestExplicit[key] !== undefined) {
+            envMap[key] = latestExplicit[key];
           }
         }
       } catch {

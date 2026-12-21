@@ -79,8 +79,8 @@ export function DshSettingsDialog({ workspaceId }: DshSettingsDialogProps) {
   useEffect(() => {
     if (!open) return;
     api
-      .get<{ env: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
-      .then((res) => setForm(formFromEnv(res.env)))
+      .get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
+      .then((res) => setForm(formFromEnv(res.explicit_env ?? res.env)))
       .catch(() => setForm(EMPTY_FORM));
   }, [open, workspaceId]);
 
@@ -92,8 +92,8 @@ export function DshSettingsDialog({ workspaceId }: DshSettingsDialogProps) {
     setSaving(true);
     try {
       const existing = await api
-        .get<{ env: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
-        .then((r) => r.env)
+        .get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
+        .then((r) => r.explicit_env ?? r.env)
         .catch(() => ({}) as Record<string, string>);
       const env: Record<string, string> = { ...existing };
 

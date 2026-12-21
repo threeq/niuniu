@@ -72,3 +72,28 @@ func TestPrepareCodexProviderHome_IncompleteProvider(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, dir)
 }
+
+// TestPrepareCodexProviderHome_ClearsStaleDirWhenProviderRemoved: cleaning /
+// unbinding the provider must not leave the generated CODEX_HOME (config.toml
+// with model_provider/bearer token + models.json) behind on disk.
+func TestPrepareCodexProviderHome_ClearsStaleDirWhenProviderRemoved(t *testing.T) {
+	const wsID = int64(936)
+	t.Cleanup(func() { _ = RemoveCodexProviderHome(wsID) })
+
+	dir, err := prepareCodexProviderHome(wsID, codexProviderEnv{
+		BaseURL: "https://ark.example/api/v3",
+		APIKey:  "sk-stale",
+		Model:   "deepseek-v4-1-flash-economy-261017",
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, dir)
+	_, err = os.Stat(filepath.Join(dir, "config.toml"))
+	require.NoError(t, err)
+
+	// Provider unbound/cleaned: base_url/api_key/model no longer resolved.
+	got, err := prepareCodexProviderHome(wsID, codexProviderEnv{})
+	require.NoError(t, err)
+	require.Empty(t, got)
+	_, err = os.Stat(dir)
+	require.True(t, os.IsNotExist(err), "stale provider CODEX_HOME must be removed, stat err=%v", err)
+}
