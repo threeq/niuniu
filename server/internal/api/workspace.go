@@ -1460,7 +1460,18 @@ func (h *WorkspaceHandler) GetEnv(c *gin.Context) {
 		InternalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"env": env})
+	// explicit_env is the raw workspace_env table (what the settings dialogs
+	// may safely PUT back). env is the resolved effective view (provider +
+	// scene + explicit + account substitution) for read-only consumers such as
+	// /model. Editing dialogs MUST start from explicit_env — writing resolved
+	// keys back materializes provider config into workspace_env so it outlives
+	// provider unbind/cleanup.
+	explicit, err := h.Svc.GetWorkspaceExplicitEnv(c.Request.Context(), id)
+	if err != nil {
+		InternalError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"env": env, "explicit_env": explicit})
 }
 
 // SetEnvRequest is the request body for setting workspace env vars

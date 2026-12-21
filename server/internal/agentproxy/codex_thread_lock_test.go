@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -163,6 +164,85 @@ func TestCodexAppServerClient_CloseStopsGracefullyOnPOSIX(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 1500*time.Millisecond {
 		t.Fatalf("Close took %s — SIGTERM should end the process immediately, not wait out the %s grace window", elapsed, codexAppServerGracePeriod)
+	}
+}
+
+// TestCodexAppServerClient_CloseKillsStubbornTreePromptly: an app-server that
+// ignores SIGTERM and has a tool child holding stdout open used to make Close
+// block forever (it waited for stdout EOF before escalating). Close must
+// SIGKILL the whole process group after the grace period, release the pipe and
+// return promptly, leaving no descendants alive.
+func TestCodexAppServerClient_CloseKillsStubbornTreePromptly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX process-group kill path")
+	}
+	origGrace := codexAppServerGracePeriod
+	origDrain := codexAppServerDrainTimeout
+	codexAppServerGracePeriod = 200 * time.Millisecond
+	codexAppServerDrainTimeout = 100 * time.Millisecond
+	t.Cleanup(func() {
+		codexAppServerGracePeriod = origGrace
+		codexAppServerDrainTimeout = origDrain
+	})
+
+	cmd := exec.Command("sh", "-c", `trap '' TERM; (trap '' TERM; sleep 30) & sleep 30`)
+	cmd.SysProcAttr = codexAppServerSysProcAttr()
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	cancel := func() {}
+	c := &codexAppServerClient{
+		cmd:     cmd,
+		stdin:   stdin,
+		stdout:  stdout,
+		cancel:  cancel,
+		pending: map[int64]chan codexAppServerResponse{},
+		events:  make(chan codexAppServerNotification, 4),
+		done:    make(chan struct{}),
+	}
+	go c.readLoop(stdout)
+	time.Sleep(50 * time.Millisecond)
+	select {
+	case <-c.done:
+		t.Fatal("readLoop exited before Close — test process not staying alive")
+	default:
+	}
+	if err := syscall.Kill(pid, 0); err != nil {
+		t.Fatalf("process gone before Close: %v", err)
+	}
+
+	start := time.Now()
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	elapsed := time.Since(start)
+	t.Logf("close elapsed=%s", elapsed)
+	if elapsed > 2*time.Second {
+		t.Fatalf("Close took %s — stubborn app-server tree must be force-killed promptly", elapsed)
+	}
+	if elapsed < codexAppServerGracePeriod/2 {
+		t.Fatalf("Close returned in %s — test process did not stay alive through the grace window", elapsed)
+	}
+	// Entire process group must be gone (leader + spawned child).
+	deadline := time.Now().Add(time.Second)
+	for {
+		err := syscall.Kill(-pid, 0)
+		if err == syscall.ESRCH {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("process group %d still alive after Close (err=%v)", pid, err)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

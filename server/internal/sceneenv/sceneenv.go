@@ -218,6 +218,36 @@ func Resolve(ctx context.Context, q Querier, wsID int64) ([]store.WorkspaceEnv, 
 	return SubstituteAccounts(accounts, out), nil
 }
 
+// ActiveProviderEnv returns ONLY the env map contributed by the workspace's
+// currently-active provider binding (direct provider or group fallback), with
+// "${ACCOUNT:<name>}" references resolved the same way Resolve does. It returns
+// nil when no provider is active. Used to detect and prune provider-derived
+// rows that old settings dialogs materialized into workspace_env, so provider
+// config/credentials do not outlive an unbind or provider deletion.
+func ActiveProviderEnv(ctx context.Context, q Querier, wsID int64) map[string]string {
+	p, ok := ActiveProvider(ctx, q, wsID)
+	if !ok {
+		return nil
+	}
+	accountParams, _ := ownerScopeParams(ctx, q, wsID)
+	accounts, _ := q.ListEnvAccountsForOwners(ctx, accountParams)
+	cliType, _ := q.GetWorkspaceCliType(ctx, wsID)
+	raw := ExpandProvider(p, cliType, accounts, true)
+	if len(raw) == 0 {
+		return nil
+	}
+	rows := make([]store.WorkspaceEnv, 0, len(raw))
+	for k, v := range raw {
+		rows = append(rows, store.WorkspaceEnv{WorkspaceID: wsID, Key: k, Value: v})
+	}
+	resolved := SubstituteAccounts(accounts, rows)
+	out := make(map[string]string, len(resolved))
+	for _, e := range resolved {
+		out[e.Key] = e.Value
+	}
+	return out
+}
+
 // SubstituteAccounts replaces any env value that is exactly "${ACCOUNT:<name>}"
 // with the api_key of the account of that name. Values not shaped like an
 // account reference pass through untouched. When an account is referenced but

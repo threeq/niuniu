@@ -23,7 +23,20 @@ import (
 type codexAppServerClient struct {
 	cmd    *exec.Cmd
 	stdin  io.WriteCloser
+	stdout io.ReadCloser
 	cancel context.CancelFunc
+
+	// runtimeSig fingerprints the spawn config (command, env, model, sandbox,
+	// approval, configArgs, roots) this client was started with. The session
+	// compares it against the freshly resolved runtime on every turn: a change
+	// (provider bound/unbound, model or env edited) retires and respawns the
+	// app-server instead of silently keeping the stale config of the live one.
+	runtimeSig string
+
+	// loopDone closes when the session's event loop for this client has fully
+	// returned. Respawning waits on it so the old loop's cleanup cannot race
+	// with the new process's plumbing.
+	loopDone chan struct{}
 
 	// stderrBuf captures the app-server's stderr. A startup failure (bad
 	// flag, broken config, auth error) prints HERE — the process then exits
@@ -156,6 +169,7 @@ func startCodexAppServerClient(ctx context.Context, command string, configArgs, 
 	c := &codexAppServerClient{
 		cmd:       cmd,
 		stdin:     stdin,
+		stdout:    stdout,
 		cancel:    cancel,
 		stderrBuf: stderrBuf,
 		pending:   make(map[int64]chan codexAppServerResponse),
@@ -223,40 +237,107 @@ func (c *codexAppServerClient) StderrTail(n int) string {
 }
 
 // codexAppServerGracePeriod bounds how long Close() waits after SIGTERM before
-// escalating to the context kill. Var so tests can shrink it.
-var codexAppServerGracePeriod = 3 * time.Second
+// escalating to a force kill. Var so tests can shrink it. Kept short: SIGTERM
+// (and the stdin EOF before it) makes a healthy app-server exit in
+// milliseconds; a wedged one must not delay Stop/watchdog/cleanup by seconds.
+var codexAppServerGracePeriod = time.Second
+
+// codexAppServerDrainTimeout bounds how long Close() waits for readLoop to
+// finish AFTER the process (group) has been killed. A descendant that inherited
+// the stdout pipe would keep readLoop blocked on read forever; once this
+// elapses Close closes the pipe itself to release the reader.
+var codexAppServerDrainTimeout = 300 * time.Millisecond
 
 // Close tears the app-server down. Escalation order matters: codex removes its
 // <CODEX_HOME>/thread-writer-locks/<thread-id>.lock ONLY on a clean exit — a
 // hard SIGKILL leaks the lock and wedges every later thread/resume of that
 // session ("thread already has an active writer"). So: stdin EOF (peer hung
 // up) + SIGTERM first, and only if the process is still alive after the grace
-// period, the context kill (SIGKILL). Windows has no signals to speak of —
-// straight to the context kill there.
+// period, SIGKILL the whole process group. Windows has no signals to speak of
+// — straight to the tree kill there.
+//
+// CRITICAL: Close must never wait for stdout EOF unboundedly before SIGKILL.
+// `c.done` only closes when readLoop hits EOF on stdout; if a tool child
+// inherited stdout (or codex ignores SIGTERM while busy), the pipe never
+// closes and the old Close blocked forever — Stop/watchdog/session teardown
+// hung and the app-server was never killed ("不能及时杀死").
 func (c *codexAppServerClient) Close() error {
 	c.closeOnce.Do(func() {
-		_ = c.stdin.Close()
-		c.gracefulStop()
+		if c.stdin != nil {
+			_ = c.stdin.Close()
+		}
+		c.stopProcess()
 	})
-	<-c.done
+	c.awaitReadLoop()
 	c.waitOnce.Do(func() {
-		c.waitErr = c.cmd.Wait()
+		if c.cmd != nil {
+			if err := c.cmd.Wait(); err != nil {
+				// A deliberate teardown ends the child by signal / tree-kill, so
+				// cmd.Wait reports *exec.ExitError ("signal: terminated"). That is
+				// the expected outcome of Close, not a teardown failure.
+				var exitErr *exec.ExitError
+				if !errors.As(err, &exitErr) {
+					c.waitErr = err
+				}
+			}
+		}
 	})
 	return c.waitErr
 }
 
-func (c *codexAppServerClient) gracefulStop() {
-	if runtime.GOOS == "windows" || c.cmd.Process == nil {
-		c.cancel()
+// stopProcess sends a graceful stop request, escalates to a whole-tree SIGKILL
+// after the bounded grace period, and sweeps any descendants left behind by a
+// clean leader exit. Always returns within ~codexAppServerGracePeriod.
+func (c *codexAppServerClient) stopProcess() {
+	if c.cmd == nil || c.cmd.Process == nil {
+		if c.cancel != nil {
+			c.cancel()
+		}
+		return
+	}
+	pid := c.cmd.Process.Pid
+	if runtime.GOOS == "windows" {
+		_ = killPIDTree(pid)
+		if c.cancel != nil {
+			c.cancel()
+		}
 		return
 	}
 	_ = c.cmd.Process.Signal(syscall.SIGTERM)
+	timer := time.NewTimer(codexAppServerGracePeriod)
+	defer timer.Stop()
 	select {
 	case <-c.done:
 		// Exited within the grace window — the clean path.
-	case <-time.After(codexAppServerGracePeriod):
-		c.cancel()
+	case <-timer.C:
+		// SIGTERM ignored/wedged: force-kill the app-server AND its tool
+		// children (own process group via Setpgid).
+		_ = killPIDTree(pid)
+		if c.cancel != nil {
+			c.cancel()
+		}
 	}
+	// A clean leader exit does not guarantee its forked tool children are
+	// gone; sweep the process group's remnants so Stop leaves nothing behind.
+	// The leader is still un-reaped here, so its pid/pgid cannot be reused.
+	_ = killPIDTree(pid)
+}
+
+// awaitReadLoop waits for readLoop to finish, closing stdout to unblock it if
+// the (already dead) process's descendants keep the pipe open.
+func (c *codexAppServerClient) awaitReadLoop() {
+	if c.done == nil {
+		return
+	}
+	select {
+	case <-c.done:
+		return
+	case <-time.After(codexAppServerDrainTimeout):
+	}
+	if c.stdout != nil {
+		_ = c.stdout.Close()
+	}
+	<-c.done
 }
 
 func (c *codexAppServerClient) call(ctx context.Context, method string, params any, out any) error {
