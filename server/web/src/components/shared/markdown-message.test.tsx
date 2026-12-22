@@ -112,6 +112,23 @@ describe('MarkdownMessage common render blocks', () => {
     fireEvent.click(screen.getByRole('button', { name: '复制消息' }));
     expect(copyMock.mock.calls[0][0]).toContain(url);
   });
+
+  it('keeps a URL inside a highlighted SQL block intact', async () => {
+    const url = 'https://sensai.kao.com.cn/api/v1/widgets?id=42';
+    const sql = `INSERT INTO widgets (url) VALUES ('${url}');`;
+    const { container } = render(
+      <MarkdownMessage role="assistant" content={'```sql\n' + sql + '\n```'} />,
+    );
+    await waitFor(() => expect(container.querySelector('pre div')).toBeTruthy(), {
+      timeout: 8000,
+    });
+    const text = container.querySelector('pre')?.textContent ?? '';
+    expect(text).toContain(url);
+    expect(text).not.toContain('[object Object]');
+
+    fireEvent.click(screen.getByRole('button', { name: '复制消息' }));
+    expect(copyMock.mock.calls[0][0]).toContain(url);
+  });
 });
 
 describe('MarkdownMessage code block copy', () => {
