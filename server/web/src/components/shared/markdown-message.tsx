@@ -85,6 +85,21 @@ function MermaidDiagram({ chart }: { chart: string }) {
   );
 }
 
+// reactNodeText flattens a React children tree back to its plain text. This is
+// needed because rehype-linkify intentionally turns bare URLs inside fenced
+// code into <a> React elements — Array.join('') / String(node) would coerce
+// those element objects to "[object Object]", corrupting both the highlighted
+// display and the copy button source.
+function reactNodeText(node: ReactNode): string {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(reactNodeText).join('');
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return reactNodeText(node.props.children);
+  }
+  return '';
+}
+
 // fencedCodeFromPre extracts the language + source of a fenced block.
 // react-markdown renders fenced blocks as <pre><code class="language-x">.
 function fencedCodeFromPre(children: ReactNode): { lang: string; code: string } | null {
@@ -92,10 +107,9 @@ function fencedCodeFromPre(children: ReactNode): { lang: string; code: string } 
   if (!isValidElement<{ className?: string; children?: ReactNode }>(child)) return null;
   const match = /(?:^|\s)language-([\w+#.-]+)/.exec(child.props.className ?? '');
   if (!match) return null;
-  const raw = child.props.children;
   return {
     lang: match[1].toLowerCase(),
-    code: Array.isArray(raw) ? raw.join('') : String(raw ?? ''),
+    code: reactNodeText(child.props.children),
   };
 }
 
