@@ -892,10 +892,10 @@ func Migrate(db *sql.DB) {
 		slog.Warn("email poll state index creation failed", "error", err)
 	}
 
-	// 2026-11-07 Ops Bot (Epic #788): retrofit chat routing and approval kind
-	// columns. The five ops_* tables are created by schema.sql on every startup.
-	if err := migrateOpsBot(db); err != nil {
-		slog.Warn("ops bot migration failed", "error", err)
+	// 2026-11-07 ask-user request kind/metadata: retrofit the columns onto
+	// existing DBs.
+	if err := migrateAskUserRequestKind(db); err != nil {
+		slog.Warn("ask-user request kind migration failed", "error", err)
 	}
 
 	// 2026-11-19 Shared model library + usage budget: the three tables are
@@ -927,17 +927,12 @@ func migrateModels(db *sql.DB) {
 	}
 }
 
-// migrateOpsBot retrofits the Ops Bot columns onto existing databases (design
-// 2026-11-06 §11.4). The five new tables are created by schema.sql /
-// schema_postgres.sql on every startup (CREATE TABLE IF NOT EXISTS), so only
-// the columns added to pre-existing tables need handling here.
-//
-// Defaults preserve current behavior: legacy ask-user rows read back as
-// kind='agent_question' with an empty metadata object. No CHECK is added to
-// these migration columns (SQLite cannot add one via ALTER TABLE), and fresh
-// DBs get none either, so both paths stay equivalent.
-func migrateOpsBot(db *sql.DB) error {
-	addColumnIfNotExists(db, "im_bot_chats", "ops_bot_id", fkType())
+// migrateAskUserRequestKind retrofits the ask-user kind/metadata columns onto
+// existing databases. Defaults preserve current behavior: legacy ask-user rows
+// read back as kind='agent_question' with an empty metadata object. No CHECK is
+// added to these migration columns (SQLite cannot add one via ALTER TABLE), and
+// fresh DBs get none either, so both paths stay equivalent.
+func migrateAskUserRequestKind(db *sql.DB) error {
 	addColumnIfNotExists(db, "agent_ask_user_requests", "kind", "TEXT NOT NULL DEFAULT 'agent_question'")
 	addColumnIfNotExists(db, "agent_ask_user_requests", "metadata_json", "TEXT NOT NULL DEFAULT '{}'")
 

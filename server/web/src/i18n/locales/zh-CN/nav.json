@@ -11,8 +11,7 @@
     "knowledgeBases": "知识库",
     "scenes": "场景",
     "harness": "工程规范",
-    "agents": "Agent",
-    "ops": "运营"
+    "agents": "Agent"
   },
   "actions": {
     "menu": "菜单",

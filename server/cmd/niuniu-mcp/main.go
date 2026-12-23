@@ -186,10 +186,6 @@ func main() {
 	// token's owner, so it needs no project/workspace flag — always registered.
 	registerManagedTaskTool(s, api)
 
-	// Ops Bot (design 2026-11-06 §12): owner-level tools, so they need no
-	// project/workspace flag. The owner comes from the MCP token's user.
-	registerOpsBotTools(s, api)
-
 	// Shared model library (design 2026-11-19 §11.2): ten owner-level tools over
 	// /api/models, /api/model-usage and /api/model-budget. They need no
 	// project/workspace flag; the project soft-cap tool defaults to this

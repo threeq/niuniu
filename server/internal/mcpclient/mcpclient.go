@@ -172,7 +172,7 @@ func (c *Client) handshakeStdioLocked(ctx context.Context) error {
 		"params": map[string]any{
 			"protocolVersion": "2024-11-05",
 			"capabilities":    map[string]any{},
-			"clientInfo":      map[string]any{"name": "niuniu-opsbot", "version": "1"},
+			"clientInfo":      map[string]any{"name": "niuniu-client", "version": "1"},
 		},
 	}
 	if _, err := c.stdioRoundTripLocked(ctx, initBody); err != nil {
@@ -254,7 +254,7 @@ func (c *Client) initialize(ctx context.Context) error {
 		"params": map[string]any{
 			"protocolVersion": "2024-11-05",
 			"capabilities":    map[string]any{},
-			"clientInfo":      map[string]any{"name": "niuniu-opsbot", "version": "1"},
+			"clientInfo":      map[string]any{"name": "niuniu-client", "version": "1"},
 		},
 	}
 	if _, _, err := c.post(ctx, body); err != nil {

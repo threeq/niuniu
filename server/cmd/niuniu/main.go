@@ -128,6 +128,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	if err := migration.MigrateDropOpsBot(context.Background(), db); err != nil {
+		slog.Error("drop-opsbot migration failed", "error", err)
+		os.Exit(1)
+	}
+
 	if err := migration.MigrateCleanupTeamCLAUDEMD(context.Background(), db, cfg.DataDir); err != nil {
 		slog.Error("cleanup team CLAUDE.md migration failed", "error", err)
 		os.Exit(1)

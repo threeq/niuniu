@@ -3,7 +3,7 @@
 - 日期：2026-12-11
 - 状态：**方案分析，供 issue #696「Niuniu Agent 优化」决策**
 - 范围：Niuniu **个人版**（单用户、本地优先、桌面端）的本地计算机控制（Computer Use）
-- 参考：DeepSeek Harness `0.2.2-rc.5` 的 `dsh-cua` / `dsh-cua-bundle` 设计；Niuniu 现有本地执行器与浏览器自动化
+- 参考：DeepSeek Harness `0.2.2-rc.5` 的 `dsh-cua` / `dsh-cua-bundle` 设计；Niuniu 现有本地执行器与场景化工具组
 - 关联分析：[`docs/product-analysis/2026-12-11-dsh-capability-benchmark-and-niuniu-optimization.md`](../product-analysis/2026-12-11-dsh-capability-benchmark-and-niuniu-optimization.md)
 
 ---
@@ -40,7 +40,7 @@
 ### 0.3 非目标与边界
 
 - **不是 RPA 平台**：不追求录制回放、流程设计器；我们服务的是“agent 在会话中临时操作应用”。
-- **不是浏览器自动化的替代**：网页任务优先用现有 opsbot 浏览器后端（CDP 更稳定、可测试）；只有当任务跨越桌面应用、或目标应用没有 API/网页入口时，才用计算机控制。
+- **不是浏览器自动化的替代**：网页任务优先走浏览器自动化工具；只有当任务跨越桌面应用、或目标应用没有 API/网页入口时，才用计算机控制。
 - **不是无障碍工具**：虽然复用辅助功能 API，但不承诺完整的屏幕阅读器语义。
 
 ---
@@ -61,7 +61,7 @@
 
 ## 2. 现有基础与复用
 
-Niuniu 已经有三块可直接复用的基础，不需要从零发明：
+Niuniu 已经有两块可直接复用的基础，不需要从零发明：
 
 ### 2.1 本地执行器反向通道（local runner）
 
@@ -71,21 +71,14 @@ Niuniu 已经有三块可直接复用的基础，不需要从零发明：
 
 **可复用**：反向通道、在线状态机、条件注入、原生确认、审计、路径/命令边界。
 
-### 2.2 浏览器自动化（opsbot）
-
-- `BrowserBackend` 契约把“启动/停止/执行/健康检查”抽象出来；`LocalBackend` 用 CDP 驱动本机 Chrome。
-- 具备出网 allowlist、profile 隔离、行级租约、动作白名单、失败分类、证据截图（`server/internal/opsbot/browser/backend.go`、`backend_local.go`、`docs/operations/ops-bot-browser-backends.md`）。
-
-**可复用**：后端契约的抽象方式、allowlist、租约、失败分类、证据截图、测试注入 fake 的做法。
-
-### 2.3 场景化工具组（scene）
+### 2.2 场景化工具组（scene）
 
 - `SceneDefinition.EnableToolGroups` 支持“默认关闭、场景显式开启”的隐私敏感工具组；`niuniu-mcp` 的 `browser-history` 组就是这个模式（`server/internal/service/scene.go`、`cmd/niuniu-mcp/main.go`）。
 - 场景投影可以为每个 workspace 生成不同的 `.mcp.json` / `.codex/config.toml`。
 
 **可复用**：`computer-use` 作为新的 opt-in 工具组；按场景/工作区开启；配合在线状态做条件注入。
 
-### 2.4 现有空白
+### 2.3 现有空白
 
 - 没有应用/窗口对象、AX 树、截图、输入注入；
 - 没有 GUI 操作的按应用授权与审计；
@@ -644,8 +637,6 @@ desktop-v2/src/computer/
 ### Niuniu
 
 - `docs/architecture/personal-edition.md`（本地执行器反向通道、安全网关、条件注入）
-- `docs/operations/ops-bot-browser-backends.md`（浏览器后端契约、allowlist、失败分类、证据截图）
 - `server/internal/service/local_runner.go`、`server/internal/api/local_runner.go`
-- `server/internal/opsbot/browser/backend.go`、`backend_local.go`
 - `server/cmd/niuniu-mcp/main.go`、`server/internal/service/scene.go`
 - `desktop-v2/Cargo.toml`（Windows 依赖现状）、`desktop-v2/src/`
