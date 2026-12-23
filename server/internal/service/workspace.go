@@ -366,9 +366,9 @@ func (s *WorkspaceService) enrichSidebarMeta(ctx context.Context, workspaces []s
 	if s.db != nil && len(wsIDs) > 0 {
 		rows, err := s.db.QueryContext(ctx, `
 			SELECT bt.workspace_id, bt.id, bt.bot_id, bt.task_type, bt.status,
-			       p.id, p.name, p.owner_type, p.owner_id
+			       COALESCE(p.id, 0), COALESCE(p.name, ''), COALESCE(p.owner_type, ''), COALESCE(p.owner_id, 0)
 			FROM bot_tasks bt
-			JOIN projects p ON p.id = bt.project_id
+			LEFT JOIN projects p ON p.id = bt.project_id
 			WHERE bt.workspace_id IS NOT NULL`)
 		if err != nil {
 			slog.Warn("enrichSidebarMeta: bot task workspace lookup failed", "error", err)

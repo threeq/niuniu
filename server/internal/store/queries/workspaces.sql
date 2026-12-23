@@ -1,9 +1,14 @@
 -- name: ListWorkspaces :many
--- Excludes Bot main-conversation workspaces, which are hidden from the normal
--- workspace/project lists and accessed through the Bot API instead.
+-- Excludes Bot main-conversation workspaces and unbound terminal-task sandbox
+-- workspaces, which are accessed through the Bot API instead of the normal
+-- workspace/project lists.
 SELECT * FROM workspaces w
 WHERE w.is_temporary = 0 AND w.is_archived = 0
   AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.main_workspace_id = w.id)
+  AND NOT EXISTS (
+      SELECT 1 FROM bot_tasks bt
+      WHERE bt.workspace_id = w.id AND bt.project_id IS NULL
+  )
 ORDER BY w.created_at DESC;
 
 -- name: GetWorkspace :one

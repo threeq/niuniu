@@ -759,11 +759,16 @@ const listWorkspaces = `-- name: ListWorkspaces :many
 SELECT id, issue_id, name, path, status, agent_pid, agent_status, session_id, session_status, owner_type, owner_id, current_session_user_id, created_by, created_at, updated_at, is_temporary, is_archived, archived_at, mcp_servers, cli_type, codex_sandbox_mode, codex_approval_policy, is_studio, strict_mcp_config, language, env_provider_id, env_provider_group, active_env_provider_name FROM workspaces w
 WHERE w.is_temporary = 0 AND w.is_archived = 0
   AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.main_workspace_id = w.id)
+  AND NOT EXISTS (
+      SELECT 1 FROM bot_tasks bt
+      WHERE bt.workspace_id = w.id AND bt.project_id IS NULL
+  )
 ORDER BY w.created_at DESC
 `
 
-// Excludes Bot main-conversation workspaces, which are hidden from the normal
-// workspace/project lists and accessed through the Bot API instead.
+// Excludes Bot main-conversation workspaces and unbound terminal-task sandbox
+// workspaces, which are accessed through the Bot API instead of the normal
+// workspace/project lists.
 func (q *Queries) ListWorkspaces(ctx context.Context) ([]Workspace, error) {
 	rows, err := q.db.QueryContext(ctx, listWorkspaces)
 	if err != nil {

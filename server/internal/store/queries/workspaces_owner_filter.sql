@@ -8,6 +8,10 @@
 SELECT * FROM workspaces w
 WHERE w.is_archived = 0
   AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.main_workspace_id = w.id)
+  AND NOT EXISTS (
+      SELECT 1 FROM bot_tasks bt
+      WHERE bt.workspace_id = w.id AND bt.project_id IS NULL
+  )
   AND ((w.owner_type = 'user' AND w.owner_id = ?)
     OR (w.owner_type = 'org'  AND w.owner_id IN (sqlc.slice('org_ids'))))
   AND (

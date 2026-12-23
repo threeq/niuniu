@@ -165,6 +165,21 @@ func TestBotService_TaskWorkspaceProvisioningAndVisibility(t *testing.T) {
 	assert.False(t, exists)
 	assert.Nil(t, proc)
 
+	// An unbound terminal sandbox workspace appears only under the Bot, never
+	// in the generic workspace/sidebar lists; direct lookup still exposes its
+	// bot task linkage.
+	metas, err = e.wsSvc.ListWithSidebarMeta(e.ctx)
+	require.NoError(t, err)
+	assert.False(t, sidebarIDs(metas)[sandboxWS.ID])
+	forUser, err := e.wsSvc.ListForUser(e.ctx, e.owner1.ID, service.WorkspaceListFilter{})
+	require.NoError(t, err)
+	assert.False(t, workspaceIDs(forUser)[sandboxWS.ID])
+	sandboxMeta, err := e.wsSvc.GetWithSidebarMeta(e.ctx, sandboxWS.ID)
+	require.NoError(t, err)
+	assert.Equal(t, plain.ID, sandboxMeta.BotID)
+	assert.Equal(t, termSandbox.ID, sandboxMeta.BotTaskID)
+	assert.Equal(t, service.BotTaskTypeTerminal, sandboxMeta.BotTaskType)
+
 	// Terminal task bound to a project uses a project workspace.
 	termProject, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
 		Owner: e.owner1, BotID: plain.ID, TaskType: service.BotTaskTypeTerminal,
@@ -222,6 +237,35 @@ func TestBotService_TerminalWorkspacePathBoundaries(t *testing.T) {
 	require.NoError(t, err)
 	err = e.svc.ValidateTerminalWorkspace(e.ctx, ws)
 	assert.ErrorIs(t, err, service.ErrBotWorkspacePathNotAllowed)
+
+	// A workspace whose canonical owner-scoped path is a symlink pointing at an
+	// arbitrary host directory is rejected even though the path string matches.
+	symlinkWS := e.newRawWorkspace(t, e.owner1, "symlink", "/tmp/placeholder")
+	canonical := e.owner1.WorkspacePath(e.dataDir, symlinkWS.ID)
+	outside := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Dir(canonical), 0o755))
+	require.NoError(t, os.Symlink(outside, canonical))
+	_, err = e.db.Exec(`UPDATE workspaces SET path = ? WHERE id = ?`, canonical, symlinkWS.ID)
+	require.NoError(t, err)
+	_, err = e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
+		Owner: e.owner1, BotID: bot.ID, TaskType: service.BotTaskTypeTerminal,
+		Title: "symlink escape", WorkspaceID: int64Ptr(symlinkWS.ID),
+	})
+	assert.ErrorIs(t, err, service.ErrBotWorkspacePathNotAllowed)
+
+	// An existing terminal task workspace whose directory is swapped for an
+	// escaping symlink also fails closed when a terminal session is validated.
+	swapTask, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
+		Owner: e.owner1, BotID: bot.ID, TaskType: service.BotTaskTypeTerminal,
+		Title: "symlink swap",
+	})
+	require.NoError(t, err)
+	require.True(t, swapTask.WorkspaceID.Valid)
+	swapWS, err := e.q.GetWorkspace(e.ctx, swapTask.WorkspaceID.Int64)
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(swapWS.Path))
+	require.NoError(t, os.Symlink(outside, swapWS.Path))
+	assert.ErrorIs(t, e.svc.ValidateTerminalWorkspace(e.ctx, swapWS), service.ErrBotWorkspacePathNotAllowed)
 }
 
 func TestBotService_TerminalTaskRejectsAgentSession(t *testing.T) {
@@ -416,4 +460,44 @@ func TestWorkspaceService_SidebarExcludesNilDBBotTaskQuery(t *testing.T) {
 	metas, err := svc.ListWithSidebarMeta(ctx)
 	require.NoError(t, err)
 	require.Len(t, metas, 1)
+}
+
+func TestBotService_TerminalConnectionStatusSync(t *testing.T) {
+	e := newBotRuntimeTestEnv(t)
+	bot := e.newBot(t, e.owner1, "term-bot")
+	task, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
+		Owner: e.owner1, BotID: bot.ID, TaskType: service.BotTaskTypeTerminal,
+		Title: "manual shell", ProjectID: int64Ptr(e.p1.ID),
+	})
+	require.NoError(t, err)
+	require.True(t, task.WorkspaceID.Valid)
+	wsID := task.WorkspaceID.Int64
+
+	// Connecting a manual terminal moves queued -> running; disconnecting
+	// moves running -> waiting_human. Both sides point at the same row.
+	e.svc.NoteTerminalConnection(e.ctx, wsID, true)
+	got, err := e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, task.ID)
+	require.NoError(t, err)
+	assert.Equal(t, service.BotTaskStatusRunning, got.Status)
+	projectTasks, err := e.svc.ListBotTasksByProject(e.ctx, e.owner1, e.p1.ID)
+	require.NoError(t, err)
+	require.Len(t, projectTasks, 1)
+	assert.Equal(t, service.BotTaskStatusRunning, projectTasks[0].Status)
+
+	e.svc.NoteTerminalConnection(e.ctx, wsID, false)
+	got, err = e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, task.ID)
+	require.NoError(t, err)
+	assert.Equal(t, service.BotTaskStatusWaitingHuman, got.Status)
+	projectTasks, err = e.svc.ListBotTasksByProject(e.ctx, e.owner1, e.p1.ID)
+	require.NoError(t, err)
+	assert.Equal(t, service.BotTaskStatusWaitingHuman, projectTasks[0].Status)
+
+	// Archived tasks are not mutated by terminal connection events.
+	archived := service.BotTaskStatusArchived
+	_, err = e.svc.UpdateBotTask(e.ctx, e.owner1, bot.ID, task.ID, service.UpdateBotTaskInput{Status: &archived})
+	require.NoError(t, err)
+	e.svc.NoteTerminalConnection(e.ctx, wsID, true)
+	got, err = e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, task.ID)
+	require.NoError(t, err)
+	assert.Equal(t, service.BotTaskStatusArchived, got.Status)
 }

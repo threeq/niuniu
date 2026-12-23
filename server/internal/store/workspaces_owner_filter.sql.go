@@ -75,6 +75,10 @@ const listWorkspacesForOwners = `-- name: ListWorkspacesForOwners :many
 SELECT id, issue_id, name, path, status, agent_pid, agent_status, session_id, session_status, owner_type, owner_id, current_session_user_id, created_by, created_at, updated_at, is_temporary, is_archived, archived_at, mcp_servers, cli_type, codex_sandbox_mode, codex_approval_policy, is_studio, strict_mcp_config, language, env_provider_id, env_provider_group, active_env_provider_name FROM workspaces w
 WHERE w.is_archived = 0
   AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.main_workspace_id = w.id)
+  AND NOT EXISTS (
+      SELECT 1 FROM bot_tasks bt
+      WHERE bt.workspace_id = w.id AND bt.project_id IS NULL
+  )
   AND ((w.owner_type = 'user' AND w.owner_id = ?)
     OR (w.owner_type = 'org'  AND w.owner_id IN (/*SLICE:org_ids*/?)))
   AND (

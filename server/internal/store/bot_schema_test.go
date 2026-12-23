@@ -132,3 +132,83 @@ func TestBotSchema_UpgradeMigrationIndexes(t *testing.T) {
 		}
 	}
 }
+
+func TestBotSchema_UpgradeFromPreBotDB(t *testing.T) {
+	db := openSchemaSeededDB(t)
+
+	// Seed pre-existing data that must survive the upgrade.
+	if _, err := db.Exec(`INSERT INTO projects (id, name, owner_type, owner_id) VALUES (1, 'legacy', 'user', 1)`); err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO workspaces (id, name, path, owner_type, owner_id) VALUES (10, 'legacy-ws', '/w10', 'user', 1)`); err != nil {
+		t.Fatalf("seed workspace: %v", err)
+	}
+
+	// Simulate a pre-Bot database without any Bot tables or indexes.
+	for _, table := range []string{"bot_tasks", "bot_runs", "bot_projects", "bots"} {
+		if _, err := db.Exec(`DROP TABLE IF EXISTS ` + table); err != nil {
+			t.Fatalf("drop table %s: %v", table, err)
+		}
+	}
+	for _, table := range []string{"bots", "bot_projects", "bot_tasks", "bot_runs"} {
+		var name string
+		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err == nil {
+			t.Fatalf("table %s should be absent before upgrade", table)
+		}
+	}
+
+	// Startup runs the schema (CREATE TABLE IF NOT EXISTS) then Migrate.
+	if err := ApplySchema(db); err != nil {
+		t.Fatalf("ApplySchema: %v", err)
+	}
+	Migrate(db)
+
+	for _, table := range []string{"bots", "bot_projects", "bot_tasks", "bot_runs"} {
+		var name string
+		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err != nil {
+			t.Fatalf("table %s missing after upgrade: %v", table, err)
+		}
+	}
+	for _, idx := range []string{
+		"idx_bots_owner",
+		"idx_bot_projects_project",
+		"idx_bot_projects_one_default",
+		"idx_bot_tasks_bot_activity",
+		"idx_bot_tasks_project_activity",
+		"idx_bot_runs_bot_created",
+		"idx_bot_runs_task",
+		"idx_bot_runs_project_created",
+		"idx_bot_runs_trace",
+	} {
+		var name string
+		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name=?`, idx).Scan(&name); err != nil {
+			t.Fatalf("index %s missing after upgrade: %v", idx, err)
+		}
+	}
+
+	// Legacy data is intact.
+	var projectName string
+	if err := db.QueryRow(`SELECT name FROM projects WHERE id = 1`).Scan(&projectName); err != nil || projectName != "legacy" {
+		t.Fatalf("legacy project lost after upgrade: name=%q err=%v", projectName, err)
+	}
+
+	// New constraints are enforced on the upgraded DB.
+	mustExec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(q, args...); err != nil {
+			t.Fatalf("exec %q: %v", q, err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO workspaces (id, name, path, owner_type, owner_id) VALUES (11, 'w11', '/w11', 'user', 1)`); err != nil {
+		t.Fatalf("seed workspace 11: %v", err)
+	}
+	mustExec(`INSERT INTO bots (id, owner_type, owner_id, name, main_workspace_id) VALUES (1, 'user', 1, 'b1', 10)`)
+	if _, err := db.Exec(`INSERT INTO bots (owner_type, owner_id, name, main_workspace_id) VALUES ('user', 1, 'b2', 10)`); err == nil {
+		t.Fatal("expected unique violation on bots.main_workspace_id after upgrade")
+	}
+	if _, err := db.Exec(`INSERT INTO bot_runs (bot_id, project_id) VALUES (1, NULL)`); err == nil {
+		t.Fatal("expected NOT NULL violation on bot_runs.project_id after upgrade")
+	}
+	mustExec(`INSERT INTO bot_tasks (id, bot_id, owner_type, owner_id, project_id, workspace_id, task_type, title, status, source)
+		VALUES (1, 1, 'user', 1, 1, 11, 'agent', 't1', 'queued', 'user')`)
+}
