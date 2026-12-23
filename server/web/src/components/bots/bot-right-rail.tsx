@@ -137,7 +137,7 @@ export function BotRightRail({ bot, isMain = false, className }: BotRightRailPro
       </div>
 
       <Sheet open={panel === 'overview'} onOpenChange={(open) => setPanel(open ? 'overview' : null)}>
-        <SheetContent side="right" className="w-4/5 max-w-md overflow-y-auto">
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">
           <SheetHeader>
             <SheetTitle className="flex items-center gap-2">
               <BotAvatar bot={bot} />
@@ -281,7 +281,7 @@ export function BotRightRail({ bot, isMain = false, className }: BotRightRailPro
       </Sheet>
 
       <Sheet open={panel === 'tasks'} onOpenChange={(open) => setPanel(open ? 'tasks' : null)}>
-        <SheetContent side="right" className="w-4/5 max-w-md overflow-y-auto">
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">
           <SheetHeader>
             <SheetTitle>{t('rail.tasks')}</SheetTitle>
             <SheetDescription>{t('overview.tasks')}</SheetDescription>
@@ -321,7 +321,7 @@ export function BotRightRail({ bot, isMain = false, className }: BotRightRailPro
       </Sheet>
 
       <Sheet open={panel === 'runs'} onOpenChange={(open) => setPanel(open ? 'runs' : null)}>
-        <SheetContent side="right" className="w-4/5 max-w-md overflow-y-auto">
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">
           <SheetHeader>
             <SheetTitle>{t('rail.runs')}</SheetTitle>
             <SheetDescription>{t('overview.runs')}</SheetDescription>
@@ -353,7 +353,7 @@ export function BotRightRail({ bot, isMain = false, className }: BotRightRailPro
         open={panel === 'memory'}
         onOpenChange={(open) => setPanel(open ? 'memory' : null)}
       >
-        <SheetContent side="right" className="w-4/5 max-w-md overflow-y-auto">
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">
           <SheetHeader>
             <SheetTitle>{t('rail.memory')}</SheetTitle>
             <SheetDescription>{t('memory.description')}</SheetDescription>
@@ -366,7 +366,7 @@ export function BotRightRail({ bot, isMain = false, className }: BotRightRailPro
         open={panel === 'versions'}
         onOpenChange={(open) => setPanel(open ? 'versions' : null)}
       >
-        <SheetContent side="right" className="w-4/5 max-w-lg overflow-y-auto">
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-lg">
           <SheetHeader>
             <SheetTitle>{t('rail.versions')}</SheetTitle>
             <SheetDescription>{t('asset.description')}</SheetDescription>
@@ -379,7 +379,7 @@ export function BotRightRail({ bot, isMain = false, className }: BotRightRailPro
         open={panel === 'automation' || panel === 'connections'}
         onOpenChange={(open) => setPanel(open ? panel : null)}
       >
-        <SheetContent side="right" className="w-4/5 max-w-sm">
+        <SheetContent side="right" className="w-full sm:w-4/5 sm:max-w-sm">
           <SheetHeader>
             <SheetTitle>
               {panel ? t(`rail.${panel}`) : t('rail.placeholderTitle')}

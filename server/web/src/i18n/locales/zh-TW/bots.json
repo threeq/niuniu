@@ -242,7 +242,60 @@
     "deleted": "記憶已刪除",
     "deleteFailed": "刪除記憶失敗",
     "confirmDeleteTitle": "刪除使用者記憶？",
-    "confirmDeleteDesc": "刪除使用者作用域的記憶需要 Owner 確認。"
+    "confirmDeleteDesc": "刪除使用者作用域的記憶需要 Owner 確認。",
+    "scopeLabel": "記憶作用域",
+    "scopeIdPlaceholder": "選擇作用域物件",
+    "scopeId": {
+      "project": "關聯專案",
+      "run": "關聯 Run",
+      "user": "使用者 ID（留空表示目前 Owner）",
+      "userPlaceholder": "留空使用目前 Owner"
+    },
+    "scopeIdRequired": "請選擇或填寫作用域物件",
+    "kindLabel": "記憶類型",
+    "kindPlaceholder": "類型（預設 note，核心記憶填 core）",
+    "searchPlaceholder": "搜尋記憶…",
+    "searchLabel": "搜尋記憶",
+    "filterScopeLabel": "依作用域篩選",
+    "allScopes": "全部作用域",
+    "showInactive": "顯示已刪除 / 失效 / 已取代記憶",
+    "count": "共 {{total}} 條，生效 {{active}} 條",
+    "status": {
+      "active": "生效",
+      "expired": "已過期",
+      "deleted": "已刪除",
+      "superseded": "已取代"
+    },
+    "confidenceLabel": "置信度",
+    "sourceLabel": "來源",
+    "expiresAt": "過期時間",
+    "coreProtected": "核心記憶受保護",
+    "coreProtectedHint": "核心記憶受保護，不可刪除或修改。",
+    "restore": "恢復記憶",
+    "restored": "記憶已恢復",
+    "restoreFailed": "恢復記憶失敗",
+    "createdDedup": "已存在等價記憶，已合併",
+    "upkeepTitle": "記憶整理（Memory Upkeep）",
+    "upkeepDesc": "無工具權限的定期整理：摘要、合併、去重與過期標記，每次變更產生可撤銷版本。",
+    "runUpkeep": "執行整理",
+    "upkeepRunning": "整理中…",
+    "upkeepDone": "記憶整理完成",
+    "upkeepNoChange": "記憶無需整理",
+    "upkeepFailed": "記憶整理失敗",
+    "upkeepSummary": "掃描 {{scanned}} 條 · 過期 {{expired}} 條 · 合併 {{merged}} 條 · 生效 {{active}} 條",
+    "versionsEmpty": "暫無整理版本。",
+    "versionKind": {
+      "upkeep": "例行整理",
+      "undo": "撤銷整理"
+    },
+    "viewDiff": "查看 Diff",
+    "hideDiff": "收起 Diff",
+    "diffFailed": "載入 Diff 失敗",
+    "noDiff": "內容無變化",
+    "undo": "撤銷",
+    "undone": "已撤銷，產生版本 v{{version}}",
+    "undoFailed": "撤銷失敗",
+    "undoNoop": "沒有需要恢復的變更"
   },
   "asset": {
     "description": "營運層資產：SOUL-learned、Skill、SOP、工作 Policy 與提示詞模板。所有變更均帶版本、審計與回滾；鎖定資產不可由 Bot 修改。",
@@ -296,12 +349,33 @@
       "asset_pending_proposed": "不可信來源提案",
       "asset_pending_approved": "提案已批准",
       "asset_pending_rejected": "提案已拒絕",
-      "asset_eval": "回歸評估"
+      "asset_eval": "回歸評估",
+      "memory_upkeep": "記憶整理",
+      "memory_upkeep_undo": "撤銷記憶整理",
+      "memory_delete": "刪除記憶",
+      "memory_restore": "恢復記憶"
     },
     "outcome": {
       "allowed": "允許",
       "denied": "拒絕",
       "pending": "待審批"
-    }
+    },
+    "authorLabel": "作者",
+    "sourceLabel": "來源",
+    "evalLabel": "評估",
+    "hideDiff": "收起 Diff",
+    "evalStatus": {
+      "not_run": "未執行",
+      "passed": "通過",
+      "failed": "失敗",
+      "skipped": "已略過"
+    },
+    "versionStatus": {
+      "applied": "已生效",
+      "pending": "待審批",
+      "rejected": "已拒絕",
+      "failed": "評估失敗"
+    },
+    "evalFailedHint": "評估未通過，已保留舊版本。"
   }
 }

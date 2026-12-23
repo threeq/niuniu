@@ -281,3 +281,66 @@ export interface BotMemoryWriteResponse {
   deduplicated: boolean;
   superseded_id?: number;
 }
+
+export interface BotMemoryListParams {
+  scope?: BotMemoryScope;
+  scope_id?: number;
+  q?: string;
+  include_inactive?: boolean;
+  include_deleted?: boolean;
+  include_superseded?: boolean;
+  limit?: number;
+}
+
+export interface BotMemorySnapshotEntry {
+  id: number;
+  scope: BotMemoryScope;
+  scope_id: number;
+  kind: string;
+  content: string;
+  confidence: number;
+  version: number;
+  superseded_by?: number | null;
+  expires_at?: string | null;
+  expired_at?: string | null;
+  deleted_at?: string | null;
+}
+
+export interface BotMemoryVersion {
+  id: number;
+  bot_id: number;
+  version: number;
+  kind: string;
+  summary: string;
+  diff: string;
+  before_snapshot: BotMemorySnapshotEntry[];
+  after_snapshot: BotMemorySnapshotEntry[];
+  author: string;
+  source_type: string;
+  source_ref: string;
+  base_version: number;
+  status: string;
+  created_at: string;
+}
+
+export interface BotMemoryVersionDiff {
+  version_id: number;
+  version: number;
+  kind: string;
+  summary: string;
+  diff: string;
+  before_snapshot: BotMemorySnapshotEntry[];
+  after_snapshot: BotMemorySnapshotEntry[];
+}
+
+export interface BotMemoryUpkeepResult {
+  changed: boolean;
+  scanned: number;
+  expired: number;
+  merged: number;
+  restored: number;
+  active: number;
+  summary: string;
+  version?: BotMemoryVersion;
+  audit_event?: BotAuditEvent;
+}

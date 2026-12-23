@@ -242,7 +242,60 @@
     "deleted": "记忆已删除",
     "deleteFailed": "删除记忆失败",
     "confirmDeleteTitle": "删除用户记忆？",
-    "confirmDeleteDesc": "删除用户作用域的记忆需要 Owner 确认。"
+    "confirmDeleteDesc": "删除用户作用域的记忆需要 Owner 确认。",
+    "scopeLabel": "记忆作用域",
+    "scopeIdPlaceholder": "选择作用域对象",
+    "scopeId": {
+      "project": "关联项目",
+      "run": "关联 Run",
+      "user": "用户 ID（留空表示当前 Owner）",
+      "userPlaceholder": "留空使用当前 Owner"
+    },
+    "scopeIdRequired": "请选择或填写作用域对象",
+    "kindLabel": "记忆类型",
+    "kindPlaceholder": "类型（默认 note，核心记忆填 core）",
+    "searchPlaceholder": "搜索记忆…",
+    "searchLabel": "搜索记忆",
+    "filterScopeLabel": "按作用域筛选",
+    "allScopes": "全部作用域",
+    "showInactive": "显示已删除 / 失效 / 已取代记忆",
+    "count": "共 {{total}} 条，生效 {{active}} 条",
+    "status": {
+      "active": "生效",
+      "expired": "已过期",
+      "deleted": "已删除",
+      "superseded": "已取代"
+    },
+    "confidenceLabel": "置信度",
+    "sourceLabel": "来源",
+    "expiresAt": "过期时间",
+    "coreProtected": "核心记忆受保护",
+    "coreProtectedHint": "核心记忆受保护，不可删除或修改。",
+    "restore": "恢复记忆",
+    "restored": "记忆已恢复",
+    "restoreFailed": "恢复记忆失败",
+    "createdDedup": "已存在等价记忆，已合并",
+    "upkeepTitle": "记忆整理（Memory Upkeep）",
+    "upkeepDesc": "无工具权限的定期整理：摘要、合并、去重与过期标记，每次变更生成可撤销版本。",
+    "runUpkeep": "运行整理",
+    "upkeepRunning": "整理中…",
+    "upkeepDone": "记忆整理完成",
+    "upkeepNoChange": "记忆无需整理",
+    "upkeepFailed": "记忆整理失败",
+    "upkeepSummary": "扫描 {{scanned}} 条 · 过期 {{expired}} 条 · 合并 {{merged}} 条 · 生效 {{active}} 条",
+    "versionsEmpty": "暂无整理版本。",
+    "versionKind": {
+      "upkeep": "例行整理",
+      "undo": "撤销整理"
+    },
+    "viewDiff": "查看 Diff",
+    "hideDiff": "收起 Diff",
+    "diffFailed": "加载 Diff 失败",
+    "noDiff": "内容无变化",
+    "undo": "撤销",
+    "undone": "已撤销，生成版本 v{{version}}",
+    "undoFailed": "撤销失败",
+    "undoNoop": "没有需要恢复的变更"
   },
   "asset": {
     "description": "运营层资产：SOUL-learned、Skill、SOP、工作 Policy 与提示词模板。所有变更均带版本、审计与回滚；锁定资产不可由 Bot 修改。",
@@ -296,12 +349,33 @@
       "asset_pending_proposed": "不可信来源提案",
       "asset_pending_approved": "提案已批准",
       "asset_pending_rejected": "提案已拒绝",
-      "asset_eval": "回归评估"
+      "asset_eval": "回归评估",
+      "memory_upkeep": "记忆整理",
+      "memory_upkeep_undo": "撤销记忆整理",
+      "memory_delete": "删除记忆",
+      "memory_restore": "恢复记忆"
     },
     "outcome": {
       "allowed": "允许",
       "denied": "拒绝",
       "pending": "待审批"
-    }
+    },
+    "authorLabel": "作者",
+    "sourceLabel": "来源",
+    "evalLabel": "评估",
+    "hideDiff": "收起 Diff",
+    "evalStatus": {
+      "not_run": "未运行",
+      "passed": "通过",
+      "failed": "失败",
+      "skipped": "已跳过"
+    },
+    "versionStatus": {
+      "applied": "已生效",
+      "pending": "待审批",
+      "rejected": "已拒绝",
+      "failed": "评估失败"
+    },
+    "evalFailedHint": "评估未通过，已保留旧版本。"
   }
 }

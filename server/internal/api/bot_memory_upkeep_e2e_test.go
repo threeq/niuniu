@@ -168,7 +168,30 @@ func TestBotMemoryUpkeepE2E_VersionsDiffUndoAndDeleteProtection(t *testing.T) {
 	w = botReq(t, h, http.MethodDelete, base+"/memories/"+itoa(userResp.Memory.ID)+"?confirm=1", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
-	// 5. Audit trail records upkeep, undo and delete attempts.
+	// Soft-deleted memories remain visible with include_deleted and search, and
+	// can be restored by the owner.
+	w = botReq(t, h, http.MethodGet, base+"/memories?include_deleted=1&q=preference", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var listed []api.BotMemoryResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &listed))
+	require.Len(t, listed, 1)
+	assert.Equal(t, userResp.Memory.ID, listed[0].ID)
+	require.NotNil(t, listed[0].DeletedAt)
+
+	w = botReq(t, h, http.MethodPost, base+"/memories/"+itoa(userResp.Memory.ID)+"/restore", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var restored api.BotMemoryResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &restored))
+	assert.Nil(t, restored.DeletedAt)
+
+	w = botReq(t, h, http.MethodGet, base+"/memories?scope=user", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	listed = nil
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &listed))
+	require.Len(t, listed, 1)
+	assert.Equal(t, userResp.Memory.ID, listed[0].ID)
+
+	// 5. Audit trail records upkeep, undo, delete and restore attempts.
 	w = botReq(t, h, http.MethodGet, base+"/audit-events?limit=100", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var events []api.BotAuditEventResponse
@@ -180,6 +203,7 @@ func TestBotMemoryUpkeepE2E_VersionsDiffUndoAndDeleteProtection(t *testing.T) {
 	assert.GreaterOrEqual(t, types[service.BotAuditEventMemoryUpkeep], 1)
 	assert.GreaterOrEqual(t, types[service.BotAuditEventMemoryUpkeepUndo], 1)
 	assert.GreaterOrEqual(t, types[service.BotAuditEventMemoryDelete], 3)
+	assert.GreaterOrEqual(t, types[service.BotAuditEventMemoryRestore], 1)
 
 	// 6. Versions are owner/bot isolated.
 	w = botReq(t, h, http.MethodPost, "/api/bots", `{"name":"另一个助手"}`)

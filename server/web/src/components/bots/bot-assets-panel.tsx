@@ -1,6 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { GitBranch, History, Lock, RotateCcw, Save, ShieldAlert } from 'lucide-react';
+import {
+  AlertTriangle,
+  GitBranch,
+  History,
+  Lock,
+  RotateCcw,
+  Save,
+  ShieldAlert,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,9 +46,31 @@ const ASSET_KINDS: BotAssetKind[] = [
 ];
 
 function outcomeClass(outcome: string): string {
-  if (outcome === 'denied') return 'bg-destructive/10 text-destructive';
+  if (outcome === 'denied') return 'bg-destructive/10 text-destructive-text';
   if (outcome === 'pending') return 'bg-warning/10 text-warning';
   return 'bg-success/10 text-success';
+}
+
+function versionStatusClass(status: string): string {
+  if (status === 'applied') return 'bg-success/10 text-success';
+  if (status === 'pending') return 'bg-warning/10 text-warning';
+  if (status === 'failed' || status === 'rejected') return 'bg-destructive/10 text-destructive-text';
+  return 'bg-muted text-muted-foreground';
+}
+
+function evalStatusClass(status: string): string {
+  if (status === 'passed') return 'bg-success/10 text-success';
+  if (status === 'failed') return 'bg-destructive/10 text-destructive-text';
+  return 'bg-muted text-muted-foreground';
+}
+
+function formatDetails(raw: string): string {
+  if (!raw) return '';
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return raw;
+  }
 }
 
 export function BotAssetsPanel({ botId }: { botId: number | string }) {
@@ -91,12 +121,21 @@ export function BotAssetsPanel({ botId }: { botId: number | string }) {
     try {
       await rollbackAsset.mutateAsync({ assetId: asset.id, version });
       toast.success(t('asset.rolledBack', { version }));
+      setDiffById({});
     } catch (err) {
       toast.error(`${t('asset.rollbackFailed')}: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
   const handleShowDiff = async (asset: BotAsset, version: number) => {
+    if (diffById[version] !== undefined) {
+      setDiffById((prev) => {
+        const next = { ...prev };
+        delete next[version];
+        return next;
+      });
+      return;
+    }
     try {
       const res = await botAssetApi.diff(botId, asset.id, version - 1, version);
       setDiffById((prev) => ({ ...prev, [version]: res.diff || t('asset.noDiff') }));
@@ -141,7 +180,7 @@ export function BotAssetsPanel({ botId }: { botId: number | string }) {
   };
 
   return (
-    <div className="mt-4 flex flex-col gap-4" data-testid="bot-assets-panel">
+    <div className="flex flex-col gap-4" data-testid="bot-assets-panel">
       {(pending ?? []).length > 0 && (
         <section className="flex flex-col gap-2 rounded-md border border-warning/40 bg-warning/5 p-2">
           <h4 className="flex items-center gap-1 text-xs font-semibold text-foreground">
@@ -153,10 +192,11 @@ export function BotAssetsPanel({ botId }: { botId: number | string }) {
               <span className="font-medium text-foreground">
                 {v.summary || `v${v.version}`}
               </span>
-              <span className="text-[11px] text-muted-foreground">
-                {t('asset.source', { source: v.source_type })} · {v.source_ref || '—'}
+              <span className="text-muted-foreground">
+                {t('asset.source', { source: v.source_type })} · {v.source_ref || '—'} ·{' '}
+                {new Date(v.created_at).toLocaleString()}
               </span>
-              <pre className="max-h-24 overflow-auto whitespace-pre-wrap rounded bg-muted p-1 text-[11px] text-foreground">
+              <pre className="max-h-24 overflow-auto whitespace-pre-wrap rounded bg-muted p-1 text-xs text-foreground">
                 {v.diff || v.content}
               </pre>
               <div className="flex gap-1">
@@ -244,12 +284,13 @@ export function BotAssetsPanel({ botId }: { botId: number | string }) {
         ) : (
           <div className="flex flex-col gap-1">
             {(assets ?? []).map((asset) => (
-              <button
+              <Button
                 key={asset.id}
                 type="button"
+                variant="ghost"
                 onClick={() => selectAsset(asset)}
-                className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs ${
-                  selectedId === asset.id ? 'bg-brand-soft text-brand' : 'hover:bg-accent'
+                className={`h-auto w-full justify-start gap-1.5 rounded-md px-2 py-1.5 text-left text-xs font-normal ${
+                  selectedId === asset.id ? 'bg-brand-soft text-brand' : ''
                 }`}
               >
                 {asset.locked ? (
@@ -263,7 +304,7 @@ export function BotAssetsPanel({ botId }: { botId: number | string }) {
                 <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
                   v{asset.current_version}
                 </span>
-              </button>
+              </Button>
             ))}
           </div>
         )}
@@ -276,12 +317,12 @@ export function BotAssetsPanel({ botId }: { botId: number | string }) {
               {t(`asset.kindLabel.${selected.kind}`)} · {selected.key}
             </h4>
             {selected.locked && (
-              <span className="inline-flex items-center gap-0.5 rounded bg-muted px-1 py-px text-[10px] text-muted-foreground">
+              <span className="inline-flex items-center gap-0.5 rounded bg-muted px-1 py-px text-xs text-muted-foreground">
                 <Lock className="h-2.5 w-2.5" aria-hidden="true" />
                 {t('asset.locked')}
               </span>
             )}
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="font-mono text-xs text-muted-foreground">
               v{selected.current_version}
             </span>
           </div>
@@ -310,38 +351,69 @@ export function BotAssetsPanel({ botId }: { botId: number | string }) {
               {t('asset.versions')}
             </h5>
             {(versionsQuery.data ?? []).map((v) => (
-              <div key={v.id} className="flex flex-col gap-1 border-b pb-1.5 text-xs">
-                <div className="flex items-center gap-1.5">
+              <div
+                key={v.id}
+                className="flex flex-col gap-1 border-b pb-2 text-xs"
+                data-testid={`bot-asset-version-${v.id}`}
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-mono tabular-nums text-muted-foreground">
                     v{v.version}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-foreground">
-                    {v.summary || v.status}
+                    {v.summary || '—'}
                   </span>
-                  <span className="text-[10px] text-muted-foreground">
-                    {v.author} · {v.source_type}
+                  <span
+                    className={`rounded px-1 py-px text-xs ${versionStatusClass(v.status)}`}
+                  >
+                    {t(`asset.versionStatus.${v.status}`, { defaultValue: v.status })}
                   </span>
                 </div>
-                <div className="flex items-center gap-1">
-                  <span className="text-[10px] text-muted-foreground">
-                    {v.status} · {v.eval_status}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-muted-foreground">
+                  <span>
+                    {t('asset.authorLabel')}: {v.author}
                   </span>
-                  <span className="flex-1" />
+                  <span>
+                    {t('asset.sourceLabel')}: {v.source_type}
+                  </span>
+                  {v.source_ref && <span>{v.source_ref}</span>}
+                  <span>{new Date(v.created_at).toLocaleString()}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`rounded px-1 py-px text-xs ${evalStatusClass(v.eval_status)}`}
+                  >
+                    {t('asset.evalLabel')}:{' '}
+                    {t(`asset.evalStatus.${v.eval_status}`, { defaultValue: v.eval_status })}
+                  </span>
+                  {v.eval_result && (
+                    <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                      {v.eval_result}
+                    </span>
+                  )}
+                </div>
+                {(v.status === 'failed' || v.eval_status === 'failed') && (
+                  <p className="flex items-center gap-1 rounded bg-destructive/10 p-1 text-xs text-destructive-text">
+                    <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    {t('asset.evalFailedHint')}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-1">
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-6 px-2 text-[11px]"
+                    className="h-6 px-2 text-xs"
                     onClick={() => void handleShowDiff(selected, v.version)}
                   >
-                    {t('asset.viewDiff')}
+                    {diffById[v.version] !== undefined ? t('asset.hideDiff') : t('asset.viewDiff')}
                   </Button>
                   {v.status === 'applied' && v.version !== selected.current_version && (
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-6 gap-1 px-2 text-[11px]"
+                      className="h-6 gap-1 px-2 text-xs"
                       disabled={rollbackAsset.isPending}
                       onClick={() => void handleRollback(selected, v.version)}
                     >
@@ -350,8 +422,8 @@ export function BotAssetsPanel({ botId }: { botId: number | string }) {
                     </Button>
                   )}
                 </div>
-                {diffById[v.version] && (
-                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded bg-muted p-1 text-[10px] text-foreground">
+                {diffById[v.version] !== undefined && (
+                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded bg-muted p-1 text-xs text-foreground">
                     {diffById[v.version]}
                   </pre>
                 )}
@@ -361,31 +433,51 @@ export function BotAssetsPanel({ botId }: { botId: number | string }) {
         </section>
       )}
 
-      <section className="flex flex-col gap-2 border-t pt-3">
+      <section className="flex flex-col gap-2 border-t pt-3" data-testid="bot-audit-log">
         <h4 className="text-xs font-semibold text-foreground">{t('asset.auditTitle')}</h4>
         {(audit ?? []).length === 0 ? (
           <p className="text-xs text-muted-foreground">{t('asset.auditEmpty')}</p>
         ) : (
           <div className="flex flex-col gap-1.5">
-            {(audit ?? []).slice(0, 20).map((ev) => (
-              <div key={ev.id} className="flex flex-col gap-0.5 border-b pb-1 text-[11px]">
-                <div className="flex items-center gap-1.5">
-                  <span className="min-w-0 flex-1 truncate font-medium text-foreground">
-                    {t(`asset.eventType.${ev.event_type}`, { defaultValue: ev.event_type })}
+            {(audit ?? []).slice(0, 20).map((ev) => {
+              const details = formatDetails(ev.details);
+              return (
+                <div
+                  key={ev.id}
+                  className="flex flex-col gap-0.5 border-b pb-1.5 text-xs"
+                  data-testid={`bot-audit-event-${ev.id}`}
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                      {t(`asset.eventType.${ev.event_type}`, { defaultValue: ev.event_type })}
+                    </span>
+                    <span className={`rounded px-1 py-px text-xs ${outcomeClass(ev.outcome)}`}>
+                      {t(`asset.outcome.${ev.outcome}`, { defaultValue: ev.outcome })}
+                    </span>
+                  </div>
+                  <span className="text-muted-foreground">
+                    {t('asset.authorLabel')}: {ev.actor} · {t('asset.sourceLabel')}:{' '}
+                    {ev.source_type}
+                    {ev.source_ref ? ` · ${ev.source_ref}` : ''}
                   </span>
-                  <span className={`rounded px-1 py-px text-[10px] ${outcomeClass(ev.outcome)}`}>
-                    {t(`asset.outcome.${ev.outcome}`, { defaultValue: ev.outcome })}
+                  {(ev.asset_kind || ev.asset_key || ev.version > 0) && (
+                    <span className="text-muted-foreground">
+                      {ev.asset_kind || '—'} · {ev.asset_key || '—'}
+                      {ev.version > 0 ? ` · v${ev.version}` : ''}
+                    </span>
+                  )}
+                  {ev.reason && <span className="text-muted-foreground">{ev.reason}</span>}
+                  <span className="text-muted-foreground">
+                    {new Date(ev.created_at).toLocaleString()}
                   </span>
+                  {details && (
+                    <pre className="max-h-24 overflow-auto whitespace-pre-wrap rounded bg-muted p-1 text-xs text-foreground">
+                      {details}
+                    </pre>
+                  )}
                 </div>
-                <span className="text-muted-foreground">
-                  {ev.actor} · {ev.source_type} · {ev.source_ref || '—'}
-                  {ev.reason ? ` · ${ev.reason}` : ''}
-                </span>
-                <span className="text-[10px] text-muted-foreground">
-                  {new Date(ev.created_at).toLocaleString()}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

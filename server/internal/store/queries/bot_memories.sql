@@ -64,6 +64,12 @@ UPDATE bot_memories
 SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?;
 
+-- name: RestoreBotMemory :one
+UPDATE bot_memories
+SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING *;
+
 -- name: TouchBotMemoryLastUsed :exec
 UPDATE bot_memories
 SET last_used_at = CURRENT_TIMESTAMP

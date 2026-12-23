@@ -159,6 +159,42 @@ func (q *Queries) DeleteBotMemory(ctx context.Context, id int64) error {
 	return err
 }
 
+const restoreBotMemory = `-- name: RestoreBotMemory :one
+UPDATE bot_memories
+SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING id, bot_id, owner_type, owner_id, scope, scope_id, kind, content, confidence, source_type, source_ref, credential_ref, version, dedup_key, superseded_by, expires_at, expired_at, last_used_at, deleted_at, created_at, updated_at
+`
+
+func (q *Queries) RestoreBotMemory(ctx context.Context, id int64) (BotMemory, error) {
+	row := q.db.QueryRowContext(ctx, restoreBotMemory, id)
+	var i BotMemory
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.Scope,
+		&i.ScopeID,
+		&i.Kind,
+		&i.Content,
+		&i.Confidence,
+		&i.SourceType,
+		&i.SourceRef,
+		&i.CredentialRef,
+		&i.Version,
+		&i.DedupKey,
+		&i.SupersededBy,
+		&i.ExpiresAt,
+		&i.ExpiredAt,
+		&i.LastUsedAt,
+		&i.DeletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const expireBotMemory = `-- name: ExpireBotMemory :exec
 UPDATE bot_memories
 SET expired_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP

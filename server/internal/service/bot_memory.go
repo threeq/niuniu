@@ -671,6 +671,33 @@ func (s *BotMemoryService) Delete(ctx context.Context, owner OwnerRef, botID, me
 	return s.DeleteWithConfirmation(ctx, owner, botID, memoryID, true)
 }
 
+// Restore clears the soft-delete flag on a memory through the owner path.
+// Restoring is non-destructive, so user-scope confirmation is not required;
+// ownership and Bot isolation are still enforced. Only the deleted flag is
+// cleared, leaving expiry/supersession state intact for auditability.
+func (s *BotMemoryService) Restore(ctx context.Context, owner OwnerRef, botID, memoryID int64) (store.BotMemory, error) {
+	bot, err := s.getBotForOwner(ctx, owner, botID)
+	if err != nil {
+		return store.BotMemory{}, err
+	}
+	cur, err := s.getMemoryForBot(ctx, owner, botID, memoryID)
+	if err != nil {
+		return store.BotMemory{}, err
+	}
+	if !cur.DeletedAt.Valid {
+		return cur, nil
+	}
+	restored, err := s.q.RestoreBotMemory(ctx, memoryID)
+	if err != nil {
+		return store.BotMemory{}, err
+	}
+	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventMemoryRestore, BotMemoryActorOwner, "memory", "",
+		nil, cur.Kind, "", cur.Version, BotAuditOutcomeAllowed, "", map[string]any{
+			"memory_id": cur.ID, "scope": cur.Scope, "scope_id": cur.ScopeID,
+		})
+	return restored, nil
+}
+
 // List returns memories for a Bot, filtered in Go so the API can expose active
 // rows by default and inactive rows for auditing/management.
 func (s *BotMemoryService) List(ctx context.Context, owner OwnerRef, botID int64, filter BotMemoryListFilter) ([]store.BotMemory, error) {

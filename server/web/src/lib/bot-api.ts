@@ -9,7 +9,11 @@ import type {
   BotAssetVersion,
   BotAuditEvent,
   BotMemory,
+  BotMemoryListParams,
   BotMemoryScope,
+  BotMemoryUpkeepResult,
+  BotMemoryVersion,
+  BotMemoryVersionDiff,
   BotMemoryWriteResponse,
   BotMainOpenResponse,
   BotMainResetResponse,
@@ -121,7 +125,19 @@ export const botAssetApi = {
 };
 
 export const botMemoryApi = {
-  list: (botId: number | string) => api.get<BotMemory[]>(`/bots/${botId}/memories`),
+  list: (botId: number | string, params?: BotMemoryListParams) => {
+    const query: Record<string, string | number | boolean | undefined> = {};
+    if (params?.scope) query.scope = params.scope;
+    if (params?.scope_id !== undefined) query.scope_id = params.scope_id;
+    if (params?.q) query.q = params.q;
+    if (params?.include_inactive !== undefined) query.include_inactive = params.include_inactive;
+    if (params?.include_deleted !== undefined) query.include_deleted = params.include_deleted;
+    if (params?.include_superseded !== undefined) query.include_superseded = params.include_superseded;
+    if (params?.limit !== undefined) query.limit = params.limit;
+    return api.get<BotMemory[]>(`/bots/${botId}/memories`, {
+      params: Object.keys(query).length > 0 ? query : undefined,
+    });
+  },
   create: (
     botId: number | string,
     input: {
@@ -139,4 +155,16 @@ export const botMemoryApi = {
     }),
   remove: (botId: number | string, memoryId: number, confirm = false) =>
     api.delete<void>(`/bots/${botId}/memories/${memoryId}${confirm ? '?confirm=1' : ''}`),
+  restore: (botId: number | string, memoryId: number) =>
+    api.post<BotMemory>(`/bots/${botId}/memories/${memoryId}/restore`, {}),
+  runUpkeep: (botId: number | string) =>
+    api.post<BotMemoryUpkeepResult>(`/bots/${botId}/memory-upkeep/run`, {}),
+  listVersions: (botId: number | string) =>
+    api.get<BotMemoryVersion[]>(`/bots/${botId}/memory-versions`),
+  getVersion: (botId: number | string, versionId: number) =>
+    api.get<BotMemoryVersion>(`/bots/${botId}/memory-versions/${versionId}`),
+  diffVersion: (botId: number | string, versionId: number) =>
+    api.get<BotMemoryVersionDiff>(`/bots/${botId}/memory-versions/${versionId}/diff`),
+  undoVersion: (botId: number | string, versionId: number) =>
+    api.post<BotMemoryUpkeepResult>(`/bots/${botId}/memory-versions/${versionId}/undo`, {}),
 };

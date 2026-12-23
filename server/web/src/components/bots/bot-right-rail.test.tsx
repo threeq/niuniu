@@ -29,6 +29,7 @@ vi.mock('@/lib/hooks/use-bots', () => ({
   useBotPendingAssetVersions: () => ({ data: [] }),
   useBotAuditEvents: () => ({ data: [] }),
   useBotMemories: () => ({ data: railData.memories, isLoading: false }),
+  useBotMemoryVersions: () => ({ data: [] }),
   useCreateBotAsset: () => noopMutation(),
   useUpdateBotAsset: () => noopMutation(),
   useRollbackBotAsset: () => noopMutation(),
@@ -36,6 +37,9 @@ vi.mock('@/lib/hooks/use-bots', () => ({
   useRejectBotAssetVersion: () => noopMutation(),
   useCreateBotMemory: () => noopMutation(),
   useDeleteBotMemory: () => noopMutation(),
+  useRestoreBotMemory: () => noopMutation(),
+  useRunBotMemoryUpkeep: () => noopMutation(),
+  useUndoBotMemoryVersion: () => noopMutation(),
 }));
 
 vi.mock('./bot-form-dialog', () => ({

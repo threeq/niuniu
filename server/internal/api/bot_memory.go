@@ -303,6 +303,32 @@ func (h *BotHandler) DeleteMemory(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"deleted": true})
 }
 
+// RestoreMemory POST /api/bots/:id/memories/:memoryId/restore
+func (h *BotHandler) RestoreMemory(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	memoryID, ok := parseBotIDParam(c, "memoryId")
+	if !ok {
+		return
+	}
+	svc, ok := h.memorySvc(c)
+	if !ok {
+		return
+	}
+	m, err := svc.Restore(c.Request.Context(), owner, botID, memoryID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotMemoryResponse(m))
+}
+
 // MemoryChain GET /api/bots/:id/memories/:memoryId/chain
 func (h *BotHandler) MemoryChain(c *gin.Context) {
 	owner, _, ok := h.resolveOwner(c, false)

@@ -242,7 +242,60 @@
     "deleted": "Memory deleted",
     "deleteFailed": "Failed to delete memory",
     "confirmDeleteTitle": "Delete user memory?",
-    "confirmDeleteDesc": "Deleting a user-scope memory requires owner confirmation."
+    "confirmDeleteDesc": "Deleting a user-scope memory requires owner confirmation.",
+    "scopeLabel": "Memory scope",
+    "scopeIdPlaceholder": "Select target",
+    "scopeId": {
+      "project": "Linked project",
+      "run": "Linked run",
+      "user": "User ID (blank for current owner)",
+      "userPlaceholder": "Blank uses current owner"
+    },
+    "scopeIdRequired": "Select or enter a scope target",
+    "kindLabel": "Memory kind",
+    "kindPlaceholder": "Kind (default note; core for core memory)",
+    "searchPlaceholder": "Search memories...",
+    "searchLabel": "Search memories",
+    "filterScopeLabel": "Filter by scope",
+    "allScopes": "All scopes",
+    "showInactive": "Show deleted / inactive / superseded",
+    "count": "{{total}} total, {{active}} active",
+    "status": {
+      "active": "Active",
+      "expired": "Expired",
+      "deleted": "Deleted",
+      "superseded": "Superseded"
+    },
+    "confidenceLabel": "Confidence",
+    "sourceLabel": "Source",
+    "expiresAt": "Expires",
+    "coreProtected": "Core memory protected",
+    "coreProtectedHint": "Core memory is protected and cannot be deleted or modified.",
+    "restore": "Restore memory",
+    "restored": "Memory restored",
+    "restoreFailed": "Failed to restore memory",
+    "createdDedup": "Equivalent memory already exists; merged",
+    "upkeepTitle": "Memory Upkeep",
+    "upkeepDesc": "Tool-less periodic maintenance: summarize, merge, deduplicate and expire. Every change creates a version that can be undone.",
+    "runUpkeep": "Run upkeep",
+    "upkeepRunning": "Running...",
+    "upkeepDone": "Memory upkeep finished",
+    "upkeepNoChange": "No memory changes needed",
+    "upkeepFailed": "Memory upkeep failed",
+    "upkeepSummary": "Scanned {{scanned}} · Expired {{expired}} · Merged {{merged}} · Active {{active}}",
+    "versionsEmpty": "No upkeep versions yet.",
+    "versionKind": {
+      "upkeep": "Upkeep",
+      "undo": "Undo"
+    },
+    "viewDiff": "Diff",
+    "hideDiff": "Hide diff",
+    "diffFailed": "Failed to load diff",
+    "noDiff": "No content change",
+    "undo": "Undo",
+    "undone": "Undone; created version v{{version}}",
+    "undoFailed": "Undo failed",
+    "undoNoop": "Nothing to restore"
   },
   "asset": {
     "description": "Operational-layer assets: SOUL-learned, Skills, SOPs, policies and prompts. Every change is versioned, audited and rollback-able; locked assets cannot be edited by the bot.",
@@ -296,12 +349,33 @@
       "asset_pending_proposed": "Proposal from untrusted source",
       "asset_pending_approved": "Proposal approved",
       "asset_pending_rejected": "Proposal rejected",
-      "asset_eval": "Evaluation"
+      "asset_eval": "Evaluation",
+      "memory_upkeep": "Memory upkeep",
+      "memory_upkeep_undo": "Memory upkeep undone",
+      "memory_delete": "Memory deleted",
+      "memory_restore": "Memory restored"
     },
     "outcome": {
       "allowed": "Allowed",
       "denied": "Denied",
       "pending": "Pending"
-    }
+    },
+    "authorLabel": "Author",
+    "sourceLabel": "Source",
+    "evalLabel": "Eval",
+    "hideDiff": "Hide diff",
+    "evalStatus": {
+      "not_run": "Not run",
+      "passed": "Passed",
+      "failed": "Failed",
+      "skipped": "Skipped"
+    },
+    "versionStatus": {
+      "applied": "Applied",
+      "pending": "Pending",
+      "rejected": "Rejected",
+      "failed": "Eval failed"
+    },
+    "evalFailedHint": "Evaluation failed; previous version kept."
   }
 }

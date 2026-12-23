@@ -764,6 +764,7 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/memories/:memoryId", s.botHandler.GetMemory)
 		bots.PATCH("/:id/memories/:memoryId", s.botHandler.UpdateMemory)
 		bots.DELETE("/:id/memories/:memoryId", s.botHandler.DeleteMemory)
+		bots.POST("/:id/memories/:memoryId/restore", s.botHandler.RestoreMemory)
 		bots.GET("/:id/memories/:memoryId/chain", s.botHandler.MemoryChain)
 		bots.POST("/:id/memory-expire", s.botHandler.ExpireMemories)
 		bots.POST("/:id/memory-retrieve", s.botHandler.RetrieveMemories)
