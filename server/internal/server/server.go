@@ -68,6 +68,8 @@ type Server struct {
 	botConnectorSvc         *service.BotConnectorService
 	botSkillSvc             *service.BotSkillService
 	botPolicySvc            *service.BotPolicyService
+	botSafetySvc            *service.BotSafetyService
+	botObservabilitySvc     *service.BotObservabilityService
 	projectBlueprintSvc     *service.ProjectBlueprintService
 	repositorySvc           *service.RepositoryService
 	issueActivitySvc        *service.IssueActivityService
@@ -536,6 +538,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botAutomationSvc.SetEventBus(s.eventBus)
 	s.botAutomationSvc.SetAssetService(s.botAssetSvc)
 	s.botAutomationSvc.SetApprovalService(s.askUserService)
+	s.botSafetySvc = service.NewBotSafetyService(s.queries, db, s.botSvc, s.botAssetSvc, s.botAutomationSvc)
+	s.botObservabilitySvc = service.NewBotObservabilityService(s.queries, db)
 	s.botContextSvc = service.NewBotContextService(s.queries, s.botMemorySvc)
 	s.botContextSvc.SetAssetResolver(s.botAssetSvc.ContextResolver())
 	s.repositorySvc = service.NewRepositoryService(s.queries, db, authz, s.cfg.DataDir)
@@ -799,6 +803,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botHandler.Connectors = s.botConnectorSvc
 	s.botHandler.Skills = s.botSkillSvc
 	s.botHandler.Policy = s.botPolicySvc
+	s.botHandler.Observability = s.botObservabilitySvc
+	s.botHandler.Safety = s.botSafetySvc
 	s.repositoryHandler = api.NewRepositoryHandler(s.repositorySvc)
 	s.repositoryHandler.Authz = authz
 	s.repositoryHandler.DB = db
@@ -2059,6 +2065,10 @@ func (s *Server) BotConnectorSvc() *service.BotConnectorService { return s.botCo
 func (s *Server) BotSkillSvc() *service.BotSkillService { return s.botSkillSvc }
 
 func (s *Server) BotPolicySvc() *service.BotPolicyService { return s.botPolicySvc }
+
+func (s *Server) BotSafetySvc() *service.BotSafetyService { return s.botSafetySvc }
+
+func (s *Server) BotObservabilitySvc() *service.BotObservabilityService { return s.botObservabilitySvc }
 
 // BotMemorySvc exposes the four-scope memory and upkeep service for tests.
 func (s *Server) BotMemorySvc() *service.BotMemoryService { return s.botMemorySvc }

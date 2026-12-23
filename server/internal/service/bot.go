@@ -800,6 +800,7 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 	if err != nil {
 		return store.Bot{}, err
 	}
+	orig := bot
 	oldDefault := bot.DefaultProjectID
 	defaultChanged := false
 
@@ -887,6 +888,43 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 	}
 	if err := tx.Commit(); err != nil {
 		return store.Bot{}, err
+	}
+	changed := make([]string, 0, 6)
+	if orig.Name != updated.Name {
+		changed = append(changed, "name")
+	}
+	if orig.Description != updated.Description {
+		changed = append(changed, "description")
+	}
+	if orig.Avatar != updated.Avatar {
+		changed = append(changed, "avatar")
+	}
+	if orig.Settings != updated.Settings {
+		changed = append(changed, "settings")
+	}
+	if (orig.DefaultProjectID.Valid != updated.DefaultProjectID.Valid) ||
+		(orig.DefaultProjectID.Valid && orig.DefaultProjectID.Int64 != updated.DefaultProjectID.Int64) {
+		changed = append(changed, "default_project_id")
+	}
+	if orig.MainWorkspaceID != updated.MainWorkspaceID {
+		changed = append(changed, "main_workspace_id")
+	}
+	if len(changed) > 0 {
+		_, _ = appendBotAuditEvent(ctx, s.q, updated, BotAuditEventBotConfigUpdate, BotAssetActorOwner,
+			BotAssetSourceOwnerEdit, "", nil, "", "", 0, BotAuditOutcomeAllowed, "",
+			map[string]any{"changed_fields": changed})
+	}
+	if orig.Status != updated.Status {
+		eventType := BotAuditEventBotConfigUpdate
+		switch {
+		case updated.Status == BotStatusPaused:
+			eventType = BotAuditEventBotPause
+		case orig.Status == BotStatusPaused && updated.Status == BotStatusActive:
+			eventType = BotAuditEventBotResume
+		}
+		_, _ = appendBotAuditEvent(ctx, s.q, updated, eventType, BotAssetActorOwner,
+			BotAssetSourceOwnerEdit, "", nil, "", "", 0, BotAuditOutcomeAllowed, "",
+			map[string]any{"previous_status": orig.Status, "status": updated.Status})
 	}
 	return updated, nil
 }
@@ -1129,6 +1167,14 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	if err != nil {
 		return store.BotTask{}, err
 	}
+	if blocked, kerr := isBotKillSwitchEnabled(ctx, s.db, in.Owner); kerr != nil {
+		return store.BotTask{}, kerr
+	} else if blocked {
+		_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventKillSwitchBlocked, BotAssetActorOwner,
+			"task", in.SourceRef, nil, "task", "", 0, BotAuditOutcomeDenied, "kill switch enabled",
+			map[string]any{"action": "task_create", "title": strings.TrimSpace(in.Title)})
+		return store.BotTask{}, ErrBotKillSwitchEnabled
+	}
 	taskType := in.TaskType
 	if taskType == "" {
 		taskType = BotTaskTypeAgent
@@ -1263,6 +1309,15 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		}
 		return store.BotTask{}, err
 	}
+	actor := BotAssetActorOwner
+	if source == BotTaskSourceBot || source == BotTaskSourceAutomation {
+		actor = BotAssetActorBot
+	}
+	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventTaskCreate, actor, source, in.SourceRef, nil,
+		"task", "", 0, BotAuditOutcomeAllowed, "", map[string]any{
+			"task_id": task.ID, "task_type": task.TaskType, "title": task.Title,
+			"project_id": nullableBotInt64(task.ProjectID), "source": source,
+		})
 	return task, nil
 }
 
@@ -1481,11 +1536,31 @@ func (s *BotService) UpdateBotTask(ctx context.Context, owner OwnerRef, botID, t
 	if err := tx.Commit(); err != nil {
 		return store.BotTask{}, err
 	}
-	if in.Status != nil && updated.Status != cur.Status && s.notifier != nil {
-		bot, berr := s.getBotForOwner(ctx, owner, botID)
-		if berr == nil {
-			s.notifier.NotifyBotTaskProgress(ctx, owner, bot, updated, "status_changed")
+	bot, berr := s.getBotForOwner(ctx, owner, botID)
+	if berr == nil {
+		changed := make([]string, 0, 4)
+		if cur.Title != updated.Title {
+			changed = append(changed, "title")
 		}
+		if cur.Status != updated.Status {
+			changed = append(changed, "status")
+		}
+		if cur.ProjectID != updated.ProjectID {
+			changed = append(changed, "project_id")
+		}
+		if cur.Metadata != updated.Metadata {
+			changed = append(changed, "metadata")
+		}
+		if len(changed) > 0 {
+			_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventTaskUpdate, BotAssetActorOwner,
+				"task", "", nil, "task", "", 0, BotAuditOutcomeAllowed, "", map[string]any{
+					"task_id": updated.ID, "changed_fields": changed,
+					"previous_status": cur.Status, "status": updated.Status,
+				})
+		}
+	}
+	if in.Status != nil && updated.Status != cur.Status && s.notifier != nil && berr == nil {
+		s.notifier.NotifyBotTaskProgress(ctx, owner, bot, updated, "status_changed")
 	}
 	return updated, nil
 }
@@ -1527,13 +1602,23 @@ func (s *BotService) SetBotTaskWorkspace(ctx context.Context, owner OwnerRef, bo
 }
 
 func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, taskID int64) error {
-	if _, err := s.getBotForOwner(ctx, owner, botID); err != nil {
+	bot, err := s.getBotForOwner(ctx, owner, botID)
+	if err != nil {
 		return err
 	}
-	if _, err := s.getTaskForBot(ctx, owner, botID, taskID); err != nil {
+	task, err := s.getTaskForBot(ctx, owner, botID, taskID)
+	if err != nil {
 		return err
 	}
-	return s.q.DeleteBotTask(ctx, taskID)
+	if err := s.q.DeleteBotTask(ctx, taskID); err != nil {
+		return err
+	}
+	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventTaskDelete, BotAssetActorOwner,
+		"task", "", nil, "task", "", 0, BotAuditOutcomeAllowed, "", map[string]any{
+			"task_id": task.ID, "task_type": task.TaskType, "title": task.Title,
+			"project_id": nullableBotInt64(task.ProjectID), "status": task.Status,
+		})
+	return nil
 }
 
 type CreateBotRunInput struct {
@@ -1553,6 +1638,17 @@ func (s *BotService) CreateBotRun(ctx context.Context, in CreateBotRunInput) (st
 	bot, err := s.getBotForOwner(ctx, in.Owner, in.BotID)
 	if err != nil {
 		return store.BotRun{}, err
+	}
+	if blocked, kerr := isBotKillSwitchEnabled(ctx, s.db, in.Owner); kerr != nil {
+		return store.BotRun{}, kerr
+	} else if blocked {
+		_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventKillSwitchBlocked, BotAssetActorOwner,
+			"run", in.TriggerRef, nil, "run", "", 0, BotAuditOutcomeDenied, "kill switch enabled",
+			map[string]any{"action": "run_create", "trigger_type": in.TriggerType})
+		return store.BotRun{}, ErrBotKillSwitchEnabled
+	}
+	if bot.Status != BotStatusActive {
+		return store.BotRun{}, ErrBotPolicyBotInactive
 	}
 	trigger := in.TriggerType
 	if trigger == "" {

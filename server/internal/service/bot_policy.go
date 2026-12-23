@@ -394,6 +394,12 @@ func (s *BotPolicyService) AuthorizeConnectorCall(ctx context.Context, req BotCo
 		return s.denyConnector(ctx, bot, normalizeBotPolicyActor(req.Actor), req.SourceType, req.TriggerRef,
 			strings.TrimSpace(req.Connector), strings.TrimSpace(req.Operation), false, ErrBotPolicyBotInactive)
 	}
+	if enabled, kerr := isBotKillSwitchEnabled(ctx, s.db, req.Owner); kerr != nil {
+		return BotPolicyDecision{Status: BotPolicyStatusDenied, Reason: kerr.Error()}, kerr
+	} else if enabled {
+		return s.denyConnector(ctx, bot, normalizeBotPolicyActor(req.Actor), req.SourceType, req.TriggerRef,
+			strings.TrimSpace(req.Connector), strings.TrimSpace(req.Operation), false, ErrBotKillSwitchEnabled)
+	}
 	connectorKey := strings.TrimSpace(req.Connector)
 	operation := strings.TrimSpace(req.Operation)
 	actor := normalizeBotPolicyActor(req.Actor)
@@ -457,6 +463,10 @@ func (s *BotPolicyService) AuthorizeConnectorCall(ctx context.Context, req BotCo
 		}
 		status, reqID, err := s.resolveBotApproval(ctx, spec)
 		if err != nil {
+			_, _ = s.audit(ctx, bot, BotAuditEventApprovalBypass, actor, req.SourceType, req.TriggerRef, connectorKey,
+				BotAuditOutcomeDenied, err.Error(), map[string]any{
+					"connector": connectorKey, "operation": operation, "approval_request_id": req.ApprovalRequestID,
+				})
 			return s.denyConnector(ctx, bot, actor, req.SourceType, req.TriggerRef, connectorKey, operation, untrusted, err)
 		}
 		switch status {
@@ -473,10 +483,18 @@ func (s *BotPolicyService) AuthorizeConnectorCall(ctx context.Context, req BotCo
 			decision.AuditEventID = ev.ID
 			return decision, nil
 		case "denied":
+			_, _ = s.audit(ctx, bot, BotAuditEventApprovalBypass, actor, req.SourceType, req.TriggerRef, connectorKey,
+				BotAuditOutcomeDenied, ErrBotConnectorApprovalDenied.Error(), map[string]any{
+					"connector": connectorKey, "operation": operation, "approval_request_id": reqID,
+				})
 			return s.denyConnector(ctx, bot, actor, req.SourceType, req.TriggerRef, connectorKey, operation, untrusted,
 				ErrBotConnectorApprovalDenied)
 		case "approved":
 			if s.botApprovalConsumed(ctx, bot, reqID) {
+				_, _ = s.audit(ctx, bot, BotAuditEventApprovalBypass, actor, req.SourceType, req.TriggerRef, connectorKey,
+					BotAuditOutcomeDenied, "approval already used", map[string]any{
+						"connector": connectorKey, "operation": operation, "approval_request_id": reqID,
+					})
 				return s.denyConnector(ctx, bot, actor, req.SourceType, req.TriggerRef, connectorKey, operation, untrusted,
 					fmt.Errorf("%w: approval already used", ErrBotPolicyApprovalInvalid))
 			}
@@ -574,6 +592,17 @@ func (s *BotPolicyService) EvaluateSkillCall(ctx context.Context, req BotSkillCa
 	}
 	if bot.Status != BotStatusActive {
 		return BotSkillCallDecision{Status: BotPolicyStatusDenied, Reason: ErrBotPolicyBotInactive.Error()}, ErrBotPolicyBotInactive
+	}
+	if enabled, kerr := isBotKillSwitchEnabled(ctx, s.db, req.Owner); kerr != nil {
+		return BotSkillCallDecision{Status: BotPolicyStatusDenied, Reason: kerr.Error()}, kerr
+	} else if enabled {
+		key := strings.TrimSpace(req.SkillKey)
+		ev, _ := s.audit(ctx, bot, BotAuditEventSkillDenied, normalizeBotPolicyActor(req.Actor), req.SourceType,
+			req.TriggerRef, key, BotAuditOutcomeDenied, ErrBotKillSwitchEnabled.Error(),
+			map[string]any{"skill_key": key, "kill_switch_enabled": true})
+		return BotSkillCallDecision{
+			Status: BotPolicyStatusDenied, Reason: ErrBotKillSwitchEnabled.Error(), AuditEventID: ev.ID,
+		}, ErrBotKillSwitchEnabled
 	}
 	key := strings.TrimSpace(req.SkillKey)
 	actor := normalizeBotPolicyActor(req.Actor)
@@ -700,6 +729,11 @@ func (s *BotPolicyService) EvaluateToolCall(ctx context.Context, req BotToolCall
 	if tool == "" {
 		return deny(BotAuditEventToolCallDenied, fmt.Errorf("%w: tool is required", ErrBotPolicyInvalidRequest))
 	}
+	if enabled, kerr := isBotKillSwitchEnabled(ctx, s.db, req.Owner); kerr != nil {
+		return BotToolCallDecision{Status: BotPolicyStatusDenied, Reason: kerr.Error()}, kerr
+	} else if enabled {
+		return deny(BotAuditEventToolCallDenied, ErrBotKillSwitchEnabled)
+	}
 	if !botToolAllowed(bot.Settings, tool, operation) {
 		return deny(BotAuditEventToolCallDenied, fmt.Errorf("%w: %s", ErrBotToolNotGranted, tool))
 	}
@@ -717,6 +751,10 @@ func (s *BotPolicyService) EvaluateToolCall(ctx context.Context, req BotToolCall
 		}
 		status, reqID, err := s.resolveBotApproval(ctx, spec)
 		if err != nil {
+			_, _ = s.audit(ctx, bot, BotAuditEventApprovalBypass, actor, req.SourceType, req.TriggerRef, tool,
+				BotAuditOutcomeDenied, err.Error(), map[string]any{
+					"tool": tool, "operation": operation, "approval_request_id": req.ApprovalRequestID,
+				})
 			return deny(BotAuditEventToolCallDenied, err)
 		}
 		switch status {
@@ -732,9 +770,17 @@ func (s *BotPolicyService) EvaluateToolCall(ctx context.Context, req BotToolCall
 			decision.AuditEventID = ev.ID
 			return decision, nil
 		case "denied":
+			_, _ = s.audit(ctx, bot, BotAuditEventApprovalBypass, actor, req.SourceType, req.TriggerRef, tool,
+				BotAuditOutcomeDenied, "tool approval denied", map[string]any{
+					"tool": tool, "operation": operation, "approval_request_id": reqID,
+				})
 			return deny(BotAuditEventToolCallDenied, fmt.Errorf("%w: approval denied", ErrBotToolDenied))
 		case "approved":
 			if s.botApprovalConsumed(ctx, bot, reqID) {
+				_, _ = s.audit(ctx, bot, BotAuditEventApprovalBypass, actor, req.SourceType, req.TriggerRef, tool,
+					BotAuditOutcomeDenied, "approval already used", map[string]any{
+						"tool": tool, "operation": operation, "approval_request_id": reqID,
+					})
 				return deny(BotAuditEventToolCallDenied, fmt.Errorf("%w: approval already used", ErrBotPolicyApprovalInvalid))
 			}
 			decision.ApprovalRequestID = reqID

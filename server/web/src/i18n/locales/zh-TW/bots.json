@@ -41,6 +41,14 @@
     "type": {
       "agent": "Agent",
       "terminal": "Terminal"
+    },
+    "run": {
+      "queued": "排隊中",
+      "running": "執行中",
+      "waiting_human": "待人工處理",
+      "done": "已完成",
+      "failed": "失敗",
+      "cancelled": "已取消"
     }
   },
   "source": {
@@ -199,7 +207,10 @@
     "memoryPlaceholder": "記憶管理將在 Phase 2 開放。",
     "automationPlaceholder": "自動化將在 Phase 3 開放。",
     "connectionsPlaceholder": "連線與 IM 繫結將在 Phase 4 開放。",
-    "versionsPlaceholder": "版本與自修改日誌將在 Phase 2 開放。"
+    "versionsPlaceholder": "版本與自修改日誌將在 Phase 2 開放。",
+    "stats": "統計",
+    "evaluation": "評估",
+    "security": "安全審計"
   },
   "overview": {
     "title": "Bot 概覽",
@@ -699,5 +710,129 @@
       "projectRequired": "專案作用域的 Skill 需要填寫專案 ID。",
       "generic": "操作失敗。"
     }
+  },
+  "observability": {
+    "description": "任務與執行統計：成功率、耗時、成本、token 與失敗原因，並支援按專案維度彙總。",
+    "loading": "正在載入統計…",
+    "empty": "暫無統計資料。",
+    "projectFilter": "按專案篩選",
+    "allProjects": "全部專案",
+    "refresh": "重新整理",
+    "totalRuns": "執行次數",
+    "completedFailed": "完成 {{completed}} · 失敗 {{failed}}",
+    "successRate": "成功率",
+    "avgDuration": "平均耗時",
+    "p95Duration": "P95 {{value}}",
+    "cost": "總成本",
+    "avgCost": "平均 {{value}}",
+    "tokens": "Token",
+    "tokenBreakdown": "輸入 {{input}} · 輸出 {{output}}",
+    "tasks": "任務",
+    "taskSuccessRate": "成功率 {{value}}",
+    "statusBreakdown": "執行狀態",
+    "failureReasons": "失敗原因",
+    "noFailures": "暫無失敗記錄。",
+    "byProject": "專案維度",
+    "noProjects": "暫無專案活動。",
+    "generatedAt": "更新於 {{time}}",
+    "runsCount": "{{count}} 次執行",
+    "tasksCount": "{{count}} 個任務"
+  },
+  "evaluation": {
+    "description": "自修改效果評估：Eval 結果、記憶命中、回滾次數與異常修改告警。",
+    "window": "評估視窗",
+    "windowDays": "近 {{count}} 天",
+    "health": "評估健康度",
+    "healthStatus": {
+      "healthy": "健康",
+      "attention": "需關注",
+      "critical": "嚴重"
+    },
+    "alerts": "異常修改告警",
+    "severity": {
+      "info": "提示",
+      "warning": "警告",
+      "critical": "嚴重"
+    },
+    "evalResults": "Eval 結果",
+    "evalPassed": "透過",
+    "evalFailed": "失敗",
+    "passRate": "透過率",
+    "versions": "資產版本",
+    "selfModifications": "Bot 自修改",
+    "ownerModifications": "Owner 修改",
+    "applied": "已生效",
+    "pending": "待審批",
+    "failed": "失敗",
+    "skipped": "已跳過",
+    "memoryHits": "記憶命中",
+    "memoryActive": "有效記憶",
+    "memoryUsed": "已命中記憶",
+    "memoryHitRate": "命中率",
+    "memoryUsedInWindow": "視窗內命中",
+    "lastUsed": "最近命中：{{time}}",
+    "rollbacks": "回滾統計",
+    "rollbackTotal": "回滾總數",
+    "rollbackInWindow": "視窗內回滾",
+    "assetRollbacks": "資產回滾",
+    "emergencyRollbacks": "緊急回滾",
+    "recentEvals": "最近 Eval 結果",
+    "noEvalResults": "暫無 Eval 結果。",
+    "evalStatus": {
+      "passed": "透過",
+      "failed": "失敗",
+      "skipped": "跳過",
+      "not_run": "未執行"
+    }
+  },
+  "security": {
+    "description": "安全審計事件與 Kill switch、暫停 Bot、停止自動化、緊急回滾等應急控制。",
+    "safetyTitle": "應急控制",
+    "killSwitchOn": "Kill switch 已開啟",
+    "killSwitchOff": "Kill switch 已關閉",
+    "automationsEnabled": "自動化 {{enabled}}/{{total}} 啟用",
+    "activeTasks": "{{count}} 個活動任務",
+    "killSwitchReason": "原因：{{reason}}",
+    "killSwitchEnable": "開啟 Kill switch",
+    "killSwitchDisable": "關閉 Kill switch",
+    "pauseBot": "暫停 Bot",
+    "resumeBot": "恢復 Bot",
+    "pauseSuccess": "Bot 已暫停",
+    "resumeSuccess": "Bot 已恢復",
+    "stopAllAutomations": "停止自動化",
+    "emergencyRollback": "緊急回滾",
+    "recentActions": "最近應急操作",
+    "actionFailed": "操作失敗",
+    "auditTitle": "安全審計",
+    "categoryFilter": "按類別篩選",
+    "allCategories": "全部類別",
+    "outcomeFilter": "按結果篩選",
+    "allOutcomes": "全部結果",
+    "outcome": {
+      "allowed": "允許",
+      "denied": "拒絕",
+      "pending": "待處理"
+    },
+    "categories": {
+      "unauthorized_attempt": "越權嘗試",
+      "external_injection": "外部注入觸發",
+      "permission_credential_change": "許可權 / 憑據變更",
+      "approval_bypass": "審批繞過",
+      "task_config_change": "任務 / 配置變更",
+      "safety_control": "應急控制",
+      "other": "其他"
+    },
+    "noEvents": "沒有符合當前篩選條件的審計事件。",
+    "killSwitchConfirmTitle": "確認開啟 Kill switch？",
+    "killSwitchConfirmDesc": "該 Owner 下的所有 Bot 與自動化都將被阻止建立任務、執行自動化、呼叫工具/聯結器以及自修改。",
+    "stopAutomationsConfirmTitle": "確認停止全部自動化？",
+    "stopAutomationsConfirmDesc": "該 Bot 的所有自動化將被停用並從排程器登出。",
+    "emergencyRollbackConfirmTitle": "確認執行緊急回滾？",
+    "emergencyRollbackConfirmDesc": "Bot 自修改的資產將回滾到上一版本，自動化將被停止且 Bot 將被暫停；歷史版本仍會保留。",
+    "confirmAction": "確認",
+    "killSwitchEnableSuccess": "Kill switch 已開啟",
+    "killSwitchDisableSuccess": "Kill switch 已關閉",
+    "stopAutomationsSuccess": "已停止全部自動化",
+    "emergencyRollbackSuccess": "緊急回滾已完成"
   }
 }

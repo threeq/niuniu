@@ -33,6 +33,10 @@ type BotHandler struct {
 	Connectors *service.BotConnectorService
 	Skills     *service.BotSkillService
 	Policy     *service.BotPolicyService
+	// Observability and Safety back the Phase 5 stats, evaluation, security
+	// audit and emergency control endpoints.
+	Observability *service.BotObservabilityService
+	Safety        *service.BotSafetyService
 	// Proxy is optional; when wired, ResetMain also tears down the live
 	// agentproxy session for the main workspace before clearing the DB state.
 	Proxy *agentproxy.AgentProxy
@@ -355,6 +359,10 @@ func writeBotError(c *gin.Context, err error) {
 		errors.Is(err, service.ErrBotSkillScopeDenied),
 		errors.Is(err, service.ErrBotPolicyBotInactive):
 		RespondError(c, http.StatusForbidden, "BOT_POLICY_DENIED", err.Error())
+	case errors.Is(err, service.ErrBotKillSwitchEnabled):
+		RespondError(c, http.StatusForbidden, "BOT_KILL_SWITCH_ENABLED", err.Error())
+	case errors.Is(err, service.ErrBotEmergencyNothingToRevert):
+		RespondError(c, http.StatusConflict, "BOT_EMERGENCY_NOTHING_TO_ROLLBACK", err.Error())
 	case errors.Is(err, service.ErrBotConnectorApprovalRequired):
 		RespondError(c, http.StatusConflict, "BOT_APPROVAL_REQUIRED", err.Error())
 	case errors.Is(err, service.ErrBotPolicyApprovalInvalid):

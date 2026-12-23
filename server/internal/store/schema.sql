@@ -2877,6 +2877,22 @@ CREATE TABLE IF NOT EXISTS bot_memory_versions (
 );
 CREATE INDEX IF NOT EXISTS idx_bot_memory_versions_bot ON bot_memory_versions(bot_id, created_at DESC);
 
+-- Owner-level Bot safety controls (design 2026-12-23 sections 7.1, 8 and 15).
+-- The kill switch is a hard stop enforced server-side by the policy engine,
+-- automation triggers, run/task creation and self-modification gate; every
+-- toggle is also written to the append-only bot_audit_events trail.
+CREATE TABLE IF NOT EXISTS bot_safety_controls (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_type          TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id            INTEGER NOT NULL DEFAULT 0,
+    kill_switch_enabled INTEGER NOT NULL DEFAULT 0 CHECK (kill_switch_enabled IN (0,1)),
+    reason              TEXT NOT NULL DEFAULT '',
+    updated_by          TEXT NOT NULL DEFAULT 'owner',
+    updated_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(owner_type, owner_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_safety_controls_owner ON bot_safety_controls(owner_type, owner_id);
+
 -- Audit rows are append-only: UPDATE is always rejected and a direct DELETE is
 -- rejected while the owning Bot exists. Cascade cleanup on Bot deletion still
 -- succeeds because the parent row is already gone when the child rows go.

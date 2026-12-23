@@ -3,13 +3,16 @@ import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import {
   Activity,
+  BarChart3,
   Bot as BotIcon,
   Brain,
   CalendarClock,
+  FlaskConical,
   GitBranch,
   ListTodo,
   Plug,
   RefreshCw,
+  ShieldAlert,
   SquarePen,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -51,9 +54,23 @@ import { BotAssetsPanel } from './bot-assets-panel';
 import { BotConnectionsPanel } from './bot-connections-panel';
 import { BotMemoryPanel } from './bot-memory-panel';
 import { BotAutomationsPanel } from './bot-automations-panel';
+import { BotStatsPanel } from './bot-stats-panel';
+import { BotEvaluationPanel } from './bot-evaluation-panel';
+import { BotSecurityPanel } from './bot-security-panel';
 import { CreateBotTaskDialog } from './create-bot-task-dialog';
 
-type RailPanel = 'overview' | 'tasks' | 'memory' | 'automation' | 'connections' | 'runs' | 'versions' | null;
+type RailPanel =
+  | 'overview'
+  | 'tasks'
+  | 'memory'
+  | 'automation'
+  | 'connections'
+  | 'runs'
+  | 'versions'
+  | 'stats'
+  | 'evaluation'
+  | 'security'
+  | null;
 
 interface BotRightRailProps {
   bot: Bot;
@@ -107,6 +124,9 @@ export function BotRightRail({ bot, isMain = false, className }: BotRightRailPro
     { id: 'connections', icon: Plug, labelKey: 'rail.connections' },
     { id: 'runs', icon: Activity, labelKey: 'rail.runs' },
     { id: 'versions', icon: GitBranch, labelKey: 'rail.versions' },
+    { id: 'stats', icon: BarChart3, labelKey: 'rail.stats' },
+    { id: 'evaluation', icon: FlaskConical, labelKey: 'rail.evaluation' },
+    { id: 'security', icon: ShieldAlert, labelKey: 'rail.security' },
   ];
 
   return (
@@ -388,6 +408,51 @@ export function BotRightRail({ bot, isMain = false, className }: BotRightRailPro
           </SheetHeader>
           <div className="mt-4">
             <BotAutomationsPanel botId={bot.id} />
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={panel === 'stats'}
+        onOpenChange={(open) => setPanel(open ? 'stats' : null)}
+      >
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>{t('rail.stats')}</SheetTitle>
+            <SheetDescription>{t('observability.description')}</SheetDescription>
+          </SheetHeader>
+          <div className="mt-4">
+            <BotStatsPanel botId={bot.id} />
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={panel === 'evaluation'}
+        onOpenChange={(open) => setPanel(open ? 'evaluation' : null)}
+      >
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>{t('rail.evaluation')}</SheetTitle>
+            <SheetDescription>{t('evaluation.description')}</SheetDescription>
+          </SheetHeader>
+          <div className="mt-4">
+            <BotEvaluationPanel botId={bot.id} />
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={panel === 'security'}
+        onOpenChange={(open) => setPanel(open ? 'security' : null)}
+      >
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>{t('rail.security')}</SheetTitle>
+            <SheetDescription>{t('security.description')}</SheetDescription>
+          </SheetHeader>
+          <div className="mt-4">
+            <BotSecurityPanel botId={bot.id} />
           </div>
         </SheetContent>
       </Sheet>

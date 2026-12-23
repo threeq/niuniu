@@ -41,6 +41,14 @@
     "type": {
       "agent": "Agent",
       "terminal": "Terminal"
+    },
+    "run": {
+      "queued": "排队中",
+      "running": "运行中",
+      "waiting_human": "待人工处理",
+      "done": "已完成",
+      "failed": "失败",
+      "cancelled": "已取消"
     }
   },
   "source": {
@@ -199,7 +207,10 @@
     "memoryPlaceholder": "记忆管理将在 Phase 2 开放。",
     "automationPlaceholder": "自动化将在 Phase 3 开放。",
     "connectionsPlaceholder": "连接与 IM 绑定将在 Phase 4 开放。",
-    "versionsPlaceholder": "版本与自修改日志将在 Phase 2 开放。"
+    "versionsPlaceholder": "版本与自修改日志将在 Phase 2 开放。",
+    "stats": "统计",
+    "evaluation": "评估",
+    "security": "安全审计"
   },
   "overview": {
     "title": "Bot 概览",
@@ -699,5 +710,129 @@
       "projectRequired": "项目作用域的 Skill 需要填写项目 ID。",
       "generic": "操作失败。"
     }
+  },
+  "observability": {
+    "description": "任务与运行统计：成功率、耗时、成本、token 与失败原因，并支持按项目维度汇总。",
+    "loading": "正在加载统计…",
+    "empty": "暂无统计数据。",
+    "projectFilter": "按项目筛选",
+    "allProjects": "全部项目",
+    "refresh": "刷新",
+    "totalRuns": "运行次数",
+    "completedFailed": "完成 {{completed}} · 失败 {{failed}}",
+    "successRate": "成功率",
+    "avgDuration": "平均耗时",
+    "p95Duration": "P95 {{value}}",
+    "cost": "总成本",
+    "avgCost": "平均 {{value}}",
+    "tokens": "Token",
+    "tokenBreakdown": "输入 {{input}} · 输出 {{output}}",
+    "tasks": "任务",
+    "taskSuccessRate": "成功率 {{value}}",
+    "statusBreakdown": "运行状态",
+    "failureReasons": "失败原因",
+    "noFailures": "暂无失败记录。",
+    "byProject": "项目维度",
+    "noProjects": "暂无项目活动。",
+    "generatedAt": "更新于 {{time}}",
+    "runsCount": "{{count}} 次运行",
+    "tasksCount": "{{count}} 个任务"
+  },
+  "evaluation": {
+    "description": "自修改效果评估：Eval 结果、记忆命中、回滚次数与异常修改告警。",
+    "window": "评估窗口",
+    "windowDays": "近 {{count}} 天",
+    "health": "评估健康度",
+    "healthStatus": {
+      "healthy": "健康",
+      "attention": "需关注",
+      "critical": "严重"
+    },
+    "alerts": "异常修改告警",
+    "severity": {
+      "info": "提示",
+      "warning": "警告",
+      "critical": "严重"
+    },
+    "evalResults": "Eval 结果",
+    "evalPassed": "通过",
+    "evalFailed": "失败",
+    "passRate": "通过率",
+    "versions": "资产版本",
+    "selfModifications": "Bot 自修改",
+    "ownerModifications": "Owner 修改",
+    "applied": "已生效",
+    "pending": "待审批",
+    "failed": "失败",
+    "skipped": "已跳过",
+    "memoryHits": "记忆命中",
+    "memoryActive": "有效记忆",
+    "memoryUsed": "已命中记忆",
+    "memoryHitRate": "命中率",
+    "memoryUsedInWindow": "窗口内命中",
+    "lastUsed": "最近命中：{{time}}",
+    "rollbacks": "回滚统计",
+    "rollbackTotal": "回滚总数",
+    "rollbackInWindow": "窗口内回滚",
+    "assetRollbacks": "资产回滚",
+    "emergencyRollbacks": "紧急回滚",
+    "recentEvals": "最近 Eval 结果",
+    "noEvalResults": "暂无 Eval 结果。",
+    "evalStatus": {
+      "passed": "通过",
+      "failed": "失败",
+      "skipped": "跳过",
+      "not_run": "未运行"
+    }
+  },
+  "security": {
+    "description": "安全审计事件与 Kill switch、暂停 Bot、停止自动化、紧急回滚等应急控制。",
+    "safetyTitle": "应急控制",
+    "killSwitchOn": "Kill switch 已开启",
+    "killSwitchOff": "Kill switch 已关闭",
+    "automationsEnabled": "自动化 {{enabled}}/{{total}} 启用",
+    "activeTasks": "{{count}} 个活动任务",
+    "killSwitchReason": "原因：{{reason}}",
+    "killSwitchEnable": "开启 Kill switch",
+    "killSwitchDisable": "关闭 Kill switch",
+    "pauseBot": "暂停 Bot",
+    "resumeBot": "恢复 Bot",
+    "pauseSuccess": "Bot 已暂停",
+    "resumeSuccess": "Bot 已恢复",
+    "stopAllAutomations": "停止自动化",
+    "emergencyRollback": "紧急回滚",
+    "recentActions": "最近应急操作",
+    "actionFailed": "操作失败",
+    "auditTitle": "安全审计",
+    "categoryFilter": "按类别筛选",
+    "allCategories": "全部类别",
+    "outcomeFilter": "按结果筛选",
+    "allOutcomes": "全部结果",
+    "outcome": {
+      "allowed": "允许",
+      "denied": "拒绝",
+      "pending": "待处理"
+    },
+    "categories": {
+      "unauthorized_attempt": "越权尝试",
+      "external_injection": "外部注入触发",
+      "permission_credential_change": "权限 / 凭据变更",
+      "approval_bypass": "审批绕过",
+      "task_config_change": "任务 / 配置变更",
+      "safety_control": "应急控制",
+      "other": "其他"
+    },
+    "noEvents": "没有符合当前筛选条件的审计事件。",
+    "killSwitchConfirmTitle": "确认开启 Kill switch？",
+    "killSwitchConfirmDesc": "该 Owner 下的所有 Bot 与自动化都将被阻止创建任务、执行自动化、调用工具/连接器以及自修改。",
+    "stopAutomationsConfirmTitle": "确认停止全部自动化？",
+    "stopAutomationsConfirmDesc": "该 Bot 的所有自动化将被停用并从调度器注销。",
+    "emergencyRollbackConfirmTitle": "确认执行紧急回滚？",
+    "emergencyRollbackConfirmDesc": "Bot 自修改的资产将回滚到上一版本，自动化将被停止且 Bot 将被暂停；历史版本仍会保留。",
+    "confirmAction": "确认",
+    "killSwitchEnableSuccess": "Kill switch 已开启",
+    "killSwitchDisableSuccess": "Kill switch 已关闭",
+    "stopAutomationsSuccess": "已停止全部自动化",
+    "emergencyRollbackSuccess": "紧急回滚已完成"
   }
 }

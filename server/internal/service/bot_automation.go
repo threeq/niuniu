@@ -471,7 +471,20 @@ func (s *BotAutomationService) Create(ctx context.Context, in CreateBotAutomatio
 		return store.BotAutomation{}, err
 	}
 	s.syncSchedule(auto)
+	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventAutomationCreate, BotAssetActorOwner,
+		BotAssetSourceOwnerEdit, fmt.Sprintf("automation:%d", auto.ID), nil, "", "", auto.Version,
+		BotAuditOutcomeAllowed, "", map[string]any{
+			"automation_id": auto.ID, "name": auto.Name, "enabled": auto.Enabled != 0,
+			"project_id": nullableBotInt64(auto.ProjectID),
+		})
 	return auto, nil
+}
+
+func nullableBotInt64(v sql.NullInt64) any {
+	if !v.Valid {
+		return nil
+	}
+	return v.Int64
 }
 
 func (s *BotAutomationService) List(ctx context.Context, owner OwnerRef, botID int64, filter BotAutomationListFilter) ([]store.BotAutomation, error) {
@@ -568,6 +581,13 @@ func (s *BotAutomationService) Update(ctx context.Context, owner OwnerRef, botID
 		return store.BotAutomation{}, err
 	}
 	s.syncSchedule(updated)
+	if bot, berr := s.bots.getBotForOwner(ctx, owner, botID); berr == nil {
+		_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventAutomationUpdate, BotAssetActorOwner,
+			BotAssetSourceOwnerEdit, fmt.Sprintf("automation:%d", updated.ID), nil, "", "", updated.Version,
+			BotAuditOutcomeAllowed, "", map[string]any{
+				"automation_id": updated.ID, "name": updated.Name, "enabled": updated.Enabled != 0,
+			})
+	}
 	return updated, nil
 }
 
@@ -597,6 +617,15 @@ func (s *BotAutomationService) SetEnabled(ctx context.Context, owner OwnerRef, b
 		return store.BotAutomation{}, err
 	}
 	s.syncSchedule(updated)
+	if bot, berr := s.bots.getBotForOwner(ctx, owner, botID); berr == nil {
+		eventType := BotAuditEventAutomationDisable
+		if enabled {
+			eventType = BotAuditEventAutomationEnable
+		}
+		_, _ = appendBotAuditEvent(ctx, s.q, bot, eventType, BotAssetActorOwner,
+			BotAssetSourceOwnerEdit, fmt.Sprintf("automation:%d", updated.ID), nil, "", "", updated.Version,
+			BotAuditOutcomeAllowed, "", map[string]any{"automation_id": updated.ID, "enabled": enabled})
+	}
 	return updated, nil
 }
 
@@ -611,7 +640,58 @@ func (s *BotAutomationService) Delete(ctx context.Context, owner OwnerRef, botID
 	if s.scheduler != nil {
 		s.scheduler.UnregisterBotAutomation(cur.ID)
 	}
+	if bot, berr := s.bots.getBotForOwner(ctx, owner, botID); berr == nil {
+		_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventAutomationDelete, BotAssetActorOwner,
+			BotAssetSourceOwnerEdit, fmt.Sprintf("automation:%d", cur.ID), nil, "", "", cur.Version,
+			BotAuditOutcomeAllowed, "", map[string]any{"automation_id": cur.ID, "name": cur.Name})
+	}
 	return nil
+}
+
+// StopAllForBot disables every enabled automation of a Bot, unregisters it
+// from the scheduler and records an audit event. It is the "stop automation"
+// panic button used by the safety controls and emergency rollback.
+func (s *BotAutomationService) StopAllForBot(ctx context.Context, owner OwnerRef, botID int64, reason string) ([]store.BotAutomation, store.BotAuditEvent, error) {
+	if err := normalizeOwner(owner); err != nil {
+		return nil, store.BotAuditEvent{}, err
+	}
+	bot, err := s.bots.getBotForOwner(ctx, owner, botID)
+	if err != nil {
+		return nil, store.BotAuditEvent{}, err
+	}
+	autos, err := s.q.ListBotAutomationsByBotForOwner(ctx, store.ListBotAutomationsByBotForOwnerParams{
+		BotID: bot.ID, OwnerType: owner.Type, OwnerID: owner.ID,
+	})
+	if err != nil {
+		return nil, store.BotAuditEvent{}, err
+	}
+	disabled := make([]store.BotAutomation, 0, len(autos))
+	disabledIDs := make([]int64, 0, len(autos))
+	for _, auto := range autos {
+		if auto.Enabled == 0 {
+			continue
+		}
+		updated, uerr := s.q.SetBotAutomationEnabled(ctx, store.SetBotAutomationEnabledParams{
+			Enabled: 0, NextRunAt: sql.NullTime{}, ID: auto.ID,
+		})
+		if uerr != nil {
+			return nil, store.BotAuditEvent{}, uerr
+		}
+		s.syncSchedule(updated)
+		disabled = append(disabled, updated)
+		disabledIDs = append(disabledIDs, updated.ID)
+	}
+	ev, err := appendBotAuditEvent(ctx, s.q, bot, BotAuditEventAutomationStopAll, BotAssetActorOwner,
+		BotSafetySourceOwnerControl, "", nil, "automation", "", 0, BotAuditOutcomeAllowed, reason,
+		map[string]any{
+			"disabled_count": len(disabled),
+			"disabled_ids":   disabledIDs,
+			"reason":         reason,
+		})
+	if err != nil {
+		return nil, store.BotAuditEvent{}, err
+	}
+	return disabled, ev, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -706,6 +786,20 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 		return s.blockAutomationRun(ctx, auto, owner, in, actionSpec, sql.NullInt64{},
 			BotAutomationRunSkipped, ErrBotAutomationBotInactive, hint,
 			map[string]any{"bot_status": bot.Status})
+	}
+	if enabled, kerr := isBotKillSwitchEnabled(ctx, s.db, owner); kerr != nil {
+		return BotAutomationTriggerResult{}, kerr
+	} else if enabled {
+		hint := "bot kill switch is enabled; automation did not execute"
+		res, berr := s.blockAutomationRun(ctx, auto, owner, in, actionSpec, sql.NullInt64{},
+			BotAutomationRunBlocked, ErrBotKillSwitchEnabled, hint,
+			map[string]any{"kill_switch_enabled": true})
+		if berr == nil {
+			_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventKillSwitchBlocked, BotAssetActorSystem,
+				in.TriggerType, in.TriggerRef, nil, "automation", "", 0, BotAuditOutcomeDenied, hint,
+				map[string]any{"automation_id": auto.ID, "run_id": res.Run.ID})
+		}
+		return res, berr
 	}
 
 	var explicit *int64

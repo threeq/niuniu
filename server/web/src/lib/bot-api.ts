@@ -17,6 +17,17 @@ import type {
   BotAssetModifyResponse,
   BotAssetVersion,
   BotAuditEvent,
+  BotEmergencyRollbackInput,
+  BotEmergencyRollbackResult,
+  BotEvaluation,
+  BotKillSwitchResponse,
+  BotSafetyActionResponse,
+  BotSafetyState,
+  BotSecurityAudit,
+  BotSecurityAuditParams,
+  BotStats,
+  BotStatsParams,
+  BotStopAllAutomationsResponse,
   BotMemory,
   BotMemoryListParams,
   BotMemoryScope,
@@ -348,4 +359,47 @@ export const botSkillApi = {
       body: JSON.stringify({ version }),
       suppressError: true,
     }),
+};
+
+export const botObservabilityApi = {
+  stats: (botId: number | string, params?: BotStatsParams) => {
+    const query: Record<string, string | number | undefined> = {};
+    if (params?.project_id !== undefined) query.project_id = params.project_id;
+    if (params?.since) query.since = params.since;
+    if (params?.until) query.until = params.until;
+    return api.get<BotStats>(`/bots/${botId}/stats`, {
+      params: Object.keys(query).length > 0 ? query : undefined,
+    });
+  },
+  evaluation: (botId: number | string, windowDays = 7) =>
+    api.get<BotEvaluation>(`/bots/${botId}/evaluation`, {
+      params: { window_days: windowDays },
+    }),
+  securityAudit: (botId: number | string, params?: BotSecurityAuditParams) => {
+    const query: Record<string, string | number | undefined> = {};
+    if (params?.category) query.category = params.category;
+    if (params?.outcome) query.outcome = params.outcome;
+    if (params?.event_type) query.event_type = params.event_type;
+    if (params?.source_type) query.source_type = params.source_type;
+    if (params?.since) query.since = params.since;
+    if (params?.until) query.until = params.until;
+    if (params?.limit !== undefined) query.limit = params.limit;
+    return api.get<BotSecurityAudit>(`/bots/${botId}/security-audit`, {
+      params: Object.keys(query).length > 0 ? query : undefined,
+    });
+  },
+};
+
+export const botSafetyApi = {
+  state: (botId: number | string) => api.get<BotSafetyState>(`/bots/${botId}/safety`),
+  setKillSwitch: (botId: number | string, enabled: boolean, reason?: string) =>
+    api.post<BotKillSwitchResponse>(`/bots/${botId}/kill-switch`, { enabled, reason }),
+  pause: (botId: number | string, reason?: string) =>
+    api.post<BotSafetyActionResponse>(`/bots/${botId}/pause`, { reason }),
+  resume: (botId: number | string, reason?: string) =>
+    api.post<BotSafetyActionResponse>(`/bots/${botId}/resume`, { reason }),
+  stopAllAutomations: (botId: number | string, reason?: string) =>
+    api.post<BotStopAllAutomationsResponse>(`/bots/${botId}/automations/stop-all`, { reason }),
+  emergencyRollback: (botId: number | string, input?: BotEmergencyRollbackInput) =>
+    api.post<BotEmergencyRollbackResult>(`/bots/${botId}/emergency-rollback`, input ?? {}),
 };

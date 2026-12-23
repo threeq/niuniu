@@ -41,6 +41,14 @@
     "type": {
       "agent": "Agent",
       "terminal": "Terminal"
+    },
+    "run": {
+      "queued": "Queued",
+      "running": "Running",
+      "waiting_human": "Waiting for human",
+      "done": "Done",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
     }
   },
   "source": {
@@ -199,7 +207,10 @@
     "memoryPlaceholder": "Memory management arrives in Phase 2.",
     "automationPlaceholder": "Automation arrives in Phase 3.",
     "connectionsPlaceholder": "Connections and IM bindings arrive in Phase 4.",
-    "versionsPlaceholder": "Versions and self-modification logs arrive in Phase 2."
+    "versionsPlaceholder": "Versions and self-modification logs arrive in Phase 2.",
+    "stats": "Statistics",
+    "evaluation": "Evaluation",
+    "security": "Security audit"
   },
   "overview": {
     "title": "Bot overview",
@@ -699,5 +710,129 @@
       "projectRequired": "Project-scoped skills require a project ID.",
       "generic": "Operation failed."
     }
+  },
+  "observability": {
+    "description": "Task and run statistics across projects: success rate, duration, cost, tokens and failure reasons.",
+    "loading": "Loading statistics…",
+    "empty": "No statistics available yet.",
+    "projectFilter": "Filter by project",
+    "allProjects": "All projects",
+    "refresh": "Refresh",
+    "totalRuns": "Runs",
+    "completedFailed": "{{completed}} done · {{failed}} failed",
+    "successRate": "Success rate",
+    "avgDuration": "Average duration",
+    "p95Duration": "P95 {{value}}",
+    "cost": "Total cost",
+    "avgCost": "Avg {{value}}",
+    "tokens": "Tokens",
+    "tokenBreakdown": "In {{input}} · Out {{output}}",
+    "tasks": "Tasks",
+    "taskSuccessRate": "Success rate {{value}}",
+    "statusBreakdown": "Run status",
+    "failureReasons": "Failure reasons",
+    "noFailures": "No failures recorded.",
+    "byProject": "By project",
+    "noProjects": "No project activity yet.",
+    "generatedAt": "Updated {{time}}",
+    "runsCount": "{{count}} runs",
+    "tasksCount": "{{count}} tasks"
+  },
+  "evaluation": {
+    "description": "Self-modification effectiveness: eval results, memory hits, rollbacks and anomaly alerts.",
+    "window": "Evaluation window",
+    "windowDays": "Last {{count}} days",
+    "health": "Evaluation health",
+    "healthStatus": {
+      "healthy": "Healthy",
+      "attention": "Needs attention",
+      "critical": "Critical"
+    },
+    "alerts": "Anomaly alerts",
+    "severity": {
+      "info": "Info",
+      "warning": "Warning",
+      "critical": "Critical"
+    },
+    "evalResults": "Eval results",
+    "evalPassed": "Passed",
+    "evalFailed": "Failed",
+    "passRate": "Pass rate",
+    "versions": "Asset versions",
+    "selfModifications": "Self-modifications",
+    "ownerModifications": "Owner modifications",
+    "applied": "Applied",
+    "pending": "Pending",
+    "failed": "Failed",
+    "skipped": "Skipped",
+    "memoryHits": "Memory hits",
+    "memoryActive": "Active memories",
+    "memoryUsed": "Used memories",
+    "memoryHitRate": "Hit rate",
+    "memoryUsedInWindow": "Used in window",
+    "lastUsed": "Last used: {{time}}",
+    "rollbacks": "Rollbacks",
+    "rollbackTotal": "Total rollbacks",
+    "rollbackInWindow": "In window",
+    "assetRollbacks": "Asset rollbacks",
+    "emergencyRollbacks": "Emergency rollbacks",
+    "recentEvals": "Recent eval results",
+    "noEvalResults": "No eval results yet.",
+    "evalStatus": {
+      "passed": "Passed",
+      "failed": "Failed",
+      "skipped": "Skipped",
+      "not_run": "Not run"
+    }
+  },
+  "security": {
+    "description": "Security audit trail and emergency Kill switch, pause, stop-automation and rollback controls.",
+    "safetyTitle": "Emergency controls",
+    "killSwitchOn": "Kill switch ON",
+    "killSwitchOff": "Kill switch OFF",
+    "automationsEnabled": "Automations {{enabled}}/{{total}}",
+    "activeTasks": "{{count}} active tasks",
+    "killSwitchReason": "Reason: {{reason}}",
+    "killSwitchEnable": "Enable kill switch",
+    "killSwitchDisable": "Disable kill switch",
+    "pauseBot": "Pause bot",
+    "resumeBot": "Resume bot",
+    "pauseSuccess": "Bot paused",
+    "resumeSuccess": "Bot resumed",
+    "stopAllAutomations": "Stop automations",
+    "emergencyRollback": "Emergency rollback",
+    "recentActions": "Recent safety actions",
+    "actionFailed": "Action failed",
+    "auditTitle": "Security audit",
+    "categoryFilter": "Filter by category",
+    "allCategories": "All categories",
+    "outcomeFilter": "Filter by outcome",
+    "allOutcomes": "All outcomes",
+    "outcome": {
+      "allowed": "Allowed",
+      "denied": "Denied",
+      "pending": "Pending"
+    },
+    "categories": {
+      "unauthorized_attempt": "Unauthorized attempt",
+      "external_injection": "External injection",
+      "permission_credential_change": "Permission / credential change",
+      "approval_bypass": "Approval bypass",
+      "task_config_change": "Task / config change",
+      "safety_control": "Safety control",
+      "other": "Other"
+    },
+    "noEvents": "No audit events match the current filter.",
+    "killSwitchConfirmTitle": "Enable the kill switch?",
+    "killSwitchConfirmDesc": "All bots and automations for this owner will be blocked from creating tasks, running automations, calling tools/connectors and self-modifying.",
+    "stopAutomationsConfirmTitle": "Stop all automations?",
+    "stopAutomationsConfirmDesc": "Every automation of this bot will be disabled and unregistered from the scheduler.",
+    "emergencyRollbackConfirmTitle": "Run emergency rollback?",
+    "emergencyRollbackConfirmDesc": "Bot-authored asset changes will be rolled back to their previous version, automations stopped and the bot paused. History is preserved.",
+    "confirmAction": "Confirm",
+    "killSwitchEnableSuccess": "Kill switch enabled",
+    "killSwitchDisableSuccess": "Kill switch disabled",
+    "stopAutomationsSuccess": "All automations stopped",
+    "emergencyRollbackSuccess": "Emergency rollback completed"
   }
 }

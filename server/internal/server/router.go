@@ -831,6 +831,17 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/skills/:skillId/versions", s.botHandler.ListSkillVersions)
 		bots.POST("/:id/skills/:skillId/rollback", s.botHandler.RollbackSkill)
 		bots.POST("/:id/skill-call", s.botHandler.CallSkill)
+		// Observability, self-modification evaluation, security audit and
+		// emergency safety controls (Phase 5).
+		bots.GET("/:id/stats", s.botHandler.BotStats)
+		bots.GET("/:id/evaluation", s.botHandler.BotEvaluation)
+		bots.GET("/:id/security-audit", s.botHandler.SecurityAudit)
+		bots.GET("/:id/safety", s.botHandler.SafetyState)
+		bots.POST("/:id/kill-switch", s.botHandler.SetKillSwitch)
+		bots.POST("/:id/pause", s.botHandler.PauseBot)
+		bots.POST("/:id/resume", s.botHandler.ResumeBot)
+		bots.POST("/:id/automations/stop-all", s.botHandler.StopAllAutomations)
+		bots.POST("/:id/emergency-rollback", s.botHandler.EmergencyRollback)
 	}
 
 	// Project routes

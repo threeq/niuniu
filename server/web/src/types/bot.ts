@@ -550,3 +550,286 @@ export interface BotSkillTestResult {
   skill_version: number;
   audit_event_id: number;
 }
+
+export interface BotTokenStats {
+  input: number;
+  output: number;
+  cache_creation: number;
+  cache_read: number;
+  total: number;
+}
+
+export interface BotRunStatusCounts {
+  queued: number;
+  running: number;
+  waiting_human: number;
+  done: number;
+  failed: number;
+  cancelled: number;
+}
+
+export interface BotDurationStats {
+  average_ms: number;
+  min_ms: number;
+  max_ms: number;
+  p95_ms: number;
+  count: number;
+}
+
+export interface BotFailureReason {
+  reason: string;
+  count: number;
+  last_seen_at?: string | null;
+}
+
+export interface BotProjectStats {
+  project_id: number;
+  project_name: string;
+  run_count: number;
+  completed_runs: number;
+  failed_runs: number;
+  task_count: number;
+  success_rate: number;
+  cost_usd: number;
+  tokens: BotTokenStats;
+  average_duration_ms: number;
+  failure_reasons: BotFailureReason[];
+}
+
+export interface BotTaskStats {
+  total: number;
+  completed: number;
+  failed: number;
+  archived: number;
+  success_rate: number;
+  by_status: Record<string, number>;
+  by_type: Record<string, number>;
+}
+
+export interface BotStats {
+  bot_id: number;
+  generated_at: string;
+  total_runs: number;
+  completed_runs: number;
+  failed_runs: number;
+  success_rate: number;
+  status_counts: BotRunStatusCounts;
+  duration: BotDurationStats;
+  cost_usd: number;
+  average_cost_usd: number;
+  tokens: BotTokenStats;
+  failure_reasons: BotFailureReason[];
+  projects: BotProjectStats[];
+  tasks: BotTaskStats;
+  by_trigger: Record<string, number>;
+  project_id?: number | null;
+  since?: string | null;
+  until?: string | null;
+}
+
+export interface BotEvalVersionSummary {
+  version_id: number;
+  asset_id: number;
+  asset_kind: string;
+  asset_key: string;
+  version: number;
+  author: string;
+  source_type: string;
+  status: string;
+  eval_status: string;
+  eval_result: string;
+  summary: string;
+  created_at: string;
+}
+
+export interface BotEvalSummary {
+  total_versions: number;
+  applied: number;
+  pending: number;
+  rejected: number;
+  failed: number;
+  eval_passed: number;
+  eval_failed: number;
+  eval_skipped: number;
+  eval_not_run: number;
+  pass_rate: number;
+  self_modifications: number;
+  owner_modifications: number;
+  failed_evals_in_window: number;
+  recent: BotEvalVersionSummary[];
+}
+
+export interface BotMemoryHitStats {
+  total_active: number;
+  used: number;
+  hit_rate: number;
+  used_in_window: number;
+  by_scope: Record<string, number>;
+  total_versions: number;
+  upkeeps_in_window: number;
+  last_used_at?: string | null;
+}
+
+export interface BotRollbackStats {
+  total: number;
+  in_window: number;
+  asset_rollbacks: number;
+  emergency_rollbacks: number;
+  memory_undos: number;
+  last_rollback_at?: string | null;
+}
+
+export interface BotAnomalyAlert {
+  id: string;
+  type: string;
+  severity: 'info' | 'warning' | 'critical' | string;
+  message: string;
+  count: number;
+  details?: Record<string, unknown>;
+  first_seen_at?: string | null;
+  last_seen_at?: string | null;
+}
+
+export interface BotEvaluation {
+  bot_id: number;
+  window_days: number;
+  generated_at: string;
+  eval: BotEvalSummary;
+  memory: BotMemoryHitStats;
+  rollbacks: BotRollbackStats;
+  alerts: BotAnomalyAlert[];
+  health: 'healthy' | 'attention' | 'critical' | string;
+}
+
+export type BotAuditCategory =
+  | 'unauthorized_attempt'
+  | 'external_injection'
+  | 'permission_credential_change'
+  | 'approval_bypass'
+  | 'task_config_change'
+  | 'safety_control'
+  | 'other';
+
+export interface BotAuditEventView {
+  id: number;
+  bot_id: number;
+  event_type: string;
+  actor: string;
+  source_type: string;
+  source_ref: string;
+  asset_id: number | null;
+  asset_kind: string;
+  asset_key: string;
+  version: number;
+  outcome: string;
+  reason: string;
+  details: string;
+  created_at: string;
+  category?: BotAuditCategory | string;
+}
+
+export interface BotSecurityAuditCategorySummary {
+  category: BotAuditCategory | string;
+  count: number;
+  denied: number;
+  pending: number;
+  last_seen_at?: string | null;
+}
+
+export interface BotSecurityAudit {
+  bot_id: number;
+  generated_at: string;
+  total_events: number;
+  counts: Record<string, number>;
+  categories: BotSecurityAuditCategorySummary[];
+  events: BotAuditEventView[];
+  limit: number;
+}
+
+export interface BotSafetyControl {
+  owner_type: string;
+  owner_id: number;
+  kill_switch_enabled: boolean;
+  reason: string;
+  updated_by: string;
+  updated_at: string;
+}
+
+export interface BotSafetyState {
+  bot_id: number;
+  bot_status: BotStatus | string;
+  kill_switch_enabled: boolean;
+  kill_switch_reason: string;
+  kill_switch_updated_at?: string | null;
+  kill_switch_updated_by: string;
+  total_automations: number;
+  enabled_automations: number;
+  active_tasks: number;
+  recent_safety_events: BotAuditEventView[];
+}
+
+export interface BotKillSwitchResponse {
+  control: BotSafetyControl;
+  state: BotSafetyState;
+  audit_events: BotAuditEvent[];
+}
+
+export interface BotSafetyActionResponse {
+  bot: Bot;
+  audit_event: BotAuditEvent;
+}
+
+export interface BotStopAllAutomationsResponse {
+  disabled_count: number;
+  automation_ids: number[];
+  audit_event: BotAuditEvent;
+}
+
+export interface BotEmergencyRollbackItem {
+  asset_id: number;
+  asset_kind: string;
+  asset_key: string;
+  from_version: number;
+  to_version: number;
+  new_version: number;
+  summary: string;
+}
+
+export interface BotEmergencyRollbackSkip {
+  asset_id: number;
+  asset_kind: string;
+  asset_key: string;
+  reason: string;
+}
+
+export interface BotEmergencyRollbackResult {
+  bot_id: number;
+  rolled_back: BotEmergencyRollbackItem[];
+  skipped: BotEmergencyRollbackSkip[];
+  automations_stopped: number;
+  bot_paused: boolean;
+  audit_event_ids: number[];
+  reason: string;
+}
+
+export interface BotStatsParams {
+  project_id?: number;
+  since?: string;
+  until?: string;
+}
+
+export interface BotSecurityAuditParams {
+  category?: string;
+  outcome?: string;
+  event_type?: string;
+  source_type?: string;
+  since?: string;
+  until?: string;
+  limit?: number;
+}
+
+export interface BotEmergencyRollbackInput {
+  asset_id?: number;
+  version?: number;
+  reason?: string;
+}

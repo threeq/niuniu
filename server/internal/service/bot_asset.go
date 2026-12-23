@@ -763,6 +763,13 @@ func (s *BotAssetService) SelfModify(ctx context.Context, in SelfModifyBotAssetI
 	if err != nil {
 		return BotAssetModifyResult{}, err
 	}
+	if enabled, kerr := isBotKillSwitchEnabled(ctx, s.db, c.Owner); kerr != nil {
+		return BotAssetModifyResult{}, kerr
+	} else if enabled {
+		return BotAssetModifyResult{}, s.recordDenied(ctx, bot, BotAuditEventAssetUpdateDenied, BotAssetActorBot,
+			sourceType, c.TriggerRef, nil, normalizeBotAssetKind(in.Kind), normalizeBotAssetKey(in.Key), 0,
+			"kill switch enabled", ErrBotKillSwitchEnabled)
+	}
 	kind := normalizeBotAssetKind(in.Kind)
 	if kind == BotAssetKindSoulCore || IsLockedBotAssetKind(kind) {
 		return BotAssetModifyResult{}, s.recordDenied(ctx, bot, BotAuditEventAssetUpdateDenied, BotAssetActorBot,
