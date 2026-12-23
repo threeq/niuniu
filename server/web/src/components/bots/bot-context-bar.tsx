@@ -25,9 +25,10 @@ import { useProjectsWithStats } from '@/lib/hooks/use-projects';
 import {
   useBotProjects,
   useDeleteBotTask,
+  useUpdateBot,
   useUpdateBotTask,
 } from '@/lib/hooks/use-bots';
-import type { Bot, BotTask, BotTaskStatus } from '@/types/bot';
+import { parseBotSettings, type Bot, type BotTask, type BotTaskStatus } from '@/types/bot';
 import {
   BotAvatar,
   BotTaskStatusBadge,
@@ -59,6 +60,10 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
   const { projects: allProjects } = useProjectsWithStats('active');
   const updateTask = useUpdateBotTask(bot.id, task?.id ?? '');
   const deleteTask = useDeleteBotTask(bot.id);
+  const updateBot = useUpdateBot(bot.id);
+  const settings = parseBotSettings(bot.settings);
+  const contextProjectId =
+    typeof settings.context_project_id === 'number' ? settings.context_project_id : null;
 
   const projectOptions = useMemo(() => {
     const map = new Map<number, string>();
@@ -68,6 +73,21 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
     });
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
   }, [allProjects, botProjects]);
+
+  const contextProjectOptions = useMemo(() => {
+    if (botProjects && botProjects.length > 0) {
+      return botProjects.map((bp) => ({
+        id: bp.project_id,
+        name: bp.project_name || `#${bp.project_id}`,
+      }));
+    }
+    return projectOptions;
+  }, [botProjects, projectOptions]);
+
+  const activeContextProjectId =
+    contextProjectId !== null && contextProjectOptions.some((p) => p.id === contextProjectId)
+      ? contextProjectId
+      : null;
 
   const handleStatusChange = async (status: BotTaskStatus) => {
     if (!task) return;
@@ -86,6 +106,22 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
       toast.success(t('context.taskUpdated'));
     } catch (err) {
       toast.error(`${t('context.taskUpdateFailed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleContextProjectChange = async (value: string) => {
+    try {
+      await updateBot.mutateAsync({
+        settings: {
+          ...settings,
+          context_project_id: value === 'none' ? null : Number(value),
+        },
+      });
+      toast.success(t('context.currentProjectUpdated'));
+    } catch (err) {
+      toast.error(
+        `${t('context.currentProjectUpdateFailed')}: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   };
 
@@ -126,6 +162,26 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
               <BotIcon className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
               {t('context.mainConversation')}
             </span>
+            <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              {t('context.currentProject')}
+              <Select
+                value={activeContextProjectId !== null ? String(activeContextProjectId) : 'none'}
+                onValueChange={(v) => void handleContextProjectChange(v)}
+                disabled={updateBot.isPending || contextProjectOptions.length === 0}
+              >
+                <SelectTrigger className="h-7 w-36 text-xs" aria-label={t('context.currentProject')}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">{t('context.noProject')}</SelectItem>
+                  {contextProjectOptions.map((p) => (
+                    <SelectItem key={p.id} value={String(p.id)}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
             <span className="ml-auto">
               <Button
                 type="button"

@@ -62,6 +62,7 @@ type Server struct {
 	projectSvc              *service.ProjectService
 	botSvc                  *service.BotService
 	botMemorySvc            *service.BotMemoryService
+	botUpkeepCancel         context.CancelFunc
 	botContextSvc           *service.BotContextService
 	botAssetSvc             *service.BotAssetService
 	botAutomationSvc        *service.BotAutomationService
@@ -540,6 +541,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botAutomationSvc.SetApprovalService(s.askUserService)
 	s.botSafetySvc = service.NewBotSafetyService(s.queries, db, s.botSvc, s.botAssetSvc, s.botAutomationSvc)
 	s.botObservabilitySvc = service.NewBotObservabilityService(s.queries, db)
+	upkeepCtx, upkeepCancel := context.WithCancel(context.Background())
+	s.botUpkeepCancel = upkeepCancel
+	s.botMemorySvc.StartMemoryUpkeepScheduler(upkeepCtx, service.DefaultBotMemoryUpkeepInterval)
 	s.botContextSvc = service.NewBotContextService(s.queries, s.botMemorySvc)
 	s.botContextSvc.SetAssetResolver(s.botAssetSvc.ContextResolver())
 	s.repositorySvc = service.NewRepositoryService(s.queries, db, authz, s.cfg.DataDir)
@@ -2017,6 +2021,9 @@ func (s *Server) Run(addr string) error {
 // Shutdown releases background resources (hub ping loop, etc.).
 // Call when the server is shutting down.
 func (s *Server) Shutdown() {
+	if s.botUpkeepCancel != nil {
+		s.botUpkeepCancel()
+	}
 	if s.relaySvc != nil {
 		s.relaySvc.Stop()
 	}

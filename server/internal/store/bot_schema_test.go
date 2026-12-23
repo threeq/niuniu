@@ -152,13 +152,19 @@ func TestBotSchema_UpgradeFromPreBotDB(t *testing.T) {
 		t.Fatalf("seed workspace: %v", err)
 	}
 
-	// Simulate a pre-Bot database without any Bot tables or indexes.
-	for _, table := range []string{"bot_memories", "bot_tasks", "bot_runs", "bot_projects", "bots"} {
+	// Simulate a pre-Bot database without any Bot tables, indexes or triggers.
+	allBotTables := []string{
+		"bot_safety_controls", "bot_memory_versions", "bot_audit_events",
+		"bot_asset_versions", "bot_assets", "bot_connectors",
+		"bot_chat_bindings", "bot_memories", "bot_automation_runs",
+		"bot_automations", "bot_runs", "bot_tasks", "bot_projects", "bots",
+	}
+	for _, table := range allBotTables {
 		if _, err := db.Exec(`DROP TABLE IF EXISTS ` + table); err != nil {
 			t.Fatalf("drop table %s: %v", table, err)
 		}
 	}
-	for _, table := range []string{"bots", "bot_projects", "bot_tasks", "bot_runs", "bot_memories"} {
+	for _, table := range allBotTables {
 		var name string
 		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err == nil {
 			t.Fatalf("table %s should be absent before upgrade", table)
@@ -171,7 +177,7 @@ func TestBotSchema_UpgradeFromPreBotDB(t *testing.T) {
 	}
 	Migrate(db)
 
-	for _, table := range []string{"bots", "bot_projects", "bot_tasks", "bot_runs", "bot_memories"} {
+	for _, table := range allBotTables {
 		var name string
 		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err != nil {
 			t.Fatalf("table %s missing after upgrade: %v", table, err)
@@ -187,14 +193,39 @@ func TestBotSchema_UpgradeFromPreBotDB(t *testing.T) {
 		"idx_bot_runs_task",
 		"idx_bot_runs_project_created",
 		"idx_bot_runs_trace",
+		"idx_bot_automations_bot",
+		"idx_bot_automations_owner",
+		"idx_bot_automations_enabled_next",
+		"idx_bot_automation_runs_automation_created",
+		"idx_bot_automation_runs_bot_created",
+		"idx_bot_automation_runs_owner",
+		"idx_bot_automation_runs_idempotency",
 		"idx_bot_memories_scope",
 		"idx_bot_memories_dedup",
 		"idx_bot_memories_superseded",
 		"idx_bot_memories_owner",
+		"idx_bot_chat_bindings_bot",
+		"idx_bot_chat_bindings_channel",
+		"idx_bot_connectors_bot",
+		"idx_bot_assets_bot_kind",
+		"idx_bot_assets_owner",
+		"idx_bot_asset_versions_asset",
+		"idx_bot_asset_versions_bot",
+		"idx_bot_asset_versions_applied",
+		"idx_bot_audit_events_bot",
+		"idx_bot_audit_events_owner",
+		"idx_bot_memory_versions_bot",
+		"idx_bot_safety_controls_owner",
 	} {
 		var name string
 		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name=?`, idx).Scan(&name); err != nil {
 			t.Fatalf("index %s missing after upgrade: %v", idx, err)
+		}
+	}
+	for _, trig := range []string{"trg_bot_audit_events_no_update", "trg_bot_audit_events_no_delete"} {
+		var name string
+		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='trigger' AND name=?`, trig).Scan(&name); err != nil {
+			t.Fatalf("trigger %s missing after upgrade: %v", trig, err)
 		}
 	}
 

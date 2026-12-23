@@ -1042,6 +1042,24 @@ func redactBotSecretPatterns(s string) (string, bool) {
 	return out, redacted
 }
 
+// isSensitiveToolOutputKey reports whether a tool-result field name denotes
+// credential material that must be redacted regardless of its value's shape
+// (e.g. {"password": "hunter2"} has no key=value pattern in the value itself).
+func isSensitiveToolOutputKey(k string) bool {
+	n := strings.ToLower(strings.TrimSpace(k))
+	n = strings.NewReplacer("_", "", "-", "", ".", "", " ", "").Replace(n)
+	switch n {
+	case "password", "passwd", "pwd", "passwordhash", "secret", "clientsecret",
+		"apikey", "apikeyid", "token", "accesstoken", "refreshtoken", "authtoken",
+		"idtoken", "credential", "credentials", "privatekey", "accesskey",
+		"secretkey", "authorization", "cookie", "sessionkey", "sessionid", "bearer":
+		return true
+	}
+	return strings.HasSuffix(n, "password") || strings.HasSuffix(n, "secret") ||
+		strings.HasSuffix(n, "apikey") || strings.HasSuffix(n, "privatekey") ||
+		strings.HasSuffix(n, "accesskey")
+}
+
 func sanitizeBotToolValue(v any) (any, bool) {
 	switch t := v.(type) {
 	case string:
@@ -1050,6 +1068,11 @@ func sanitizeBotToolValue(v any) (any, bool) {
 		out := make(map[string]any, len(t))
 		redacted := false
 		for k, child := range t {
+			if isSensitiveToolOutputKey(k) {
+				out[k] = "[REDACTED]"
+				redacted = true
+				continue
+			}
 			cv, r := sanitizeBotToolValue(child)
 			if r {
 				redacted = true

@@ -18,6 +18,8 @@ export interface BotSettings {
   model?: string;
   soul?: string;
   language?: string;
+  /** Project selected as the main conversation's current context (design §4.2). */
+  context_project_id?: number | null;
   [key: string]: unknown;
 }
 
@@ -72,6 +74,7 @@ export interface BotTask {
 export interface BotTaskMetadata {
   description?: string;
   instructions?: string;
+  suggested_commands?: string[];
   [key: string]: unknown;
 }
 

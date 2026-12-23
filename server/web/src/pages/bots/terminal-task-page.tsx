@@ -6,7 +6,7 @@ import { ExternalLink, TerminalSquare } from 'lucide-react';
 import { useIsMobile } from '@/hooks/use-media-query';
 import { useProjectsWithStats } from '@/lib/hooks/use-projects';
 import { useBotRuns } from '@/lib/hooks/use-bots';
-import { botTaskDisplaySource, taskInstructions } from '@/lib/bot-utils';
+import { botTaskDisplaySource, taskInstructions, taskSuggestedCommands } from '@/lib/bot-utils';
 import { useWorkspacePanelStore } from '@/stores/workspace-panel-store';
 import { WorkspaceSidebar } from '@/pages/workspaces/workspace-sidebar';
 import { CollapsedSidebarRail } from '@/pages/workspaces/collapsed-sidebar-rail';
@@ -31,6 +31,7 @@ function TaskInfoPanel({ bot, task }: { bot: Bot; task: BotTask }) {
     return match?.name ?? `#${task.project_id}`;
   }, [projects, task.project_id]);
   const instructions = taskInstructions(task);
+  const suggestedCommands = taskSuggestedCommands(task);
   const sortedRuns = [...(runs ?? [])].sort((a, b) => b.id - a.id);
 
   return (
@@ -41,6 +42,23 @@ function TaskInfoPanel({ bot, task }: { bot: Bot; task: BotTask }) {
           {instructions || t('task.noDescription')}
         </p>
       </section>
+
+      {suggestedCommands.length > 0 && (
+        <section className="mt-3 flex flex-col gap-1 border-t pt-3">
+          <h3 className="text-xs font-semibold text-foreground">{t('task.suggestedCommands')}</h3>
+          <p className="text-[11px] text-muted-foreground">{t('task.suggestedCommandsHint')}</p>
+          <div className="flex flex-col gap-1">
+            {suggestedCommands.map((cmd, index) => (
+              <code
+                key={`${index}-${cmd}`}
+                className="block overflow-x-auto rounded-md border border-warm-border bg-warm-muted px-2 py-1 font-mono text-xs text-foreground"
+              >
+                {cmd}
+              </code>
+            ))}
+          </div>
+        </section>
+      )}
 
       <dl className="mt-3 grid grid-cols-3 gap-x-2 gap-y-2 border-t pt-3 text-xs">
         <dt className="text-muted-foreground">{t('task.source')}</dt>

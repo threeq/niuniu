@@ -227,3 +227,59 @@ func TestBotMemoryDeleteProtection_ActorAware(t *testing.T) {
 		t.Fatal("expected direct audit DELETE to be rejected")
 	}
 }
+
+func TestBotMemoryUpkeep_ScheduledPassSkipsInactiveAndKillSwitch(t *testing.T) {
+	env, svc := newBotMemoryEnv(t)
+	active := env.newBot(t, env.owner1, "scheduled-active")
+	paused := env.newBot(t, env.owner1, "scheduled-paused")
+	otherActive := env.newBot(t, env.owner2, "scheduled-other")
+
+	pausedStatus := service.BotStatusPaused
+	_, err := env.svc.UpdateBot(env.ctx, env.owner1, paused.ID, service.UpdateBotInput{Status: &pausedStatus})
+	require.NoError(t, err)
+	// Kill switch ON for owner2: its active Bot must be skipped.
+	_, err = env.db.Exec(`INSERT INTO bot_safety_controls (owner_type, owner_id, kill_switch_enabled, reason, updated_by)
+		VALUES (?, ?, 1, 'test', 'owner')`, env.owner2.Type, env.owner2.ID)
+	require.NoError(t, err)
+
+	past := time.Now().Add(-time.Hour).UTC()
+	seedExpired := func(owner service.OwnerRef, botID int64, content string) store.BotMemory {
+		t.Helper()
+		m, err := env.q.CreateBotMemory(env.ctx, store.CreateBotMemoryParams{
+			BotID: botID, OwnerType: owner.Type, OwnerID: owner.ID,
+			Scope: service.BotMemoryScopeBot, ScopeID: 0, Kind: "note",
+			Content: content, Confidence: 0.5, SourceType: service.BotMemorySourceManual,
+			Version: 1, DedupKey: content, ExpiresAt: sql.NullTime{Time: past, Valid: true},
+		})
+		require.NoError(t, err)
+		return m
+	}
+	activeMem := seedExpired(env.owner1, active.ID, "active expired fact")
+	pausedMem := seedExpired(env.owner1, paused.ID, "paused expired fact")
+	otherMem := seedExpired(env.owner2, otherActive.ID, "owner2 expired fact")
+
+	changed, err := svc.RunScheduledUpkeep(env.ctx)
+	require.NoError(t, err)
+	assert.Equal(t, 1, changed, "only the active, non-kill-switched Bot should change")
+
+	versions, err := svc.ListMemoryVersions(env.ctx, env.owner1, active.ID)
+	require.NoError(t, err)
+	require.Len(t, versions, 1)
+	assert.Equal(t, int64(1), versions[0].Version)
+	versions, err = svc.ListMemoryVersions(env.ctx, env.owner1, paused.ID)
+	require.NoError(t, err)
+	assert.Empty(t, versions)
+	versions, err = svc.ListMemoryVersions(env.ctx, env.owner2, otherActive.ID)
+	require.NoError(t, err)
+	assert.Empty(t, versions)
+
+	checkExpired := func(memID int64, want bool) {
+		t.Helper()
+		var expiredAt sql.NullTime
+		require.NoError(t, env.db.QueryRow(`SELECT expired_at FROM bot_memories WHERE id = ?`, memID).Scan(&expiredAt))
+		assert.Equal(t, want, expiredAt.Valid, "memory %d expired_at", memID)
+	}
+	checkExpired(activeMem.ID, true)
+	checkExpired(pausedMem.ID, false)
+	checkExpired(otherMem.ID, false)
+}

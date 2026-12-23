@@ -29,6 +29,8 @@
 
 ## 测试覆盖
 
-- 后端：`server/internal/service/bot_observability_test.go`、`server/internal/api/bot_observability_e2e_test.go`。
+- 后端：`server/internal/service/bot_observability_test.go`、`server/internal/api/bot_observability_e2e_test.go`、`server/internal/api/bot_full_chain_e2e_test.go`（全链路含 Kill switch）、`server/internal/api/bot_security_regression_e2e_test.go`。
 - 前端：`server/web/src/components/bots/bot-observability-panels.test.tsx`。
-- 双驱动 schema：`make schema-diff` 必须输出 `OK: no table-level drift detected`。
+- 双驱动 schema：`make schema-diff` 必须输出 `OK: no table-level drift detected`；`server/internal/store/bot_schema_pg_test.go` 覆盖 PostgreSQL 契约与约束（需要 Docker 或 `NIUNIU_TEST_PG_DSN`）。
+
+通用 Bot 日常运维（生命周期、任务、记忆、自进化、自动化、IM、Connector/Skill）见 `docs/operations/bot-runbook.md`。

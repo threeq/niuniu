@@ -153,6 +153,7 @@ export function BotFormDialog({
     e.preventDefault();
     if (!name.trim() || busy) return;
     const settings = {
+      ...(bot ? parseBotSettings(bot.settings) : {}),
       template,
       cli_type: cliType,
       model: model.trim(),

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -356,6 +357,84 @@ func (s *BotMemoryService) RunMemoryUpkeep(ctx context.Context, owner OwnerRef, 
 	result.Version = &ver
 	result.AuditEvent = &ev
 	return result, nil
+}
+
+// DefaultBotMemoryUpkeepInterval is the period of the background Memory Upkeep
+// sweep (design 2026-12-23 section 6.3: periodic/nightly maintenance).
+const DefaultBotMemoryUpkeepInterval = 24 * time.Hour
+
+// RunScheduledUpkeep runs the tool-less Memory Upkeep pass across every active
+// Bot, skipping Owners whose Kill switch is enabled. It returns the number of
+// Bots whose memory state changed. It never invokes tools, changes
+// permissions or deletes rows — it only expires, merges and versions memory.
+func (s *BotMemoryService) RunScheduledUpkeep(ctx context.Context) (int, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, owner_type, owner_id FROM bots WHERE status = 'active' ORDER BY id`)
+	if err != nil {
+		return 0, err
+	}
+	type upkeepTarget struct {
+		botID int64
+		owner OwnerRef
+	}
+	var targets []upkeepTarget
+	for rows.Next() {
+		var t upkeepTarget
+		if err := rows.Scan(&t.botID, &t.owner.Type, &t.owner.ID); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		targets = append(targets, t)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, err
+	}
+	_ = rows.Close()
+
+	changed := 0
+	for _, t := range targets {
+		blocked, kerr := isBotKillSwitchEnabled(ctx, s.db, t.owner)
+		if kerr != nil {
+			slog.Warn("bot memory upkeep: kill switch check failed", "bot_id", t.botID, "error", kerr)
+			continue
+		}
+		if blocked {
+			continue
+		}
+		res, rerr := s.RunMemoryUpkeep(ctx, t.owner, t.botID)
+		if rerr != nil {
+			slog.Warn("bot memory upkeep: scheduled pass failed", "bot_id", t.botID, "error", rerr)
+			continue
+		}
+		if res.Changed {
+			changed++
+		}
+	}
+	return changed, nil
+}
+
+// StartMemoryUpkeepScheduler runs RunScheduledUpkeep once per interval until
+// ctx is cancelled. The first pass fires after the first interval (not at
+// startup) so process boot stays read-only.
+func (s *BotMemoryService) StartMemoryUpkeepScheduler(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if _, err := s.RunScheduledUpkeep(ctx); err != nil {
+					slog.Warn("bot memory upkeep: scheduled pass failed", "error", err)
+				}
+			}
+		}
+	}()
 }
 
 // ListMemoryVersions returns the upkeep/undo version history for a Bot, newest

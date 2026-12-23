@@ -104,7 +104,7 @@ function makeTask(overrides: Partial<BotTask> = {}): BotTask {
     bot_run_id: null,
     last_activity_at: '2026-12-20T00:00:00Z',
     archived_at: null,
-    metadata: { description: '检查 /var 与 /tmp 的磁盘使用情况' },
+    metadata: { description: '检查 /var 与 /tmp 的磁盘使用情况', suggested_commands: ['df -h'] },
     created_at: '2026-12-20T00:00:00Z',
     updated_at: '2026-12-20T00:00:00Z',
     ...overrides,
@@ -132,6 +132,9 @@ describe('TerminalTaskPage', () => {
     expect(screen.getAllByText('检查服务器磁盘占用').length).toBeGreaterThan(0);
     expect(screen.getByTestId('terminal-panel')).toHaveTextContent('42');
     expect(screen.getByTestId('terminal-task-info')).toHaveTextContent('检查 /var 与 /tmp 的磁盘使用情况');
+    expect(screen.getByTestId('terminal-task-info')).toHaveTextContent('建议命令');
+    expect(screen.getByTestId('terminal-task-info')).toHaveTextContent('df -h');
+    expect(screen.getByTestId('terminal-task-info')).toHaveTextContent('由用户手工执行');
     expect(screen.getByTestId('terminal-task-info')).toHaveTextContent('自动化');
     expect(screen.getByTestId('terminal-task-info')).toHaveTextContent('daily-check');
     const projectLink = screen.getByRole('link', { name: /项目 A/ });

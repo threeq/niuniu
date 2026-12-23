@@ -457,8 +457,8 @@ func normalizeOwner(owner OwnerRef) error {
 const maxBotSettingsBytes = 64 * 1024
 
 // NormalizeBotSettings validates that raw is a JSON object with no
-// secret-looking keys and returns its compact JSON form. Empty input becomes
-// "{}".
+// secret-looking keys or secret-shaped string values and returns its compact
+// JSON form. Empty input becomes "{}".
 func NormalizeBotSettings(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -475,7 +475,7 @@ func NormalizeBotSettings(raw string) (string, error) {
 	if !ok {
 		return "", ErrBotInvalidSettings
 	}
-	if containsSensitiveSettingKey(obj) {
+	if containsSensitiveSettingKey(obj) || containsSensitiveSettingValue(obj) {
 		return "", ErrBotSensitiveSetting
 	}
 	b, err := json.Marshal(obj)
@@ -496,6 +496,30 @@ func containsSensitiveSettingKey(v any) bool {
 	case []any:
 		for _, child := range t {
 			if containsSensitiveSettingKey(child) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// containsSensitiveSettingValue rejects settings whose string values embed
+// credential-like material (API keys, tokens, private keys, password
+// assignments). Settings values feed SOUL/policy prompts, so a raw secret here
+// would leak into the model context and the database.
+func containsSensitiveSettingValue(v any) bool {
+	switch t := v.(type) {
+	case string:
+		return containsSensitiveMemoryValue(t)
+	case map[string]any:
+		for _, child := range t {
+			if containsSensitiveSettingValue(child) {
+				return true
+			}
+		}
+	case []any:
+		for _, child := range t {
+			if containsSensitiveSettingValue(child) {
 				return true
 			}
 		}

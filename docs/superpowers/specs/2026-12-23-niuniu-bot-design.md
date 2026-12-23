@@ -1,6 +1,6 @@
 # 牛牛 Bot 设计：常驻 AI 同事、主对话与任务
 
-日期：2026-12-23 ｜ 状态：待审核（Draft for review）
+日期：2026-12-23 ｜ 状态：已实现（Phase 0–5）
 
 参考：Orca Bots、现有 Workspace / AgentProxy / Terminal / Scheduler / Event / Integration / Memory / IM Bot 底座。
 

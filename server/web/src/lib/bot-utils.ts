@@ -125,6 +125,16 @@ export function taskInstructions(task: BotTask): string {
   return desc || instructions || '';
 }
 
+export function taskSuggestedCommands(task: BotTask): string[] {
+  const meta = task.metadata ?? {};
+  const raw = meta.suggested_commands;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+}
+
 export function buildBotTaskRoute(botId: number | string, taskId: number | string) {
   return { to: '/bots/$id/tasks/$taskId', params: { id: String(botId), taskId: String(taskId) } } as const;
 }

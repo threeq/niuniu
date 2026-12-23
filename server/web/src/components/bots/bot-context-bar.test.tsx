@@ -5,6 +5,10 @@ import { I18nextProvider } from 'react-i18next';
 import i18n from '@/i18n';
 import type { Bot, BotTask } from '@/types/bot';
 
+const spies = vi.hoisted(() => ({
+  updateBotAsync: vi.fn(),
+}));
+
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
     children,
@@ -38,8 +42,37 @@ vi.mock('@/lib/hooks/use-bots', () => ({
   useBotProjects: () => ({
     data: [{ bot_id: 1, project_id: 3, is_default: true, role: 'member', created_at: '', project_name: '项目 A' }],
   }),
+  useUpdateBot: () => ({ mutateAsync: spies.updateBotAsync, isPending: false }),
   useUpdateBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
+vi.mock('@/components/ui/select', () => ({
+  Select: ({
+    value,
+    onValueChange,
+    disabled,
+    children,
+  }: {
+    value?: string;
+    onValueChange?: (value: string) => void;
+    disabled?: boolean;
+    children?: React.ReactNode;
+  }) => (
+    <select
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onValueChange?.(e.target.value)}
+    >
+      {children}
+    </select>
+  ),
+  SelectTrigger: () => null,
+  SelectValue: () => null,
+  SelectContent: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  SelectItem: ({ value, children }: { value: string; children?: React.ReactNode }) => (
+    <option value={value}>{children}</option>
+  ),
 }));
 
 vi.mock('./bot-form-dialog', () => ({
@@ -114,6 +147,36 @@ describe('BotContextBar', () => {
 
     expect(screen.getByText('主对话')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /编辑 Bot/ })).toBeInTheDocument();
+  });
+
+  it('lets the main conversation pick a current project context and persists it in settings', async () => {
+    spies.updateBotAsync.mockResolvedValue(bot);
+    const BotContextBar = await importBar();
+    renderBar(<BotContextBar bot={{ ...bot, settings: { model: 'm' } }} isMain />);
+
+    const select = screen.getByLabelText('当前项目上下文') as HTMLSelectElement;
+    expect(select.value).toBe('none');
+    expect(screen.getByRole('option', { name: '项目 A' })).toBeInTheDocument();
+
+    fireEvent.change(select, { target: { value: '3' } });
+    expect(spies.updateBotAsync).toHaveBeenCalledWith({
+      settings: { model: 'm', context_project_id: 3 },
+    });
+
+    fireEvent.change(select, { target: { value: 'none' } });
+    expect(spies.updateBotAsync).toHaveBeenCalledWith({
+      settings: { model: 'm', context_project_id: null },
+    });
+  });
+
+  it('shows the persisted current project context on the main page', async () => {
+    const BotContextBar = await importBar();
+    renderBar(
+      <BotContextBar bot={{ ...bot, settings: { context_project_id: 3 } }} isMain />,
+    );
+
+    const select = screen.getByLabelText('当前项目上下文') as HTMLSelectElement;
+    expect(select.value).toBe('3');
   });
 
   it('asks for confirmation before deleting a task', async () => {

@@ -145,6 +145,18 @@ func TestBotService_CRUDAndSettings(t *testing.T) {
 		Owner: e.owner1, Name: "bad", Settings: `{"nested":{"password":"x"}}`,
 	})
 	assert.ErrorIs(t, err, service.ErrBotSensitiveSetting)
+	// Secret-shaped values are rejected even under benign keys (soul/policy
+	// values are injected into Chat contexts).
+	for _, badValue := range []string{
+		`{"model":"sk-ant-api03-abcdefghijklmnopqrstuvwxyz"}`,
+		`{"soul_core":"token ghp_abcdefghijklmnopqrstuvwxyz0123456789"}`,
+		`{"working_policy":"password=hunter2"}`,
+	} {
+		_, err = e.svc.CreateBot(e.ctx, service.CreateBotInput{
+			Owner: e.owner1, Name: "bad-value", Settings: badValue,
+		})
+		assert.ErrorIs(t, err, service.ErrBotSensitiveSetting, badValue)
+	}
 	_, err = e.svc.CreateBot(e.ctx, service.CreateBotInput{
 		Owner: e.owner1, Name: "bad", Settings: `["not","an","object"]`,
 	})
