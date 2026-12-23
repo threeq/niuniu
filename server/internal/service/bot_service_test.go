@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"testing"
 
+	"github.com/niuniu-dev/niuniu/internal/config"
 	"github.com/niuniu-dev/niuniu/internal/service"
 	"github.com/niuniu-dev/niuniu/internal/store"
 	testutil "github.com/niuniu-dev/niuniu/internal/testing"
@@ -14,10 +16,12 @@ import (
 )
 
 type botTestEnv struct {
-	db     *sql.DB
-	q      *store.Queries
-	svc    *service.BotService
-	ctx    context.Context
+	db      *sql.DB
+	q       *store.Queries
+	svc     *service.BotService
+	wsSvc   *service.WorkspaceService
+	dataDir string
+	ctx     context.Context
 	owner1 service.OwnerRef
 	owner2 service.OwnerRef
 	p1     store.Project
@@ -45,9 +49,15 @@ func newBotTestEnv(t *testing.T) *botTestEnv {
 	p3 := createProject("p3", owner1)
 	other := createProject("other", owner2)
 
-	svc := service.NewBotService(q, db, service.NewAuthz(q, db))
+	authz := service.NewAuthz(q, db)
+	dataDir := t.TempDir()
+	wsSvc := service.NewWorkspaceService(q, db, &config.WorkspaceConfig{
+		BaseDir: filepath.Join(dataDir, "workspaces"),
+	}, dataDir, nil, authz)
+	svc := service.NewBotService(q, db, authz)
+	svc.SetWorkspaceService(wsSvc)
 	return &botTestEnv{
-		db: db, q: q, svc: svc, ctx: ctx,
+		db: db, q: q, svc: svc, wsSvc: wsSvc, dataDir: dataDir, ctx: ctx,
 		owner1: owner1, owner2: owner2,
 		p1: p1, p2: p2, p3: p3, other: other,
 	}
@@ -76,7 +86,6 @@ func (e *botTestEnv) newBot(t *testing.T, owner service.OwnerRef, name string, m
 
 func TestBotService_CRUDAndSettings(t *testing.T) {
 	e := newBotTestEnv(t)
-	ws := e.newWorkspace(t, e.owner1, "main-ws")
 
 	bot, err := e.svc.CreateBot(e.ctx, service.CreateBotInput{
 		Owner:            e.owner1,
@@ -84,7 +93,6 @@ func TestBotService_CRUDAndSettings(t *testing.T) {
 		Description:      "desc",
 		Avatar:           "avatar.png",
 		DefaultProjectID: int64Ptr(e.p1.ID),
-		MainWorkspaceID:  int64Ptr(ws.ID),
 		Settings:         `{"model":"claude-sonnet-5-5","language":"zh-CN"}`,
 		ProjectIDs:       []int64{e.p1.ID, e.p2.ID},
 	})
@@ -96,7 +104,13 @@ func TestBotService_CRUDAndSettings(t *testing.T) {
 	assert.True(t, bot.DefaultProjectID.Valid)
 	assert.Equal(t, e.p1.ID, bot.DefaultProjectID.Int64)
 	assert.True(t, bot.MainWorkspaceID.Valid)
-	assert.Equal(t, ws.ID, bot.MainWorkspaceID.Int64)
+	mainWS, err := e.q.GetWorkspace(e.ctx, bot.MainWorkspaceID.Int64)
+	require.NoError(t, err)
+	assert.False(t, mainWS.IssueID.Valid, "main workspace must have issue_id IS NULL")
+	assert.Equal(t, e.owner1.Type, mainWS.OwnerType)
+	assert.Equal(t, e.owner1.ID, mainWS.OwnerID)
+	assert.Contains(t, mainWS.Name, "主对话")
+	assert.NotEqual(t, mainWS.Path, "")
 	assert.Contains(t, bot.Settings, `"model":"claude-sonnet-5-5"`)
 
 	links, err := e.svc.ListBotProjects(e.ctx, e.owner1, bot.ID)
@@ -435,13 +449,11 @@ func TestBotService_RunLifecycleAndIsolation(t *testing.T) {
 
 func TestBotService_TasksAndWorkspaceBoundaries(t *testing.T) {
 	e := newBotTestEnv(t)
-	ws := e.newWorkspace(t, e.owner1, "main-ws")
 	wsTask := e.newWorkspace(t, e.owner1, "task-ws")
 	wsOther := e.newWorkspace(t, e.owner2, "other-ws")
 
 	bot := e.newBot(t, e.owner1, "bot", func(in *service.CreateBotInput) {
 		in.DefaultProjectID = int64Ptr(e.p1.ID)
-		in.MainWorkspaceID = int64Ptr(ws.ID)
 	})
 
 	// Agent task requires a resolved project: clear default first to test clarification.
@@ -494,7 +506,7 @@ func TestBotService_TasksAndWorkspaceBoundaries(t *testing.T) {
 	assert.True(t, linked.WorkspaceID.Valid)
 	assert.Equal(t, wsTask.ID, linked.WorkspaceID.Int64)
 
-	_, err = e.svc.SetBotTaskWorkspace(e.ctx, e.owner1, bot.ID, agent.ID, int64Ptr(ws.ID))
+	_, err = e.svc.SetBotTaskWorkspace(e.ctx, e.owner1, bot.ID, agent.ID, int64Ptr(bot.MainWorkspaceID.Int64))
 	assert.ErrorIs(t, err, service.ErrBotMainWorkspaceUsed)
 
 	// A second task cannot reuse the same workspace.
@@ -582,14 +594,24 @@ func TestBotService_TasksAndWorkspaceBoundaries(t *testing.T) {
 
 func TestBotService_MainWorkspaceUnique(t *testing.T) {
 	e := newBotTestEnv(t)
-	ws := e.newWorkspace(t, e.owner1, "shared-main")
-	e.newBot(t, e.owner1, "b1", func(in *service.CreateBotInput) {
-		in.MainWorkspaceID = int64Ptr(ws.ID)
-	})
+	b1 := e.newBot(t, e.owner1, "b1")
+	b2 := e.newBot(t, e.owner1, "b2")
+	require.True(t, b1.MainWorkspaceID.Valid)
+	require.True(t, b2.MainWorkspaceID.Valid)
+	assert.NotEqual(t, b1.MainWorkspaceID.Int64, b2.MainWorkspaceID.Int64,
+		"each bot must get its own main workspace")
+
+	// Main workspace is managed automatically and cannot be reassigned/cleared.
 	_, err := e.svc.CreateBot(e.ctx, service.CreateBotInput{
-		Owner: e.owner1, Name: "b2", MainWorkspaceID: int64Ptr(ws.ID),
+		Owner: e.owner1, Name: "b3", MainWorkspaceID: int64Ptr(b1.MainWorkspaceID.Int64),
 	})
-	assert.ErrorIs(t, err, service.ErrBotMainWorkspaceUsed)
+	assert.ErrorIs(t, err, service.ErrBotMainWorkspaceManaged)
+	_, err = e.svc.UpdateBot(e.ctx, e.owner1, b2.ID, service.UpdateBotInput{
+		MainWorkspaceID: int64Ptr(b1.MainWorkspaceID.Int64),
+	})
+	assert.ErrorIs(t, err, service.ErrBotMainWorkspaceManaged)
+	_, err = e.svc.UpdateBot(e.ctx, e.owner1, b2.ID, service.UpdateBotInput{ClearMainWorkspace: true})
+	assert.ErrorIs(t, err, service.ErrBotMainWorkspaceManaged)
 }
 
 func floatPtr(v float64) *float64 { return &v }

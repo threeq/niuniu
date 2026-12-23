@@ -2,14 +2,17 @@ package api_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"github.com/niuniu-dev/niuniu/internal/api"
+	"github.com/niuniu-dev/niuniu/internal/config"
 	"github.com/niuniu-dev/niuniu/internal/service"
 	"github.com/niuniu-dev/niuniu/internal/store"
 	testutil "github.com/niuniu-dev/niuniu/internal/testing"
@@ -371,7 +374,12 @@ func TestBotHandler_AuthzOwnerGate(t *testing.T) {
 	p1, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "p1", OwnerType: "user", OwnerID: 1})
 	require.NoError(t, err)
 	authz := service.NewAuthz(q, db)
+	dataDir := t.TempDir()
+	wsSvc := service.NewWorkspaceService(q, db, &config.WorkspaceConfig{
+		BaseDir: filepath.Join(dataDir, "workspaces"),
+	}, dataDir, nil, authz)
 	svc := service.NewBotService(q, db, authz)
+	svc.SetWorkspaceService(wsSvc)
 	h := api.NewBotHandler(svc, authz)
 	h.DB = db
 
@@ -468,4 +476,107 @@ func TestBotHandler_ClarificationDetailsHaveNoProjectID(t *testing.T) {
 	assert.Equal(t, true, details["needs_clarification"])
 	assert.Equal(t, "clarification", details["source"])
 	assert.Nil(t, details["project_id"])
+}
+
+func TestBotHandler_MainConversationBoundaryAPI(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	srv, db := testutil.SetupTestServer(t)
+	q := store.New(db)
+	ctx := context.Background()
+	p1, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "p1", OwnerType: "user", OwnerID: 0})
+	require.NoError(t, err)
+	h := srv.Engine()
+
+	// Creating a Bot auto-provisions exactly one hidden main workspace.
+	w := botReq(t, h, http.MethodPost, "/api/bots",
+		`{"name":"助手","default_project_id":`+itoa(p1.ID)+`}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var bot api.BotResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
+	require.NotNil(t, bot.MainWorkspaceID)
+	mainID := *bot.MainWorkspaceID
+	mainWS, err := q.GetWorkspace(ctx, mainID)
+	require.NoError(t, err)
+	assert.False(t, mainWS.IssueID.Valid)
+
+	// The main workspace is hidden from the normal workspace list.
+	w = botReq(t, h, http.MethodGet, "/api/workspaces", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var workspaces []api.WorkspaceResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &workspaces))
+	for _, item := range workspaces {
+		assert.NotEqual(t, itoa(mainID), item.ID, "main workspace must not appear in /api/workspaces")
+	}
+
+	// Clicking the Bot opens its fixed main workspace and reuses workspace DTO.
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/main/open", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var opened api.BotMainOpenResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &opened))
+	assert.Equal(t, mainID, opened.MainWorkspaceID)
+	assert.Equal(t, itoa(mainID), opened.Workspace.ID)
+	assert.Nil(t, opened.Workspace.IssueID)
+
+	// Main workspace cannot be used for project operations or deletion.
+	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(mainID)+"/repositories",
+		`{"repository_id":"999","branch":"main"}`)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	assert.Equal(t, "BOT_MAIN_WORKSPACE_BOUNDARY", decodeErrorCode(t, w))
+
+	w = botReq(t, h, http.MethodDelete, "/api/workspaces/"+itoa(mainID)+"?force=true", "")
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	assert.Equal(t, "BOT_MAIN_WORKSPACE_BOUNDARY", decodeErrorCode(t, w))
+
+	// Raw terminal is blocked on the main workspace (chat-only entry).
+	w = botReq(t, h, http.MethodGet, "/ws/workspaces/"+itoa(mainID)+"/terminal", "")
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	assert.Equal(t, "BOT_MAIN_WORKSPACE_BOUNDARY", decodeErrorCode(t, w))
+
+	// Main chat can create tasks; Agent tasks require project resolution.
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
+		`{"task_type":"agent","title":"from main chat","source":"bot","source_ref":"main:msg-1"}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var task api.BotTaskResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &task))
+	require.NotNil(t, task.ProjectID)
+	assert.Equal(t, p1.ID, *task.ProjectID)
+	assert.Nil(t, task.WorkspaceID)
+
+	// Resetting main context clears only the main session and keeps history.
+	require.NoError(t, q.UpdateSessionColumns(ctx, store.UpdateSessionColumnsParams{
+		SessionID:     sql.NullString{String: "main-sess-api", Valid: true},
+		SessionStatus: sql.NullString{String: "idle", Valid: true},
+		ID:            mainID,
+	}))
+	require.NoError(t, q.CreateAgentMessage(ctx, store.CreateAgentMessageParams{
+		ID: "api-main-msg-1", WorkspaceID: mainID, Role: "user",
+		Content: "history stays", MessageID: "m1", EventType: "text",
+	}))
+
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/main/reset", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var resetBody map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resetBody))
+	assert.Equal(t, true, resetBody["session_reset"])
+	assert.Equal(t, true, resetBody["history_preserved"])
+	assert.Equal(t, "main-sess-api", resetBody["previous_session_id"])
+
+	mainAfter, err := q.GetWorkspace(ctx, mainID)
+	require.NoError(t, err)
+	assert.False(t, mainAfter.SessionID.Valid)
+
+	// History remains queryable through the existing workspace messages API.
+	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(mainID)+"/messages?limit=10", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "history stays")
+
+	// Unresolved project: Agent task creation returns clarification, no task.
+	w = botReq(t, h, http.MethodPost, "/api/bots", `{"name":"无项目"}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var noProjBot api.BotResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &noProjBot))
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(noProjBot.ID)+"/tasks",
+		`{"task_type":"agent","title":"needs project","source":"bot"}`)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	assert.Equal(t, "PROJECT_CLARIFICATION_REQUIRED", decodeErrorCode(t, w))
 }

@@ -524,6 +524,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.issueCommentSvc = service.NewIssueCommentService(s.queries)
 	s.kanbanSvc = service.NewKanbanService(db, s.queries, s.issueActivitySvc, s.eventBus, s.notifyHub)
 	s.workspaceSvc = service.NewWorkspaceService(s.queries, db, &s.cfg.Workspace, s.cfg.DataDir, s.notifyHub, authz)
+	s.botSvc.SetWorkspaceService(s.workspaceSvc)
 	s.localRunnerSvc = service.NewLocalRunnerService(s.queries, store.Wrap(db), s.notifyHub)
 	s.workspaceSvc.SetPermissionService(s.permService)
 	s.workspaceSvc.SetAskUserService(s.askUserService)
@@ -766,6 +767,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.projectHandler.DB = db
 	s.botHandler = api.NewBotHandler(s.botSvc, authz)
 	s.botHandler.DB = db
+	s.botHandler.Proxy = s.agentProxy
 	s.repositoryHandler = api.NewRepositoryHandler(s.repositorySvc)
 	s.repositoryHandler.Authz = authz
 	s.repositoryHandler.DB = db

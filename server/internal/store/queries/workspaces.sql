@@ -1,5 +1,10 @@
 -- name: ListWorkspaces :many
-SELECT * FROM workspaces WHERE is_temporary = 0 AND is_archived = 0 ORDER BY created_at DESC;
+-- Excludes Bot main-conversation workspaces, which are hidden from the normal
+-- workspace/project lists and accessed through the Bot API instead.
+SELECT * FROM workspaces w
+WHERE w.is_temporary = 0 AND w.is_archived = 0
+  AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.main_workspace_id = w.id)
+ORDER BY w.created_at DESC;
 
 -- name: GetWorkspace :one
 SELECT * FROM workspaces WHERE id = ?;
@@ -82,7 +87,8 @@ FROM workspaces w
 LEFT JOIN workspace_stats st ON st.workspace_id = w.id
 WHERE w.is_archived = 0
   AND w.is_temporary = 0
-  AND w.status <> 'deleting';
+  AND w.status <> 'deleting'
+  AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.main_workspace_id = w.id);
 
 -- name: ListProjectPlansWithWorkspace :many
 -- One row per project issue that has a backing workspace, paired with its primary

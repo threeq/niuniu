@@ -14,6 +14,15 @@ SELECT * FROM bots WHERE id = ?;
 -- name: GetBotForOwner :one
 SELECT * FROM bots WHERE id = ? AND owner_type = ? AND owner_id = ?;
 
+-- name: GetBotByMainWorkspace :one
+SELECT * FROM bots WHERE main_workspace_id = ? LIMIT 1;
+
+-- name: GetBotByTaskWorkspace :one
+SELECT b.* FROM bots b
+JOIN bot_tasks t ON t.bot_id = b.id
+WHERE t.workspace_id = ?
+LIMIT 1;
+
 -- name: ListBotsByOwner :many
 SELECT * FROM bots
 WHERE owner_type = ? AND owner_id = ?

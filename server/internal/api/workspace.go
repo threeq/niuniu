@@ -1078,6 +1078,10 @@ func (h *WorkspaceHandler) Delete(c *gin.Context) {
 
 	if err := h.Svc.Delete(ctx, id); err != nil {
 		slog.Warn("DeleteWorkspace failed", "id", id, "error", err)
+		if errors.Is(err, service.ErrWorkspaceBotMainBoundary) {
+			RespondError(c, http.StatusConflict, "BOT_MAIN_WORKSPACE_BOUNDARY", err.Error())
+			return
+		}
 		NotFound(c, "WORKSPACE")
 		return
 	}
@@ -1383,6 +1387,10 @@ func (h *WorkspaceHandler) AddRepository(c *gin.Context) {
 	wsRepo, err := h.Svc.AddRepositoryToWorkspace(c.Request.Context(), id, repoID, req.Branch)
 	if err != nil {
 		slog.Warn("AddRepositoryToWorkspace failed", "workspace_id", id, "repo_id", repoID, "error", err)
+		if errors.Is(err, service.ErrWorkspaceBotMainBoundary) {
+			RespondError(c, http.StatusConflict, "BOT_MAIN_WORKSPACE_BOUNDARY", err.Error())
+			return
+		}
 		BadRequest(c, err.Error())
 		return
 	}
@@ -1869,6 +1877,10 @@ func (h *WorkspaceHandler) Archive(c *gin.Context) {
 		}
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusConflict, "WORKSPACE_ALREADY_ARCHIVED", "工作空间已归档", nil)
+			return
+		}
+		if errors.Is(err, service.ErrWorkspaceBotMainBoundary) {
+			RespondError(c, http.StatusConflict, "BOT_MAIN_WORKSPACE_BOUNDARY", err.Error())
 			return
 		}
 		InternalError(c, err)

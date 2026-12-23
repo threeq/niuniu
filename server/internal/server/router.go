@@ -725,6 +725,8 @@ func (s *Server) setupRoutes() {
 	{
 		bots.GET("", s.botHandler.List)
 		bots.POST("", s.botHandler.Create)
+		bots.POST("/:id/main/open", s.botHandler.OpenMain)
+		bots.POST("/:id/main/reset", s.botHandler.ResetMain)
 		bots.GET("/:id", s.botHandler.Get)
 		bots.PATCH("/:id", s.botHandler.Update)
 		bots.DELETE("/:id", s.botHandler.Delete)
