@@ -128,8 +128,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := migration.MigrateDropOpsBot(context.Background(), db); err != nil {
-		slog.Error("drop-opsbot migration failed", "error", err)
+	if err := migration.MigrateDropLegacyOpsTables(context.Background(), db); err != nil {
+		slog.Error("drop legacy ops tables migration failed", "error", err)
 		os.Exit(1)
 	}
 

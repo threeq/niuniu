@@ -9,17 +9,17 @@ import (
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
 
-// MigrateDropOpsBot removes the retired Ops Bot schema from existing
-// databases in one idempotent step: the five ops_* tables and the
-// im_bot_chats.ops_bot_id binding column. No data is migrated (hard delete).
+// MigrateDropLegacyOpsTables removes the retired publishing-ops schema from
+// existing databases in one idempotent step: the five legacy ops_* tables and
+// the im_bot_chats.ops_bot_id binding column. No data is migrated (hard delete).
 //
 // Fresh installs no longer create any of these objects, so every statement is
 // guarded (DROP TABLE IF EXISTS / existence probe) and a fresh DB is a no-op.
 // Driver-aware: SQLite and PostgreSQL both support ALTER TABLE DROP COLUMN;
 // SQLite uses a probe first, PostgreSQL uses DROP COLUMN IF EXISTS.
 //
-// Idempotent: the schema_migrations key 'drop_opsbot_v1' prevents re-execution.
-func MigrateDropOpsBot(ctx context.Context, raw *sql.DB) error {
+// Idempotent: the schema_migrations key 'drop_legacy_ops_tables_v1' prevents re-execution.
+func MigrateDropLegacyOpsTables(ctx context.Context, raw *sql.DB) error {
 	db := store.Wrap(raw)
 
 	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -30,7 +30,7 @@ func MigrateDropOpsBot(ctx context.Context, raw *sql.DB) error {
 	}
 	var dummy string
 	err := db.QueryRowContext(ctx, `SELECT key FROM schema_migrations WHERE key = ?`,
-		"drop_opsbot_v1").Scan(&dummy)
+		"drop_legacy_ops_tables_v1").Scan(&dummy)
 	if err == nil {
 		return nil
 	}
@@ -72,10 +72,10 @@ func MigrateDropOpsBot(ctx context.Context, raw *sql.DB) error {
 
 	if _, err := db.ExecContext(ctx,
 		`INSERT OR IGNORE INTO schema_migrations (key) VALUES (?)`,
-		"drop_opsbot_v1"); err != nil {
+		"drop_legacy_ops_tables_v1"); err != nil {
 		return fmt.Errorf("mark migration: %w", err)
 	}
 
-	slog.Info("drop_opsbot_v1 migration applied", "driver", store.Driver)
+	slog.Info("drop_legacy_ops_tables_v1 migration applied", "driver", store.Driver)
 	return nil
 }

@@ -8,9 +8,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// TestDropOpsBot_RemovesTablesAndColumn verifies the one-time cleanup drops the
+// TestDropLegacyOpsTables_RemovesTablesAndColumn verifies the one-time cleanup drops the
 // five retired tables and the im_bot_chats.ops_bot_id column, and is idempotent.
-func TestDropOpsBot_RemovesTablesAndColumn(t *testing.T) {
+func TestDropLegacyOpsTables_RemovesTablesAndColumn(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatalf("open db: %v", err)
@@ -36,7 +36,7 @@ func TestDropOpsBot_RemovesTablesAndColumn(t *testing.T) {
 
 	ctx := context.Background()
 	for i := 0; i < 2; i++ {
-		if err := MigrateDropOpsBot(ctx, db); err != nil {
+		if err := MigrateDropLegacyOpsTables(ctx, db); err != nil {
 			t.Fatalf("migration iter %d: %v", i, err)
 		}
 	}
@@ -68,14 +68,14 @@ func TestDropOpsBot_RemovesTablesAndColumn(t *testing.T) {
 	}
 
 	var marker string
-	if err := db.QueryRow(`SELECT key FROM schema_migrations WHERE key = 'drop_opsbot_v1'`).Scan(&marker); err != nil {
+	if err := db.QueryRow(`SELECT key FROM schema_migrations WHERE key = 'drop_legacy_ops_tables_v1'`).Scan(&marker); err != nil {
 		t.Fatalf("migration marker missing: %v", err)
 	}
 }
 
-// TestDropOpsBot_FreshDatabaseIsNoop verifies a database created from the
+// TestDropLegacyOpsTables_FreshDatabaseIsNoop verifies a database created from the
 // current schema (none of the retired objects exist) passes the migration.
-func TestDropOpsBot_FreshDatabaseIsNoop(t *testing.T) {
+func TestDropLegacyOpsTables_FreshDatabaseIsNoop(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatalf("open db: %v", err)
@@ -86,7 +86,7 @@ func TestDropOpsBot_FreshDatabaseIsNoop(t *testing.T) {
 		t.Fatalf("seed im_bot_chats: %v", err)
 	}
 
-	if err := MigrateDropOpsBot(context.Background(), db); err != nil {
+	if err := MigrateDropLegacyOpsTables(context.Background(), db); err != nil {
 		t.Fatalf("fresh migration: %v", err)
 	}
 }
