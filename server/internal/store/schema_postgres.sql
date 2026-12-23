@@ -2608,3 +2608,98 @@ CREATE TABLE IF NOT EXISTS model_budget_settings (
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(owner_type, owner_id, project_id)
 );
+
+-- ============================================================
+-- Bots: owner-level AI teammates with a unique main workspace, linked
+-- projects, tasks and project-bound runs (design 2026-12-23 §3, §10.1).
+-- Mirrors the SQLite DDL in schema.sql.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS bots (
+    id                 BIGSERIAL PRIMARY KEY,
+    owner_type         TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id           BIGINT NOT NULL DEFAULT 0,
+    name               TEXT NOT NULL,
+    description        TEXT NOT NULL DEFAULT '',
+    avatar             TEXT NOT NULL DEFAULT '',
+    default_project_id BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    main_workspace_id  BIGINT UNIQUE REFERENCES workspaces(id) ON DELETE SET NULL,
+    status             TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','archived')),
+    settings           TEXT NOT NULL DEFAULT '{}',
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bots_owner ON bots(owner_type, owner_id);
+
+CREATE TABLE IF NOT EXISTS bot_projects (
+    bot_id     BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0,1)),
+    role       TEXT NOT NULL DEFAULT 'member',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (bot_id, project_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_projects_project ON bot_projects(project_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_projects_one_default ON bot_projects(bot_id) WHERE is_default = 1;
+
+CREATE TABLE IF NOT EXISTS bot_tasks (
+    id               BIGSERIAL PRIMARY KEY,
+    bot_id           BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type       TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id         BIGINT NOT NULL DEFAULT 0,
+    project_id       BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    issue_id         BIGINT DEFAULT NULL REFERENCES issues(id) ON DELETE SET NULL,
+    workspace_id     BIGINT UNIQUE REFERENCES workspaces(id) ON DELETE SET NULL,
+    task_type        TEXT NOT NULL DEFAULT 'agent' CHECK (task_type IN ('agent','terminal')),
+    title            TEXT NOT NULL DEFAULT '',
+    status           TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','waiting_human','done','failed','archived')),
+    source           TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user','bot','automation','im')),
+    source_ref       TEXT NOT NULL DEFAULT '',
+    created_by       BIGINT DEFAULT NULL,
+    bot_run_id       BIGINT DEFAULT NULL,
+    last_activity_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    archived_at      TIMESTAMPTZ DEFAULT NULL,
+    metadata         TEXT NOT NULL DEFAULT '{}',
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_tasks_bot_activity ON bot_tasks(bot_id, last_activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_tasks_project_activity ON bot_tasks(project_id, last_activity_at DESC);
+
+CREATE TABLE IF NOT EXISTS bot_runs (
+    id                    BIGSERIAL PRIMARY KEY,
+    bot_id                BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    task_id               BIGINT DEFAULT NULL REFERENCES bot_tasks(id) ON DELETE SET NULL,
+    project_id            BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    trigger_type          TEXT NOT NULL DEFAULT 'manual' CHECK (trigger_type IN ('manual','message','bot','automation','im','webhook')),
+    trigger_ref           TEXT NOT NULL DEFAULT '',
+    status                TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','waiting_human','done','failed','cancelled')),
+    started_at            TIMESTAMPTZ DEFAULT NULL,
+    finished_at           TIMESTAMPTZ DEFAULT NULL,
+    input_summary         TEXT NOT NULL DEFAULT '',
+    output_summary        TEXT NOT NULL DEFAULT '',
+    error                 TEXT NOT NULL DEFAULT '',
+    cost_usd              DOUBLE PRECISION NOT NULL DEFAULT 0,
+    input_tokens          BIGINT NOT NULL DEFAULT 0,
+    output_tokens         BIGINT NOT NULL DEFAULT 0,
+    cache_creation_tokens BIGINT NOT NULL DEFAULT 0,
+    cache_read_tokens     BIGINT NOT NULL DEFAULT 0,
+    asset_version_digest  TEXT NOT NULL DEFAULT '',
+    trace_id              TEXT NOT NULL DEFAULT '',
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_runs_bot_created ON bot_runs(bot_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_runs_task ON bot_runs(task_id);
+CREATE INDEX IF NOT EXISTS idx_bot_runs_project_created ON bot_runs(project_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_runs_trace ON bot_runs(trace_id);
+
+-- Deferred FK: bot_tasks.bot_run_id references bot_runs, which is created
+-- after bot_tasks to avoid a forward reference.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_bot_tasks_bot_run_id')
+       AND EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'bot_tasks' AND column_name = 'bot_run_id') THEN
+        ALTER TABLE bot_tasks ADD CONSTRAINT fk_bot_tasks_bot_run_id
+            FOREIGN KEY (bot_run_id) REFERENCES bot_runs(id) ON DELETE SET NULL;
+    END IF;
+END $$;

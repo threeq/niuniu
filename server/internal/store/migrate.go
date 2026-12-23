@@ -903,6 +903,34 @@ func Migrate(db *sql.DB) {
 	// live here per the rule that indexes on tables added to existing DBs are
 	// created during migration.
 	migrateModels(db)
+
+	// Generic bots (design 2026-12-23 section 10.1): the four tables are created
+	// by schema.sql / schema_postgres.sql on every startup; ensure their indexes
+	// on existing DBs too.
+	migrateBots(db)
+}
+
+// migrateBots ensures the Bot tables' indexes exist on upgraded databases. The
+// bots / bot_projects / bot_tasks / bot_runs tables themselves are created by
+// the schema files (CREATE TABLE IF NOT EXISTS) before Migrate runs, so this
+// pass is idempotent on fresh installs and upgrades alike.
+func migrateBots(db *sql.DB) {
+	indexes := []string{
+		`CREATE INDEX IF NOT EXISTS idx_bots_owner ON bots(owner_type, owner_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_projects_project ON bot_projects(project_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_projects_one_default ON bot_projects(bot_id) WHERE is_default = 1`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_tasks_bot_activity ON bot_tasks(bot_id, last_activity_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_tasks_project_activity ON bot_tasks(project_id, last_activity_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_runs_bot_created ON bot_runs(bot_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_runs_task ON bot_runs(task_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_runs_project_created ON bot_runs(project_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_runs_trace ON bot_runs(trace_id)`,
+	}
+	for _, stmt := range indexes {
+		if _, err := execMigration(db, stmt); err != nil {
+			slog.Warn("bot table index creation failed", "error", err)
+		}
+	}
 }
 
 // migrateModels retrofits the DSH model-window columns onto existing models
