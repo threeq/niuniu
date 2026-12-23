@@ -119,6 +119,75 @@ type BlackboardEntry struct {
 	CreatedAt     time.Time      `json:"created_at"`
 }
 
+type Bot struct {
+	ID               int64         `json:"id"`
+	OwnerType        string        `json:"owner_type"`
+	OwnerID          int64         `json:"owner_id"`
+	Name             string        `json:"name"`
+	Description      string        `json:"description"`
+	Avatar           string        `json:"avatar"`
+	DefaultProjectID sql.NullInt64 `json:"default_project_id"`
+	MainWorkspaceID  sql.NullInt64 `json:"main_workspace_id"`
+	Status           string        `json:"status"`
+	Settings         string        `json:"settings"`
+	CreatedAt        time.Time     `json:"created_at"`
+	UpdatedAt        time.Time     `json:"updated_at"`
+}
+
+type BotProject struct {
+	BotID     int64     `json:"bot_id"`
+	ProjectID int64     `json:"project_id"`
+	IsDefault int64     `json:"is_default"`
+	Role      string    `json:"role"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type BotRun struct {
+	ID                  int64         `json:"id"`
+	BotID               int64         `json:"bot_id"`
+	TaskID              sql.NullInt64 `json:"task_id"`
+	ProjectID           int64         `json:"project_id"`
+	TriggerType         string        `json:"trigger_type"`
+	TriggerRef          string        `json:"trigger_ref"`
+	Status              string        `json:"status"`
+	StartedAt           sql.NullTime  `json:"started_at"`
+	FinishedAt          sql.NullTime  `json:"finished_at"`
+	InputSummary        string        `json:"input_summary"`
+	OutputSummary       string        `json:"output_summary"`
+	Error               string        `json:"error"`
+	CostUsd             float64       `json:"cost_usd"`
+	InputTokens         int64         `json:"input_tokens"`
+	OutputTokens        int64         `json:"output_tokens"`
+	CacheCreationTokens int64         `json:"cache_creation_tokens"`
+	CacheReadTokens     int64         `json:"cache_read_tokens"`
+	AssetVersionDigest  string        `json:"asset_version_digest"`
+	TraceID             string        `json:"trace_id"`
+	CreatedAt           time.Time     `json:"created_at"`
+	UpdatedAt           time.Time     `json:"updated_at"`
+}
+
+type BotTask struct {
+	ID             int64         `json:"id"`
+	BotID          int64         `json:"bot_id"`
+	OwnerType      string        `json:"owner_type"`
+	OwnerID        int64         `json:"owner_id"`
+	ProjectID      sql.NullInt64 `json:"project_id"`
+	IssueID        sql.NullInt64 `json:"issue_id"`
+	WorkspaceID    sql.NullInt64 `json:"workspace_id"`
+	TaskType       string        `json:"task_type"`
+	Title          string        `json:"title"`
+	Status         string        `json:"status"`
+	Source         string        `json:"source"`
+	SourceRef      string        `json:"source_ref"`
+	CreatedBy      sql.NullInt64 `json:"created_by"`
+	BotRunID       sql.NullInt64 `json:"bot_run_id"`
+	LastActivityAt time.Time     `json:"last_activity_at"`
+	ArchivedAt     sql.NullTime  `json:"archived_at"`
+	Metadata       string        `json:"metadata"`
+	CreatedAt      time.Time     `json:"created_at"`
+	UpdatedAt      time.Time     `json:"updated_at"`
+}
+
 type CapabilityBackend struct {
 	ID          int64     `json:"id"`
 	OwnerType   string    `json:"owner_type"`

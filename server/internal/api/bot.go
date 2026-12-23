@@ -1,0 +1,914 @@
+package api
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/niuniu-dev/niuniu/internal/service"
+	"github.com/niuniu-dev/niuniu/internal/store"
+)
+
+type BotHandler struct {
+	svc   *service.BotService
+	Authz *service.Authz
+	DB    *sql.DB
+}
+
+func NewBotHandler(svc *service.BotService, authz *service.Authz) *BotHandler {
+	return &BotHandler{svc: svc, Authz: authz}
+}
+
+type botOwnerSpec struct {
+	Type string `json:"type"`
+	ID   int64  `json:"id"`
+}
+
+type BotResponse struct {
+	ID               int64           `json:"id"`
+	OwnerType        string          `json:"owner_type"`
+	OwnerID          int64           `json:"owner_id"`
+	Name             string          `json:"name"`
+	Description      string          `json:"description"`
+	Avatar           string          `json:"avatar"`
+	DefaultProjectID *int64          `json:"default_project_id"`
+	MainWorkspaceID  *int64          `json:"main_workspace_id"`
+	Status           string          `json:"status"`
+	Settings         json.RawMessage `json:"settings"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
+}
+
+type BotProjectResponse struct {
+	BotID              int64     `json:"bot_id"`
+	ProjectID          int64     `json:"project_id"`
+	IsDefault          bool      `json:"is_default"`
+	Role               string    `json:"role"`
+	CreatedAt          time.Time `json:"created_at"`
+	ProjectName        string    `json:"project_name,omitempty"`
+	ProjectDescription string    `json:"project_description,omitempty"`
+	ProjectStatus      string    `json:"project_status,omitempty"`
+}
+
+type BotTaskResponse struct {
+	ID             int64           `json:"id"`
+	BotID          int64           `json:"bot_id"`
+	OwnerType      string          `json:"owner_type"`
+	OwnerID        int64           `json:"owner_id"`
+	ProjectID      *int64          `json:"project_id"`
+	IssueID        *int64          `json:"issue_id"`
+	WorkspaceID    *int64          `json:"workspace_id"`
+	TaskType       string          `json:"task_type"`
+	Title          string          `json:"title"`
+	Status         string          `json:"status"`
+	Source         string          `json:"source"`
+	SourceRef      string          `json:"source_ref"`
+	CreatedBy      *int64          `json:"created_by"`
+	BotRunID       *int64          `json:"bot_run_id"`
+	LastActivityAt time.Time       `json:"last_activity_at"`
+	ArchivedAt     *time.Time      `json:"archived_at"`
+	Metadata       json.RawMessage `json:"metadata"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+}
+
+type BotRunResponse struct {
+	ID                  int64      `json:"id"`
+	BotID               int64      `json:"bot_id"`
+	TaskID              *int64     `json:"task_id"`
+	ProjectID           int64      `json:"project_id"`
+	TriggerType         string     `json:"trigger_type"`
+	TriggerRef          string     `json:"trigger_ref"`
+	Status              string     `json:"status"`
+	StartedAt           *time.Time `json:"started_at"`
+	FinishedAt          *time.Time `json:"finished_at"`
+	InputSummary        string     `json:"input_summary"`
+	OutputSummary       string     `json:"output_summary"`
+	Error               string     `json:"error"`
+	CostUSD             float64    `json:"cost_usd"`
+	InputTokens         int64      `json:"input_tokens"`
+	OutputTokens        int64      `json:"output_tokens"`
+	CacheCreationTokens int64      `json:"cache_creation_tokens"`
+	CacheReadTokens     int64      `json:"cache_read_tokens"`
+	AssetVersionDigest  string     `json:"asset_version_digest"`
+	TraceID             string     `json:"trace_id"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
+}
+
+func nullableInt64(n sql.NullInt64) *int64 {
+	if !n.Valid {
+		return nil
+	}
+	v := n.Int64
+	return &v
+}
+
+func nullableTime(t sql.NullTime) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
+	return &v
+}
+
+func rawJSONOrEmpty(raw string) json.RawMessage {
+	if strings.TrimSpace(raw) == "" || !json.Valid([]byte(raw)) {
+		return json.RawMessage(`{}`)
+	}
+	return json.RawMessage(raw)
+}
+
+func toBotResponse(b store.Bot) BotResponse {
+	return BotResponse{
+		ID:               b.ID,
+		OwnerType:        b.OwnerType,
+		OwnerID:          b.OwnerID,
+		Name:             b.Name,
+		Description:      b.Description,
+		Avatar:           b.Avatar,
+		DefaultProjectID: nullableInt64(b.DefaultProjectID),
+		MainWorkspaceID:  nullableInt64(b.MainWorkspaceID),
+		Status:           b.Status,
+		Settings:         rawJSONOrEmpty(b.Settings),
+		CreatedAt:        b.CreatedAt,
+		UpdatedAt:        b.UpdatedAt,
+	}
+}
+
+func toBotProjectResponse(bp store.BotProject) BotProjectResponse {
+	return BotProjectResponse{
+		BotID:     bp.BotID,
+		ProjectID: bp.ProjectID,
+		IsDefault: bp.IsDefault == 1,
+		Role:      bp.Role,
+		CreatedAt: bp.CreatedAt,
+	}
+}
+
+func toBotProjectRowResponse(bp store.ListBotProjectsRow) BotProjectResponse {
+	return BotProjectResponse{
+		BotID:              bp.BotID,
+		ProjectID:          bp.ProjectID,
+		IsDefault:          bp.IsDefault == 1,
+		Role:               bp.Role,
+		CreatedAt:          bp.CreatedAt,
+		ProjectName:        bp.ProjectName,
+		ProjectDescription: bp.ProjectDescription.String,
+		ProjectStatus:      bp.ProjectStatus,
+	}
+}
+
+func toBotTaskResponse(t store.BotTask) BotTaskResponse {
+	return BotTaskResponse{
+		ID:             t.ID,
+		BotID:          t.BotID,
+		OwnerType:      t.OwnerType,
+		OwnerID:        t.OwnerID,
+		ProjectID:      nullableInt64(t.ProjectID),
+		IssueID:        nullableInt64(t.IssueID),
+		WorkspaceID:    nullableInt64(t.WorkspaceID),
+		TaskType:       t.TaskType,
+		Title:          t.Title,
+		Status:         t.Status,
+		Source:         t.Source,
+		SourceRef:      t.SourceRef,
+		CreatedBy:      nullableInt64(t.CreatedBy),
+		BotRunID:       nullableInt64(t.BotRunID),
+		LastActivityAt: t.LastActivityAt,
+		ArchivedAt:     nullableTime(t.ArchivedAt),
+		Metadata:       rawJSONOrEmpty(t.Metadata),
+		CreatedAt:      t.CreatedAt,
+		UpdatedAt:      t.UpdatedAt,
+	}
+}
+
+func toBotRunResponse(r store.BotRun) BotRunResponse {
+	return BotRunResponse{
+		ID:                  r.ID,
+		BotID:               r.BotID,
+		TaskID:              nullableInt64(r.TaskID),
+		ProjectID:           r.ProjectID,
+		TriggerType:         r.TriggerType,
+		TriggerRef:          r.TriggerRef,
+		Status:              r.Status,
+		StartedAt:           nullableTime(r.StartedAt),
+		FinishedAt:          nullableTime(r.FinishedAt),
+		InputSummary:        r.InputSummary,
+		OutputSummary:       r.OutputSummary,
+		Error:               r.Error,
+		CostUSD:             r.CostUsd,
+		InputTokens:         r.InputTokens,
+		OutputTokens:        r.OutputTokens,
+		CacheCreationTokens: r.CacheCreationTokens,
+		CacheReadTokens:     r.CacheReadTokens,
+		AssetVersionDigest:  r.AssetVersionDigest,
+		TraceID:             r.TraceID,
+		CreatedAt:           r.CreatedAt,
+		UpdatedAt:           r.UpdatedAt,
+	}
+}
+
+func (h *BotHandler) resolveOwner(c *gin.Context, forWrite bool) (service.OwnerRef, int64, bool) {
+	uid := c.GetInt64("auth_user_id")
+	owner := service.OwnerRef{Type: "user", ID: uid}
+	if raw := strings.TrimSpace(c.Query("owner")); raw != "" {
+		f, err := ParseOwnerFilter(c, h.DB)
+		if err != nil {
+			BadRequest(c, err.Error())
+			return service.OwnerRef{}, 0, false
+		}
+		owner = service.OwnerRef{Type: f.Type, ID: f.ID}
+	}
+	if uid > 0 && h.Authz != nil {
+		var err error
+		if forWrite {
+			err = h.Authz.EnsureOwnerWritable(c.Request.Context(), uid, owner)
+		} else {
+			err = h.Authz.CanAccessOwner(c.Request.Context(), uid, owner)
+		}
+		if err != nil {
+			writeAuthzError(c, err)
+			return service.OwnerRef{}, 0, false
+		}
+	}
+	return owner, uid, true
+}
+
+func (h *BotHandler) resolveCreateOwner(c *gin.Context, spec *botOwnerSpec) (service.OwnerRef, int64, bool) {
+	if spec != nil && spec.Type != "" && !(spec.Type == "user" && spec.ID == 0) {
+		uid := c.GetInt64("auth_user_id")
+		owner := service.OwnerRef{Type: spec.Type, ID: spec.ID}
+		if uid > 0 && h.Authz != nil {
+			if err := h.Authz.EnsureOwnerWritable(c.Request.Context(), uid, owner); err != nil {
+				writeAuthzError(c, err)
+				return service.OwnerRef{}, 0, false
+			}
+		}
+		return owner, uid, true
+	}
+	return h.resolveOwner(c, true)
+}
+
+func parseBotIDParam(c *gin.Context, name string) (int64, bool) {
+	id, err := strconv.ParseInt(c.Param(name), 10, 64)
+	if err != nil || id <= 0 {
+		BadRequest(c, "invalid "+name)
+		return 0, false
+	}
+	return id, true
+}
+
+func writeBotError(c *gin.Context, err error) {
+	var clar *service.ProjectClarificationError
+	if errors.As(err, &clar) {
+		RespondErrorWithDetails(c, http.StatusConflict, "PROJECT_CLARIFICATION_REQUIRED",
+			"project resolution required", clar.Resolution)
+		return
+	}
+	switch {
+	case errors.Is(err, service.ErrBotNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotTaskNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_TASK_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotRunNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_RUN_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotProjectNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_PROJECT_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrForbidden), errors.Is(err, service.ErrBotOwnerMismatch), errors.Is(err, service.ErrBotInvalidOwner):
+		RespondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+	case errors.Is(err, service.ErrBotInvalidProject):
+		RespondError(c, http.StatusBadRequest, "INVALID_PROJECT", err.Error())
+	case errors.Is(err, service.ErrBotInvalidIssue):
+		RespondError(c, http.StatusBadRequest, "INVALID_ISSUE", err.Error())
+	case errors.Is(err, service.ErrBotInvalidWorkspace):
+		RespondError(c, http.StatusBadRequest, "INVALID_WORKSPACE", err.Error())
+	case errors.Is(err, service.ErrBotWorkspaceInUse):
+		RespondError(c, http.StatusConflict, "WORKSPACE_IN_USE", err.Error())
+	case errors.Is(err, service.ErrBotMainWorkspaceUsed):
+		RespondError(c, http.StatusConflict, "MAIN_WORKSPACE_NOT_ALLOWED", err.Error())
+	case errors.Is(err, service.ErrBotIssueMismatch):
+		RespondError(c, http.StatusBadRequest, "ISSUE_PROJECT_MISMATCH", err.Error())
+	case errors.Is(err, service.ErrBotSensitiveSetting):
+		RespondError(c, http.StatusBadRequest, "SENSITIVE_SETTING_NOT_ALLOWED", err.Error())
+	case errors.Is(err, service.ErrBotNameRequired),
+		errors.Is(err, service.ErrBotInvalidStatus),
+		errors.Is(err, service.ErrBotInvalidSettings),
+		errors.Is(err, service.ErrBotInvalidTaskType),
+		errors.Is(err, service.ErrBotTaskTitleRequired),
+		errors.Is(err, service.ErrBotInvalidTaskStatus),
+		errors.Is(err, service.ErrBotInvalidSource),
+		errors.Is(err, service.ErrBotInvalidMetadata),
+		errors.Is(err, service.ErrBotInvalidTrigger),
+		errors.Is(err, service.ErrBotInvalidRunStatus):
+		RespondError(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+	default:
+		InternalError(c, err)
+	}
+}
+
+type createBotRequest struct {
+	Name             string          `json:"name" binding:"required"`
+	Description      string          `json:"description"`
+	Avatar           string          `json:"avatar"`
+	DefaultProjectID *int64          `json:"default_project_id"`
+	MainWorkspaceID  *int64          `json:"main_workspace_id"`
+	Status           string          `json:"status"`
+	Settings         json.RawMessage `json:"settings"`
+	ProjectIDs       []int64         `json:"project_ids"`
+	Owner            *botOwnerSpec   `json:"owner,omitempty"`
+}
+
+func (h *BotHandler) List(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	bots, err := h.svc.ListBots(c.Request.Context(), owner, service.BotListFilter{Status: c.Query("status")})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	resp := make([]BotResponse, 0, len(bots))
+	for _, b := range bots {
+		resp = append(resp, toBotResponse(b))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+func (h *BotHandler) Create(c *gin.Context) {
+	var req createBotRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	owner, _, ok := h.resolveCreateOwner(c, req.Owner)
+	if !ok {
+		return
+	}
+	bot, err := h.svc.CreateBot(c.Request.Context(), service.CreateBotInput{
+		Owner:            owner,
+		Name:             req.Name,
+		Description:      req.Description,
+		Avatar:           req.Avatar,
+		DefaultProjectID: req.DefaultProjectID,
+		MainWorkspaceID:  req.MainWorkspaceID,
+		Status:           req.Status,
+		Settings:         string(req.Settings),
+		ProjectIDs:       req.ProjectIDs,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, toBotResponse(bot))
+}
+
+func (h *BotHandler) Get(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	id, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	bot, err := h.svc.GetBot(c.Request.Context(), owner, id)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotResponse(bot))
+}
+
+func parseOptionalNullableInt64(raw json.RawMessage) (present bool, value *int64, clear bool, err error) {
+	if len(raw) == 0 {
+		return false, nil, false, nil
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "null" {
+		return true, nil, true, nil
+	}
+	var v int64
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return false, nil, false, err
+	}
+	return true, &v, false, nil
+}
+
+type updateBotRequest struct {
+	Name             *string         `json:"name"`
+	Description      *string         `json:"description"`
+	Avatar           *string         `json:"avatar"`
+	Status           *string         `json:"status"`
+	Settings         json.RawMessage `json:"settings"`
+	DefaultProjectID json.RawMessage `json:"default_project_id"`
+	MainWorkspaceID  json.RawMessage `json:"main_workspace_id"`
+}
+
+func (h *BotHandler) Update(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	id, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	var req updateBotRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	in := service.UpdateBotInput{
+		Name:        req.Name,
+		Description: req.Description,
+		Avatar:      req.Avatar,
+		Status:      req.Status,
+	}
+	if len(req.Settings) > 0 {
+		s := string(req.Settings)
+		in.Settings = &s
+	}
+	if present, val, clear, err := parseOptionalNullableInt64(req.DefaultProjectID); err != nil {
+		BadRequest(c, "invalid default_project_id")
+		return
+	} else if present {
+		if clear {
+			in.ClearDefaultProject = true
+		} else {
+			in.DefaultProjectID = val
+		}
+	}
+	if present, val, clear, err := parseOptionalNullableInt64(req.MainWorkspaceID); err != nil {
+		BadRequest(c, "invalid main_workspace_id")
+		return
+	} else if present {
+		if clear {
+			in.ClearMainWorkspace = true
+		} else {
+			in.MainWorkspaceID = val
+		}
+	}
+	bot, err := h.svc.UpdateBot(c.Request.Context(), owner, id, in)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotResponse(bot))
+}
+
+func (h *BotHandler) Delete(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	id, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if err := h.svc.DeleteBot(c.Request.Context(), owner, id); err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *BotHandler) ListProjects(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	rows, err := h.svc.ListBotProjects(c.Request.Context(), owner, botID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	resp := make([]BotProjectResponse, 0, len(rows))
+	for _, r := range rows {
+		resp = append(resp, toBotProjectRowResponse(r))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+type addBotProjectRequest struct {
+	ProjectID int64  `json:"project_id" binding:"required"`
+	IsDefault bool   `json:"is_default"`
+	Role      string `json:"role"`
+}
+
+func (h *BotHandler) AddProject(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	var req addBotProjectRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	bp, err := h.svc.AddBotProject(c.Request.Context(), owner, botID, service.AddBotProjectInput{
+		ProjectID: req.ProjectID,
+		IsDefault: req.IsDefault,
+		Role:      req.Role,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, toBotProjectResponse(bp))
+}
+
+func (h *BotHandler) RemoveProject(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	projectID, ok := parseBotIDParam(c, "projectId")
+	if !ok {
+		return
+	}
+	if err := h.svc.RemoveBotProject(c.Request.Context(), owner, botID, projectID); err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *BotHandler) SetDefaultProject(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	projectID, ok := parseBotIDParam(c, "projectId")
+	if !ok {
+		return
+	}
+	bot, err := h.svc.SetBotProjectDefault(c.Request.Context(), owner, botID, projectID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotResponse(bot))
+}
+
+type createBotTaskRequest struct {
+	TaskType              string          `json:"task_type"`
+	Title                 string          `json:"title" binding:"required"`
+	ProjectID             *int64          `json:"project_id"`
+	BoundDefaultProjectID *int64          `json:"bound_default_project_id"`
+	IssueID               *int64          `json:"issue_id"`
+	WorkspaceID           *int64          `json:"workspace_id"`
+	Source                string          `json:"source"`
+	SourceRef             string          `json:"source_ref"`
+	CreatedBy             *int64          `json:"created_by"`
+	BotRunID              *int64          `json:"bot_run_id"`
+	Metadata              json.RawMessage `json:"metadata"`
+}
+
+func (h *BotHandler) ListTasks(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	includeArchived := false
+	if raw := strings.TrimSpace(c.Query("include_archived")); raw == "1" || strings.EqualFold(raw, "true") {
+		includeArchived = true
+	}
+	tasks, err := h.svc.ListBotTasks(c.Request.Context(), owner, botID, service.BotTaskListFilter{
+		TaskType:        c.Query("task_type"),
+		Status:          c.Query("status"),
+		IncludeArchived: includeArchived,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	resp := make([]BotTaskResponse, 0, len(tasks))
+	for _, t := range tasks {
+		resp = append(resp, toBotTaskResponse(t))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+func (h *BotHandler) CreateTask(c *gin.Context) {
+	owner, uid, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	var req createBotTaskRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	createdBy := req.CreatedBy
+	if createdBy == nil && uid > 0 {
+		createdBy = &uid
+	}
+	task, err := h.svc.CreateBotTask(c.Request.Context(), service.CreateBotTaskInput{
+		Owner:                 owner,
+		BotID:                 botID,
+		ProjectID:             req.ProjectID,
+		BoundDefaultProjectID: req.BoundDefaultProjectID,
+		IssueID:               req.IssueID,
+		WorkspaceID:           req.WorkspaceID,
+		TaskType:              req.TaskType,
+		Title:                 req.Title,
+		Source:                req.Source,
+		SourceRef:             req.SourceRef,
+		CreatedBy:             createdBy,
+		BotRunID:              req.BotRunID,
+		Metadata:              string(req.Metadata),
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, toBotTaskResponse(task))
+}
+
+func (h *BotHandler) GetTask(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	taskID, ok := parseBotIDParam(c, "taskId")
+	if !ok {
+		return
+	}
+	task, err := h.svc.GetBotTask(c.Request.Context(), owner, botID, taskID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotTaskResponse(task))
+}
+
+type updateBotTaskRequest struct {
+	Title     *string         `json:"title"`
+	ProjectID *int64          `json:"project_id"`
+	IssueID   *int64          `json:"issue_id"`
+	Status    *string         `json:"status"`
+	Metadata  json.RawMessage `json:"metadata"`
+}
+
+func (h *BotHandler) UpdateTask(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	taskID, ok := parseBotIDParam(c, "taskId")
+	if !ok {
+		return
+	}
+	var req updateBotTaskRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	in := service.UpdateBotTaskInput{
+		Title:     req.Title,
+		ProjectID: req.ProjectID,
+		IssueID:   req.IssueID,
+		Status:    req.Status,
+	}
+	if len(req.Metadata) > 0 {
+		m := string(req.Metadata)
+		in.Metadata = &m
+	}
+	task, err := h.svc.UpdateBotTask(c.Request.Context(), owner, botID, taskID, in)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotTaskResponse(task))
+}
+
+func (h *BotHandler) DeleteTask(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	taskID, ok := parseBotIDParam(c, "taskId")
+	if !ok {
+		return
+	}
+	if err := h.svc.DeleteBotTask(c.Request.Context(), owner, botID, taskID); err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+type setBotTaskWorkspaceRequest struct {
+	WorkspaceID *int64 `json:"workspace_id"`
+}
+
+func (h *BotHandler) SetTaskWorkspace(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	taskID, ok := parseBotIDParam(c, "taskId")
+	if !ok {
+		return
+	}
+	var req setBotTaskWorkspaceRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	task, err := h.svc.SetBotTaskWorkspace(c.Request.Context(), owner, botID, taskID, req.WorkspaceID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotTaskResponse(task))
+}
+
+func (h *BotHandler) ListRuns(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	var filter service.BotRunListFilter
+	if raw := strings.TrimSpace(c.Query("task_id")); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			BadRequest(c, "invalid task_id")
+			return
+		}
+		filter.TaskID = &id
+	}
+	filter.Status = c.Query("status")
+	runs, err := h.svc.ListBotRuns(c.Request.Context(), owner, botID, filter)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	resp := make([]BotRunResponse, 0, len(runs))
+	for _, r := range runs {
+		resp = append(resp, toBotRunResponse(r))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+type createBotRunRequest struct {
+	TaskID                *int64 `json:"task_id"`
+	ProjectID             *int64 `json:"project_id"`
+	BoundDefaultProjectID *int64 `json:"bound_default_project_id"`
+	TriggerType           string `json:"trigger_type"`
+	TriggerRef            string `json:"trigger_ref"`
+	InputSummary          string `json:"input_summary"`
+	AssetVersionDigest    string `json:"asset_version_digest"`
+	TraceID               string `json:"trace_id"`
+}
+
+func (h *BotHandler) CreateRun(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	var req createBotRunRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	run, err := h.svc.CreateBotRun(c.Request.Context(), service.CreateBotRunInput{
+		Owner:                 owner,
+		BotID:                 botID,
+		TaskID:                req.TaskID,
+		ExplicitProjectID:     req.ProjectID,
+		BoundDefaultProjectID: req.BoundDefaultProjectID,
+		TriggerType:           req.TriggerType,
+		TriggerRef:            req.TriggerRef,
+		InputSummary:          req.InputSummary,
+		AssetVersionDigest:    req.AssetVersionDigest,
+		TraceID:               req.TraceID,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, toBotRunResponse(run))
+}
+
+func (h *BotHandler) GetRun(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	runID, ok := parseBotIDParam(c, "runId")
+	if !ok {
+		return
+	}
+	run, err := h.svc.GetBotRun(c.Request.Context(), owner, botID, runID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotRunResponse(run))
+}
+
+type updateBotRunRequest struct {
+	Status              string   `json:"status" binding:"required"`
+	OutputSummary       *string  `json:"output_summary"`
+	Error               *string  `json:"error"`
+	CostUSD             *float64 `json:"cost_usd"`
+	InputTokens         *int64   `json:"input_tokens"`
+	OutputTokens        *int64   `json:"output_tokens"`
+	CacheCreationTokens *int64   `json:"cache_creation_tokens"`
+	CacheReadTokens     *int64   `json:"cache_read_tokens"`
+}
+
+func (h *BotHandler) UpdateRun(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	runID, ok := parseBotIDParam(c, "runId")
+	if !ok {
+		return
+	}
+	var req updateBotRunRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	run, err := h.svc.UpdateBotRunStatus(c.Request.Context(), owner, botID, runID, service.UpdateBotRunInput{
+		Status:              req.Status,
+		OutputSummary:       req.OutputSummary,
+		Error:               req.Error,
+		CostUSD:             req.CostUSD,
+		InputTokens:         req.InputTokens,
+		OutputTokens:        req.OutputTokens,
+		CacheCreationTokens: req.CacheCreationTokens,
+		CacheReadTokens:     req.CacheReadTokens,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotRunResponse(run))
+}

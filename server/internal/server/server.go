@@ -60,6 +60,7 @@ type Server struct {
 
 	// Services
 	projectSvc              *service.ProjectService
+	botSvc                  *service.BotService
 	projectBlueprintSvc     *service.ProjectBlueprintService
 	repositorySvc           *service.RepositoryService
 	issueActivitySvc        *service.IssueActivityService
@@ -207,6 +208,7 @@ type Server struct {
 
 	// Handlers
 	projectHandler           *api.ProjectHandler
+	botHandler               *api.BotHandler
 	repositoryHandler        *api.RepositoryHandler
 	issueChecklistHandler    *api.IssueChecklistHandler
 	issueCommentHandler      *api.IssueCommentHandler
@@ -515,6 +517,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 
 	// Initialize services
 	s.projectSvc = service.NewProjectService(s.queries, db, s.notifyHub, authz)
+	s.botSvc = service.NewBotService(s.queries, db, authz)
 	s.repositorySvc = service.NewRepositoryService(s.queries, db, authz, s.cfg.DataDir)
 	s.issueActivitySvc = service.NewIssueActivityService(s.queries)
 	s.issueChecklistSvc = service.NewIssueChecklistService(s.queries)
@@ -761,6 +764,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// Initialize handlers
 	s.projectHandler = api.NewProjectHandler(s.projectSvc, s.kanbanSvc, s.projectBlueprintSvc, authz)
 	s.projectHandler.DB = db
+	s.botHandler = api.NewBotHandler(s.botSvc, authz)
+	s.botHandler.DB = db
 	s.repositoryHandler = api.NewRepositoryHandler(s.repositorySvc)
 	s.repositoryHandler.Authz = authz
 	s.repositoryHandler.DB = db

@@ -719,6 +719,31 @@ func (s *Server) setupRoutes() {
 	// Global task-suggestion queue count: the SPA hides the nav entry when 0.
 	api.GET("/intake/pending-count", s.intakeHandler.PendingCount)
 
+	// Bot routes (design 2026-12-23 section 12): owner-scoped Bot CRUD,
+	// project associations, and base task/run endpoints.
+	bots := api.Group("/bots")
+	{
+		bots.GET("", s.botHandler.List)
+		bots.POST("", s.botHandler.Create)
+		bots.GET("/:id", s.botHandler.Get)
+		bots.PATCH("/:id", s.botHandler.Update)
+		bots.DELETE("/:id", s.botHandler.Delete)
+		bots.GET("/:id/projects", s.botHandler.ListProjects)
+		bots.POST("/:id/projects", s.botHandler.AddProject)
+		bots.DELETE("/:id/projects/:projectId", s.botHandler.RemoveProject)
+		bots.POST("/:id/projects/:projectId/default", s.botHandler.SetDefaultProject)
+		bots.GET("/:id/tasks", s.botHandler.ListTasks)
+		bots.POST("/:id/tasks", s.botHandler.CreateTask)
+		bots.GET("/:id/tasks/:taskId", s.botHandler.GetTask)
+		bots.PATCH("/:id/tasks/:taskId", s.botHandler.UpdateTask)
+		bots.DELETE("/:id/tasks/:taskId", s.botHandler.DeleteTask)
+		bots.PUT("/:id/tasks/:taskId/workspace", s.botHandler.SetTaskWorkspace)
+		bots.GET("/:id/runs", s.botHandler.ListRuns)
+		bots.POST("/:id/runs", s.botHandler.CreateRun)
+		bots.GET("/:id/runs/:runId", s.botHandler.GetRun)
+		bots.PATCH("/:id/runs/:runId", s.botHandler.UpdateRun)
+	}
+
 	// Project routes
 	projects := api.Group("/projects")
 	{
