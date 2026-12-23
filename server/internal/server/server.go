@@ -61,6 +61,8 @@ type Server struct {
 	// Services
 	projectSvc              *service.ProjectService
 	botSvc                  *service.BotService
+	botMemorySvc            *service.BotMemoryService
+	botContextSvc           *service.BotContextService
 	projectBlueprintSvc     *service.ProjectBlueprintService
 	repositorySvc           *service.RepositoryService
 	issueActivitySvc        *service.IssueActivityService
@@ -518,6 +520,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// Initialize services
 	s.projectSvc = service.NewProjectService(s.queries, db, s.notifyHub, authz)
 	s.botSvc = service.NewBotService(s.queries, db, authz)
+	s.botMemorySvc = service.NewBotMemoryService(s.queries, db)
+	s.botContextSvc = service.NewBotContextService(s.queries, s.botMemorySvc)
 	s.repositorySvc = service.NewRepositoryService(s.queries, db, authz, s.cfg.DataDir)
 	s.issueActivitySvc = service.NewIssueActivityService(s.queries)
 	s.issueChecklistSvc = service.NewIssueChecklistService(s.queries)
@@ -770,6 +774,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botHandler = api.NewBotHandler(s.botSvc, authz)
 	s.botHandler.DB = db
 	s.botHandler.Proxy = s.agentProxy
+	s.botHandler.Memories = s.botMemorySvc
+	s.botHandler.Context = s.botContextSvc
 	s.repositoryHandler = api.NewRepositoryHandler(s.repositorySvc)
 	s.repositoryHandler.Authz = authz
 	s.repositoryHandler.DB = db
@@ -1774,6 +1780,11 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// file at spawn, so the agent knows what it can call and how. Resolved per
 	// spawn so a republished contract is reflected on the next start.
 	s.agentProxy.SetCapabilityResolver(service.NewAgentProxyCapabilityResolver(s.capabilitySvc))
+
+	// Bot runtime context (design 2026-12-23 section 6): inject the assembled
+	// SOUL / memory / task / policy / tools context into Bot-owned workspace
+	// instruction files at spawn, with scope loading timing enforced server-side.
+	s.agentProxy.SetBotContextResolver(service.NewAgentProxyBotContextResolver(s.botContextSvc))
 
 	// Knowledge-base management UI (Epic #496 · #498): REST layer over #497's
 	// KBService + raw-SQL lifecycle/binding columns. Drives the settings panel.

@@ -1,0 +1,55 @@
+package store
+
+import "testing"
+
+func TestBotMemorySchema_Constraints(t *testing.T) {
+	db := openBotSchemaDB(t)
+	mustExec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(q, args...); err != nil {
+			t.Fatalf("exec %q: %v", q, err)
+		}
+	}
+	mustExec(`INSERT INTO bots (id, owner_type, owner_id, name) VALUES (1, 'user', 1, 'b1')`)
+	mustExec(`INSERT INTO bots (id, owner_type, owner_id, name) VALUES (2, 'user', 1, 'b2')`)
+
+	// All four scopes are accepted.
+	mustExec(`INSERT INTO bot_memories (id, bot_id, owner_type, owner_id, scope, scope_id, content) VALUES (1, 1, 'user', 1, 'bot', 0, 'bot pref')`)
+	mustExec(`INSERT INTO bot_memories (id, bot_id, owner_type, owner_id, scope, scope_id, content) VALUES (2, 1, 'user', 1, 'project', 5, 'project convention')`)
+	mustExec(`INSERT INTO bot_memories (id, bot_id, owner_type, owner_id, scope, scope_id, content) VALUES (3, 1, 'user', 1, 'user', 1, 'user pref')`)
+	mustExec(`INSERT INTO bot_memories (id, bot_id, owner_type, owner_id, scope, scope_id, content) VALUES (4, 1, 'user', 1, 'run', 9, 'run fact')`)
+
+	// Invalid scope, confidence and source type are rejected by CHECKs.
+	if _, err := db.Exec(`INSERT INTO bot_memories (bot_id, owner_type, owner_id, scope, scope_id, content) VALUES (1, 'user', 1, 'global', 0, 'bad')`); err == nil {
+		t.Fatal("expected check violation on bot_memories.scope")
+	}
+	if _, err := db.Exec(`INSERT INTO bot_memories (bot_id, owner_type, owner_id, scope, scope_id, content, confidence) VALUES (1, 'user', 1, 'bot', 0, 'bad', 1.5)`); err == nil {
+		t.Fatal("expected check violation on bot_memories.confidence high")
+	}
+	if _, err := db.Exec(`INSERT INTO bot_memories (bot_id, owner_type, owner_id, scope, scope_id, content, confidence) VALUES (1, 'user', 1, 'bot', 0, 'bad', -0.1)`); err == nil {
+		t.Fatal("expected check violation on bot_memories.confidence low")
+	}
+	if _, err := db.Exec(`INSERT INTO bot_memories (bot_id, owner_type, owner_id, scope, scope_id, content, source_type) VALUES (1, 'user', 1, 'bot', 0, 'bad', 'rumor')`); err == nil {
+		t.Fatal("expected check violation on bot_memories.source_type")
+	}
+
+	// FK to bots and self-referential supersede chain.
+	if _, err := db.Exec(`INSERT INTO bot_memories (bot_id, owner_type, owner_id, scope, scope_id, content) VALUES (999, 'user', 1, 'bot', 0, 'orphan')`); err == nil {
+		t.Fatal("expected FK violation on bot_memories.bot_id")
+	}
+	if _, err := db.Exec(`UPDATE bot_memories SET superseded_by = 999 WHERE id = 1`); err == nil {
+		t.Fatal("expected FK violation on bot_memories.superseded_by")
+	}
+	mustExec(`UPDATE bot_memories SET superseded_by = 2 WHERE id = 1`)
+
+	// Deleting a Bot cascades to its memories.
+	mustExec(`DELETE FROM bots WHERE id = 2`)
+	mustExec(`DELETE FROM bots WHERE id = 1`)
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM bot_memories`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("expected cascade delete of bot_memories, got %d rows", count)
+	}
+}

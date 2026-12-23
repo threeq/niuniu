@@ -134,6 +134,30 @@ type Bot struct {
 	UpdatedAt        time.Time     `json:"updated_at"`
 }
 
+type BotMemory struct {
+	ID            int64         `json:"id"`
+	BotID         int64         `json:"bot_id"`
+	OwnerType     string        `json:"owner_type"`
+	OwnerID       int64         `json:"owner_id"`
+	Scope         string        `json:"scope"`
+	ScopeID       int64         `json:"scope_id"`
+	Kind          string        `json:"kind"`
+	Content       string        `json:"content"`
+	Confidence    float64       `json:"confidence"`
+	SourceType    string        `json:"source_type"`
+	SourceRef     string        `json:"source_ref"`
+	CredentialRef string        `json:"credential_ref"`
+	Version       int64         `json:"version"`
+	DedupKey      string        `json:"dedup_key"`
+	SupersededBy  sql.NullInt64 `json:"superseded_by"`
+	ExpiresAt     sql.NullTime  `json:"expires_at"`
+	ExpiredAt     sql.NullTime  `json:"expired_at"`
+	LastUsedAt    sql.NullTime  `json:"last_used_at"`
+	DeletedAt     sql.NullTime  `json:"deleted_at"`
+	CreatedAt     time.Time     `json:"created_at"`
+	UpdatedAt     time.Time     `json:"updated_at"`
+}
+
 type BotProject struct {
 	BotID     int64     `json:"bot_id"`
 	ProjectID int64     `json:"project_id"`

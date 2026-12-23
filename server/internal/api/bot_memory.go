@@ -1,0 +1,466 @@
+package api
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/niuniu-dev/niuniu/internal/service"
+	"github.com/niuniu-dev/niuniu/internal/store"
+)
+
+type BotMemoryResponse struct {
+	ID            int64      `json:"id"`
+	BotID         int64      `json:"bot_id"`
+	OwnerType     string     `json:"owner_type"`
+	OwnerID       int64      `json:"owner_id"`
+	Scope         string     `json:"scope"`
+	ScopeID       int64      `json:"scope_id"`
+	Kind          string     `json:"kind"`
+	Content       string     `json:"content"`
+	Confidence    float64    `json:"confidence"`
+	SourceType    string     `json:"source_type"`
+	SourceRef     string     `json:"source_ref"`
+	CredentialRef string     `json:"credential_ref"`
+	Version       int64      `json:"version"`
+	SupersededBy  *int64     `json:"superseded_by"`
+	ExpiresAt     *time.Time `json:"expires_at"`
+	ExpiredAt     *time.Time `json:"expired_at"`
+	LastUsedAt    *time.Time `json:"last_used_at"`
+	DeletedAt     *time.Time `json:"deleted_at"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
+type BotMemoryWriteResponse struct {
+	Memory       BotMemoryResponse `json:"memory"`
+	Deduplicated bool              `json:"deduplicated"`
+	SupersededID *int64            `json:"superseded_id,omitempty"`
+}
+
+type BotMemoryScoredResponse struct {
+	Memory BotMemoryResponse `json:"memory"`
+	Score  float64           `json:"score"`
+}
+
+func toBotMemoryResponse(m store.BotMemory) BotMemoryResponse {
+	return BotMemoryResponse{
+		ID:            m.ID,
+		BotID:         m.BotID,
+		OwnerType:     m.OwnerType,
+		OwnerID:       m.OwnerID,
+		Scope:         m.Scope,
+		ScopeID:       m.ScopeID,
+		Kind:          m.Kind,
+		Content:       m.Content,
+		Confidence:    m.Confidence,
+		SourceType:    m.SourceType,
+		SourceRef:     m.SourceRef,
+		CredentialRef: m.CredentialRef,
+		Version:       m.Version,
+		SupersededBy:  nullableInt64(m.SupersededBy),
+		ExpiresAt:     nullableTime(m.ExpiresAt),
+		ExpiredAt:     nullableTime(m.ExpiredAt),
+		LastUsedAt:    nullableTime(m.LastUsedAt),
+		DeletedAt:     nullableTime(m.DeletedAt),
+		CreatedAt:     m.CreatedAt,
+		UpdatedAt:     m.UpdatedAt,
+	}
+}
+
+func (h *BotHandler) memorySvc(c *gin.Context) (*service.BotMemoryService, bool) {
+	if h.Memories == nil {
+		InternalError(c, service.ErrBotMemoryInvalidState)
+		return nil, false
+	}
+	return h.Memories, true
+}
+
+type writeBotMemoryRequest struct {
+	Scope         string     `json:"scope"`
+	ScopeID       int64      `json:"scope_id"`
+	Kind          string     `json:"kind"`
+	Content       string     `json:"content" binding:"required"`
+	Confidence    *float64   `json:"confidence"`
+	SourceType    string     `json:"source_type"`
+	SourceRef     string     `json:"source_ref"`
+	CredentialRef string     `json:"credential_ref"`
+	ExpiresAt     *time.Time `json:"expires_at"`
+	SupersedesID  *int64     `json:"supersedes_id"`
+}
+
+// CreateMemory POST /api/bots/:id/memories
+func (h *BotHandler) CreateMemory(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	svc, ok := h.memorySvc(c)
+	if !ok {
+		return
+	}
+	var req writeBotMemoryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	res, err := svc.Write(c.Request.Context(), service.WriteBotMemoryInput{
+		Owner:         owner,
+		BotID:         botID,
+		Scope:         req.Scope,
+		ScopeID:       req.ScopeID,
+		Kind:          req.Kind,
+		Content:       req.Content,
+		Confidence:    req.Confidence,
+		SourceType:    req.SourceType,
+		SourceRef:     req.SourceRef,
+		CredentialRef: req.CredentialRef,
+		ExpiresAt:     req.ExpiresAt,
+		SupersedesID:  req.SupersedesID,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	resp := BotMemoryWriteResponse{
+		Memory:       toBotMemoryResponse(res.Memory),
+		Deduplicated: res.Deduplicated,
+	}
+	if res.SupersededID > 0 {
+		id := res.SupersededID
+		resp.SupersededID = &id
+	}
+	status := http.StatusCreated
+	if res.Deduplicated {
+		status = http.StatusOK
+	}
+	c.JSON(status, resp)
+}
+
+// ListMemories GET /api/bots/:id/memories
+func (h *BotHandler) ListMemories(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	svc, ok := h.memorySvc(c)
+	if !ok {
+		return
+	}
+	filter := service.BotMemoryListFilter{
+		Scope: strings.TrimSpace(c.Query("scope")),
+		Query: strings.TrimSpace(c.Query("q")),
+	}
+	if raw := strings.TrimSpace(c.Query("scope_id")); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			BadRequest(c, "invalid scope_id")
+			return
+		}
+		filter.ScopeID = &id
+	}
+	filter.IncludeInactive = parseQueryBool(c.Query("include_inactive"))
+	filter.IncludeDeleted = parseQueryBool(c.Query("include_deleted"))
+	filter.IncludeSuperseded = parseQueryBool(c.Query("include_superseded"))
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			BadRequest(c, "invalid limit")
+			return
+		}
+		filter.Limit = n
+	}
+	rows, err := svc.List(c.Request.Context(), owner, botID, filter)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	resp := make([]BotMemoryResponse, 0, len(rows))
+	for _, m := range rows {
+		resp = append(resp, toBotMemoryResponse(m))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// GetMemory GET /api/bots/:id/memories/:memoryId
+func (h *BotHandler) GetMemory(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	memoryID, ok := parseBotIDParam(c, "memoryId")
+	if !ok {
+		return
+	}
+	svc, ok := h.memorySvc(c)
+	if !ok {
+		return
+	}
+	m, err := svc.Get(c.Request.Context(), owner, botID, memoryID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotMemoryResponse(m))
+}
+
+type updateBotMemoryRequest struct {
+	Kind          string     `json:"kind"`
+	Content       string     `json:"content"`
+	Confidence    *float64   `json:"confidence"`
+	SourceType    string     `json:"source_type"`
+	SourceRef     string     `json:"source_ref"`
+	CredentialRef string     `json:"credential_ref"`
+	ExpiresAt     *time.Time `json:"expires_at"`
+	ClearExpiry   bool       `json:"clear_expiry"`
+}
+
+// UpdateMemory PATCH /api/bots/:id/memories/:memoryId
+func (h *BotHandler) UpdateMemory(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	memoryID, ok := parseBotIDParam(c, "memoryId")
+	if !ok {
+		return
+	}
+	svc, ok := h.memorySvc(c)
+	if !ok {
+		return
+	}
+	var req updateBotMemoryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	m, err := svc.Update(c.Request.Context(), owner, botID, memoryID, service.UpdateBotMemoryInput{
+		Kind:          req.Kind,
+		Content:       req.Content,
+		Confidence:    req.Confidence,
+		SourceType:    req.SourceType,
+		SourceRef:     req.SourceRef,
+		CredentialRef: req.CredentialRef,
+		ExpiresAt:     req.ExpiresAt,
+		ClearExpiry:   req.ClearExpiry,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotMemoryResponse(m))
+}
+
+// DeleteMemory DELETE /api/bots/:id/memories/:memoryId
+func (h *BotHandler) DeleteMemory(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	memoryID, ok := parseBotIDParam(c, "memoryId")
+	if !ok {
+		return
+	}
+	svc, ok := h.memorySvc(c)
+	if !ok {
+		return
+	}
+	if err := svc.Delete(c.Request.Context(), owner, botID, memoryID); err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"deleted": true})
+}
+
+// MemoryChain GET /api/bots/:id/memories/:memoryId/chain
+func (h *BotHandler) MemoryChain(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	memoryID, ok := parseBotIDParam(c, "memoryId")
+	if !ok {
+		return
+	}
+	svc, ok := h.memorySvc(c)
+	if !ok {
+		return
+	}
+	chain, err := svc.SupersedeChain(c.Request.Context(), owner, botID, memoryID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	resp := make([]BotMemoryResponse, 0, len(chain))
+	for _, m := range chain {
+		resp = append(resp, toBotMemoryResponse(m))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// ExpireMemories POST /api/bots/:id/memory-expire
+func (h *BotHandler) ExpireMemories(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	svc, ok := h.memorySvc(c)
+	if !ok {
+		return
+	}
+	n, err := svc.ExpireDue(c.Request.Context(), owner, botID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"expired": n})
+}
+
+type retrieveBotMemoriesRequest struct {
+	Scopes []service.MemoryScopeRef `json:"scopes"`
+	Query  string                   `json:"query"`
+	Limit  int                      `json:"limit"`
+}
+
+// RetrieveMemories POST /api/bots/:id/memory-retrieve
+func (h *BotHandler) RetrieveMemories(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	svc, ok := h.memorySvc(c)
+	if !ok {
+		return
+	}
+	var req retrieveBotMemoriesRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	if len(req.Scopes) == 0 {
+		BadRequest(c, "scopes is required")
+		return
+	}
+	hits, err := svc.Retrieve(c.Request.Context(), service.RetrieveBotMemoriesInput{
+		Owner:  owner,
+		BotID:  botID,
+		Scopes: req.Scopes,
+		Query:  req.Query,
+		Limit:  req.Limit,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	resp := make([]BotMemoryScoredResponse, 0, len(hits))
+	for _, hit := range hits {
+		resp = append(resp, BotMemoryScoredResponse{
+			Memory: toBotMemoryResponse(hit.Memory),
+			Score:  hit.Score,
+		})
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+type assembleBotContextRequest struct {
+	Surface           string   `json:"surface"`
+	TaskID            *int64   `json:"task_id"`
+	ProjectID         *int64   `json:"project_id"`
+	RunID             *int64   `json:"run_id"`
+	OwnerInteraction  bool     `json:"owner_interaction"`
+	Query             string   `json:"query"`
+	TaskDescription   string   `json:"task_description"`
+	WorkingPolicy     string   `json:"working_policy"`
+	SoulCore          string   `json:"soul_core"`
+	SoulLearned       string   `json:"soul_learned"`
+	AllowedTools      []string `json:"allowed_tools"`
+	AllowedConnectors []string `json:"allowed_connectors"`
+	BudgetTokens      int      `json:"budget_tokens"`
+	MaxMemories       int      `json:"max_memories"`
+}
+
+// AssembleContext POST /api/bots/:id/context/assemble
+func (h *BotHandler) AssembleContext(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if h.Context == nil {
+		InternalError(c, service.ErrBotNotFound)
+		return
+	}
+	var req assembleBotContextRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	res, err := h.Context.Assemble(c.Request.Context(), service.AssembleBotContextInput{
+		Owner:             owner,
+		BotID:             botID,
+		Surface:           req.Surface,
+		TaskID:            req.TaskID,
+		ProjectID:         req.ProjectID,
+		RunID:             req.RunID,
+		OwnerInteraction:  req.OwnerInteraction,
+		Query:             req.Query,
+		TaskDescription:   req.TaskDescription,
+		WorkingPolicy:     req.WorkingPolicy,
+		SoulCore:          req.SoulCore,
+		SoulLearned:       req.SoulLearned,
+		AllowedTools:      req.AllowedTools,
+		AllowedConnectors: req.AllowedConnectors,
+		BudgetTokens:      req.BudgetTokens,
+		MaxMemories:       req.MaxMemories,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+func parseQueryBool(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
+}

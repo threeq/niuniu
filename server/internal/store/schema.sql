@@ -2653,3 +2653,35 @@ CREATE INDEX IF NOT EXISTS idx_bot_runs_bot_created ON bot_runs(bot_id, created_
 CREATE INDEX IF NOT EXISTS idx_bot_runs_task ON bot_runs(task_id);
 CREATE INDEX IF NOT EXISTS idx_bot_runs_project_created ON bot_runs(project_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_bot_runs_trace ON bot_runs(trace_id);
+
+-- Bot four-scope memory (design 2026-12-23 section 6 and 10.1). scope is one
+-- of bot / project / user / run; scope_id is 0 for bot scope, otherwise the
+-- project id, user id, or run id. Active retrieval excludes deleted,
+-- superseded and expired rows.
+CREATE TABLE IF NOT EXISTS bot_memories (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id         INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type     TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id       INTEGER NOT NULL DEFAULT 0,
+    scope          TEXT NOT NULL CHECK (scope IN ('bot','project','user','run')),
+    scope_id       INTEGER NOT NULL DEFAULT 0,
+    kind           TEXT NOT NULL DEFAULT 'note',
+    content        TEXT NOT NULL,
+    confidence     REAL NOT NULL DEFAULT 0.5 CHECK (confidence >= 0 AND confidence <= 1),
+    source_type    TEXT NOT NULL DEFAULT 'manual' CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','manual','system')),
+    source_ref     TEXT NOT NULL DEFAULT '',
+    credential_ref TEXT NOT NULL DEFAULT '',
+    version        INTEGER NOT NULL DEFAULT 1,
+    dedup_key      TEXT NOT NULL DEFAULT '',
+    superseded_by  INTEGER DEFAULT NULL REFERENCES bot_memories(id) ON DELETE SET NULL,
+    expires_at     TIMESTAMP DEFAULT NULL,
+    expired_at     TIMESTAMP DEFAULT NULL,
+    last_used_at   TIMESTAMP DEFAULT NULL,
+    deleted_at     TIMESTAMP DEFAULT NULL,
+    created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_memories_scope ON bot_memories(bot_id, scope, scope_id);
+CREATE INDEX IF NOT EXISTS idx_bot_memories_dedup ON bot_memories(bot_id, scope, scope_id, dedup_key);
+CREATE INDEX IF NOT EXISTS idx_bot_memories_superseded ON bot_memories(superseded_by);
+CREATE INDEX IF NOT EXISTS idx_bot_memories_owner ON bot_memories(owner_type, owner_id);

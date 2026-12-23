@@ -2596,3 +2596,33 @@ DO $$ BEGIN
             FOREIGN KEY (bot_run_id) REFERENCES bot_runs(id) ON DELETE SET NULL;
     END IF;
 END $$;
+
+-- Bot four-scope memory (design 2026-12-23 section 6 and 10.1). Mirrors the
+-- SQLite DDL in schema.sql.
+CREATE TABLE IF NOT EXISTS bot_memories (
+    id             BIGSERIAL PRIMARY KEY,
+    bot_id         BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type     TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id       BIGINT NOT NULL DEFAULT 0,
+    scope          TEXT NOT NULL CHECK (scope IN ('bot','project','user','run')),
+    scope_id       BIGINT NOT NULL DEFAULT 0,
+    kind           TEXT NOT NULL DEFAULT 'note',
+    content        TEXT NOT NULL,
+    confidence     DOUBLE PRECISION NOT NULL DEFAULT 0.5 CHECK (confidence >= 0 AND confidence <= 1),
+    source_type    TEXT NOT NULL DEFAULT 'manual' CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','manual','system')),
+    source_ref     TEXT NOT NULL DEFAULT '',
+    credential_ref TEXT NOT NULL DEFAULT '',
+    version        BIGINT NOT NULL DEFAULT 1,
+    dedup_key      TEXT NOT NULL DEFAULT '',
+    superseded_by  BIGINT DEFAULT NULL REFERENCES bot_memories(id) ON DELETE SET NULL,
+    expires_at     TIMESTAMPTZ DEFAULT NULL,
+    expired_at     TIMESTAMPTZ DEFAULT NULL,
+    last_used_at   TIMESTAMPTZ DEFAULT NULL,
+    deleted_at     TIMESTAMPTZ DEFAULT NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_memories_scope ON bot_memories(bot_id, scope, scope_id);
+CREATE INDEX IF NOT EXISTS idx_bot_memories_dedup ON bot_memories(bot_id, scope, scope_id, dedup_key);
+CREATE INDEX IF NOT EXISTS idx_bot_memories_superseded ON bot_memories(superseded_by);
+CREATE INDEX IF NOT EXISTS idx_bot_memories_owner ON bot_memories(owner_type, owner_id);

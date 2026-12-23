@@ -224,31 +224,32 @@ type PermissionGate interface {
 }
 
 type AgentProxy struct {
-	sessions          map[int64]*WorkspaceSession
-	hub               *SessionHub
-	q                 *store.Queries
-	cfg               *config.Config
-	mu                sync.RWMutex
-	stopOnce          sync.Once
-	statusHook        StatusTransitioner
-	eventBus          *event.Bus
-	notifyHub         *notify.NotificationHub
-	debouncer         *notify.Debouncer
-	mcpWriter         MCPConfigWriter
-	kbResolver        KBDatasetResolver  // optional; nil = no KB direct-read exposure
-	capResolver       CapabilityResolver // optional; nil = no capability-description injection
-	memoryFileWriter  MemoryFileWriter
-	mcpSessions       MCPSessionManager
-	bgDebouncer       *notify.BgTaskDebouncer
-	usageRecorder     ClaudeUsageRecorder  // optional; nil = no-op
-	rateLimitSched    RateLimitScheduler   // optional; nil = no auto-resume schedule
-	sessionStateSvc   SessionStateRecorder // optional; nil = no-op
-	workspaceAlertSvc WorkspaceAlertResolver
-	stopCh            chan struct{}        // closed by Stop() to terminate gcInflightLoop
-	serverSettings    ServerSettingsReader // optional; admin-tunable K/V reader
-	gitIdentity       GitIdentityResolver  // optional; nil = no GIT_AUTHOR_* injection
-	permissionGate    PermissionGate       // optional; nil = codex approval bridge auto-denies (safe default)
-	budgetChecker     ModelBudgetChecker   // optional; nil = no token budget enforcement
+	sessions           map[int64]*WorkspaceSession
+	hub                *SessionHub
+	q                  *store.Queries
+	cfg                *config.Config
+	mu                 sync.RWMutex
+	stopOnce           sync.Once
+	statusHook         StatusTransitioner
+	eventBus           *event.Bus
+	notifyHub          *notify.NotificationHub
+	debouncer          *notify.Debouncer
+	mcpWriter          MCPConfigWriter
+	kbResolver         KBDatasetResolver  // optional; nil = no KB direct-read exposure
+	capResolver        CapabilityResolver // optional; nil = no capability-description injection
+	botContextResolver BotContextResolver // optional; nil = no Bot runtime context injection
+	memoryFileWriter   MemoryFileWriter
+	mcpSessions        MCPSessionManager
+	bgDebouncer        *notify.BgTaskDebouncer
+	usageRecorder      ClaudeUsageRecorder  // optional; nil = no-op
+	rateLimitSched     RateLimitScheduler   // optional; nil = no auto-resume schedule
+	sessionStateSvc    SessionStateRecorder // optional; nil = no-op
+	workspaceAlertSvc  WorkspaceAlertResolver
+	stopCh             chan struct{}        // closed by Stop() to terminate gcInflightLoop
+	serverSettings     ServerSettingsReader // optional; admin-tunable K/V reader
+	gitIdentity        GitIdentityResolver  // optional; nil = no GIT_AUTHOR_* injection
+	permissionGate     PermissionGate       // optional; nil = codex approval bridge auto-denies (safe default)
+	budgetChecker      ModelBudgetChecker   // optional; nil = no token budget enforcement
 }
 
 // SetModelBudgetChecker registers the monthly token budget enforcer. nil means
@@ -354,27 +355,28 @@ func (s *WorkspaceSession) appendGitRemoteEnv(ctx context.Context, env []string)
 }
 
 type WorkspaceSession struct {
-	workspaceID      int64
-	issueID          int64  // workspaces.issue_id, 0 if unlinked; cached at session start
-	projectID        int64  // issue -> column -> project, 0 when unlinked; cached at session start
-	sessionId        string // Claude Code session ID (from init event or DB)
-	workDir          string // workspace directory
-	cliType          string // "claude" or "codex"; controls spawn and JSON parser
-	cliAdapter       adapter.Adapter
-	status           SessionStatus
-	hub              *SessionHub
-	q                *store.Queries
-	cfg              *config.Config
-	statusHook       StatusTransitioner
-	eventBus         *event.Bus
-	notifyHub        *notify.NotificationHub
-	debouncer        *notify.Debouncer
-	isTemporary      bool               // true for temporary workspaces (legacy: task analysis removed)
-	mcpWriter        MCPConfigWriter    // generates .mcp.json for this workspace
-	kbResolver       KBDatasetResolver  // resolves bound KB read-only dataset dirs (KB base4)
-	capResolver      CapabilityResolver // resolves bound integration capability sections (#738)
-	memoryFileWriter MemoryFileWriter   // generates .learnings.generated.md
-	sessionToken     string             // raw MCP session token written into .mcp.json env
+	workspaceID        int64
+	issueID            int64  // workspaces.issue_id, 0 if unlinked; cached at session start
+	projectID          int64  // issue -> column -> project, 0 when unlinked; cached at session start
+	sessionId          string // Claude Code session ID (from init event or DB)
+	workDir            string // workspace directory
+	cliType            string // "claude" or "codex"; controls spawn and JSON parser
+	cliAdapter         adapter.Adapter
+	status             SessionStatus
+	hub                *SessionHub
+	q                  *store.Queries
+	cfg                *config.Config
+	statusHook         StatusTransitioner
+	eventBus           *event.Bus
+	notifyHub          *notify.NotificationHub
+	debouncer          *notify.Debouncer
+	isTemporary        bool               // true for temporary workspaces (legacy: task analysis removed)
+	mcpWriter          MCPConfigWriter    // generates .mcp.json for this workspace
+	kbResolver         KBDatasetResolver  // resolves bound KB read-only dataset dirs (KB base4)
+	capResolver        CapabilityResolver // resolves bound integration capability sections (#738)
+	botContextResolver BotContextResolver // resolves assembled Bot runtime context at spawn
+	memoryFileWriter   MemoryFileWriter   // generates .learnings.generated.md
+	sessionToken       string             // raw MCP session token written into .mcp.json env
 	// tokenMu guards sessionToken: ensureMCPToken may rotate it at a loop start
 	// while backend spawns read it.
 	tokenMu sync.Mutex
@@ -815,39 +817,40 @@ func (p *AgentProxy) GetOrStartSession(ctx context.Context, workspaceID int64, u
 	}
 
 	s := &WorkspaceSession{
-		workspaceID:       workspaceID,
-		issueID:           ws.IssueID.Int64, // 0 when invalid/NULL
-		projectID:         projectID,
-		sessionId:         sessionId,
-		workDir:           ws.Path,
-		cliType:           normalizedCliType(ws.CliType),
-		cliAdapter:        adapter.For(adapter.Type(normalizedCliType(ws.CliType))),
-		status:            StatusIdle,
-		hub:               p.hub,
-		q:                 p.q,
-		cfg:               p.cfg,
-		statusHook:        p.statusHook,
-		eventBus:          p.eventBus,
-		notifyHub:         p.notifyHub,
-		debouncer:         p.debouncer,
-		isTemporary:       ws.IsTemporary == 1,
-		mcpWriter:         p.mcpWriter,
-		kbResolver:        p.kbResolver,
-		capResolver:       p.capResolver,
-		memoryFileWriter:  p.memoryFileWriter,
-		workspaceAlertSvc: p.workspaceAlertSvc,
-		sessionStateSvc:   p.sessionStateSvc,
-		inflight:          NewInflightTracker(),
-		parent:            p,
-		userID:            userID,
-		permissionGate:    p.permissionGate,
-		serverSettings:    p.serverSettings,
-		gitIdentity:       p.gitIdentity,
-		rand:              rand.New(rand.NewSource(time.Now().UnixNano() ^ workspaceID)),
-		ownerType:         ws.OwnerType,
-		ownerID:           ws.OwnerID,
-		budgetChecker:     p.budgetChecker,
-		autohostChainID:   "", // allocated per SendLoop run (T1.8)
+		workspaceID:        workspaceID,
+		issueID:            ws.IssueID.Int64, // 0 when invalid/NULL
+		projectID:          projectID,
+		sessionId:          sessionId,
+		workDir:            ws.Path,
+		cliType:            normalizedCliType(ws.CliType),
+		cliAdapter:         adapter.For(adapter.Type(normalizedCliType(ws.CliType))),
+		status:             StatusIdle,
+		hub:                p.hub,
+		q:                  p.q,
+		cfg:                p.cfg,
+		statusHook:         p.statusHook,
+		eventBus:           p.eventBus,
+		notifyHub:          p.notifyHub,
+		debouncer:          p.debouncer,
+		isTemporary:        ws.IsTemporary == 1,
+		mcpWriter:          p.mcpWriter,
+		kbResolver:         p.kbResolver,
+		capResolver:        p.capResolver,
+		botContextResolver: p.botContextResolver,
+		memoryFileWriter:   p.memoryFileWriter,
+		workspaceAlertSvc:  p.workspaceAlertSvc,
+		sessionStateSvc:    p.sessionStateSvc,
+		inflight:           NewInflightTracker(),
+		parent:             p,
+		userID:             userID,
+		permissionGate:     p.permissionGate,
+		serverSettings:     p.serverSettings,
+		gitIdentity:        p.gitIdentity,
+		rand:               rand.New(rand.NewSource(time.Now().UnixNano() ^ workspaceID)),
+		ownerType:          ws.OwnerType,
+		ownerID:            ws.OwnerID,
+		budgetChecker:      p.budgetChecker,
+		autohostChainID:    "", // allocated per SendLoop run (T1.8)
 	}
 	p.sessions[workspaceID] = s
 	// Bind to the top-level workspace_agents row up front so that even messages
@@ -1166,6 +1169,7 @@ func (p *AgentProxy) SetEventBus(bus *event.Bus)                 { p.eventBus = 
 func (p *AgentProxy) SetMCPWriter(w MCPConfigWriter)             { p.mcpWriter = w }
 func (p *AgentProxy) SetKBResolver(r KBDatasetResolver)          { p.kbResolver = r }
 func (p *AgentProxy) SetCapabilityResolver(r CapabilityResolver) { p.capResolver = r }
+func (p *AgentProxy) SetBotContextResolver(r BotContextResolver) { p.botContextResolver = r }
 func (p *AgentProxy) SetMemoryFileWriter(svc MemoryFileWriter)   { p.memoryFileWriter = svc }
 func (p *AgentProxy) SetNotifyHub(hub *notify.NotificationHub) {
 	p.notifyHub = hub
@@ -2594,6 +2598,25 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 		} else if len(caps) > 0 {
 			slog.Info("agent: injected capability descriptions",
 				"workspaceID", s.workspaceID, "count", len(caps))
+		}
+	}
+
+	// Bot runtime context: SOUL-core -> SOUL-learned -> relevant memories ->
+	// task description -> working policy -> allowed tools/connectors, assembled
+	// per spawn for Bot-owned workspaces. Main chat and task workspaces update
+	// the managed block in the instruction file; unrelated workspaces are left
+	// untouched. Best-effort: failures log and the spawn proceeds.
+	if s.botContextResolver != nil {
+		botCtx, botErr := s.botContextResolver.WorkspaceBotContext(ctx, s.workspaceID)
+		if botErr != nil {
+			slog.Warn("agent: resolve bot context failed",
+				"workspaceID", s.workspaceID, "error", botErr)
+		}
+		if err := writeBotContextInstructionBlock(workDir, s.cliType, botCtx); err != nil {
+			slog.Warn("agent: write bot context instruction block failed",
+				"workspaceID", s.workspaceID, "error", err)
+		} else if botCtx != nil && strings.TrimSpace(botCtx.Prompt) != "" {
+			slog.Info("agent: injected bot runtime context", "workspaceID", s.workspaceID)
 		}
 	}
 

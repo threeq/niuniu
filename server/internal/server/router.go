@@ -748,6 +748,17 @@ func (s *Server) setupRoutes() {
 		bots.POST("/:id/runs", s.botHandler.CreateRun)
 		bots.GET("/:id/runs/:runId", s.botHandler.GetRun)
 		bots.PATCH("/:id/runs/:runId", s.botHandler.UpdateRun)
+		// Four-scope Bot memories (design 2026-12-23 section 6).
+		bots.GET("/:id/memories", s.botHandler.ListMemories)
+		bots.POST("/:id/memories", s.botHandler.CreateMemory)
+		bots.GET("/:id/memories/:memoryId", s.botHandler.GetMemory)
+		bots.PATCH("/:id/memories/:memoryId", s.botHandler.UpdateMemory)
+		bots.DELETE("/:id/memories/:memoryId", s.botHandler.DeleteMemory)
+		bots.GET("/:id/memories/:memoryId/chain", s.botHandler.MemoryChain)
+		bots.POST("/:id/memory-expire", s.botHandler.ExpireMemories)
+		bots.POST("/:id/memory-retrieve", s.botHandler.RetrieveMemories)
+		// Context Assembler preview / inspection.
+		bots.POST("/:id/context/assemble", s.botHandler.AssembleContext)
 	}
 
 	// Project routes

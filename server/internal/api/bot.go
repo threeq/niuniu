@@ -19,6 +19,10 @@ type BotHandler struct {
 	svc   *service.BotService
 	Authz *service.Authz
 	DB    *sql.DB
+	// Memories and Context are optional services for four-scope Bot memory and
+	// the Context Assembler REST surface.
+	Memories *service.BotMemoryService
+	Context  *service.BotContextService
 	// Proxy is optional; when wired, ResetMain also tears down the live
 	// agentproxy session for the main workspace before clearing the DB state.
 	Proxy *agentproxy.AgentProxy
@@ -282,6 +286,8 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusNotFound, "BOT_TASK_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotRunNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_RUN_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotMemoryNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_MEMORY_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotProjectNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_PROJECT_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrForbidden), errors.Is(err, service.ErrBotOwnerMismatch), errors.Is(err, service.ErrBotInvalidOwner):
@@ -306,6 +312,15 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusForbidden, "TERMINAL_TASK_AGENT_DISABLED", err.Error())
 	case errors.Is(err, service.ErrBotSensitiveSetting):
 		RespondError(c, http.StatusBadRequest, "SENSITIVE_SETTING_NOT_ALLOWED", err.Error())
+	case errors.Is(err, service.ErrBotMemorySensitive):
+		RespondError(c, http.StatusBadRequest, "BOT_MEMORY_SENSITIVE", err.Error())
+	case errors.Is(err, service.ErrBotMemoryDuplicate):
+		RespondError(c, http.StatusConflict, "BOT_MEMORY_DUPLICATE", err.Error())
+	case errors.Is(err, service.ErrBotMemoryInvalidSupersede),
+		errors.Is(err, service.ErrBotMemorySupersedeMismatch),
+		errors.Is(err, service.ErrBotMemorySupersedeInactive),
+		errors.Is(err, service.ErrBotMemoryInvalidState):
+		RespondError(c, http.StatusConflict, "BOT_MEMORY_CONFLICT", err.Error())
 	case errors.Is(err, service.ErrBotNameRequired),
 		errors.Is(err, service.ErrBotInvalidStatus),
 		errors.Is(err, service.ErrBotInvalidSettings),
@@ -316,7 +331,22 @@ func writeBotError(c *gin.Context, err error) {
 		errors.Is(err, service.ErrBotInvalidMetadata),
 		errors.Is(err, service.ErrBotInvalidTrigger),
 		errors.Is(err, service.ErrBotInvalidRunStatus),
-		errors.Is(err, service.ErrBotMainWorkspaceManaged):
+		errors.Is(err, service.ErrBotMainWorkspaceManaged),
+		errors.Is(err, service.ErrBotMemoryInvalidScope),
+		errors.Is(err, service.ErrBotMemoryInvalidScopeID),
+		errors.Is(err, service.ErrBotMemoryContentRequired),
+		errors.Is(err, service.ErrBotMemoryContentTooLong),
+		errors.Is(err, service.ErrBotMemoryInvalidSource),
+		errors.Is(err, service.ErrBotMemoryInvalidConfidence),
+		errors.Is(err, service.ErrBotMemoryInvalidKind),
+		errors.Is(err, service.ErrBotMemoryInvalidCredential),
+		errors.Is(err, service.ErrBotMemoryInvalidSourceRef),
+		errors.Is(err, service.ErrBotMemoryInvalidExpiry),
+		errors.Is(err, service.ErrBotContextInvalidSurface),
+		errors.Is(err, service.ErrBotContextRunRequired),
+		errors.Is(err, service.ErrBotContextProjectMismatch),
+		errors.Is(err, service.ErrBotContextInvalidBudget),
+		errors.Is(err, service.ErrBotContextInvalidTask):
 		RespondError(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 	case errors.Is(err, service.ErrBotMainWorkspaceUnavailable):
 		InternalError(c, err)

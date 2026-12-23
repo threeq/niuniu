@@ -109,6 +109,10 @@ func TestBotSchema_UpgradeMigrationIndexes(t *testing.T) {
 		"idx_bot_runs_task",
 		"idx_bot_runs_project_created",
 		"idx_bot_runs_trace",
+		"idx_bot_memories_scope",
+		"idx_bot_memories_dedup",
+		"idx_bot_memories_superseded",
+		"idx_bot_memories_owner",
 	} {
 		if _, err := db.Exec(`DROP INDEX IF EXISTS ` + idx); err != nil {
 			t.Fatalf("drop index %s: %v", idx, err)
@@ -125,6 +129,10 @@ func TestBotSchema_UpgradeMigrationIndexes(t *testing.T) {
 		"idx_bot_runs_task",
 		"idx_bot_runs_project_created",
 		"idx_bot_runs_trace",
+		"idx_bot_memories_scope",
+		"idx_bot_memories_dedup",
+		"idx_bot_memories_superseded",
+		"idx_bot_memories_owner",
 	} {
 		var name string
 		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name=?`, idx).Scan(&name); err != nil {
@@ -145,12 +153,12 @@ func TestBotSchema_UpgradeFromPreBotDB(t *testing.T) {
 	}
 
 	// Simulate a pre-Bot database without any Bot tables or indexes.
-	for _, table := range []string{"bot_tasks", "bot_runs", "bot_projects", "bots"} {
+	for _, table := range []string{"bot_memories", "bot_tasks", "bot_runs", "bot_projects", "bots"} {
 		if _, err := db.Exec(`DROP TABLE IF EXISTS ` + table); err != nil {
 			t.Fatalf("drop table %s: %v", table, err)
 		}
 	}
-	for _, table := range []string{"bots", "bot_projects", "bot_tasks", "bot_runs"} {
+	for _, table := range []string{"bots", "bot_projects", "bot_tasks", "bot_runs", "bot_memories"} {
 		var name string
 		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err == nil {
 			t.Fatalf("table %s should be absent before upgrade", table)
@@ -163,7 +171,7 @@ func TestBotSchema_UpgradeFromPreBotDB(t *testing.T) {
 	}
 	Migrate(db)
 
-	for _, table := range []string{"bots", "bot_projects", "bot_tasks", "bot_runs"} {
+	for _, table := range []string{"bots", "bot_projects", "bot_tasks", "bot_runs", "bot_memories"} {
 		var name string
 		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&name); err != nil {
 			t.Fatalf("table %s missing after upgrade: %v", table, err)
@@ -179,6 +187,10 @@ func TestBotSchema_UpgradeFromPreBotDB(t *testing.T) {
 		"idx_bot_runs_task",
 		"idx_bot_runs_project_created",
 		"idx_bot_runs_trace",
+		"idx_bot_memories_scope",
+		"idx_bot_memories_dedup",
+		"idx_bot_memories_superseded",
+		"idx_bot_memories_owner",
 	} {
 		var name string
 		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name=?`, idx).Scan(&name); err != nil {
