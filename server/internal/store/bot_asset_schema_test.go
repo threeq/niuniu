@@ -43,6 +43,15 @@ func TestBotAssetSchema_Constraints(t *testing.T) {
 		t.Fatal("expected check violation on audit outcome")
 	}
 
+	// Audit events are append-only: direct UPDATE and DELETE are rejected while
+	// the owning Bot exists.
+	if _, err := db.Exec(`UPDATE bot_audit_events SET outcome = 'denied' WHERE actor = 'bot'`); err == nil {
+		t.Fatal("expected audit UPDATE to be rejected by append-only trigger")
+	}
+	if _, err := db.Exec(`DELETE FROM bot_audit_events`); err == nil {
+		t.Fatal("expected audit DELETE to be rejected by append-only trigger")
+	}
+
 	// Deleting a Bot cascades to assets/versions/audit.
 	mustExec(`DELETE FROM bots WHERE id = 1`)
 	for _, table := range []string{"bot_assets", "bot_asset_versions", "bot_audit_events"} {

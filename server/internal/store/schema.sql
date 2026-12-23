@@ -2756,3 +2756,53 @@ CREATE TABLE IF NOT EXISTS bot_audit_events (
 );
 CREATE INDEX IF NOT EXISTS idx_bot_audit_events_bot ON bot_audit_events(bot_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_bot_audit_events_owner ON bot_audit_events(owner_type, owner_id);
+
+-- Bot memory upkeep / version history (design 2026-12-23 section 6.3). Every
+-- upkeep pass or undo that changes memory state records full before/after
+-- snapshots and a diff; history is never deleted and undo creates a new row.
+CREATE TABLE IF NOT EXISTS bot_memory_versions (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id          INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id        INTEGER NOT NULL DEFAULT 0,
+    version         INTEGER NOT NULL DEFAULT 1,
+    kind            TEXT NOT NULL DEFAULT 'upkeep' CHECK (kind IN ('upkeep','undo')),
+    summary         TEXT NOT NULL DEFAULT '',
+    diff            TEXT NOT NULL DEFAULT '',
+    before_snapshot TEXT NOT NULL DEFAULT '[]',
+    after_snapshot  TEXT NOT NULL DEFAULT '[]',
+    author          TEXT NOT NULL DEFAULT 'system' CHECK (author IN ('bot','owner','system')),
+    source_type     TEXT NOT NULL DEFAULT 'memory_upkeep',
+    source_ref      TEXT NOT NULL DEFAULT '',
+    base_version    INTEGER NOT NULL DEFAULT 0,
+    status          TEXT NOT NULL DEFAULT 'applied' CHECK (status IN ('applied','failed')),
+    created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(bot_id, version)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_memory_versions_bot ON bot_memory_versions(bot_id, created_at DESC);
+
+-- Audit rows are append-only: UPDATE is always rejected and a direct DELETE is
+-- rejected while the owning Bot exists. Cascade cleanup on Bot deletion still
+-- succeeds because the parent row is already gone when the child rows go.
+CREATE TRIGGER IF NOT EXISTS trg_bot_audit_events_no_update
+BEFORE UPDATE ON bot_audit_events
+WHEN NOT (
+    OLD.asset_id IS NOT NULL AND NEW.asset_id IS NULL
+    AND OLD.id = NEW.id AND OLD.bot_id = NEW.bot_id
+    AND OLD.owner_type = NEW.owner_type AND OLD.owner_id = NEW.owner_id
+    AND OLD.event_type = NEW.event_type AND OLD.actor = NEW.actor
+    AND OLD.source_type = NEW.source_type AND OLD.source_ref = NEW.source_ref
+    AND OLD.asset_kind = NEW.asset_kind AND OLD.asset_key = NEW.asset_key
+    AND OLD.version = NEW.version AND OLD.outcome = NEW.outcome
+    AND OLD.reason = NEW.reason AND OLD.details = NEW.details
+    AND OLD.created_at = NEW.created_at
+)
+BEGIN
+    SELECT RAISE(ABORT, 'bot_audit_events is append-only');
+END;
+CREATE TRIGGER IF NOT EXISTS trg_bot_audit_events_no_delete
+BEFORE DELETE ON bot_audit_events
+WHEN EXISTS (SELECT 1 FROM bots WHERE id = OLD.bot_id)
+BEGIN
+    SELECT RAISE(ABORT, 'bot_audit_events is append-only');
+END;

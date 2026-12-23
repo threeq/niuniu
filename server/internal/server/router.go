@@ -767,6 +767,12 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/memories/:memoryId/chain", s.botHandler.MemoryChain)
 		bots.POST("/:id/memory-expire", s.botHandler.ExpireMemories)
 		bots.POST("/:id/memory-retrieve", s.botHandler.RetrieveMemories)
+		// Tool-less Memory Upkeep, versioned snapshots, diff and Undo (Phase 2).
+		bots.POST("/:id/memory-upkeep/run", s.botHandler.RunMemoryUpkeep)
+		bots.GET("/:id/memory-versions", s.botHandler.ListMemoryVersions)
+		bots.GET("/:id/memory-versions/:versionId", s.botHandler.GetMemoryVersion)
+		bots.GET("/:id/memory-versions/:versionId/diff", s.botHandler.DiffMemoryVersion)
+		bots.POST("/:id/memory-versions/:versionId/undo", s.botHandler.UndoMemoryVersion)
 		// Context Assembler preview / inspection.
 		bots.POST("/:id/context/assemble", s.botHandler.AssembleContext)
 		// Operational-layer assets, versions, audit and rollback (Phase 2).

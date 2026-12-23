@@ -57,6 +57,9 @@ const (
 	BotAuditEventAssetPendingApprove = "asset_pending_approved"
 	BotAuditEventAssetPendingReject  = "asset_pending_rejected"
 	BotAuditEventEvalRun             = "asset_eval"
+	BotAuditEventMemoryUpkeep        = "memory_upkeep"
+	BotAuditEventMemoryUpkeepUndo    = "memory_upkeep_undo"
+	BotAuditEventMemoryDelete        = "memory_delete"
 
 	defaultBotAssetMaxModificationsPerHour = 60
 	maxBotAssetKeyLen                      = 64

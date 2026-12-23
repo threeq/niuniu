@@ -291,6 +291,12 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusNotFound, "BOT_RUN_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotMemoryNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_MEMORY_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotMemoryVersionNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_MEMORY_VERSION_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotMemoryVersionConflict):
+		RespondError(c, http.StatusConflict, "BOT_MEMORY_VERSION_CONFLICT", err.Error())
+	case errors.Is(err, service.ErrBotMemoryActorInvalid):
+		RespondError(c, http.StatusBadRequest, "BOT_MEMORY_INVALID_ACTOR", err.Error())
 	case errors.Is(err, service.ErrBotAssetNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_ASSET_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotAssetVersionNotFound):

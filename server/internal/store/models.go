@@ -216,6 +216,25 @@ type BotMemory struct {
 	UpdatedAt     time.Time     `json:"updated_at"`
 }
 
+type BotMemoryVersion struct {
+	ID             int64     `json:"id"`
+	BotID          int64     `json:"bot_id"`
+	OwnerType      string    `json:"owner_type"`
+	OwnerID        int64     `json:"owner_id"`
+	Version        int64     `json:"version"`
+	Kind           string    `json:"kind"`
+	Summary        string    `json:"summary"`
+	Diff           string    `json:"diff"`
+	BeforeSnapshot string    `json:"before_snapshot"`
+	AfterSnapshot  string    `json:"after_snapshot"`
+	Author         string    `json:"author"`
+	SourceType     string    `json:"source_type"`
+	SourceRef      string    `json:"source_ref"`
+	BaseVersion    int64     `json:"base_version"`
+	Status         string    `json:"status"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
 type BotProject struct {
 	BotID     int64     `json:"bot_id"`
 	ProjectID int64     `json:"project_id"`

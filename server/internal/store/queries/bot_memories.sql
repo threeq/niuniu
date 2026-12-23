@@ -82,3 +82,32 @@ WHERE bot_id = ? AND owner_type = ? AND owner_id = ?
   AND expired_at IS NULL
   AND expires_at IS NOT NULL
   AND expires_at <= CURRENT_TIMESTAMP;
+
+-- name: RestoreBotMemoryMaintenanceState :one
+UPDATE bot_memories
+SET superseded_by = ?, expired_at = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING *;
+
+-- name: ListBotMemoryVersions :many
+SELECT * FROM bot_memory_versions
+WHERE bot_id = ? AND owner_type = ? AND owner_id = ?
+ORDER BY version DESC;
+
+-- name: GetBotMemoryVersionForOwner :one
+SELECT * FROM bot_memory_versions
+WHERE id = ? AND owner_type = ? AND owner_id = ?;
+
+-- name: GetLatestBotMemoryVersion :one
+SELECT * FROM bot_memory_versions
+WHERE bot_id = ? AND owner_type = ? AND owner_id = ?
+ORDER BY version DESC
+LIMIT 1;
+
+-- name: CreateBotMemoryVersion :one
+INSERT INTO bot_memory_versions (
+    bot_id, owner_type, owner_id, version, kind, summary, diff,
+    before_snapshot, after_snapshot, author, source_type, source_ref,
+    base_version, status
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING *;

@@ -83,6 +83,71 @@ func (q *Queries) CreateBotMemory(ctx context.Context, arg CreateBotMemoryParams
 	return i, err
 }
 
+const createBotMemoryVersion = `-- name: CreateBotMemoryVersion :one
+INSERT INTO bot_memory_versions (
+    bot_id, owner_type, owner_id, version, kind, summary, diff,
+    before_snapshot, after_snapshot, author, source_type, source_ref,
+    base_version, status
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, bot_id, owner_type, owner_id, version, kind, summary, diff, before_snapshot, after_snapshot, author, source_type, source_ref, base_version, status, created_at
+`
+
+type CreateBotMemoryVersionParams struct {
+	BotID          int64  `json:"bot_id"`
+	OwnerType      string `json:"owner_type"`
+	OwnerID        int64  `json:"owner_id"`
+	Version        int64  `json:"version"`
+	Kind           string `json:"kind"`
+	Summary        string `json:"summary"`
+	Diff           string `json:"diff"`
+	BeforeSnapshot string `json:"before_snapshot"`
+	AfterSnapshot  string `json:"after_snapshot"`
+	Author         string `json:"author"`
+	SourceType     string `json:"source_type"`
+	SourceRef      string `json:"source_ref"`
+	BaseVersion    int64  `json:"base_version"`
+	Status         string `json:"status"`
+}
+
+func (q *Queries) CreateBotMemoryVersion(ctx context.Context, arg CreateBotMemoryVersionParams) (BotMemoryVersion, error) {
+	row := q.db.QueryRowContext(ctx, createBotMemoryVersion,
+		arg.BotID,
+		arg.OwnerType,
+		arg.OwnerID,
+		arg.Version,
+		arg.Kind,
+		arg.Summary,
+		arg.Diff,
+		arg.BeforeSnapshot,
+		arg.AfterSnapshot,
+		arg.Author,
+		arg.SourceType,
+		arg.SourceRef,
+		arg.BaseVersion,
+		arg.Status,
+	)
+	var i BotMemoryVersion
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.Version,
+		&i.Kind,
+		&i.Summary,
+		&i.Diff,
+		&i.BeforeSnapshot,
+		&i.AfterSnapshot,
+		&i.Author,
+		&i.SourceType,
+		&i.SourceRef,
+		&i.BaseVersion,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const deleteBotMemory = `-- name: DeleteBotMemory :exec
 UPDATE bot_memories
 SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
@@ -258,6 +323,78 @@ func (q *Queries) GetBotMemoryForOwner(ctx context.Context, arg GetBotMemoryForO
 	return i, err
 }
 
+const getBotMemoryVersionForOwner = `-- name: GetBotMemoryVersionForOwner :one
+SELECT id, bot_id, owner_type, owner_id, version, kind, summary, diff, before_snapshot, after_snapshot, author, source_type, source_ref, base_version, status, created_at FROM bot_memory_versions
+WHERE id = ? AND owner_type = ? AND owner_id = ?
+`
+
+type GetBotMemoryVersionForOwnerParams struct {
+	ID        int64  `json:"id"`
+	OwnerType string `json:"owner_type"`
+	OwnerID   int64  `json:"owner_id"`
+}
+
+func (q *Queries) GetBotMemoryVersionForOwner(ctx context.Context, arg GetBotMemoryVersionForOwnerParams) (BotMemoryVersion, error) {
+	row := q.db.QueryRowContext(ctx, getBotMemoryVersionForOwner, arg.ID, arg.OwnerType, arg.OwnerID)
+	var i BotMemoryVersion
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.Version,
+		&i.Kind,
+		&i.Summary,
+		&i.Diff,
+		&i.BeforeSnapshot,
+		&i.AfterSnapshot,
+		&i.Author,
+		&i.SourceType,
+		&i.SourceRef,
+		&i.BaseVersion,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getLatestBotMemoryVersion = `-- name: GetLatestBotMemoryVersion :one
+SELECT id, bot_id, owner_type, owner_id, version, kind, summary, diff, before_snapshot, after_snapshot, author, source_type, source_ref, base_version, status, created_at FROM bot_memory_versions
+WHERE bot_id = ? AND owner_type = ? AND owner_id = ?
+ORDER BY version DESC
+LIMIT 1
+`
+
+type GetLatestBotMemoryVersionParams struct {
+	BotID     int64  `json:"bot_id"`
+	OwnerType string `json:"owner_type"`
+	OwnerID   int64  `json:"owner_id"`
+}
+
+func (q *Queries) GetLatestBotMemoryVersion(ctx context.Context, arg GetLatestBotMemoryVersionParams) (BotMemoryVersion, error) {
+	row := q.db.QueryRowContext(ctx, getLatestBotMemoryVersion, arg.BotID, arg.OwnerType, arg.OwnerID)
+	var i BotMemoryVersion
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.Version,
+		&i.Kind,
+		&i.Summary,
+		&i.Diff,
+		&i.BeforeSnapshot,
+		&i.AfterSnapshot,
+		&i.Author,
+		&i.SourceType,
+		&i.SourceRef,
+		&i.BaseVersion,
+		&i.Status,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const listActiveBotMemoriesByScope = `-- name: ListActiveBotMemoriesByScope :many
 SELECT id, bot_id, owner_type, owner_id, scope, scope_id, kind, content, confidence, source_type, source_ref, credential_ref, version, dedup_key, superseded_by, expires_at, expired_at, last_used_at, deleted_at, created_at, updated_at FROM bot_memories
 WHERE bot_id = ? AND owner_type = ? AND owner_id = ?
@@ -382,6 +519,100 @@ func (q *Queries) ListBotMemoriesByBotForOwner(ctx context.Context, arg ListBotM
 		return nil, err
 	}
 	return items, nil
+}
+
+const listBotMemoryVersions = `-- name: ListBotMemoryVersions :many
+SELECT id, bot_id, owner_type, owner_id, version, kind, summary, diff, before_snapshot, after_snapshot, author, source_type, source_ref, base_version, status, created_at FROM bot_memory_versions
+WHERE bot_id = ? AND owner_type = ? AND owner_id = ?
+ORDER BY version DESC
+`
+
+type ListBotMemoryVersionsParams struct {
+	BotID     int64  `json:"bot_id"`
+	OwnerType string `json:"owner_type"`
+	OwnerID   int64  `json:"owner_id"`
+}
+
+func (q *Queries) ListBotMemoryVersions(ctx context.Context, arg ListBotMemoryVersionsParams) ([]BotMemoryVersion, error) {
+	rows, err := q.db.QueryContext(ctx, listBotMemoryVersions, arg.BotID, arg.OwnerType, arg.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BotMemoryVersion{}
+	for rows.Next() {
+		var i BotMemoryVersion
+		if err := rows.Scan(
+			&i.ID,
+			&i.BotID,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.Version,
+			&i.Kind,
+			&i.Summary,
+			&i.Diff,
+			&i.BeforeSnapshot,
+			&i.AfterSnapshot,
+			&i.Author,
+			&i.SourceType,
+			&i.SourceRef,
+			&i.BaseVersion,
+			&i.Status,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const restoreBotMemoryMaintenanceState = `-- name: RestoreBotMemoryMaintenanceState :one
+UPDATE bot_memories
+SET superseded_by = ?, expired_at = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING id, bot_id, owner_type, owner_id, scope, scope_id, kind, content, confidence, source_type, source_ref, credential_ref, version, dedup_key, superseded_by, expires_at, expired_at, last_used_at, deleted_at, created_at, updated_at
+`
+
+type RestoreBotMemoryMaintenanceStateParams struct {
+	SupersededBy sql.NullInt64 `json:"superseded_by"`
+	ExpiredAt    sql.NullTime  `json:"expired_at"`
+	ID           int64         `json:"id"`
+}
+
+func (q *Queries) RestoreBotMemoryMaintenanceState(ctx context.Context, arg RestoreBotMemoryMaintenanceStateParams) (BotMemory, error) {
+	row := q.db.QueryRowContext(ctx, restoreBotMemoryMaintenanceState, arg.SupersededBy, arg.ExpiredAt, arg.ID)
+	var i BotMemory
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.Scope,
+		&i.ScopeID,
+		&i.Kind,
+		&i.Content,
+		&i.Confidence,
+		&i.SourceType,
+		&i.SourceRef,
+		&i.CredentialRef,
+		&i.Version,
+		&i.DedupKey,
+		&i.SupersededBy,
+		&i.ExpiresAt,
+		&i.ExpiredAt,
+		&i.LastUsedAt,
+		&i.DeletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const supersedeBotMemory = `-- name: SupersedeBotMemory :exec

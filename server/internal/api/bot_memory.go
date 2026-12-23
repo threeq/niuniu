@@ -288,6 +288,14 @@ func (h *BotHandler) DeleteMemory(c *gin.Context) {
 		return
 	}
 	confirmed := c.Query("confirm") == "1" || c.Query("confirm") == "true"
+	if !confirmed && c.Request.Body != nil {
+		var req struct {
+			Confirm bool `json:"confirm"`
+		}
+		if err := c.ShouldBindJSON(&req); err == nil {
+			confirmed = req.Confirm
+		}
+	}
 	if err := svc.DeleteWithConfirmation(c.Request.Context(), owner, botID, memoryID, confirmed); err != nil {
 		writeBotError(c, err)
 		return
@@ -464,4 +472,199 @@ func parseQueryBool(raw string) bool {
 		return true
 	}
 	return false
+}
+
+type BotMemoryVersionResponse struct {
+	ID             int64                            `json:"id"`
+	BotID          int64                            `json:"bot_id"`
+	Version        int64                            `json:"version"`
+	Kind           string                           `json:"kind"`
+	Summary        string                           `json:"summary"`
+	Diff           string                           `json:"diff"`
+	BeforeSnapshot []service.BotMemorySnapshotEntry `json:"before_snapshot"`
+	AfterSnapshot  []service.BotMemorySnapshotEntry `json:"after_snapshot"`
+	Author         string                           `json:"author"`
+	SourceType     string                           `json:"source_type"`
+	SourceRef      string                           `json:"source_ref"`
+	BaseVersion    int64                            `json:"base_version"`
+	Status         string                           `json:"status"`
+	CreatedAt      time.Time                        `json:"created_at"`
+}
+
+type BotMemoryUpkeepResponse struct {
+	Changed    bool                      `json:"changed"`
+	Scanned    int                       `json:"scanned"`
+	Expired    int                       `json:"expired"`
+	Merged     int                       `json:"merged"`
+	Restored   int                       `json:"restored"`
+	Active     int                       `json:"active"`
+	Summary    string                    `json:"summary"`
+	Version    *BotMemoryVersionResponse `json:"version,omitempty"`
+	AuditEvent *BotAuditEventResponse    `json:"audit_event,omitempty"`
+}
+
+func toBotMemoryVersionResponse(v store.BotMemoryVersion) BotMemoryVersionResponse {
+	return BotMemoryVersionResponse{
+		ID:             v.ID,
+		BotID:          v.BotID,
+		Version:        v.Version,
+		Kind:           v.Kind,
+		Summary:        v.Summary,
+		Diff:           v.Diff,
+		BeforeSnapshot: service.ParseBotMemorySnapshot(v.BeforeSnapshot),
+		AfterSnapshot:  service.ParseBotMemorySnapshot(v.AfterSnapshot),
+		Author:         v.Author,
+		SourceType:     v.SourceType,
+		SourceRef:      v.SourceRef,
+		BaseVersion:    v.BaseVersion,
+		Status:         v.Status,
+		CreatedAt:      v.CreatedAt,
+	}
+}
+
+func toBotMemoryUpkeepResponse(res service.BotMemoryUpkeepResult) BotMemoryUpkeepResponse {
+	out := BotMemoryUpkeepResponse{
+		Changed:  res.Changed,
+		Scanned:  res.Scanned,
+		Expired:  res.Expired,
+		Merged:   res.Merged,
+		Restored: res.Restored,
+		Active:   res.Active,
+		Summary:  res.Summary,
+	}
+	if res.Version != nil {
+		v := toBotMemoryVersionResponse(*res.Version)
+		out.Version = &v
+	}
+	if res.AuditEvent != nil {
+		ev := toBotAuditEventResponse(*res.AuditEvent)
+		out.AuditEvent = &ev
+	}
+	return out
+}
+
+// RunMemoryUpkeep POST /api/bots/:id/memory-upkeep/run
+func (h *BotHandler) RunMemoryUpkeep(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	svc, ok := h.memorySvc(c)
+	if !ok {
+		return
+	}
+	res, err := svc.RunMemoryUpkeep(c.Request.Context(), owner, botID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotMemoryUpkeepResponse(res))
+}
+
+// ListMemoryVersions GET /api/bots/:id/memory-versions
+func (h *BotHandler) ListMemoryVersions(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	svc, ok := h.memorySvc(c)
+	if !ok {
+		return
+	}
+	versions, err := svc.ListMemoryVersions(c.Request.Context(), owner, botID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	out := make([]BotMemoryVersionResponse, 0, len(versions))
+	for _, v := range versions {
+		out = append(out, toBotMemoryVersionResponse(v))
+	}
+	c.JSON(http.StatusOK, out)
+}
+
+// GetMemoryVersion GET /api/bots/:id/memory-versions/:versionId
+func (h *BotHandler) GetMemoryVersion(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	versionID, ok := parsePositiveIDParam(c, "versionId")
+	if !ok {
+		return
+	}
+	svc, ok := h.memorySvc(c)
+	if !ok {
+		return
+	}
+	v, err := svc.GetMemoryVersion(c.Request.Context(), owner, botID, versionID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotMemoryVersionResponse(v))
+}
+
+// DiffMemoryVersion GET /api/bots/:id/memory-versions/:versionId/diff
+func (h *BotHandler) DiffMemoryVersion(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	versionID, ok := parsePositiveIDParam(c, "versionId")
+	if !ok {
+		return
+	}
+	svc, ok := h.memorySvc(c)
+	if !ok {
+		return
+	}
+	diff, err := svc.DiffMemoryVersion(c.Request.Context(), owner, botID, versionID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, diff)
+}
+
+// UndoMemoryVersion POST /api/bots/:id/memory-versions/:versionId/undo
+func (h *BotHandler) UndoMemoryVersion(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	versionID, ok := parsePositiveIDParam(c, "versionId")
+	if !ok {
+		return
+	}
+	svc, ok := h.memorySvc(c)
+	if !ok {
+		return
+	}
+	res, err := svc.UndoMemoryVersion(c.Request.Context(), owner, botID, versionID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotMemoryUpkeepResponse(res))
 }

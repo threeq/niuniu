@@ -611,24 +611,58 @@ func (s *BotMemoryService) Get(ctx context.Context, owner OwnerRef, botID, memor
 	return s.getMemoryForBot(ctx, owner, botID, memoryID)
 }
 
-// DeleteWithConfirmation soft-deletes a single memory. Core memories are
-// immutable to Bot/automation paths; deleting a user-scope memory requires the
-// owner to confirm explicitly.
-func (s *BotMemoryService) DeleteWithConfirmation(ctx context.Context, owner OwnerRef, botID, memoryID int64, confirmed bool) error {
-	if _, err := s.getBotForOwner(ctx, owner, botID); err != nil {
+// DeleteByActor soft-deletes a single memory with explicit actor semantics:
+// core memories are protected from every actor (including Bot and Owner);
+// user-scope memories require explicit Owner confirmation; a Bot can never
+// delete user-scope memories on its own. Every attempt is recorded in the
+// append-only audit trail.
+func (s *BotMemoryService) DeleteByActor(ctx context.Context, owner OwnerRef, botID, memoryID int64, actor string, ownerConfirmed bool) error {
+	bot, err := s.getBotForOwner(ctx, owner, botID)
+	if err != nil {
 		return err
+	}
+	switch actor {
+	case BotMemoryActorBot, BotMemoryActorOwner, BotAssetActorSystem:
+	default:
+		return ErrBotMemoryActorInvalid
 	}
 	cur, err := s.getMemoryForBot(ctx, owner, botID, memoryID)
 	if err != nil {
 		return err
 	}
+	audit := func(outcome, reason string) {
+		_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventMemoryDelete, actor, "memory", "",
+			nil, cur.Kind, "", cur.Version, outcome, reason, map[string]any{
+				"memory_id": cur.ID, "scope": cur.Scope, "scope_id": cur.ScopeID,
+			})
+	}
 	if cur.Kind == BotMemoryKindCore {
+		audit(BotAuditOutcomeDenied, "core memory is protected")
 		return ErrBotMemoryProtected
 	}
-	if cur.Scope == BotMemoryScopeUser && !confirmed {
+	if cur.Scope == BotMemoryScopeUser && (actor != BotMemoryActorOwner || !ownerConfirmed) {
+		audit(BotAuditOutcomeDenied, "user memory deletion requires owner confirmation")
 		return ErrBotMemoryDeleteConfirm
 	}
-	return s.q.DeleteBotMemory(ctx, memoryID)
+	if err := s.q.DeleteBotMemory(ctx, memoryID); err != nil {
+		return err
+	}
+	audit(BotAuditOutcomeAllowed, "")
+	return nil
+}
+
+// DeleteWithConfirmation soft-deletes a single memory through the owner path.
+// Core memories are immutable to Bot/automation paths; deleting a user-scope
+// memory requires the owner to confirm explicitly.
+func (s *BotMemoryService) DeleteWithConfirmation(ctx context.Context, owner OwnerRef, botID, memoryID int64, confirmed bool) error {
+	return s.DeleteByActor(ctx, owner, botID, memoryID, BotMemoryActorOwner, confirmed)
+}
+
+// DeleteByBot is the Bot-initiated delete path: it can never delete core
+// memories and can never satisfy the Owner confirmation required for
+// user-scope memories.
+func (s *BotMemoryService) DeleteByBot(ctx context.Context, owner OwnerRef, botID, memoryID int64) error {
+	return s.DeleteByActor(ctx, owner, botID, memoryID, BotMemoryActorBot, false)
 }
 
 // Delete soft-deletes a single memory. Ownership and Bot isolation are

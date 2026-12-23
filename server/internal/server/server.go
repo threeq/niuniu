@@ -2019,6 +2019,9 @@ func (s *Server) Shutdown() {
 // internal callers and tests that need to mint a signed Bot/Owner/Run context.
 func (s *Server) BotAssetSvc() *service.BotAssetService { return s.botAssetSvc }
 
+// BotMemorySvc exposes the four-scope memory and upkeep service for tests.
+func (s *Server) BotMemorySvc() *service.BotMemoryService { return s.botMemorySvc }
+
 func (s *Server) Engine() *gin.Engine {
 	return s.engine
 }

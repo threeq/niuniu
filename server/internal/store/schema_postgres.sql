@@ -2694,3 +2694,57 @@ CREATE TABLE IF NOT EXISTS bot_audit_events (
 );
 CREATE INDEX IF NOT EXISTS idx_bot_audit_events_bot ON bot_audit_events(bot_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_bot_audit_events_owner ON bot_audit_events(owner_type, owner_id);
+
+-- Bot memory upkeep / version history (design 2026-12-23 section 6.3).
+-- Mirrors the SQLite DDL in schema.sql.
+CREATE TABLE IF NOT EXISTS bot_memory_versions (
+    id              BIGSERIAL PRIMARY KEY,
+    bot_id          BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id        BIGINT NOT NULL DEFAULT 0,
+    version         BIGINT NOT NULL DEFAULT 1,
+    kind            TEXT NOT NULL DEFAULT 'upkeep' CHECK (kind IN ('upkeep','undo')),
+    summary         TEXT NOT NULL DEFAULT '',
+    diff            TEXT NOT NULL DEFAULT '',
+    before_snapshot TEXT NOT NULL DEFAULT '[]',
+    after_snapshot  TEXT NOT NULL DEFAULT '[]',
+    author          TEXT NOT NULL DEFAULT 'system' CHECK (author IN ('bot','owner','system')),
+    source_type     TEXT NOT NULL DEFAULT 'memory_upkeep',
+    source_ref      TEXT NOT NULL DEFAULT '',
+    base_version    BIGINT NOT NULL DEFAULT 0,
+    status          TEXT NOT NULL DEFAULT 'applied' CHECK (status IN ('applied','failed')),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(bot_id, version)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_memory_versions_bot ON bot_memory_versions(bot_id, created_at DESC);
+
+-- Audit rows are append-only: UPDATE is always rejected and a direct DELETE is
+-- rejected while the owning Bot exists. Cascade cleanup on Bot deletion still
+-- succeeds because the parent row is already gone when the child rows go.
+CREATE OR REPLACE FUNCTION bot_audit_events_append_only() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF OLD.asset_id IS NOT NULL AND NEW.asset_id IS NULL
+           AND NEW.id = OLD.id AND NEW.bot_id = OLD.bot_id
+           AND NEW.owner_type = OLD.owner_type AND NEW.owner_id = OLD.owner_id
+           AND NEW.event_type = OLD.event_type AND NEW.actor = OLD.actor
+           AND NEW.source_type = OLD.source_type AND NEW.source_ref = OLD.source_ref
+           AND NEW.asset_kind = OLD.asset_kind AND NEW.asset_key = OLD.asset_key
+           AND NEW.version = OLD.version AND NEW.outcome = OLD.outcome
+           AND NEW.reason = OLD.reason AND NEW.details = OLD.details
+           AND NEW.created_at = OLD.created_at THEN
+            RETURN NEW;
+        END IF;
+        RAISE EXCEPTION 'bot_audit_events is append-only';
+    END IF;
+    IF TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM bots WHERE id = OLD.bot_id) THEN
+        RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'bot_audit_events is append-only';
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_bot_audit_events_append_only ON bot_audit_events;
+CREATE TRIGGER trg_bot_audit_events_append_only
+BEFORE UPDATE OR DELETE ON bot_audit_events
+FOR EACH ROW EXECUTE FUNCTION bot_audit_events_append_only();

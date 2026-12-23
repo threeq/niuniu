@@ -936,10 +936,78 @@ func migrateBots(db *sql.DB) {
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_asset_versions_applied ON bot_asset_versions(asset_id, version) WHERE status = 'applied'`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_audit_events_bot ON bot_audit_events(bot_id, created_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_audit_events_owner ON bot_audit_events(owner_type, owner_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_memory_versions_bot ON bot_memory_versions(bot_id, created_at DESC)`,
 	}
 	for _, stmt := range indexes {
 		if _, err := execMigration(db, stmt); err != nil {
 			slog.Warn("bot table index creation failed", "error", err)
+		}
+	}
+	// The append-only audit triggers also exist in the schema files for fresh
+	// installs; create them here for databases created before this migration.
+	if Driver == "postgres" {
+		stmts := []string{
+			`CREATE OR REPLACE FUNCTION bot_audit_events_append_only() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF OLD.asset_id IS NOT NULL AND NEW.asset_id IS NULL
+           AND NEW.id = OLD.id AND NEW.bot_id = OLD.bot_id
+           AND NEW.owner_type = OLD.owner_type AND NEW.owner_id = OLD.owner_id
+           AND NEW.event_type = OLD.event_type AND NEW.actor = OLD.actor
+           AND NEW.source_type = OLD.source_type AND NEW.source_ref = OLD.source_ref
+           AND NEW.asset_kind = OLD.asset_kind AND NEW.asset_key = OLD.asset_key
+           AND NEW.version = OLD.version AND NEW.outcome = OLD.outcome
+           AND NEW.reason = OLD.reason AND NEW.details = OLD.details
+           AND NEW.created_at = OLD.created_at THEN
+            RETURN NEW;
+        END IF;
+        RAISE EXCEPTION 'bot_audit_events is append-only';
+    END IF;
+    IF TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM bots WHERE id = OLD.bot_id) THEN
+        RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'bot_audit_events is append-only';
+END;
+$$ LANGUAGE plpgsql`,
+			`DROP TRIGGER IF EXISTS trg_bot_audit_events_append_only ON bot_audit_events`,
+			`CREATE TRIGGER trg_bot_audit_events_append_only
+BEFORE UPDATE OR DELETE ON bot_audit_events
+FOR EACH ROW EXECUTE FUNCTION bot_audit_events_append_only()`,
+		}
+		for _, stmt := range stmts {
+			if _, err := execMigration(db, stmt); err != nil {
+				slog.Warn("bot audit trigger creation failed", "error", err)
+			}
+		}
+		return
+	}
+	triggers := []string{
+		`CREATE TRIGGER IF NOT EXISTS trg_bot_audit_events_no_update
+BEFORE UPDATE ON bot_audit_events
+WHEN NOT (
+    OLD.asset_id IS NOT NULL AND NEW.asset_id IS NULL
+    AND OLD.id = NEW.id AND OLD.bot_id = NEW.bot_id
+    AND OLD.owner_type = NEW.owner_type AND OLD.owner_id = NEW.owner_id
+    AND OLD.event_type = NEW.event_type AND OLD.actor = NEW.actor
+    AND OLD.source_type = NEW.source_type AND OLD.source_ref = NEW.source_ref
+    AND OLD.asset_kind = NEW.asset_kind AND OLD.asset_key = NEW.asset_key
+    AND OLD.version = NEW.version AND OLD.outcome = NEW.outcome
+    AND OLD.reason = NEW.reason AND OLD.details = NEW.details
+    AND OLD.created_at = NEW.created_at
+)
+BEGIN
+    SELECT RAISE(ABORT, 'bot_audit_events is append-only');
+END`,
+		`CREATE TRIGGER IF NOT EXISTS trg_bot_audit_events_no_delete
+BEFORE DELETE ON bot_audit_events
+WHEN EXISTS (SELECT 1 FROM bots WHERE id = OLD.bot_id)
+BEGIN
+    SELECT RAISE(ABORT, 'bot_audit_events is append-only');
+END`,
+	}
+	for _, stmt := range triggers {
+		if _, err := execMigration(db, stmt); err != nil {
+			slog.Warn("bot audit trigger creation failed", "error", err)
 		}
 	}
 }
