@@ -5,6 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/niuniu-dev/niuniu/internal/store"
@@ -74,6 +78,10 @@ var (
 	ErrBotInvalidTrigger    = errors.New("invalid run trigger type")
 	ErrBotInvalidRunStatus  = errors.New("invalid run status")
 	ErrBotRunNotFound       = errors.New("bot run not found")
+
+	ErrBotWorkspacePathNotAllowed  = errors.New("task workspace path is outside the allowed bot workspace root")
+	ErrBotWorkspaceProjectMismatch = errors.New("workspace does not belong to the task project")
+	ErrBotTerminalAgentDisabled    = errors.New("terminal task does not start an agent session")
 )
 
 // ProjectResolution is the outcome of applying the Bot project resolution
@@ -109,10 +117,266 @@ type BotService struct {
 	q     *store.Queries
 	db    *store.DB
 	authz *Authz
+
+	workspaceSvc *WorkspaceService
+	dataDir      string
 }
 
 func NewBotService(q *store.Queries, db *sql.DB, authz *Authz) *BotService {
 	return &BotService{q: q, db: store.Wrap(db), authz: authz}
+}
+
+// SetWorkspaceService wires the workspace service used to provision task
+// workspaces (project worktrees for agent/project-bound terminal tasks, and
+// owner-isolated sandbox directories for unbound terminal tasks).
+func (s *BotService) SetWorkspaceService(ws *WorkspaceService) {
+	s.workspaceSvc = ws
+}
+
+// SetDataDir sets the owner data root used to validate that task workspaces
+// stay inside the owner-controlled workspace directory.
+func (s *BotService) SetDataDir(dir string) {
+	s.dataDir = dir
+}
+
+// IsTerminalTaskWorkspace reports whether the workspace is linked to a
+// terminal bot task, which must never start an agent session.
+func (s *BotService) IsTerminalTaskWorkspace(ctx context.Context, workspaceID int64) (bool, error) {
+	task, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: workspaceID, Valid: true})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return task.TaskType == BotTaskTypeTerminal, nil
+}
+
+// EnsureAgentAllowedOnWorkspace rejects agent/session starts on terminal task
+// workspaces. Non-bot workspaces and agent task workspaces are allowed.
+func (s *BotService) EnsureAgentAllowedOnWorkspace(ctx context.Context, workspaceID int64) error {
+	terminal, err := s.IsTerminalTaskWorkspace(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	if terminal {
+		return ErrBotTerminalAgentDisabled
+	}
+	return nil
+}
+
+// ValidateTerminalWorkspace keeps terminal sessions confined to the owner's
+// controlled workspace directory. Workspaces without a linked bot task are
+// left to the existing terminal rules (legacy/studio workspaces).
+func (s *BotService) ValidateTerminalWorkspace(ctx context.Context, ws store.Workspace) error {
+	task, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: ws.ID, Valid: true})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if task.OwnerType != ws.OwnerType || task.OwnerID != ws.OwnerID {
+		return ErrBotOwnerMismatch
+	}
+	return s.validateWorkspacePath(OwnerRef{Type: ws.OwnerType, ID: ws.OwnerID}, ws)
+}
+
+// ValidateTerminalWorkspaceByID resolves the workspace and validates it when
+// it belongs to a bot task. Used by the terminal WebSocket handler before
+// upgrading the connection.
+func (s *BotService) ValidateTerminalWorkspaceByID(ctx context.Context, workspaceID int64) error {
+	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrBotInvalidWorkspace
+	}
+	if err != nil {
+		return err
+	}
+	return s.ValidateTerminalWorkspace(ctx, ws)
+}
+
+// NoteTerminalConnection records manual terminal activity on a terminal bot
+// task: connecting moves a queued task to running, disconnecting returns a
+// running task to waiting_human, and both refresh last_activity_at. The task
+// status only ever moves between terminal-appropriate states and never runs
+// any command on behalf of the Bot.
+func (s *BotService) NoteTerminalConnection(ctx context.Context, workspaceID int64, connected bool) {
+	task, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: workspaceID, Valid: true})
+	if err != nil || task.TaskType != BotTaskTypeTerminal {
+		return
+	}
+	if task.Status == BotTaskStatusArchived {
+		return
+	}
+	switch {
+	case connected && task.Status == BotTaskStatusQueued:
+		_, _ = s.q.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{
+			Status: BotTaskStatusRunning, ID: task.ID,
+		})
+	case !connected && task.Status == BotTaskStatusRunning:
+		_, _ = s.q.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{
+			Status: BotTaskStatusWaitingHuman, ID: task.ID,
+		})
+	default:
+		_ = s.q.TouchBotTask(ctx, task.ID)
+	}
+}
+
+func (s *BotService) validateWorkspacePath(owner OwnerRef, ws store.Workspace) error {
+	if s.dataDir == "" {
+		return nil
+	}
+	if err := normalizeOwner(owner); err != nil {
+		return ErrBotOwnerMismatch
+	}
+	if ws.OwnerType != owner.Type || ws.OwnerID != owner.ID {
+		return ErrBotOwnerMismatch
+	}
+	if strings.TrimSpace(ws.Path) == "" {
+		return ErrBotWorkspacePathNotAllowed
+	}
+	expected, err := filepath.Abs(owner.WorkspacePath(s.dataDir, ws.ID))
+	if err != nil {
+		return ErrBotWorkspacePathNotAllowed
+	}
+	wantRoot, err := filepath.Abs(owner.WorkspacesDir(s.dataDir))
+	if err != nil || !botPathWithin(expected, wantRoot) {
+		return ErrBotWorkspacePathNotAllowed
+	}
+	got, err := filepath.Abs(ws.Path)
+	if err != nil {
+		return ErrBotWorkspacePathNotAllowed
+	}
+	cleanGot := filepath.Clean(got)
+	cleanExpected := filepath.Clean(expected)
+	if cleanGot != cleanExpected {
+		return ErrBotWorkspacePathNotAllowed
+	}
+	// The canonical workspace path itself must not be a symlink escaping the
+	// owner workspace root (e.g. a directory swapped for a host-path symlink).
+	if info, lerr := os.Lstat(cleanGot); lerr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return ErrBotWorkspacePathNotAllowed
+	}
+	if resolvedRoot, rerr := filepath.EvalSymlinks(wantRoot); rerr == nil {
+		if resolvedGot, gerr := filepath.EvalSymlinks(cleanGot); gerr == nil && !botPathWithin(resolvedGot, resolvedRoot) {
+			return ErrBotWorkspacePathNotAllowed
+		}
+	}
+	return nil
+}
+
+func botPathWithin(path, root string) bool {
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(path))
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func (s *BotService) validateWorkspaceProject(ctx context.Context, projectID int64, ws store.Workspace) error {
+	if ws.IssueID.Valid {
+		var issueProjectID int64
+		err := s.db.QueryRowContext(ctx, `
+			SELECT c.project_id
+			FROM issues i
+			JOIN columns c ON c.id = i.column_id
+			WHERE i.id = ?`, ws.IssueID.Int64).Scan(&issueProjectID)
+		if err == nil && issueProjectID != projectID {
+			return ErrBotWorkspaceProjectMismatch
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+	var totalWorktrees int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM worktrees WHERE workspace_id = ?`, ws.ID).Scan(&totalWorktrees); err != nil {
+		return err
+	}
+	if totalWorktrees == 0 {
+		return nil
+	}
+	var matching int
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM worktrees w
+		JOIN project_repositories pr ON pr.repository_id = w.repository_id
+		WHERE w.workspace_id = ? AND pr.project_id = ?`, ws.ID, projectID).Scan(&matching); err != nil {
+		return err
+	}
+	if matching == 0 {
+		return ErrBotWorkspaceProjectMismatch
+	}
+	return nil
+}
+
+func (s *BotService) validateTaskWorkspace(ctx context.Context, owner OwnerRef, ws store.Workspace, projectID sql.NullInt64) error {
+	if err := s.validateWorkspacePath(owner, ws); err != nil {
+		return err
+	}
+	if projectID.Valid {
+		if err := s.validateWorkspaceProject(ctx, projectID.Int64, ws); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *BotService) createTaskWorkspace(
+	ctx context.Context,
+	in CreateBotTaskInput,
+	bot store.Bot,
+	projectID sql.NullInt64,
+	issueID sql.NullInt64,
+	taskType string,
+) (store.Workspace, error) {
+	if s.workspaceSvc == nil {
+		return store.Workspace{}, errors.New("workspace service is not configured")
+	}
+	var projectPtr *int64
+	if projectID.Valid {
+		pid := projectID.Int64
+		projectPtr = &pid
+	}
+	var issuePtr *int64
+	if issueID.Valid {
+		iid := issueID.Int64
+		issuePtr = &iid
+	}
+	var repos []RepoBranch
+	if projectPtr != nil {
+		defs, err := s.workspaceSvc.GetProjectDefaultRepos(ctx, *projectPtr)
+		if err != nil {
+			slog.Warn("bot task: resolve project default repos failed", "project_id", *projectPtr, "error", err)
+		} else {
+			for _, d := range defs {
+				if d.Repository.ID == 0 || d.PreferredBranch == "" {
+					continue
+				}
+				repos = append(repos, RepoBranch{RepoID: d.Repository.ID, Branch: d.PreferredBranch})
+			}
+		}
+	}
+	noRepo := taskType == BotTaskTypeTerminal && !projectID.Valid
+	if noRepo {
+		repos = nil
+	}
+	result, err := s.workspaceSvc.Create(ctx, CreateWorkspaceInput{
+		IssueID:   issuePtr,
+		ProjectID: projectPtr,
+		Name:      strings.TrimSpace(in.Title),
+		Repos:     repos,
+		OwnerType: in.Owner.Type,
+		OwnerID:   in.Owner.ID,
+		CreatedBy: in.CreatedBy,
+		NoRepo:    noRepo,
+	})
+	if err != nil {
+		return store.Workspace{}, fmt.Errorf("create bot task workspace: %w", err)
+	}
+	_ = bot
+	return result.Workspace, nil
 }
 
 func IsValidBotStatus(s string) bool {
@@ -824,6 +1088,9 @@ type CreateBotTaskInput struct {
 	CreatedBy             *int64
 	BotRunID              *int64
 	Metadata              string
+	// Sandbox forces an unbound Terminal task to use the owner-isolated Bot
+	// sandbox instead of resolving a default project.
+	Sandbox bool
 }
 
 func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (store.BotTask, error) {
@@ -854,12 +1121,19 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		return store.BotTask{}, err
 	}
 
-	resolution, err := s.ResolveProject(ctx, in.Owner, in.BotID, ResolveProjectInput{
-		ExplicitProjectID:     in.ProjectID,
-		BoundDefaultProjectID: in.BoundDefaultProjectID,
-	})
-	if err != nil {
-		return store.BotTask{}, err
+	sandboxRequested := taskType == BotTaskTypeTerminal && in.BoundDefaultProjectID == nil &&
+		(in.Sandbox || (in.ProjectID != nil && *in.ProjectID == 0))
+	var resolution ProjectResolution
+	if sandboxRequested {
+		resolution = ProjectResolution{Source: ProjectResolutionClarification, NeedsClarification: true}
+	} else {
+		resolution, err = s.ResolveProject(ctx, in.Owner, in.BotID, ResolveProjectInput{
+			ExplicitProjectID:     in.ProjectID,
+			BoundDefaultProjectID: in.BoundDefaultProjectID,
+		})
+		if err != nil {
+			return store.BotTask{}, err
+		}
 	}
 	var projectID sql.NullInt64
 	if resolution.NeedsClarification {
@@ -882,25 +1156,6 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		issueID = sql.NullInt64{Int64: *in.IssueID, Valid: true}
 	}
 
-	var workspaceID sql.NullInt64
-	if in.WorkspaceID != nil {
-		if _, err := s.getWorkspaceForOwner(ctx, in.Owner, *in.WorkspaceID); err != nil {
-			return store.BotTask{}, err
-		}
-		if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == *in.WorkspaceID {
-			return store.BotTask{}, ErrBotMainWorkspaceUsed
-		}
-		if err := s.ensureWorkspaceNotMain(ctx, *in.WorkspaceID); err != nil {
-			return store.BotTask{}, err
-		}
-		if _, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: *in.WorkspaceID, Valid: true}); err == nil {
-			return store.BotTask{}, ErrBotWorkspaceInUse
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			return store.BotTask{}, err
-		}
-		workspaceID = sql.NullInt64{Int64: *in.WorkspaceID, Valid: true}
-	}
-
 	var createdBy sql.NullInt64
 	if in.CreatedBy != nil {
 		createdBy = sql.NullInt64{Int64: *in.CreatedBy, Valid: true}
@@ -917,7 +1172,42 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		botRunID = sql.NullInt64{Int64: *in.BotRunID, Valid: true}
 	}
 
-	return s.q.CreateBotTask(ctx, store.CreateBotTaskParams{
+	var workspaceID sql.NullInt64
+	var createdWorkspaceID int64
+	if in.WorkspaceID != nil {
+		ws, err := s.getWorkspaceForOwner(ctx, in.Owner, *in.WorkspaceID)
+		if err != nil {
+			return store.BotTask{}, err
+		}
+		if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == *in.WorkspaceID {
+			return store.BotTask{}, ErrBotMainWorkspaceUsed
+		}
+		if err := s.ensureWorkspaceNotMain(ctx, *in.WorkspaceID); err != nil {
+			return store.BotTask{}, err
+		}
+		if _, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: *in.WorkspaceID, Valid: true}); err == nil {
+			return store.BotTask{}, ErrBotWorkspaceInUse
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return store.BotTask{}, err
+		}
+		if err := s.validateTaskWorkspace(ctx, in.Owner, ws, projectID); err != nil {
+			return store.BotTask{}, err
+		}
+		workspaceID = sql.NullInt64{Int64: *in.WorkspaceID, Valid: true}
+	} else if s.workspaceSvc != nil {
+		ws, reused, err := s.prepareTaskWorkspace(ctx, in, bot, projectID, issueID, taskType)
+		if err != nil {
+			return store.BotTask{}, err
+		}
+		if ws.ID > 0 {
+			workspaceID = sql.NullInt64{Int64: ws.ID, Valid: true}
+			if !reused {
+				createdWorkspaceID = ws.ID
+			}
+		}
+	}
+
+	task, err := s.q.CreateBotTask(ctx, store.CreateBotTaskParams{
 		BotID:       bot.ID,
 		OwnerType:   bot.OwnerType,
 		OwnerID:     bot.OwnerID,
@@ -933,6 +1223,60 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		BotRunID:    botRunID,
 		Metadata:    metadata,
 	})
+	if err != nil {
+		if createdWorkspaceID > 0 && s.workspaceSvc != nil {
+			if derr := s.workspaceSvc.Delete(context.Background(), createdWorkspaceID); derr != nil {
+				slog.Warn("bot task: rollback created workspace failed",
+					"workspace_id", createdWorkspaceID, "error", derr)
+			}
+		}
+		return store.BotTask{}, err
+	}
+	return task, nil
+}
+
+// prepareTaskWorkspace finds a reusable issue workspace or provisions a new
+// one. Agent tasks and project-bound terminal tasks get a workspace under the
+// target project (with its default repo worktrees); unbound terminal tasks get
+// an owner-isolated sandbox directory (NoRepo). Returns reused=true when an
+// existing workspace was linked.
+func (s *BotService) prepareTaskWorkspace(
+	ctx context.Context,
+	in CreateBotTaskInput,
+	bot store.Bot,
+	projectID sql.NullInt64,
+	issueID sql.NullInt64,
+	taskType string,
+) (store.Workspace, bool, error) {
+	if issueID.Valid && s.workspaceSvc != nil {
+		existing, err := s.workspaceSvc.GetWorkspacesByIssue(ctx, issueID.Int64)
+		if err != nil {
+			return store.Workspace{}, false, err
+		}
+		for _, ws := range existing {
+			if ws.OwnerType != in.Owner.Type || ws.OwnerID != in.Owner.ID {
+				continue
+			}
+			if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == ws.ID {
+				continue
+			}
+			if err := s.ensureWorkspaceNotMain(ctx, ws.ID); err != nil {
+				continue
+			}
+			if _, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: ws.ID, Valid: true}); err == nil {
+				continue
+			}
+			if err := s.validateTaskWorkspace(ctx, in.Owner, ws, projectID); err != nil {
+				continue
+			}
+			return ws, true, nil
+		}
+	}
+	ws, err := s.createTaskWorkspace(ctx, in, bot, projectID, issueID, taskType)
+	if err != nil {
+		return store.Workspace{}, false, err
+	}
+	return ws, false, nil
 }
 
 func (s *BotService) ListBotTasks(ctx context.Context, owner OwnerRef, botID int64, filter BotTaskListFilter) ([]store.BotTask, error) {
@@ -1047,6 +1391,15 @@ func (s *BotService) UpdateBotTask(ctx context.Context, owner OwnerRef, botID, t
 		if _, err := s.getProjectForOwner(ctx, owner, *in.ProjectID); err != nil {
 			return store.BotTask{}, err
 		}
+		if cur.WorkspaceID.Valid {
+			ws, err := s.getWorkspaceForOwner(ctx, owner, cur.WorkspaceID.Int64)
+			if err != nil {
+				return store.BotTask{}, err
+			}
+			if err := s.validateWorkspaceProject(ctx, *in.ProjectID, ws); err != nil {
+				return store.BotTask{}, err
+			}
+		}
 		cur.ProjectID = sql.NullInt64{Int64: *in.ProjectID, Valid: true}
 	}
 	if in.IssueID != nil {
@@ -1105,12 +1458,14 @@ func (s *BotService) SetBotTaskWorkspace(ctx context.Context, owner OwnerRef, bo
 	if err != nil {
 		return store.BotTask{}, err
 	}
-	if _, err := s.getTaskForBot(ctx, owner, botID, taskID); err != nil {
+	task, err := s.getTaskForBot(ctx, owner, botID, taskID)
+	if err != nil {
 		return store.BotTask{}, err
 	}
 	var ws sql.NullInt64
 	if workspaceID != nil {
-		if _, err := s.getWorkspaceForOwner(ctx, owner, *workspaceID); err != nil {
+		workspace, err := s.getWorkspaceForOwner(ctx, owner, *workspaceID)
+		if err != nil {
 			return store.BotTask{}, err
 		}
 		if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == *workspaceID {
@@ -1124,6 +1479,9 @@ func (s *BotService) SetBotTaskWorkspace(ctx context.Context, owner OwnerRef, bo
 			return store.BotTask{}, ErrBotWorkspaceInUse
 		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return store.BotTask{}, err
+		}
+		if err := s.validateTaskWorkspace(ctx, owner, workspace, task.ProjectID); err != nil {
 			return store.BotTask{}, err
 		}
 		ws = sql.NullInt64{Int64: *workspaceID, Valid: true}
@@ -1345,8 +1703,9 @@ func (s *BotService) UpdateBotRunStatus(ctx context.Context, owner OwnerRef, bot
 		cacheRead = *in.CacheReadTokens
 	}
 
+	var updated store.BotRun
 	if IsTerminalBotRunStatus(in.Status) {
-		return s.q.FinishBotRun(ctx, store.FinishBotRunParams{
+		updated, err = s.q.FinishBotRun(ctx, store.FinishBotRunParams{
 			Status:              in.Status,
 			OutputSummary:       output,
 			Error:               errText,
@@ -1357,21 +1716,30 @@ func (s *BotService) UpdateBotRunStatus(ctx context.Context, owner OwnerRef, bot
 			CacheReadTokens:     cacheRead,
 			ID:                  runID,
 		})
-	}
-	if in.Status == BotRunStatusRunning {
-		if run.Status != BotRunStatusRunning {
+		if err != nil {
+			return store.BotRun{}, err
+		}
+	} else {
+		if in.Status == BotRunStatusRunning && run.Status != BotRunStatusRunning {
 			if _, err := s.q.StartBotRun(ctx, runID); err != nil {
 				return store.BotRun{}, err
 			}
 		}
+		updated, err = s.q.UpdateBotRun(ctx, store.UpdateBotRunParams{
+			Status:        in.Status,
+			OutputSummary: output,
+			Error:         errText,
+			CostUsd:       cost,
+			InputTokens:   inputTokens,
+			OutputTokens:  outputTokens,
+			ID:            runID,
+		})
+		if err != nil {
+			return store.BotRun{}, err
+		}
 	}
-	return s.q.UpdateBotRun(ctx, store.UpdateBotRunParams{
-		Status:        in.Status,
-		OutputSummary: output,
-		Error:         errText,
-		CostUsd:       cost,
-		InputTokens:   inputTokens,
-		OutputTokens:  outputTokens,
-		ID:            runID,
-	})
+	if run.TaskID.Valid {
+		_ = s.q.TouchBotTask(ctx, run.TaskID.Int64)
+	}
+	return updated, nil
 }

@@ -294,6 +294,12 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusConflict, "MAIN_WORKSPACE_NOT_ALLOWED", err.Error())
 	case errors.Is(err, service.ErrBotIssueMismatch):
 		RespondError(c, http.StatusBadRequest, "ISSUE_PROJECT_MISMATCH", err.Error())
+	case errors.Is(err, service.ErrBotWorkspacePathNotAllowed):
+		RespondError(c, http.StatusBadRequest, "WORKSPACE_PATH_NOT_ALLOWED", err.Error())
+	case errors.Is(err, service.ErrBotWorkspaceProjectMismatch):
+		RespondError(c, http.StatusBadRequest, "WORKSPACE_PROJECT_MISMATCH", err.Error())
+	case errors.Is(err, service.ErrBotTerminalAgentDisabled):
+		RespondError(c, http.StatusForbidden, "TERMINAL_TASK_AGENT_DISABLED", err.Error())
 	case errors.Is(err, service.ErrBotSensitiveSetting):
 		RespondError(c, http.StatusBadRequest, "SENSITIVE_SETTING_NOT_ALLOWED", err.Error())
 	case errors.Is(err, service.ErrBotNameRequired),
@@ -585,6 +591,25 @@ type createBotTaskRequest struct {
 	CreatedBy             *int64          `json:"created_by"`
 	BotRunID              *int64          `json:"bot_run_id"`
 	Metadata              json.RawMessage `json:"metadata"`
+	Sandbox               bool            `json:"sandbox"`
+	// Host paths are never accepted for task workspaces. Terminal tasks are
+	// either provisioned in an owner-controlled workspace (project worktree or
+	// Bot sandbox) or linked by workspace_id to an already validated workspace.
+	Path          string `json:"path"`
+	WorkspacePath string `json:"workspace_path"`
+	Cwd           string `json:"cwd"`
+	WorkDir       string `json:"work_dir"`
+	WorkingDir    string `json:"working_dir"`
+	SandboxPath   string `json:"sandbox_path"`
+}
+
+func (r createBotTaskRequest) hasHostPath() bool {
+	return strings.TrimSpace(r.Path) != "" ||
+		strings.TrimSpace(r.WorkspacePath) != "" ||
+		strings.TrimSpace(r.Cwd) != "" ||
+		strings.TrimSpace(r.WorkDir) != "" ||
+		strings.TrimSpace(r.WorkingDir) != "" ||
+		strings.TrimSpace(r.SandboxPath) != ""
 }
 
 func (h *BotHandler) ListTasks(c *gin.Context) {
@@ -630,6 +655,11 @@ func (h *BotHandler) CreateTask(c *gin.Context) {
 		BadRequest(c, err.Error())
 		return
 	}
+	if req.hasHostPath() {
+		RespondError(c, http.StatusBadRequest, "WORKSPACE_PATH_NOT_ALLOWED",
+			service.ErrBotWorkspacePathNotAllowed.Error())
+		return
+	}
 	createdBy := req.CreatedBy
 	if createdBy == nil && uid > 0 {
 		createdBy = &uid
@@ -648,6 +678,7 @@ func (h *BotHandler) CreateTask(c *gin.Context) {
 		CreatedBy:             createdBy,
 		BotRunID:              req.BotRunID,
 		Metadata:              string(req.Metadata),
+		Sandbox:               req.Sandbox,
 	})
 	if err != nil {
 		writeBotError(c, err)
@@ -739,6 +770,130 @@ func (h *BotHandler) DeleteTask(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+func (h *BotHandler) setTaskStatus(c *gin.Context, status string) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	taskID, ok := parseBotIDParam(c, "taskId")
+	if !ok {
+		return
+	}
+	task, err := h.svc.UpdateBotTask(c.Request.Context(), owner, botID, taskID, service.UpdateBotTaskInput{Status: &status})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotTaskResponse(task))
+}
+
+// ArchiveTask archives a task on behalf of the user, preserving its runs.
+func (h *BotHandler) ArchiveTask(c *gin.Context) {
+	h.setTaskStatus(c, service.BotTaskStatusArchived)
+}
+
+// RestoreTask restores an archived task to the queued state.
+func (h *BotHandler) RestoreTask(c *gin.Context) {
+	h.setTaskStatus(c, service.BotTaskStatusQueued)
+}
+
+func (h *BotHandler) ListProjectTasks(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	projectID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	tasks, err := h.svc.ListBotTasksByProject(c.Request.Context(), owner, projectID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	includeArchived := false
+	if raw := strings.TrimSpace(c.Query("include_archived")); raw == "1" || strings.EqualFold(raw, "true") {
+		includeArchived = true
+	}
+	resp := make([]BotTaskResponse, 0, len(tasks))
+	for _, t := range tasks {
+		if !includeArchived && t.Status == service.BotTaskStatusArchived {
+			continue
+		}
+		resp = append(resp, toBotTaskResponse(t))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+func (h *BotHandler) ListTaskRuns(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	taskID, ok := parseBotIDParam(c, "taskId")
+	if !ok {
+		return
+	}
+	runs, err := h.svc.ListBotRuns(c.Request.Context(), owner, botID, service.BotRunListFilter{
+		TaskID: &taskID,
+		Status: c.Query("status"),
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	resp := make([]BotRunResponse, 0, len(runs))
+	for _, r := range runs {
+		resp = append(resp, toBotRunResponse(r))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+func (h *BotHandler) CreateTaskRun(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	taskID, ok := parseBotIDParam(c, "taskId")
+	if !ok {
+		return
+	}
+	var req createBotRunRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	run, err := h.svc.CreateBotRun(c.Request.Context(), service.CreateBotRunInput{
+		Owner:                 owner,
+		BotID:                 botID,
+		TaskID:                &taskID,
+		ExplicitProjectID:     req.ProjectID,
+		BoundDefaultProjectID: req.BoundDefaultProjectID,
+		TriggerType:           req.TriggerType,
+		TriggerRef:            req.TriggerRef,
+		InputSummary:          req.InputSummary,
+		AssetVersionDigest:    req.AssetVersionDigest,
+		TraceID:               req.TraceID,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, toBotRunResponse(run))
 }
 
 type setBotTaskWorkspaceRequest struct {

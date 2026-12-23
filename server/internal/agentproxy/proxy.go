@@ -763,6 +763,9 @@ func NewAgentProxy(q *store.Queries, cfg *config.Config) *AgentProxy {
 }
 
 func (p *AgentProxy) GetOrStartSession(ctx context.Context, workspaceID int64, userID int64) (*WorkspaceSession, error) {
+	if task, err := p.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: workspaceID, Valid: true}); err == nil && task.TaskType == "terminal" {
+		return nil, ErrTerminalTaskAgentDisabled
+	}
 	p.mu.RLock()
 	existing := p.sessions[workspaceID]
 	p.mu.RUnlock()

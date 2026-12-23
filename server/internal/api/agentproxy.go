@@ -23,6 +23,7 @@ type AgentProxyHandler struct {
 	proxy        *agentproxy.AgentProxy
 	workspaceSvc *service.WorkspaceService
 	Authz        *service.Authz
+	BotSvc       *service.BotService
 }
 
 func NewAgentProxyHandler(proxy *agentproxy.AgentProxy, workspaceSvc *service.WorkspaceService) *AgentProxyHandler {
@@ -197,6 +198,17 @@ func (h *AgentProxyHandler) SendMessage(c *gin.Context) {
 		}
 		InternalError(c, err)
 		return
+	}
+
+	if h.BotSvc != nil {
+		if err := h.BotSvc.EnsureAgentAllowedOnWorkspace(c.Request.Context(), workspaceID); err != nil {
+			if errors.Is(err, service.ErrBotTerminalAgentDisabled) {
+				RespondError(c, http.StatusForbidden, "TERMINAL_TASK_AGENT_DISABLED", err.Error())
+				return
+			}
+			InternalError(c, err)
+			return
+		}
 	}
 
 	var req struct {

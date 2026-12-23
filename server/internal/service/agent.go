@@ -44,6 +44,7 @@ type MCPConfigWriter interface {
 type AgentManager struct {
 	mu            sync.RWMutex
 	processes     map[int64]*terminal.PTYProcess // workspaceID -> process
+	terminalOnly  map[int64]bool                 // workspaceID -> process is a manual terminal shell (not an agent)
 	wsConnections map[int64]int                  // workspaceID -> number of active WebSocket connections
 	idleTimers    map[int64]*time.Timer          // workspaceID -> idle cleanup timer
 	reviewTimers  map[int64]*time.Timer          // workspaceID -> review-to-idle timer
@@ -57,6 +58,13 @@ type AgentManager struct {
 	askUser       *AskUserService
 	gitIdentity   *GitIdentityService
 	gitRemoteCred *GitRemoteCredentialService
+	// terminalValidator guards terminal task workspaces against escaping the
+	// owner-controlled workspace root before spawning a shell.
+	terminalValidator func(context.Context, store.Workspace) error
+}
+
+func (m *AgentManager) SetTerminalWorkspaceValidator(fn func(context.Context, store.Workspace) error) {
+	m.terminalValidator = fn
 }
 
 func (m *AgentManager) SetMCPWriter(w MCPConfigWriter) {
@@ -198,12 +206,13 @@ func gitEnvUserID(sessionUser, createdBy sql.NullInt64) int64 {
 
 func NewAgentManager(q *store.Queries, cfg *config.AgentConfig) *AgentManager {
 	return &AgentManager{
-		processes:             make(map[int64]*terminal.PTYProcess),
-		wsConnections:         make(map[int64]int),
-		idleTimers:            make(map[int64]*time.Timer),
-		reviewTimers:          make(map[int64]*time.Timer),
-		q:                     q,
-		cfg:                   cfg,
+		processes:     make(map[int64]*terminal.PTYProcess),
+		terminalOnly:  make(map[int64]bool),
+		wsConnections: make(map[int64]int),
+		idleTimers:    make(map[int64]*time.Timer),
+		reviewTimers:  make(map[int64]*time.Timer),
+		q:             q,
+		cfg:           cfg,
 	}
 }
 
@@ -255,6 +264,11 @@ func (m *AgentManager) Start(ctx context.Context, workspaceID int64, workDir, in
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// Terminal bot tasks never start an agent session.
+	if task, err := m.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: workspaceID, Valid: true}); err == nil && task.TaskType == BotTaskTypeTerminal {
+		return ErrBotTerminalAgentDisabled
+	}
+
 	// Check if already running
 	if proc, exists := m.processes[workspaceID]; exists {
 		// Check if process is still alive
@@ -262,9 +276,20 @@ func (m *AgentManager) Start(ctx context.Context, workspaceID int64, workDir, in
 		case <-proc.Done():
 			// Process has exited, remove it
 			delete(m.processes, workspaceID)
+			delete(m.terminalOnly, workspaceID)
 		default:
-			// Process is still running
-			return fmt.Errorf("agent already running for workspace %d", workspaceID)
+			if m.terminalOnly[workspaceID] {
+				// A manual terminal shell is running in this workspace; close
+				// it so the agent can take over the same PTY slot.
+				_ = proc.Close()
+				delete(m.processes, workspaceID)
+				delete(m.wsConnections, workspaceID)
+				delete(m.terminalOnly, workspaceID)
+				m.cancelIdleTimer(workspaceID)
+			} else {
+				// Process is still running
+				return fmt.Errorf("agent already running for workspace %d", workspaceID)
+			}
 		}
 	}
 
@@ -572,6 +597,7 @@ func (m *AgentManager) Stop(ctx context.Context, workspaceID int64) error {
 
 	// Remove from map
 	delete(m.processes, workspaceID)
+	delete(m.terminalOnly, workspaceID)
 	delete(m.wsConnections, workspaceID)
 
 	// Update workspace agent_status = "idle", agent_pid = null
@@ -585,6 +611,10 @@ func (m *AgentManager) Stop(ctx context.Context, workspaceID int64) error {
 func (m *AgentManager) Send(workspaceID int64, input string) error {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+
+	if task, err := m.q.GetBotTaskByWorkspace(context.Background(), sql.NullInt64{Int64: workspaceID, Valid: true}); err == nil && task.TaskType == BotTaskTypeTerminal {
+		return ErrBotTerminalAgentDisabled
+	}
 
 	// Get process from map
 	proc, exists := m.processes[workspaceID]
@@ -649,6 +679,7 @@ func (m *AgentManager) StartTerminal(ctx context.Context, workspaceID int64) (*t
 		select {
 		case <-proc.Done():
 			delete(m.processes, workspaceID)
+			delete(m.terminalOnly, workspaceID)
 			delete(m.wsConnections, workspaceID)
 			m.cancelIdleTimer(workspaceID)
 		default:
@@ -659,10 +690,24 @@ func (m *AgentManager) StartTerminal(ctx context.Context, workspaceID int64) (*t
 		}
 	}
 
+	proc, err := m.startTerminalLocked(ctx, workspaceID, 1)
+	if err != nil {
+		return nil, nil, err
+	}
+	return proc, func() { m.releaseTerminalConnection(workspaceID) }, nil
+}
+
+// startTerminalLocked spawns the workspace shell. Caller must hold m.mu.
+func (m *AgentManager) startTerminalLocked(ctx context.Context, workspaceID int64, connections int) (*terminal.PTYProcess, error) {
 	// Get workspace to find its path
 	ws, err := m.q.GetWorkspace(ctx, workspaceID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("workspace not found: %w", err)
+		return nil, fmt.Errorf("workspace not found: %w", err)
+	}
+	if m.terminalValidator != nil {
+		if err := m.terminalValidator(ctx, ws); err != nil {
+			return nil, err
+		}
 	}
 
 	// Determine shell based on OS
@@ -716,12 +761,13 @@ func (m *AgentManager) StartTerminal(ctx context.Context, workspaceID int64) (*t
 	// Create PTY process with workspace as cwd
 	proc, err := terminal.NewPTYProcess(shell, args, ws.Path, ptyEnv)
 	if err != nil {
-		return nil, nil, fmt.Errorf("create PTY process: %w", err)
+		return nil, fmt.Errorf("create PTY process: %w", err)
 	}
 
-	// Store in processes map with initial connection count of 1
+	// Store in processes map with the requested connection count.
 	m.processes[workspaceID] = proc
-	m.wsConnections[workspaceID] = 1
+	m.terminalOnly[workspaceID] = true
+	m.wsConnections[workspaceID] = connections
 
 	// Start goroutine to clean up when process exits
 	go func() {
@@ -730,11 +776,58 @@ func (m *AgentManager) StartTerminal(ctx context.Context, workspaceID int64) (*t
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		delete(m.processes, workspaceID)
+		delete(m.terminalOnly, workspaceID)
 		delete(m.wsConnections, workspaceID)
 		m.cancelIdleTimer(workspaceID)
 	}()
 
-	return proc, func() { m.releaseTerminalConnection(workspaceID) }, nil
+	return proc, nil
+}
+
+// RestartTerminal stops the current manual terminal shell for a workspace and
+// starts a fresh one in the same controlled workspace directory. Reconnecting
+// clients pick up the new shell on their next WebSocket attach. An active
+// agent PTY is never killed by a terminal restart.
+func (m *AgentManager) RestartTerminal(ctx context.Context, workspaceID int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if proc, exists := m.processes[workspaceID]; exists {
+		if !m.terminalOnly[workspaceID] {
+			return fmt.Errorf("agent is running for workspace %d; cannot restart terminal", workspaceID)
+		}
+		_ = proc.Close()
+		delete(m.processes, workspaceID)
+		delete(m.terminalOnly, workspaceID)
+		delete(m.wsConnections, workspaceID)
+		m.cancelIdleTimer(workspaceID)
+	}
+	if _, err := m.startTerminalLocked(ctx, workspaceID, 0); err != nil {
+		return err
+	}
+	m.startIdleTimer(workspaceID)
+	return nil
+}
+
+// StopTerminal closes the manual terminal shell for a workspace, if one is
+// running. It refuses to close an active agent PTY.
+func (m *AgentManager) StopTerminal(ctx context.Context, workspaceID int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	proc, exists := m.processes[workspaceID]
+	if !exists {
+		return nil
+	}
+	if !m.terminalOnly[workspaceID] {
+		return fmt.Errorf("agent is running for workspace %d; cannot stop terminal", workspaceID)
+	}
+	_ = proc.Close()
+	delete(m.processes, workspaceID)
+	delete(m.terminalOnly, workspaceID)
+	delete(m.wsConnections, workspaceID)
+	m.cancelIdleTimer(workspaceID)
+	return nil
 }
 
 // releaseTerminalConnection decrements the WebSocket connection count for a workspace.

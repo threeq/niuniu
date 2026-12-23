@@ -524,6 +524,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.issueCommentSvc = service.NewIssueCommentService(s.queries)
 	s.kanbanSvc = service.NewKanbanService(db, s.queries, s.issueActivitySvc, s.eventBus, s.notifyHub)
 	s.workspaceSvc = service.NewWorkspaceService(s.queries, db, &s.cfg.Workspace, s.cfg.DataDir, s.notifyHub, authz)
+	s.botSvc.SetWorkspaceService(s.workspaceSvc)
+	s.botSvc.SetDataDir(s.cfg.DataDir)
 	s.localRunnerSvc = service.NewLocalRunnerService(s.queries, store.Wrap(db), s.notifyHub)
 	s.workspaceSvc.SetPermissionService(s.permService)
 	s.workspaceSvc.SetAskUserService(s.askUserService)
@@ -536,6 +538,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.agentMgr.SetMCPSessionService(s.mcpSessions)
 	s.agentMgr.SetPermissionService(s.permService)
 	s.agentMgr.SetAskUserService(s.askUserService)
+	s.agentMgr.SetTerminalWorkspaceValidator(s.botSvc.ValidateTerminalWorkspace)
 	// mcpWriter is wired after mcpGen is created below.
 	s.reviewSvc = service.NewReviewService(s.queries)
 	s.gitOpsSvc = service.NewGitOpsService(s.queries, s.notifyHub)
@@ -1024,6 +1027,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.worktreeHandler = api.NewWorktreeHandler(s.worktreeSvc)
 	s.agentHandler = api.NewAgentHandler(s.agentMgr, s.workspaceSvc)
 	s.agentHandler.Authz = authz
+	s.agentHandler.BotSvc = s.botSvc
 	// Route review comments through the agentproxy chat session (not the PTY
 	// AgentManager, which is idle during proxy-based chat) so "send to agent"
 	// works while reviewing in focus mode.
@@ -1039,6 +1043,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.fsHandler = api.NewFSHandler(!s.cfg.Auth.Enabled)
 	s.agentProxyHandler = api.NewAgentProxyHandler(s.agentProxy, s.workspaceSvc)
 	s.agentProxyHandler.Authz = authz
+	s.agentProxyHandler.BotSvc = s.botSvc
 	s.quickActionHandler = api.NewQuickActionHandler(s.quickActionSvc)
 	s.quickActionHandler.Authz = authz
 	s.quickActionHandler.DB = db

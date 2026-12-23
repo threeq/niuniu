@@ -274,6 +274,23 @@ type WorkspaceSidebarMeta struct {
 	BgWakeupCount    int
 	BgSubagentCount  int
 	BgHighlight      *BgTaskHighlightMeta
+	// Bot task linkage (set when the workspace belongs to a bot task).
+	BotID            int64
+	BotTaskID        int64
+	BotTaskType      string
+	BotTaskStatus    string
+	BotTaskProjectID int64
+}
+
+type botTaskWorkspaceMeta struct {
+	TaskID      int64
+	BotID       int64
+	TaskType    string
+	Status      string
+	ProjectID   int64
+	ProjectName string
+	OwnerType   string
+	OwnerID     int64
 }
 
 // ListWithSidebarMeta returns all workspaces enriched with sidebar metadata.
@@ -342,12 +359,40 @@ func (s *WorkspaceService) enrichSidebarMeta(ctx context.Context, workspaces []s
 		}
 	}
 
+	// Bot task linkage is batched once so project-bound bot task workspaces show
+	// the same project identity in the generic workspace list without copying
+	// any task/workspace data.
+	botTasksByWs := map[int64]botTaskWorkspaceMeta{}
+	if s.db != nil && len(wsIDs) > 0 {
+		rows, err := s.db.QueryContext(ctx, `
+			SELECT bt.workspace_id, bt.id, bt.bot_id, bt.task_type, bt.status,
+			       p.id, p.name, p.owner_type, p.owner_id
+			FROM bot_tasks bt
+			JOIN projects p ON p.id = bt.project_id
+			WHERE bt.workspace_id IS NOT NULL`)
+		if err != nil {
+			slog.Warn("enrichSidebarMeta: bot task workspace lookup failed", "error", err)
+		} else {
+			defer rows.Close()
+			for rows.Next() {
+				var wsID int64
+				var m botTaskWorkspaceMeta
+				if err := rows.Scan(&wsID, &m.TaskID, &m.BotID, &m.TaskType, &m.Status,
+					&m.ProjectID, &m.ProjectName, &m.OwnerType, &m.OwnerID); err != nil {
+					slog.Warn("enrichSidebarMeta: scan bot task workspace failed", "error", err)
+					continue
+				}
+				botTasksByWs[wsID] = m
+			}
+		}
+	}
+
 	// fillSidebarMeta is now a pure in-memory merge of the pre-batched maps
 	// (git moved to the lazy sidebar-git endpoint), so a sequential loop is
 	// correct and cheaper than fanning out goroutines for map lookups.
 	for i, ws := range workspaces {
 		results[i].Workspace = ws
-		s.fillSidebarMeta(&results[i], projByIssue, worktreesByWs, statsByWs)
+		s.fillSidebarMeta(&results[i], projByIssue, worktreesByWs, statsByWs, botTasksByWs)
 	}
 
 	counts, err := s.q.CountSchedulesByWorkspace(ctx)
@@ -426,6 +471,7 @@ func (s *WorkspaceService) fillSidebarMeta(
 	projByIssue map[int64]store.GetProjectAndLifecycleByIssueIDsRow,
 	worktreesByWs map[int64][]store.ListWorktreesWithRepositoryForWorkspacesRow,
 	statsByWs map[int64]store.GetLatestBatchTaskStatsForWorkspacesRow,
+	botTasksByWs map[int64]botTaskWorkspaceMeta,
 ) {
 	ws := meta.Workspace
 
@@ -440,6 +486,20 @@ func (s *WorkspaceService) fillSidebarMeta(
 			if row.ParentIssueID.Valid {
 				meta.ParentIssueID = row.ParentIssueID.Int64
 			}
+		}
+	}
+	// A project-bound bot task workspace derives its project identity from the
+	// task link when it is not tied to an issue.
+	if bt, ok := botTasksByWs[ws.ID]; ok {
+		meta.BotID = bt.BotID
+		meta.BotTaskID = bt.TaskID
+		meta.BotTaskType = bt.TaskType
+		meta.BotTaskStatus = bt.Status
+		meta.BotTaskProjectID = bt.ProjectID
+		if meta.ProjectName == "" {
+			meta.ProjectName = bt.ProjectName
+			meta.ProjectOwnerType = bt.OwnerType
+			meta.ProjectOwnerID = bt.OwnerID
 		}
 	}
 
@@ -666,6 +726,21 @@ func (s *WorkspaceService) Rename(ctx context.Context, id int64, name string) er
 
 func (s *WorkspaceService) Get(ctx context.Context, id int64) (store.Workspace, error) {
 	return s.q.GetWorkspace(ctx, id)
+}
+
+// GetWithSidebarMeta returns one workspace enriched the same way as the
+// sidebar list (including project/bot-task linkage), for single-workspace
+// endpoints that surface the same metadata.
+func (s *WorkspaceService) GetWithSidebarMeta(ctx context.Context, id int64) (*WorkspaceSidebarMeta, error) {
+	ws, err := s.q.GetWorkspace(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	metas := s.enrichSidebarMeta(ctx, []store.Workspace{ws})
+	if len(metas) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return &metas[0], nil
 }
 
 func (s *WorkspaceService) GetWorkspacesByIssue(ctx context.Context, issueID int64) ([]store.Workspace, error) {

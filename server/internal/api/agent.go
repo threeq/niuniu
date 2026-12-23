@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,6 +22,7 @@ type AgentHandler struct {
 	agentMgr     *service.AgentManager
 	workspaceSvc *service.WorkspaceService
 	Authz        *service.Authz
+	BotSvc       *service.BotService
 }
 
 func NewAgentHandler(agentMgr *service.AgentManager, workspaceSvc *service.WorkspaceService) *AgentHandler {
@@ -28,6 +30,21 @@ func NewAgentHandler(agentMgr *service.AgentManager, workspaceSvc *service.Works
 		agentMgr:     agentMgr,
 		workspaceSvc: workspaceSvc,
 	}
+}
+
+func (h *AgentHandler) rejectTerminalTaskAgent(c *gin.Context, workspaceID int64) bool {
+	if h.BotSvc == nil {
+		return false
+	}
+	if err := h.BotSvc.EnsureAgentAllowedOnWorkspace(c.Request.Context(), workspaceID); err != nil {
+		if errors.Is(err, service.ErrBotTerminalAgentDisabled) {
+			RespondError(c, http.StatusForbidden, "TERMINAL_TASK_AGENT_DISABLED", err.Error())
+			return true
+		}
+		InternalError(c, err)
+		return true
+	}
+	return false
 }
 
 type StartAgentRequest struct {
@@ -64,6 +81,9 @@ func (h *AgentHandler) Start(c *gin.Context) {
 			return
 		}
 		InternalError(c, err)
+		return
+	}
+	if h.rejectTerminalTaskAgent(c, workspaceID) {
 		return
 	}
 
@@ -155,6 +175,10 @@ func (h *AgentHandler) Send(c *gin.Context) {
 	}
 
 	if err := h.agentMgr.Send(workspaceID, req.Input); err != nil {
+		if errors.Is(err, service.ErrBotTerminalAgentDisabled) {
+			RespondError(c, http.StatusForbidden, "TERMINAL_TASK_AGENT_DISABLED", err.Error())
+			return
+		}
 		InternalError(c, err)
 		return
 	}
@@ -215,12 +239,36 @@ func (h *AgentHandler) Terminal(c *gin.Context) {
 		}
 	}
 
+	isTerminalTask := false
+	if h.BotSvc != nil {
+		if err := h.BotSvc.ValidateTerminalWorkspaceByID(c.Request.Context(), workspaceID); err != nil {
+			switch {
+			case errors.Is(err, service.ErrBotWorkspacePathNotAllowed), errors.Is(err, service.ErrBotOwnerMismatch):
+				RespondError(c, http.StatusForbidden, "WORKSPACE_PATH_NOT_ALLOWED", err.Error())
+			case errors.Is(err, service.ErrBotInvalidWorkspace):
+				NotFound(c, "WORKSPACE")
+			default:
+				InternalError(c, err)
+			}
+			return
+		}
+		terminalTask, terr := h.BotSvc.IsTerminalTaskWorkspace(c.Request.Context(), workspaceID)
+		if terr != nil {
+			InternalError(c, terr)
+			return
+		}
+		isTerminalTask = terminalTask
+	}
+
 	var proc *terminal.PTYProcess
 	var cleanup func()
 
-	// Try to get existing agent process first
-	proc, exists := h.agentMgr.GetProcess(workspaceID)
-	if exists {
+	// Terminal tasks always use the manual shell; other workspaces attach to a
+	// running agent PTY when one exists.
+	if !isTerminalTask {
+		proc, _ = h.agentMgr.GetProcess(workspaceID)
+	}
+	if proc != nil {
 		// Agent is running, register a terminal connection for it
 		cleanup = h.agentMgr.RegisterTerminalConnection(workspaceID)
 	} else {
@@ -229,6 +277,10 @@ func (h *AgentHandler) Terminal(c *gin.Context) {
 		proc, cleanup, err = h.agentMgr.StartTerminal(c.Request.Context(), workspaceID)
 		if err != nil {
 			slog.Warn("StartTerminal failed", "workspace_id", workspaceID, "error", err)
+			if errors.Is(err, service.ErrBotWorkspacePathNotAllowed) {
+				RespondError(c, http.StatusForbidden, "WORKSPACE_PATH_NOT_ALLOWED", err.Error())
+				return
+			}
 			RespondError(c, http.StatusNotFound, "WORKSPACE_NOT_FOUND", fmt.Sprintf("Workspace not found: %v", err))
 			return
 		}
@@ -242,6 +294,11 @@ func (h *AgentHandler) Terminal(c *gin.Context) {
 		return
 	}
 
+	if h.BotSvc != nil {
+		h.BotSvc.NoteTerminalConnection(context.Background(), workspaceID, true)
+		defer h.BotSvc.NoteTerminalConnection(context.Background(), workspaceID, false)
+	}
+
 	// Bridge WebSocket and PTY process with connection tracking
 	// cleanup will be called by onClose when the WebSocket disconnects
 	if err := terminal.Bridge(conn, proc, func() bool {
@@ -250,4 +307,54 @@ func (h *AgentHandler) Terminal(c *gin.Context) {
 	}); err != nil {
 		slog.Warn("terminal bridge error", "error", err)
 	}
+}
+
+// RestartTerminal restarts the manual shell for a workspace while keeping the
+// workspace directory and files intact.
+func (h *AgentHandler) RestartTerminal(c *gin.Context) {
+	h.handleTerminalControl(c, func(workspaceID int64) error {
+		return h.agentMgr.RestartTerminal(c.Request.Context(), workspaceID)
+	})
+}
+
+// StopTerminal stops the manual shell for a workspace.
+func (h *AgentHandler) StopTerminal(c *gin.Context) {
+	h.handleTerminalControl(c, func(workspaceID int64) error {
+		return h.agentMgr.StopTerminal(c.Request.Context(), workspaceID)
+	})
+}
+
+func (h *AgentHandler) handleTerminalControl(c *gin.Context, fn func(int64) error) {
+	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		BadRequest(c, "invalid workspace ID")
+		return
+	}
+	if h.Authz != nil {
+		userID := c.GetInt64("auth_user_id")
+		if userID != 0 {
+			if _, err := h.Authz.CanAccessWorkspace(c.Request.Context(), userID, workspaceID); err != nil {
+				c.AbortWithStatus(http.StatusForbidden)
+				return
+			}
+		}
+	}
+	if h.BotSvc != nil {
+		if err := h.BotSvc.ValidateTerminalWorkspaceByID(c.Request.Context(), workspaceID); err != nil {
+			switch {
+			case errors.Is(err, service.ErrBotWorkspacePathNotAllowed), errors.Is(err, service.ErrBotOwnerMismatch):
+				RespondError(c, http.StatusForbidden, "WORKSPACE_PATH_NOT_ALLOWED", err.Error())
+			case errors.Is(err, service.ErrBotInvalidWorkspace):
+				NotFound(c, "WORKSPACE")
+			default:
+				InternalError(c, err)
+			}
+			return
+		}
+	}
+	if err := fn(workspaceID); err != nil {
+		InternalError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }

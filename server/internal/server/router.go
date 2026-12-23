@@ -738,6 +738,10 @@ func (s *Server) setupRoutes() {
 		bots.PATCH("/:id/tasks/:taskId", s.botHandler.UpdateTask)
 		bots.DELETE("/:id/tasks/:taskId", s.botHandler.DeleteTask)
 		bots.PUT("/:id/tasks/:taskId/workspace", s.botHandler.SetTaskWorkspace)
+		bots.POST("/:id/tasks/:taskId/archive", s.botHandler.ArchiveTask)
+		bots.POST("/:id/tasks/:taskId/restore", s.botHandler.RestoreTask)
+		bots.GET("/:id/tasks/:taskId/runs", s.botHandler.ListTaskRuns)
+		bots.POST("/:id/tasks/:taskId/runs", s.botHandler.CreateTaskRun)
 		bots.GET("/:id/runs", s.botHandler.ListRuns)
 		bots.POST("/:id/runs", s.botHandler.CreateRun)
 		bots.GET("/:id/runs/:runId", s.botHandler.GetRun)
@@ -761,6 +765,7 @@ func (s *Server) setupRoutes() {
 		projects.GET("/:id/columns", s.kanbanHandler.ListColumns)
 		projects.POST("/:id/columns", s.kanbanHandler.CreateColumn)
 		projects.GET("/:id/issues", s.kanbanHandler.ListIssuesByProject)
+		projects.GET("/:id/bot-tasks", s.botHandler.ListProjectTasks)
 
 		// Save this project (its columns + default scenes) as a reusable
 		// blueprint / template. List + delete live at the top-level
@@ -1081,6 +1086,8 @@ func (s *Server) setupRoutes() {
 		workspaces.POST("/:id/agent/stop", s.agentHandler.Stop)
 		workspaces.POST("/:id/agent/send", s.agentHandler.Send)
 		workspaces.GET("/:id/agent/status", s.agentHandler.Status)
+		workspaces.POST("/:id/terminal/restart", s.agentHandler.RestartTerminal)
+		workspaces.POST("/:id/terminal/stop", s.agentHandler.StopTerminal)
 
 		// AgentProxy routes (new — AI CLI chat)
 		workspaces.GET("/:id/messages", s.agentProxyHandler.ListMessages)
