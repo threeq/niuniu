@@ -82,6 +82,9 @@ var (
 	ErrBotWorkspacePathNotAllowed  = errors.New("task workspace path is outside the allowed bot workspace root")
 	ErrBotWorkspaceProjectMismatch = errors.New("workspace does not belong to the task project")
 	ErrBotTerminalAgentDisabled    = errors.New("terminal task does not start an agent session")
+
+	ErrBotMainWorkspaceUnavailable = errors.New("bot main workspace provisioning is unavailable")
+	ErrBotMainWorkspaceManaged     = errors.New("bot main workspace is managed automatically")
 )
 
 // ProjectResolution is the outcome of applying the Bot project resolution
@@ -114,23 +117,23 @@ type ResolveProjectInput struct {
 // BotService owns Bot CRUD, project association, project resolution and the
 // base task/run API reused by later task and automation phases.
 type BotService struct {
-	q     *store.Queries
-	db    *store.DB
-	authz *Authz
-
-	workspaceSvc *WorkspaceService
-	dataDir      string
+	q          *store.Queries
+	db         *store.DB
+	authz      *Authz
+	workspaces *WorkspaceService
+	dataDir    string
 }
 
 func NewBotService(q *store.Queries, db *sql.DB, authz *Authz) *BotService {
 	return &BotService{q: q, db: store.Wrap(db), authz: authz}
 }
 
-// SetWorkspaceService wires the workspace service used to provision task
-// workspaces (project worktrees for agent/project-bound terminal tasks, and
-// owner-isolated sandbox directories for unbound terminal tasks).
+// SetWorkspaceService wires the workspace service used for Bot main
+// workspaces and for provisioning task workspaces (project worktrees for
+// agent/project-bound terminal tasks, and owner-isolated sandbox directories
+// for unbound terminal tasks).
 func (s *BotService) SetWorkspaceService(ws *WorkspaceService) {
-	s.workspaceSvc = ws
+	s.workspaces = ws
 }
 
 // SetDataDir sets the owner data root used to validate that task workspaces
@@ -331,7 +334,7 @@ func (s *BotService) createTaskWorkspace(
 	issueID sql.NullInt64,
 	taskType string,
 ) (store.Workspace, error) {
-	if s.workspaceSvc == nil {
+	if s.workspaces == nil {
 		return store.Workspace{}, errors.New("workspace service is not configured")
 	}
 	var projectPtr *int64
@@ -346,7 +349,7 @@ func (s *BotService) createTaskWorkspace(
 	}
 	var repos []RepoBranch
 	if projectPtr != nil {
-		defs, err := s.workspaceSvc.GetProjectDefaultRepos(ctx, *projectPtr)
+		defs, err := s.workspaces.GetProjectDefaultRepos(ctx, *projectPtr)
 		if err != nil {
 			slog.Warn("bot task: resolve project default repos failed", "project_id", *projectPtr, "error", err)
 		} else {
@@ -362,7 +365,7 @@ func (s *BotService) createTaskWorkspace(
 	if noRepo {
 		repos = nil
 	}
-	result, err := s.workspaceSvc.Create(ctx, CreateWorkspaceInput{
+	result, err := s.workspaces.Create(ctx, CreateWorkspaceInput{
 		IssueID:   issuePtr,
 		ProjectID: projectPtr,
 		Name:      strings.TrimSpace(in.Title),
@@ -658,6 +661,8 @@ type CreateBotInput struct {
 	Status           string
 	Settings         string
 	ProjectIDs       []int64
+	CreatedBy        *int64
+	Language         string
 }
 
 func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bot, error) {
@@ -687,21 +692,27 @@ func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bo
 		}
 		defaultProject = sql.NullInt64{Int64: *in.DefaultProjectID, Valid: true}
 	}
-	var mainWorkspace sql.NullInt64
 	if in.MainWorkspaceID != nil {
-		if _, err := s.getWorkspaceForOwner(ctx, in.Owner, *in.MainWorkspaceID); err != nil {
-			return store.Bot{}, err
-		}
-		if err := s.ensureMainWorkspaceFree(ctx, *in.MainWorkspaceID, 0); err != nil {
-			return store.Bot{}, err
-		}
-		mainWorkspace = sql.NullInt64{Int64: *in.MainWorkspaceID, Valid: true}
+		return store.Bot{}, ErrBotMainWorkspaceManaged
 	}
 	for _, pid := range in.ProjectIDs {
 		if _, err := s.getProjectForOwner(ctx, in.Owner, pid); err != nil {
 			return store.Bot{}, err
 		}
 	}
+
+	mainWS, err := s.provisionMainWorkspace(ctx, in.Owner, name, settings, in.CreatedBy, in.Language)
+	if err != nil {
+		return store.Bot{}, err
+	}
+	cleanupMainWS := true
+	defer func() {
+		if cleanupMainWS && s.workspaces != nil {
+			if delErr := s.workspaces.performDelete(ctx, mainWS); delErr != nil {
+				slog.Warn("bot create: cleanup main workspace failed", "workspace_id", mainWS.ID, "error", delErr)
+			}
+		}
+	}()
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -717,7 +728,7 @@ func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bo
 		Description:      in.Description,
 		Avatar:           in.Avatar,
 		DefaultProjectID: defaultProject,
-		MainWorkspaceID:  mainWorkspace,
+		MainWorkspaceID:  sql.NullInt64{Int64: mainWS.ID, Valid: true},
 		Status:           status,
 		Settings:         settings,
 	})
@@ -757,6 +768,7 @@ func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bo
 	if err := tx.Commit(); err != nil {
 		return store.Bot{}, err
 	}
+	cleanupMainWS = false
 	return bot, nil
 }
 
@@ -816,16 +828,8 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 		bot.DefaultProjectID = sql.NullInt64{}
 		defaultChanged = true
 	}
-	if in.MainWorkspaceID != nil {
-		if _, err := s.getWorkspaceForOwner(ctx, owner, *in.MainWorkspaceID); err != nil {
-			return store.Bot{}, err
-		}
-		if err := s.ensureMainWorkspaceFree(ctx, *in.MainWorkspaceID, id); err != nil {
-			return store.Bot{}, err
-		}
-		bot.MainWorkspaceID = sql.NullInt64{Int64: *in.MainWorkspaceID, Valid: true}
-	} else if in.ClearMainWorkspace {
-		bot.MainWorkspaceID = sql.NullInt64{}
+	if in.MainWorkspaceID != nil || in.ClearMainWorkspace {
+		return store.Bot{}, ErrBotMainWorkspaceManaged
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -877,10 +881,26 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 }
 
 func (s *BotService) DeleteBot(ctx context.Context, owner OwnerRef, id int64) error {
-	if _, err := s.getBotForOwner(ctx, owner, id); err != nil {
+	bot, err := s.getBotForOwner(ctx, owner, id)
+	if err != nil {
 		return err
 	}
-	return s.q.DeleteBot(ctx, id)
+	var mainWS *store.Workspace
+	if bot.MainWorkspaceID.Valid {
+		if ws, werr := s.q.GetWorkspace(ctx, bot.MainWorkspaceID.Int64); werr == nil {
+			mainWS = &ws
+		}
+	}
+	if err := s.q.DeleteBot(ctx, id); err != nil {
+		return err
+	}
+	if mainWS != nil {
+		if s.workspaces != nil {
+			return s.workspaces.performDelete(ctx, *mainWS)
+		}
+		return s.q.DeleteWorkspace(ctx, mainWS.ID)
+	}
+	return nil
 }
 
 type AddBotProjectInput struct {
@@ -1194,7 +1214,7 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 			return store.BotTask{}, err
 		}
 		workspaceID = sql.NullInt64{Int64: *in.WorkspaceID, Valid: true}
-	} else if s.workspaceSvc != nil {
+	} else if s.workspaces != nil {
 		ws, reused, err := s.prepareTaskWorkspace(ctx, in, bot, projectID, issueID, taskType)
 		if err != nil {
 			return store.BotTask{}, err
@@ -1224,8 +1244,8 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		Metadata:    metadata,
 	})
 	if err != nil {
-		if createdWorkspaceID > 0 && s.workspaceSvc != nil {
-			if derr := s.workspaceSvc.Delete(context.Background(), createdWorkspaceID); derr != nil {
+		if createdWorkspaceID > 0 && s.workspaces != nil {
+			if derr := s.workspaces.Delete(context.Background(), createdWorkspaceID); derr != nil {
 				slog.Warn("bot task: rollback created workspace failed",
 					"workspace_id", createdWorkspaceID, "error", derr)
 			}
@@ -1248,8 +1268,8 @@ func (s *BotService) prepareTaskWorkspace(
 	issueID sql.NullInt64,
 	taskType string,
 ) (store.Workspace, bool, error) {
-	if issueID.Valid && s.workspaceSvc != nil {
-		existing, err := s.workspaceSvc.GetWorkspacesByIssue(ctx, issueID.Int64)
+	if issueID.Valid && s.workspaces != nil {
+		existing, err := s.workspaces.GetWorkspacesByIssue(ctx, issueID.Int64)
 		if err != nil {
 			return store.Workspace{}, false, err
 		}

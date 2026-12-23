@@ -340,6 +340,57 @@ func (q *Queries) GetBot(ctx context.Context, id int64) (Bot, error) {
 	return i, err
 }
 
+const getBotByMainWorkspace = `-- name: GetBotByMainWorkspace :one
+SELECT id, owner_type, owner_id, name, description, avatar, default_project_id, main_workspace_id, status, settings, created_at, updated_at FROM bots WHERE main_workspace_id = ? LIMIT 1
+`
+
+func (q *Queries) GetBotByMainWorkspace(ctx context.Context, mainWorkspaceID sql.NullInt64) (Bot, error) {
+	row := q.db.QueryRowContext(ctx, getBotByMainWorkspace, mainWorkspaceID)
+	var i Bot
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.Name,
+		&i.Description,
+		&i.Avatar,
+		&i.DefaultProjectID,
+		&i.MainWorkspaceID,
+		&i.Status,
+		&i.Settings,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getBotByTaskWorkspace = `-- name: GetBotByTaskWorkspace :one
+SELECT b.id, b.owner_type, b.owner_id, b.name, b.description, b.avatar, b.default_project_id, b.main_workspace_id, b.status, b.settings, b.created_at, b.updated_at FROM bots b
+JOIN bot_tasks t ON t.bot_id = b.id
+WHERE t.workspace_id = ?
+LIMIT 1
+`
+
+func (q *Queries) GetBotByTaskWorkspace(ctx context.Context, workspaceID sql.NullInt64) (Bot, error) {
+	row := q.db.QueryRowContext(ctx, getBotByTaskWorkspace, workspaceID)
+	var i Bot
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.Name,
+		&i.Description,
+		&i.Avatar,
+		&i.DefaultProjectID,
+		&i.MainWorkspaceID,
+		&i.Status,
+		&i.Settings,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getBotForOwner = `-- name: GetBotForOwner :one
 SELECT id, owner_type, owner_id, name, description, avatar, default_project_id, main_workspace_id, status, settings, created_at, updated_at FROM bots WHERE id = ? AND owner_type = ? AND owner_id = ?
 `

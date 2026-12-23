@@ -756,9 +756,14 @@ func (q *Queries) ListProjectWorkspacesForMessaging(ctx context.Context, project
 }
 
 const listWorkspaces = `-- name: ListWorkspaces :many
-SELECT id, issue_id, name, path, status, agent_pid, agent_status, session_id, session_status, owner_type, owner_id, current_session_user_id, created_by, created_at, updated_at, is_temporary, is_archived, archived_at, mcp_servers, cli_type, codex_sandbox_mode, codex_approval_policy, is_studio, strict_mcp_config, language, env_provider_id, env_provider_group, active_env_provider_name FROM workspaces WHERE is_temporary = 0 AND is_archived = 0 ORDER BY created_at DESC
+SELECT id, issue_id, name, path, status, agent_pid, agent_status, session_id, session_status, owner_type, owner_id, current_session_user_id, created_by, created_at, updated_at, is_temporary, is_archived, archived_at, mcp_servers, cli_type, codex_sandbox_mode, codex_approval_policy, is_studio, strict_mcp_config, language, env_provider_id, env_provider_group, active_env_provider_name FROM workspaces w
+WHERE w.is_temporary = 0 AND w.is_archived = 0
+  AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.main_workspace_id = w.id)
+ORDER BY w.created_at DESC
 `
 
+// Excludes Bot main-conversation workspaces, which are hidden from the normal
+// workspace/project lists and accessed through the Bot API instead.
 func (q *Queries) ListWorkspaces(ctx context.Context) ([]Workspace, error) {
 	rows, err := q.db.QueryContext(ctx, listWorkspaces)
 	if err != nil {
@@ -824,6 +829,7 @@ LEFT JOIN workspace_stats st ON st.workspace_id = w.id
 WHERE w.is_archived = 0
   AND w.is_temporary = 0
   AND w.status <> 'deleting'
+  AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.main_workspace_id = w.id)
 `
 
 type ListWorkspacesForExpiryRow struct {

@@ -76,6 +76,7 @@ SELECT DISTINCT w.id
 FROM agent_messages m
 JOIN workspaces w ON w.id = m.workspace_id
 WHERE w.is_archived = 0
+  AND NOT EXISTS (SELECT 1 FROM bots b WHERE b.main_workspace_id = w.id)
   AND m.role = 'user'
   AND m.event_type = 'text'
   AND LOWER(m.content) LIKE LOWER(?)

@@ -260,6 +260,19 @@ func (h *AgentHandler) Terminal(c *gin.Context) {
 		isTerminalTask = terminalTask
 	}
 
+	// Bot main-conversation workspaces are chat-only: a raw terminal would let
+	// project work bypass task creation and project resolution.
+	if h.workspaceSvc != nil {
+		if isMain, err := h.workspaceSvc.IsBotMainWorkspace(c.Request.Context(), workspaceID); err != nil {
+			InternalError(c, err)
+			return
+		} else if isMain {
+			RespondError(c, http.StatusForbidden, "BOT_MAIN_WORKSPACE_BOUNDARY",
+				"bot main workspace does not support a terminal; create a Terminal task instead")
+			return
+		}
+	}
+
 	var proc *terminal.PTYProcess
 	var cleanup func()
 

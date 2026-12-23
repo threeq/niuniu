@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/niuniu-dev/niuniu/internal/agentproxy"
 	"github.com/niuniu-dev/niuniu/internal/service"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
@@ -18,6 +19,9 @@ type BotHandler struct {
 	svc   *service.BotService
 	Authz *service.Authz
 	DB    *sql.DB
+	// Proxy is optional; when wired, ResetMain also tears down the live
+	// agentproxy session for the main workspace before clearing the DB state.
+	Proxy *agentproxy.AgentProxy
 }
 
 func NewBotHandler(svc *service.BotService, authz *service.Authz) *BotHandler {
@@ -311,8 +315,11 @@ func writeBotError(c *gin.Context, err error) {
 		errors.Is(err, service.ErrBotInvalidSource),
 		errors.Is(err, service.ErrBotInvalidMetadata),
 		errors.Is(err, service.ErrBotInvalidTrigger),
-		errors.Is(err, service.ErrBotInvalidRunStatus):
+		errors.Is(err, service.ErrBotInvalidRunStatus),
+		errors.Is(err, service.ErrBotMainWorkspaceManaged):
 		RespondError(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+	case errors.Is(err, service.ErrBotMainWorkspaceUnavailable):
+		InternalError(c, err)
 	default:
 		InternalError(c, err)
 	}
@@ -353,9 +360,13 @@ func (h *BotHandler) Create(c *gin.Context) {
 		BadRequest(c, err.Error())
 		return
 	}
-	owner, _, ok := h.resolveCreateOwner(c, req.Owner)
+	owner, uid, ok := h.resolveCreateOwner(c, req.Owner)
 	if !ok {
 		return
+	}
+	var createdBy *int64
+	if uid > 0 {
+		createdBy = &uid
 	}
 	bot, err := h.svc.CreateBot(c.Request.Context(), service.CreateBotInput{
 		Owner:            owner,
@@ -367,6 +378,8 @@ func (h *BotHandler) Create(c *gin.Context) {
 		Status:           req.Status,
 		Settings:         string(req.Settings),
 		ProjectIDs:       req.ProjectIDs,
+		CreatedBy:        createdBy,
+		Language:         c.GetHeader("X-Niuniu-Language"),
 	})
 	if err != nil {
 		writeBotError(c, err)
@@ -1066,4 +1079,74 @@ func (h *BotHandler) UpdateRun(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, toBotRunResponse(run))
+}
+
+// BotMainOpenResponse is returned by POST /api/bots/:id/main/open. It exposes
+// the Bot and its fixed hidden main-conversation workspace so clients can open
+// the existing workspace chat UI (messages/approvals/session endpoints).
+type BotMainOpenResponse struct {
+	Bot             BotResponse       `json:"bot"`
+	Workspace       WorkspaceResponse `json:"workspace"`
+	MainWorkspaceID int64             `json:"main_workspace_id"`
+}
+
+func (h *BotHandler) OpenMain(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	bot, ws, err := h.svc.OpenMainWorkspace(c.Request.Context(), owner, botID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, BotMainOpenResponse{
+		Bot:             toBotResponse(bot),
+		Workspace:       toWorkspaceResponse(ws),
+		MainWorkspaceID: ws.ID,
+	})
+}
+
+type botMainResetResponse struct {
+	Bot               BotResponse       `json:"bot"`
+	Workspace         WorkspaceResponse `json:"workspace"`
+	MainWorkspaceID   int64             `json:"main_workspace_id"`
+	PreviousSessionID string            `json:"previous_session_id,omitempty"`
+	SessionReset      bool              `json:"session_reset"`
+	HistoryPreserved  bool              `json:"history_preserved"`
+}
+
+// ResetMain clears the active main-conversation session (starting a fresh
+// internal session on the next message) while keeping all message history.
+func (h *BotHandler) ResetMain(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	res, err := h.svc.ResetMainConversation(c.Request.Context(), owner, botID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	if h.Proxy != nil {
+		if sess := h.Proxy.GetSession(res.Workspace.ID); sess != nil {
+			sess.ClearSession(c.Request.Context())
+		}
+	}
+	c.JSON(http.StatusOK, botMainResetResponse{
+		Bot:               toBotResponse(res.Bot),
+		Workspace:         toWorkspaceResponse(res.Workspace),
+		MainWorkspaceID:   res.Workspace.ID,
+		PreviousSessionID: res.PreviousSessionID,
+		SessionReset:      true,
+		HistoryPreserved:  true,
+	})
 }
