@@ -192,6 +192,47 @@ type BotAuditEvent struct {
 	CreatedAt  time.Time     `json:"created_at"`
 }
 
+type BotAutomation struct {
+	ID           int64         `json:"id"`
+	BotID        int64         `json:"bot_id"`
+	OwnerType    string        `json:"owner_type"`
+	OwnerID      int64         `json:"owner_id"`
+	ProjectID    sql.NullInt64 `json:"project_id"`
+	Name         string        `json:"name"`
+	ScheduleSpec string        `json:"schedule_spec"`
+	TriggerSpec  string        `json:"trigger_spec"`
+	ActionSpec   string        `json:"action_spec"`
+	Enabled      int64         `json:"enabled"`
+	LastRunAt    sql.NullTime  `json:"last_run_at"`
+	NextRunAt    sql.NullTime  `json:"next_run_at"`
+	Version      int64         `json:"version"`
+	CreatedAt    time.Time     `json:"created_at"`
+	UpdatedAt    time.Time     `json:"updated_at"`
+}
+
+type BotAutomationRun struct {
+	ID             int64         `json:"id"`
+	AutomationID   int64         `json:"automation_id"`
+	BotID          int64         `json:"bot_id"`
+	OwnerType      string        `json:"owner_type"`
+	OwnerID        int64         `json:"owner_id"`
+	ProjectID      sql.NullInt64 `json:"project_id"`
+	TaskID         sql.NullInt64 `json:"task_id"`
+	TriggerType    string        `json:"trigger_type"`
+	TriggerRef     string        `json:"trigger_ref"`
+	IdempotencyKey string        `json:"idempotency_key"`
+	Status         string        `json:"status"`
+	Error          string        `json:"error"`
+	Hint           string        `json:"hint"`
+	CostUsd        float64       `json:"cost_usd"`
+	SourceRef      string        `json:"source_ref"`
+	Details        string        `json:"details"`
+	StartedAt      sql.NullTime  `json:"started_at"`
+	FinishedAt     sql.NullTime  `json:"finished_at"`
+	CreatedAt      time.Time     `json:"created_at"`
+	UpdatedAt      time.Time     `json:"updated_at"`
+}
+
 type BotMemory struct {
 	ID            int64         `json:"id"`
 	BotID         int64         `json:"bot_id"`

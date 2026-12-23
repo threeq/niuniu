@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/niuniu-dev/niuniu/internal/event"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
 
@@ -138,6 +139,7 @@ type IntegrationHealthService struct {
 	dataSourceSvc *DataSourceService
 	client        *http.Client
 	notifier      IntegrationHealthNotifier
+	eventBus      *event.Bus // optional; publishes integration.probed automation events
 	cfg           IntegrationHealthConfig
 
 	// sweepMu serializes sweeps so a manual probe-now cannot race the cron
@@ -170,6 +172,9 @@ func NewIntegrationHealthService(
 
 // SetNotifier installs the alert delivery hook. Safe to call after New.
 func (s *IntegrationHealthService) SetNotifier(n IntegrationHealthNotifier) { s.notifier = n }
+
+// SetEventBus wires the shared event bus for automation event dispatch.
+func (s *IntegrationHealthService) SetEventBus(bus *event.Bus) { s.eventBus = bus }
 
 // RunSweep probes every due source. Registered on the scheduler's cron engine
 //; errors are logged, never fatal, so one bad source cannot stop the sweep.
@@ -627,6 +632,21 @@ func (s *IntegrationHealthService) recordRun(ctx context.Context, o *ProbeOutcom
 		AutoDisabled:        disabled,
 	}); err != nil {
 		slog.Warn("integration-health: record probe run failed", "subject", o.SubjectKind, "id", o.SubjectID, "error", err)
+	}
+	if s.eventBus != nil {
+		s.eventBus.Publish(event.NewAutomationEvent(event.EventIntegrationProbed, &event.AutomationEventData{
+			OwnerType: ownerType,
+			OwnerID:   ownerID,
+			SourceRef: fmt.Sprintf("integration:%s:%d:%d:%s", o.SubjectKind, o.SubjectID, time.Now().UnixNano(), o.Status),
+			Payload: map[string]any{
+				"subject_kind":  o.SubjectKind,
+				"subject_id":    o.SubjectID,
+				"status":        o.Status,
+				"drift":         o.Drift,
+				"auto_disabled": autoDisabled,
+				"message":       o.Message,
+			},
+		}))
 	}
 }
 

@@ -2597,6 +2597,57 @@ DO $$ BEGIN
     END IF;
 END $$;
 
+-- Bot automations: schedule/event/manual triggers with validated specs and
+-- bounded execution records (design 2026-12-23 section 8 and 10.1).
+-- Mirrors the SQLite DDL in schema.sql.
+CREATE TABLE IF NOT EXISTS bot_automations (
+    id            BIGSERIAL PRIMARY KEY,
+    bot_id        BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type    TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id      BIGINT NOT NULL DEFAULT 0,
+    project_id    BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    name          TEXT NOT NULL,
+    schedule_spec TEXT NOT NULL DEFAULT '{}',
+    trigger_spec  TEXT NOT NULL DEFAULT '{}',
+    action_spec   TEXT NOT NULL DEFAULT '{}',
+    enabled       INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    last_run_at   TIMESTAMPTZ DEFAULT NULL,
+    next_run_at   TIMESTAMPTZ DEFAULT NULL,
+    version       INTEGER NOT NULL DEFAULT 1,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_automations_bot ON bot_automations(bot_id);
+CREATE INDEX IF NOT EXISTS idx_bot_automations_owner ON bot_automations(owner_type, owner_id);
+CREATE INDEX IF NOT EXISTS idx_bot_automations_enabled_next ON bot_automations(enabled, next_run_at);
+
+CREATE TABLE IF NOT EXISTS bot_automation_runs (
+    id              BIGSERIAL PRIMARY KEY,
+    automation_id   BIGINT NOT NULL REFERENCES bot_automations(id) ON DELETE CASCADE,
+    bot_id          BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id        BIGINT NOT NULL DEFAULT 0,
+    project_id      BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    task_id         BIGINT DEFAULT NULL REFERENCES bot_tasks(id) ON DELETE SET NULL,
+    trigger_type    TEXT NOT NULL DEFAULT 'manual' CHECK (trigger_type IN ('manual','schedule','event','webhook')),
+    trigger_ref     TEXT NOT NULL DEFAULT '',
+    idempotency_key TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('queued','running','success','failed','blocked','skipped','rate_limited','concurrency_limited','budget_exceeded')),
+    error           TEXT NOT NULL DEFAULT '',
+    hint            TEXT NOT NULL DEFAULT '',
+    cost_usd        DOUBLE PRECISION NOT NULL DEFAULT 0,
+    source_ref      TEXT NOT NULL DEFAULT '',
+    details         TEXT NOT NULL DEFAULT '{}',
+    started_at      TIMESTAMPTZ DEFAULT NULL,
+    finished_at     TIMESTAMPTZ DEFAULT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_automation_created ON bot_automation_runs(automation_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_bot_created ON bot_automation_runs(bot_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_owner ON bot_automation_runs(owner_type, owner_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_automation_runs_idempotency ON bot_automation_runs(automation_id, idempotency_key) WHERE idempotency_key <> '';
+
 -- Bot four-scope memory (design 2026-12-23 section 6 and 10.1). Mirrors the
 -- SQLite DDL in schema.sql.
 CREATE TABLE IF NOT EXISTS bot_memories (

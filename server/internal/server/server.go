@@ -64,6 +64,7 @@ type Server struct {
 	botMemorySvc            *service.BotMemoryService
 	botContextSvc           *service.BotContextService
 	botAssetSvc             *service.BotAssetService
+	botAutomationSvc        *service.BotAutomationService
 	projectBlueprintSvc     *service.ProjectBlueprintService
 	repositorySvc           *service.RepositoryService
 	issueActivitySvc        *service.IssueActivityService
@@ -523,6 +524,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botSvc = service.NewBotService(s.queries, db, authz)
 	s.botMemorySvc = service.NewBotMemoryService(s.queries, db)
 	s.botAssetSvc = service.NewBotAssetService(s.queries, db)
+	s.botAutomationSvc = service.NewBotAutomationService(s.queries, db, s.botSvc)
+	s.botAutomationSvc.SetEventBus(s.eventBus)
 	s.botContextSvc = service.NewBotContextService(s.queries, s.botMemorySvc)
 	s.botContextSvc.SetAssetResolver(s.botAssetSvc.ContextResolver())
 	s.repositorySvc = service.NewRepositoryService(s.queries, db, authz, s.cfg.DataDir)
@@ -549,6 +552,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// mcpWriter is wired after mcpGen is created below.
 	s.reviewSvc = service.NewReviewService(s.queries)
 	s.gitOpsSvc = service.NewGitOpsService(s.queries, s.notifyHub)
+	s.gitOpsSvc.SetEventBus(s.eventBus)
 	s.directorySvc = service.NewDirectoryService(s.cfg.DataDir)
 	s.systemDepsSvc = service.NewSystemDepsService()
 	// Pin the data dir: the in-app ffmpeg download installs under
@@ -780,6 +784,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botHandler.Memories = s.botMemorySvc
 	s.botHandler.Context = s.botContextSvc
 	s.botHandler.Assets = s.botAssetSvc
+	s.botHandler.Automations = s.botAutomationSvc
 	s.repositoryHandler = api.NewRepositoryHandler(s.repositorySvc)
 	s.repositoryHandler.Authz = authz
 	s.repositoryHandler.DB = db
@@ -1497,6 +1502,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.scheduler = scheduler.New(s.queries, s.agentProxy)
 	s.scheduler.SetNotifyHub(s.notifyHub)
 	s.scheduler.SetDB(db)
+	s.botAutomationSvc.SetScheduler(s.scheduler)
 	// Pre-flight harness gate: on_schedule specs run against the workspace
 	// before the agent session starts. See docs/architecture/workspace-model.md.
 	s.scheduler.SetHarnessGate(s.harnessSvc)
@@ -1560,6 +1566,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 		slog.Warn("recover scheduler failed", "error", err)
 	}
 	s.scheduler.Start()
+	if err := s.botAutomationSvc.Start(context.Background()); err != nil {
+		slog.Warn("bot automation start failed", "error", err)
+	}
 
 	// Relay account + mobile pairing service (stays idle until StartRelay is called
 	// with the real local base URL, typically right after Listen binds the addr).
@@ -1714,6 +1723,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 			FailureThreshold: int64(cfg.IntegrationHealth.FailureThreshold),
 		},
 	)
+	s.integrationHealthSvc.SetEventBus(s.eventBus)
 	// Schedule the sweep on the EXISTING scheduler's cron engine (no second
 	// scheduler). Each source is still gated by its own probe_interval_seconds,
 	// so the sweep cadence only controls how often the due-check runs.
@@ -1808,6 +1818,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 		imbot.ChannelWechat:   wechat.New(),
 	}
 	s.imbotSvc = service.NewIMBotService(s.queries, db, keyring, s.authzSvc, imbotAdapters)
+	s.imbotSvc.SetEventBus(s.eventBus)
 	// Rollback switch for the per-chat agent_mode → intake_mode migration (§7.1).
 	s.imbotSvc.SetIntakeLegacyChatMode(s.cfg.Intake.LegacyChatMode)
 	// Health alerts now reach both channels: station-in hub + IM Bot (#744).
@@ -1981,6 +1992,9 @@ func (s *Server) Run(addr string) error {
 func (s *Server) Shutdown() {
 	if s.relaySvc != nil {
 		s.relaySvc.Stop()
+	}
+	if s.botAutomationSvc != nil {
+		s.botAutomationSvc.Stop()
 	}
 	if s.scheduler != nil {
 		s.scheduler.Stop()

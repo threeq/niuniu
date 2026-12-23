@@ -14,11 +14,14 @@ import (
 	"sync"
 	"time"
 
+	"github.com/niuniu-dev/niuniu/internal/event"
 	"github.com/niuniu-dev/niuniu/internal/imbot"
 	"github.com/niuniu-dev/niuniu/internal/intake"
 	"github.com/niuniu-dev/niuniu/internal/integration/crypto"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
+
+func (s *IMBotService) SetEventBus(bus *event.Bus) { s.eventBus = bus }
 
 // ErrIMBotNotFound is returned when a channel/chat does not exist or does not
 // belong to the project the caller is scoped to (handlers map it to 404).
@@ -58,6 +61,7 @@ type IMBotService struct {
 	keyring  *crypto.Keyring
 	authz    *Authz
 	adapters map[imbot.ChannelType]imbot.ChannelAdapter
+	eventBus *event.Bus // optional; publishes im/webhook automation events
 
 	mgr *imbot.ConnectorManager // set post-construction to break a wiring cycle
 

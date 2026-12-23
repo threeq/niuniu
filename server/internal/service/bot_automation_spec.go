@@ -1,0 +1,329 @@
+package service
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+const (
+	BotAutomationTriggerManual   = "manual"
+	BotAutomationTriggerSchedule = "schedule"
+	BotAutomationTriggerEvent    = "event"
+	BotAutomationTriggerWebhook  = "webhook"
+
+	BotAutomationEventCategoryIssue       = "issue"
+	BotAutomationEventCategoryWorkspace   = "workspace"
+	BotAutomationEventCategoryGit         = "git"
+	BotAutomationEventCategorySchedule    = "schedule"
+	BotAutomationEventCategoryWebhook     = "webhook"
+	BotAutomationEventCategoryIM          = "im"
+	BotAutomationEventCategoryIntegration = "integration"
+
+	BotAutomationActionCreateTask = "create_task"
+)
+
+var (
+	ErrBotAutomationInvalidTrigger = errors.New("invalid bot automation trigger spec")
+	ErrBotAutomationInvalidAction  = errors.New("invalid bot automation action spec")
+	ErrBotAutomationInvalidLimits  = errors.New("invalid bot automation limits")
+)
+
+var botAutomationEventCategories = map[string]bool{
+	BotAutomationEventCategoryIssue:       true,
+	BotAutomationEventCategoryWorkspace:   true,
+	BotAutomationEventCategoryGit:         true,
+	BotAutomationEventCategorySchedule:    true,
+	BotAutomationEventCategoryWebhook:     true,
+	BotAutomationEventCategoryIM:          true,
+	BotAutomationEventCategoryIntegration: true,
+}
+
+// botAutomationEventCategory returns the category prefix of an event kind
+// (e.g. "issue.created" -> "issue").
+func botAutomationEventCategory(kind string) string {
+	if idx := strings.Index(kind, "."); idx > 0 {
+		return kind[:idx]
+	}
+	return kind
+}
+
+// BotTriggerSpec is the parsed trigger_spec JSON. Type may be "event",
+// "webhook", "manual" or "all"; an empty spec disables event triggering.
+type BotTriggerSpec struct {
+	Type        string   `json:"type,omitempty"`
+	Events      []string `json:"events,omitempty"`
+	EventTypes  []string `json:"event_types,omitempty"`
+	Categories  []string `json:"categories,omitempty"`
+	ProjectID   int64    `json:"project_id,omitempty"`
+	WorkspaceID int64    `json:"workspace_id,omitempty"`
+}
+
+// ParseBotTriggerSpec validates and normalizes a trigger_spec JSON value.
+func ParseBotTriggerSpec(raw string) (BotTriggerSpec, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
+		return BotTriggerSpec{}, nil
+	}
+	var spec BotTriggerSpec
+	if err := json.Unmarshal([]byte(trimmed), &spec); err != nil {
+		return BotTriggerSpec{}, fmt.Errorf("%w: %v", ErrBotAutomationInvalidTrigger, err)
+	}
+	spec.Type = strings.ToLower(strings.TrimSpace(spec.Type))
+	switch spec.Type {
+	case "", "event", "webhook", "manual", "all":
+	default:
+		return BotTriggerSpec{}, fmt.Errorf("%w: unsupported trigger type %q", ErrBotAutomationInvalidTrigger, spec.Type)
+	}
+	spec.Events = append(spec.Events, spec.EventTypes...)
+	spec.EventTypes = nil
+	seen := map[string]bool{}
+	events := make([]string, 0, len(spec.Events))
+	for _, ev := range spec.Events {
+		ev = strings.ToLower(strings.TrimSpace(ev))
+		if ev == "" {
+			continue
+		}
+		if err := validateBotEventPattern(ev); err != nil {
+			return BotTriggerSpec{}, err
+		}
+		if !seen[ev] {
+			seen[ev] = true
+			events = append(events, ev)
+		}
+	}
+	spec.Events = events
+	cats := make([]string, 0, len(spec.Categories))
+	seenCat := map[string]bool{}
+	for _, cat := range spec.Categories {
+		cat = strings.ToLower(strings.TrimSpace(cat))
+		if cat == "" {
+			continue
+		}
+		if !botAutomationEventCategories[cat] {
+			return BotTriggerSpec{}, fmt.Errorf("%w: unsupported event category %q", ErrBotAutomationInvalidTrigger, cat)
+		}
+		if !seenCat[cat] {
+			seenCat[cat] = true
+			cats = append(cats, cat)
+		}
+	}
+	spec.Categories = cats
+	if spec.ProjectID < 0 || spec.WorkspaceID < 0 {
+		return BotTriggerSpec{}, fmt.Errorf("%w: filter ids must be positive", ErrBotAutomationInvalidTrigger)
+	}
+	return spec, nil
+}
+
+func validateBotEventPattern(pattern string) error {
+	if pattern == "*" {
+		return nil
+	}
+	if strings.HasSuffix(pattern, ".*") {
+		prefix := strings.TrimSuffix(pattern, ".*")
+		if !botAutomationEventCategories[prefix] {
+			return fmt.Errorf("%w: unsupported event wildcard %q", ErrBotAutomationInvalidTrigger, pattern)
+		}
+		return nil
+	}
+	cat := botAutomationEventCategory(pattern)
+	if !strings.Contains(pattern, ".") || !botAutomationEventCategories[cat] {
+		return fmt.Errorf("%w: unsupported event %q", ErrBotAutomationInvalidTrigger, pattern)
+	}
+	suffix := strings.TrimPrefix(pattern, cat+".")
+	if suffix == "" || strings.ContainsAny(suffix, " \t\n*") {
+		return fmt.Errorf("%w: unsupported event %q", ErrBotAutomationInvalidTrigger, pattern)
+	}
+	return nil
+}
+
+// MarshalJSON returns a compact canonical representation.
+func (s BotTriggerSpec) MarshalJSON() ([]byte, error) {
+	if s.Type == "" && len(s.Events) == 0 && len(s.Categories) == 0 && s.ProjectID == 0 && s.WorkspaceID == 0 {
+		return []byte("{}"), nil
+	}
+	type alias BotTriggerSpec
+	return json.Marshal(alias(s))
+}
+
+// HasEventTrigger reports whether the spec responds to bus events.
+func (s BotTriggerSpec) HasEventTrigger() bool {
+	if s.Type == "manual" {
+		return false
+	}
+	return s.Type == "event" || s.Type == "webhook" || s.Type == "all" ||
+		len(s.Events) > 0 || len(s.Categories) > 0
+}
+
+// Matches reports whether a domain event kind satisfies the trigger filters.
+func (s BotTriggerSpec) Matches(kind string, projectID, workspaceID int64) bool {
+	if !s.HasEventTrigger() {
+		return false
+	}
+	category := botAutomationEventCategory(kind)
+	if s.Type == "webhook" && category != BotAutomationEventCategoryWebhook {
+		return false
+	}
+	if s.ProjectID != 0 && projectID != s.ProjectID {
+		return false
+	}
+	if s.WorkspaceID != 0 && workspaceID != s.WorkspaceID {
+		return false
+	}
+	hasFilter := len(s.Events) > 0 || len(s.Categories) > 0
+	if !hasFilter {
+		return s.Type == "event" || s.Type == "webhook" || s.Type == "all"
+	}
+	for _, cat := range s.Categories {
+		if cat == category {
+			return true
+		}
+	}
+	for _, ev := range s.Events {
+		if ev == "*" || ev == kind {
+			return true
+		}
+		if strings.HasSuffix(ev, ".*") && strings.TrimSuffix(ev, ".*") == category {
+			return true
+		}
+	}
+	return false
+}
+
+// BotAutomationLimits bounds how often and how much an automation may run.
+type BotAutomationLimits struct {
+	MaxRunsPerHour   int     `json:"max_runs_per_hour,omitempty"`
+	MaxRunsPerDay    int     `json:"max_runs_per_day,omitempty"`
+	MaxConcurrency   int     `json:"max_concurrency,omitempty"`
+	MonthlyBudgetUSD float64 `json:"monthly_budget_usd,omitempty"`
+	MaxCostUSD       float64 `json:"max_cost_usd,omitempty"`
+}
+
+func (l BotAutomationLimits) normalize() error {
+	if l.MaxRunsPerHour < 0 || l.MaxRunsPerDay < 0 || l.MaxConcurrency < 0 {
+		return fmt.Errorf("%w: limits must not be negative", ErrBotAutomationInvalidLimits)
+	}
+	if l.MonthlyBudgetUSD < 0 || l.MaxCostUSD < 0 {
+		return fmt.Errorf("%w: budget limits must not be negative", ErrBotAutomationInvalidLimits)
+	}
+	return nil
+}
+
+// EffectiveMaxConcurrency defaults to 1 so overlapping runs of the same
+// automation never execute concurrently unless explicitly raised.
+func (l BotAutomationLimits) EffectiveMaxConcurrency() int {
+	if l.MaxConcurrency > 0 {
+		return l.MaxConcurrency
+	}
+	return 1
+}
+
+// BotActionSpec is the parsed action_spec JSON. Only the create_task action
+// (Agent or Terminal task) is part of the automation constraint layer; other
+// action kinds are rejected until implemented by the action-layer task.
+type BotActionSpec struct {
+	Type             string              `json:"type"`
+	TaskType         string              `json:"task_type,omitempty"`
+	Title            string              `json:"title,omitempty"`
+	Description      string              `json:"description,omitempty"`
+	Prompt           string              `json:"prompt,omitempty"`
+	Metadata         map[string]any      `json:"metadata,omitempty"`
+	EstimatedCostUSD float64             `json:"estimated_cost_usd,omitempty"`
+	CostUSD          float64             `json:"cost_usd,omitempty"`
+	Limits           BotAutomationLimits `json:"limits,omitempty"`
+
+	MaxRunsPerHour   int     `json:"max_runs_per_hour,omitempty"`
+	MaxRunsPerDay    int     `json:"max_runs_per_day,omitempty"`
+	MaxConcurrency   int     `json:"max_concurrency,omitempty"`
+	MonthlyBudgetUSD float64 `json:"monthly_budget_usd,omitempty"`
+	MaxCostUSD       float64 `json:"max_cost_usd,omitempty"`
+}
+
+// ParseBotActionSpec validates and normalizes an action_spec JSON value.
+func ParseBotActionSpec(raw string) (BotActionSpec, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "null" {
+		return BotActionSpec{}, fmt.Errorf("%w: action_spec is required", ErrBotAutomationInvalidAction)
+	}
+	var spec BotActionSpec
+	if err := json.Unmarshal([]byte(trimmed), &spec); err != nil {
+		return BotActionSpec{}, fmt.Errorf("%w: %v", ErrBotAutomationInvalidAction, err)
+	}
+	if err := spec.normalize(); err != nil {
+		return BotActionSpec{}, err
+	}
+	return spec, nil
+}
+
+func (s *BotActionSpec) normalize() error {
+	s.Type = strings.ToLower(strings.TrimSpace(s.Type))
+	switch s.Type {
+	case "create_agent_task", "agent_task":
+		s.Type = BotAutomationActionCreateTask
+		s.TaskType = BotTaskTypeAgent
+	case "create_terminal_task", "terminal_task":
+		s.Type = BotAutomationActionCreateTask
+		s.TaskType = BotTaskTypeTerminal
+	case BotAutomationActionCreateTask:
+		s.TaskType = strings.ToLower(strings.TrimSpace(s.TaskType))
+		if s.TaskType == "" {
+			s.TaskType = BotTaskTypeAgent
+		}
+		if !IsValidBotTaskType(s.TaskType) {
+			return fmt.Errorf("%w: invalid task_type %q", ErrBotAutomationInvalidAction, s.TaskType)
+		}
+	case "":
+		return fmt.Errorf("%w: action type is required", ErrBotAutomationInvalidAction)
+	default:
+		return fmt.Errorf("%w: unsupported action type %q", ErrBotAutomationInvalidAction, s.Type)
+	}
+	s.Title = strings.TrimSpace(s.Title)
+	if len(s.Title) > 512 {
+		return fmt.Errorf("%w: title is too long", ErrBotAutomationInvalidAction)
+	}
+	if len(s.Description) > 64*1024 || len(s.Prompt) > 64*1024 {
+		return fmt.Errorf("%w: description or prompt is too long", ErrBotAutomationInvalidAction)
+	}
+	if s.EstimatedCostUSD == 0 && s.CostUSD != 0 {
+		s.EstimatedCostUSD = s.CostUSD
+	}
+	s.CostUSD = 0
+	if s.EstimatedCostUSD < 0 {
+		return fmt.Errorf("%w: estimated_cost_usd must not be negative", ErrBotAutomationInvalidAction)
+	}
+	s.mergeAliases()
+	if err := s.Limits.normalize(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *BotActionSpec) mergeAliases() {
+	if s.Limits.MaxRunsPerHour == 0 {
+		s.Limits.MaxRunsPerHour = s.MaxRunsPerHour
+	}
+	if s.Limits.MaxRunsPerDay == 0 {
+		s.Limits.MaxRunsPerDay = s.MaxRunsPerDay
+	}
+	if s.Limits.MaxConcurrency == 0 {
+		s.Limits.MaxConcurrency = s.MaxConcurrency
+	}
+	if s.Limits.MonthlyBudgetUSD == 0 {
+		s.Limits.MonthlyBudgetUSD = s.MonthlyBudgetUSD
+	}
+	if s.Limits.MaxCostUSD == 0 {
+		s.Limits.MaxCostUSD = s.MaxCostUSD
+	}
+	s.MaxRunsPerHour = 0
+	s.MaxRunsPerDay = 0
+	s.MaxConcurrency = 0
+	s.MonthlyBudgetUSD = 0
+	s.MaxCostUSD = 0
+}
+
+// MarshalJSON returns a compact canonical representation.
+func (s BotActionSpec) MarshalJSON() ([]byte, error) {
+	type alias BotActionSpec
+	return json.Marshal(alias(s))
+}

@@ -13,8 +13,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	"github.com/niuniu-dev/niuniu/internal/event"
 	"github.com/niuniu-dev/niuniu/internal/imbot"
 	"github.com/niuniu-dev/niuniu/internal/intake"
 	"github.com/niuniu-dev/niuniu/internal/store"
@@ -79,6 +81,26 @@ func (s *IMBotService) HandleInbound(ctx context.Context, ev imbot.InboundEvent)
 		return
 	}
 	routeProjectID := chat.ProjectID.Int64
+
+	if s.eventBus != nil {
+		sourceRef := fmt.Sprintf("im:%d:%s", ev.ChannelID, ev.EventID)
+		if ev.EventID == "" {
+			sourceRef = fmt.Sprintf("im:%d:%s:%d", ev.ChannelID, ev.ChatExtID, time.Now().UnixNano())
+		}
+		payload := map[string]any{
+			"channel_id":   channel.ID,
+			"channel_type": channel.ChannelType,
+			"chat_ext_id":  ev.ChatExtID,
+			"kind":         ev.Kind,
+		}
+		s.eventBus.Publish(event.NewAutomationEvent(event.EventIMMessageReceived, &event.AutomationEventData{
+			OwnerType: channel.OwnerType,
+			OwnerID:   channel.OwnerID,
+			ProjectID: routeProjectID,
+			SourceRef: sourceRef,
+			Payload:   payload,
+		}))
+	}
 
 	// Interaction-button callback (permission approve/deny/always, ask-user
 	// option) — dispatched by payload prefix, no text routing.
@@ -711,6 +733,21 @@ func (s *IMBotService) HandleWebhook(ctx context.Context, channelID int64, r *ht
 		return nil, false, verr
 	}
 	ev.ChannelID = channelID
+	if s.eventBus != nil {
+		sourceRef := fmt.Sprintf("webhook:%d:%s", channelID, ev.EventID)
+		if ev.EventID == "" {
+			sourceRef = fmt.Sprintf("webhook:%d:%d", channelID, time.Now().UnixNano())
+		}
+		s.eventBus.Publish(event.NewAutomationEvent(event.EventWebhookReceived, &event.AutomationEventData{
+			OwnerType: channel.OwnerType,
+			OwnerID:   channel.OwnerID,
+			SourceRef: sourceRef,
+			Payload: map[string]any{
+				"channel_id":   channel.ID,
+				"channel_type": channel.ChannelType,
+			},
+		}))
+	}
 	s.HandleInbound(ctx, ev)
 	return nil, false, nil
 }

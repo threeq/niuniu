@@ -790,6 +790,17 @@ func (s *Server) setupRoutes() {
 		bots.POST("/:id/asset-versions/:versionId/reject", s.botHandler.RejectPendingAssetVersion)
 		bots.GET("/:id/audit-events", s.botHandler.ListAuditEvents)
 		bots.GET("/:id/audit-events/:eventId", s.botHandler.GetAuditEvent)
+		// Automations: schedule/event/manual triggers, limits and run history (Phase 3).
+		bots.GET("/:id/automations", s.botHandler.ListAutomations)
+		bots.POST("/:id/automations", s.botHandler.CreateAutomation)
+		bots.GET("/:id/automations/:automationId", s.botHandler.GetAutomation)
+		bots.PATCH("/:id/automations/:automationId", s.botHandler.UpdateAutomation)
+		bots.DELETE("/:id/automations/:automationId", s.botHandler.DeleteAutomation)
+		bots.POST("/:id/automations/:automationId/enable", s.botHandler.EnableAutomation)
+		bots.POST("/:id/automations/:automationId/disable", s.botHandler.DisableAutomation)
+		bots.POST("/:id/automations/:automationId/trigger", s.botHandler.TriggerAutomation)
+		bots.GET("/:id/automations/:automationId/runs", s.botHandler.ListAutomationRuns)
+		bots.GET("/:id/automations/:automationId/runs/:runId", s.botHandler.GetAutomationRun)
 	}
 
 	// Project routes

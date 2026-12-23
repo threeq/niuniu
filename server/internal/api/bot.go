@@ -26,6 +26,8 @@ type BotHandler struct {
 	// Assets is the operational-layer asset, version, audit and policy-gate
 	// service (Phase 2).
 	Assets *service.BotAssetService
+	// Automations is the schedule/event automation service (Phase 3).
+	Automations *service.BotAutomationService
 	// Proxy is optional; when wired, ResetMain also tears down the live
 	// agentproxy session for the main workspace before clearing the DB state.
 	Proxy *agentproxy.AgentProxy

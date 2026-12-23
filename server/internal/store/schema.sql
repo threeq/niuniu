@@ -2654,6 +2654,56 @@ CREATE INDEX IF NOT EXISTS idx_bot_runs_task ON bot_runs(task_id);
 CREATE INDEX IF NOT EXISTS idx_bot_runs_project_created ON bot_runs(project_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_bot_runs_trace ON bot_runs(trace_id);
 
+-- Bot automations: schedule/event/manual triggers with validated specs and
+-- bounded execution records (design 2026-12-23 section 8 and 10.1).
+CREATE TABLE IF NOT EXISTS bot_automations (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id        INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type    TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id      INTEGER NOT NULL DEFAULT 0,
+    project_id    INTEGER DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    name          TEXT NOT NULL,
+    schedule_spec TEXT NOT NULL DEFAULT '{}',
+    trigger_spec  TEXT NOT NULL DEFAULT '{}',
+    action_spec   TEXT NOT NULL DEFAULT '{}',
+    enabled       INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    last_run_at   TIMESTAMP DEFAULT NULL,
+    next_run_at   TIMESTAMP DEFAULT NULL,
+    version       INTEGER NOT NULL DEFAULT 1,
+    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_automations_bot ON bot_automations(bot_id);
+CREATE INDEX IF NOT EXISTS idx_bot_automations_owner ON bot_automations(owner_type, owner_id);
+CREATE INDEX IF NOT EXISTS idx_bot_automations_enabled_next ON bot_automations(enabled, next_run_at);
+
+CREATE TABLE IF NOT EXISTS bot_automation_runs (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    automation_id   INTEGER NOT NULL REFERENCES bot_automations(id) ON DELETE CASCADE,
+    bot_id          INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id        INTEGER NOT NULL DEFAULT 0,
+    project_id      INTEGER DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    task_id         INTEGER DEFAULT NULL REFERENCES bot_tasks(id) ON DELETE SET NULL,
+    trigger_type    TEXT NOT NULL DEFAULT 'manual' CHECK (trigger_type IN ('manual','schedule','event','webhook')),
+    trigger_ref     TEXT NOT NULL DEFAULT '',
+    idempotency_key TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('queued','running','success','failed','blocked','skipped','rate_limited','concurrency_limited','budget_exceeded')),
+    error           TEXT NOT NULL DEFAULT '',
+    hint            TEXT NOT NULL DEFAULT '',
+    cost_usd        REAL NOT NULL DEFAULT 0,
+    source_ref      TEXT NOT NULL DEFAULT '',
+    details         TEXT NOT NULL DEFAULT '{}',
+    started_at      TIMESTAMP DEFAULT NULL,
+    finished_at     TIMESTAMP DEFAULT NULL,
+    created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_automation_created ON bot_automation_runs(automation_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_bot_created ON bot_automation_runs(bot_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_owner ON bot_automation_runs(owner_type, owner_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_automation_runs_idempotency ON bot_automation_runs(automation_id, idempotency_key) WHERE idempotency_key <> '';
+
 -- Bot four-scope memory (design 2026-12-23 section 6 and 10.1). scope is one
 -- of bot / project / user / run; scope_id is 0 for bot scope, otherwise the
 -- project id, user id, or run id. Active retrieval excludes deleted,

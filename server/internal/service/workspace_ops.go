@@ -128,7 +128,11 @@ func (s *WorkspaceOpsService) CommitWorktree(ctx context.Context, workspaceID in
 	if err != nil {
 		return err
 	}
-	return git.CommitAs(ctx, path, s.identityFor(ctx, workspaceID, userID, path), message, true)
+	if err := git.CommitAs(ctx, path, s.identityFor(ctx, workspaceID, userID, path), message, true); err != nil {
+		return err
+	}
+	s.publishGitAutomationEvent(event.EventGitCommit, workspaceID, map[string]any{"worktree": worktreeName})
+	return nil
 }
 
 func (s *WorkspaceOpsService) MergeWorktree(ctx context.Context, workspaceID int64, worktreeName, targetBranch string, userID int64) error {
@@ -140,7 +144,23 @@ func (s *WorkspaceOpsService) MergeWorktree(ctx context.Context, workspaceID int
 	if err != nil {
 		return fmt.Errorf("get current branch: %w", err)
 	}
-	return git.MergeAs(path, sourceBranch, targetBranch, s.identityFor(ctx, workspaceID, userID, path))
+	if err := git.MergeAs(path, sourceBranch, targetBranch, s.identityFor(ctx, workspaceID, userID, path)); err != nil {
+		return err
+	}
+	s.publishGitAutomationEvent(event.EventGitMerge, workspaceID, map[string]any{"worktree": worktreeName, "target_branch": targetBranch})
+	return nil
+}
+
+func (s *WorkspaceOpsService) publishGitAutomationEvent(kind string, workspaceID int64, payload map[string]any) {
+	if s.bus == nil || workspaceID <= 0 {
+		return
+	}
+	s.bus.Publish(event.NewAutomationEvent(kind, &event.AutomationEventData{
+		Kind:        kind,
+		WorkspaceID: workspaceID,
+		SourceRef:   fmt.Sprintf("%s:%d:%d", kind, workspaceID, time.Now().UnixNano()),
+		Payload:     payload,
+	}))
 }
 
 // SyncBranchIntoWorktree fast-forwards the named worktree's currently checked-out
@@ -163,7 +183,11 @@ func (s *WorkspaceOpsService) PushWorktree(ctx context.Context, workspaceID int6
 	if err != nil {
 		return err
 	}
-	return git.PushSetUpstream(path)
+	if err := git.PushSetUpstream(path); err != nil {
+		return err
+	}
+	s.publishGitAutomationEvent(event.EventGitPush, workspaceID, map[string]any{"worktree": worktreeName})
+	return nil
 }
 
 func (s *WorkspaceOpsService) GenerateCommitMessage(ctx context.Context, workspaceID int64, worktreeName string) (string, error) {

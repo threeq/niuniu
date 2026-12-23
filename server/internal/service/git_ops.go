@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"fmt"
+	"time"
 
+	"github.com/niuniu-dev/niuniu/internal/event"
 	"github.com/niuniu-dev/niuniu/internal/git"
 	"github.com/niuniu-dev/niuniu/internal/notify"
 	"github.com/niuniu-dev/niuniu/internal/store"
@@ -12,6 +14,9 @@ import (
 type GitOpsService struct {
 	q         *store.Queries
 	notifyHub *notify.NotificationHub
+	// eventBus is optional (nil in tests); when set, commit/push publish
+	// automation events on the shared bus.
+	eventBus *event.Bus
 	// gitIdentity resolves the niuniu user's author signature for a commit.
 	// Nil-safe: when unset, commits fall through to repo-local then OS-global
 	// git config, which is the pre-per-user-identity behavior.
@@ -24,6 +29,20 @@ type GitOpsService struct {
 
 func NewGitOpsService(q *store.Queries, notifyHub *notify.NotificationHub) *GitOpsService {
 	return &GitOpsService{q: q, notifyHub: notifyHub}
+}
+
+func (s *GitOpsService) SetEventBus(bus *event.Bus) { s.eventBus = bus }
+
+func (s *GitOpsService) publishGitAutomationEvent(kind string, workspaceID int64, payload map[string]any) {
+	if s.eventBus == nil || workspaceID <= 0 {
+		return
+	}
+	s.eventBus.Publish(event.NewAutomationEvent(kind, &event.AutomationEventData{
+		Kind:        kind,
+		WorkspaceID: workspaceID,
+		SourceRef:   fmt.Sprintf("%s:%d:%d", kind, workspaceID, time.Now().UnixNano()),
+		Payload:     payload,
+	}))
 }
 
 // WithGitIdentity attaches the identity resolver so server-initiated commits
@@ -102,6 +121,7 @@ func (s *GitOpsService) Commit(ctx context.Context, workspaceID, repoID int64, m
 		s.notifyHub.Broadcast(notify.Notification{Topic: notify.TopicDiff, Action: "changed", ID: workspaceID})
 		s.notifyHub.Broadcast(notify.Notification{Topic: notify.TopicGitStatus, Action: "changed", ID: workspaceID})
 	}
+	s.publishGitAutomationEvent(event.EventGitCommit, workspaceID, map[string]any{"repo_id": repoID})
 
 	return nil
 }
@@ -164,6 +184,7 @@ func (s *GitOpsService) Push(ctx context.Context, userID int64, workspaceID, rep
 		s.notifyHub.Broadcast(notify.Notification{Topic: notify.TopicDiff, Action: "changed", ID: workspaceID})
 		s.notifyHub.Broadcast(notify.Notification{Topic: notify.TopicGitStatus, Action: "changed", ID: workspaceID})
 	}
+	s.publishGitAutomationEvent(event.EventGitPush, workspaceID, map[string]any{"repo_id": repoID})
 
 	return nil
 }

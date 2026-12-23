@@ -1351,6 +1351,18 @@ func (s *WorkspaceService) Create(ctx context.Context, input CreateWorkspaceInpu
 		}
 	}
 
+	if s.eventBus != nil {
+		ws := result.Workspace
+		s.eventBus.Publish(event.NewAutomationEvent(event.EventWorkspaceCreated, &event.AutomationEventData{
+			OwnerType:   ws.OwnerType,
+			OwnerID:     ws.OwnerID,
+			WorkspaceID: ws.ID,
+			IssueID:     nullInt64Val(ws.IssueID),
+			SourceRef:   fmt.Sprintf("workspace_created:%d:%d", ws.ID, time.Now().UnixNano()),
+			Payload:     map[string]any{"workspace_id": ws.ID},
+		}))
+	}
+
 	return result, nil
 }
 
@@ -1953,6 +1965,16 @@ func (s *WorkspaceService) Archive(ctx context.Context, workspaceID int64) error
 				WorkspaceId: workspaceID,
 			})
 		}
+	}
+	if s.eventBus != nil {
+		s.eventBus.Publish(event.NewAutomationEvent(event.EventWorkspaceArchived, &event.AutomationEventData{
+			OwnerType:   ws.OwnerType,
+			OwnerID:     ws.OwnerID,
+			WorkspaceID: workspaceID,
+			IssueID:     nullInt64Val(ws.IssueID),
+			SourceRef:   fmt.Sprintf("workspace_archived:%d:%d", workspaceID, time.Now().UnixNano()),
+			Payload:     map[string]any{"workspace_id": workspaceID},
+		}))
 	}
 	return nil
 }
