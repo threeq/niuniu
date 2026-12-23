@@ -89,6 +89,7 @@ type BotAutomationService struct {
 	im         BotAutomationIMDeliverer
 	approvals  *AskUserService
 	connectors BotAutomationConnectorInvoker
+	policy     *BotPolicyService
 
 	mu      sync.Mutex
 	ch      chan event.OutputEvent
@@ -138,6 +139,10 @@ func (s *BotAutomationService) SetApprovalService(a *AskUserService) { s.approva
 
 // SetConnectorInvoker wires the executor for call_connector actions.
 func (s *BotAutomationService) SetConnectorInvoker(i BotAutomationConnectorInvoker) { s.connectors = i }
+
+// SetPolicyService wires the server-side policy engine for skill and connector
+// actions. When set, automation calls are authorized by the policy engine.
+func (s *BotAutomationService) SetPolicyService(p *BotPolicyService) { s.policy = p }
 
 // Start subscribes to the event bus and registers every enabled scheduled
 // automation on the shared Scheduler. Idempotent.

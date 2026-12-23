@@ -191,6 +191,7 @@ export interface BotAsset {
   scope: string;
   project_id: number | null;
   status: string;
+  enabled?: boolean;
   locked: boolean;
   current_version: number;
   eval_cases: BotAssetEvalCase[];
@@ -492,4 +493,60 @@ export interface UpdateBotAutomationInput {
   trigger_spec?: BotTriggerSpec;
   action_spec?: BotActionSpec;
   enabled?: boolean;
+}
+
+
+export type BotConnectorKind = 'integration' | 'mcp' | 'credential_proxy';
+
+export interface BotConnector {
+  id: number;
+  bot_id: number;
+  kind: BotConnectorKind;
+  key: string;
+  name: string;
+  description: string;
+  target_ref: string;
+  credential_ref: string;
+  allowed_operations: string[];
+  approval_mode: string;
+  enabled: boolean;
+  metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export type BotChatBindingPurpose = 'main' | 'task' | 'notify';
+
+export interface BotChatBinding {
+  id: number;
+  bot_id: number;
+  channel_id: number;
+  external_chat_id: string;
+  external_thread_id: string;
+  purpose: BotChatBindingPurpose;
+  default_project_id: number | null;
+  allowlist: string[];
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BotSkillValidationResult {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  content_bytes: number;
+}
+
+export interface BotSkillTestResult {
+  passed: boolean;
+  validation: BotSkillValidationResult;
+  eval_status: string;
+  eval_result: string;
+  case_count: number;
+  rendered?: string;
+  skill_id: number;
+  skill_key: string;
+  skill_version: number;
+  audit_event_id: number;
 }

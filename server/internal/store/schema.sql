@@ -2758,6 +2758,30 @@ CREATE TABLE IF NOT EXISTS bot_chat_bindings (
 CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_bot ON bot_chat_bindings(bot_id);
 CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_channel ON bot_chat_bindings(channel_id, external_chat_id);
 
+-- Bot connector bindings (design 2026-12-23 sections 3.3, 7.1 and Phase 4).
+-- A connector binding is an explicit, owner-controlled grant that lets a Bot
+-- use one Integration provider / MCP server / credential proxy target with a
+-- least-privilege operation allowlist. Credentials are referenced by an opaque
+-- non-secret pointer in credential_ref; secret values never live here.
+CREATE TABLE IF NOT EXISTS bot_connectors (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id             INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    kind               TEXT NOT NULL CHECK (kind IN ('integration','mcp','credential_proxy')),
+    key                TEXT NOT NULL,
+    name               TEXT NOT NULL DEFAULT '',
+    description        TEXT NOT NULL DEFAULT '',
+    target_ref         TEXT NOT NULL DEFAULT '',
+    credential_ref     TEXT NOT NULL DEFAULT '',
+    allowed_operations TEXT NOT NULL DEFAULT '[]',
+    approval_mode      TEXT NOT NULL DEFAULT 'sensitive' CHECK (approval_mode IN ('sensitive','always')),
+    enabled            INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    metadata           TEXT NOT NULL DEFAULT '{}',
+    created_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(bot_id, key)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_connectors_bot ON bot_connectors(bot_id);
+
 -- Bot operational assets, version history and append-only audit trail
 -- (design 2026-12-23 section 7 and 10.1). Bot asset kinds are partitioned
 -- into locked identity (soul_core, owner-only) and mutable operational

@@ -289,6 +289,8 @@ func (s *Server) setupRoutes() {
 		// and owner are derived from the authenticated workspace; the server-
 		// side policy gate still enforces every lock and capability rule.
 		mcpGroup.POST("/workspaces/:id/bot/assets/modify", s.botHandler.MCPBotAssetSelfModify)
+		// Policy-gated Bot connector call from a Bot conversation workspace.
+		mcpGroup.POST("/workspaces/:id/bot/connectors/call", s.botHandler.MCPBotConnectorCall)
 		mcpGroup.GET("/workspaces/:id/team/blackboard", s.teamHandler.ListBlackboard)
 		mcpGroup.POST("/workspaces/:id/team/blackboard", s.teamHandler.WriteBlackboard)
 		mcpGroup.GET("/workspaces/:id/project-id", s.memoryHandler.GetWorkspaceProjectID)
@@ -807,6 +809,28 @@ func (s *Server) setupRoutes() {
 		bots.POST("/:id/automations/:automationId/trigger", s.botHandler.TriggerAutomation)
 		bots.GET("/:id/automations/:automationId/runs", s.botHandler.ListAutomationRuns)
 		bots.GET("/:id/automations/:automationId/runs/:runId", s.botHandler.GetAutomationRun)
+		// Connector bindings: Integration / MCP / credential proxy (Phase 4).
+		bots.GET("/:id/connectors", s.botHandler.ListConnectors)
+		bots.POST("/:id/connectors", s.botHandler.CreateConnector)
+		bots.GET("/:id/connectors/:connectorId", s.botHandler.GetConnector)
+		bots.PATCH("/:id/connectors/:connectorId", s.botHandler.UpdateConnector)
+		bots.DELETE("/:id/connectors/:connectorId", s.botHandler.DeleteConnector)
+		bots.POST("/:id/connectors/:connectorId/enable", s.botHandler.EnableConnector)
+		bots.POST("/:id/connectors/:connectorId/disable", s.botHandler.DisableConnector)
+		bots.POST("/:id/connector-call", s.botHandler.CallConnector)
+		bots.POST("/:id/tool-call", s.botHandler.EvaluateToolCall)
+		// Bot Skill lifecycle: create, validate, test, enable/disable, versions (Phase 4).
+		bots.GET("/:id/skills", s.botHandler.ListSkills)
+		bots.POST("/:id/skills", s.botHandler.CreateSkill)
+		bots.GET("/:id/skills/:skillId", s.botHandler.GetSkill)
+		bots.PATCH("/:id/skills/:skillId", s.botHandler.UpdateSkill)
+		bots.POST("/:id/skills/:skillId/validate", s.botHandler.ValidateSkill)
+		bots.POST("/:id/skills/:skillId/test", s.botHandler.TestSkill)
+		bots.POST("/:id/skills/:skillId/enable", s.botHandler.EnableSkill)
+		bots.POST("/:id/skills/:skillId/disable", s.botHandler.DisableSkill)
+		bots.GET("/:id/skills/:skillId/versions", s.botHandler.ListSkillVersions)
+		bots.POST("/:id/skills/:skillId/rollback", s.botHandler.RollbackSkill)
+		bots.POST("/:id/skill-call", s.botHandler.CallSkill)
 	}
 
 	// Project routes

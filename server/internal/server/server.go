@@ -65,6 +65,9 @@ type Server struct {
 	botContextSvc           *service.BotContextService
 	botAssetSvc             *service.BotAssetService
 	botAutomationSvc        *service.BotAutomationService
+	botConnectorSvc         *service.BotConnectorService
+	botSkillSvc             *service.BotSkillService
+	botPolicySvc            *service.BotPolicyService
 	projectBlueprintSvc     *service.ProjectBlueprintService
 	repositorySvc           *service.RepositoryService
 	issueActivitySvc        *service.IssueActivityService
@@ -524,7 +527,12 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botSvc = service.NewBotService(s.queries, db, authz)
 	s.botMemorySvc = service.NewBotMemoryService(s.queries, db)
 	s.botAssetSvc = service.NewBotAssetService(s.queries, db)
+	s.botConnectorSvc = service.NewBotConnectorService(s.queries, db)
+	s.botSkillSvc = service.NewBotSkillService(s.botAssetSvc)
+	s.botPolicySvc = service.NewBotPolicyService(s.queries, db, s.botConnectorSvc, s.botAssetSvc, s.botSkillSvc)
+	s.botPolicySvc.SetApprovalService(s.askUserService)
 	s.botAutomationSvc = service.NewBotAutomationService(s.queries, db, s.botSvc)
+	s.botAutomationSvc.SetPolicyService(s.botPolicySvc)
 	s.botAutomationSvc.SetEventBus(s.eventBus)
 	s.botAutomationSvc.SetAssetService(s.botAssetSvc)
 	s.botAutomationSvc.SetApprovalService(s.askUserService)
@@ -788,6 +796,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botHandler.Context = s.botContextSvc
 	s.botHandler.Assets = s.botAssetSvc
 	s.botHandler.Automations = s.botAutomationSvc
+	s.botHandler.Connectors = s.botConnectorSvc
+	s.botHandler.Skills = s.botSkillSvc
+	s.botHandler.Policy = s.botPolicySvc
 	s.repositoryHandler = api.NewRepositoryHandler(s.repositorySvc)
 	s.repositoryHandler.Authz = authz
 	s.repositoryHandler.DB = db
@@ -1693,6 +1704,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.externalProviderSvc = providerSvc
 	s.externalProxySvc = proxySvc
 	s.botAutomationSvc.SetConnectorInvoker(&service.ExternalProxyConnectorInvoker{Proxy: proxySvc})
+	s.botPolicySvc.SetConnectorInvoker(&service.ExternalProxyBotConnectorInvoker{Proxy: proxySvc})
 	s.mcpGateway = service.NewMCPGateway(s.queries, providerSvc, s.extCredSvc, proxySvc.HTTPClient())
 	s.integrationAuditSvc = service.NewIntegrationAuditService(s.queries)
 	// Reproject the owner's office-mail workspaces when the imap write-
@@ -2041,6 +2053,12 @@ func (s *Server) Shutdown() {
 // BotAssetSvc exposes the operational-layer asset service for in-process
 // internal callers and tests that need to mint a signed Bot/Owner/Run context.
 func (s *Server) BotAssetSvc() *service.BotAssetService { return s.botAssetSvc }
+
+func (s *Server) BotConnectorSvc() *service.BotConnectorService { return s.botConnectorSvc }
+
+func (s *Server) BotSkillSvc() *service.BotSkillService { return s.botSkillSvc }
+
+func (s *Server) BotPolicySvc() *service.BotPolicyService { return s.botPolicySvc }
 
 // BotMemorySvc exposes the four-scope memory and upkeep service for tests.
 func (s *Server) BotMemorySvc() *service.BotMemoryService { return s.botMemorySvc }

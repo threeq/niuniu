@@ -29,6 +29,7 @@ type BotAssetResponse struct {
 	Scope          string                     `json:"scope"`
 	ProjectID      *int64                     `json:"project_id"`
 	Status         string                     `json:"status"`
+	Enabled        bool                       `json:"enabled"`
 	Locked         bool                       `json:"locked"`
 	CurrentVersion int64                      `json:"current_version"`
 	EvalCases      []service.BotAssetEvalCase `json:"eval_cases"`
@@ -107,6 +108,7 @@ func toBotAssetResponse(a store.BotAsset) BotAssetResponse {
 		Scope:          a.Scope,
 		ProjectID:      nullableInt64(a.ProjectID),
 		Status:         a.Status,
+		Enabled:        a.Status == "active",
 		Locked:         a.Locked != 0,
 		CurrentVersion: a.CurrentVersion,
 		EvalCases:      cases,

@@ -247,6 +247,23 @@ type BotChatBinding struct {
 	UpdatedAt        time.Time     `json:"updated_at"`
 }
 
+type BotConnector struct {
+	ID                int64     `json:"id"`
+	BotID             int64     `json:"bot_id"`
+	Kind              string    `json:"kind"`
+	Key               string    `json:"key"`
+	Name              string    `json:"name"`
+	Description       string    `json:"description"`
+	TargetRef         string    `json:"target_ref"`
+	CredentialRef     string    `json:"credential_ref"`
+	AllowedOperations string    `json:"allowed_operations"`
+	ApprovalMode      string    `json:"approval_mode"`
+	Enabled           int64     `json:"enabled"`
+	Metadata          string    `json:"metadata"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
 type BotMemory struct {
 	ID            int64         `json:"id"`
 	BotID         int64         `json:"bot_id"`

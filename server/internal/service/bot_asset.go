@@ -448,6 +448,11 @@ func (s *BotAssetService) CreateOwnerAsset(ctx context.Context, in CreateBotAsse
 	if err := validateBotAssetContent(kind, in.Content); err != nil {
 		return BotAssetModifyResult{}, err
 	}
+	if kind == BotAssetKindSkill {
+		if err := validateBotSkillContent(in.Content); err != nil {
+			return BotAssetModifyResult{}, err
+		}
+	}
 	scope := strings.TrimSpace(in.Scope)
 	if scope == "" {
 		scope = "bot"
@@ -458,6 +463,14 @@ func (s *BotAssetService) CreateOwnerAsset(ctx context.Context, in CreateBotAsse
 	var projectID sql.NullInt64
 	if in.ProjectID != nil && *in.ProjectID > 0 {
 		projectID = sql.NullInt64{Int64: *in.ProjectID, Valid: true}
+	}
+	if kind == BotAssetKindSkill {
+		normalizedScope, pid, serr := validateBotSkillScope(ctx, s.q, in.Owner, bot.ID, in.Scope, in.ProjectID)
+		if serr != nil {
+			return BotAssetModifyResult{}, serr
+		}
+		scope = normalizedScope
+		projectID = pid
 	}
 	if _, err := s.q.GetBotAssetByKindKey(ctx, store.GetBotAssetByKindKeyParams{
 		BotID: bot.ID, Kind: kind, Key: key,
@@ -552,6 +565,11 @@ func (s *BotAssetService) UpdateOwnerAsset(ctx context.Context, in UpdateBotAsse
 	}
 	if err := validateBotAssetContent(asset.Kind, in.Content); err != nil {
 		return BotAssetModifyResult{}, err
+	}
+	if asset.Kind == BotAssetKindSkill {
+		if err := validateBotSkillContent(in.Content); err != nil {
+			return BotAssetModifyResult{}, err
+		}
 	}
 	base := asset.CurrentVersion
 	if in.BaseVersion != nil {
@@ -771,6 +789,12 @@ func (s *BotAssetService) SelfModify(ctx context.Context, in SelfModifyBotAssetI
 	if err := validateBotAssetContent(kind, values.content); err != nil {
 		return BotAssetModifyResult{}, s.recordDenied(ctx, bot, BotAuditEventAssetUpdateDenied, BotAssetActorBot,
 			sourceType, c.TriggerRef, nil, kind, key, 0, "content rejected", err)
+	}
+	if kind == BotAssetKindSkill {
+		if err := validateBotSkillContent(values.content); err != nil {
+			return BotAssetModifyResult{}, s.recordDenied(ctx, bot, BotAuditEventAssetUpdateDenied, BotAssetActorBot,
+				sourceType, c.TriggerRef, nil, kind, key, 0, "skill validation", err)
+		}
 	}
 	if err := checkBotAssetContentCapability(kind, values.content); err != nil {
 		return BotAssetModifyResult{}, s.recordDenied(ctx, bot, BotAuditEventAssetUpdateDenied, BotAssetActorBot,
@@ -1362,6 +1386,25 @@ func (r *botAssetContextResolver) ResolveBotContextAssets(ctx context.Context, o
 	}
 	if v := lookup(BotAssetKindWorkingPolicy); v != "" {
 		set.WorkingPolicy = v
+	}
+	// Explicit connector grants are surfaced by key/operation only. Credential
+	// references and target internals never enter the prompt context.
+	if conns, err := r.svc.q.ListEnabledBotConnectorsByBotForOwner(ctx, store.ListEnabledBotConnectorsByBotForOwnerParams{
+		BotID: bot.ID, OwnerType: bot.OwnerType, OwnerID: bot.OwnerID,
+	}); err == nil && len(conns) > 0 {
+		seen := map[string]bool{}
+		merged := make([]string, 0, len(set.AllowedConnectors)+len(conns))
+		for _, existing := range set.AllowedConnectors {
+			seen[existing] = true
+			merged = append(merged, existing)
+		}
+		for _, c := range conns {
+			if !seen[c.Key] {
+				seen[c.Key] = true
+				merged = append(merged, c.Key)
+			}
+		}
+		set.AllowedConnectors = merged
 	}
 	return set, nil
 }

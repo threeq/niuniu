@@ -4,6 +4,11 @@ import type {
   BotAsset,
   BotAutomation,
   BotAutomationRun,
+  BotChatBinding,
+  BotConnector,
+  BotConnectorKind,
+  BotSkillTestResult,
+  BotSkillValidationResult,
   BotAutomationTriggerResponse,
   CreateBotAutomationInput,
   BotAssetDiffResponse,
@@ -206,4 +211,141 @@ export const botAutomationApi = {
     api.get<BotAutomationRun[]>(`/bots/${botId}/automations/${automationId}/runs`),
   getRun: (botId: number | string, automationId: number | string, runId: number | string) =>
     api.get<BotAutomationRun>(`/bots/${botId}/automations/${automationId}/runs/${runId}`),
+};
+
+
+export const botBindingApi = {
+  list: (botId: number | string) => api.get<BotChatBinding[]>(`/bots/${botId}/bindings`),
+  create: (
+    botId: number | string,
+    input: {
+      channel_id: number;
+      external_chat_id?: string;
+      external_thread_id?: string;
+      purpose?: string;
+      default_project_id?: number | null;
+      allowlist?: string[];
+      enabled?: boolean;
+    },
+  ) =>
+    apiFetch<BotChatBinding>(`/bots/${botId}/bindings`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      suppressError: true,
+    }),
+  update: (botId: number | string, bindingId: number, input: Partial<BotChatBinding>) =>
+    apiFetch<BotChatBinding>(`/bots/${botId}/bindings/${bindingId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+      suppressError: true,
+    }),
+  remove: (botId: number | string, bindingId: number) =>
+    api.delete<void>(`/bots/${botId}/bindings/${bindingId}`),
+};
+
+export const botConnectorApi = {
+  list: (botId: number | string) => api.get<BotConnector[]>(`/bots/${botId}/connectors`),
+  create: (
+    botId: number | string,
+    input: {
+      kind: BotConnectorKind;
+      key?: string;
+      name?: string;
+      description?: string;
+      target_ref: string;
+      credential_ref?: string;
+      allowed_operations: string[];
+      approval_mode?: string;
+      enabled?: boolean;
+    },
+  ) =>
+    apiFetch<BotConnector>(`/bots/${botId}/connectors`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      suppressError: true,
+    }),
+  update: (botId: number | string, connectorId: number, input: Partial<BotConnector>) =>
+    apiFetch<BotConnector>(`/bots/${botId}/connectors/${connectorId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+      suppressError: true,
+    }),
+  remove: (botId: number | string, connectorId: number) =>
+    api.delete<void>(`/bots/${botId}/connectors/${connectorId}`),
+  enable: (botId: number | string, connectorId: number) =>
+    api.post<BotConnector>(`/bots/${botId}/connectors/${connectorId}/enable`, {}),
+  disable: (botId: number | string, connectorId: number) =>
+    api.post<BotConnector>(`/bots/${botId}/connectors/${connectorId}/disable`, {}),
+  call: (
+    botId: number | string,
+    input: {
+      connector: string;
+      operation: string;
+      input?: Record<string, unknown>;
+      source_type?: string;
+    },
+  ) =>
+    apiFetch<{ status: string; decision: { allowed: boolean; approval_request_id?: number } }>(
+      `/bots/${botId}/connector-call`,
+      { method: 'POST', body: JSON.stringify(input), suppressError: true },
+    ),
+};
+
+export const botSkillApi = {
+  list: (botId: number | string, params?: { scope?: string; project_id?: number; status?: string }) =>
+    api.get<BotAsset[]>(`/bots/${botId}/skills`, {
+      params: Object.keys(params ?? {}).length > 0 ? params : undefined,
+    }),
+  create: (
+    botId: number | string,
+    input: {
+      key?: string;
+      name?: string;
+      description?: string;
+      content: string;
+      scope?: string;
+      project_id?: number | null;
+      eval_cases?: BotAssetEvalCase[];
+      enabled?: boolean;
+    },
+  ) =>
+    apiFetch<BotAssetModifyResponse>(`/bots/${botId}/skills`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      suppressError: true,
+    }),
+  update: (
+    botId: number | string,
+    skillId: number,
+    input: { content: string; summary?: string; base_version?: number },
+  ) =>
+    apiFetch<BotAssetModifyResponse>(`/bots/${botId}/skills/${skillId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+      suppressError: true,
+    }),
+  validate: (botId: number | string, skillId: number, content?: string) =>
+    apiFetch<BotSkillValidationResult>(`/bots/${botId}/skills/${skillId}/validate`, {
+      method: 'POST',
+      body: JSON.stringify(content != null ? { content } : {}),
+      suppressError: true,
+    }),
+  test: (botId: number | string, skillId: number, input?: Record<string, unknown>) =>
+    apiFetch<BotSkillTestResult>(`/bots/${botId}/skills/${skillId}/test`, {
+      method: 'POST',
+      body: JSON.stringify({ input }),
+      suppressError: true,
+    }),
+  enable: (botId: number | string, skillId: number) =>
+    api.post<BotAsset>(`/bots/${botId}/skills/${skillId}/enable`, {}),
+  disable: (botId: number | string, skillId: number) =>
+    api.post<BotAsset>(`/bots/${botId}/skills/${skillId}/disable`, {}),
+  listVersions: (botId: number | string, skillId: number) =>
+    api.get<BotAssetVersion[]>(`/bots/${botId}/skills/${skillId}/versions`),
+  rollback: (botId: number | string, skillId: number, version: number) =>
+    apiFetch<BotAssetModifyResponse>(`/bots/${botId}/skills/${skillId}/rollback`, {
+      method: 'POST',
+      body: JSON.stringify({ version }),
+      suppressError: true,
+    }),
 };

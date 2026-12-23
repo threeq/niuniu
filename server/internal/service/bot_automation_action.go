@@ -25,6 +25,7 @@ var (
 	ErrBotAutomationSkillNotFound        = errors.New("bot skill not found or inactive")
 	ErrBotAutomationConnectorUnavailable = errors.New("connector service unavailable for bot automation")
 	ErrBotAutomationAssetsUnavailable    = errors.New("bot asset service unavailable for automation")
+	ErrBotAutomationApprovalPending      = errors.New("bot automation action requires approval before it can run")
 )
 
 // BotAutomationIMTarget narrows an IM delivery to a channel and/or chat. Zero
@@ -320,6 +321,57 @@ func (s *BotAutomationService) executeCallSkillAction(
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
 ) (botAutomationActionResult, error) {
+	if s.policy != nil {
+		projectID := run.ProjectID
+		if !projectID.Valid {
+			projectID = sql.NullInt64{}
+		}
+		decision, perr := s.policy.EvaluateSkillCall(ctx, BotSkillCallRequest{
+			Owner: owner, BotID: bot.ID, ProjectID: projectID.Int64, SkillKey: spec.SkillKey,
+			Input: spec.Input, SourceType: BotAssetSourceAutomationFeedback,
+			TriggerRef: fmt.Sprintf("automation_run:%d", run.ID), RunID: run.ID, Actor: BotAssetActorBot,
+		})
+		if perr != nil {
+			switch {
+			case errors.Is(perr, ErrBotSkillNotGranted), errors.Is(perr, ErrBotSkillScopeDenied):
+				s.recordAutomationCapabilityDenied(ctx, bot, run, "skill", spec.SkillKey, perr.Error())
+				return botAutomationActionResult{}, fmt.Errorf("%w: %s", ErrBotAutomationCapabilityDenied, perr.Error())
+			case errors.Is(perr, ErrBotSkillNotFound), errors.Is(perr, ErrBotSkillDisabled):
+				return botAutomationActionResult{}, fmt.Errorf("%w: %s", ErrBotAutomationSkillNotFound, perr.Error())
+			default:
+				return botAutomationActionResult{}, perr
+			}
+		}
+		if !decision.Allowed {
+			return botAutomationActionResult{}, fmt.Errorf("%w: %s", ErrBotAutomationCapabilityDenied, decision.Reason)
+		}
+		rendered := decision.Rendered
+		if strings.TrimSpace(rendered) == "" {
+			rendered = renderBotAutomationTemplate(skillContentFromDecision(decision), auto, in, spec.Input)
+		}
+		if strings.TrimSpace(rendered) == "" {
+			return botAutomationActionResult{}, fmt.Errorf("%w: skill %q has empty content", ErrBotAutomationInvalidAction, spec.SkillKey)
+		}
+		wsID, queued, queueID, derr := s.deliverToMainConversation(ctx, owner, bot.ID, rendered)
+		if derr != nil {
+			return botAutomationActionResult{}, derr
+		}
+		details := map[string]any{
+			"skill_key":         spec.SkillKey,
+			"skill_version":     decision.SkillVersion,
+			"main_workspace_id": wsID,
+			"queued":            queued,
+			"message_bytes":     len(rendered),
+			"audit_event_id":    decision.AuditEventID,
+		}
+		if decision.Skill != nil {
+			details["skill_asset_id"] = decision.Skill.ID
+		}
+		if queueID > 0 {
+			details["queue_id"] = queueID
+		}
+		return botAutomationActionResult{Details: details}, nil
+	}
 	if !botCapabilityAllowed(botAllowedCapabilities(bot.Settings, "allowed_tools"), "skill", spec.SkillKey, "") {
 		err := fmt.Errorf("%w: skill %q is not allowed for this bot (add skill:%s to allowed_tools)",
 			ErrBotAutomationCapabilityDenied, spec.SkillKey, spec.SkillKey)
@@ -373,6 +425,42 @@ func (s *BotAutomationService) executeCallConnectorAction(
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
 ) (botAutomationActionResult, error) {
+	if s.policy != nil {
+		res, perr := s.policy.InvokeConnector(ctx, BotConnectorCallRequest{
+			Owner: owner, BotID: bot.ID, ProjectID: projectID, Connector: spec.Connector,
+			Operation: spec.Operation, Input: spec.Input, SourceType: BotAssetSourceAutomationFeedback,
+			TriggerRef: fmt.Sprintf("automation_run:%d", run.ID), RunID: run.ID,
+			IdempotencyKey: in.IdempotencyKey, Actor: BotAssetActorBot,
+		})
+		if perr != nil {
+			if errors.Is(perr, ErrBotConnectorNotGranted) || errors.Is(perr, ErrBotConnectorOperationDenied) ||
+				errors.Is(perr, ErrBotConnectorDisabled) || errors.Is(perr, ErrBotConnectorUntrustedDenied) ||
+				errors.Is(perr, ErrBotConnectorApprovalDenied) {
+				s.recordAutomationCapabilityDenied(ctx, bot, run, "connector", spec.Connector+":"+spec.Operation, perr.Error())
+				return botAutomationActionResult{}, fmt.Errorf("%w: %s", ErrBotAutomationCapabilityDenied, perr.Error())
+			}
+			return botAutomationActionResult{}, perr
+		}
+		if res.Status == BotPolicyStatusPendingApproval || res.Decision.RequiresApproval {
+			return botAutomationActionResult{}, fmt.Errorf("%w: approval request %d", ErrBotAutomationApprovalPending, res.Decision.ApprovalRequestID)
+		}
+		details := map[string]any{
+			"connector":           spec.Connector,
+			"operation":           spec.Operation,
+			"connector_kind":      res.Decision.binding.Kind,
+			"audit_event_id":      res.Decision.AuditEventID,
+			"approval_request_id": res.Decision.ApprovalRequestID,
+		}
+		if res.Output != nil {
+			details["output"] = truncateAutomationValue(res.Output.Data, maxAutomationConnectorOutputBytes)
+			details["result_trust"] = res.Output.Trust
+			details["result_kind"] = res.Output.Kind
+			if res.Output.Redacted {
+				details["result_redacted"] = true
+			}
+		}
+		return botAutomationActionResult{Details: details}, nil
+	}
 	if !botCapabilityAllowed(botAllowedCapabilities(bot.Settings, "allowed_connectors"), "connector", spec.Connector, spec.Operation) {
 		err := fmt.Errorf("%w: connector %q operation %q is not allowed for this bot (add %s:%s to allowed_connectors)",
 			ErrBotAutomationCapabilityDenied, spec.Connector, spec.Operation, spec.Connector, spec.Operation)
@@ -525,6 +613,13 @@ func botCapabilityAllowed(allowed []string, kind, name, operation string) bool {
 		}
 	}
 	return false
+}
+
+func skillContentFromDecision(decision BotSkillCallDecision) string {
+	if decision.Skill == nil {
+		return ""
+	}
+	return decision.Skill.Content
 }
 
 func renderBotAutomationTemplate(tmpl string, auto store.BotAutomation, in TriggerBotAutomationInput, input map[string]any) string {

@@ -28,6 +28,11 @@ type BotHandler struct {
 	Assets *service.BotAssetService
 	// Automations is the schedule/event automation service (Phase 3).
 	Automations *service.BotAutomationService
+	// Connectors, Skills and Policy are the Phase 4 connector binding, skill
+	// lifecycle and server-side policy engine services.
+	Connectors *service.BotConnectorService
+	Skills     *service.BotSkillService
+	Policy     *service.BotPolicyService
 	// Proxy is optional; when wired, ResetMain also tears down the live
 	// agentproxy session for the main workspace before clearing the DB state.
 	Proxy *agentproxy.AgentProxy
@@ -321,6 +326,60 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusConflict, "BOT_CHAT_BINDING_DUPLICATE", err.Error())
 	case errors.Is(err, service.ErrBotChatBindingUnauthorized):
 		RespondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+	case errors.Is(err, service.ErrBotConnectorNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_CONNECTOR_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotConnectorDuplicate):
+		RespondError(c, http.StatusConflict, "BOT_CONNECTOR_DUPLICATE", err.Error())
+	case errors.Is(err, service.ErrBotConnectorTargetNotFound):
+		RespondError(c, http.StatusBadRequest, "BOT_CONNECTOR_TARGET_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotConnectorTargetDisabled):
+		RespondError(c, http.StatusBadRequest, "BOT_CONNECTOR_TARGET_DISABLED", err.Error())
+	case errors.Is(err, service.ErrBotConnectorCredentialDenied):
+		RespondError(c, http.StatusForbidden, "BOT_CONNECTOR_CREDENTIAL_DENIED", err.Error())
+	case errors.Is(err, service.ErrBotConnectorCredentialNotFound):
+		RespondError(c, http.StatusBadRequest, "BOT_CONNECTOR_CREDENTIAL_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotConnectorCredentialMismatch):
+		RespondError(c, http.StatusBadRequest, "BOT_CONNECTOR_CREDENTIAL_MISMATCH", err.Error())
+	case errors.Is(err, service.ErrBotConnectorSensitiveMetadata):
+		RespondError(c, http.StatusBadRequest, "BOT_CONNECTOR_SENSITIVE", err.Error())
+	case errors.Is(err, service.ErrBotConnectorDisabled),
+		errors.Is(err, service.ErrBotConnectorNotGranted),
+		errors.Is(err, service.ErrBotConnectorOperationDenied),
+		errors.Is(err, service.ErrBotConnectorUntrustedDenied),
+		errors.Is(err, service.ErrBotConnectorApprovalDenied),
+		errors.Is(err, service.ErrBotToolNotGranted),
+		errors.Is(err, service.ErrBotToolDenied),
+		errors.Is(err, service.ErrBotToolUntrustedDenied),
+		errors.Is(err, service.ErrBotSkillNotGranted),
+		errors.Is(err, service.ErrBotSkillDisabled),
+		errors.Is(err, service.ErrBotSkillScopeDenied),
+		errors.Is(err, service.ErrBotPolicyBotInactive):
+		RespondError(c, http.StatusForbidden, "BOT_POLICY_DENIED", err.Error())
+	case errors.Is(err, service.ErrBotConnectorApprovalRequired):
+		RespondError(c, http.StatusConflict, "BOT_APPROVAL_REQUIRED", err.Error())
+	case errors.Is(err, service.ErrBotPolicyApprovalInvalid):
+		RespondError(c, http.StatusForbidden, "BOT_APPROVAL_INVALID", err.Error())
+	case errors.Is(err, service.ErrBotPolicyApprovalUnavailable),
+		errors.Is(err, service.ErrBotConnectorInvokeUnavailable):
+		RespondError(c, http.StatusServiceUnavailable, "BOT_POLICY_UNAVAILABLE", err.Error())
+	case errors.Is(err, service.ErrBotSkillNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_SKILL_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotSkillInvalid):
+		RespondError(c, http.StatusBadRequest, "BOT_SKILL_INVALID", err.Error())
+	case errors.Is(err, service.ErrBotSkillInvalidScope),
+		errors.Is(err, service.ErrBotSkillProjectNotLinked),
+		errors.Is(err, service.ErrBotPolicyInvalidRequest),
+		errors.Is(err, service.ErrBotConnectorInvalidKind),
+		errors.Is(err, service.ErrBotConnectorInvalidKey),
+		errors.Is(err, service.ErrBotConnectorInvalidTarget),
+		errors.Is(err, service.ErrBotConnectorInvalidCredRef),
+		errors.Is(err, service.ErrBotConnectorInvalidOperations),
+		errors.Is(err, service.ErrBotConnectorInvalidOperation),
+		errors.Is(err, service.ErrBotConnectorInvalidApproval),
+		errors.Is(err, service.ErrBotConnectorInvalidMetadata):
+		RespondError(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+	case errors.Is(err, service.ErrBotSkillInvalidState):
+		RespondError(c, http.StatusConflict, "BOT_SKILL_INVALID_STATE", err.Error())
 	case errors.Is(err, service.ErrBotChatBindingPurposeInvalid),
 		errors.Is(err, service.ErrBotChatBindingInvalidTarget),
 		errors.Is(err, service.ErrBotChatBindingAllowlist):

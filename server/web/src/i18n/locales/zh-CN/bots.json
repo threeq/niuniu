@@ -574,5 +574,64 @@
       "sourceRef": "来源：{{ref}}"
     },
     "enabledLabel": "启用"
-  }
+  },
+    "connection": {
+      "description": "管理 IM 聊天绑定、Connector 授权与 Bot Skill。",
+      "imTitle": "IM 绑定",
+      "imDescription": "将 Bot 绑定到 IM 渠道会话，按用途路由消息与通知。",
+      "noBindings": "暂无 IM 绑定。",
+      "wildcard": "全部会话",
+      "channelId": "渠道 ID",
+      "chatId": "外部会话 ID",
+      "purposeLabel": "用途",
+      "purpose": {
+        "main": "主对话",
+        "task": "创建任务",
+        "notify": "仅通知"
+      },
+      "bindingCreated": "IM 绑定已创建",
+      "add": "添加",
+      "toggle": "启用或停用",
+      "delete": "删除",
+      "connectorTitle": "Connector 授权",
+      "connectorDescription": "Bot 只能调用明确授予的 Connector 操作；凭据仅保存引用，敏感动作需要审批。",
+      "noConnectors": "暂无 Connector 绑定。",
+      "kindLabel": "类型",
+      "kind": {
+        "integration": "Integration",
+        "mcp": "MCP",
+        "credential_proxy": "凭据代理"
+      },
+      "key": "标识",
+      "targetRef": "目标引用",
+      "operations": "允许操作",
+      "operationsPlaceholder": "允许操作（逗号分隔，如 listIssues, GET /repos/*）",
+      "credentialRef": "凭据引用",
+      "credentialRefPlaceholder": "凭据引用（如 vault:secret/github）",
+      "approvalMode": "审批模式",
+      "approval": {
+        "sensitive": "敏感操作审批",
+        "always": "总是审批"
+      },
+      "connectorCreated": "Connector 已创建",
+      "skillTitle": "Bot Skill",
+      "skillDescription": "Skill 支持 Bot / 项目作用域，可校验、测试、启停并保留版本。",
+      "noSkills": "暂无 Skill。",
+      "skillKey": "Skill 标识",
+      "scopeLabel": "作用域",
+      "scope": {
+        "bot": "Bot",
+        "project": "项目"
+      },
+      "projectId": "项目 ID",
+      "skillContent": "Skill 内容（文本或结构化 JSON）",
+      "createSkill": "创建 Skill",
+      "skillCreated": "Skill 已创建",
+      "validate": "校验",
+      "test": "测试",
+      "valid": "校验通过",
+      "testPassed": "测试通过",
+      "testFailed": "测试失败",
+      "saveFailed": "保存失败"
+    }
 }

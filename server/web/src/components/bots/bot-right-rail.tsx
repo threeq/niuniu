@@ -48,6 +48,7 @@ import {
 } from './bot-badge';
 import { BotFormDialog } from './bot-form-dialog';
 import { BotAssetsPanel } from './bot-assets-panel';
+import { BotConnectionsPanel } from './bot-connections-panel';
 import { BotMemoryPanel } from './bot-memory-panel';
 import { BotAutomationsPanel } from './bot-automations-panel';
 import { CreateBotTaskDialog } from './create-bot-task-dialog';
@@ -395,14 +396,14 @@ export function BotRightRail({ bot, isMain = false, className }: BotRightRailPro
         open={panel === 'connections'}
         onOpenChange={(open) => setPanel(open ? 'connections' : null)}
       >
-        <SheetContent side="right" className="w-full sm:w-4/5 sm:max-w-sm">
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">
           <SheetHeader>
             <SheetTitle>{t('rail.connections')}</SheetTitle>
-            <SheetDescription>{t('rail.placeholder')}</SheetDescription>
+            <SheetDescription>{t('connection.description')}</SheetDescription>
           </SheetHeader>
-          <p className="mt-4 text-sm text-muted-foreground">
-            {t('rail.connectionsPlaceholder')}
-          </p>
+          <div className="mt-4">
+            <BotConnectionsPanel botId={bot.id} />
+          </div>
         </SheetContent>
       </Sheet>
 

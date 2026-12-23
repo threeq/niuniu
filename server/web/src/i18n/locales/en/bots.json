@@ -574,5 +574,64 @@
       "sourceRef": "Source: {{ref}}"
     },
     "enabledLabel": "Enabled"
-  }
+  },
+    "connection": {
+      "description": "Manage IM chat bindings, connector grants and Bot skills.",
+      "imTitle": "IM bindings",
+      "imDescription": "Bind the Bot to IM channel chats and route messages and notifications by purpose.",
+      "noBindings": "No IM bindings yet.",
+      "wildcard": "All chats",
+      "channelId": "Channel ID",
+      "chatId": "External chat ID",
+      "purposeLabel": "Purpose",
+      "purpose": {
+        "main": "Main chat",
+        "task": "Create task",
+        "notify": "Notify only"
+      },
+      "bindingCreated": "IM binding created",
+      "add": "Add",
+      "toggle": "Enable or disable",
+      "delete": "Delete",
+      "connectorTitle": "Connector grants",
+      "connectorDescription": "The Bot can only call explicitly granted connector operations; credentials are stored as references and sensitive actions require approval.",
+      "noConnectors": "No connector bindings yet.",
+      "kindLabel": "Kind",
+      "kind": {
+        "integration": "Integration",
+        "mcp": "MCP",
+        "credential_proxy": "Credential proxy"
+      },
+      "key": "Key",
+      "targetRef": "Target reference",
+      "operations": "Allowed operations",
+      "operationsPlaceholder": "Allowed operations (comma separated, e.g. listIssues, GET /repos/*)",
+      "credentialRef": "Credential reference",
+      "credentialRefPlaceholder": "Credential reference (e.g. vault:secret/github)",
+      "approvalMode": "Approval mode",
+      "approval": {
+        "sensitive": "Sensitive operations",
+        "always": "Always"
+      },
+      "connectorCreated": "Connector created",
+      "skillTitle": "Bot skills",
+      "skillDescription": "Skills support Bot / project scopes, validation, tests, enable/disable and version history.",
+      "noSkills": "No skills yet.",
+      "skillKey": "Skill key",
+      "scopeLabel": "Scope",
+      "scope": {
+        "bot": "Bot",
+        "project": "Project"
+      },
+      "projectId": "Project ID",
+      "skillContent": "Skill content (text or structured JSON)",
+      "createSkill": "Create skill",
+      "skillCreated": "Skill created",
+      "validate": "Validate",
+      "test": "Test",
+      "valid": "Validation passed",
+      "testPassed": "Test passed",
+      "testFailed": "Test failed",
+      "saveFailed": "Save failed"
+    }
 }
