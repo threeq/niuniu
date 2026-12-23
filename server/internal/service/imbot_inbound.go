@@ -919,16 +919,35 @@ func (s *IMBotService) handleAskUserCallback(ctx context.Context, channel store.
 	if err != nil {
 		return
 	}
+	question, label, ok := askUserOption(req.QuestionsJson, optIdx)
+	if !ok {
+		return
+	}
+	// Bot automation approval cards live on the Bot main workspace (which has
+	// no project), so they are authorized by channel ownership rather than the
+	// chat's project binding.
+	if req.Kind == "bot_automation_approval" {
+		if channel.OwnerType != req.OwnerType || channel.OwnerID != req.OwnerID {
+			return
+		}
+		d := AskUserDecision{Answers: []AskUserAnswer{{Question: question, Labels: []string{label}}}}
+		if derr := s.askUser.Decide(ctx, reqID, d); derr != nil {
+			if errors.Is(derr, ErrAskUserAlreadyDecided) {
+				s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "这个审批刚刚已经处理过了。")
+				return
+			}
+			slog.Warn("imbot: automation approval decide failed", "request", reqID, "error", derr)
+			return
+		}
+		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "✅ 已记录审批结果："+label)
+		return
+	}
 	// Authz: the request must resolve to THIS chat's routed project.
 	if !chat.ProjectID.Valid {
 		return
 	}
 	pctx, err := s.q.GetProjectContextByWorkspace(ctx, req.WorkspaceID)
 	if err != nil || pctx.ProjectID != chat.ProjectID.Int64 {
-		return
-	}
-	question, label, ok := askUserOption(req.QuestionsJson, optIdx)
-	if !ok {
 		return
 	}
 	d := AskUserDecision{Answers: []AskUserAnswer{{Question: question, Labels: []string{label}}}}

@@ -2,6 +2,10 @@ import { api, apiFetch } from '@/lib/api';
 import type {
   Bot,
   BotAsset,
+  BotAutomation,
+  BotAutomationRun,
+  BotAutomationTriggerResponse,
+  CreateBotAutomationInput,
   BotAssetDiffResponse,
   BotAssetEvalCase,
   BotAssetKind,
@@ -22,6 +26,7 @@ import type {
   BotTask,
   CreateBotInput,
   CreateBotTaskInput,
+  UpdateBotAutomationInput,
   UpdateBotInput,
   UpdateBotTaskInput,
 } from '@/types/bot';
@@ -167,4 +172,38 @@ export const botMemoryApi = {
     api.get<BotMemoryVersionDiff>(`/bots/${botId}/memory-versions/${versionId}/diff`),
   undoVersion: (botId: number | string, versionId: number) =>
     api.post<BotMemoryUpkeepResult>(`/bots/${botId}/memory-versions/${versionId}/undo`, {}),
+};
+
+export const botAutomationApi = {
+  list: (botId: number | string) => api.get<BotAutomation[]>(`/bots/${botId}/automations`),
+  get: (botId: number | string, automationId: number | string) =>
+    api.get<BotAutomation>(`/bots/${botId}/automations/${automationId}`),
+  create: (botId: number | string, input: CreateBotAutomationInput) =>
+    apiFetch<BotAutomation>(`/bots/${botId}/automations`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      suppressError: true,
+    }),
+  update: (botId: number | string, automationId: number | string, input: UpdateBotAutomationInput) =>
+    apiFetch<BotAutomation>(`/bots/${botId}/automations/${automationId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+      suppressError: true,
+    }),
+  remove: (botId: number | string, automationId: number | string) =>
+    api.delete<void>(`/bots/${botId}/automations/${automationId}`),
+  enable: (botId: number | string, automationId: number | string) =>
+    api.post<BotAutomation>(`/bots/${botId}/automations/${automationId}/enable`, {}),
+  disable: (botId: number | string, automationId: number | string) =>
+    api.post<BotAutomation>(`/bots/${botId}/automations/${automationId}/disable`, {}),
+  trigger: (botId: number | string, automationId: number | string, input?: Record<string, unknown>) =>
+    apiFetch<BotAutomationTriggerResponse>(`/bots/${botId}/automations/${automationId}/trigger`, {
+      method: 'POST',
+      body: JSON.stringify(input ?? {}),
+      suppressError: true,
+    }),
+  listRuns: (botId: number | string, automationId: number | string) =>
+    api.get<BotAutomationRun[]>(`/bots/${botId}/automations/${automationId}/runs`),
+  getRun: (botId: number | string, automationId: number | string, runId: number | string) =>
+    api.get<BotAutomationRun>(`/bots/${botId}/automations/${automationId}/runs/${runId}`),
 };

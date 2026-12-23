@@ -419,7 +419,8 @@
     "share": "Share",
     "workspaceCleanup": "Session cleanup",
     "scenes": "Scenes",
-    "agents": "Agents"
+    "agents": "Agents",
+    "bots": "Bots"
   },
   "models": {
     "title": "Model library & budget",

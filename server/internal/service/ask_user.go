@@ -119,6 +119,61 @@ func NewAskUserService(rawDB *sql.DB, bus *event.Bus, hub *notify.NotificationHu
 	}
 }
 
+func (s *AskUserService) insertPendingRequest(
+	ctx context.Context,
+	workspaceID int64, ownerType string, ownerID int64,
+	sessionID, kind string, metadata map[string]any, questions []event.AskUserQuestion,
+) (int64, time.Time, error) {
+	q := store.New(s.db)
+	expires := time.Now().Add(s.timeout)
+	questionsJSON, err := json.Marshal(questions)
+	if err != nil {
+		return 0, time.Time{}, fmt.Errorf("marshal questions: %w", err)
+	}
+	metadataJSON := "{}"
+	if len(metadata) > 0 {
+		if b, merr := json.Marshal(metadata); merr == nil {
+			metadataJSON = string(b)
+		}
+	}
+	if kind == "" {
+		kind = "agent_question"
+	}
+	reqID, err := q.InsertAskUserRequest(ctx, store.InsertAskUserRequestParams{
+		WorkspaceID:   workspaceID,
+		OwnerType:     ownerType,
+		OwnerID:       ownerID,
+		SessionID:     sessionID,
+		QuestionsJson: string(questionsJSON),
+		Kind:          kind,
+		MetadataJson:  metadataJSON,
+		ExpiresAt:     expires,
+	})
+	if err != nil {
+		return 0, time.Time{}, fmt.Errorf("insert request: %w", err)
+	}
+	return reqID, expires, nil
+}
+
+// CreatePendingRequest inserts a pending ask_user request and publishes the
+// request event without waiting for an answer. Automation approval cards use
+// it: the decision arrives asynchronously through the existing IM callback.
+func (s *AskUserService) CreatePendingRequest(
+	ctx context.Context,
+	workspaceID int64, ownerType string, ownerID int64,
+	sessionID, kind string, metadata map[string]any, questions []event.AskUserQuestion,
+) (int64, error) {
+	if len(questions) == 0 {
+		return 0, errors.New("ask-user: no questions")
+	}
+	reqID, expires, err := s.insertPendingRequest(ctx, workspaceID, ownerType, ownerID, sessionID, kind, metadata, questions)
+	if err != nil {
+		return 0, err
+	}
+	s.publishRequest(workspaceID, ownerType, ownerID, sessionID, reqID, questions, expires)
+	return reqID, nil
+}
+
 // Request inserts a pending row, broadcasts the ask_user_request SSE event,
 // and blocks until the user answers, the timeout elapses, or ctx is
 // cancelled. Mirrors PermissionService.Request — see comments there for the
@@ -133,23 +188,9 @@ func (s *AskUserService) Request(
 	}
 	q := store.New(s.db)
 
-	expires := time.Now().Add(s.timeout)
-	questionsJSON, err := json.Marshal(questions)
+	reqID, expires, err := s.insertPendingRequest(ctx, workspaceID, ownerType, ownerID, sessionID, "agent_question", nil, questions)
 	if err != nil {
-		return AskUserResult{}, fmt.Errorf("marshal questions: %w", err)
-	}
-	reqID, err := q.InsertAskUserRequest(ctx, store.InsertAskUserRequestParams{
-		WorkspaceID:   workspaceID,
-		OwnerType:     ownerType,
-		OwnerID:       ownerID,
-		SessionID:     sessionID,
-		QuestionsJson: string(questionsJSON),
-		Kind:          "agent_question",
-		MetadataJson:  "{}",
-		ExpiresAt:     expires,
-	})
-	if err != nil {
-		return AskUserResult{}, fmt.Errorf("insert request: %w", err)
+		return AskUserResult{}, err
 	}
 
 	ch := make(chan AskUserResult, 1)
@@ -312,18 +353,20 @@ func (s *AskUserService) publishRequest(
 	sessionID string, reqID int64, questions []event.AskUserQuestion, expires time.Time,
 ) {
 	now := time.Now()
-	s.bus.Publish(event.OutputEvent{
-		Type:        event.EventAskUserRequest,
-		WorkspaceId: workspaceID,
-		Ts:          now.UnixMilli(),
-		AskUserRequest: &event.AskUserRequestData{
-			RequestID:   reqID,
-			SessionID:   sessionID,
-			Questions:   questions,
-			RequestedAt: now.UnixMilli(),
-			ExpiresAt:   expires.UnixMilli(),
-		},
-	})
+	if s.bus != nil {
+		s.bus.Publish(event.OutputEvent{
+			Type:        event.EventAskUserRequest,
+			WorkspaceId: workspaceID,
+			Ts:          now.UnixMilli(),
+			AskUserRequest: &event.AskUserRequestData{
+				RequestID:   reqID,
+				SessionID:   sessionID,
+				Questions:   questions,
+				RequestedAt: now.UnixMilli(),
+				ExpiresAt:   expires.UnixMilli(),
+			},
+		})
+	}
 	if s.notifyHub != nil {
 		s.notifyHub.Broadcast(notify.Notification{
 			Topic:     notify.TopicAskUserPending,
@@ -343,17 +386,19 @@ func (s *AskUserService) publishDecided(
 	workspaceID int64, ownerType string, ownerID int64,
 	reqID int64, status string, decidedBy int64, source string,
 ) {
-	s.bus.Publish(event.OutputEvent{
-		Type:        event.EventAskUserDecided,
-		WorkspaceId: workspaceID,
-		Ts:          time.Now().UnixMilli(),
-		AskUserDecided: &event.AskUserDecidedData{
-			RequestID:      reqID,
-			Status:         status,
-			DecidedByID:    decidedBy,
-			DecisionSource: source,
-		},
-	})
+	if s.bus != nil {
+		s.bus.Publish(event.OutputEvent{
+			Type:        event.EventAskUserDecided,
+			WorkspaceId: workspaceID,
+			Ts:          time.Now().UnixMilli(),
+			AskUserDecided: &event.AskUserDecidedData{
+				RequestID:      reqID,
+				Status:         status,
+				DecidedByID:    decidedBy,
+				DecisionSource: source,
+			},
+		})
+	}
 	if s.notifyHub != nil {
 		s.notifyHub.Broadcast(notify.Notification{
 			Topic:     notify.TopicAskUserPending,

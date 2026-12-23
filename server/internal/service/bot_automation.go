@@ -84,6 +84,12 @@ type BotAutomationService struct {
 	scheduler BotAutomationScheduler
 	now       func() time.Time
 
+	assets     *BotAssetService
+	mainChat   MessageDeliverer
+	im         BotAutomationIMDeliverer
+	approvals  *AskUserService
+	connectors BotAutomationConnectorInvoker
+
 	mu      sync.Mutex
 	ch      chan event.OutputEvent
 	stop    chan struct{}
@@ -113,6 +119,25 @@ func (s *BotAutomationService) SetClock(fn func() time.Time) {
 		s.now = fn
 	}
 }
+
+// SetAssetService wires the operational-asset policy gate used by the
+// update_ops_draft action.
+func (s *BotAutomationService) SetAssetService(a *BotAssetService) { s.assets = a }
+
+// SetMainChatDeliverer wires the agent proxy delivery path used by the
+// send_main_message and call_skill actions.
+func (s *BotAutomationService) SetMainChatDeliverer(d MessageDeliverer) { s.mainChat = d }
+
+// SetIMDeliverer wires the IM outbound path used by IM notification and
+// approval-card actions.
+func (s *BotAutomationService) SetIMDeliverer(d BotAutomationIMDeliverer) { s.im = d }
+
+// SetApprovalService wires the ask-user service used to persist IM approval
+// cards and their callback decisions.
+func (s *BotAutomationService) SetApprovalService(a *AskUserService) { s.approvals = a }
+
+// SetConnectorInvoker wires the executor for call_connector actions.
+func (s *BotAutomationService) SetConnectorInvoker(i BotAutomationConnectorInvoker) { s.connectors = i }
 
 // Start subscribes to the event bus and registers every enabled scheduled
 // automation on the shared Scheduler. Idempotent.
@@ -793,20 +818,33 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 		return BotAutomationTriggerResult{Run: run, Deduplicated: true}, nil
 	}
 
-	task, execErr := s.executeAutomationAction(ctx, auto, owner, bot, projectID, run, actionSpec, in)
+	actionResult, execErr := s.executeAutomationAction(ctx, auto, owner, bot, projectID, run, actionSpec, in)
 	if execErr != nil {
+		status := BotAutomationRunFailed
 		hint := ""
+		if errors.Is(execErr, ErrBotAutomationCapabilityDenied) {
+			status = BotAutomationRunBlocked
+			hint = execErr.Error()
+			details["hint"] = hint
+		}
 		details["error"] = execErr.Error()
-		finished, ferr := s.finishAutomationRun(ctx, run, BotAutomationRunFailed, projectNull,
+		finished, ferr := s.finishAutomationRun(ctx, run, status, projectNull,
 			sql.NullInt64{}, execErr.Error(), hint, 0, fmt.Sprintf("automation_run:%d", run.ID), details)
 		if ferr != nil {
 			return BotAutomationTriggerResult{}, ferr
 		}
 		s.recordRunTimes(ctx, auto, in.TriggerType, s.now())
+		if status == BotAutomationRunBlocked {
+			s.publishBlockedEvent(auto, finished, hint)
+		}
 		return BotAutomationTriggerResult{Run: finished}, &BotAutomationExecutionError{
 			Run: finished, Hint: hint, Err: execErr,
 		}
 	}
+	for k, v := range actionResult.Details {
+		details[k] = v
+	}
+	task := actionResult.Task
 	taskID := sql.NullInt64{}
 	sourceRef := fmt.Sprintf("automation_run:%d", run.ID)
 	if task != nil {
@@ -968,24 +1006,6 @@ func (s *BotAutomationService) recordRunTimes(ctx context.Context, auto store.Bo
 		ID:        auto.ID,
 	}); err != nil {
 		slog.Warn("bot automation: update last run failed", "automation_id", auto.ID, "error", err)
-	}
-}
-
-func (s *BotAutomationService) executeAutomationAction(
-	ctx context.Context,
-	auto store.BotAutomation,
-	owner OwnerRef,
-	bot store.Bot,
-	projectID int64,
-	run store.BotAutomationRun,
-	spec BotActionSpec,
-	in TriggerBotAutomationInput,
-) (*store.BotTask, error) {
-	switch spec.Type {
-	case BotAutomationActionCreateTask:
-		return s.executeCreateTaskAction(ctx, auto, owner, projectID, run, spec, in)
-	default:
-		return nil, fmt.Errorf("%w: unsupported action type %q", ErrBotAutomationInvalidAction, spec.Type)
 	}
 }
 

@@ -212,3 +212,99 @@ func TestBotAutomationE2E_CRUDTriggerRunsAndConstraints(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	assert.Equal(t, "BOT_AUTOMATION_NOT_FOUND", decodeErrorCode(t, w))
 }
+
+func TestBotAutomationE2E_ActionsAndCapabilityPolicy(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	srv, db := testutil.SetupTestServer(t)
+	t.Cleanup(srv.Shutdown)
+	q := store.New(db)
+	ctx := context.Background()
+	p1, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "action-project", OwnerType: "user", OwnerID: 0})
+	require.NoError(t, err)
+	h := srv.Engine()
+
+	w := botReq(t, h, http.MethodPost, "/api/bots",
+		`{"name":"动作助手","default_project_id":`+itoa(p1.ID)+`,"project_ids":[`+itoa(p1.ID)+`],"settings":{"allowed_tools":["skill:allowed"],"allowed_connectors":["github:listIssues"]}}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var bot api.BotResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
+
+	// update_ops_draft applies through the self-evolution policy gate and is audited.
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/automations",
+		`{"name":"更新运营草稿","action_spec":{"type":"update_ops_draft","asset_kind":"automation_draft","asset_key":"weekly","content":"草稿 {{event.kind}}","summary":"api draft"}}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var draftAuto api.BotAutomationResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &draftAuto))
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/automations/"+itoa(draftAuto.ID)+"/trigger", `{}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var draftRes api.BotAutomationTriggerResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &draftRes))
+	assert.Equal(t, service.BotAutomationRunSuccess, draftRes.Run.Status)
+	assert.Contains(t, string(draftRes.Run.Details), `"asset_kind":"automation_draft"`)
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/assets", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var assets []api.BotAssetResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &assets))
+	require.Len(t, assets, 1)
+	assert.Equal(t, "automation_draft", assets[0].Kind)
+	assert.Equal(t, "weekly", assets[0].Key)
+	assert.Equal(t, "草稿 manual", assets[0].Content)
+
+	// Disallowed skill is blocked by capability policy (403) and audited as denied.
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/automations",
+		`{"name":"未授权 Skill","action_spec":{"type":"call_skill","skill_key":"hidden"}}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var skillAuto api.BotAutomationResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &skillAuto))
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/automations/"+itoa(skillAuto.ID)+"/trigger", `{}`)
+	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	assert.Equal(t, "BOT_AUTOMATION_CAPABILITY_DENIED", decodeErrorCode(t, w))
+	assert.Contains(t, w.Body.String(), `"status":"blocked"`)
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/automations/"+itoa(skillAuto.ID)+"/runs", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var skillRuns []api.BotAutomationRunResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &skillRuns))
+	require.Len(t, skillRuns, 1)
+	assert.Equal(t, service.BotAutomationRunBlocked, skillRuns[0].Status)
+	assert.NotEmpty(t, skillRuns[0].Hint)
+
+	// Disallowed connector is blocked as well.
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/automations",
+		`{"name":"未授权 Connector","action_spec":{"type":"call_connector","connector":"github","operation":"deleteRepo"}}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var connAuto api.BotAutomationResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &connAuto))
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/automations/"+itoa(connAuto.ID)+"/trigger", `{}`)
+	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	assert.Equal(t, "BOT_AUTOMATION_CAPABILITY_DENIED", decodeErrorCode(t, w))
+
+	// Audit trail carries the denied capability attempts.
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/audit-events", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var audits []api.BotAuditEventResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &audits))
+	deniedCap := 0
+	for _, ev := range audits {
+		if ev.EventType == service.BotAuditEventCapabilityDenied && ev.Outcome == service.BotAuditOutcomeDenied {
+			deniedCap++
+		}
+	}
+	assert.GreaterOrEqual(t, deniedCap, 2)
+
+	// IM notification with no active IM channel/chat fails with a clear error.
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/automations",
+		`{"name":"IM 通知","action_spec":{"type":"send_im_notification","message":"通知"}}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var imAuto api.BotAutomationResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &imAuto))
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/automations/"+itoa(imAuto.ID)+"/trigger", `{}`)
+	assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	assert.Equal(t, "BOT_AUTOMATION_NO_IM_TARGET", decodeErrorCode(t, w))
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/automations/"+itoa(imAuto.ID)+"/runs", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var imRuns []api.BotAutomationRunResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &imRuns))
+	require.Len(t, imRuns, 1)
+	assert.Equal(t, service.BotAutomationRunFailed, imRuns[0].Status)
+	assert.NotEmpty(t, imRuns[0].Error)
+}

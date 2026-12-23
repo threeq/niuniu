@@ -526,6 +526,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botAssetSvc = service.NewBotAssetService(s.queries, db)
 	s.botAutomationSvc = service.NewBotAutomationService(s.queries, db, s.botSvc)
 	s.botAutomationSvc.SetEventBus(s.eventBus)
+	s.botAutomationSvc.SetAssetService(s.botAssetSvc)
+	s.botAutomationSvc.SetApprovalService(s.askUserService)
 	s.botContextSvc = service.NewBotContextService(s.queries, s.botMemorySvc)
 	s.botContextSvc.SetAssetResolver(s.botAssetSvc.ContextResolver())
 	s.repositorySvc = service.NewRepositoryService(s.queries, db, authz, s.cfg.DataDir)
@@ -700,6 +702,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 
 	// AgentProxy (initialized before handlers that depend on it)
 	s.agentProxy = agentproxy.NewAgentProxy(s.queries, s.cfg)
+	s.botAutomationSvc.SetMainChatDeliverer(s.agentProxy)
 	s.agentProxy.SetServerSettings(s.serverSettingsSvc)
 	// Probe claude CLI availability in a goroutine so a slow / hanging CLI never
 	// blocks server startup; the result feeds ClaudeCLIAvailable(), which gates
@@ -1566,9 +1569,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 		slog.Warn("recover scheduler failed", "error", err)
 	}
 	s.scheduler.Start()
-	if err := s.botAutomationSvc.Start(context.Background()); err != nil {
-		slog.Warn("bot automation start failed", "error", err)
-	}
 
 	// Relay account + mobile pairing service (stays idle until StartRelay is called
 	// with the real local base URL, typically right after Listen binds the addr).
@@ -1692,6 +1692,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	proxySvc := service.NewExternalProxyService(s.queries, db, providerSvc, s.extCredSvc, authz, s.credUsagePolicySvc)
 	s.externalProviderSvc = providerSvc
 	s.externalProxySvc = proxySvc
+	s.botAutomationSvc.SetConnectorInvoker(&service.ExternalProxyConnectorInvoker{Proxy: proxySvc})
 	s.mcpGateway = service.NewMCPGateway(s.queries, providerSvc, s.extCredSvc, proxySvc.HTTPClient())
 	s.integrationAuditSvc = service.NewIntegrationAuditService(s.queries)
 	// Reproject the owner's office-mail workspaces when the imap write-
@@ -1819,6 +1820,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	}
 	s.imbotSvc = service.NewIMBotService(s.queries, db, keyring, s.authzSvc, imbotAdapters)
 	s.imbotSvc.SetEventBus(s.eventBus)
+	s.botAutomationSvc.SetIMDeliverer(s.imbotSvc)
 	// Rollback switch for the per-chat agent_mode → intake_mode migration (§7.1).
 	s.imbotSvc.SetIntakeLegacyChatMode(s.cfg.Intake.LegacyChatMode)
 	// Health alerts now reach both channels: station-in hub + IM Bot (#744).
@@ -1950,6 +1952,10 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	}
 	s.imbotDispatcher.Start()
 	s.imbotEmployee.Start()
+
+	if err := s.botAutomationSvc.Start(context.Background()); err != nil {
+		slog.Warn("bot automation start failed", "error", err)
+	}
 
 	s.setupRoutes()
 	return s

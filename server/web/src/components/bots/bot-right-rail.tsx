@@ -49,6 +49,7 @@ import {
 import { BotFormDialog } from './bot-form-dialog';
 import { BotAssetsPanel } from './bot-assets-panel';
 import { BotMemoryPanel } from './bot-memory-panel';
+import { BotAutomationsPanel } from './bot-automations-panel';
 import { CreateBotTaskDialog } from './create-bot-task-dialog';
 
 type RailPanel = 'overview' | 'tasks' | 'memory' | 'automation' | 'connections' | 'runs' | 'versions' | null;
@@ -376,19 +377,31 @@ export function BotRightRail({ bot, isMain = false, className }: BotRightRailPro
       </Sheet>
 
       <Sheet
-        open={panel === 'automation' || panel === 'connections'}
-        onOpenChange={(open) => setPanel(open ? panel : null)}
+        open={panel === 'automation'}
+        onOpenChange={(open) => setPanel(open ? 'automation' : null)}
+      >
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>{t('rail.automation')}</SheetTitle>
+            <SheetDescription>{t('automation.description')}</SheetDescription>
+          </SheetHeader>
+          <div className="mt-4">
+            <BotAutomationsPanel botId={bot.id} />
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={panel === 'connections'}
+        onOpenChange={(open) => setPanel(open ? 'connections' : null)}
       >
         <SheetContent side="right" className="w-full sm:w-4/5 sm:max-w-sm">
           <SheetHeader>
-            <SheetTitle>
-              {panel ? t(`rail.${panel}`) : t('rail.placeholderTitle')}
-            </SheetTitle>
+            <SheetTitle>{t('rail.connections')}</SheetTitle>
             <SheetDescription>{t('rail.placeholder')}</SheetDescription>
           </SheetHeader>
           <p className="mt-4 text-sm text-muted-foreground">
-            {panel === 'automation' && t('rail.automationPlaceholder')}
-            {panel === 'connections' && t('rail.connectionsPlaceholder')}
+            {t('rail.connectionsPlaceholder')}
           </p>
         </SheetContent>
       </Sheet>

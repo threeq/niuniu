@@ -21,7 +21,13 @@ const (
 	BotAutomationEventCategoryIM          = "im"
 	BotAutomationEventCategoryIntegration = "integration"
 
-	BotAutomationActionCreateTask = "create_task"
+	BotAutomationActionCreateTask         = "create_task"
+	BotAutomationActionSendMainMessage    = "send_main_message"
+	BotAutomationActionSendIMNotification = "send_im_notification"
+	BotAutomationActionSendIMApproval     = "send_im_approval"
+	BotAutomationActionCallSkill          = "call_skill"
+	BotAutomationActionCallConnector      = "call_connector"
+	BotAutomationActionUpdateOpsDraft     = "update_ops_draft"
 )
 
 var (
@@ -219,15 +225,28 @@ func (l BotAutomationLimits) EffectiveMaxConcurrency() int {
 	return 1
 }
 
-// BotActionSpec is the parsed action_spec JSON. Only the create_task action
-// (Agent or Terminal task) is part of the automation constraint layer; other
-// action kinds are rejected until implemented by the action-layer task.
+// BotActionSpec is the parsed action_spec JSON for every supported action:
+// create_task (Agent/Terminal task), send_main_message, send_im_notification,
+// send_im_approval, call_skill, call_connector and update_ops_draft.
 type BotActionSpec struct {
 	Type             string              `json:"type"`
 	TaskType         string              `json:"task_type,omitempty"`
 	Title            string              `json:"title,omitempty"`
 	Description      string              `json:"description,omitempty"`
 	Prompt           string              `json:"prompt,omitempty"`
+	Message          string              `json:"message,omitempty"`
+	Text             string              `json:"text,omitempty"`
+	ChannelID        int64               `json:"channel_id,omitempty"`
+	ChatID           int64               `json:"chat_id,omitempty"`
+	SkillKey         string              `json:"skill_key,omitempty"`
+	Connector        string              `json:"connector,omitempty"`
+	Operation        string              `json:"operation,omitempty"`
+	Input            map[string]any      `json:"input,omitempty"`
+	AssetKind        string              `json:"asset_kind,omitempty"`
+	AssetKey         string              `json:"asset_key,omitempty"`
+	Content          string              `json:"content,omitempty"`
+	Summary          string              `json:"summary,omitempty"`
+	BaseVersion      *int64              `json:"base_version,omitempty"`
 	Metadata         map[string]any      `json:"metadata,omitempty"`
 	EstimatedCostUSD float64             `json:"estimated_cost_usd,omitempty"`
 	CostUSD          float64             `json:"cost_usd,omitempty"`
@@ -273,17 +292,109 @@ func (s *BotActionSpec) normalize() error {
 		if !IsValidBotTaskType(s.TaskType) {
 			return fmt.Errorf("%w: invalid task_type %q", ErrBotAutomationInvalidAction, s.TaskType)
 		}
+	case "main_message", "main_chat_message", "main_chat_summary", "summarize_main", "notify_main":
+		s.Type = BotAutomationActionSendMainMessage
+	case "im_notify", "notify_im", "im_notification", "send_im_message":
+		s.Type = BotAutomationActionSendIMNotification
+	case "im_approval", "im_approval_card", "send_im_approval_card", "approval_card":
+		s.Type = BotAutomationActionSendIMApproval
+	case "invoke_skill", "skill", "skill_call":
+		s.Type = BotAutomationActionCallSkill
+	case "invoke_connector", "connector", "connector_call":
+		s.Type = BotAutomationActionCallConnector
+	case "update_ops_config", "update_ops_asset", "ops_draft", "update_ops":
+		s.Type = BotAutomationActionUpdateOpsDraft
+	case BotAutomationActionSendMainMessage,
+		BotAutomationActionSendIMNotification,
+		BotAutomationActionSendIMApproval,
+		BotAutomationActionCallSkill,
+		BotAutomationActionCallConnector,
+		BotAutomationActionUpdateOpsDraft:
+		// canonical type, validated below
 	case "":
 		return fmt.Errorf("%w: action type is required", ErrBotAutomationInvalidAction)
 	default:
 		return fmt.Errorf("%w: unsupported action type %q", ErrBotAutomationInvalidAction, s.Type)
 	}
 	s.Title = strings.TrimSpace(s.Title)
+	s.Description = strings.TrimSpace(s.Description)
+	s.Prompt = strings.TrimSpace(s.Prompt)
+	if strings.TrimSpace(s.Message) == "" {
+		s.Message = strings.TrimSpace(s.Text)
+	} else {
+		s.Message = strings.TrimSpace(s.Message)
+	}
+	s.Text = ""
+	s.SkillKey = strings.TrimSpace(s.SkillKey)
+	s.Connector = strings.TrimSpace(s.Connector)
+	s.Operation = strings.TrimSpace(s.Operation)
+	s.AssetKind = strings.ToLower(strings.TrimSpace(s.AssetKind))
+	s.AssetKey = strings.ToLower(strings.TrimSpace(s.AssetKey))
+	s.Summary = strings.TrimSpace(s.Summary)
 	if len(s.Title) > 512 {
 		return fmt.Errorf("%w: title is too long", ErrBotAutomationInvalidAction)
 	}
-	if len(s.Description) > 64*1024 || len(s.Prompt) > 64*1024 {
-		return fmt.Errorf("%w: description or prompt is too long", ErrBotAutomationInvalidAction)
+	if len(s.Description) > 64*1024 || len(s.Prompt) > 64*1024 ||
+		len(s.Message) > 64*1024 || len(s.Content) > 64*1024 {
+		return fmt.Errorf("%w: description, prompt, message or content is too long", ErrBotAutomationInvalidAction)
+	}
+	if len(s.Summary) > 500 {
+		return fmt.Errorf("%w: summary is too long", ErrBotAutomationInvalidAction)
+	}
+	if s.ChannelID < 0 || s.ChatID < 0 {
+		return fmt.Errorf("%w: channel_id and chat_id must not be negative", ErrBotAutomationInvalidAction)
+	}
+	if s.BaseVersion != nil && *s.BaseVersion < 0 {
+		return fmt.Errorf("%w: base_version must not be negative", ErrBotAutomationInvalidAction)
+	}
+	switch s.Type {
+	case BotAutomationActionCreateTask:
+		// task_type validation happened above.
+	case BotAutomationActionSendMainMessage:
+		if s.Message == "" {
+			return fmt.Errorf("%w: message is required for %s", ErrBotAutomationInvalidAction, s.Type)
+		}
+	case BotAutomationActionSendIMNotification:
+		if s.Message == "" {
+			return fmt.Errorf("%w: message is required for %s", ErrBotAutomationInvalidAction, s.Type)
+		}
+	case BotAutomationActionSendIMApproval:
+		if s.Message == "" {
+			return fmt.Errorf("%w: message is required for %s", ErrBotAutomationInvalidAction, s.Type)
+		}
+	case BotAutomationActionCallSkill:
+		if s.SkillKey == "" {
+			return fmt.Errorf("%w: skill_key is required for %s", ErrBotAutomationInvalidAction, s.Type)
+		}
+		if !validBotAssetKey(s.SkillKey) {
+			return fmt.Errorf("%w: invalid skill_key %q", ErrBotAutomationInvalidAction, s.SkillKey)
+		}
+	case BotAutomationActionCallConnector:
+		if s.Connector == "" {
+			return fmt.Errorf("%w: connector is required for %s", ErrBotAutomationInvalidAction, s.Type)
+		}
+		if s.Operation == "" {
+			return fmt.Errorf("%w: operation is required for %s", ErrBotAutomationInvalidAction, s.Type)
+		}
+		if len(s.Connector) > 128 || len(s.Operation) > 128 {
+			return fmt.Errorf("%w: connector or operation is too long", ErrBotAutomationInvalidAction)
+		}
+	case BotAutomationActionUpdateOpsDraft:
+		if s.AssetKind == "" {
+			s.AssetKind = BotAssetKindAutomationDraft
+		}
+		if !IsMutableBotAssetKind(s.AssetKind) {
+			return fmt.Errorf("%w: asset_kind %q is not a mutable operational asset", ErrBotAutomationInvalidAction, s.AssetKind)
+		}
+		if s.AssetKey == "" {
+			s.AssetKey = "default"
+		}
+		if !validBotAssetKey(s.AssetKey) {
+			return fmt.Errorf("%w: invalid asset_key %q", ErrBotAutomationInvalidAction, s.AssetKey)
+		}
+		if s.Content == "" {
+			return fmt.Errorf("%w: content is required for %s", ErrBotAutomationInvalidAction, s.Type)
+		}
 	}
 	if s.EstimatedCostUSD == 0 && s.CostUSD != 0 {
 		s.EstimatedCostUSD = s.CostUSD

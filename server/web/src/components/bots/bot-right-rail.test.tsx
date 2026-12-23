@@ -2,6 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n from '@/i18n';
 import type { Bot, BotTask } from '@/types/bot';
 
@@ -15,6 +16,7 @@ const railData = vi.hoisted(() => ({
   runs: [] as unknown[],
   assets: [] as unknown[],
   memories: [] as unknown[],
+  automations: [] as unknown[],
 }));
 
 const noopMutation = () => ({ mutateAsync: vi.fn(), isPending: false });
@@ -40,6 +42,13 @@ vi.mock('@/lib/hooks/use-bots', () => ({
   useRestoreBotMemory: () => noopMutation(),
   useRunBotMemoryUpkeep: () => noopMutation(),
   useUndoBotMemoryVersion: () => noopMutation(),
+  useBotAutomations: () => ({ data: railData.automations, isLoading: false }),
+  useBotAutomationRuns: () => ({ data: [], isLoading: false, refetch: vi.fn() }),
+  useCreateBotAutomation: () => noopMutation(),
+  useUpdateBotAutomation: () => noopMutation(),
+  useDeleteBotAutomation: () => noopMutation(),
+  useSetBotAutomationEnabled: () => noopMutation(),
+  useTriggerBotAutomation: () => noopMutation(),
 }));
 
 vi.mock('./bot-form-dialog', () => ({
@@ -70,7 +79,12 @@ async function importRail() {
 }
 
 function renderRail(ui: React.ReactElement) {
-  return render(<I18nextProvider i18n={i18n}>{ui}</I18nextProvider>);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <I18nextProvider i18n={i18n}>{ui}</I18nextProvider>
+    </QueryClientProvider>,
+  );
 }
 
 describe('BotRightRail', () => {
@@ -80,6 +94,7 @@ describe('BotRightRail', () => {
     railData.runs = [];
     railData.assets = [];
     railData.memories = [];
+    railData.automations = [];
   });
 
   it('offers overview and placeholder navigation entries', async () => {
@@ -141,6 +156,34 @@ describe('BotRightRail', () => {
     await waitFor(() => expect(screen.getByText('运营层资产')).toBeInTheDocument());
     expect(screen.getByText('SOUL-learned · default')).toBeInTheDocument();
     expect(screen.getByText('自修改日志')).toBeInTheDocument();
+  });
+
+  it('opens the automation panel from the right rail', async () => {
+    railData.automations = [
+      {
+        id: 5,
+        bot_id: 1,
+        owner_type: 'user',
+        owner_id: 1,
+        project_id: 3,
+        name: '每日巡检',
+        schedule_spec: { type: 'daily', time: '09:00' },
+        trigger_spec: {},
+        action_spec: { type: 'create_task', task_type: 'agent', title: '巡检' },
+        enabled: true,
+        last_run_at: null,
+        next_run_at: null,
+        version: 1,
+        created_at: '',
+        updated_at: '',
+      },
+    ];
+    const BotRightRail = await importRail();
+    renderRail(<BotRightRail bot={bot} isMain />);
+
+    fireEvent.click(screen.getByRole('button', { name: '自动化' }));
+    await waitFor(() => expect(screen.getByTestId('bot-automations-panel')).toBeInTheDocument());
+    expect(screen.getByText('每日巡检')).toBeInTheDocument();
   });
 
   it('lists tasks in the tasks panel', async () => {

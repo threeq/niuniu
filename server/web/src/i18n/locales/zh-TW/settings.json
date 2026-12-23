@@ -419,7 +419,8 @@
     "share": "分享",
     "workspaceCleanup": "會話清理",
     "scenes": "場景",
-    "agents": "Agent 管理"
+    "agents": "Agent 管理",
+    "bots": "Bot"
   },
   "models": {
     "title": "模型庫與預算",

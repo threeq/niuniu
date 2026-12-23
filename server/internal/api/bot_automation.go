@@ -164,6 +164,20 @@ func writeBotAutomationError(c *gin.Context, err error) {
 			status = http.StatusTooManyRequests
 		case errors.Is(execErr.Err, service.ErrBotAutomationBudgetExceeded):
 			code = "BOT_AUTOMATION_BUDGET_EXCEEDED"
+		case errors.Is(execErr.Err, service.ErrBotAutomationCapabilityDenied):
+			code = "BOT_AUTOMATION_CAPABILITY_DENIED"
+			status = http.StatusForbidden
+		case errors.Is(execErr.Err, service.ErrBotAutomationNoIMTarget):
+			code = "BOT_AUTOMATION_NO_IM_TARGET"
+		case errors.Is(execErr.Err, service.ErrBotAutomationSkillNotFound):
+			code = "BOT_AUTOMATION_SKILL_NOT_FOUND"
+			status = http.StatusNotFound
+		case errors.Is(execErr.Err, service.ErrBotAutomationIMUnavailable),
+			errors.Is(execErr.Err, service.ErrBotAutomationMainChatUnavailable),
+			errors.Is(execErr.Err, service.ErrBotAutomationApprovalUnavailable),
+			errors.Is(execErr.Err, service.ErrBotAutomationConnectorUnavailable),
+			errors.Is(execErr.Err, service.ErrBotAutomationAssetsUnavailable):
+			code = "BOT_AUTOMATION_ACTION_FAILED"
 		case errors.Is(execErr.Err, service.ErrBotAutomationInvalidAction),
 			errors.Is(execErr.Err, service.ErrBotAutomationInvalidSchedule),
 			errors.Is(execErr.Err, service.ErrBotAutomationInvalidTrigger):

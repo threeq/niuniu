@@ -344,3 +344,152 @@ export interface BotMemoryUpkeepResult {
   version?: BotMemoryVersion;
   audit_event?: BotAuditEvent;
 }
+
+export type BotAutomationTriggerType = 'manual' | 'schedule' | 'event' | 'webhook';
+
+export type BotAutomationScheduleType =
+  | ''
+  | 'hourly'
+  | 'daily'
+  | 'weekdays'
+  | 'weekly'
+  | 'cron'
+  | 'rrule';
+
+export interface BotScheduleSpec {
+  type?: BotAutomationScheduleType;
+  interval?: number;
+  minute?: number;
+  time?: string;
+  weekdays?: number[];
+  cron?: string;
+  rrule?: string;
+  timezone?: string;
+  [key: string]: unknown;
+}
+
+export interface BotTriggerSpec {
+  type?: '' | 'event' | 'webhook' | 'manual' | 'all';
+  events?: string[];
+  categories?: string[];
+  project_id?: number;
+  workspace_id?: number;
+  [key: string]: unknown;
+}
+
+export type BotAutomationActionType =
+  | 'create_task'
+  | 'send_main_message'
+  | 'send_im_notification'
+  | 'send_im_approval'
+  | 'call_skill'
+  | 'call_connector'
+  | 'update_ops_draft';
+
+export interface BotAutomationLimits {
+  max_runs_per_hour?: number;
+  max_runs_per_day?: number;
+  max_concurrency?: number;
+  monthly_budget_usd?: number;
+  max_cost_usd?: number;
+}
+
+export interface BotActionSpec {
+  type: BotAutomationActionType;
+  task_type?: BotTaskType;
+  title?: string;
+  description?: string;
+  prompt?: string;
+  message?: string;
+  channel_id?: number;
+  chat_id?: number;
+  skill_key?: string;
+  connector?: string;
+  operation?: string;
+  input?: Record<string, unknown>;
+  asset_kind?: string;
+  asset_key?: string;
+  content?: string;
+  summary?: string;
+  base_version?: number;
+  metadata?: Record<string, unknown>;
+  estimated_cost_usd?: number;
+  limits?: BotAutomationLimits;
+  [key: string]: unknown;
+}
+
+export interface BotAutomation {
+  id: number;
+  bot_id: number;
+  owner_type: string;
+  owner_id: number;
+  project_id: number | null;
+  name: string;
+  schedule_spec: BotScheduleSpec;
+  trigger_spec: BotTriggerSpec;
+  action_spec: BotActionSpec;
+  enabled: boolean;
+  last_run_at: string | null;
+  next_run_at: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type BotAutomationRunStatus =
+  | 'queued'
+  | 'running'
+  | 'success'
+  | 'failed'
+  | 'blocked'
+  | 'skipped'
+  | 'rate_limited'
+  | 'concurrency_limited'
+  | 'budget_exceeded';
+
+export interface BotAutomationRun {
+  id: number;
+  automation_id: number;
+  bot_id: number;
+  owner_type: string;
+  owner_id: number;
+  project_id: number | null;
+  task_id: number | null;
+  trigger_type: BotAutomationTriggerType;
+  trigger_ref: string;
+  idempotency_key: string;
+  status: BotAutomationRunStatus;
+  error: string;
+  hint: string;
+  cost_usd: number;
+  source_ref: string;
+  details: Record<string, unknown>;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BotAutomationTriggerResponse {
+  run: BotAutomationRun;
+  task?: BotTask;
+  deduplicated: boolean;
+}
+
+export interface CreateBotAutomationInput {
+  name: string;
+  project_id?: number | null;
+  schedule_spec?: BotScheduleSpec;
+  trigger_spec?: BotTriggerSpec;
+  action_spec: BotActionSpec;
+  enabled?: boolean;
+}
+
+export interface UpdateBotAutomationInput {
+  name?: string;
+  project_id?: number | null;
+  schedule_spec?: BotScheduleSpec;
+  trigger_spec?: BotTriggerSpec;
+  action_spec?: BotActionSpec;
+  enabled?: boolean;
+}
