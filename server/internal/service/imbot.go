@@ -65,6 +65,13 @@ type IMBotService struct {
 
 	mgr *imbot.ConnectorManager // set post-construction to break a wiring cycle
 
+	// bots is the Bot service used by IM chat bindings (Phase 4). Optional;
+	// when nil only the legacy project-routed IM chat path is active.
+	bots *BotService
+	// approvals creates pending ask-user/approval requests for Bot binding
+	// approval cards. Optional (nil leaves approval-card sending unavailable).
+	approvals BotApprovalCreator
+
 	// intake is the platform-neutral task-intake pipeline (Epic #755). Every
 	// admitted, routable inbound message runs through it; the IM collaborators
 	// live in imbot_intake.go. Always enabled: an explicit message in an
@@ -222,6 +229,19 @@ func (s *IMBotService) SetAskUserDecider(a AskUserDecider) { s.askUser = a }
 
 // SetConnectorManager attaches the manager so CRUD can hot-reload connections.
 func (s *IMBotService) SetConnectorManager(m *imbot.ConnectorManager) { s.mgr = m }
+
+// SetBotService wires the Bot service so inbound/outbound IM traffic can use
+// Bot chat bindings (main/task/notify). Optional; nil preserves legacy routing.
+func (s *IMBotService) SetBotService(b *BotService) {
+	s.bots = b
+	if b != nil {
+		b.SetTaskNotifier(s)
+	}
+}
+
+// SetBotApprovalService wires the ask-user/approval service used to create
+// pending approval requests shown as IM cards on Bot bindings.
+func (s *IMBotService) SetBotApprovalService(a BotApprovalCreator) { s.approvals = a }
 
 // SetEmployee wires the proactive employee so each recorded observation nudges it
 // (message-driven analysis). Optional; nil falls back to the employee's own

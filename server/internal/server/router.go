@@ -744,6 +744,12 @@ func (s *Server) setupRoutes() {
 		bots.POST("/:id/projects", s.botHandler.AddProject)
 		bots.DELETE("/:id/projects/:projectId", s.botHandler.RemoveProject)
 		bots.POST("/:id/projects/:projectId/default", s.botHandler.SetDefaultProject)
+		// IM chat bindings (design 2026-12-23 section 9 and 12).
+		bots.GET("/:id/bindings", s.botHandler.ListBindings)
+		bots.POST("/:id/bindings", s.botHandler.CreateBinding)
+		bots.GET("/:id/bindings/:bindingId", s.botHandler.GetBinding)
+		bots.PATCH("/:id/bindings/:bindingId", s.botHandler.UpdateBinding)
+		bots.DELETE("/:id/bindings/:bindingId", s.botHandler.DeleteBinding)
 		bots.GET("/:id/tasks", s.botHandler.ListTasks)
 		bots.POST("/:id/tasks", s.botHandler.CreateTask)
 		bots.GET("/:id/tasks/:taskId", s.botHandler.GetTask)

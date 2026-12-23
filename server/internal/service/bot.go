@@ -114,6 +114,13 @@ type ResolveProjectInput struct {
 	BoundDefaultProjectID *int64
 }
 
+// BotTaskNotifier receives Bot task lifecycle updates so IM chat bindings can
+// push task progress/result notifications. *IMBotService satisfies it; when nil
+// (unit tests, headless runtimes) notifications are simply skipped.
+type BotTaskNotifier interface {
+	NotifyBotTaskProgress(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, event string)
+}
+
 // BotService owns Bot CRUD, project association, project resolution and the
 // base task/run API reused by later task and automation phases.
 type BotService struct {
@@ -122,7 +129,11 @@ type BotService struct {
 	authz      *Authz
 	workspaces *WorkspaceService
 	dataDir    string
+	notifier   BotTaskNotifier
 }
+
+// SetTaskNotifier wires the optional IM/task progress notifier.
+func (s *BotService) SetTaskNotifier(n BotTaskNotifier) { s.notifier = n }
 
 func NewBotService(q *store.Queries, db *sql.DB, authz *Authz) *BotService {
 	return &BotService{q: q, db: store.Wrap(db), authz: authz}
@@ -1469,6 +1480,12 @@ func (s *BotService) UpdateBotTask(ctx context.Context, owner OwnerRef, botID, t
 	}
 	if err := tx.Commit(); err != nil {
 		return store.BotTask{}, err
+	}
+	if in.Status != nil && updated.Status != cur.Status && s.notifier != nil {
+		bot, berr := s.getBotForOwner(ctx, owner, botID)
+		if berr == nil {
+			s.notifier.NotifyBotTaskProgress(ctx, owner, bot, updated, "status_changed")
+		}
 	}
 	return updated, nil
 }

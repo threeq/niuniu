@@ -63,6 +63,14 @@ func (s *IMBotService) HandleInbound(ctx context.Context, ev imbot.InboundEvent)
 		}
 	}
 
+	// Bot chat bindings (Phase 4) take precedence when an enabled binding
+	// matches this channel/chat/thread. Bindings carry their own admission
+	// (owner-qualified bot, purpose, allowlist) and do not require a legacy
+	// im_bot_chats pairing row.
+	if s.handleBotChatBindingInbound(ctx, channel, ev) {
+		return
+	}
+
 	// Chat admission: unknown chat -> seed pending pairing; non-active -> nudge.
 	chat, err := s.q.GetIMBotChatByExt(ctx, store.GetIMBotChatByExtParams{ChannelID: ev.ChannelID, ChatExtID: ev.ChatExtID})
 	if err != nil {

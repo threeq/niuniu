@@ -40,6 +40,19 @@ type BotAutomationIMDeliverer interface {
 	SendBotAutomationIM(ctx context.Context, owner OwnerRef, target BotAutomationIMTarget, text string, buttons []imbot.Button) (int, error)
 }
 
+// botAutomationIMBotDeliverer is an optional capability of a deliverer that
+// also knows how to route to a Bot's chat bindings (Phase 4).
+type botAutomationIMBotDeliverer interface {
+	SendBotAutomationIMForBot(ctx context.Context, owner OwnerRef, botID int64, target BotAutomationIMTarget, text string, buttons []imbot.Button) (int, error)
+}
+
+func (s *BotAutomationService) sendAutomationIM(ctx context.Context, owner OwnerRef, botID int64, target BotAutomationIMTarget, text string, buttons []imbot.Button) (int, error) {
+	if bd, ok := s.im.(botAutomationIMBotDeliverer); ok && botID > 0 {
+		return bd.SendBotAutomationIMForBot(ctx, owner, botID, target, text, buttons)
+	}
+	return s.im.SendBotAutomationIM(ctx, owner, target, text, buttons)
+}
+
 // BotAutomationConnectorInvocation is one authorized Bot connector call.
 type BotAutomationConnectorInvocation struct {
 	Owner          OwnerRef
@@ -216,7 +229,7 @@ func (s *BotAutomationService) executeSendIMNotificationAction(
 		return botAutomationActionResult{}, fmt.Errorf("%w: rendered message is empty", ErrBotAutomationInvalidAction)
 	}
 	target := BotAutomationIMTarget{ChannelID: spec.ChannelID, ChatID: spec.ChatID}
-	sent, err := s.im.SendBotAutomationIM(ctx, owner, target, text, nil)
+	sent, err := s.sendAutomationIM(ctx, owner, auto.BotID, target, text, nil)
 	if err != nil {
 		return botAutomationActionResult{}, err
 	}
@@ -279,7 +292,7 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 		{Label: "拒绝", Value: fmt.Sprintf("askuser:%d:1", reqID)},
 	}
 	target := BotAutomationIMTarget{ChannelID: spec.ChannelID, ChatID: spec.ChatID}
-	sent, sendErr := s.im.SendBotAutomationIM(ctx, owner, target, message, buttons)
+	sent, sendErr := s.sendAutomationIM(ctx, owner, bot.ID, target, message, buttons)
 	if sendErr != nil {
 		_, _ = s.q.MarkAskUserRequestCancelled(ctx, store.MarkAskUserRequestCancelledParams{
 			ID:             reqID,

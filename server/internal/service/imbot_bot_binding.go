@@ -1,0 +1,745 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/niuniu-dev/niuniu/internal/event"
+	"github.com/niuniu-dev/niuniu/internal/imbot"
+	"github.com/niuniu-dev/niuniu/internal/store"
+)
+
+// BotApprovalCreator creates a pending ask-user/approval request without
+// blocking (used for approval cards pushed to IM chat bindings).
+// *AskUserService satisfies it.
+type BotApprovalCreator interface {
+	CreatePendingRequest(
+		ctx context.Context,
+		workspaceID int64, ownerType string, ownerID int64,
+		sessionID, kind string, metadata map[string]any, questions []event.AskUserQuestion,
+	) (int64, error)
+}
+
+const (
+	BotBindingKindApproval = "bot_binding_approval"
+	botBindingDeniedText   = "你没有权限执行该操作（不在 Bot 绑定的允许名单中）。"
+)
+
+// handleBotChatBindingInbound handles an inbound event when an enabled Bot chat
+// binding matches the channel/chat/thread. It returns true when a binding
+// matched (whether the event was accepted, denied, or ignored) so the caller
+// skips legacy project-routed IM handling.
+func (s *IMBotService) handleBotChatBindingInbound(ctx context.Context, channel store.ImBotChannel, ev imbot.InboundEvent) bool {
+	if s.bots == nil {
+		return false
+	}
+	bindings, err := s.bots.ListMatchingBotChatBindingsForInbound(ctx, channel.ID, ev.ChatExtID, ev.ThreadExtID)
+	if err != nil {
+		slog.Warn("imbot: list bot chat bindings failed", "channel", channel.ID, "error", err)
+		return false
+	}
+	if len(bindings) == 0 {
+		return false
+	}
+	isCallback := ev.Kind == "action_callback"
+	binding := selectBotChatBinding(bindings, isCallback)
+	owner := OwnerRef{Type: channel.OwnerType, ID: channel.OwnerID}
+	bot, berr := s.bots.GetBot(ctx, owner, binding.BotID)
+	if berr != nil {
+		// Owner-qualified match should make this unreachable; fail closed.
+		return true
+	}
+	if isCallback {
+		s.handleBotBindingCallback(ctx, channel, bot, binding, ev)
+		return true
+	}
+	if !BotChatBindingAllowsActor(binding, ev.ActorExtID) {
+		s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+			BotAuditOutcomeDenied, "actor not in allowlist", map[string]any{
+				"binding_id": binding.ID, "purpose": binding.Purpose, "actor_ext_id": ev.ActorExtID,
+			})
+		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, botBindingDeniedText)
+		return true
+	}
+	text := strings.TrimSpace(ev.Text)
+	if text == "" && len(ev.Attachments) == 0 {
+		return true
+	}
+	if text == "" {
+		text = attachmentPlaceholder(ev.Attachments)
+	}
+	switch binding.Purpose {
+	case BotChatBindingPurposeNotify:
+		s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+			BotAuditOutcomeAllowed, "notify binding ignores inbound", map[string]any{
+				"binding_id": binding.ID, "purpose": binding.Purpose, "actor_ext_id": ev.ActorExtID,
+			})
+		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "该绑定仅用于接收任务通知，不支持对话。")
+	case BotChatBindingPurposeMain:
+		s.handleBotBindingMain(ctx, channel, bot, binding, ev, text)
+	case BotChatBindingPurposeTask:
+		s.handleBotBindingTask(ctx, channel, bot, binding, ev, text)
+	}
+	return true
+}
+
+// selectBotChatBinding picks the binding that handles one inbound event. The
+// query already orders exact thread/chat matches ahead of wildcards. For plain
+// messages a main/task binding wins over a notify-only binding on the same
+// chat; callbacks use the first matching binding (the card target).
+func selectBotChatBinding(bindings []store.BotChatBinding, isCallback bool) store.BotChatBinding {
+	if isCallback || len(bindings) <= 1 {
+		return bindings[0]
+	}
+	for _, b := range bindings {
+		if b.Purpose != BotChatBindingPurposeNotify {
+			return b
+		}
+	}
+	return bindings[0]
+}
+
+func (s *IMBotService) handleBotBindingMain(ctx context.Context, channel store.ImBotChannel, bot store.Bot, binding store.BotChatBinding, ev imbot.InboundEvent, text string) {
+	owner := OwnerRef{Type: channel.OwnerType, ID: channel.OwnerID}
+	_, ws, err := s.bots.OpenMainWorkspace(ctx, owner, bot.ID)
+	if err != nil {
+		s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+			BotAuditOutcomeDenied, "main workspace unavailable", map[string]any{"binding_id": binding.ID, "purpose": binding.Purpose})
+		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "Bot 主对话暂时不可用，请稍后再试。")
+		return
+	}
+	if err := s.deliverToWorkspace(ctx, channel, ev, ws.ID, text); err != nil {
+		s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+			BotAuditOutcomeDenied, "main delivery failed", map[string]any{
+				"binding_id": binding.ID, "purpose": binding.Purpose, "workspace_id": ws.ID, "error": err.Error(),
+			})
+		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "消息投递到主对话失败，请稍后再试。")
+		return
+	}
+	s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+		BotAuditOutcomeAllowed, "delivered to main conversation", map[string]any{
+			"binding_id": binding.ID, "purpose": binding.Purpose, "workspace_id": ws.ID,
+		})
+}
+
+func (s *IMBotService) handleBotBindingTask(ctx context.Context, channel store.ImBotChannel, bot store.Bot, binding store.BotChatBinding, ev imbot.InboundEvent, text string) {
+	owner := OwnerRef{Type: channel.OwnerType, ID: channel.OwnerID}
+	explicitProjectID, body := extractExplicitBotProject(ev, text)
+	if strings.TrimSpace(body) == "" {
+		body = text
+	}
+	var boundDefault *int64
+	if binding.DefaultProjectID.Valid {
+		v := binding.DefaultProjectID.Int64
+		boundDefault = &v
+	}
+	resolution, err := s.bots.ResolveProject(ctx, owner, bot.ID, ResolveProjectInput{
+		ExplicitProjectID:     explicitProjectID,
+		BoundDefaultProjectID: boundDefault,
+	})
+	if err != nil {
+		s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+			BotAuditOutcomeDenied, "project resolution failed", map[string]any{
+				"binding_id": binding.ID, "purpose": binding.Purpose, "error": err.Error(),
+			})
+		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "无法解析任务项目："+err.Error())
+		return
+	}
+	if resolution.NeedsClarification || resolution.ProjectID == nil {
+		s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+			BotAuditOutcomeDenied, "project clarification required", map[string]any{
+				"binding_id": binding.ID, "purpose": binding.Purpose,
+				"candidate_project_ids": resolution.CandidateProjectIDs,
+			})
+		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, s.botProjectClarificationText(ctx, owner, resolution))
+		return
+	}
+	meta := map[string]any{
+		"binding_id":         binding.ID,
+		"channel_id":         channel.ID,
+		"chat_ext_id":        ev.ChatExtID,
+		"thread_ext_id":      ev.ThreadExtID,
+		"actor_ext_id":       ev.ActorExtID,
+		"resolution_source":  resolution.Source,
+		"default_project_id": resolution.ProjectID,
+	}
+	metaJSON, _ := json.Marshal(meta)
+	title := botTaskTitleFromText(body)
+	createIn := CreateBotTaskInput{
+		Owner:                 owner,
+		BotID:                 bot.ID,
+		ProjectID:             resolution.ProjectID,
+		BoundDefaultProjectID: boundDefault,
+		TaskType:              BotTaskTypeAgent,
+		Title:                 title,
+		Source:                BotTaskSourceIM,
+		SourceRef:             botBindingSourceRef(channel.ID, ev),
+		Metadata:              string(metaJSON),
+	}
+	task, err := s.bots.CreateBotTask(ctx, createIn)
+	if err != nil {
+		var clar *ProjectClarificationError
+		if errors.As(err, &clar) {
+			s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, s.botProjectClarificationText(ctx, owner, clar.Resolution))
+			return
+		}
+		s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+			BotAuditOutcomeDenied, "task creation failed", map[string]any{
+				"binding_id": binding.ID, "purpose": binding.Purpose, "error": err.Error(),
+			})
+		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "创建任务失败："+err.Error())
+		return
+	}
+	if task.WorkspaceID.Valid && s.deliverer != nil {
+		if derr := s.deliverToWorkspace(ctx, channel, ev, task.WorkspaceID.Int64, body); derr != nil {
+			slog.Warn("imbot: bot binding task deliver failed", "task", task.ID, "workspace", task.WorkspaceID.Int64, "error", derr)
+		} else {
+			running := BotTaskStatusRunning
+			if updated, uerr := s.bots.UpdateBotTask(ctx, owner, bot.ID, task.ID, UpdateBotTaskInput{Status: &running}); uerr == nil {
+				task = updated
+			}
+		}
+	}
+	s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+		BotAuditOutcomeAllowed, "task created from im binding", map[string]any{
+			"binding_id": binding.ID, "purpose": binding.Purpose, "task_id": task.ID,
+			"project_id": *resolution.ProjectID, "resolution_source": resolution.Source,
+		})
+	s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID,
+		fmt.Sprintf("已创建任务 #%d：%s", task.ID, task.Title))
+}
+
+func (s *IMBotService) botProjectClarificationText(ctx context.Context, owner OwnerRef, res ProjectResolution) string {
+	if len(res.CandidateProjectIDs) == 0 {
+		return "无法确定要执行的项目。请先在 Bot 中关联项目，或为该 IM 绑定设置默认项目后重试。"
+	}
+	parts := make([]string, 0, len(res.CandidateProjectIDs))
+	for _, id := range res.CandidateProjectIDs {
+		name := ""
+		if p, err := s.q.GetProject(ctx, id); err == nil && p.OwnerType == owner.Type && p.OwnerID == owner.ID {
+			name = p.Name
+		}
+		if name != "" {
+			parts = append(parts, fmt.Sprintf("#%d %s", id, name))
+		} else {
+			parts = append(parts, fmt.Sprintf("#%d", id))
+		}
+	}
+	return "请先指定要执行的项目（可用 " + strings.Join(parts, "、") + "），例如发送：/project <项目编号> <任务内容>"
+}
+
+// extractExplicitBotProject reads an explicit project selector from event
+// metadata (project_id / bot_project_id) or a leading /project <id> command.
+func extractExplicitBotProject(ev imbot.InboundEvent, text string) (*int64, string) {
+	if ev.Raw != nil {
+		for _, key := range []string{"project_id", "bot_project_id"} {
+			if v, ok := ev.Raw[key]; ok {
+				if id, ok := anyToInt64(v); ok && id > 0 {
+					return &id, text
+				}
+			}
+		}
+	}
+	trimmed := strings.TrimSpace(text)
+	lower := strings.ToLower(trimmed)
+	for _, prefix := range []string{"/project ", "/project=", "/project:", "project:", "project="} {
+		if !strings.HasPrefix(lower, prefix) {
+			continue
+		}
+		rest := strings.TrimSpace(trimmed[len(prefix):])
+		fields := strings.Fields(rest)
+		if len(fields) == 0 {
+			return nil, text
+		}
+		token := strings.TrimLeft(fields[0], "#")
+		if id, err := strconv.ParseInt(token, 10, 64); err == nil && id > 0 {
+			body := strings.TrimSpace(strings.TrimPrefix(rest, fields[0]))
+			return &id, body
+		}
+	}
+	return nil, text
+}
+
+func anyToInt64(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int:
+		return int64(n), true
+	case int64:
+		return n, true
+	case float64:
+		if n == float64(int64(n)) {
+			return int64(n), true
+		}
+	case json.Number:
+		if i, err := n.Int64(); err == nil {
+			return i, true
+		}
+	case string:
+		if i, err := strconv.ParseInt(strings.TrimSpace(n), 10, 64); err == nil {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func botTaskTitleFromText(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		r := []rune(line)
+		if len(r) > 120 {
+			return string(r[:120])
+		}
+		return line
+	}
+	return "IM 任务"
+}
+
+func botBindingSourceRef(channelID int64, ev imbot.InboundEvent) string {
+	if ev.EventID != "" {
+		return fmt.Sprintf("im:%d:%s", channelID, ev.EventID)
+	}
+	if ev.MessageExtID != "" {
+		return fmt.Sprintf("im:%d:%s:%s", channelID, ev.ChatExtID, ev.MessageExtID)
+	}
+	return fmt.Sprintf("im:%d:%s:%d", channelID, ev.ChatExtID, time.Now().UnixNano())
+}
+
+func (s *IMBotService) auditBotBinding(ctx context.Context, bot store.Bot, eventType, actor, sourceType, sourceRef, outcome, reason string, details map[string]any) {
+	if details == nil {
+		details = map[string]any{}
+	}
+	if _, err := appendBotAuditEvent(ctx, s.q, bot, eventType, actor, sourceType, sourceRef, nil, "", "", 0, outcome, reason, details); err != nil {
+		slog.Warn("imbot: bot binding audit write failed", "bot", bot.ID, "type", eventType, "error", err)
+	}
+}
+
+// --- approval / interaction callbacks ---------------------------------------
+
+func (s *IMBotService) handleBotBindingCallback(ctx context.Context, channel store.ImBotChannel, bot store.Bot, binding store.BotChatBinding, ev imbot.InboundEvent) {
+	if !BotChatBindingAllowsActor(binding, ev.ActorExtID) {
+		s.auditBotBinding(ctx, bot, BotAuditEventApprovalCallback, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+			BotAuditOutcomeDenied, "actor not in allowlist", map[string]any{
+				"binding_id": binding.ID, "callback_data": ev.CallbackData, "actor_ext_id": ev.ActorExtID,
+			})
+		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, botBindingDeniedText)
+		return
+	}
+	switch {
+	case strings.HasPrefix(ev.CallbackData, "askuser:"):
+		s.handleBotBindingAskUserCallback(ctx, channel, bot, binding, ev)
+	case strings.HasPrefix(ev.CallbackData, "permission:"):
+		s.handleBotBindingPermissionCallback(ctx, channel, bot, binding, ev)
+	}
+}
+
+func (s *IMBotService) botOwnsWorkspace(ctx context.Context, bot store.Bot, workspaceID int64) bool {
+	if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == workspaceID {
+		return true
+	}
+	task, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: workspaceID, Valid: true})
+	return err == nil && task.BotID == bot.ID
+}
+
+func (s *IMBotService) handleBotBindingPermissionCallback(ctx context.Context, channel store.ImBotChannel, bot store.Bot, binding store.BotChatBinding, ev imbot.InboundEvent) {
+	parts := strings.Split(ev.CallbackData, ":")
+	if len(parts) != 3 || parts[0] != "permission" {
+		return
+	}
+	reqID, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil {
+		return
+	}
+	always := parts[1] == "always"
+	allow := parts[1] == "approve" || always
+	if parts[1] != "approve" && parts[1] != "always" && parts[1] != "deny" {
+		return
+	}
+	if s.perm == nil {
+		return
+	}
+	req, err := s.q.GetPermissionRequest(ctx, reqID)
+	if err != nil {
+		return
+	}
+	if req.OwnerType != channel.OwnerType || req.OwnerID != channel.OwnerID || !s.botOwnsWorkspace(ctx, bot, req.WorkspaceID) {
+		s.auditBotBinding(ctx, bot, BotAuditEventApprovalCallback, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+			BotAuditOutcomeDenied, "permission request source mismatch", map[string]any{
+				"binding_id": binding.ID, "request_id": reqID, "workspace_id": req.WorkspaceID,
+			})
+		return
+	}
+	d := Decision{Allow: allow, Always: always}
+	if !allow {
+		d.DenyMessage = "用户在 IM 中拒绝"
+	}
+	if always {
+		if d.Matcher = imAlwaysMatcher(req); d.Matcher == nil {
+			d.Always = false
+		}
+	}
+	if derr := s.perm.Decide(ctx, reqID, d); derr != nil {
+		if errors.Is(derr, ErrAlreadyDecided) {
+			s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "这个操作刚刚已经处理过了。")
+			return
+		}
+		slog.Warn("imbot: bot binding permission decide failed", "request", reqID, "error", derr)
+		return
+	}
+	msg := "✅ 已允许该操作。"
+	switch {
+	case !allow:
+		msg = "已拒绝该操作。"
+	case d.Always:
+		msg = "✅ 已允许，本会话内后续同类操作将自动放行。"
+	}
+	s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, msg)
+	s.auditBotBinding(ctx, bot, BotAuditEventApprovalCallback, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+		BotAuditOutcomeAllowed, "permission callback decided", map[string]any{
+			"binding_id": binding.ID, "request_id": reqID, "action": parts[1], "allow": allow,
+		})
+}
+
+func (s *IMBotService) handleBotBindingAskUserCallback(ctx context.Context, channel store.ImBotChannel, bot store.Bot, binding store.BotChatBinding, ev imbot.InboundEvent) {
+	parts := strings.Split(ev.CallbackData, ":")
+	if len(parts) != 3 || parts[0] != "askuser" {
+		return
+	}
+	reqID, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return
+	}
+	optIdx, err := strconv.Atoi(parts[2])
+	if err != nil || optIdx < 0 {
+		return
+	}
+	if s.askUser == nil {
+		return
+	}
+	req, err := s.q.GetAskUserRequest(ctx, reqID)
+	if err != nil {
+		return
+	}
+	if req.OwnerType != channel.OwnerType || req.OwnerID != channel.OwnerID || !s.botOwnsWorkspace(ctx, bot, req.WorkspaceID) {
+		s.auditBotBinding(ctx, bot, BotAuditEventApprovalCallback, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+			BotAuditOutcomeDenied, "approval request source mismatch", map[string]any{
+				"binding_id": binding.ID, "request_id": reqID, "workspace_id": req.WorkspaceID, "kind": req.Kind,
+			})
+		return
+	}
+	question, label, ok := askUserOption(req.QuestionsJson, optIdx)
+	if !ok {
+		return
+	}
+	d := AskUserDecision{Answers: []AskUserAnswer{{Question: question, Labels: []string{label}}}}
+	if derr := s.askUser.Decide(ctx, reqID, d); derr != nil {
+		if errors.Is(derr, ErrAskUserAlreadyDecided) {
+			s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "这个审批刚刚已经处理过了。")
+			return
+		}
+		slog.Warn("imbot: bot binding ask-user decide failed", "request", reqID, "error", derr)
+		return
+	}
+	s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "✅ 已记录审批结果："+label)
+	s.auditBotBinding(ctx, bot, BotAuditEventApprovalCallback, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+		BotAuditOutcomeAllowed, "approval callback decided", map[string]any{
+			"binding_id": binding.ID, "request_id": reqID, "kind": req.Kind, "option_index": optIdx, "label": label,
+		})
+}
+
+// --- outbound: notifications and approval cards -----------------------------
+
+func (s *IMBotService) botBindingsForPurpose(ctx context.Context, owner OwnerRef, botID int64, purpose string) ([]store.BotChatBinding, error) {
+	if s.bots == nil {
+		return nil, ErrBotChatBindingNoTarget
+	}
+	rows, err := s.bots.ListBotChatBindingsByPurpose(ctx, owner, botID, purpose)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.BotChatBinding, 0, len(rows))
+	for _, b := range rows {
+		if b.Enabled == 0 || strings.TrimSpace(b.ExternalChatID) == "" {
+			continue
+		}
+		out = append(out, b)
+	}
+	return out, nil
+}
+
+func (s *IMBotService) botTaskNotificationBindings(ctx context.Context, owner OwnerRef, bot store.Bot, task *store.BotTask) []store.BotChatBinding {
+	if s.bots == nil {
+		return nil
+	}
+	var out []store.BotChatBinding
+	seen := map[int64]bool{}
+	add := func(b store.BotChatBinding) {
+		if b.BotID != bot.ID || b.Enabled == 0 || strings.TrimSpace(b.ExternalChatID) == "" || seen[b.ID] {
+			return
+		}
+		seen[b.ID] = true
+		out = append(out, b)
+	}
+	if notify, err := s.botBindingsForPurpose(ctx, owner, bot.ID, BotChatBindingPurposeNotify); err == nil {
+		for _, b := range notify {
+			add(b)
+		}
+	}
+	if task != nil {
+		var meta struct {
+			BindingID int64 `json:"binding_id"`
+		}
+		if err := json.Unmarshal([]byte(task.Metadata), &meta); err == nil && meta.BindingID > 0 {
+			if b, err := s.bots.GetBotChatBinding(ctx, owner, bot.ID, meta.BindingID); err == nil {
+				add(b)
+			}
+		}
+	}
+	return out
+}
+
+// sendToBotBindings pushes one message to concrete bindings using the existing
+// imbot channel adapters/credentials. Owner, bot ownership, enabled state and
+// channel ownership/status are re-verified for every target.
+func (s *IMBotService) sendToBotBindings(ctx context.Context, owner OwnerRef, bot store.Bot, bindings []store.BotChatBinding, text string, buttons []imbot.Button) (int, error) {
+	sent := 0
+	var lastErr error
+	for _, b := range bindings {
+		if b.BotID != bot.ID || b.Enabled == 0 {
+			continue
+		}
+		chatExtID := strings.TrimSpace(b.ExternalChatID)
+		if chatExtID == "" {
+			continue
+		}
+		ch, err := s.q.GetIMBotChannel(ctx, b.ChannelID)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if ch.OwnerType != owner.Type || ch.OwnerID != owner.ID || ch.Status != "active" {
+			lastErr = ErrBotChatBindingUnauthorized
+			continue
+		}
+		adapter, ok := s.adapters[imbot.ChannelType(ch.ChannelType)]
+		if !ok {
+			lastErr = ErrBotAutomationIMUnavailable
+			continue
+		}
+		cred, err := s.decryptCred(ch.ChannelType, ch.CredentialEnc)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if err := adapter.Push(ctx, cred, imbot.OutboundMessage{
+			ChatExtID:   chatExtID,
+			ThreadExtID: b.ExternalThreadID,
+			Text:        text,
+			Buttons:     buttons,
+		}); err != nil {
+			lastErr = err
+			continue
+		}
+		sent++
+	}
+	if sent == 0 {
+		if lastErr != nil {
+			return 0, lastErr
+		}
+		return 0, ErrBotChatBindingNoTarget
+	}
+	return sent, nil
+}
+
+// SendBotBindingMessage pushes a plain notification to every enabled notify
+// binding of the Bot. Returns the number of successful pushes.
+func (s *IMBotService) SendBotBindingMessage(ctx context.Context, owner OwnerRef, botID int64, text string, buttons []imbot.Button) (int, error) {
+	if s == nil || s.bots == nil {
+		return 0, ErrBotChatBindingNoTarget
+	}
+	if err := normalizeOwner(owner); err != nil {
+		return 0, err
+	}
+	bot, err := s.bots.GetBot(ctx, owner, botID)
+	if err != nil {
+		return 0, err
+	}
+	bindings, err := s.botBindingsForPurpose(ctx, owner, bot.ID, BotChatBindingPurposeNotify)
+	if err != nil {
+		return 0, err
+	}
+	if len(bindings) == 0 {
+		return 0, ErrBotChatBindingNoTarget
+	}
+	return s.sendToBotBindings(ctx, owner, bot, bindings, text, buttons)
+}
+
+// SendBotBindingApprovalCard creates a pending ask-user approval request on the
+// Bot main workspace and pushes an approval card to the Bot's notify bindings
+// (or one explicit binding). The same askuser callback path answers it.
+func (s *IMBotService) SendBotBindingApprovalCard(ctx context.Context, owner OwnerRef, botID int64, targetBindingID int64, header, message string) (int, int64, error) {
+	if s == nil || s.bots == nil || s.approvals == nil {
+		return 0, 0, ErrBotAutomationApprovalUnavailable
+	}
+	if err := normalizeOwner(owner); err != nil {
+		return 0, 0, err
+	}
+	bot, err := s.bots.GetBot(ctx, owner, botID)
+	if err != nil {
+		return 0, 0, err
+	}
+	var bindings []store.BotChatBinding
+	if targetBindingID > 0 {
+		b, berr := s.bots.GetBotChatBinding(ctx, owner, bot.ID, targetBindingID)
+		if berr != nil {
+			return 0, 0, berr
+		}
+		if b.Enabled == 0 || strings.TrimSpace(b.ExternalChatID) == "" {
+			return 0, 0, ErrBotChatBindingNoTarget
+		}
+		bindings = []store.BotChatBinding{b}
+	} else {
+		bindings, err = s.botBindingsForPurpose(ctx, owner, bot.ID, BotChatBindingPurposeNotify)
+		if err != nil {
+			return 0, 0, err
+		}
+		if len(bindings) == 0 {
+			return 0, 0, ErrBotChatBindingNoTarget
+		}
+	}
+	_, ws, err := s.bots.OpenMainWorkspace(ctx, owner, bot.ID)
+	if err != nil {
+		return 0, 0, err
+	}
+	if strings.TrimSpace(header) == "" {
+		header = "审批"
+	}
+	questions := []event.AskUserQuestion{{
+		Header:   header,
+		Question: message,
+		Options: []event.AskUserQuestionOption{
+			{Label: "批准"},
+			{Label: "拒绝"},
+		},
+	}}
+	metadata := map[string]any{
+		"bot_id":     bot.ID,
+		"binding_id": targetBindingID,
+	}
+	reqID, err := s.approvals.CreatePendingRequest(ctx, ws.ID, owner.Type, owner.ID,
+		fmt.Sprintf("bot_binding:%d", bot.ID), BotBindingKindApproval, metadata, questions)
+	if err != nil {
+		return 0, 0, err
+	}
+	buttons := []imbot.Button{
+		{Label: "批准", Value: fmt.Sprintf("askuser:%d:0", reqID)},
+		{Label: "拒绝", Value: fmt.Sprintf("askuser:%d:1", reqID)},
+	}
+	sent, sendErr := s.sendToBotBindings(ctx, owner, bot, bindings, message, buttons)
+	if sendErr != nil || sent == 0 {
+		_, _ = s.q.MarkAskUserRequestCancelled(ctx, store.MarkAskUserRequestCancelledParams{
+			ID:             reqID,
+			DecisionSource: sql.NullString{String: "binding_send_failed", Valid: true},
+		})
+		if sendErr != nil {
+			return 0, 0, sendErr
+		}
+		return 0, 0, ErrBotChatBindingNoTarget
+	}
+	s.auditBotBinding(ctx, bot, BotAuditEventApprovalCallback, BotAssetActorSystem, "im", fmt.Sprintf("approval:%d", reqID),
+		BotAuditOutcomePending, "approval card sent", map[string]any{
+			"approval_request_id": reqID, "binding_id": targetBindingID, "sent": sent,
+		})
+	return sent, reqID, nil
+}
+
+// NotifyBotTaskProgress satisfies BotTaskNotifier: it pushes task progress and
+// result updates to the Bot's notify bindings (plus the originating binding
+// recorded in task metadata, if any).
+func (s *IMBotService) NotifyBotTaskProgress(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, eventKind string) {
+	if s == nil || s.bots == nil {
+		return
+	}
+	bindings := s.botTaskNotificationBindings(ctx, owner, bot, &task)
+	if len(bindings) == 0 {
+		return
+	}
+	text := botTaskProgressText(task, eventKind)
+	if _, err := s.sendToBotBindings(ctx, owner, bot, bindings, text, nil); err != nil {
+		slog.Warn("imbot: bot task progress notification failed", "bot", bot.ID, "task", task.ID, "error", err)
+	}
+}
+
+func botTaskProgressText(task store.BotTask, eventKind string) string {
+	label := strings.TrimSpace(task.Title)
+	if label == "" {
+		label = "任务"
+	}
+	statusLabel := task.Status
+	switch task.Status {
+	case BotTaskStatusQueued:
+		statusLabel = "已排队"
+	case BotTaskStatusRunning:
+		statusLabel = "执行中"
+	case BotTaskStatusWaitingHuman:
+		statusLabel = "等待人工处理"
+	case BotTaskStatusDone:
+		statusLabel = "已完成"
+	case BotTaskStatusFailed:
+		statusLabel = "执行失败"
+	case BotTaskStatusArchived:
+		statusLabel = "已归档"
+	}
+	if eventKind == "result_done" {
+		return fmt.Sprintf("任务 #%d「%s」结果：%s", task.ID, label, statusLabel)
+	}
+	if eventKind == "result_failed" {
+		return fmt.Sprintf("任务 #%d「%s」结果：%s", task.ID, label, statusLabel)
+	}
+	return fmt.Sprintf("任务 #%d「%s」进展：%s", task.ID, label, statusLabel)
+}
+
+// SendBotAutomationIMForBot prefers this Bot's enabled chat bindings over the
+// owner's legacy im_bot_chats, falling back when no binding matches the target.
+func (s *IMBotService) SendBotAutomationIMForBot(ctx context.Context, owner OwnerRef, botID int64, target BotAutomationIMTarget, text string, buttons []imbot.Button) (int, error) {
+	if s == nil || s.bots == nil {
+		return s.SendBotAutomationIM(ctx, owner, target, text, buttons)
+	}
+	if err := normalizeOwner(owner); err != nil {
+		return 0, err
+	}
+	bot, err := s.bots.GetBot(ctx, owner, botID)
+	if err != nil {
+		return 0, err
+	}
+	all, err := s.bots.ListBotChatBindings(ctx, owner, bot.ID)
+	if err != nil {
+		return 0, err
+	}
+	var targets []store.BotChatBinding
+	for _, b := range all {
+		if b.Enabled == 0 {
+			continue
+		}
+		if target.ChatID > 0 && b.ID != target.ChatID {
+			continue
+		}
+		if target.ChannelID > 0 && b.ChannelID != target.ChannelID {
+			continue
+		}
+		targets = append(targets, b)
+	}
+	if len(targets) == 0 {
+		return s.SendBotAutomationIM(ctx, owner, target, text, buttons)
+	}
+	return s.sendToBotBindings(ctx, owner, bot, targets, text, buttons)
+}

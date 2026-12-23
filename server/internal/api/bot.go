@@ -313,6 +313,18 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusForbidden, "BOT_ASSET_INTERNAL_CONTEXT_REQUIRED", err.Error())
 	case errors.Is(err, service.ErrBotProjectNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_PROJECT_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotChatBindingNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_CHAT_BINDING_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotChatBindingChannelMissing):
+		RespondError(c, http.StatusNotFound, "BOT_CHAT_BINDING_CHANNEL_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotChatBindingDuplicate):
+		RespondError(c, http.StatusConflict, "BOT_CHAT_BINDING_DUPLICATE", err.Error())
+	case errors.Is(err, service.ErrBotChatBindingUnauthorized):
+		RespondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+	case errors.Is(err, service.ErrBotChatBindingPurposeInvalid),
+		errors.Is(err, service.ErrBotChatBindingInvalidTarget),
+		errors.Is(err, service.ErrBotChatBindingAllowlist):
+		RespondError(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 	case errors.Is(err, service.ErrForbidden), errors.Is(err, service.ErrBotOwnerMismatch), errors.Is(err, service.ErrBotInvalidOwner):
 		RespondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
 	case errors.Is(err, service.ErrBotInvalidProject):

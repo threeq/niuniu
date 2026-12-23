@@ -162,6 +162,11 @@ func (d *IMBotDispatcher) handle(ev event.OutputEvent, stop <-chan struct{}) {
 	}
 	pctx, err := d.q.GetProjectContextByWorkspace(ctx, ev.WorkspaceId)
 	if err != nil {
+		// Bot workspaces (main conversation / Bot tasks) have no issue-project
+		// context. Route their notifications through Bot chat bindings instead.
+		if d.handleBotWorkspaceEvent(ctx, ev) {
+			return
+		}
 		return // workspace not resolvable to a project (e.g. assistant scratch)
 	}
 	issueID := int64(0)
@@ -205,6 +210,65 @@ func (d *IMBotDispatcher) handle(ev event.OutputEvent, stop <-chan struct{}) {
 		// dropped reply for several.
 		d.enqueueSend(tg, adapter, cred, msg, stop)
 	}
+}
+
+// handleBotWorkspaceEvent routes events for Bot-owned workspaces (hidden main
+// conversation or Bot task workspaces) to the Bot's chat bindings. Task
+// completion/failure also updates the task status and pushes the result to the
+// notify bindings (plus the originating task binding stored in metadata).
+func (d *IMBotDispatcher) handleBotWorkspaceEvent(ctx context.Context, ev event.OutputEvent) bool {
+	if d.svc == nil || d.svc.bots == nil {
+		return false
+	}
+	wsRef := sql.NullInt64{Int64: ev.WorkspaceId, Valid: true}
+	if task, terr := d.q.GetBotTaskByWorkspace(ctx, wsRef); terr == nil {
+		bot, berr := d.q.GetBot(ctx, task.BotID)
+		if berr != nil || bot.OwnerType != task.OwnerType || bot.OwnerID != task.OwnerID {
+			return false
+		}
+		owner := OwnerRef{Type: bot.OwnerType, ID: bot.OwnerID}
+		eventKind := ""
+		switch ev.Type {
+		case event.EventAgentDone:
+			if updated, uerr := d.q.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{Status: BotTaskStatusDone, ID: task.ID}); uerr == nil {
+				task = updated
+			}
+			eventKind = "result_done"
+		case event.EventAgentFailed:
+			if updated, uerr := d.q.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{Status: BotTaskStatusFailed, ID: task.ID}); uerr == nil {
+				task = updated
+			}
+			eventKind = "result_failed"
+		}
+		text, buttons := renderOutbound(ev, task.ID, task.Title)
+		if text == "" {
+			return true
+		}
+		bindings := d.svc.botTaskNotificationBindings(ctx, owner, bot, &task)
+		if len(bindings) > 0 {
+			if _, serr := d.svc.sendToBotBindings(ctx, owner, bot, bindings, text, buttons); serr != nil {
+				slog.Warn("imbot: bot task result push failed", "bot", bot.ID, "task", task.ID, "event", eventKind, "error", serr)
+			}
+		}
+		return true
+	}
+	bot, berr := d.q.GetBotByMainWorkspace(ctx, wsRef)
+	if berr != nil {
+		return false
+	}
+	owner := OwnerRef{Type: bot.OwnerType, ID: bot.OwnerID}
+	bindings, err := d.svc.botBindingsForPurpose(ctx, owner, bot.ID, BotChatBindingPurposeMain)
+	if err != nil || len(bindings) == 0 {
+		return true
+	}
+	text, buttons := renderOutbound(ev, 0, bot.Name)
+	if text == "" {
+		return true
+	}
+	if _, serr := d.svc.sendToBotBindings(ctx, owner, bot, bindings, text, buttons); serr != nil {
+		slog.Warn("imbot: bot main conversation push failed", "bot", bot.ID, "error", serr)
+	}
+	return true
 }
 
 // --- outbound send with retry (issue #681) -----------------------------------

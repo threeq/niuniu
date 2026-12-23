@@ -1820,6 +1820,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	}
 	s.imbotSvc = service.NewIMBotService(s.queries, db, keyring, s.authzSvc, imbotAdapters)
 	s.imbotSvc.SetEventBus(s.eventBus)
+	s.imbotSvc.SetBotService(s.botSvc)
+	s.imbotSvc.SetBotApprovalService(s.askUserService)
+	s.botSvc.SetTaskNotifier(s.imbotSvc)
 	s.botAutomationSvc.SetIMDeliverer(s.imbotSvc)
 	// Rollback switch for the per-chat agent_mode → intake_mode migration (§7.1).
 	s.imbotSvc.SetIntakeLegacyChatMode(s.cfg.Intake.LegacyChatMode)

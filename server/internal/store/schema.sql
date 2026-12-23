@@ -2736,6 +2736,28 @@ CREATE INDEX IF NOT EXISTS idx_bot_memories_dedup ON bot_memories(bot_id, scope,
 CREATE INDEX IF NOT EXISTS idx_bot_memories_superseded ON bot_memories(superseded_by);
 CREATE INDEX IF NOT EXISTS idx_bot_memories_owner ON bot_memories(owner_type, owner_id);
 
+-- Bot IM chat bindings (design 2026-12-23 section 9 and 10.1). A binding
+-- attaches a Bot to an existing imbot channel/chat/thread with a purpose
+-- (main / task / notify), optional default project, actor allowlist and
+-- enabled flag. Owner isolation is derived through the owning Bot and the
+-- channel owner; credentials remain on im_bot_channels only.
+CREATE TABLE IF NOT EXISTS bot_chat_bindings (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id             INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    channel_id         INTEGER NOT NULL REFERENCES im_bot_channels(id) ON DELETE CASCADE,
+    external_chat_id   TEXT NOT NULL DEFAULT '',
+    external_thread_id TEXT NOT NULL DEFAULT '',
+    purpose            TEXT NOT NULL DEFAULT 'main' CHECK (purpose IN ('main','task','notify')),
+    default_project_id INTEGER DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    allowlist          TEXT NOT NULL DEFAULT '[]',
+    enabled            INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    created_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(bot_id, channel_id, external_chat_id, external_thread_id, purpose)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_bot ON bot_chat_bindings(bot_id);
+CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_channel ON bot_chat_bindings(channel_id, external_chat_id);
+
 -- Bot operational assets, version history and append-only audit trail
 -- (design 2026-12-23 section 7 and 10.1). Bot asset kinds are partitioned
 -- into locked identity (soul_core, owner-only) and mutable operational

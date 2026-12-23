@@ -233,6 +233,20 @@ type BotAutomationRun struct {
 	UpdatedAt      time.Time     `json:"updated_at"`
 }
 
+type BotChatBinding struct {
+	ID               int64         `json:"id"`
+	BotID            int64         `json:"bot_id"`
+	ChannelID        int64         `json:"channel_id"`
+	ExternalChatID   string        `json:"external_chat_id"`
+	ExternalThreadID string        `json:"external_thread_id"`
+	Purpose          string        `json:"purpose"`
+	DefaultProjectID sql.NullInt64 `json:"default_project_id"`
+	Allowlist        string        `json:"allowlist"`
+	Enabled          int64         `json:"enabled"`
+	CreatedAt        time.Time     `json:"created_at"`
+	UpdatedAt        time.Time     `json:"updated_at"`
+}
+
 type BotMemory struct {
 	ID            int64         `json:"id"`
 	BotID         int64         `json:"bot_id"`
