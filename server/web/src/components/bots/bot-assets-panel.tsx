@@ -1,0 +1,394 @@
+import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { GitBranch, History, Lock, RotateCcw, Save, ShieldAlert } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
+  useApproveBotAssetVersion,
+  useBotAssetVersions,
+  useBotAssets,
+  useBotAuditEvents,
+  useBotPendingAssetVersions,
+  useCreateBotAsset,
+  useRejectBotAssetVersion,
+  useRollbackBotAsset,
+  useUpdateBotAsset,
+} from '@/lib/hooks/use-bots';
+import { botAssetApi } from '@/lib/bot-api';
+import type { BotAsset, BotAssetKind } from '@/types/bot';
+
+const ASSET_KINDS: BotAssetKind[] = [
+  'soul_learned',
+  'skill',
+  'sop',
+  'working_policy',
+  'prompt_template',
+  'automation_draft',
+  'ops_config',
+  'soul_core',
+];
+
+function outcomeClass(outcome: string): string {
+  if (outcome === 'denied') return 'bg-destructive/10 text-destructive';
+  if (outcome === 'pending') return 'bg-warning/10 text-warning';
+  return 'bg-success/10 text-success';
+}
+
+export function BotAssetsPanel({ botId }: { botId: number | string }) {
+  const { t } = useTranslation('bots');
+  const { data: assets, isLoading } = useBotAssets(botId);
+  const { data: pending } = useBotPendingAssetVersions(botId);
+  const { data: audit } = useBotAuditEvents(botId);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [draft, setDraft] = useState('');
+  const [diffById, setDiffById] = useState<Record<number, string>>({});
+  const [newKind, setNewKind] = useState<BotAssetKind>('soul_learned');
+  const [newKey, setNewKey] = useState('');
+  const [newContent, setNewContent] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
+
+  const createAsset = useCreateBotAsset(botId);
+  const updateAsset = useUpdateBotAsset(botId);
+  const rollbackAsset = useRollbackBotAsset(botId);
+  const approveVersion = useApproveBotAssetVersion(botId);
+  const rejectVersion = useRejectBotAssetVersion(botId);
+  const versionsQuery = useBotAssetVersions(botId, selectedId ?? undefined);
+
+  const selected = useMemo(
+    () => (assets ?? []).find((a) => a.id === selectedId) ?? null,
+    [assets, selectedId],
+  );
+
+  const selectAsset = (asset: BotAsset) => {
+    setSelectedId(asset.id);
+    setDraft(asset.content);
+  };
+
+  const handleSave = async () => {
+    if (!selected) return;
+    try {
+      await updateAsset.mutateAsync({
+        assetId: selected.id,
+        content: draft,
+        base_version: selected.current_version,
+      });
+      toast.success(t('asset.saved'));
+    } catch (err) {
+      toast.error(`${t('asset.saveFailed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleRollback = async (asset: BotAsset, version: number) => {
+    try {
+      await rollbackAsset.mutateAsync({ assetId: asset.id, version });
+      toast.success(t('asset.rolledBack', { version }));
+    } catch (err) {
+      toast.error(`${t('asset.rollbackFailed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleShowDiff = async (asset: BotAsset, version: number) => {
+    try {
+      const res = await botAssetApi.diff(botId, asset.id, version - 1, version);
+      setDiffById((prev) => ({ ...prev, [version]: res.diff || t('asset.noDiff') }));
+    } catch (err) {
+      toast.error(`${t('asset.diffFailed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleCreate = async () => {
+    try {
+      const res = await createAsset.mutateAsync({
+        kind: newKind,
+        key: newKey || 'default',
+        content: newContent,
+      });
+      toast.success(t('asset.created'));
+      setNewKey('');
+      setNewContent('');
+      setShowCreate(false);
+      if (res.asset) setSelectedId(res.asset.id);
+    } catch (err) {
+      toast.error(`${t('asset.createFailed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleApprove = async (versionId: number) => {
+    try {
+      await approveVersion.mutateAsync(versionId);
+      toast.success(t('asset.approved'));
+    } catch (err) {
+      toast.error(`${t('asset.approveFailed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleReject = async (versionId: number) => {
+    try {
+      await rejectVersion.mutateAsync({ versionId, reason: t('asset.rejectedReason') });
+      toast.success(t('asset.rejected'));
+    } catch (err) {
+      toast.error(`${t('asset.rejectFailed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  return (
+    <div className="mt-4 flex flex-col gap-4" data-testid="bot-assets-panel">
+      {(pending ?? []).length > 0 && (
+        <section className="flex flex-col gap-2 rounded-md border border-warning/40 bg-warning/5 p-2">
+          <h4 className="flex items-center gap-1 text-xs font-semibold text-foreground">
+            <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+            {t('asset.pendingTitle')}
+          </h4>
+          {(pending ?? []).map((v) => (
+            <div key={v.id} className="flex flex-col gap-1 border-t pt-2 text-xs">
+              <span className="font-medium text-foreground">
+                {v.summary || `v${v.version}`}
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                {t('asset.source', { source: v.source_type })} · {v.source_ref || '—'}
+              </span>
+              <pre className="max-h-24 overflow-auto whitespace-pre-wrap rounded bg-muted p-1 text-[11px] text-foreground">
+                {v.diff || v.content}
+              </pre>
+              <div className="flex gap-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 text-xs"
+                  disabled={approveVersion.isPending}
+                  onClick={() => void handleApprove(v.id)}
+                >
+                  {t('asset.approve')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs"
+                  disabled={rejectVersion.isPending}
+                  onClick={() => void handleReject(v.id)}
+                >
+                  {t('asset.reject')}
+                </Button>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      <section className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <h4 className="text-xs font-semibold text-foreground">{t('asset.title')}</h4>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            onClick={() => setShowCreate((v) => !v)}
+          >
+            {t('asset.new')}
+          </Button>
+        </div>
+
+        {showCreate && (
+          <div className="flex flex-col gap-2 rounded-md border p-2">
+            <Select value={newKind} onValueChange={(v) => setNewKind(v as BotAssetKind)}>
+              <SelectTrigger className="h-8 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ASSET_KINDS.map((kind) => (
+                  <SelectItem key={kind} value={kind} className="text-xs">
+                    {t(`asset.kindLabel.${kind}`)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input
+              value={newKey}
+              onChange={(e) => setNewKey(e.target.value)}
+              placeholder={t('asset.keyPlaceholder')}
+              className="h-8 text-xs"
+            />
+            <Textarea
+              value={newContent}
+              onChange={(e) => setNewContent(e.target.value)}
+              placeholder={t('asset.contentPlaceholder')}
+              className="min-h-20 text-xs"
+            />
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 text-xs"
+              disabled={!newContent.trim() || createAsset.isPending}
+              onClick={() => void handleCreate()}
+            >
+              {t('asset.create')}
+            </Button>
+          </div>
+        )}
+
+        {isLoading ? (
+          <p className="text-xs text-muted-foreground">{t('asset.loading')}</p>
+        ) : (assets ?? []).length === 0 ? (
+          <p className="text-xs text-muted-foreground">{t('asset.empty')}</p>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {(assets ?? []).map((asset) => (
+              <button
+                key={asset.id}
+                type="button"
+                onClick={() => selectAsset(asset)}
+                className={`flex items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs ${
+                  selectedId === asset.id ? 'bg-brand-soft text-brand' : 'hover:bg-accent'
+                }`}
+              >
+                {asset.locked ? (
+                  <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                ) : (
+                  <GitBranch className="h-3 w-3 shrink-0" aria-hidden="true" />
+                )}
+                <span className="min-w-0 flex-1 truncate">
+                  {t(`asset.kindLabel.${asset.kind}`)} · {asset.key}
+                </span>
+                <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
+                  v{asset.current_version}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {selected && (
+        <section className="flex flex-col gap-2 border-t pt-3">
+          <div className="flex items-center gap-1 text-xs">
+            <h4 className="min-w-0 flex-1 truncate font-semibold text-foreground">
+              {t(`asset.kindLabel.${selected.kind}`)} · {selected.key}
+            </h4>
+            {selected.locked && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-muted px-1 py-px text-[10px] text-muted-foreground">
+                <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                {t('asset.locked')}
+              </span>
+            )}
+            <span className="font-mono text-[11px] text-muted-foreground">
+              v{selected.current_version}
+            </span>
+          </div>
+          <Textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            className="min-h-28 text-xs"
+            aria-label={t('asset.contentLabel')}
+          />
+          <div className="flex gap-1">
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 gap-1 text-xs"
+              disabled={!draft.trim() || draft === selected.content || updateAsset.isPending}
+              onClick={() => void handleSave()}
+            >
+              <Save className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('asset.save')}
+            </Button>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <h5 className="flex items-center gap-1 text-xs font-semibold text-foreground">
+              <History className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('asset.versions')}
+            </h5>
+            {(versionsQuery.data ?? []).map((v) => (
+              <div key={v.id} className="flex flex-col gap-1 border-b pb-1.5 text-xs">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono tabular-nums text-muted-foreground">
+                    v{v.version}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-foreground">
+                    {v.summary || v.status}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {v.author} · {v.source_type}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <span className="text-[10px] text-muted-foreground">
+                    {v.status} · {v.eval_status}
+                  </span>
+                  <span className="flex-1" />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => void handleShowDiff(selected, v.version)}
+                  >
+                    {t('asset.viewDiff')}
+                  </Button>
+                  {v.status === 'applied' && v.version !== selected.current_version && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-6 gap-1 px-2 text-[11px]"
+                      disabled={rollbackAsset.isPending}
+                      onClick={() => void handleRollback(selected, v.version)}
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      {t('asset.rollback')}
+                    </Button>
+                  )}
+                </div>
+                {diffById[v.version] && (
+                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded bg-muted p-1 text-[10px] text-foreground">
+                    {diffById[v.version]}
+                  </pre>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="flex flex-col gap-2 border-t pt-3">
+        <h4 className="text-xs font-semibold text-foreground">{t('asset.auditTitle')}</h4>
+        {(audit ?? []).length === 0 ? (
+          <p className="text-xs text-muted-foreground">{t('asset.auditEmpty')}</p>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            {(audit ?? []).slice(0, 20).map((ev) => (
+              <div key={ev.id} className="flex flex-col gap-0.5 border-b pb-1 text-[11px]">
+                <div className="flex items-center gap-1.5">
+                  <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+                    {t(`asset.eventType.${ev.event_type}`, { defaultValue: ev.event_type })}
+                  </span>
+                  <span className={`rounded px-1 py-px text-[10px] ${outcomeClass(ev.outcome)}`}>
+                    {t(`asset.outcome.${ev.outcome}`, { defaultValue: ev.outcome })}
+                  </span>
+                </div>
+                <span className="text-muted-foreground">
+                  {ev.actor} · {ev.source_type} · {ev.source_ref || '—'}
+                  {ev.reason ? ` · ${ev.reason}` : ''}
+                </span>
+                <span className="text-[10px] text-muted-foreground">
+                  {new Date(ev.created_at).toLocaleString()}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

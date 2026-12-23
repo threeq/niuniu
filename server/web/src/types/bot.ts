@@ -161,3 +161,123 @@ export function parseBotSettings(raw: unknown): BotSettings {
 }
 
 export const BOT_SETTING_KEYS = ['template', 'cli_type', 'model', 'soul', 'language'] as const;
+
+export type BotAssetKind =
+  | 'soul_core'
+  | 'soul_learned'
+  | 'skill'
+  | 'sop'
+  | 'working_policy'
+  | 'prompt_template'
+  | 'automation_draft'
+  | 'ops_config';
+
+export interface BotAssetEvalCase {
+  input?: string;
+  expect_contains?: string[];
+  must_not_contain?: string[];
+}
+
+export interface BotAsset {
+  id: number;
+  bot_id: number;
+  owner_type: string;
+  owner_id: number;
+  kind: BotAssetKind;
+  key: string;
+  name: string;
+  description: string;
+  content: string;
+  scope: string;
+  project_id: number | null;
+  status: string;
+  locked: boolean;
+  current_version: number;
+  eval_cases: BotAssetEvalCase[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BotAssetVersion {
+  id: number;
+  asset_id: number;
+  bot_id: number;
+  version: number;
+  content: string;
+  diff: string;
+  summary: string;
+  author: string;
+  source_type: string;
+  source_ref: string;
+  base_version: number;
+  status: string;
+  eval_status: string;
+  eval_result: string;
+  created_at: string;
+}
+
+export interface BotAuditEvent {
+  id: number;
+  bot_id: number;
+  owner_type: string;
+  owner_id: number;
+  event_type: string;
+  actor: string;
+  source_type: string;
+  source_ref: string;
+  asset_id: number | null;
+  asset_kind: string;
+  asset_key: string;
+  version: number;
+  outcome: string;
+  reason: string;
+  details: string;
+  created_at: string;
+}
+
+export interface BotAssetModifyResponse {
+  asset?: BotAsset;
+  version: BotAssetVersion;
+  pending: boolean;
+  audit_event: BotAuditEvent;
+}
+
+export interface BotAssetDiffResponse {
+  asset_id: number;
+  from_version: number;
+  to_version: number;
+  from_content: string;
+  to_content: string;
+  diff: string;
+}
+
+export type BotMemoryScope = 'bot' | 'project' | 'user' | 'run';
+
+export interface BotMemory {
+  id: number;
+  bot_id: number;
+  owner_type: string;
+  owner_id: number;
+  scope: BotMemoryScope;
+  scope_id: number;
+  kind: string;
+  content: string;
+  confidence: number;
+  source_type: string;
+  source_ref: string;
+  credential_ref: string;
+  version: number;
+  superseded_by: number | null;
+  expires_at: string | null;
+  expired_at: string | null;
+  last_used_at: string | null;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BotMemoryWriteResponse {
+  memory: BotMemory;
+  deduplicated: boolean;
+  superseded_id?: number;
+}

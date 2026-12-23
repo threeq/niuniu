@@ -47,6 +47,8 @@ import {
   BotTaskTypeBadge,
 } from './bot-badge';
 import { BotFormDialog } from './bot-form-dialog';
+import { BotAssetsPanel } from './bot-assets-panel';
+import { BotMemoryPanel } from './bot-memory-panel';
 import { CreateBotTaskDialog } from './create-bot-task-dialog';
 
 type RailPanel = 'overview' | 'tasks' | 'memory' | 'automation' | 'connections' | 'runs' | 'versions' | null;
@@ -348,7 +350,33 @@ export function BotRightRail({ bot, isMain = false, className }: BotRightRailPro
       </Sheet>
 
       <Sheet
-        open={panel === 'memory' || panel === 'automation' || panel === 'connections' || panel === 'versions'}
+        open={panel === 'memory'}
+        onOpenChange={(open) => setPanel(open ? 'memory' : null)}
+      >
+        <SheetContent side="right" className="w-4/5 max-w-md overflow-y-auto">
+          <SheetHeader>
+            <SheetTitle>{t('rail.memory')}</SheetTitle>
+            <SheetDescription>{t('memory.description')}</SheetDescription>
+          </SheetHeader>
+          <BotMemoryPanel botId={bot.id} />
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={panel === 'versions'}
+        onOpenChange={(open) => setPanel(open ? 'versions' : null)}
+      >
+        <SheetContent side="right" className="w-4/5 max-w-lg overflow-y-auto">
+          <SheetHeader>
+            <SheetTitle>{t('rail.versions')}</SheetTitle>
+            <SheetDescription>{t('asset.description')}</SheetDescription>
+          </SheetHeader>
+          <BotAssetsPanel botId={bot.id} />
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={panel === 'automation' || panel === 'connections'}
         onOpenChange={(open) => setPanel(open ? panel : null)}
       >
         <SheetContent side="right" className="w-4/5 max-w-sm">
@@ -359,10 +387,8 @@ export function BotRightRail({ bot, isMain = false, className }: BotRightRailPro
             <SheetDescription>{t('rail.placeholder')}</SheetDescription>
           </SheetHeader>
           <p className="mt-4 text-sm text-muted-foreground">
-            {panel === 'memory' && t('rail.memoryPlaceholder')}
             {panel === 'automation' && t('rail.automationPlaceholder')}
             {panel === 'connections' && t('rail.connectionsPlaceholder')}
-            {panel === 'versions' && t('rail.versionsPlaceholder')}
           </p>
         </SheetContent>
       </Sheet>

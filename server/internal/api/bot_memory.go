@@ -287,7 +287,8 @@ func (h *BotHandler) DeleteMemory(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := svc.Delete(c.Request.Context(), owner, botID, memoryID); err != nil {
+	confirmed := c.Query("confirm") == "1" || c.Query("confirm") == "true"
+	if err := svc.DeleteWithConfirmation(c.Request.Context(), owner, botID, memoryID, confirmed); err != nil {
 		writeBotError(c, err)
 		return
 	}

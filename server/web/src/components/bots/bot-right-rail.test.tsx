@@ -13,13 +13,29 @@ const railData = vi.hoisted(() => ({
   projects: [{ bot_id: 1, project_id: 3, is_default: true, role: 'member', created_at: '', project_name: '项目 A' }],
   tasks: [] as BotTask[],
   runs: [] as unknown[],
+  assets: [] as unknown[],
+  memories: [] as unknown[],
 }));
+
+const noopMutation = () => ({ mutateAsync: vi.fn(), isPending: false });
 
 vi.mock('@/lib/hooks/use-bots', () => ({
   useBotProjects: () => ({ data: railData.projects }),
   useBotTasks: () => ({ data: railData.tasks }),
   useBotRuns: () => ({ data: railData.runs }),
-  useResetBotMain: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useResetBotMain: () => noopMutation(),
+  useBotAssets: () => ({ data: railData.assets, isLoading: false }),
+  useBotAssetVersions: () => ({ data: [], isLoading: false }),
+  useBotPendingAssetVersions: () => ({ data: [] }),
+  useBotAuditEvents: () => ({ data: [] }),
+  useBotMemories: () => ({ data: railData.memories, isLoading: false }),
+  useCreateBotAsset: () => noopMutation(),
+  useUpdateBotAsset: () => noopMutation(),
+  useRollbackBotAsset: () => noopMutation(),
+  useApproveBotAssetVersion: () => noopMutation(),
+  useRejectBotAssetVersion: () => noopMutation(),
+  useCreateBotMemory: () => noopMutation(),
+  useDeleteBotMemory: () => noopMutation(),
 }));
 
 vi.mock('./bot-form-dialog', () => ({
@@ -58,6 +74,8 @@ describe('BotRightRail', () => {
     vi.clearAllMocks();
     railData.tasks = [];
     railData.runs = [];
+    railData.assets = [];
+    railData.memories = [];
   });
 
   it('offers overview and placeholder navigation entries', async () => {
@@ -82,14 +100,43 @@ describe('BotRightRail', () => {
     expect(screen.getByRole('button', { name: '重置主对话上下文' })).toBeInTheDocument();
   });
 
-  it('shows a placeholder for phase-2 memory navigation', async () => {
+  it('opens the memory panel', async () => {
     const BotRightRail = await importRail();
     renderRail(<BotRightRail bot={bot} isMain />);
 
     fireEvent.click(screen.getByRole('button', { name: '记忆' }));
-    await waitFor(() =>
-      expect(screen.getByText('记忆管理将在 Phase 2 开放。')).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByText('暂无生效记忆。')).toBeInTheDocument());
+  });
+
+  it('opens the operational asset panel with versions and audit log', async () => {
+    railData.assets = [
+      {
+        id: 7,
+        bot_id: 1,
+        owner_type: 'user',
+        owner_id: 1,
+        kind: 'soul_learned',
+        key: 'default',
+        name: 'default',
+        description: '',
+        content: '回答保持简洁',
+        scope: 'bot',
+        project_id: null,
+        status: 'active',
+        locked: false,
+        current_version: 2,
+        eval_cases: [],
+        created_at: '',
+        updated_at: '',
+      },
+    ];
+    const BotRightRail = await importRail();
+    renderRail(<BotRightRail bot={bot} isMain />);
+
+    fireEvent.click(screen.getByRole('button', { name: '版本' }));
+    await waitFor(() => expect(screen.getByText('运营层资产')).toBeInTheDocument());
+    expect(screen.getByText('SOUL-learned · default')).toBeInTheDocument();
+    expect(screen.getByText('自修改日志')).toBeInTheDocument();
   });
 
   it('lists tasks in the tasks panel', async () => {

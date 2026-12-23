@@ -63,6 +63,7 @@ type Server struct {
 	botSvc                  *service.BotService
 	botMemorySvc            *service.BotMemoryService
 	botContextSvc           *service.BotContextService
+	botAssetSvc             *service.BotAssetService
 	projectBlueprintSvc     *service.ProjectBlueprintService
 	repositorySvc           *service.RepositoryService
 	issueActivitySvc        *service.IssueActivityService
@@ -521,7 +522,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.projectSvc = service.NewProjectService(s.queries, db, s.notifyHub, authz)
 	s.botSvc = service.NewBotService(s.queries, db, authz)
 	s.botMemorySvc = service.NewBotMemoryService(s.queries, db)
+	s.botAssetSvc = service.NewBotAssetService(s.queries, db)
 	s.botContextSvc = service.NewBotContextService(s.queries, s.botMemorySvc)
+	s.botContextSvc.SetAssetResolver(s.botAssetSvc.ContextResolver())
 	s.repositorySvc = service.NewRepositoryService(s.queries, db, authz, s.cfg.DataDir)
 	s.issueActivitySvc = service.NewIssueActivityService(s.queries)
 	s.issueChecklistSvc = service.NewIssueChecklistService(s.queries)
@@ -776,6 +779,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botHandler.Proxy = s.agentProxy
 	s.botHandler.Memories = s.botMemorySvc
 	s.botHandler.Context = s.botContextSvc
+	s.botHandler.Assets = s.botAssetSvc
 	s.repositoryHandler = api.NewRepositoryHandler(s.repositorySvc)
 	s.repositoryHandler.Authz = authz
 	s.repositoryHandler.DB = db
@@ -2011,6 +2015,10 @@ func (s *Server) Shutdown() {
 }
 
 // Engine returns the Gin engine for testing purposes
+// BotAssetSvc exposes the operational-layer asset service for in-process
+// internal callers and tests that need to mint a signed Bot/Owner/Run context.
+func (s *Server) BotAssetSvc() *service.BotAssetService { return s.botAssetSvc }
+
 func (s *Server) Engine() *gin.Engine {
 	return s.engine
 }

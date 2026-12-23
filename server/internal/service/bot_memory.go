@@ -15,6 +15,8 @@ import (
 )
 
 const (
+	BotMemoryKindCore = "core"
+
 	BotMemoryScopeBot     = "bot"
 	BotMemoryScopeProject = "project"
 	BotMemoryScopeUser    = "user"
@@ -53,6 +55,8 @@ var (
 	ErrBotMemoryInvalidState      = errors.New("bot memory is not active")
 	ErrBotMemoryInvalidSourceRef  = errors.New("bot memory source reference is too long")
 	ErrBotMemoryInvalidExpiry     = errors.New("invalid bot memory expiry")
+	ErrBotMemoryProtected         = errors.New("core bot memory is protected and cannot be modified")
+	ErrBotMemoryDeleteConfirm     = errors.New("deleting a user-scope memory requires owner confirmation")
 )
 
 // BotMemoryService owns the four-scope Bot memory store: bot / project /
@@ -514,6 +518,9 @@ func (s *BotMemoryService) Update(ctx context.Context, owner OwnerRef, botID, me
 	if err != nil {
 		return store.BotMemory{}, err
 	}
+	if cur.Kind == BotMemoryKindCore {
+		return store.BotMemory{}, ErrBotMemoryProtected
+	}
 	now := time.Now()
 	if !botMemoryActive(cur, now) {
 		return store.BotMemory{}, ErrBotMemoryInvalidState
@@ -604,16 +611,30 @@ func (s *BotMemoryService) Get(ctx context.Context, owner OwnerRef, botID, memor
 	return s.getMemoryForBot(ctx, owner, botID, memoryID)
 }
 
-// Delete soft-deletes a single memory. Ownership and Bot isolation are
-// enforced before the row is touched.
-func (s *BotMemoryService) Delete(ctx context.Context, owner OwnerRef, botID, memoryID int64) error {
+// DeleteWithConfirmation soft-deletes a single memory. Core memories are
+// immutable to Bot/automation paths; deleting a user-scope memory requires the
+// owner to confirm explicitly.
+func (s *BotMemoryService) DeleteWithConfirmation(ctx context.Context, owner OwnerRef, botID, memoryID int64, confirmed bool) error {
 	if _, err := s.getBotForOwner(ctx, owner, botID); err != nil {
 		return err
 	}
-	if _, err := s.getMemoryForBot(ctx, owner, botID, memoryID); err != nil {
+	cur, err := s.getMemoryForBot(ctx, owner, botID, memoryID)
+	if err != nil {
 		return err
 	}
+	if cur.Kind == BotMemoryKindCore {
+		return ErrBotMemoryProtected
+	}
+	if cur.Scope == BotMemoryScopeUser && !confirmed {
+		return ErrBotMemoryDeleteConfirm
+	}
 	return s.q.DeleteBotMemory(ctx, memoryID)
+}
+
+// Delete soft-deletes a single memory. Ownership and Bot isolation are
+// enforced before the row is touched.
+func (s *BotMemoryService) Delete(ctx context.Context, owner OwnerRef, botID, memoryID int64) error {
+	return s.DeleteWithConfirmation(ctx, owner, botID, memoryID, true)
 }
 
 // List returns memories for a Bot, filtered in Go so the API can expose active

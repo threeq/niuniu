@@ -20,7 +20,7 @@ func (s *Server) setupRoutes() {
 	s.engine.Use(cors.New(cors.Config{
 		AllowOriginFunc: func(origin string) bool { return true },
 		AllowMethods:    []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowHeaders:    []string{"Origin", "Content-Type", "Authorization"},
+		AllowHeaders:    []string{"Origin", "Content-Type", "Authorization", "X-Niuniu-Internal-Token"},
 		ExposeHeaders:   []string{"X-API-Version", "X-Min-Client-Version"},
 		MaxAge:          12 * time.Hour,
 	}))
@@ -33,6 +33,12 @@ func (s *Server) setupRoutes() {
 	// channels never use it. The equivalent inbound entry to the stream long
 	// connection; the pairing-approval gate is the security boundary.
 	s.engine.POST("/api/imbot/webhook/:channelId", s.imbotHandler.Webhook)
+
+	// Controlled internal Bot configuration API (design 2026-12-23 section 7.3).
+	// Not mounted under the owner API: every request must carry a signed
+	// Bot/Owner/Run internal context token; external content and arbitrary tool
+	// input cannot produce one.
+	s.engine.POST("/api/internal/bots/:id/assets/modify", s.botHandler.InternalSelfModify)
 
 	// AI-onboarding credential submission (Epic #555 T3): one-time token is the
 	// sole authorization — mounted alongside the public webhook, OUTSIDE the
@@ -279,6 +285,10 @@ func (s *Server) setupRoutes() {
 		mcpGroup.GET("/spill/:id", s.spillHandler.MCPRead)
 
 		// Workspace tools
+		// Bot operational asset self-modification from a Bot conversation. Bot
+		// and owner are derived from the authenticated workspace; the server-
+		// side policy gate still enforces every lock and capability rule.
+		mcpGroup.POST("/workspaces/:id/bot/assets/modify", s.botHandler.MCPBotAssetSelfModify)
 		mcpGroup.GET("/workspaces/:id/team/blackboard", s.teamHandler.ListBlackboard)
 		mcpGroup.POST("/workspaces/:id/team/blackboard", s.teamHandler.WriteBlackboard)
 		mcpGroup.GET("/workspaces/:id/project-id", s.memoryHandler.GetWorkspaceProjectID)
@@ -759,6 +769,20 @@ func (s *Server) setupRoutes() {
 		bots.POST("/:id/memory-retrieve", s.botHandler.RetrieveMemories)
 		// Context Assembler preview / inspection.
 		bots.POST("/:id/context/assemble", s.botHandler.AssembleContext)
+		// Operational-layer assets, versions, audit and rollback (Phase 2).
+		bots.GET("/:id/assets", s.botHandler.ListAssets)
+		bots.POST("/:id/assets", s.botHandler.CreateAsset)
+		bots.GET("/:id/assets/:assetId", s.botHandler.GetAsset)
+		bots.PATCH("/:id/assets/:assetId", s.botHandler.UpdateAsset)
+		bots.GET("/:id/assets/:assetId/versions", s.botHandler.ListAssetVersions)
+		bots.GET("/:id/assets/:assetId/diff", s.botHandler.DiffAssetVersions)
+		bots.POST("/:id/assets/:assetId/rollback", s.botHandler.RollbackAsset)
+		bots.GET("/:id/asset-versions/pending", s.botHandler.ListPendingAssetVersions)
+		bots.GET("/:id/asset-versions/:versionId", s.botHandler.GetAssetVersion)
+		bots.POST("/:id/asset-versions/:versionId/approve", s.botHandler.ApprovePendingAssetVersion)
+		bots.POST("/:id/asset-versions/:versionId/reject", s.botHandler.RejectPendingAssetVersion)
+		bots.GET("/:id/audit-events", s.botHandler.ListAuditEvents)
+		bots.GET("/:id/audit-events/:eventId", s.botHandler.GetAuditEvent)
 	}
 
 	// Project routes

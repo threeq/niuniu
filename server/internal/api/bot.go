@@ -23,6 +23,9 @@ type BotHandler struct {
 	// the Context Assembler REST surface.
 	Memories *service.BotMemoryService
 	Context  *service.BotContextService
+	// Assets is the operational-layer asset, version, audit and policy-gate
+	// service (Phase 2).
+	Assets *service.BotAssetService
 	// Proxy is optional; when wired, ResetMain also tears down the live
 	// agentproxy session for the main workspace before clearing the DB state.
 	Proxy *agentproxy.AgentProxy
@@ -288,6 +291,18 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusNotFound, "BOT_RUN_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotMemoryNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_MEMORY_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotAssetNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_ASSET_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotAssetVersionNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_ASSET_VERSION_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotAssetAuditNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_AUDIT_EVENT_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotAssetLocked), errors.Is(err, service.ErrBotAssetOwnerOnly), errors.Is(err, service.ErrBotAssetTargetLocked):
+		RespondError(c, http.StatusForbidden, "BOT_ASSET_LOCKED", err.Error())
+	case errors.Is(err, service.ErrBotAssetPrivilegeEscalation):
+		RespondError(c, http.StatusForbidden, "BOT_ASSET_PRIVILEGE_ESCALATION", err.Error())
+	case errors.Is(err, service.ErrBotAssetUnverifiedContext), errors.Is(err, service.ErrBotAssetInvalidContext):
+		RespondError(c, http.StatusForbidden, "BOT_ASSET_INTERNAL_CONTEXT_REQUIRED", err.Error())
 	case errors.Is(err, service.ErrBotProjectNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_PROJECT_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrForbidden), errors.Is(err, service.ErrBotOwnerMismatch), errors.Is(err, service.ErrBotInvalidOwner):
@@ -312,10 +327,24 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusForbidden, "TERMINAL_TASK_AGENT_DISABLED", err.Error())
 	case errors.Is(err, service.ErrBotSensitiveSetting):
 		RespondError(c, http.StatusBadRequest, "SENSITIVE_SETTING_NOT_ALLOWED", err.Error())
+	case errors.Is(err, service.ErrBotMemoryProtected):
+		RespondError(c, http.StatusForbidden, "BOT_MEMORY_PROTECTED", err.Error())
+	case errors.Is(err, service.ErrBotMemoryDeleteConfirm):
+		RespondError(c, http.StatusConflict, "BOT_MEMORY_CONFIRM_REQUIRED", err.Error())
 	case errors.Is(err, service.ErrBotMemorySensitive):
 		RespondError(c, http.StatusBadRequest, "BOT_MEMORY_SENSITIVE", err.Error())
 	case errors.Is(err, service.ErrBotMemoryDuplicate):
 		RespondError(c, http.StatusConflict, "BOT_MEMORY_DUPLICATE", err.Error())
+	case errors.Is(err, service.ErrBotAssetVersionConflict):
+		RespondError(c, http.StatusConflict, "BOT_ASSET_VERSION_CONFLICT", err.Error())
+	case errors.Is(err, service.ErrBotAssetVersionNotPending), errors.Is(err, service.ErrBotAssetVersionNotApplied):
+		RespondError(c, http.StatusConflict, "BOT_ASSET_VERSION_CONFLICT", err.Error())
+	case errors.Is(err, service.ErrBotAssetEvalFailed):
+		RespondError(c, http.StatusUnprocessableEntity, "BOT_ASSET_EVAL_FAILED", err.Error())
+	case errors.Is(err, service.ErrBotAssetRateLimited):
+		RespondError(c, http.StatusTooManyRequests, "BOT_ASSET_RATE_LIMITED", err.Error())
+	case errors.Is(err, service.ErrBotAssetSensitive):
+		RespondError(c, http.StatusBadRequest, "BOT_ASSET_SENSITIVE", err.Error())
 	case errors.Is(err, service.ErrBotMemoryInvalidSupersede),
 		errors.Is(err, service.ErrBotMemorySupersedeMismatch),
 		errors.Is(err, service.ErrBotMemorySupersedeInactive),
@@ -346,7 +375,15 @@ func writeBotError(c *gin.Context, err error) {
 		errors.Is(err, service.ErrBotContextRunRequired),
 		errors.Is(err, service.ErrBotContextProjectMismatch),
 		errors.Is(err, service.ErrBotContextInvalidBudget),
-		errors.Is(err, service.ErrBotContextInvalidTask):
+		errors.Is(err, service.ErrBotContextInvalidTask),
+		errors.Is(err, service.ErrBotAssetInvalidKind),
+		errors.Is(err, service.ErrBotAssetInvalidKey),
+		errors.Is(err, service.ErrBotAssetContentRequired),
+		errors.Is(err, service.ErrBotAssetContentTooLong),
+		errors.Is(err, service.ErrBotAssetFieldNotAllowed),
+		errors.Is(err, service.ErrBotAssetInvalidSource),
+		errors.Is(err, service.ErrBotAssetInvalidAuthor),
+		errors.Is(err, service.ErrBotAssetInvalidEvalCases):
 		RespondError(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 	case errors.Is(err, service.ErrBotMainWorkspaceUnavailable):
 		InternalError(c, err)
@@ -920,6 +957,11 @@ func (h *BotHandler) CreateTaskRun(c *gin.Context) {
 		BadRequest(c, err.Error())
 		return
 	}
+	if req.AssetVersionDigest == "" && h.Assets != nil {
+		if digest, derr := h.Assets.BotAssetDigest(c.Request.Context(), owner, botID); derr == nil {
+			req.AssetVersionDigest = digest
+		}
+	}
 	run, err := h.svc.CreateBotRun(c.Request.Context(), service.CreateBotRunInput{
 		Owner:                 owner,
 		BotID:                 botID,
@@ -1024,6 +1066,11 @@ func (h *BotHandler) CreateRun(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		BadRequest(c, err.Error())
 		return
+	}
+	if req.AssetVersionDigest == "" && h.Assets != nil {
+		if digest, derr := h.Assets.BotAssetDigest(c.Request.Context(), owner, botID); derr == nil {
+			req.AssetVersionDigest = digest
+		}
 	}
 	run, err := h.svc.CreateBotRun(c.Request.Context(), service.CreateBotRunInput{
 		Owner:                 owner,

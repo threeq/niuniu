@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { botApi } from '@/lib/bot-api';
+import { botApi, botAssetApi, botMemoryApi } from '@/lib/bot-api';
 import type {
   CreateBotInput,
   CreateBotTaskInput,
@@ -230,6 +230,127 @@ export function useDeleteBotTask(botId: number | string) {
       qc.invalidateQueries({ queryKey: ['bot-tasks', String(botId)] });
       qc.invalidateQueries({ queryKey: BOTS_KEY });
       qc.invalidateQueries({ queryKey: ['workspaces'] });
+    },
+  });
+}
+
+export function useBotAssets(botId: number | string | undefined) {
+  return useQuery({
+    queryKey: ['bot-assets', String(botId ?? '')],
+    queryFn: () => botAssetApi.list(botId!),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+export function useBotAssetVersions(botId: number | string | undefined, assetId: number | undefined) {
+  return useQuery({
+    queryKey: ['bot-asset-versions', String(botId ?? ''), String(assetId ?? '')],
+    queryFn: () => botAssetApi.listVersions(botId!, assetId!),
+    enabled: botId !== undefined && botId !== '' && assetId !== undefined,
+    retry: 1,
+  });
+}
+
+export function useBotPendingAssetVersions(botId: number | string | undefined) {
+  return useQuery({
+    queryKey: ['bot-pending-versions', String(botId ?? '')],
+    queryFn: () => botAssetApi.listPending(botId!),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+export function useBotAuditEvents(botId: number | string | undefined) {
+  return useQuery({
+    queryKey: ['bot-audit', String(botId ?? '')],
+    queryFn: () => botAssetApi.listAudit(botId!, 100),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+export function useBotMemories(botId: number | string | undefined) {
+  return useQuery({
+    queryKey: ['bot-memories', String(botId ?? '')],
+    queryFn: () => botMemoryApi.list(botId!),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+function invalidateBotAssetQueries(qc: ReturnType<typeof useQueryClient>, botId: number | string) {
+  qc.invalidateQueries({ queryKey: ['bot-assets', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-asset-versions', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-pending-versions', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-audit', String(botId)] });
+}
+
+export function useCreateBotAsset(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Parameters<typeof botAssetApi.create>[1]) =>
+      botAssetApi.create(botId, input),
+    onSuccess: () => invalidateBotAssetQueries(qc, botId),
+  });
+}
+
+export function useUpdateBotAsset(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      assetId,
+      ...input
+    }: { assetId: number } & Parameters<typeof botAssetApi.update>[2]) =>
+      botAssetApi.update(botId, assetId, input),
+    onSuccess: () => invalidateBotAssetQueries(qc, botId),
+  });
+}
+
+export function useRollbackBotAsset(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ assetId, version, summary }: { assetId: number; version: number; summary?: string }) =>
+      botAssetApi.rollback(botId, assetId, version, summary),
+    onSuccess: () => invalidateBotAssetQueries(qc, botId),
+  });
+}
+
+export function useApproveBotAssetVersion(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (versionId: number) => botAssetApi.approve(botId, versionId),
+    onSuccess: () => invalidateBotAssetQueries(qc, botId),
+  });
+}
+
+export function useRejectBotAssetVersion(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ versionId, reason }: { versionId: number; reason?: string }) =>
+      botAssetApi.reject(botId, versionId, reason),
+    onSuccess: () => invalidateBotAssetQueries(qc, botId),
+  });
+}
+
+export function useCreateBotMemory(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Parameters<typeof botMemoryApi.create>[1]) =>
+      botMemoryApi.create(botId, input),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bot-memories', String(botId)] });
+    },
+  });
+}
+
+export function useDeleteBotMemory(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ memoryId, confirm = false }: { memoryId: number; confirm?: boolean }) =>
+      botMemoryApi.remove(botId, memoryId, confirm),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bot-memories', String(botId)] });
     },
   });
 }

@@ -2626,3 +2626,71 @@ CREATE INDEX IF NOT EXISTS idx_bot_memories_scope ON bot_memories(bot_id, scope,
 CREATE INDEX IF NOT EXISTS idx_bot_memories_dedup ON bot_memories(bot_id, scope, scope_id, dedup_key);
 CREATE INDEX IF NOT EXISTS idx_bot_memories_superseded ON bot_memories(superseded_by);
 CREATE INDEX IF NOT EXISTS idx_bot_memories_owner ON bot_memories(owner_type, owner_id);
+
+-- Bot operational assets, version history and append-only audit trail.
+-- Mirrors the SQLite DDL in schema.sql.
+CREATE TABLE IF NOT EXISTS bot_assets (
+    id              BIGSERIAL PRIMARY KEY,
+    bot_id          BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id        BIGINT NOT NULL DEFAULT 0,
+    kind            TEXT NOT NULL CHECK (kind IN ('soul_core','soul_learned','skill','sop','working_policy','prompt_template','automation_draft','ops_config')),
+    key             TEXT NOT NULL DEFAULT 'default',
+    name            TEXT NOT NULL DEFAULT '',
+    description     TEXT NOT NULL DEFAULT '',
+    content         TEXT NOT NULL DEFAULT '',
+    scope           TEXT NOT NULL DEFAULT 'bot' CHECK (scope IN ('bot','project')),
+    project_id      BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived','draft')),
+    locked          INTEGER NOT NULL DEFAULT 0 CHECK (locked IN (0,1)),
+    current_version BIGINT NOT NULL DEFAULT 0,
+    eval_cases      TEXT NOT NULL DEFAULT '[]',
+    metadata        TEXT NOT NULL DEFAULT '{}',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(bot_id, kind, key)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_assets_bot_kind ON bot_assets(bot_id, kind);
+CREATE INDEX IF NOT EXISTS idx_bot_assets_owner ON bot_assets(owner_type, owner_id);
+
+CREATE TABLE IF NOT EXISTS bot_asset_versions (
+    id           BIGSERIAL PRIMARY KEY,
+    asset_id     BIGINT NOT NULL REFERENCES bot_assets(id) ON DELETE CASCADE,
+    bot_id       BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    version      BIGINT NOT NULL DEFAULT 0,
+    content      TEXT NOT NULL DEFAULT '',
+    diff         TEXT NOT NULL DEFAULT '',
+    summary      TEXT NOT NULL DEFAULT '',
+    author       TEXT NOT NULL DEFAULT 'bot' CHECK (author IN ('bot','owner','system')),
+    source_type  TEXT NOT NULL DEFAULT 'manual',
+    source_ref   TEXT NOT NULL DEFAULT '',
+    base_version BIGINT NOT NULL DEFAULT 0,
+    status       TEXT NOT NULL DEFAULT 'applied' CHECK (status IN ('applied','pending','rejected','failed')),
+    eval_status  TEXT NOT NULL DEFAULT 'not_run' CHECK (eval_status IN ('not_run','passed','failed','skipped')),
+    eval_result  TEXT NOT NULL DEFAULT '',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_asset_versions_asset ON bot_asset_versions(asset_id, version DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_asset_versions_bot ON bot_asset_versions(bot_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_asset_versions_applied ON bot_asset_versions(asset_id, version) WHERE status = 'applied';
+
+CREATE TABLE IF NOT EXISTS bot_audit_events (
+    id          BIGSERIAL PRIMARY KEY,
+    bot_id      BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type  TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id    BIGINT NOT NULL DEFAULT 0,
+    event_type  TEXT NOT NULL,
+    actor       TEXT NOT NULL DEFAULT 'system' CHECK (actor IN ('bot','owner','system','external')),
+    source_type TEXT NOT NULL DEFAULT '',
+    source_ref  TEXT NOT NULL DEFAULT '',
+    asset_id    BIGINT DEFAULT NULL REFERENCES bot_assets(id) ON DELETE SET NULL,
+    asset_kind  TEXT NOT NULL DEFAULT '',
+    asset_key   TEXT NOT NULL DEFAULT '',
+    version     BIGINT NOT NULL DEFAULT 0,
+    outcome     TEXT NOT NULL DEFAULT 'allowed' CHECK (outcome IN ('allowed','denied','pending')),
+    reason      TEXT NOT NULL DEFAULT '',
+    details     TEXT NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_audit_events_bot ON bot_audit_events(bot_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_audit_events_owner ON bot_audit_events(owner_type, owner_id);

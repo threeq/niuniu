@@ -134,6 +134,64 @@ type Bot struct {
 	UpdatedAt        time.Time     `json:"updated_at"`
 }
 
+type BotAsset struct {
+	ID             int64         `json:"id"`
+	BotID          int64         `json:"bot_id"`
+	OwnerType      string        `json:"owner_type"`
+	OwnerID        int64         `json:"owner_id"`
+	Kind           string        `json:"kind"`
+	Key            string        `json:"key"`
+	Name           string        `json:"name"`
+	Description    string        `json:"description"`
+	Content        string        `json:"content"`
+	Scope          string        `json:"scope"`
+	ProjectID      sql.NullInt64 `json:"project_id"`
+	Status         string        `json:"status"`
+	Locked         int64         `json:"locked"`
+	CurrentVersion int64         `json:"current_version"`
+	EvalCases      string        `json:"eval_cases"`
+	Metadata       string        `json:"metadata"`
+	CreatedAt      time.Time     `json:"created_at"`
+	UpdatedAt      time.Time     `json:"updated_at"`
+}
+
+type BotAssetVersion struct {
+	ID          int64     `json:"id"`
+	AssetID     int64     `json:"asset_id"`
+	BotID       int64     `json:"bot_id"`
+	Version     int64     `json:"version"`
+	Content     string    `json:"content"`
+	Diff        string    `json:"diff"`
+	Summary     string    `json:"summary"`
+	Author      string    `json:"author"`
+	SourceType  string    `json:"source_type"`
+	SourceRef   string    `json:"source_ref"`
+	BaseVersion int64     `json:"base_version"`
+	Status      string    `json:"status"`
+	EvalStatus  string    `json:"eval_status"`
+	EvalResult  string    `json:"eval_result"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type BotAuditEvent struct {
+	ID         int64         `json:"id"`
+	BotID      int64         `json:"bot_id"`
+	OwnerType  string        `json:"owner_type"`
+	OwnerID    int64         `json:"owner_id"`
+	EventType  string        `json:"event_type"`
+	Actor      string        `json:"actor"`
+	SourceType string        `json:"source_type"`
+	SourceRef  string        `json:"source_ref"`
+	AssetID    sql.NullInt64 `json:"asset_id"`
+	AssetKind  string        `json:"asset_kind"`
+	AssetKey   string        `json:"asset_key"`
+	Version    int64         `json:"version"`
+	Outcome    string        `json:"outcome"`
+	Reason     string        `json:"reason"`
+	Details    string        `json:"details"`
+	CreatedAt  time.Time     `json:"created_at"`
+}
+
 type BotMemory struct {
 	ID            int64         `json:"id"`
 	BotID         int64         `json:"bot_id"`

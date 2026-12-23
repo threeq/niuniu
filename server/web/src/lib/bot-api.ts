@@ -1,6 +1,16 @@
 import { api, apiFetch } from '@/lib/api';
 import type {
   Bot,
+  BotAsset,
+  BotAssetDiffResponse,
+  BotAssetEvalCase,
+  BotAssetKind,
+  BotAssetModifyResponse,
+  BotAssetVersion,
+  BotAuditEvent,
+  BotMemory,
+  BotMemoryScope,
+  BotMemoryWriteResponse,
   BotMainOpenResponse,
   BotMainResetResponse,
   BotProject,
@@ -66,4 +76,67 @@ export const botApi = {
     api.get<BotRun[]>(`/bots/${botId}/runs`, {
       params: taskId !== undefined ? { task_id: taskId } : undefined,
     }),
+};
+
+export const botAssetApi = {
+  list: (botId: number | string) => api.get<BotAsset[]>(`/bots/${botId}/assets`),
+  get: (botId: number | string, assetId: number) =>
+    api.get<BotAsset>(`/bots/${botId}/assets/${assetId}`),
+  create: (
+    botId: number | string,
+    input: {
+      kind: BotAssetKind;
+      key?: string;
+      name?: string;
+      description?: string;
+      content: string;
+      eval_cases?: BotAssetEvalCase[];
+      source_ref?: string;
+    },
+  ) => api.post<BotAssetModifyResponse>(`/bots/${botId}/assets`, input),
+  update: (
+    botId: number | string,
+    assetId: number,
+    input: { content: string; summary?: string; base_version?: number },
+  ) => api.patch<BotAssetModifyResponse>(`/bots/${botId}/assets/${assetId}`, input),
+  listVersions: (botId: number | string, assetId: number) =>
+    api.get<BotAssetVersion[]>(`/bots/${botId}/assets/${assetId}/versions`),
+  diff: (botId: number | string, assetId: number, from: number, to: number) =>
+    api.get<BotAssetDiffResponse>(`/bots/${botId}/assets/${assetId}/diff`, {
+      params: { from, to },
+    }),
+  rollback: (botId: number | string, assetId: number, version: number, summary?: string) =>
+    api.post<BotAssetModifyResponse>(`/bots/${botId}/assets/${assetId}/rollback`, {
+      version,
+      summary,
+    }),
+  listPending: (botId: number | string) =>
+    api.get<BotAssetVersion[]>(`/bots/${botId}/asset-versions/pending`),
+  approve: (botId: number | string, versionId: number) =>
+    api.post<BotAssetModifyResponse>(`/bots/${botId}/asset-versions/${versionId}/approve`, {}),
+  reject: (botId: number | string, versionId: number, reason?: string) =>
+    api.post<BotAssetVersion>(`/bots/${botId}/asset-versions/${versionId}/reject`, { reason }),
+  listAudit: (botId: number | string, limit = 100) =>
+    api.get<BotAuditEvent[]>(`/bots/${botId}/audit-events`, { params: { limit } }),
+};
+
+export const botMemoryApi = {
+  list: (botId: number | string) => api.get<BotMemory[]>(`/bots/${botId}/memories`),
+  create: (
+    botId: number | string,
+    input: {
+      scope: BotMemoryScope;
+      scope_id?: number;
+      content: string;
+      kind?: string;
+      confidence?: number;
+    },
+  ) =>
+    apiFetch<BotMemoryWriteResponse>(`/bots/${botId}/memories`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      suppressError: true,
+    }),
+  remove: (botId: number | string, memoryId: number, confirm = false) =>
+    api.delete<void>(`/bots/${botId}/memories/${memoryId}${confirm ? '?confirm=1' : ''}`),
 };

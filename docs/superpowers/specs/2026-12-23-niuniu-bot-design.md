@@ -347,9 +347,9 @@ Bot 不可修改：
 
 #### `bot_assets` / `bot_asset_versions`
 
-- `bot_assets`：当前生效资产（`kind`: `soul_core` / `soul_learned` / `skill` / `working_policy` / `prompt_template` / `automation` 等；`key`、`scope`、`scope_id`、`content`、`version`、`status`）。
-- `bot_asset_versions`：历史版本快照、diff、作者、来源、时间。
-- 核心资产标记 `locked = 1`，Bot 修改请求由策略门禁拒绝。
+- `bot_assets`：当前生效资产（`kind`: `soul_core` / `soul_learned` / `skill` / `sop` / `working_policy` / `prompt_template` / `automation_draft` / `ops_config`；`key`、`scope`、`project_id`、`content`、`current_version`、`eval_cases`、`status`（`active` / `archived` / `draft`））。
+- `bot_asset_versions`：历史版本快照、diff、摘要、作者、来源、`base_version`、状态（`applied` / `pending` / `rejected` / `failed`）、Eval 状态与结果、时间。不可信外部来源的修改只生成 `pending` 提案，由 Owner 审批后生效。
+- 核心资产标记 `locked = 1`，Bot 修改请求由策略门禁拒绝；`soul_core` 仅 Owner 可显式编辑。
 
 #### `bot_memories`
 
@@ -377,10 +377,10 @@ Bot 不可修改：
 #### `bot_audit_events`
 
 - `id`、`bot_id`、`owner_type`、`owner_id`
-- `actor_type`（`bot` / `user` / `system`）、`actor_id`
-- `action`、`target_type`、`target_id`
-- `before_ref`、`after_ref`、`source_type`、`source_ref`
-- `created_at`
+- `actor`（`bot` / `owner` / `system` / `external`）
+- `event_type`、`asset_id`、`asset_kind`、`asset_key`、`version`
+- `outcome`（`allowed` / `denied` / `pending`）、`reason`、`details` JSON
+- `source_type`、`source_ref`、`created_at`
 - 只追加；记录自修改、审批、任务创建/删除、权限与配置变更。
 
 ### 10.2 约束

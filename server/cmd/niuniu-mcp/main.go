@@ -244,6 +244,8 @@ func main() {
 		// White-box memory tools (generate/extract/search/consolidate).
 		// Owner is derived server-side from the workspace.
 		registerMemoryTools(s, api, wsid)
+		// Bot operational-asset self-modification (policy-gated, versioned, audited).
+		registerBotAssetTools(s, api, wsid)
 		// Local knowledge-base ingestion (ingest_directory): scan a local
 		// directory -> slice -> write memories via the memory extract endpoint +
 		// blackboard for idempotency. Retrieval reuses memory_search.
