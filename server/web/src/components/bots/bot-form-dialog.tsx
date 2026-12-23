@@ -1,0 +1,438 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Loader2, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { useProjectsWithStats } from '@/lib/hooks/use-projects';
+import {
+  useAddBotProject,
+  useBotProjects,
+  useCreateBot,
+  useDeleteBot,
+  useRemoveBotProject,
+  useSetBotDefaultProject,
+  useUpdateBot,
+} from '@/lib/hooks/use-bots';
+import { BOT_TEMPLATES, botTemplateById, type BotTemplateId } from '@/lib/bot-utils';
+import { CLI_TYPES, isCliType, type CliType } from '@/lib/cli-types';
+import { parseBotSettings, type Bot, type BotStatus } from '@/types/bot';
+
+interface BotFormDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  bot?: Bot | null;
+  initialTemplate?: BotTemplateId;
+  onSaved?: (bot: Bot) => void;
+}
+
+const DEFAULT_CLI: CliType = 'claude';
+
+export function BotFormDialog({
+  open,
+  onOpenChange,
+  bot,
+  initialTemplate = 'general',
+  onSaved,
+}: BotFormDialogProps) {
+  const { t } = useTranslation('bots');
+  const isEdit = !!bot;
+  const { projects } = useProjectsWithStats('active');
+  const { data: linkedProjects } = useBotProjects(open && isEdit ? bot.id : undefined);
+  const createBot = useCreateBot();
+  const updateBot = useUpdateBot(bot?.id ?? '');
+  const deleteBot = useDeleteBot();
+  const addProject = useAddBotProject(bot?.id ?? '');
+  const removeProject = useRemoveBotProject(bot?.id ?? '');
+  const setDefaultProject = useSetBotDefaultProject(bot?.id ?? '');
+
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [template, setTemplate] = useState<BotTemplateId>(initialTemplate);
+  const [cliType, setCliType] = useState<CliType>(DEFAULT_CLI);
+  const [model, setModel] = useState('');
+  const [soul, setSoul] = useState('');
+  const [status, setStatus] = useState<BotStatus>('active');
+  const [selectedProjects, setSelectedProjects] = useState<number[]>([]);
+  const [defaultProjectId, setDefaultProjectId] = useState<number | null>(null);
+  const [soulTouched, setSoulTouched] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    if (bot) {
+      const settings = parseBotSettings(bot.settings);
+      const templateId = botTemplateById(settings.template);
+      setName(bot.name);
+      setDescription(bot.description ?? '');
+      setTemplate(templateId.id);
+      setCliType(isCliType(settings.cli_type ?? '') ? (settings.cli_type as CliType) : DEFAULT_CLI);
+      setModel(settings.model ?? '');
+      setSoul(settings.soul ?? '');
+      setStatus(bot.status ?? 'active');
+      setDefaultProjectId(bot.default_project_id ?? null);
+      setSoulTouched(true);
+    } else {
+      const tpl = botTemplateById(initialTemplate);
+      setName('');
+      setDescription('');
+      setTemplate(tpl.id);
+      setCliType(isCliType(tpl.defaultCliType) ? (tpl.defaultCliType as CliType) : DEFAULT_CLI);
+      setModel('');
+      setSoul(t(`form.templates.${tpl.id}.soul`));
+      setStatus('active');
+      setSelectedProjects([]);
+      setDefaultProjectId(null);
+      setSoulTouched(false);
+    }
+  }, [open, bot, initialTemplate, t]);
+
+  useEffect(() => {
+    if (!open || !bot || !linkedProjects) return;
+    const nextIds = linkedProjects.map((p) => p.project_id);
+    const def = linkedProjects.find((p) => p.is_default);
+    const nextDefault = def?.project_id ?? bot.default_project_id ?? null;
+    setSelectedProjects((prev) =>
+      prev.length === nextIds.length && prev.every((id, i) => id === nextIds[i]) ? prev : nextIds,
+    );
+    setDefaultProjectId((prev) => (prev === nextDefault ? prev : nextDefault));
+  }, [open, bot, linkedProjects]);
+
+  const projectOptions = useMemo(() => projects ?? [], [projects]);
+  const busy = saving || createBot.isPending || updateBot.isPending || deleteBot.isPending;
+
+  const handleTemplateChange = (value: string) => {
+    const next = botTemplateById(value);
+    setTemplate(next.id);
+    if (!soulTouched) {
+      setSoul(t(`form.templates.${next.id}.soul`));
+    }
+  };
+
+  const toggleProject = (projectId: number, checked: boolean) => {
+    setSelectedProjects((prev) => {
+      if (checked) return Array.from(new Set([...prev, projectId]));
+      return prev.filter((id) => id !== projectId);
+    });
+    setDefaultProjectId((prev) => {
+      if (checked) return prev === null ? projectId : prev;
+      return prev === projectId ? null : prev;
+    });
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || busy) return;
+    const settings = {
+      template,
+      cli_type: cliType,
+      model: model.trim(),
+      soul: soul.trim(),
+    };
+    setSaving(true);
+    try {
+      if (bot) {
+        const updated = await updateBot.mutateAsync({
+          name: name.trim(),
+          description: description.trim(),
+          status,
+          settings,
+          default_project_id: defaultProjectId,
+        });
+        const currentIds = new Set((linkedProjects ?? []).map((p) => p.project_id));
+        for (const pid of selectedProjects) {
+          if (!currentIds.has(pid)) {
+            await addProject.mutateAsync({ projectId: pid, isDefault: pid === defaultProjectId });
+          }
+        }
+        for (const pid of currentIds) {
+          if (!selectedProjects.includes(pid)) {
+            await removeProject.mutateAsync(pid);
+          }
+        }
+        if (defaultProjectId !== null && selectedProjects.includes(defaultProjectId)) {
+          await setDefaultProject.mutateAsync(defaultProjectId);
+        }
+        toast.success(t('form.updateSuccess'));
+        onSaved?.(updated);
+      } else {
+        const created = await createBot.mutateAsync({
+          name: name.trim(),
+          description: description.trim(),
+          status,
+          settings,
+          project_ids: selectedProjects,
+          default_project_id:
+            defaultProjectId !== null && selectedProjects.includes(defaultProjectId)
+              ? defaultProjectId
+              : undefined,
+        });
+        toast.success(t('form.createSuccess'));
+        onSaved?.(created);
+      }
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(
+        `${t(isEdit ? 'form.updateFailed' : 'form.createFailed')}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!bot) return;
+    try {
+      await deleteBot.mutateAsync(bot.id);
+      toast.success(t('form.deleteSuccess'));
+      setDeleteOpen(false);
+      onOpenChange(false);
+    } catch (err) {
+      toast.error(`${t('form.deleteFailed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  return (
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>{t(isEdit ? 'form.editTitle' : 'form.createTitle')}</DialogTitle>
+            <DialogDescription>{t('form.description')}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="bot-name">{t('form.name')}</Label>
+              <Input
+                id="bot-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={t('form.namePlaceholder')}
+                required
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="bot-description">{t('form.descriptionLabel')}</Label>
+              <Input
+                id="bot-description"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder={t('form.descriptionPlaceholder')}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="bot-template">{t('form.template')}</Label>
+              <Select value={template} onValueChange={handleTemplateChange}>
+                <SelectTrigger id="bot-template">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {BOT_TEMPLATES.map((tpl) => (
+                    <SelectItem key={tpl.id} value={tpl.id}>
+                      {t(tpl.labelKey)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {t(botTemplateById(template).descriptionKey)}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="bot-cli">{t('form.cliType')}</Label>
+                <Select value={cliType} onValueChange={(v) => setCliType(v as CliType)}>
+                  <SelectTrigger id="bot-cli">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CLI_TYPES.map((cli) => (
+                      <SelectItem key={cli} value={cli}>
+                        {cli}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="bot-model">{t('form.model')}</Label>
+                <Input
+                  id="bot-model"
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  placeholder={t('form.modelPlaceholder')}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label>{t('form.projects')}</Label>
+              <p className="text-xs text-muted-foreground">{t('form.projectsHint')}</p>
+              <div className="max-h-40 overflow-y-auto rounded-md border p-2">
+                {projectOptions.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">{t('form.noProjects')}</p>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {projectOptions.map((project) => (
+                      <label
+                        key={project.id}
+                        className="flex cursor-pointer items-center gap-2 text-sm"
+                      >
+                        <Checkbox
+                          checked={selectedProjects.includes(project.id)}
+                          onCheckedChange={(v) => toggleProject(project.id, v === true)}
+                        />
+                        <span className="truncate">{project.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="bot-default-project">{t('form.defaultProject')}</Label>
+              <Select
+                value={defaultProjectId === null ? 'none' : String(defaultProjectId)}
+                onValueChange={(v) => {
+                  if (v === 'none') setDefaultProjectId(null);
+                  else if (v && Number(v) > 0) setDefaultProjectId(Number(v));
+                }}
+                disabled={selectedProjects.length === 0}
+              >
+                <SelectTrigger id="bot-default-project">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">{t('form.defaultProjectAuto')}</SelectItem>
+                  {projectOptions
+                    .filter((p) => selectedProjects.includes(p.id))
+                    .map((project) => (
+                      <SelectItem key={project.id} value={String(project.id)}>
+                        {project.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">{t('form.defaultProjectHint')}</p>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="bot-soul">{t('form.soul')}</Label>
+              <Textarea
+                id="bot-soul"
+                value={soul}
+                onChange={(e) => {
+                  setSoul(e.target.value);
+                  setSoulTouched(true);
+                }}
+                placeholder={t('form.soulPlaceholder')}
+                rows={4}
+              />
+              <p className="text-xs text-muted-foreground">{t('form.soulHint')}</p>
+            </div>
+
+            {isEdit && (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="bot-status">{t('form.status')}</Label>
+                <Select value={status} onValueChange={(v) => setStatus(v as BotStatus)}>
+                  <SelectTrigger id="bot-status">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="active">{t('status.bot.active')}</SelectItem>
+                    <SelectItem value="paused">{t('status.bot.paused')}</SelectItem>
+                    <SelectItem value="archived">{t('status.bot.archived')}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            <DialogFooter className="items-center">
+              {isEdit && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="mr-auto text-destructive-text hover:text-destructive-text"
+                  disabled={busy}
+                  onClick={() => setDeleteOpen(true)}
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  {t('form.delete')}
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                disabled={busy}
+              >
+                {t('common:actions.cancel')}
+              </Button>
+              <Button type="submit" disabled={busy || !name.trim()}>
+                {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                {t(isEdit ? 'form.save' : 'form.create')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('form.deleteConfirmTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('form.deleteConfirmDesc')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteBot.isPending}>
+              {t('common:actions.cancel')}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteBot.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleDelete();
+              }}
+            >
+              {t('form.deleteConfirmAction')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}

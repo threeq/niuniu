@@ -1314,5 +1314,15 @@
     "chatPlaceholder": "Type a message to this session's AI assistant…",
     "chatSend": "Send",
     "chatSendFailed": "Send failed. Please retry."
+  },
+  "terminalPanel": {
+    "title": "Terminal",
+    "connected": "Connected",
+    "reconnecting": "Reconnecting…",
+    "disconnected": "Disconnected",
+    "reconnect": "Reconnect",
+    "restart": "Restart",
+    "restartFailed": "Failed to restart terminal",
+    "reconnected": "Reconnected"
   }
 }

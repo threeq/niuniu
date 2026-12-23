@@ -33,9 +33,19 @@ import { WorkspaceProjectionBanner } from './panels/workspace-projection-banner'
 import { StudioDraftBanner } from './panels/studio-draft-banner';
 import { LocalRunnerBar } from './local-runner/local-runner-bar';
 import { useDesktopRunnerAvailable } from '@/lib/desktop-runner-context';
+import type { Bot, BotTask } from '@/types/bot';
+import { BotContextBar } from '@/components/bots/bot-context-bar';
+import { BotRightRail } from '@/components/bots/bot-right-rail';
+
+export interface BotWorkspaceContext {
+  bot: Bot;
+  isMain?: boolean;
+  task?: BotTask;
+}
 
 interface WorkspacePageProps {
   workspaceId: string;
+  botContext?: BotWorkspaceContext;
 }
 
 const FILESYSTEM_PANELS = new Set<PanelId>(['files', 'changes', 'terminal', 'artifact', 'video']);
@@ -66,7 +76,7 @@ function PanelContent({ panelId, workspaceId, workspace, isArchived }: { panelId
   }
 }
 
-export function WorkspacePage({ workspaceId }: WorkspacePageProps) {
+export function WorkspacePage({ workspaceId, botContext }: WorkspacePageProps) {
   const { t } = useTranslation('workspaces');
   const { openPanels, isSidebarOpen, togglePanel } = useWorkspacePanelStore();
   const isMobile = useIsMobile();
@@ -165,6 +175,14 @@ export function WorkspacePage({ workspaceId }: WorkspacePageProps) {
           onOpenSearch={() => setSearchOpen(true)}
           onOpenWorkspaceList={isMobile ? () => setMobileListOpen(true) : undefined}
         />
+
+        {botContext && (
+          <BotContextBar
+            bot={botContext.bot}
+            isMain={botContext.isMain}
+            task={botContext.task}
+          />
+        )}
 
         {/* empty:hidden collapses the wrapper (and its pt-2) when the banner
             renders null — otherwise a dead 8px band sits atop the chat flow. */}
@@ -288,6 +306,13 @@ export function WorkspacePage({ workspaceId }: WorkspacePageProps) {
           </div>
 
           {!isArchived && !isMobile && <WorkspaceQuickActions workspace={workspace} />}
+          {botContext && (
+            <BotRightRail
+              bot={botContext.bot}
+              isMain={botContext.isMain}
+              currentTask={botContext.task}
+            />
+          )}
         </div>
 
         {/* #526·子A: per-workspace local executor entry. Desktop-remote only. */}

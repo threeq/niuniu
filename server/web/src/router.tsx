@@ -64,6 +64,8 @@ const IntakeReviewPage = lazyNamed(
   () => import('./pages/intake/intake-review-page'),
   'IntakeReviewPage',
 );
+const BotMainPage = lazyNamed(() => import('./pages/bots/bot-main-page'), 'BotMainPage');
+const BotTaskPage = lazyNamed(() => import('./pages/bots/bot-task-page'), 'BotTaskPage');
 
 function requireAuth() {
   return async () => {
@@ -212,6 +214,24 @@ const projectDetailRoute = createRoute({
   component: () => {
     const { id } = projectDetailRoute.useParams();
     return <ProjectKanbanPage projectId={id} />;
+  },
+});
+
+const botMainRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/bots/$id',
+  component: () => {
+    const { id } = botMainRoute.useParams();
+    return <BotMainPage botId={id} />;
+  },
+});
+
+const botTaskRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/bots/$id/tasks/$taskId',
+  component: () => {
+    const { id, taskId } = botTaskRoute.useParams();
+    return <BotTaskPage botId={id} taskId={taskId} />;
   },
 });
 
@@ -437,6 +457,8 @@ const routeTree = rootRoute.addChildren([
     workspacesRoute,
     workspacesOverviewRoute,
     workspaceDetailRoute,
+    botMainRoute,
+    botTaskRoute,
     projectsLayoutRoute.addChildren([
       projectIndexRoute,
       projectDetailRoute,

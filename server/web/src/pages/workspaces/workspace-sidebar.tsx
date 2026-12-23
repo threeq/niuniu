@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from '@tanstack/react-router';
+import { useNavigate, useParams, useRouterState } from '@tanstack/react-router';
 import { Plus, Search, Archive, LayoutDashboard, Inbox, PanelLeftClose, Loader2, ListChecks, Trash2, MoreHorizontal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -35,6 +35,7 @@ import { PendingAuthZone } from './workspace-sidebar-pending-auth-zone';
 import { PriorityZone } from './workspace-sidebar-priority-zone';
 import { WorkspaceVirtualList } from './workspace-sidebar-virtual-list';
 import { buildDescendantMap } from './workspace-tree';
+import { BotSidebarSection } from '@/components/bots/bot-sidebar-section';
 
 const SCOPE_STORAGE_KEY = 'workspaceSidebarScope';
 
@@ -135,8 +136,13 @@ export function WorkspaceSidebar() {
   const { trigger: handleMarkDone, pendingIds } = useMarkWorkspaceDone(scope);
 
   // Router params — note: route is /workspaces/$id, so the key is "id".
+  // Bot routes (/bots/$id, /bots/$id/tasks/$taskId) also expose an `id` param
+  // that is a Bot id, not a workspace id — never treat it as an active session.
   const params = useParams({ strict: false });
-  const activeId = (params as Record<string, string | undefined>).id;
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const activeId = pathname.startsWith('/bots/')
+    ? undefined
+    : (params as Record<string, string | undefined>).id;
 
   // ====== 3. Filtered list (search only — server-side scope filter already applied) ======
   // A workspace matches when the keyword is in its name/id (instant, client-side)
@@ -565,6 +571,9 @@ export function WorkspaceSidebar() {
             pendingIds={pendingIds}
           />
         )}
+
+        {/* Bot group — a first-class peer of the project groups below. */}
+        {!selectMode && <BotSidebarSection search={search} />}
 
         {/* Project sections */}
         {isLoading ? (

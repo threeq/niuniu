@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { GitMerge, FileEdit, Loader2, GitBranch, Bell, User, Calendar, Clock, MessageSquare, Pin } from 'lucide-react';
+import { GitMerge, FileEdit, Loader2, GitBranch, Bell, User, Calendar, Clock, MessageSquare, Pin, Bot as BotIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getProjectColorStyles } from '@/lib/project-color';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -70,6 +70,16 @@ export function WorkspaceCard({
         />
         <span className="text-[10px] text-muted-foreground shrink-0 font-mono">!{ws.id}</span>
         <WorkspaceIssueTypeMarker issueType={ws.issue_type} parentIssueId={ws.parent_issue_id} />
+        {ws.bot_id != null && (
+          <span
+            data-testid="bot-task-badge"
+            className="inline-flex shrink-0 items-center gap-0.5 rounded bg-brand-soft px-1 py-px text-[9px] font-medium text-brand"
+            title={ws.bot_task_type ? t('bots:status.type.' + ws.bot_task_type) : t('bots:sidebar.sectionTitle')}
+          >
+            <BotIcon className="h-2.5 w-2.5" aria-hidden="true" />
+            {ws.bot_task_type ? t('bots:status.type.' + ws.bot_task_type) : t('bots:sidebar.sectionTitle')}
+          </span>
+        )}
         <span className="text-sm font-medium truncate flex-1">{ws.name}</span>
         <span
           className={cn(
@@ -261,17 +271,27 @@ export function WorkspaceCard({
     );
   }
 
+  const linkClass = cn(
+    baseClass,
+    isActive
+      ? cn('font-medium', pcs.bgActive, pcs.borderActive)
+      : cn('hover:bg-accent border-transparent', pcs.bgInactive)
+  );
+
+  if (ws.bot_id != null && ws.bot_task_id != null) {
+    return (
+      <Link
+        to="/bots/$id/tasks/$taskId"
+        params={{ id: String(ws.bot_id), taskId: String(ws.bot_task_id) }}
+        className={linkClass}
+      >
+        {content}
+      </Link>
+    );
+  }
+
   return (
-    <Link
-      to="/workspaces/$id"
-      params={{ id: ws.id }}
-      className={cn(
-        baseClass,
-        isActive
-          ? cn('font-medium', pcs.bgActive, pcs.borderActive)
-          : cn('hover:bg-accent border-transparent', pcs.bgInactive)
-      )}
-    >
+    <Link to="/workspaces/$id" params={{ id: ws.id }} className={linkClass}>
       {content}
     </Link>
   );

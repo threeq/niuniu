@@ -1,0 +1,130 @@
+import type { BotStatus, BotTask, BotTaskStatus, BotTaskType } from '@/types/bot';
+
+export type BotTaskTypeFilter = 'all' | BotTaskType;
+export type BotTaskStatusFilter = 'all' | BotTaskStatus;
+
+export const BOT_TASK_TYPE_FILTERS: readonly BotTaskTypeFilter[] = ['all', 'agent', 'terminal'];
+export const BOT_TASK_STATUS_FILTERS: readonly BotTaskStatusFilter[] = [
+  'all',
+  'queued',
+  'running',
+  'waiting_human',
+  'done',
+  'failed',
+];
+
+export function sortTasksByRecentActivity(tasks: readonly BotTask[]): BotTask[] {
+  return [...tasks].sort((a, b) => {
+    const at = Date.parse(a.last_activity_at || a.updated_at || a.created_at);
+    const bt = Date.parse(b.last_activity_at || b.updated_at || b.created_at);
+    if (Number.isFinite(at) && Number.isFinite(bt) && at !== bt) return bt - at;
+    return b.id - a.id;
+  });
+}
+
+export function filterBotTasks(
+  tasks: readonly BotTask[],
+  typeFilter: BotTaskTypeFilter,
+  statusFilter: BotTaskStatusFilter,
+): BotTask[] {
+  return sortTasksByRecentActivity(
+    tasks.filter(
+      (task) =>
+        (typeFilter === 'all' || task.task_type === typeFilter) &&
+        (statusFilter === 'all' || task.status === statusFilter),
+    ),
+  );
+}
+
+export function botTaskStatusBadgeClass(status: string): string {
+  switch (status) {
+    case 'running':
+      return 'bg-info/15 text-info';
+    case 'waiting_human':
+      return 'bg-warning/15 text-warning';
+    case 'done':
+      return 'bg-success/15 text-success';
+    case 'failed':
+      return 'bg-destructive/15 text-destructive-text';
+    case 'queued':
+      return 'bg-brand-soft text-brand';
+    default:
+      return 'bg-muted text-muted-foreground';
+  }
+}
+
+export function botStatusBadgeClass(status: BotStatus | string): string {
+  switch (status) {
+    case 'active':
+      return 'bg-success/15 text-success';
+    case 'paused':
+      return 'bg-warning/15 text-warning';
+    default:
+      return 'bg-muted text-muted-foreground';
+  }
+}
+
+export function botTaskTypeBadgeClass(type: string): string {
+  return type === 'terminal'
+    ? 'bg-info/15 text-info'
+    : 'bg-brand-soft text-brand';
+}
+
+export type BotTemplateId = 'general' | 'ops' | 'support';
+
+export interface BotTemplate {
+  id: BotTemplateId;
+  labelKey: string;
+  descriptionKey: string;
+  defaultSoulKey: string;
+  defaultCliType: string;
+}
+
+export const BOT_TEMPLATES: readonly BotTemplate[] = [
+  {
+    id: 'general',
+    labelKey: 'form.templates.general.label',
+    descriptionKey: 'form.templates.general.description',
+    defaultSoulKey: 'form.templates.general.soul',
+    defaultCliType: 'claude',
+  },
+  {
+    id: 'ops',
+    labelKey: 'form.templates.ops.label',
+    descriptionKey: 'form.templates.ops.description',
+    defaultSoulKey: 'form.templates.ops.soul',
+    defaultCliType: 'claude',
+  },
+  {
+    id: 'support',
+    labelKey: 'form.templates.support.label',
+    descriptionKey: 'form.templates.support.description',
+    defaultSoulKey: 'form.templates.support.soul',
+    defaultCliType: 'claude',
+  },
+];
+
+export function botTemplateById(id: string | undefined): BotTemplate {
+  return BOT_TEMPLATES.find((tpl) => tpl.id === id) ?? BOT_TEMPLATES[0];
+}
+
+export function botTaskDisplaySource(task: BotTask): string {
+  return task.source || 'user';
+}
+
+export function botInitials(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return 'B';
+  return Array.from(trimmed)[0]?.toUpperCase() ?? 'B';
+}
+
+export function taskInstructions(task: BotTask): string {
+  const meta = task.metadata ?? {};
+  const desc = typeof meta.description === 'string' ? meta.description : '';
+  const instructions = typeof meta.instructions === 'string' ? meta.instructions : '';
+  return desc || instructions || '';
+}
+
+export function buildBotTaskRoute(botId: number | string, taskId: number | string) {
+  return { to: '/bots/$id/tasks/$taskId', params: { id: String(botId), taskId: String(taskId) } } as const;
+}

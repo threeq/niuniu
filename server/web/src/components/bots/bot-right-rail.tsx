@@ -1,0 +1,413 @@
+import { useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import { useTranslation } from 'react-i18next';
+import {
+  Activity,
+  Bot as BotIcon,
+  Brain,
+  CalendarClock,
+  GitBranch,
+  ListTodo,
+  Plug,
+  RefreshCw,
+  SquarePen,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import {
+  useBotProjects,
+  useBotRuns,
+  useBotTasks,
+  useResetBotMain,
+} from '@/lib/hooks/use-bots';
+import { botTaskDisplaySource, botTemplateById, sortTasksByRecentActivity } from '@/lib/bot-utils';
+import { parseBotSettings, type Bot, type BotTask, type BotTaskType } from '@/types/bot';
+import {
+  BotAvatar,
+  BotStatusBadge,
+  BotTaskStatusBadge,
+  BotTaskTypeBadge,
+} from './bot-badge';
+import { BotFormDialog } from './bot-form-dialog';
+import { CreateBotTaskDialog } from './create-bot-task-dialog';
+
+type RailPanel = 'overview' | 'tasks' | 'memory' | 'automation' | 'connections' | 'runs' | 'versions' | null;
+
+interface BotRightRailProps {
+  bot: Bot;
+  isMain?: boolean;
+  currentTask?: BotTask;
+  className?: string;
+}
+
+export function BotRightRail({ bot, isMain = false, className }: BotRightRailProps) {
+  const { t } = useTranslation('bots');
+  const navigate = useNavigate();
+  const [panel, setPanel] = useState<RailPanel>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [createTaskType, setCreateTaskType] = useState<BotTaskType | null>(null);
+
+  const { data: projects } = useBotProjects(bot.id);
+  const { data: tasks } = useBotTasks(bot.id);
+  const { data: runs } = useBotRuns(bot.id);
+  const resetMain = useResetBotMain(bot.id);
+  const settings = parseBotSettings(bot.settings);
+  const template = botTemplateById(settings.template);
+
+  const sortedTasks = sortTasksByRecentActivity(tasks ?? []);
+  const sortedRuns = [...(runs ?? [])].sort((a, b) => b.id - a.id);
+
+  const handleReset = async () => {
+    try {
+      await resetMain.mutateAsync();
+      toast.success(t('context.resetSuccess'));
+      setResetOpen(false);
+      setPanel(null);
+    } catch (err) {
+      toast.error(`${t('context.resetFailed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const railButtonClass = cn(
+    'h-8 w-8 rounded-md text-warm-text-muted hover:bg-warm-muted hover:text-warm-text',
+  );
+
+  const navItems: Array<{
+    id: Exclude<RailPanel, null>;
+    icon: React.ComponentType<{ className?: string }>;
+    labelKey: string;
+  }> = [
+    { id: 'overview', icon: BotIcon, labelKey: 'rail.overview' },
+    { id: 'tasks', icon: ListTodo, labelKey: 'rail.tasks' },
+    { id: 'memory', icon: Brain, labelKey: 'rail.memory' },
+    { id: 'automation', icon: CalendarClock, labelKey: 'rail.automation' },
+    { id: 'connections', icon: Plug, labelKey: 'rail.connections' },
+    { id: 'runs', icon: Activity, labelKey: 'rail.runs' },
+    { id: 'versions', icon: GitBranch, labelKey: 'rail.versions' },
+  ];
+
+  return (
+    <>
+      <div
+        className={cn(
+          'flex w-10 shrink-0 flex-col items-center gap-1 border-l border-warm-border bg-warm-muted py-2',
+          className,
+        )}
+        data-testid="bot-right-rail"
+      >
+        <span className="mb-1 flex h-8 w-8 items-center justify-center" title={bot.name}>
+          <BotAvatar bot={bot} />
+        </span>
+        {navItems.map(({ id, icon: Icon, labelKey }) => (
+          <Button
+            key={id}
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t(labelKey)}
+            aria-pressed={panel === id}
+            title={t(labelKey)}
+            className={cn(railButtonClass, panel === id && 'bg-brand-soft text-brand')}
+            onClick={() => setPanel(id)}
+          >
+            <Icon className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        ))}
+      </div>
+
+      <Sheet open={panel === 'overview'} onOpenChange={(open) => setPanel(open ? 'overview' : null)}>
+        <SheetContent side="right" className="w-4/5 max-w-md overflow-y-auto">
+          <SheetHeader>
+            <SheetTitle className="flex items-center gap-2">
+              <BotAvatar bot={bot} />
+              <span className="truncate">{bot.name}</span>
+              <BotStatusBadge status={bot.status} />
+            </SheetTitle>
+            <SheetDescription>
+              {bot.description || t('overview.description')}
+            </SheetDescription>
+          </SheetHeader>
+          <div className="mt-4 flex flex-col gap-4">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 gap-1 text-xs"
+                onClick={() => setEditOpen(true)}
+              >
+                <SquarePen className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('overview.edit')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs"
+                onClick={() => {
+                  setPanel(null);
+                  setCreateTaskType('agent');
+                }}
+              >
+                {t('overview.createAgentTask')}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs"
+                onClick={() => {
+                  setPanel(null);
+                  setCreateTaskType('terminal');
+                }}
+              >
+                {t('overview.createTerminalTask')}
+              </Button>
+              {isMain && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1 text-xs"
+                  onClick={() => setResetOpen(true)}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t('overview.resetMain')}
+                </Button>
+              )}
+            </div>
+
+            <dl className="grid grid-cols-3 gap-x-2 gap-y-2 text-xs">
+              <dt className="text-muted-foreground">{t('overview.status')}</dt>
+              <dd className="col-span-2">
+                <BotStatusBadge status={bot.status} />
+              </dd>
+              <dt className="text-muted-foreground">{t('overview.template')}</dt>
+              <dd className="col-span-2 text-foreground">{t(template.labelKey)}</dd>
+              <dt className="text-muted-foreground">{t('overview.cliType')}</dt>
+              <dd className="col-span-2 text-foreground">{settings.cli_type || 'claude'}</dd>
+              <dt className="text-muted-foreground">{t('overview.model')}</dt>
+              <dd className="col-span-2 truncate text-foreground">
+                {settings.model || '—'}
+              </dd>
+              <dt className="text-muted-foreground">{t('overview.projects')}</dt>
+              <dd className="col-span-2 flex flex-col gap-1">
+                {!projects || projects.length === 0 ? (
+                  <span className="text-muted-foreground">{t('overview.noProjects')}</span>
+                ) : (
+                  projects.map((p) => (
+                    <span key={p.project_id} className="flex items-center gap-1 text-foreground">
+                      <span className="truncate">{p.project_name || `#${p.project_id}`}</span>
+                      {(p.is_default || p.project_id === bot.default_project_id) && (
+                        <span className="rounded bg-brand-soft px-1 py-px text-[10px] text-brand">
+                          {t('overview.default')}
+                        </span>
+                      )}
+                    </span>
+                  ))
+                )}
+              </dd>
+              <dt className="text-muted-foreground">{t('overview.soul')}</dt>
+              <dd className="col-span-2 whitespace-pre-wrap text-foreground">
+                {settings.soul || <span className="text-muted-foreground">{t('overview.noSoul')}</span>}
+              </dd>
+            </dl>
+
+            <div className="flex flex-col gap-2 border-t pt-3">
+              <h4 className="text-xs font-semibold text-foreground">{t('overview.tasks')}</h4>
+              {sortedTasks.length === 0 ? (
+                <p className="text-xs text-muted-foreground">{t('overview.noTasks')}</p>
+              ) : (
+                sortedTasks.slice(0, 8).map((task) => (
+                  <button
+                    key={task.id}
+                    type="button"
+                    onClick={() => {
+                      setPanel(null);
+                      navigate({
+                        to: '/bots/$id/tasks/$taskId',
+                        params: { id: String(bot.id), taskId: String(task.id) },
+                      });
+                    }}
+                    className="flex items-center gap-1.5 rounded-md px-1 py-1 text-left text-xs hover:bg-accent"
+                  >
+                    <BotTaskTypeBadge type={task.task_type} />
+                    <span className="min-w-0 flex-1 truncate text-foreground">{task.title}</span>
+                    <BotTaskStatusBadge status={task.status} />
+                  </button>
+                ))
+              )}
+            </div>
+
+            <div className="flex flex-col gap-2 border-t pt-3">
+              <h4 className="text-xs font-semibold text-foreground">{t('overview.runs')}</h4>
+              {sortedRuns.length === 0 ? (
+                <p className="text-xs text-muted-foreground">{t('overview.noRuns')}</p>
+              ) : (
+                sortedRuns.slice(0, 8).map((run) => (
+                  <div key={run.id} className="flex items-center gap-2 text-xs">
+                    <span className="font-mono tabular-nums text-muted-foreground">#{run.id}</span>
+                    <span className="min-w-0 flex-1 truncate text-foreground">
+                      {run.input_summary || run.trigger_type}
+                    </span>
+                    <span className="text-muted-foreground">{run.status}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet open={panel === 'tasks'} onOpenChange={(open) => setPanel(open ? 'tasks' : null)}>
+        <SheetContent side="right" className="w-4/5 max-w-md overflow-y-auto">
+          <SheetHeader>
+            <SheetTitle>{t('rail.tasks')}</SheetTitle>
+            <SheetDescription>{t('overview.tasks')}</SheetDescription>
+          </SheetHeader>
+          <div className="mt-4 flex flex-col gap-1">
+            {sortedTasks.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{t('overview.noTasks')}</p>
+            ) : (
+              sortedTasks.map((task) => (
+                <button
+                  key={task.id}
+                  type="button"
+                  onClick={() => {
+                    setPanel(null);
+                    navigate({
+                      to: '/bots/$id/tasks/$taskId',
+                      params: { id: String(bot.id), taskId: String(task.id) },
+                    });
+                  }}
+                  className="flex flex-col gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-accent"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <BotTaskTypeBadge type={task.task_type} />
+                    <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                      {task.title}
+                    </span>
+                    <BotTaskStatusBadge status={task.status} />
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {t(`source.${botTaskDisplaySource(task)}`)} · {new Date(task.last_activity_at).toLocaleString()}
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet open={panel === 'runs'} onOpenChange={(open) => setPanel(open ? 'runs' : null)}>
+        <SheetContent side="right" className="w-4/5 max-w-md overflow-y-auto">
+          <SheetHeader>
+            <SheetTitle>{t('rail.runs')}</SheetTitle>
+            <SheetDescription>{t('overview.runs')}</SheetDescription>
+          </SheetHeader>
+          <div className="mt-4 flex flex-col gap-2">
+            {sortedRuns.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{t('overview.noRuns')}</p>
+            ) : (
+              sortedRuns.map((run) => (
+                <div key={run.id} className="flex flex-col gap-0.5 border-b pb-2 text-xs">
+                  <span className="flex items-center gap-2">
+                    <span className="font-mono tabular-nums text-muted-foreground">#{run.id}</span>
+                    <span className="min-w-0 flex-1 truncate text-foreground">
+                      {run.input_summary || run.trigger_type}
+                    </span>
+                    <span className="text-muted-foreground">{run.status}</span>
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {new Date(run.created_at).toLocaleString()}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={panel === 'memory' || panel === 'automation' || panel === 'connections' || panel === 'versions'}
+        onOpenChange={(open) => setPanel(open ? panel : null)}
+      >
+        <SheetContent side="right" className="w-4/5 max-w-sm">
+          <SheetHeader>
+            <SheetTitle>
+              {panel ? t(`rail.${panel}`) : t('rail.placeholderTitle')}
+            </SheetTitle>
+            <SheetDescription>{t('rail.placeholder')}</SheetDescription>
+          </SheetHeader>
+          <p className="mt-4 text-sm text-muted-foreground">
+            {panel === 'memory' && t('rail.memoryPlaceholder')}
+            {panel === 'automation' && t('rail.automationPlaceholder')}
+            {panel === 'connections' && t('rail.connectionsPlaceholder')}
+            {panel === 'versions' && t('rail.versionsPlaceholder')}
+          </p>
+        </SheetContent>
+      </Sheet>
+
+      <BotFormDialog open={editOpen} onOpenChange={setEditOpen} bot={bot} />
+
+      {createTaskType && (
+        <CreateBotTaskDialog
+          open={!!createTaskType}
+          onOpenChange={(open) => {
+            if (!open) setCreateTaskType(null);
+          }}
+          bot={bot}
+          initialType={createTaskType}
+          onCreated={(task) =>
+            navigate({
+              to: '/bots/$id/tasks/$taskId',
+              params: { id: String(bot.id), taskId: String(task.id) },
+            })
+          }
+        />
+      )}
+
+      <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('context.resetConfirmTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('context.resetConfirmDesc')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={resetMain.isPending}>
+              {t('common:actions.cancel')}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={resetMain.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleReset();
+              }}
+            >
+              {t('context.resetConfirmAction')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}

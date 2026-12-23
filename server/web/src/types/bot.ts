@@ -1,0 +1,163 @@
+export type BotStatus = 'active' | 'paused' | 'archived';
+
+export type BotTaskType = 'agent' | 'terminal';
+
+export type BotTaskStatus =
+  | 'queued'
+  | 'running'
+  | 'waiting_human'
+  | 'done'
+  | 'failed'
+  | 'archived';
+
+export type BotTaskSource = 'user' | 'bot' | 'automation' | 'im';
+
+export interface BotSettings {
+  template?: string;
+  cli_type?: string;
+  model?: string;
+  soul?: string;
+  language?: string;
+  [key: string]: unknown;
+}
+
+export interface Bot {
+  id: number;
+  owner_type: string;
+  owner_id: number;
+  name: string;
+  description: string;
+  avatar: string;
+  default_project_id: number | null;
+  main_workspace_id: number | null;
+  status: BotStatus;
+  settings: BotSettings;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BotProject {
+  bot_id: number;
+  project_id: number;
+  is_default: boolean;
+  role: string;
+  created_at: string;
+  project_name?: string;
+  project_description?: string;
+  project_status?: string;
+}
+
+export interface BotTask {
+  id: number;
+  bot_id: number;
+  owner_type: string;
+  owner_id: number;
+  project_id: number | null;
+  issue_id: number | null;
+  workspace_id: number | null;
+  task_type: BotTaskType;
+  title: string;
+  status: BotTaskStatus;
+  source: BotTaskSource;
+  source_ref: string;
+  created_by: number | null;
+  bot_run_id: number | null;
+  last_activity_at: string;
+  archived_at: string | null;
+  metadata: BotTaskMetadata;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BotTaskMetadata {
+  description?: string;
+  instructions?: string;
+  [key: string]: unknown;
+}
+
+export interface BotRun {
+  id: number;
+  bot_id: number;
+  task_id: number | null;
+  project_id: number;
+  trigger_type: string;
+  trigger_ref: string;
+  status: string;
+  started_at: string | null;
+  finished_at: string | null;
+  input_summary: string;
+  output_summary: string;
+  error: string;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_creation_tokens: number;
+  cache_read_tokens: number;
+  asset_version_digest: string;
+  trace_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Shape returned by GET /workspaces/:id — only the fields the Bot pages need. */
+export interface BotWorkspaceRef {
+  id: string;
+  name: string;
+  path: string;
+  status: string;
+  issue_id?: string | null;
+  project_name?: string;
+}
+
+export interface BotMainOpenResponse {
+  bot: Bot;
+  workspace: BotWorkspaceRef;
+  main_workspace_id: number;
+}
+
+export interface BotMainResetResponse extends BotMainOpenResponse {
+  previous_session_id?: string;
+  session_reset: boolean;
+  history_preserved: boolean;
+}
+
+export interface CreateBotInput {
+  name: string;
+  description?: string;
+  avatar?: string;
+  default_project_id?: number;
+  status?: BotStatus;
+  settings?: BotSettings;
+  project_ids?: number[];
+}
+
+export interface UpdateBotInput {
+  name?: string;
+  description?: string;
+  avatar?: string;
+  status?: BotStatus;
+  settings?: BotSettings;
+  default_project_id?: number | null;
+}
+
+export interface CreateBotTaskInput {
+  task_type: BotTaskType;
+  title: string;
+  project_id?: number;
+  sandbox?: boolean;
+  metadata?: BotTaskMetadata;
+}
+
+export interface UpdateBotTaskInput {
+  title?: string;
+  project_id?: number;
+  status?: BotTaskStatus;
+  metadata?: BotTaskMetadata;
+}
+
+export function parseBotSettings(raw: unknown): BotSettings {
+  if (raw && typeof raw === 'object') return raw as BotSettings;
+  return {};
+}
+
+export const BOT_SETTING_KEYS = ['template', 'cli_type', 'model', 'soul', 'language'] as const;

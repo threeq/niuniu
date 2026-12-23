@@ -15,6 +15,7 @@ interface UseTerminalReturn {
   terminalRef: React.RefObject<HTMLDivElement | null>;
   isConnected: boolean;
   isReconnecting: boolean;
+  reconnect: () => void;
   write: (data: string) => void;
   resize: (cols: number, rows: number) => void;
 }
@@ -51,11 +52,13 @@ export function useTerminal({ workspaceId, onData }: UseTerminalOptions): UseTer
 
     // Set up WebSocket handlers
     ws.onopen = () => {
+      if (wsRef.current !== ws) return;
       setIsConnected(true);
       setIsReconnecting(false);
     };
 
     ws.onclose = () => {
+      if (wsRef.current !== ws) return;
       setIsConnected(false);
       // Don't auto-reconnect here - let the UI decide
       // If user switches back, the store will try to reuse or recreate
@@ -66,6 +69,7 @@ export function useTerminal({ workspaceId, onData }: UseTerminalOptions): UseTer
     };
 
     ws.onmessage = (event) => {
+      if (wsRef.current !== ws) return;
       if (event.data instanceof ArrayBuffer) {
         const decoder = new TextDecoder();
         const text = decoder.decode(event.data);
@@ -181,6 +185,15 @@ export function useTerminal({ workspaceId, onData }: UseTerminalOptions): UseTer
     }
   }, [workspaceId, initConnection]);
 
+  const reconnect = useCallback(() => {
+    if (!workspaceId) return;
+    useTerminalStore.getState().disconnect(workspaceId);
+    wsRef.current = null;
+    setIsConnected(false);
+    setIsReconnecting(true);
+    initConnection();
+  }, [workspaceId, initConnection]);
+
   const write = useCallback((data: string) => {
     terminalInstanceRef.current?.write(data);
   }, []);
@@ -194,6 +207,7 @@ export function useTerminal({ workspaceId, onData }: UseTerminalOptions): UseTer
     terminalRef,
     isConnected,
     isReconnecting,
+    reconnect,
     write,
     resize,
   };

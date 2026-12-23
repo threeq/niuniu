@@ -379,6 +379,14 @@ export function dispatchNotification(queryClient: QueryClient, n: Notification) 
     return;
   }
 
+  if (n.topic === 'workspace') {
+    // Bot task lists embed workspace-derived status/activity, so keep them in
+    // sync whenever any workspace event lands.
+    queryClient.invalidateQueries({ queryKey: ['bots'] });
+    queryClient.invalidateQueries({ queryKey: ['bot-tasks'] });
+    queryClient.invalidateQueries({ queryKey: ['bot-task'] });
+  }
+
   const mapper = INVALIDATION_MAP[n.topic];
   if (mapper) {
     const keys = mapper(n);
