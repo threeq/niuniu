@@ -1220,6 +1220,7 @@ func (s *BotMemoryService) RunMemoryUpkeep(ctx context.Context, owner OwnerRef, 
 		return BotMemoryUpkeepResult{}, err
 	}
 	s.invalidateMemoryCache(owner, bot.ID)
+	s.notifyMemoryContextChanged(ctx, owner, bot)
 	result.Changed = true
 	result.Version = &ver
 	result.AuditEvent = &ev
@@ -1608,6 +1609,7 @@ func (s *BotMemoryService) UndoMemoryVersionWithConfirmation(ctx context.Context
 		return BotMemoryUpkeepResult{}, err
 	}
 	s.invalidateMemoryCache(owner, bot.ID)
+	s.notifyMemoryContextChanged(ctx, owner, bot)
 	result.Changed = true
 	result.Version = &ver
 	result.AuditEvent = &ev

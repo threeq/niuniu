@@ -21,6 +21,17 @@ type BotContextData struct {
 	Prompt      string
 	TurnContext string
 	Digest      string
+	// Files are the server-managed, read-only Bot configuration files
+	// (SOUL.md, MEMORY.md, memory/<scope>.md) rendered from the same effective
+	// configuration. They are written atomically alongside the instruction-file
+	// managed block; local edits are overwritten on the next refresh.
+	Files []BotContextFile
+}
+
+// BotContextFile is one managed workspace file rendered by the service layer.
+type BotContextFile struct {
+	Path    string
+	Content string
 }
 
 // BotContextRefreshResult reports the outcome of an on-demand runtime-context
@@ -91,9 +102,21 @@ func writeBotContextInstructionBlock(workDir, cliType string, data *BotContextDa
 	return err
 }
 
-// writeBotContextInstructionBlockChanged upserts the managed Bot context block
-// and reports whether the instruction file content actually changed.
+// writeBotContextInstructionBlockChanged upserts the managed Bot context block,
+// writes the server-generated SOUL.md / MEMORY.md / memory topic files, and
+// reports whether the instruction file content actually changed.
 func writeBotContextInstructionBlockChanged(workDir, cliType string, data *BotContextData) (bool, error) {
+	changed, err := upsertBotContextInstructionBlock(workDir, cliType, data)
+	if err != nil {
+		return changed, err
+	}
+	if ferr := writeBotGeneratedFiles(workDir, data); ferr != nil {
+		return changed, ferr
+	}
+	return changed, nil
+}
+
+func upsertBotContextInstructionBlock(workDir, cliType string, data *BotContextData) (bool, error) {
 	path := filepath.Join(workDir, kbInstructionFile(cliType))
 	block := RenderBotContextBlock(data)
 	existing, err := os.ReadFile(path)

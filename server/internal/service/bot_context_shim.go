@@ -38,11 +38,18 @@ func (s *botContextResolverShim) WorkspaceBotContextForQuery(ctx context.Context
 }
 
 func botContextDataFromAssembled(res *AssembledBotContext) *agentproxy.BotContextData {
-	return &agentproxy.BotContextData{
+	data := &agentproxy.BotContextData{
 		Prompt:      res.Prompt,
 		TurnContext: res.TurnContext,
 		Digest:      res.Digest,
 	}
+	if len(res.GeneratedFiles) > 0 {
+		data.Files = make([]agentproxy.BotContextFile, 0, len(res.GeneratedFiles))
+		for _, f := range res.GeneratedFiles {
+			data.Files = append(data.Files, agentproxy.BotContextFile{Path: f.Path, Content: f.Content})
+		}
+	}
+	return data
 }
 
 // botContextRefresherShim adapts *agentproxy.AgentProxy to the service-layer
