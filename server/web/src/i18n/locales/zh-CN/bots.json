@@ -223,7 +223,8 @@
     "versionsPlaceholder": "版本与自修改日志将在 Phase 2 开放。",
     "stats": "统计",
     "evaluation": "评估",
-    "security": "安全审计"
+    "security": "安全审计",
+    "groupBot": "Bot"
   },
   "overview": {
     "title": "Bot 概览",

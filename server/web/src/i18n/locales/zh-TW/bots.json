@@ -223,7 +223,8 @@
     "versionsPlaceholder": "版本與自修改日誌將在 Phase 2 開放。",
     "stats": "統計",
     "evaluation": "評估",
-    "security": "安全審計"
+    "security": "安全審計",
+    "groupBot": "Bot"
   },
   "overview": {
     "title": "Bot 概覽",

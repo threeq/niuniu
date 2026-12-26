@@ -299,7 +299,8 @@
     "openInVSCode": "在 VS Code 中打开",
     "openInExplorer": "打开资源管理器",
     "copyPath": "复制路径",
-    "terminal": "终端"
+    "terminal": "终端",
+    "groupSession": "会话"
   },
   "bgTasks": {
     "agentReplying": "agent 在回复",

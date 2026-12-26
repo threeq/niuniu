@@ -299,7 +299,8 @@
     "openInVSCode": "Open in VS Code",
     "openInExplorer": "Open in File Explorer",
     "copyPath": "Copy path",
-    "terminal": "Terminal"
+    "terminal": "Terminal",
+    "groupSession": "Session"
   },
   "bgTasks": {
     "agentReplying": "agent replying",
