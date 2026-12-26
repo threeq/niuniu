@@ -1220,6 +1220,10 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// AgentProxy (new sessions/turns); project caps only emit a warning.
 	s.modelBudgetSvc = service.NewModelBudgetService(s.queries, s.notifyHub)
 	s.agentProxy.SetModelBudgetChecker(s.modelBudgetSvc)
+	// Bot asset self-evolution eval uses the real one-shot model path and the
+	// same monthly model budget gate; static/skill/workflow cases stay local.
+	s.botAssetSvc.SetEvalModelRunner(service.NewOneShotBotAssetModelRunner(s.queries))
+	s.botAssetSvc.SetEvalBudgetGate(service.NewModelBudgetBotAssetEvalGate(s.modelBudgetSvc))
 
 	// Shared model library + usage/budget API (design §11.1).
 	modelLibrarySvc := service.NewModelLibraryService(s.queries)
