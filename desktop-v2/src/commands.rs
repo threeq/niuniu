@@ -278,13 +278,29 @@ pub fn refresh_tray_menu(app: tauri::AppHandle) {
 
 // ─── 窗口动作（托盘 / 快捷键 / SSE 复用） ──────────────────────────────────
 
+/// 显示窗口并带到前台（托盘/快捷键/单实例/聚焦连接统一入口）。
+///
+/// macOS 上 `show()` 只做 orderFront，不会激活应用，窗口仍可能被其他 app 压住；
+/// 必须再调用 `set_focus()`（tao 实现为 makeKeyAndOrderFront +
+/// activateIgnoringOtherApps）。若应用被 Cmd+H 隐藏，先 `app.show()` 取消隐藏。
+/// 旧 Wails 版曾因 macOS 12.x 首次聚焦时 WebKit ServicesController 死锁而跳过
+/// focus；该问题已由 Apple 在 13+ 修复，且此处均由用户主动操作触发（非启动
+/// 首帧路径），因此统一执行聚焦。
+pub fn reveal_window(app: &tauri::AppHandle, win: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app.show();
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    let _ = win.show();
+    let _ = win.unminimize();
+    let _ = win.set_focus();
+}
+
 pub fn show_main_window(app: &tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
-        let _ = win.show();
-        let _ = win.unminimize();
-        if !cfg!(target_os = "macos") {
-            let _ = win.set_focus();
-        }
+        reveal_window(app, &win);
     }
 }
 
@@ -324,8 +340,7 @@ fn spawn_aux_window(
 
 pub fn open_picker(app: &tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("picker") {
-        let _ = win.show();
-        let _ = win.set_focus();
+        reveal_window(app, &win);
         return;
     }
     let lang = app.state::<AppMeta>().lang.clone();
@@ -339,8 +354,7 @@ pub fn toggle_picker(app: &tauri::AppHandle) {
             if win.is_visible().unwrap_or(false) {
                 let _ = win.hide();
             } else {
-                let _ = win.show();
-                let _ = win.set_focus();
+                reveal_window(app, &win);
             }
         }
         None => {
@@ -369,18 +383,16 @@ pub fn open_mobile_access(app: &tauri::AppHandle) {
     let cfg = app.state::<CfgState>().snapshot();
     let url = windows::with_hotkey_hash(&format!("http://{addr}/settings?tab=mobile-access"), &cfg);
     if let Some(win) = app.get_webview_window("main") {
-        let _ = win.show();
-        let _ = win.unminimize();
         if let Ok(u) = url::Url::parse(&url) {
             let _ = win.navigate(u);
         }
+        reveal_window(app, &win);
     }
 }
 
 pub fn open_runners(app: &tauri::AppHandle) {
     if let Some(win) = app.get_webview_window("runners") {
-        let _ = win.show();
-        let _ = win.set_focus();
+        reveal_window(app, &win);
         return;
     }
     let lang = app.state::<AppMeta>().lang.clone();
@@ -390,10 +402,7 @@ pub fn open_runners(app: &tauri::AppHandle) {
 pub fn focus_connection(app: &tauri::AppHandle, key: &str) {
     let label = config::window_label_for_key(key);
     if let Some(win) = app.get_webview_window(&label) {
-        let _ = win.show();
-        if !cfg!(target_os = "macos") {
-            let _ = win.set_focus();
-        }
+        reveal_window(app, &win);
     }
 }
 

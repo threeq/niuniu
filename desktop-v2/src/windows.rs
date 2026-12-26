@@ -312,8 +312,7 @@ pub fn open_connection_window(
     let label = crate::config::window_label_for_key(key);
     if let Some(win) = app.get_webview_window(&label) {
         // 已存在：恢复并聚焦（纯窗口操作，无 webview 创建，可同步）
-        let _ = win.show();
-        let _ = win.set_focus();
+        crate::commands::reveal_window(app, &win);
         return Ok(());
     }
     let app = app.clone();
@@ -349,11 +348,11 @@ pub fn open_connection_window(
                 // 落在另一创建的 WebView2 重入泵里被内联执行，同步 Win32 调用
                 // 不得在泵内跑。
                 let win2 = win.clone();
+                let app2 = app.clone();
                 crate::webview_gate::dispatch_main(&app, move || {
                     clamp_to_monitor(&win2);
                     let _ = win2.set_icon(app_icon());
-                    let _ = win2.show();
-                    let _ = win2.set_focus();
+                    crate::commands::reveal_window(&app2, &win2);
                 });
             }
             // 连按两次快捷键的竞态：第二个线程撞已存在 label 报错，忽略即可。
@@ -380,8 +379,7 @@ fn register_conn_close_cleanup(window: &WebviewWindow, app: &tauri::AppHandle, k
 }
 
 /// 为窗口注册「关闭 → 隐藏到托盘」行为。rebuilding 状态为 true 时放行真正关闭
-/// （重建窗口流程用 destroy()，不受此 hook 影响）。macOS 跳过 set_focus 避免
-/// WebKit ServicesController 死锁。
+/// （重建窗口流程用 destroy()，不受此 hook 影响）。
 pub fn register_close_to_tray(window: &WebviewWindow, app: &tauri::AppHandle) {
     let w = window.clone();
     let app = app.clone();
