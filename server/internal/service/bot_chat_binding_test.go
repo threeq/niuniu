@@ -373,7 +373,8 @@ func TestBotChatBinding_TaskRoutingProjectResolutionAndAllowlist(t *testing.T) {
 	plainCh := e.newChannel(t, e.owner1, "plain-ch")
 	e.createBinding(t, e.owner1, plain.ID, service.CreateBotChatBindingInput{
 		ChannelID: plainCh.ID, ExternalChatID: "oc_plain",
-		Purpose: service.BotChatBindingPurposeTask,
+		Purpose:   service.BotChatBindingPurposeTask,
+		Allowlist: json.RawMessage(`["u_any"]`),
 	})
 	e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
 		ChannelID: plainCh.ID, ChatExtID: "oc_plain", ActorExtID: "u_any",
@@ -650,11 +651,13 @@ func TestBotChatBinding_ThreadSpecificBindingAndBotDefault(t *testing.T) {
 	// Chat-wide main binding plus a thread-specific task binding.
 	e.createBinding(t, e.owner1, bot.ID, service.CreateBotChatBindingInput{
 		ChannelID: ch.ID, ExternalChatID: "oc_thread",
-		Purpose: service.BotChatBindingPurposeMain,
+		Purpose:   service.BotChatBindingPurposeMain,
+		Allowlist: json.RawMessage(`["u_any"]`),
 	})
 	e.createBinding(t, e.owner1, bot.ID, service.CreateBotChatBindingInput{
 		ChannelID: ch.ID, ExternalChatID: "oc_thread", ExternalThreadID: "th_task",
-		Purpose: service.BotChatBindingPurposeTask,
+		Purpose:   service.BotChatBindingPurposeTask,
+		Allowlist: json.RawMessage(`["u_any"]`),
 	})
 
 	// Message in the thread routes to the task binding; Bot default project is

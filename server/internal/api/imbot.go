@@ -524,7 +524,7 @@ func (h *IMBotHandler) ListBots(c *gin.Context) {
 }
 
 type createBotBody struct {
-	ProjectID      int64          `json:"project_id" binding:"required"`
+	ProjectID      int64          `json:"project_id"`
 	ChannelType    string         `json:"channel_type" binding:"required"`
 	Name           string         `json:"name" binding:"required"`
 	ConnectionMode string         `json:"connection_mode"`
@@ -547,16 +547,18 @@ func (h *IMBotHandler) CreateBot(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	// The referenced project must belong to the resolved owner (so the request is
-	// owner-consistent). CanAccessProject returns the project's owner.
-	projOwner, err := h.authz.CanAccessProject(c.Request.Context(), uid, b.ProjectID)
-	if err != nil {
-		writeAuthzError(c, err)
-		return
-	}
-	if projOwner.Type != owner.Type || projOwner.ID != owner.ID {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "project owner mismatch"})
-		return
+	// project_id is optional: when supplied it must belong to the resolved owner
+	// (owner-consistent); channels themselves are Owner-level and project-free.
+	if b.ProjectID > 0 {
+		projOwner, err := h.authz.CanAccessProject(c.Request.Context(), uid, b.ProjectID)
+		if err != nil {
+			writeAuthzError(c, err)
+			return
+		}
+		if projOwner.Type != owner.Type || projOwner.ID != owner.ID {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "project owner mismatch"})
+			return
+		}
 	}
 	dto, err := h.svc.CreateChannel(c.Request.Context(), owner, service.CreateChannelInput{
 		ChannelType:    b.ChannelType,

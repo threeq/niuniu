@@ -594,6 +594,9 @@ func (s *IMBotService) UpdateChannel(ctx context.Context, owner OwnerRef, id int
 	if status == "" {
 		status = cur.Status
 	}
+	if status != "active" && status != "disabled" {
+		return IMBotChannelDTO{}, fmt.Errorf("%w: status must be active|disabled, got %q", ErrInvalidChannelConfig, status)
+	}
 	row, err := s.q.UpdateIMBotChannel(ctx, store.UpdateIMBotChannelParams{
 		Name:           name,
 		ConnectionMode: mode,
@@ -641,6 +644,34 @@ func (s *IMBotService) UpdateChannel(ctx context.Context, owner OwnerRef, id int
 			row.CredentialFingerprint = fp
 		}
 		row.CredentialEnc = enc
+	}
+	s.reload(ctx, id)
+	return channelDTO(row), nil
+}
+
+// SetChannelEnabled enables or disables an Owner-level channel connection and
+// reloads the connector manager so a disabled connection stops streaming and a
+// re-enabled one reconnects.
+func (s *IMBotService) SetChannelEnabled(ctx context.Context, owner OwnerRef, id int64, enabled bool) (IMBotChannelDTO, error) {
+	status := "disabled"
+	if enabled {
+		status = "active"
+	}
+	return s.SetChannelStatus(ctx, owner, id, status)
+}
+
+// SetChannelStatus sets an Owner-level channel connection status (active or
+// disabled). Cross-owner access is hidden as ErrIMBotNotFound.
+func (s *IMBotService) SetChannelStatus(ctx context.Context, owner OwnerRef, id int64, status string) (IMBotChannelDTO, error) {
+	if status != "active" && status != "disabled" {
+		return IMBotChannelDTO{}, fmt.Errorf("%w: status must be active|disabled, got %q", ErrInvalidChannelConfig, status)
+	}
+	if _, err := s.getOwnedChannelByOwner(ctx, owner, id); err != nil {
+		return IMBotChannelDTO{}, err
+	}
+	row, err := s.q.SetIMBotChannelStatus(ctx, store.SetIMBotChannelStatusParams{Status: status, ID: id})
+	if err != nil {
+		return IMBotChannelDTO{}, err
 	}
 	s.reload(ctx, id)
 	return channelDTO(row), nil

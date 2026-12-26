@@ -452,8 +452,24 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusConflict, "BOT_SKILL_INVALID_STATE", err.Error())
 	case errors.Is(err, service.ErrBotChatBindingPurposeInvalid),
 		errors.Is(err, service.ErrBotChatBindingInvalidTarget),
-		errors.Is(err, service.ErrBotChatBindingAllowlist):
+		errors.Is(err, service.ErrBotChatBindingAllowlist),
+		errors.Is(err, service.ErrBotChatBindingStatusInvalid),
+		errors.Is(err, service.ErrBotChatBindingTriggerInvalid),
+		errors.Is(err, service.ErrBotChatBindingReplyInvalid),
+		errors.Is(err, service.ErrBotChatBindingChatTypeInvalid),
+		errors.Is(err, service.ErrBotChatRequestInvalid),
+		errors.Is(err, service.ErrBotChatRequestStatusInvalid):
 		RespondError(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+	case errors.Is(err, service.ErrBotChatBindingMultiBotAlways):
+		RespondError(c, http.StatusConflict, "BOT_CHAT_BINDING_MULTI_BOT_ALWAYS", err.Error())
+	case errors.Is(err, service.ErrBotChatRequestNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_CHAT_REQUEST_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotChatRequestAlreadyDecided):
+		RespondError(c, http.StatusConflict, "BOT_CHAT_REQUEST_ALREADY_DECIDED", err.Error())
+	case errors.Is(err, service.ErrOnboardingTokenNotFound):
+		RespondError(c, http.StatusNotFound, "IMBOT_ONBOARDING_TOKEN_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrOnboardingTokenInvalid):
+		RespondError(c, http.StatusGone, "IMBOT_ONBOARDING_TOKEN_INVALID", err.Error())
 	case errors.Is(err, service.ErrForbidden), errors.Is(err, service.ErrBotOwnerMismatch), errors.Is(err, service.ErrBotInvalidOwner):
 		RespondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
 	case errors.Is(err, service.ErrBotInvalidProject):

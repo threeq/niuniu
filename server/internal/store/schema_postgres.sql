@@ -1927,6 +1927,9 @@ CREATE TABLE IF NOT EXISTS im_bot_channels (
     id              BIGSERIAL PRIMARY KEY,
     owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
     owner_id        BIGINT NOT NULL DEFAULT 0,
+    -- owner_actor_id: the Owner's own IM actor identity on this platform, recorded
+    -- at pairing time so the Owner is always allowed by fail-closed allowlists.
+    owner_actor_id  TEXT NOT NULL DEFAULT '',
     credential_fingerprint TEXT NOT NULL DEFAULT '',
     channel_type    TEXT NOT NULL CHECK (channel_type IN ('lark','dingtalk','telegram','wework','wechat')),
     name            TEXT NOT NULL,
@@ -2032,19 +2035,26 @@ CREATE TABLE IF NOT EXISTS im_bot_chat_messages (
 CREATE INDEX IF NOT EXISTS idx_im_bot_chat_messages_chat ON im_bot_chat_messages(chat_id, id);
 
 -- im_bot_onboarding_tokens: one-time credential-entry token for IM Bot AI
--- onboarding. A short-lived token lets a project admin hand off bot credential
--- setup to the server without exposing long-term secrets in URLs.
+-- onboarding. A short-lived token lets an admin hand off bot credential setup
+-- to the server without exposing long-term secrets in URLs.
+-- scope='project' keeps the legacy project-scoped shape (project_id set);
+-- scope='owner' binds to (owner_type, owner_id); scope='bot' additionally binds
+-- to a Bot via bot_id. project_id is nullable for owner/bot scopes.
 CREATE TABLE IF NOT EXISTS im_bot_onboarding_tokens (
     id              BIGSERIAL PRIMARY KEY,
     token_hash      TEXT NOT NULL UNIQUE,
-    project_id      BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    project_id      BIGINT REFERENCES projects(id) ON DELETE CASCADE,
     platform        TEXT NOT NULL CHECK (platform IN ('lark','dingtalk','telegram','wework','wechat')),
     channel_name    TEXT NOT NULL DEFAULT '',
     connection_mode TEXT NOT NULL DEFAULT 'stream' CHECK (connection_mode IN ('stream','webhook')),
     issued_by_user_id BIGINT REFERENCES users(id) ON DELETE CASCADE,
     expires_at      TIMESTAMP NOT NULL,
     used_at         TIMESTAMP,
-    created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    scope           TEXT NOT NULL DEFAULT 'project',
+    owner_type      TEXT NOT NULL DEFAULT '',
+    owner_id        BIGINT NOT NULL DEFAULT 0,
+    bot_id          BIGINT DEFAULT NULL
 );
 
 -- credential_onboarding_tokens: generic one-time credential-entry token shared
@@ -2801,16 +2811,56 @@ CREATE TABLE IF NOT EXISTS bot_chat_bindings (
     channel_id         BIGINT NOT NULL REFERENCES im_bot_channels(id) ON DELETE CASCADE,
     external_chat_id   TEXT NOT NULL DEFAULT '',
     external_thread_id TEXT NOT NULL DEFAULT '',
-    purpose            TEXT NOT NULL DEFAULT 'main' CHECK (purpose IN ('main','task','notify')),
+    purpose            TEXT NOT NULL DEFAULT 'main' CHECK (purpose IN ('main','task','observe','notify')),
     default_project_id BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    -- allowlist stays JSON, but is FAIL-CLOSED: empty means Owner-only; there is
+    -- no wildcard. The Owner's own IM actor id (owner_actor_id) is always allowed.
     allowlist          TEXT NOT NULL DEFAULT '[]',
     enabled            INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    -- status is kept in sync with enabled: active -> enabled=1, pending/disabled -> 0.
+    status             TEXT NOT NULL DEFAULT 'active',
+    trigger_mode       TEXT NOT NULL DEFAULT 'mention',
+    reply_policy       TEXT NOT NULL DEFAULT 'final_only',
+    external_chat_name TEXT NOT NULL DEFAULT '',
+    external_chat_type TEXT NOT NULL DEFAULT 'group',
+    last_message_at    TIMESTAMPTZ DEFAULT NULL,
+    paired_by          BIGINT DEFAULT NULL,
+    paired_at          TIMESTAMPTZ DEFAULT NULL,
+    owner_actor_id     TEXT NOT NULL DEFAULT '',
     created_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(bot_id, channel_id, external_chat_id, external_thread_id, purpose)
 );
 CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_bot ON bot_chat_bindings(bot_id);
 CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_channel ON bot_chat_bindings(channel_id, external_chat_id);
+
+-- Bot IM chat pairing requests: an inbound message from an unpaired chat/thread
+-- creates a pending request for the Owner to approve (assign to a Bot) or reject.
+-- Approval creates a bot_chat_bindings row and records approved_bot_id /
+-- approved_binding_id.
+CREATE TABLE IF NOT EXISTS bot_chat_requests (
+    id                   BIGSERIAL PRIMARY KEY,
+    owner_type           TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id             BIGINT NOT NULL DEFAULT 0,
+    channel_id           BIGINT NOT NULL REFERENCES im_bot_channels(id) ON DELETE CASCADE,
+    external_chat_id     TEXT NOT NULL,
+    external_thread_id   TEXT NOT NULL DEFAULT '',
+    chat_name            TEXT NOT NULL DEFAULT '',
+    chat_type            TEXT NOT NULL DEFAULT 'group' CHECK (chat_type IN ('p2p','group')),
+    actor_ext_id         TEXT NOT NULL DEFAULT '',
+    sample_message       TEXT NOT NULL DEFAULT '',
+    status               TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+    approved_bot_id      BIGINT DEFAULT NULL REFERENCES bots(id) ON DELETE SET NULL,
+    approved_binding_id  BIGINT DEFAULT NULL REFERENCES bot_chat_bindings(id) ON DELETE SET NULL,
+    approved_by          BIGINT DEFAULT NULL,
+    rejected_by          BIGINT DEFAULT NULL,
+    decided_at           TIMESTAMPTZ DEFAULT NULL,
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(channel_id, external_chat_id, external_thread_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_chat_requests_owner ON bot_chat_requests(owner_type, owner_id, status);
+CREATE INDEX IF NOT EXISTS idx_bot_chat_requests_channel ON bot_chat_requests(channel_id, external_chat_id);
 
 -- Bot connector bindings. Mirrors the SQLite DDL in schema.sql.
 CREATE TABLE IF NOT EXISTS bot_connectors (
