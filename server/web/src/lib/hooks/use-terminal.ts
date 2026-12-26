@@ -5,6 +5,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { useTerminalStore } from '@/stores/terminal-store';
 import { useThemeStore } from '@/stores/theme-store';
 import { LIGHT_TERMINAL_THEME, DARK_TERMINAL_THEME } from '@/lib/terminal-themes';
+import { TERMINAL_FONT_FAMILY } from '@/lib/terminal-font';
 
 interface UseTerminalOptions {
   workspaceId: string;
@@ -88,7 +89,7 @@ export function useTerminal({ workspaceId, onData }: UseTerminalOptions): UseTer
     const terminal = existingTerminal || new Terminal({
       cursorBlink: true,
       fontSize: 13,
-      fontFamily: '"JetBrains Mono", "Fira Code", Consolas, "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans Mono CJK SC", "Noto Sans CJK SC", monospace',
+      fontFamily: TERMINAL_FONT_FAMILY,
       theme: resolvedTheme === 'dark' ? DARK_TERMINAL_THEME : LIGHT_TERMINAL_THEME,
     });
 
