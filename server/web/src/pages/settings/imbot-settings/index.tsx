@@ -119,7 +119,7 @@ export function ImBotSettings() {
         <p className="text-xs text-warm-text-muted">{t('imbot.manageBotBindingsHint')}</p>
       </div>
 
-      <AddBotDialog open={addOpen} onOpenChange={setAddOpen} projects={projects} />
+      <AddBotDialog open={addOpen} onOpenChange={setAddOpen} />
     </div>
   );
 }

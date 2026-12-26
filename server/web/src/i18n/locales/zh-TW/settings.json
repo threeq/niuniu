@@ -668,7 +668,7 @@
     "noBots": "還沒有機器人。新建一個即可接入 IM。",
     "loading": "載入中…",
     "addBot": "新增連線",
-    "addBotDesc": "渠道憑據透過安全錄入連結提交，不會出現在此對話方塊中。先選擇接入嚮導執行所在的專案，再開始引導式接入。",
+    "addBotDesc": "渠道憑據透過安全錄入連結提交，不會出現在此對話方塊中。選擇平臺和名稱後生成一次性接入連結，隨後在安全頁面錄入憑據（微信為掃碼）。",
     "addBotProjectHint": "此處僅決定接入嚮導在哪個專案裡執行。渠道連線屬於所有者、不歸屬任何專案；請在 Bot 詳情的「連線 / IM」中把會話繫結到 Bot。",
     "onboardingProject": "接入嚮導執行於專案",
     "startOnboarding": "開始接入",
@@ -753,7 +753,12 @@
       "auto": "自動化"
     },
     "intakeModeAutoHint": "群裡未命中規則的訊息、後臺分析結果會進入任務建議；命中的在每日上限內直接執行。",
-    "intakeModeTitle": "應答方式"
+    "intakeModeTitle": "應答方式",
+    "addBotChannelHint": "渠道連線屬於所有者、可被多個 Bot 共用；建立後在 Bot 詳情的「連線 / IM」中審批會話並繫結 Bot。",
+    "onboardingPlatform": "平臺",
+    "onboardingChannelName": "渠道名稱",
+    "onboardingChannelNamePlaceholder": "例如：研發群飛書機器人",
+    "onboardingMode": "連線方式"
   },
   "orchestration": {
     "title": "編排成本護欄",

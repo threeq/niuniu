@@ -943,6 +943,10 @@ func migrateIMBotBotFirst(db *sql.DB) {
 	w := Wrap(db)
 
 	addColumnIfNotExists(db, "im_bot_channels", "owner_actor_id", "TEXT NOT NULL DEFAULT ''")
+	// Ensure the legacy allowlist column exists before MigrateIMBotLegacyChats
+	// reads it (older DBs receive it via migrateBotChatBindingsBotFirst; this is
+	// a cheap idempotent guard for marker/order edge cases).
+	addColumnIfNotExists(db, "im_bot_chats", "allowlist", "TEXT NOT NULL DEFAULT '[]'")
 
 	// Widen bot_chat_bindings.purpose to include 'observe' before adding the
 	// remaining columns (SQLite rebuild copies all columns with SELECT *).
@@ -1129,45 +1133,79 @@ func rebuildSQLiteOnboardingTokensNullable(db *sql.DB) error {
 	return tx.Commit()
 }
 
-// MigrateIMBotLegacyChats migrates legacy project-level im_bot_chats rows into
-// Bot-first bindings:
-//   - For an Owner with exactly one Bot, each active/pending chat becomes a
-//     bot_chat_bindings row (purpose task or observe derived from agent_mode;
-//     default_project_id = the legacy project_id; active chats map to status
-//     active, pending chats to status pending).
-//   - For an Owner with zero or multiple Bots, the chat is recorded as a pending
-//     bot_chat_requests row awaiting manual Bot assignment.
+// legacyIMChatObserveMode maps the legacy chat flags (agent_mode from the old
+// Agent employee feature and intake_mode from the old IM intake pipeline) onto
+// Bot-first binding mode plus the migrated observe proactive switch.
+func legacyIMChatObserveMode(agentMode, intakeMode string) (purpose, trigger string, proactive bool) {
+	am := strings.TrimSpace(agentMode)
+	im := strings.TrimSpace(intakeMode)
+	shouldObserve := am == "observe" || im == "observe" || im == "auto"
+	if shouldObserve {
+		return "observe", "observe", am == "observe" && im == "auto"
+	}
+	return "task", "mention", false
+}
+
+func legacyIMObserveConfigJSON(proactive bool) string {
+	if proactive {
+		return `{"proactive_enabled":true,"respond_mode":"task","record_memory":true}`
+	}
+	return `{"respond_mode":"task","record_memory":true}`
+}
+
+func normalizeLegacyAllowlist(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "null" {
+		return "[]"
+	}
+	return raw
+}
+
+// MigrateIMBotLegacyChats migrates legacy project-level IM data into the
+// Bot-first model. It covers all four legacy surfaces:
+//   - im_bot_chats → bot_chat_bindings (or pending bot_chat_requests for an
+//     Owner with zero or multiple Bots, so the Owner manually assigns a Bot);
+//   - im_bot_threads → thread-scoped Bot bindings (or pending thread requests);
+//   - im_bot_employee (agent_mode=observe) / im_bot_intake (intake_mode
+//     observe|auto) → purpose=observe bindings + bot_observe_configs, with the
+//     legacy observation log (im_bot_chat_messages) copied into the untrusted,
+//     bounded bot_observe_messages table;
+//   - legacy project-scoped onboarding tokens are normalized to owner scope
+//     when they have no project.
 //
-// The legacy im_bot_chats table is never modified or dropped. The function is
-// idempotent: existing bindings/requests are detected and skipped on re-run.
+// The legacy tables are never modified or dropped. The function is idempotent:
+// existing bindings, observe configs, observe messages (event_key=legacy:<id>)
+// and requests are detected and skipped on re-run.
 func MigrateIMBotLegacyChats(db *sql.DB) error {
 	w := Wrap(db)
 	ctx := context.Background()
 
+	type legacyChat struct {
+		ID         int64
+		ChannelID  int64
+		ProjectID  sql.NullInt64
+		ChatExtID  string
+		ChatName   string
+		AgentMode  string
+		IntakeMode string
+		Status     string
+		PairedBy   sql.NullInt64
+		UpdatedAt  time.Time
+		Allowlist  string
+	}
 	rows, err := w.QueryContext(ctx, `SELECT id, channel_id, project_id, chat_ext_id, chat_name,
-		agent_mode, status, paired_by, updated_at
+		agent_mode, intake_mode, status, paired_by, updated_at, allowlist
 		FROM im_bot_chats
 		WHERE status IN ('active','pending')
 		ORDER BY id`)
 	if err != nil {
 		return fmt.Errorf("query legacy im_bot_chats: %w", err)
 	}
-	type legacyChat struct {
-		ID        int64
-		ChannelID int64
-		ProjectID sql.NullInt64
-		ChatExtID string
-		ChatName  string
-		AgentMode string
-		Status    string
-		PairedBy  sql.NullInt64
-		UpdatedAt time.Time
-	}
 	var chats []legacyChat
 	for rows.Next() {
 		var c legacyChat
 		if err := rows.Scan(&c.ID, &c.ChannelID, &c.ProjectID, &c.ChatExtID, &c.ChatName,
-			&c.AgentMode, &c.Status, &c.PairedBy, &c.UpdatedAt); err != nil {
+			&c.AgentMode, &c.IntakeMode, &c.Status, &c.PairedBy, &c.UpdatedAt, &c.Allowlist); err != nil {
 			rows.Close()
 			return fmt.Errorf("scan legacy im_bot_chats: %w", err)
 		}
@@ -1180,36 +1218,17 @@ func MigrateIMBotLegacyChats(db *sql.DB) error {
 		return err
 	}
 
+	ownerBots := map[string][]int64{}
 	for _, c := range chats {
-		var ownerType string
-		var ownerID int64
-		err := w.QueryRowContext(ctx, `SELECT owner_type, owner_id FROM im_bot_channels WHERE id = ?`, c.ChannelID).
-			Scan(&ownerType, &ownerID)
-		if errors.Is(err, sql.ErrNoRows) {
+		ownerType, ownerID, botIDs, ok, err := legacyChatOwnerAndBots(w, ctx, c.ChannelID, ownerBots)
+		if err != nil {
+			return fmt.Errorf("load owner for legacy chat %d: %w", c.ID, err)
+		}
+		if !ok {
 			continue
 		}
-		if err != nil {
-			return fmt.Errorf("load channel %d for legacy chat %d: %w", c.ChannelID, c.ID, err)
-		}
-
-		botRows, err := w.QueryContext(ctx, `SELECT id FROM bots WHERE owner_type = ? AND owner_id = ? ORDER BY id LIMIT 2`,
-			ownerType, ownerID)
-		if err != nil {
-			return fmt.Errorf("list bots for legacy chat %d: %w", c.ID, err)
-		}
-		var botIDs []int64
-		for botRows.Next() {
-			var id int64
-			if err := botRows.Scan(&id); err != nil {
-				botRows.Close()
-				return err
-			}
-			botIDs = append(botIDs, id)
-		}
-		botRows.Close()
-		if err := botRows.Err(); err != nil {
-			return err
-		}
+		purpose, triggerMode, proactive := legacyIMChatObserveMode(c.AgentMode, c.IntakeMode)
+		allowlist := normalizeLegacyAllowlist(c.Allowlist)
 
 		if len(botIDs) == 1 {
 			botID := botIDs[0]
@@ -1218,18 +1237,17 @@ func MigrateIMBotLegacyChats(db *sql.DB) error {
 				WHERE bot_id = ? AND channel_id = ? AND external_chat_id = ? AND external_thread_id = ''
 				LIMIT 1`, botID, c.ChannelID, c.ChatExtID).Scan(&existing)
 			if err == nil {
+				if purpose == "observe" {
+					if err := ensureLegacyObserveConfig(w, ctx, botID, existing, proactive); err != nil {
+						return err
+					}
+				}
 				continue // already migrated
 			}
 			if !errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("check existing binding for legacy chat %d: %w", c.ID, err)
 			}
 
-			purpose := "task"
-			triggerMode := "mention"
-			if c.AgentMode == "observe" {
-				purpose = "observe"
-				triggerMode = "observe"
-			}
 			status := "pending"
 			enabled := int64(0)
 			if c.Status == "active" {
@@ -1240,14 +1258,30 @@ func MigrateIMBotLegacyChats(db *sql.DB) error {
 			if c.Status == "active" && !c.UpdatedAt.IsZero() {
 				pairedAt = sql.NullTime{Time: c.UpdatedAt, Valid: true}
 			}
-			if _, err := w.ExecContext(ctx, `INSERT INTO bot_chat_bindings (
+			res, err := w.ExecContext(ctx, `INSERT INTO bot_chat_bindings (
 				bot_id, channel_id, external_chat_id, external_thread_id, purpose,
 				default_project_id, allowlist, enabled, status, trigger_mode, reply_policy,
 				external_chat_name, external_chat_type, paired_by, paired_at, owner_actor_id
-			) VALUES (?, ?, ?, '', ?, ?, '[]', ?, ?, ?, 'final_only', ?, 'group', ?, ?, '')`,
-				botID, c.ChannelID, c.ChatExtID, purpose, c.ProjectID, enabled, status, triggerMode,
-				c.ChatName, c.PairedBy, pairedAt); err != nil {
+			) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, 'final_only', ?, 'group', ?, ?, '')`,
+				botID, c.ChannelID, c.ChatExtID, purpose, c.ProjectID, allowlist, enabled, status, triggerMode,
+				c.ChatName, c.PairedBy, pairedAt)
+			if err != nil {
 				return fmt.Errorf("insert binding for legacy chat %d: %w", c.ID, err)
+			}
+			if purpose == "observe" {
+				var bindingID int64
+				if id, lerr := res.LastInsertId(); lerr == nil && id > 0 {
+					bindingID = id
+				} else {
+					_ = w.QueryRowContext(ctx, `SELECT id FROM bot_chat_bindings
+						WHERE bot_id = ? AND channel_id = ? AND external_chat_id = ? AND external_thread_id = ''
+						LIMIT 1`, botID, c.ChannelID, c.ChatExtID).Scan(&bindingID)
+				}
+				if bindingID > 0 {
+					if err := ensureLegacyObserveConfig(w, ctx, botID, bindingID, proactive); err != nil {
+						return err
+					}
+				}
 			}
 			continue
 		}
@@ -1276,8 +1310,322 @@ func MigrateIMBotLegacyChats(db *sql.DB) error {
 		}
 	}
 
-	if !migrationApplied(w, "im_bot_legacy_chats_migrated_v1") {
-		markMigration(w, "im_bot_legacy_chats_migrated_v1")
+	if err := migrateLegacyIMBotThreads(w, ctx, ownerBots); err != nil {
+		return err
+	}
+	if err := migrateLegacyIMBotObserveHistory(w, ctx); err != nil {
+		return err
+	}
+	// Normalize onboarding token scope for rows that have no project.
+	if _, err := w.ExecContext(ctx, `UPDATE im_bot_onboarding_tokens
+		SET scope = 'bot' WHERE project_id IS NULL AND bot_id IS NOT NULL AND scope <> 'bot'`); err != nil {
+		return fmt.Errorf("normalize onboarding bot token scope: %w", err)
+	}
+	if _, err := w.ExecContext(ctx, `UPDATE im_bot_onboarding_tokens
+		SET scope = 'owner' WHERE project_id IS NULL AND bot_id IS NULL AND owner_type <> '' AND scope = 'project'`); err != nil {
+		return fmt.Errorf("normalize onboarding owner token scope: %w", err)
+	}
+
+	if !migrationApplied(w, "im_bot_legacy_chats_migrated_v2") {
+		markMigration(w, "im_bot_legacy_chats_migrated_v2")
+	}
+	return nil
+}
+
+// legacyChatOwnerAndBots resolves the channel owner and the owner's non-archived
+// Bot ids (capped at two: enough to distinguish single vs multiple).
+func legacyChatOwnerAndBots(w *DB, ctx context.Context, channelID int64, cache map[string][]int64) (string, int64, []int64, bool, error) {
+	var ownerType string
+	var ownerID int64
+	err := w.QueryRowContext(ctx, `SELECT owner_type, owner_id FROM im_bot_channels WHERE id = ?`, channelID).
+		Scan(&ownerType, &ownerID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", 0, nil, false, nil
+	}
+	if err != nil {
+		return "", 0, nil, false, err
+	}
+	key := fmt.Sprintf("%s:%d", ownerType, ownerID)
+	if bots, ok := cache[key]; ok {
+		return ownerType, ownerID, bots, true, nil
+	}
+	botRows, err := w.QueryContext(ctx, `SELECT id FROM bots
+		WHERE owner_type = ? AND owner_id = ? AND status <> 'archived' ORDER BY id LIMIT 2`,
+		ownerType, ownerID)
+	if err != nil {
+		return "", 0, nil, false, err
+	}
+	var botIDs []int64
+	for botRows.Next() {
+		var id int64
+		if err := botRows.Scan(&id); err != nil {
+			botRows.Close()
+			return "", 0, nil, false, err
+		}
+		botIDs = append(botIDs, id)
+	}
+	botRows.Close()
+	if err := botRows.Err(); err != nil {
+		return "", 0, nil, false, err
+	}
+	cache[key] = botIDs
+	return ownerType, ownerID, botIDs, true, nil
+}
+
+// ensureLegacyObserveConfig inserts the migrated observe config when the
+// binding has none yet (never overwriting an Owner/Bot-edited config).
+func ensureLegacyObserveConfig(w *DB, ctx context.Context, botID, bindingID int64, proactive bool) error {
+	if botID <= 0 || bindingID <= 0 {
+		return nil
+	}
+	_, err := w.ExecContext(ctx, `INSERT OR IGNORE INTO bot_observe_configs (binding_id, bot_id, config)
+		VALUES (?, ?, ?)`, bindingID, botID, legacyIMObserveConfigJSON(proactive))
+	if err != nil {
+		return fmt.Errorf("insert observe config for binding %d: %w", bindingID, err)
+	}
+	return nil
+}
+
+// migrateLegacyIMBotThreads maps legacy thread↔issue bindings onto thread-scoped
+// Bot bindings (single-Bot Owner) or pending thread requests (zero/multi-Bot).
+func migrateLegacyIMBotThreads(w *DB, ctx context.Context, ownerBots map[string][]int64) error {
+	rows, err := w.QueryContext(ctx, `SELECT t.id, t.chat_id, t.thread_ext_id, t.issue_id, t.workspace_id,
+		c.channel_id, c.project_id, c.chat_ext_id, c.chat_name, c.agent_mode, c.intake_mode,
+		c.status, c.paired_by, c.updated_at, c.allowlist
+		FROM im_bot_threads t
+		JOIN im_bot_chats c ON c.id = t.chat_id
+		WHERE c.status IN ('active','pending')
+		ORDER BY t.id`)
+	if err != nil {
+		return fmt.Errorf("query legacy im_bot_threads: %w", err)
+	}
+	type legacyThread struct {
+		ThreadID   int64
+		ChatID     int64
+		ThreadExt  string
+		IssueID    sql.NullInt64
+		Workspace  sql.NullInt64
+		ChannelID  int64
+		ProjectID  sql.NullInt64
+		ChatExtID  string
+		ChatName   string
+		AgentMode  string
+		IntakeMode string
+		Status     string
+		PairedBy   sql.NullInt64
+		UpdatedAt  time.Time
+		Allowlist  string
+	}
+	var threads []legacyThread
+	for rows.Next() {
+		var t legacyThread
+		if err := rows.Scan(&t.ThreadID, &t.ChatID, &t.ThreadExt, &t.IssueID, &t.Workspace,
+			&t.ChannelID, &t.ProjectID, &t.ChatExtID, &t.ChatName, &t.AgentMode, &t.IntakeMode,
+			&t.Status, &t.PairedBy, &t.UpdatedAt, &t.Allowlist); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan legacy im_bot_threads: %w", err)
+		}
+		threads = append(threads, t)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for _, t := range threads {
+		if strings.TrimSpace(t.ThreadExt) == "" || strings.TrimSpace(t.ChatExtID) == "" {
+			continue
+		}
+		ownerType, ownerID, botIDs, ok, err := legacyChatOwnerAndBots(w, ctx, t.ChannelID, ownerBots)
+		if err != nil {
+			return fmt.Errorf("load owner for legacy thread %d: %w", t.ThreadID, err)
+		}
+		if !ok {
+			continue
+		}
+		purpose, triggerMode, proactive := legacyIMChatObserveMode(t.AgentMode, t.IntakeMode)
+		allowlist := normalizeLegacyAllowlist(t.Allowlist)
+		if len(botIDs) == 1 {
+			botID := botIDs[0]
+			var existing int64
+			err := w.QueryRowContext(ctx, `SELECT id FROM bot_chat_bindings
+				WHERE bot_id = ? AND channel_id = ? AND external_chat_id = ? AND external_thread_id = ? AND purpose = ?
+				LIMIT 1`, botID, t.ChannelID, t.ChatExtID, t.ThreadExt, purpose).Scan(&existing)
+			if err == nil {
+				if purpose == "observe" {
+					if err := ensureLegacyObserveConfig(w, ctx, botID, existing, proactive); err != nil {
+						return err
+					}
+				}
+				continue
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("check existing thread binding %d: %w", t.ThreadID, err)
+			}
+			status := "pending"
+			enabled := int64(0)
+			if t.Status == "active" {
+				status = "active"
+				enabled = 1
+			}
+			var pairedAt sql.NullTime
+			if !t.UpdatedAt.IsZero() {
+				pairedAt = sql.NullTime{Time: t.UpdatedAt, Valid: true}
+			}
+			res, err := w.ExecContext(ctx, `INSERT INTO bot_chat_bindings (
+				bot_id, channel_id, external_chat_id, external_thread_id, purpose,
+				default_project_id, allowlist, enabled, status, trigger_mode, reply_policy,
+				external_chat_name, external_chat_type, paired_by, paired_at, owner_actor_id
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'final_only', ?, 'group', ?, ?, '')`,
+				botID, t.ChannelID, t.ChatExtID, t.ThreadExt, purpose, t.ProjectID, allowlist,
+				enabled, status, triggerMode, t.ChatName, t.PairedBy, pairedAt)
+			if err != nil {
+				return fmt.Errorf("insert binding for legacy thread %d: %w", t.ThreadID, err)
+			}
+			if purpose == "observe" {
+				bindingID, _ := res.LastInsertId()
+				if bindingID <= 0 {
+					_ = w.QueryRowContext(ctx, `SELECT id FROM bot_chat_bindings
+						WHERE bot_id = ? AND channel_id = ? AND external_chat_id = ? AND external_thread_id = ? AND purpose = ?
+						LIMIT 1`, botID, t.ChannelID, t.ChatExtID, t.ThreadExt, purpose).Scan(&bindingID)
+				}
+				if err := ensureLegacyObserveConfig(w, ctx, botID, bindingID, proactive); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		var existing int64
+		err = w.QueryRowContext(ctx, `SELECT id FROM bot_chat_requests
+			WHERE channel_id = ? AND external_chat_id = ? AND external_thread_id = ?
+			LIMIT 1`, t.ChannelID, t.ChatExtID, t.ThreadExt).Scan(&existing)
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("check existing thread request %d: %w", t.ThreadID, err)
+		}
+		note := "legacy im_bot_threads migration: multiple bots owned; manual assignment required"
+		if len(botIDs) == 0 {
+			note = "legacy im_bot_threads migration: no bot owned; manual assignment required"
+		}
+		if t.IssueID.Valid {
+			note += fmt.Sprintf(" (legacy issue #%d)", t.IssueID.Int64)
+		}
+		if _, err := w.ExecContext(ctx, `INSERT INTO bot_chat_requests (
+			owner_type, owner_id, channel_id, external_chat_id, external_thread_id,
+			chat_name, chat_type, actor_ext_id, sample_message, status
+		) VALUES (?, ?, ?, ?, ?, ?, 'group', '', ?, 'pending')`,
+			ownerType, ownerID, t.ChannelID, t.ChatExtID, t.ThreadExt, t.ChatName, note); err != nil {
+			return fmt.Errorf("insert pending request for legacy thread %d: %w", t.ThreadID, err)
+		}
+	}
+	return nil
+}
+
+// migrateLegacyIMBotObserveHistory copies the old Agent-employee observation log
+// (im_bot_chat_messages) into the Bot-first bounded, untrusted
+// bot_observe_messages table for every observe binding that maps to the chat.
+func migrateLegacyIMBotObserveHistory(w *DB, ctx context.Context) error {
+	type observeBinding struct {
+		BindingID  int64
+		BotID      int64
+		ChannelID  int64
+		ChatExtID  string
+		LegacyChat int64
+		OwnerType  string
+		OwnerID    int64
+	}
+	rows, err := w.QueryContext(ctx, `SELECT b.id, b.bot_id, b.channel_id, b.external_chat_id, c.id,
+		ch.owner_type, ch.owner_id
+		FROM bot_chat_bindings b
+		JOIN im_bot_chats c ON c.channel_id = b.channel_id AND c.chat_ext_id = b.external_chat_id
+		JOIN im_bot_channels ch ON ch.id = b.channel_id
+		WHERE b.purpose = 'observe' AND b.external_thread_id = ''
+		ORDER BY b.id`)
+	if err != nil {
+		return fmt.Errorf("query observe bindings for legacy history: %w", err)
+	}
+	var targets []observeBinding
+	for rows.Next() {
+		var t observeBinding
+		if err := rows.Scan(&t.BindingID, &t.BotID, &t.ChannelID, &t.ChatExtID, &t.LegacyChat,
+			&t.OwnerType, &t.OwnerID); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan observe binding target: %w", err)
+		}
+		targets = append(targets, t)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for _, t := range targets {
+		mrows, err := w.QueryContext(ctx, `SELECT id, actor_ext_id, actor_name, text, attachments,
+			addressed, created_at
+			FROM im_bot_chat_messages WHERE chat_id = ? ORDER BY id ASC`, t.LegacyChat)
+		if err != nil {
+			return fmt.Errorf("query legacy observation messages for chat %d: %w", t.LegacyChat, err)
+		}
+		type legacyMsg struct {
+			ID          int64
+			ActorExtID  string
+			ActorName   string
+			Text        string
+			Attachments string
+			Addressed   int64
+			CreatedAt   time.Time
+		}
+		var msgs []legacyMsg
+		for mrows.Next() {
+			var m legacyMsg
+			if err := mrows.Scan(&m.ID, &m.ActorExtID, &m.ActorName, &m.Text, &m.Attachments,
+				&m.Addressed, &m.CreatedAt); err != nil {
+				mrows.Close()
+				return fmt.Errorf("scan legacy observation message: %w", err)
+			}
+			msgs = append(msgs, m)
+		}
+		if err := mrows.Close(); err != nil {
+			return err
+		}
+		if err := mrows.Err(); err != nil {
+			return err
+		}
+		for _, m := range msgs {
+			text := m.Text
+			if rn := []rune(text); len(rn) > 4000 {
+				text = string(rn[:4000])
+			}
+			attachments := strings.TrimSpace(m.Attachments)
+			if attachments == "" {
+				attachments = "[]"
+			}
+			addressed := int64(0)
+			if m.Addressed != 0 {
+				addressed = 1
+			}
+			observedAt := m.CreatedAt
+			if observedAt.IsZero() {
+				observedAt = time.Now().UTC()
+			}
+			if _, err := w.ExecContext(ctx, `INSERT OR IGNORE INTO bot_observe_messages (
+				bot_id, binding_id, channel_id, owner_type, owner_id,
+				external_chat_id, external_thread_id, event_key, message_ext_id,
+				actor_ext_id, actor_name, text, attachments, mentioned, addressed,
+				trust_level, source_type, origin, outcome, outcome_reason, observed_at, created_at
+			) VALUES (?, ?, ?, ?, ?, ?, '', ?, '', ?, ?, ?, ?, 0, ?, 'untrusted', 'im', 'user', 'observed', '', ?, CURRENT_TIMESTAMP)`,
+				t.BotID, t.BindingID, t.ChannelID, t.OwnerType, t.OwnerID,
+				t.ChatExtID, fmt.Sprintf("legacy:%d", m.ID),
+				m.ActorExtID, m.ActorName, text, attachments, addressed, observedAt); err != nil {
+				return fmt.Errorf("insert migrated observe message %d: %w", m.ID, err)
+			}
+		}
 	}
 	return nil
 }

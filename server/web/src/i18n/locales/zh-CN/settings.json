@@ -668,7 +668,7 @@
     "noBots": "还没有机器人。新建一个即可接入 IM。",
     "loading": "加载中…",
     "addBot": "新增连接",
-    "addBotDesc": "渠道凭据通过安全录入链接提交，不会出现在此对话框中。先选择接入向导运行所在的项目，再开始引导式接入。",
+    "addBotDesc": "渠道凭据通过安全录入链接提交，不会出现在此对话框中。选择平台和名称后生成一次性接入链接，随后在安全页面录入凭据（微信为扫码）。",
     "addBotProjectHint": "此处仅决定接入向导在哪个项目里运行。渠道连接属于所有者、不归属任何项目；请在 Bot 详情的「连接 / IM」中把会话绑定到 Bot。",
     "onboardingProject": "接入向导运行于项目",
     "startOnboarding": "开始接入",
@@ -753,7 +753,12 @@
       "auto": "自动化"
     },
     "intakeModeAutoHint": "群里未命中规则的消息、后台分析结果会进入任务建议；命中的在每日上限内直接执行。",
-    "intakeModeTitle": "应答方式"
+    "intakeModeTitle": "应答方式",
+    "addBotChannelHint": "渠道连接属于所有者、可被多个 Bot 共用；创建后在 Bot 详情的「连接 / IM」中审批会话并绑定 Bot。",
+    "onboardingPlatform": "平台",
+    "onboardingChannelName": "渠道名称",
+    "onboardingChannelNamePlaceholder": "例如：研发群飞书机器人",
+    "onboardingMode": "连接方式"
   },
   "orchestration": {
     "title": "编排成本护栏",
