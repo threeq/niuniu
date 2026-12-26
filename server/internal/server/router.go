@@ -847,6 +847,10 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/workflow-runs", s.botHandler.ListWorkflowRuns)
 		bots.GET("/:id/workflow-runs/:workflowRunId", s.botHandler.GetWorkflowRun)
 		bots.POST("/:id/workflow-runs/:workflowRunId/resume", s.botHandler.ResumeWorkflowRun)
+		// Dead-letter queue for failed event deliveries (retry exhausted).
+		bots.GET("/:id/dead-letters", s.botHandler.ListAutomationDeadLetters)
+		bots.POST("/:id/dead-letters/:letterId/replay", s.botHandler.ReplayAutomationDeadLetter)
+		bots.POST("/:id/dead-letters/:letterId/discard", s.botHandler.DiscardAutomationDeadLetter)
 		// Connector bindings: Integration / MCP / credential proxy (Phase 4).
 		bots.GET("/:id/connectors", s.botHandler.ListConnectors)
 		bots.POST("/:id/connectors", s.botHandler.CreateConnector)

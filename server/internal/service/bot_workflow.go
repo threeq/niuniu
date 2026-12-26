@@ -1736,7 +1736,7 @@ func (e *wfExec) attachAutomationRunDetails(runStatus, errMsg, hint string, extr
 		taskID = e.wfRun.TaskID
 	}
 	updated, ferr := e.s.finishAutomationRun(e.ctx, ar, runStatus, ar.ProjectID, taskID,
-		errMsg, hint, ar.CostUsd, ar.SourceRef, details)
+		errMsg, hint, automationUsageFromRun(ar), ar.SourceRef, details)
 	if ferr != nil {
 		return ferr
 	}
@@ -2220,7 +2220,7 @@ func (s *BotAutomationService) finishResumedWorkflowWithoutExec(ctx context.Cont
 	details["workflow_error"] = errMsg
 	details["error"] = errMsg
 	details["hint"] = hint
-	updated, ferr := s.finishAutomationRun(ctx, ar, runStatus, ar.ProjectID, ar.TaskID, errMsg, hint, ar.CostUsd, ar.SourceRef, details)
+	updated, ferr := s.finishAutomationRun(ctx, ar, runStatus, ar.ProjectID, ar.TaskID, errMsg, hint, automationUsageFromRun(ar), ar.SourceRef, details)
 	if ferr != nil {
 		return ferr
 	}
@@ -2236,4 +2236,14 @@ func (s *BotAutomationService) finishResumedWorkflowWithoutExec(ctx context.Cont
 			"workflow_run_id": run.ID, "automation_run_id": ar.ID, "status": run.Status,
 		})
 	return nil
+}
+
+func automationUsageFromRun(ar store.BotAutomationRun) BotAutomationUsage {
+	return BotAutomationUsage{
+		CostUSD:             ar.CostUsd,
+		InputTokens:         ar.InputTokens,
+		OutputTokens:        ar.OutputTokens,
+		CacheCreationTokens: ar.CacheCreationTokens,
+		CacheReadTokens:     ar.CacheReadTokens,
+	}
 }

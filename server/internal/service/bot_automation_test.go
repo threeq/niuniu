@@ -122,7 +122,9 @@ func (e *botAutomationTestEnv) setNow(t time.Time) {
 	e.clock = t.UTC()
 }
 
-const agentTaskAction = `{"type":"create_task","task_type":"agent","title":"Automation task"}`
+// agentTaskAction keeps a high concurrency cap so tests that are not about
+// concurrency can trigger repeatedly while earlier tasks remain active.
+const agentTaskAction = `{"type":"create_task","task_type":"agent","title":"Automation task","limits":{"max_concurrency":64}}`
 
 func (e *botAutomationTestEnv) createAuto(t *testing.T, owner service.OwnerRef, botID int64, projectID *int64, name, schedule, trigger, action string, enabled *bool) store.BotAutomation {
 	t.Helper()
@@ -249,7 +251,7 @@ func TestBotAutomationService_ManualTriggerTaskListAndIdempotency(t *testing.T) 
 		in.DefaultProjectID = int64Ptr(e.p1.ID)
 	})
 	auto := e.createAuto(t, e.owner1, bot.ID, nil, "Issue triage", "", `{}`,
-		`{"type":"create_task","task_type":"agent","title":"Triage {{event.kind}}"}`, nil)
+		`{"type":"create_task","task_type":"agent","title":"Triage {{event.kind}}","limits":{"max_concurrency":10}}`, nil)
 
 	res, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{
 		IdempotencyKey: "manual-key-1",
@@ -458,7 +460,7 @@ func TestBotAutomationService_Limits(t *testing.T) {
 			in.DefaultProjectID = int64Ptr(e.p1.ID)
 		})
 		auto := e.createAuto(t, e.owner1, bot.ID, nil, "Rate limited", "", `{}`,
-			`{"type":"create_task","task_type":"agent","title":"R","limits":{"max_runs_per_hour":2,"max_runs_per_day":2}}`, nil)
+			`{"type":"create_task","task_type":"agent","title":"R","limits":{"max_runs_per_hour":2,"max_runs_per_day":2,"max_concurrency":10}}`, nil)
 		for i := 0; i < 2; i++ {
 			_, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{})
 			require.NoError(t, err)
@@ -474,28 +476,63 @@ func TestBotAutomationService_Limits(t *testing.T) {
 		assert.Len(t, runs, 1)
 	})
 
-	t.Run("monthly_budget_and_per_run_cap", func(t *testing.T) {
+	t.Run("monthly_budget_and_per_run_cap_use_real_usage", func(t *testing.T) {
 		e := newBotAutomationTestEnv(t)
 		bot := e.newBot(t, e.owner1, "budget-bot", func(in *service.CreateBotInput) {
 			in.DefaultProjectID = int64Ptr(e.p1.ID)
 		})
+		// estimated_cost_usd is informational only: it must not be counted as spend.
 		auto := e.createAuto(t, e.owner1, bot.ID, nil, "Budgeted", "", `{}`,
-			`{"type":"create_task","task_type":"agent","title":"B","estimated_cost_usd":3,"limits":{"monthly_budget_usd":5}}`, nil)
+			`{"type":"create_task","task_type":"agent","title":"B","estimated_cost_usd":3,"limits":{"monthly_budget_usd":5,"max_concurrency":10}}`, nil)
 		res, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{})
 		require.NoError(t, err)
-		assert.InDelta(t, 3.0, res.Run.CostUsd, 1e-9)
+		assert.InDelta(t, 0.0, res.Run.CostUsd, 1e-9, "static estimate must not replace real cost")
+		require.NotNil(t, res.Task)
+		require.True(t, res.Task.WorkspaceID.Valid)
+		require.NoError(t, e.q.CreateWorkspaceCost(e.ctx, store.CreateWorkspaceCostParams{
+			WorkspaceID: res.Task.WorkspaceID.Int64, CostUsd: 4.0, NumTurns: 1,
+		}))
+		require.NoError(t, e.q.UpsertWorkspaceTokenHourly(e.ctx, store.UpsertWorkspaceTokenHourlyParams{
+			WorkspaceID: res.Task.WorkspaceID.Int64, BucketHour: time.Now().UTC().Truncate(time.Hour),
+			InputTokens: 120, OutputTokens: 30, CacheCreationTokens: 5, CacheReadTokens: 7,
+		}))
+		settled, err := e.autos.SyncRunUsage(e.ctx, res.Run.ID)
+		require.NoError(t, err)
+		assert.InDelta(t, 4.0, settled.CostUsd, 1e-9)
+		assert.Equal(t, int64(120), settled.InputTokens)
+		assert.Equal(t, int64(30), settled.OutputTokens)
+		assert.Equal(t, int64(5), settled.CacheCreationTokens)
+		assert.Equal(t, int64(7), settled.CacheReadTokens)
+
+		// Actual spend 4 < 5 still allows another run.
+		second, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{})
+		require.NoError(t, err)
+		assert.Equal(t, service.BotAutomationRunSuccess, second.Run.Status)
+		require.NotNil(t, second.Task)
+		require.NoError(t, e.q.CreateWorkspaceCost(e.ctx, store.CreateWorkspaceCostParams{
+			WorkspaceID: second.Task.WorkspaceID.Int64, CostUsd: 2.0, NumTurns: 1,
+		}))
 		_, err = e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{})
 		assert.ErrorIs(t, err, service.ErrBotAutomationBudgetExceeded)
 		var execErr *service.BotAutomationExecutionError
 		require.True(t, errors.As(err, &execErr))
 		assert.Equal(t, service.BotAutomationRunBudgetExceeded, execErr.Run.Status)
 		tasks, _ := e.svc.ListBotTasks(e.ctx, e.owner1, bot.ID, service.BotTaskListFilter{})
-		assert.Len(t, tasks, 1)
+		assert.Len(t, tasks, 2)
 
+		// Per-run cap is enforced against the real accrued cost, not the estimate.
 		capAuto := e.createAuto(t, e.owner1, bot.ID, nil, "Per-run cap", "", `{}`,
-			`{"type":"create_task","task_type":"agent","title":"C","estimated_cost_usd":2,"limits":{"max_cost_usd":1}}`, nil)
-		_, err = e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, capAuto.ID, service.TriggerBotAutomationInput{})
-		assert.ErrorIs(t, err, service.ErrBotAutomationBudgetExceeded)
+			`{"type":"create_task","task_type":"agent","title":"C","estimated_cost_usd":2,"limits":{"max_cost_usd":1,"max_concurrency":10}}`, nil)
+		capRes, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, capAuto.ID, service.TriggerBotAutomationInput{})
+		require.NoError(t, err, "static estimate must not block before real usage is known")
+		require.NotNil(t, capRes.Task)
+		require.NoError(t, e.q.CreateWorkspaceCost(e.ctx, store.CreateWorkspaceCostParams{
+			WorkspaceID: capRes.Task.WorkspaceID.Int64, CostUsd: 2.0, NumTurns: 1,
+		}))
+		over, err := e.autos.SyncRunUsage(e.ctx, capRes.Run.ID)
+		require.NoError(t, err)
+		assert.Equal(t, service.BotAutomationRunBudgetExceeded, over.Status)
+		assert.Contains(t, over.Hint, "max_cost_usd")
 	})
 
 	t.Run("concurrency_limit", func(t *testing.T) {
@@ -609,7 +646,8 @@ func TestBotAutomationService_BusDispatchAndRealIssueEvent(t *testing.T) {
 		in.DefaultProjectID = int64Ptr(e.p1.ID)
 	})
 	auto := e.createAuto(t, e.owner1, bot.ID, nil, "On issue created", "",
-		`{"type":"event","events":["issue.created"]}`, agentTaskAction, nil)
+		`{"type":"event","events":["issue.created"]}`,
+		`{"type":"create_task","task_type":"agent","title":"Automation task","limits":{"max_concurrency":2}}`, nil)
 
 	// Publish through the shared bus and wait for the dispatch loop.
 	require.NoError(t, e.autos.PublishEvent(e.ctx, service.PublishBotAutomationEventInput{

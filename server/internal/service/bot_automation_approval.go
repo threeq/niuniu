@@ -223,7 +223,7 @@ func (s *BotAutomationService) resumeSuspendedRun(ctx context.Context, run store
 		details := parseAutomationDetails(claimed.Details)
 		details["error"] = aerr.Error()
 		_, _ = s.finishAutomationRun(ctx, claimed, BotAutomationRunFailed, claimed.ProjectID, claimed.TaskID,
-			aerr.Error(), hint, 0, fmt.Sprintf("automation_run:%d", claimed.ID), details)
+			aerr.Error(), hint, BotAutomationUsage{}, fmt.Sprintf("automation_run:%d", claimed.ID), details)
 		return
 	}
 
@@ -327,7 +327,7 @@ func (s *BotAutomationService) resumeSuspendedRun(ctx context.Context, run store
 		merged["source_ref"] = result.Task.SourceRef
 	}
 	finished, ferr := s.finishAutomationRun(ctx, claimed, BotAutomationRunSuccess, claimed.ProjectID, taskID,
-		"", "", 0, fmt.Sprintf("automation_run:%d", claimed.ID), merged)
+		"", "", BotAutomationUsage{}, fmt.Sprintf("automation_run:%d", claimed.ID), merged)
 	if ferr != nil {
 		slog.Warn("bot automation: finish resumed run failed", "run_id", claimed.ID, "error", ferr)
 		return
@@ -421,7 +421,7 @@ func (s *BotAutomationService) terminateSuspendedRun(
 	details["approval_decision"] = decision
 	details["hint"] = hint
 	finished, err := s.finishAutomationRun(ctx, run, BotAutomationRunBlocked, run.ProjectID, run.TaskID,
-		"", hint, 0, fmt.Sprintf("automation_run:%d", run.ID), details)
+		"", hint, BotAutomationUsage{}, fmt.Sprintf("automation_run:%d", run.ID), details)
 	if err != nil {
 		slog.Warn("bot automation: terminate suspended run failed", "run_id", run.ID, "error", err)
 		return run
@@ -446,7 +446,7 @@ func (s *BotAutomationService) finishSuspendedRunActionError(
 	}
 	details["error"] = execErr.Error()
 	finished, err := s.finishAutomationRun(ctx, run, status, run.ProjectID, run.TaskID,
-		execErr.Error(), hint, 0, fmt.Sprintf("automation_run:%d", run.ID), details)
+		execErr.Error(), hint, BotAutomationUsage{}, fmt.Sprintf("automation_run:%d", run.ID), details)
 	if err != nil {
 		slog.Warn("bot automation: finish resumed run error failed", "run_id", run.ID, "error", err)
 		return

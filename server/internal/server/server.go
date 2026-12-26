@@ -543,6 +543,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botPolicySvc.SetApprovalService(s.askUserService)
 	s.botAutomationSvc = service.NewBotAutomationService(s.queries, db, s.botSvc)
 	s.botAutomationSvc.SetMemoryAuto(s.botMemoryAutoSvc)
+	s.botSvc.SetTaskUsageHook(func(ctx context.Context, taskID int64) {
+		_ = s.botAutomationSvc.SyncTaskUsage(ctx, taskID)
+	})
 	s.botAutomationSvc.SetPolicyService(s.botPolicySvc)
 	s.botAutomationSvc.SetEventBus(s.eventBus)
 	s.botAutomationSvc.SetAssetService(s.botAssetSvc)

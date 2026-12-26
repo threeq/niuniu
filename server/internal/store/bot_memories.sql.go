@@ -668,7 +668,7 @@ SET kind = ?, content = ?, confidence = ?, source_type = ?, source_ref = ?,
     superseded_by = ?, deleted_at = ?,
     version = version + 1, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, scope, scope_id, kind, content, confidence, source_type, source_ref, credential_ref, version, dedup_key, superseded_by, expires_at, expired_at, last_used_at, deleted_at, created_at, updated_at
+RETURNING id, bot_id, owner_type, owner_id, scope, scope_id, kind, content, confidence, source_type, source_ref, credential_ref, trust_level, version, dedup_key, superseded_by, expires_at, expired_at, last_used_at, deleted_at, created_at, updated_at
 `
 
 type RestoreBotMemorySnapshotParams struct {
@@ -715,6 +715,7 @@ func (q *Queries) RestoreBotMemorySnapshot(ctx context.Context, arg RestoreBotMe
 		&i.SourceType,
 		&i.SourceRef,
 		&i.CredentialRef,
+		&i.TrustLevel,
 		&i.Version,
 		&i.DedupKey,
 		&i.SupersededBy,

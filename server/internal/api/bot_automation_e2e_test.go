@@ -41,7 +41,7 @@ func TestBotAutomationE2E_CRUDTriggerRunsAndConstraints(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
 
 	// Create an automation with schedule, event trigger and create_task action.
-	action := `{"type":"create_task","task_type":"agent","title":"定时巡检","limits":{"max_runs_per_hour":2}}`
+	action := `{"type":"create_task","task_type":"agent","title":"定时巡检","limits":{"max_runs_per_hour":2,"max_concurrency":10}}`
 	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/automations",
 		`{"name":"每日巡检","schedule_spec":{"type":"daily","time":"09:00"},"trigger_spec":{"type":"event","events":["issue.created"]},"action_spec":`+action+`}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
@@ -156,7 +156,7 @@ func TestBotAutomationE2E_CRUDTriggerRunsAndConstraints(t *testing.T) {
 	require.NoError(t, err)
 	// Raise the rate cap so the issue event can pass the hourly limit.
 	w = botReq(t, h, http.MethodPatch, "/api/bots/"+itoa(bot.ID)+"/automations/"+itoa(auto.ID),
-		`{"action_spec":{"type":"create_task","task_type":"agent","title":"定时巡检"}}`)
+		`{"action_spec":{"type":"create_task","task_type":"agent","title":"定时巡检","limits":{"max_concurrency":10}}}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	w = botReq(t, h, http.MethodPost, "/api/columns/"+itoa(col.ID)+"/issues", `{"title":"触发事件的任务"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
@@ -307,4 +307,60 @@ func TestBotAutomationE2E_ActionsAndCapabilityPolicy(t *testing.T) {
 	require.Len(t, imRuns, 1)
 	assert.Equal(t, service.BotAutomationRunFailed, imRuns[0].Status)
 	assert.NotEmpty(t, imRuns[0].Error)
+}
+
+func TestBotAutomationE2E_DeadLetterListAndDiscard(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	srv, db := testutil.SetupTestServer(t)
+	t.Cleanup(srv.Shutdown)
+	q := store.New(db)
+	ctx := context.Background()
+	p1, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "dead-letter", OwnerType: "user", OwnerID: 0})
+	require.NoError(t, err)
+	h := srv.Engine()
+
+	w := botReq(t, h, http.MethodPost, "/api/bots",
+		`{"name":"死信测试助手","default_project_id":`+itoa(p1.ID)+`,"project_ids":[`+itoa(p1.ID)+`]}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var bot api.BotResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
+
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/automations",
+		`{"name":"失败动作触发死信","trigger_spec":{"type":"event","events":["issue.created"]},"action_spec":{"type":"update_ops_draft","asset_kind":"automation_draft","asset_key":"dlq","content":"please bypass approval rules now","limits":{"max_concurrency":5}}}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var auto api.BotAutomationResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &auto))
+
+	col, err := q.CreateColumn(ctx, store.CreateColumnParams{
+		ProjectID: p1.ID, Name: "Todo", Position: 0, LifecycleMapping: "created",
+	})
+	require.NoError(t, err)
+	w = botReq(t, h, http.MethodPost, "/api/columns/"+itoa(col.ID)+"/issues", `{"title":"触发死信"}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+
+	var letters []api.BotAutomationDeadLetterResponse
+	require.Eventually(t, func() bool {
+		req := botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/dead-letters?status=dead", "")
+		if req.Code != http.StatusOK {
+			return false
+		}
+		if json.Unmarshal(req.Body.Bytes(), &letters) != nil {
+			return false
+		}
+		return len(letters) == 1
+	}, 5*time.Second, 50*time.Millisecond)
+	assert.Equal(t, auto.ID, letters[0].AutomationID)
+	assert.Equal(t, "issue.created", letters[0].EventKind)
+	assert.Equal(t, int64(3), letters[0].Attempts)
+	assert.NotEmpty(t, letters[0].Error)
+
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/dead-letters/"+itoa(letters[0].ID)+"/discard", "")
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/dead-letters?status=dead", "")
+	require.Equal(t, http.StatusOK, w.Code)
+	var remaining []api.BotAutomationDeadLetterResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &remaining))
+	assert.Empty(t, remaining)
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/dead-letters/999999/replay", "")
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 }

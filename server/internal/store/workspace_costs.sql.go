@@ -105,3 +105,16 @@ func (q *Queries) ListWorkspaceCosts(ctx context.Context, workspaceID int64) ([]
 	}
 	return items, nil
 }
+
+const sumWorkspaceCostsByWorkspace = `-- name: SumWorkspaceCostsByWorkspace :one
+SELECT CAST(COALESCE(SUM(cost_usd), 0.0) AS REAL) AS total_cost_usd
+FROM workspace_costs
+WHERE workspace_id = ?
+`
+
+func (q *Queries) SumWorkspaceCostsByWorkspace(ctx context.Context, workspaceID int64) (float64, error) {
+	row := q.db.QueryRowContext(ctx, sumWorkspaceCostsByWorkspace, workspaceID)
+	var total_cost_usd float64
+	err := row.Scan(&total_cost_usd)
+	return total_cost_usd, err
+}

@@ -68,10 +68,12 @@ type BotAutomationConnectorInvocation struct {
 }
 
 // BotAutomationConnectorResult carries the connector result surfaced in the
-// automation run details.
+// automation run details. Usage (when reported by the connector, or embedded
+// in Details/Output) is billed to the automation run.
 type BotAutomationConnectorResult struct {
-	Output  any            `json:"output,omitempty"`
-	Details map[string]any `json:"details,omitempty"`
+	Output  any                 `json:"output,omitempty"`
+	Details map[string]any      `json:"details,omitempty"`
+	Usage   *BotAutomationUsage `json:"usage,omitempty"`
 }
 
 // BotAutomationConnectorInvoker executes an allowed Connector operation.
@@ -121,7 +123,20 @@ func (i *ExternalProxyConnectorInvoker) InvokeBotConnector(ctx context.Context, 
 	if output != "" {
 		details["output"] = output
 	}
-	return BotAutomationConnectorResult{Output: json.RawMessage(out.Body), Details: details}, nil
+	usage := usageFromAny(out.Body)
+	if usage.CostUSD == 0 {
+		for _, k := range []string{"cost_usd", "actual_cost_usd", "total_cost_usd", "input_tokens", "output_tokens", "cache_creation_tokens", "cache_read_tokens", "usage", "tokens"} {
+			if v, ok := details[k]; ok {
+				usage = mergeUsage(usage, usageFromAny(map[string]any{k: v}))
+			}
+		}
+	}
+	var usagePtr *BotAutomationUsage
+	if !usage.isZero() {
+		u := usage
+		usagePtr = &u
+	}
+	return BotAutomationConnectorResult{Output: json.RawMessage(out.Body), Details: details, Usage: usagePtr}, nil
 }
 
 const (
@@ -147,6 +162,7 @@ type botAutomationActionResult struct {
 	Waiting     bool
 	WorkflowRun *store.BotWorkflowRun
 	Suspension  *botAutomationSuspension
+	Usage       BotAutomationUsage
 }
 
 func mergeAutomationDetails(base, extra map[string]any) map[string]any {
@@ -193,6 +209,9 @@ func (s *BotAutomationService) executeActionWithChain(
 		}
 		if res.WorkflowRun != nil {
 			aggregated.WorkflowRun = res.WorkflowRun
+		}
+		if res.Usage.CostUSD != 0 || res.Usage.totalTokens() > 0 {
+			aggregated.Usage = res.Usage
 		}
 		aggregated.Details = mergeAutomationDetails(aggregated.Details, res.Details)
 		if res.Suspension != nil {
@@ -631,7 +650,8 @@ func (s *BotAutomationService) executeCallConnectorAction(
 				details["result_redacted"] = true
 			}
 		}
-		return botAutomationActionResult{Details: details}, nil
+		usage := connectorResultUsage(nil, details, res.Output)
+		return botAutomationActionResult{Details: details, Usage: usage}, nil
 	}
 	if !botCapabilityAllowed(botAllowedCapabilities(bot.Settings, "allowed_connectors"), "connector", spec.Connector, spec.Operation) {
 		err := fmt.Errorf("%w: connector %q operation %q is not allowed for this bot (add %s:%s to allowed_connectors)",
@@ -666,7 +686,27 @@ func (s *BotAutomationService) executeCallConnectorAction(
 	if res.Output != nil {
 		details["output"] = truncateAutomationValue(res.Output, maxAutomationConnectorOutputBytes)
 	}
-	return botAutomationActionResult{Details: details}, nil
+	usage := connectorResultUsage(&res, details, nil)
+	return botAutomationActionResult{Details: details, Usage: usage}, nil
+}
+
+// connectorResultUsage resolves real usage reported by a connector through an
+// explicit Usage field, its Details map, or its Output payload.
+func connectorResultUsage(res *BotAutomationConnectorResult, details map[string]any, output any) BotAutomationUsage {
+	var usage BotAutomationUsage
+	if res != nil && res.Usage != nil {
+		usage = mergeUsage(usage, *res.Usage)
+	}
+	if len(details) > 0 {
+		usage = mergeUsage(usage, usageFromMap(details))
+	}
+	if res != nil {
+		usage = mergeUsage(usage, usageFromAny(res.Output))
+	}
+	if output != nil {
+		usage = mergeUsage(usage, usageFromAny(output))
+	}
+	return usage
 }
 
 func (s *BotAutomationService) executeUpdateOpsDraftAction(

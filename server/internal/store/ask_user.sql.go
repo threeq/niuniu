@@ -155,14 +155,14 @@ func (q *Queries) InsertAskUserRequest(ctx context.Context, arg InsertAskUserReq
 	return id, err
 }
 
-const listPendingAskUserRequestsByWorkspace = `-- name: ListPendingAskUserRequestsByWorkspace :many
+const listPendingAskUserRequests = `-- name: ListPendingAskUserRequests :many
 SELECT id, workspace_id, owner_type, owner_id, session_id, questions_json, kind, metadata_json, status, decision_source, decided_by, answers_json, requested_at, decided_at, expires_at FROM agent_ask_user_requests
- WHERE workspace_id = ? AND status = 'pending'
+ WHERE status = 'pending'
  ORDER BY requested_at ASC
 `
 
-func (q *Queries) ListPendingAskUserRequestsByWorkspace(ctx context.Context, workspaceID int64) ([]AgentAskUserRequest, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingAskUserRequestsByWorkspace, workspaceID)
+func (q *Queries) ListPendingAskUserRequests(ctx context.Context) ([]AgentAskUserRequest, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingAskUserRequests)
 	if err != nil {
 		return nil, err
 	}
@@ -200,14 +200,14 @@ func (q *Queries) ListPendingAskUserRequestsByWorkspace(ctx context.Context, wor
 	return items, nil
 }
 
-const listPendingAskUserRequests = `-- name: ListPendingAskUserRequests :many
+const listPendingAskUserRequestsByWorkspace = `-- name: ListPendingAskUserRequestsByWorkspace :many
 SELECT id, workspace_id, owner_type, owner_id, session_id, questions_json, kind, metadata_json, status, decision_source, decided_by, answers_json, requested_at, decided_at, expires_at FROM agent_ask_user_requests
- WHERE status = 'pending'
+ WHERE workspace_id = ? AND status = 'pending'
  ORDER BY requested_at ASC
 `
 
-func (q *Queries) ListPendingAskUserRequests(ctx context.Context) ([]AgentAskUserRequest, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingAskUserRequests)
+func (q *Queries) ListPendingAskUserRequestsByWorkspace(ctx context.Context, workspaceID int64) ([]AgentAskUserRequest, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingAskUserRequestsByWorkspace, workspaceID)
 	if err != nil {
 		return nil, err
 	}

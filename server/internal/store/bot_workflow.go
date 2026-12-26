@@ -6,64 +6,6 @@ import (
 	"time"
 )
 
-// BotWorkflowRun is a persisted multi-step workflow execution. The full
-// normalized definition, input, outputs and state are stored as JSON so a run
-// can be inspected and resumed after a wait or retry without re-executing
-// completed steps.
-type BotWorkflowRun struct {
-	ID              int64         `json:"id"`
-	AutomationID    sql.NullInt64 `json:"automation_id"`
-	AutomationRunID sql.NullInt64 `json:"automation_run_id"`
-	BotID           int64         `json:"bot_id"`
-	OwnerType       string        `json:"owner_type"`
-	OwnerID         int64         `json:"owner_id"`
-	ProjectID       sql.NullInt64 `json:"project_id"`
-	TaskID          sql.NullInt64 `json:"task_id"`
-	WorkflowKey     string        `json:"workflow_key"`
-	TriggerType     string        `json:"trigger_type"`
-	TriggerRef      string        `json:"trigger_ref"`
-	IdempotencyKey  string        `json:"idempotency_key"`
-	Status          string        `json:"status"`
-	CurrentStepID   string        `json:"current_step_id"`
-	WakeAt          sql.NullTime  `json:"wake_at"`
-	ResumeToken     string        `json:"resume_token"`
-	Input           string        `json:"input"`
-	Outputs         string        `json:"outputs"`
-	Spec            string        `json:"spec"`
-	State           string        `json:"state"`
-	Error           string        `json:"error"`
-	Hint            string        `json:"hint"`
-	CostUsd         float64       `json:"cost_usd"`
-	StartedAt       sql.NullTime  `json:"started_at"`
-	FinishedAt      sql.NullTime  `json:"finished_at"`
-	CreatedAt       time.Time     `json:"created_at"`
-	UpdatedAt       time.Time     `json:"updated_at"`
-}
-
-// BotWorkflowStep is one durable step checkpoint of a workflow run.
-type BotWorkflowStep struct {
-	ID             int64        `json:"id"`
-	WorkflowRunID  int64        `json:"workflow_run_id"`
-	StepID         string       `json:"step_id"`
-	Name           string       `json:"name"`
-	Status         string       `json:"status"`
-	Attempt        int64        `json:"attempt"`
-	MaxAttempts    int64        `json:"max_attempts"`
-	NextAttemptAt  sql.NullTime `json:"next_attempt_at"`
-	WakeAt         sql.NullTime `json:"wake_at"`
-	ResumeToken    string       `json:"resume_token"`
-	Input          string       `json:"input"`
-	Output         string       `json:"output"`
-	Error          string       `json:"error"`
-	Hint           string       `json:"hint"`
-	Details        string       `json:"details"`
-	IdempotencyKey string       `json:"idempotency_key"`
-	StartedAt      sql.NullTime `json:"started_at"`
-	FinishedAt     sql.NullTime `json:"finished_at"`
-	CreatedAt      time.Time    `json:"created_at"`
-	UpdatedAt      time.Time    `json:"updated_at"`
-}
-
 type CreateBotWorkflowRunParams struct {
 	AutomationID    sql.NullInt64
 	AutomationRunID sql.NullInt64

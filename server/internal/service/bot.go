@@ -136,6 +136,7 @@ type BotService struct {
 	notifier   BotTaskNotifier
 	deliverer  MessageDeliverer
 	memoryAuto *BotMemoryAutoCapture
+	usageHook  func(ctx context.Context, taskID int64)
 }
 
 // SetTaskNotifier wires the optional IM/task progress notifier.
@@ -147,6 +148,19 @@ func (s *BotService) SetMessageDeliverer(d MessageDeliverer) { s.deliverer = d }
 // SetMemoryAuto wires the Bot automatic memory extraction pipeline so task and
 // run terminal outcomes feed bot_memories without a manual API call.
 func (s *BotService) SetMemoryAuto(m *BotMemoryAutoCapture) { s.memoryAuto = m }
+
+// SetTaskUsageHook wires a callback invoked whenever a task-linked bot run is
+// updated, so automation runs can settle real token/cost usage.
+func (s *BotService) SetTaskUsageHook(fn func(ctx context.Context, taskID int64)) {
+	s.usageHook = fn
+}
+
+func (s *BotService) notifyTaskUsage(ctx context.Context, taskID int64) {
+	if s.usageHook == nil || taskID <= 0 {
+		return
+	}
+	s.usageHook(ctx, taskID)
+}
 
 func NewBotService(q *store.Queries, db *sql.DB, authz *Authz) *BotService {
 	return &BotService{q: q, db: store.Wrap(db), authz: authz}
@@ -1686,11 +1700,14 @@ func (s *BotService) UpdateBotTask(ctx context.Context, owner OwnerRef, botID, t
 	if in.Status != nil && updated.Status != cur.Status && s.notifier != nil && berr == nil {
 		s.notifier.NotifyBotTaskProgress(ctx, owner, bot, updated, "status_changed")
 	}
-	if s.memoryAuto != nil && berr == nil && updated.Status != cur.Status {
-		if _, merr := s.memoryAuto.CaptureTaskStatusChange(ctx, owner, bot, updated, cur.Status); merr != nil {
-			slog.Warn("bot memory auto: task outcome capture failed",
-				"bot_id", bot.ID, "task_id", updated.ID, "error", merr)
+	if in.Status != nil && updated.Status != cur.Status && berr == nil {
+		if s.memoryAuto != nil {
+			if _, merr := s.memoryAuto.CaptureTaskStatusChange(ctx, owner, bot, updated, cur.Status); merr != nil {
+				slog.Warn("bot memory auto: task outcome capture failed",
+					"bot_id", bot.ID, "task_id", updated.ID, "error", merr)
+			}
 		}
+		s.notifyTaskUsage(ctx, updated.ID)
 	}
 	return updated, nil
 }
@@ -2004,6 +2021,7 @@ func (s *BotService) UpdateBotRunStatus(ctx context.Context, owner OwnerRef, bot
 	}
 	if run.TaskID.Valid {
 		_ = s.q.TouchBotTask(ctx, run.TaskID.Int64)
+		s.notifyTaskUsage(ctx, run.TaskID.Int64)
 	}
 	if s.memoryAuto != nil && updated.Status != run.Status {
 		if _, merr := s.memoryAuto.CaptureRunStatusChange(ctx, owner, bot, updated, run.Status); merr != nil {
