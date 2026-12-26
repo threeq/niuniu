@@ -149,11 +149,12 @@ func parseMessageEvent(env larkEventEnvelope) (imbot.InboundEvent, bool, error) 
 		IsGroup:      isGroup,
 		// A DM carries no mention syntax; the service treats a non-group chat as
 		// addressed regardless, so only report a real inline mention here.
-		Mentioned:  mentioned,
-		ChatType:   chatTypeFromGroup(isGroup),
-		ActorIsBot: strings.EqualFold(e.Sender.SenderType, "app") || strings.EqualFold(e.Sender.SenderType, "bot"),
-		EventID:    eventID(env, e.Message.MessageID),
-		SentAt:     parseEpochMillis(e.Message.CreateTime),
+		Mentioned:   mentioned,
+		ChatType:    chatTypeFromGroup(isGroup),
+		ActorIsBot:  strings.EqualFold(e.Sender.SenderType, "app") || strings.EqualFold(e.Sender.SenderType, "bot"),
+		SenderIsBot: e.Sender.SenderType == "app" || e.Sender.SenderType == "bot",
+		EventID:     eventID(env, e.Message.MessageID),
+		SentAt:      parseEpochMillis(e.Message.CreateTime),
 	}
 	return ev, true, nil
 }

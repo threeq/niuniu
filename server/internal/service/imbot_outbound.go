@@ -338,6 +338,11 @@ func (q *IMBotOutboundQueue) deliverWithRetry(ctx context.Context, p preparedOut
 				slog.Info("imbot: outbound send succeeded on retry",
 					"channel", p.channelID, "chat", p.chatExtID, "attempt", attempt)
 			}
+			// Record the outbound fingerprint so Bot observe anti-loop can suppress
+			// echo of messages this Bot just sent.
+			if q.svc != nil {
+				q.svc.recordBotOutboundFingerprint(p.channelID, p.chatExtID, p.threadExtID, p.msg.Text)
+			}
 			q.audit(ctx, p, BotAuditEventOutboundSend, BotAuditOutcomeAllowed, "", attempt)
 			return attempt, nil, false
 		}

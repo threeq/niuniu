@@ -196,6 +196,10 @@ type InboundEvent struct {
 	// @-mentioned in this message, for apps that can read all group messages and
 	// need to tell "@this bot" apart from "@another bot".
 	MentionedBotIDs []string
+
+	// SenderIsBot is the observe-mode alias for ActorIsBot (task #26). Both
+	// flags are set by adapters that identify bot/app senders.
+	SenderIsBot bool
 }
 
 // InboundAttachment references a media/file resource carried by an inbound

@@ -1418,7 +1418,9 @@ func (s *IMBotService) pushText(ctx context.Context, channel store.ImBotChannel,
 	}
 	if err := adapter.Push(ctx, cred, imbot.OutboundMessage{ChatExtID: chatExtID, ThreadExtID: threadExtID, Text: text}); err != nil {
 		slog.Warn("imbot: reply push failed", "channel", channel.ID, "error", err)
+		return
 	}
+	s.recordBotOutboundFingerprint(channel.ID, chatExtID, threadExtID, text)
 }
 
 // truncInbound returns the first 60 runes of s (with an ellipsis if clipped) so

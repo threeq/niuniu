@@ -837,6 +837,11 @@ func (s *Server) setupRoutes() {
 		// Proactive Bot IM send (owner-authenticated), targets restricted to the
 		// Bot's own active bindings.
 		bots.POST("/:id/im/messages", s.botHandler.SendIMMessage)
+		// Bot observe mode (IM convergence task #26).
+		bots.GET("/:id/bindings/:bindingId/observe-config", s.botHandler.GetBindingObserveConfig)
+		bots.PUT("/:id/bindings/:bindingId/observe-config", s.botHandler.SetBindingObserveConfig)
+		bots.GET("/:id/observe/messages", s.botHandler.ListObserveMessages)
+		bots.POST("/:id/observe/migrate-legacy", s.botHandler.MigrateLegacyObserve)
 		bots.GET("/:id/tasks", s.botHandler.ListTasks)
 		bots.POST("/:id/tasks", s.botHandler.CreateTask)
 		bots.POST("/:id/tasks/:taskId/start", s.botHandler.StartTask)
@@ -1532,6 +1537,8 @@ func (s *Server) setupRoutes() {
 		api.POST("/imbot/onboarding-tokens", s.botHandler.CreateOnboardingToken)
 		api.DELETE("/imbot/onboarding-tokens/:tokenId", s.botHandler.RevokeOnboardingToken)
 
+		api.GET("/imbot/bots/:cid/group-message-capability", s.imbotHandler.GetGroupMessageCapability)
+		api.PUT("/imbot/bots/:cid/group-message-capability", s.imbotHandler.SetGroupMessageCapability)
 		api.GET("/imbot/pending-chats", s.imbotHandler.ListPendingChatsOwner)
 		api.GET("/imbot/chats", s.imbotHandler.ListActiveChatsOwner)
 		api.POST("/imbot/chats/:chatid/approve", s.imbotHandler.ApproveChatOwner)

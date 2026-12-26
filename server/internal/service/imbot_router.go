@@ -795,8 +795,10 @@ func (s *IMBotService) routeBindingObserve(ctx context.Context, channel store.Im
 	status := "routed"
 	auditReason := "routed to observe pipeline"
 	if s.observeSvc == nil {
-		status = "placeholder"
-		auditReason = "observe placeholder (no observe service wired)"
+		// Production path: use the Bot observe pipeline (task #26).
+		s.handleBotObserveBindingInbound(ctx, channel, owner, ev, binding, text)
+		status = "handled"
+		auditReason = "routed to bot observe pipeline"
 	} else if err := s.observeSvc.HandleInbound(ctx, in); err != nil {
 		slog.Warn("imbot: observe handler failed", "channel_id", channel.ID, "bot_id", bot.ID, "binding_id", binding.ID, "error", err)
 		s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),

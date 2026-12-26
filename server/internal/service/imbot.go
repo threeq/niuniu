@@ -146,6 +146,17 @@ type IMBotService struct {
 	imSendRateWindow time.Duration
 	imSendClock      func() time.Time
 	imSendRetrySleep func(time.Duration)
+
+	// --- Bot observe mode (task #26) ---
+	// observeMu guards the process-local observe rate/cooldown state and the
+	// recent Bot outbound fingerprint set used for anti-loop echo suppression.
+	observeMu         sync.Mutex
+	observeRate       map[string]*botObserveRateState
+	observeBotHops    map[string]*botObserveBotHopState
+	botOutboundRecent map[string]time.Time
+	observeEvaluator  BotObserveEvaluator
+	observeBotMemory  *BotMemoryService
+	observeNowFn      func() time.Time
 }
 
 // TaskRouter decides continue-vs-new in a project and provisions the
@@ -277,6 +288,19 @@ func (s *IMBotService) SetPolicyService(p *BotPolicyService) { s.policy = p }
 // heartbeat.
 func (s *IMBotService) SetEmployee(e *IMBotEmployee) { s.employee = e }
 
+// SetBotObserveEvaluator injects the proactive evaluator used by Bot observe
+// bindings. Passing nil keeps the default rule/SOP evaluator.
+func (s *IMBotService) SetBotObserveEvaluator(e BotObserveEvaluator) { s.observeEvaluator = e }
+
+// SetBotMemoryService wires the Bot memory service so observe-generated
+// substantive outcomes can be recorded into the Bot memory system when the
+// binding config opts in.
+func (s *IMBotService) SetBotMemoryService(m *BotMemoryService) { s.observeBotMemory = m }
+
+// SetObserveClock overrides the clock used by observe rate/cooldown limits
+// (tests use it to advance windows without sleeping).
+func (s *IMBotService) SetObserveClock(fn func() time.Time) { s.observeNowFn = fn }
+
 // WorkspacePath returns the filesystem path of a workspace, used by callers
 // that need to pass a real workDir to MessageDeliverer.Deliver. Returns an
 // empty string and a non-nil error when the workspace is not found.
@@ -309,20 +333,23 @@ type IMBotChannelDTO struct {
 // only when the bot is addressed, "observe" also records all chatter and
 // periodically analyzes it, proactively reporting or starting work.
 type IMBotChatDTO struct {
-	ID            int64     `json:"id"`
-	ChannelID     int64     `json:"channel_id"`
-	ProjectID     *int64    `json:"project_id"`
-	ChatExtID     string    `json:"chat_ext_id"`
-	ChatName      string    `json:"chat_name"`
-	BindMode      string    `json:"bind_mode"`
-	AgentMode     string    `json:"agent_mode"`
-	IntakeMode    string    `json:"intake_mode"`
-	PinnedIssueID *int64    `json:"pinned_issue_id"`
-	ActiveIssueID *int64    `json:"active_issue_id"`
-	Status        string    `json:"status"`
-	PairedBy      *int64    `json:"paired_by"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID            int64  `json:"id"`
+	ChannelID     int64  `json:"channel_id"`
+	ProjectID     *int64 `json:"project_id"`
+	ChatExtID     string `json:"chat_ext_id"`
+	ChatName      string `json:"chat_name"`
+	BindMode      string `json:"bind_mode"`
+	AgentMode     string `json:"agent_mode"`
+	IntakeMode    string `json:"intake_mode"`
+	PinnedIssueID *int64 `json:"pinned_issue_id"`
+	ActiveIssueID *int64 `json:"active_issue_id"`
+	Status        string `json:"status"`
+	PairedBy      *int64 `json:"paired_by"`
+	// ObserveCompat is an additive migration hint for legacy Agent-employee /
+	// observe chats (task #26). It never mutates data.
+	ObserveCompat map[string]any `json:"observe_compat,omitempty"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
 }
 
 func channelDTO(r store.ImBotChannel) IMBotChannelDTO {
@@ -344,7 +371,7 @@ func channelDTO(r store.ImBotChannel) IMBotChannelDTO {
 // written before the column existed (empty string) reads as the conservative
 // default rather than as an unknown mode.
 func chatDTO(r store.ImBotChat) IMBotChatDTO {
-	return IMBotChatDTO{
+	dto := IMBotChatDTO{
 		ID:            r.ID,
 		ChannelID:     r.ChannelID,
 		ProjectID:     nullInt64Ptr(r.ProjectID),
@@ -360,6 +387,10 @@ func chatDTO(r store.ImBotChat) IMBotChatDTO {
 		CreatedAt:     r.CreatedAt,
 		UpdatedAt:     r.UpdatedAt,
 	}
+	if h := LegacyObserveCompatHint(r); h["should_observe"] == true || h["proactive_enabled"] == true {
+		dto.ObserveCompat = h
+	}
+	return dto
 }
 
 // credentialFingerprint derives a stable, non-reversible SHA-256 (hex) of the

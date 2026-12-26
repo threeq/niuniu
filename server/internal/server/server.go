@@ -560,6 +560,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botMemorySvc.StartMemoryUpkeepScheduler(upkeepCtx, service.DefaultBotMemoryUpkeepInterval)
 	s.botContextSvc = service.NewBotContextService(s.queries, s.botMemorySvc)
 	s.botContextSvc.SetAssetResolver(s.botAssetSvc.ContextResolver())
+	s.botContextSvc.SetObserveContextProvider(s.botSvc)
 	// Automatic Bot memory extraction: observe agent turn outcomes on the shared
 	// event bus so user corrections, task results and main-chat reflections are
 	// captured without any manual API call.
@@ -1908,6 +1909,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.imbotSvc.SetBotService(s.botSvc)
 	s.imbotSvc.SetBotApprovalService(s.askUserService)
 	s.imbotSvc.SetPolicyService(s.botPolicySvc)
+	s.imbotSvc.SetBotMemoryService(s.botMemorySvc)
 	s.botHandler.IM = s.imbotSvc
 	s.botSvc.SetTaskNotifier(s.imbotSvc)
 	s.botAutomationSvc.SetIMDeliverer(s.imbotSvc)
