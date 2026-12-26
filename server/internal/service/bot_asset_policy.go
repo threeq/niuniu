@@ -91,6 +91,7 @@ var (
 	ErrBotAssetVersionConflict     = errors.New("bot asset was modified concurrently; rebase on the current version")
 	ErrBotAssetRateLimited         = errors.New("bot asset modification rate limit exceeded")
 	ErrBotAssetEvalFailed          = errors.New("bot asset failed regression evaluation; previous version kept")
+	ErrBotAssetEvalBudgetExceeded  = errors.New("bot asset evaluation model budget exceeded")
 	ErrBotAssetUnverifiedContext   = errors.New("bot asset modification requires a verified internal context")
 	ErrBotAssetInvalidContext      = errors.New("invalid bot asset modification context")
 	ErrBotAssetInvalidSource       = errors.New("invalid bot asset source type")

@@ -822,6 +822,7 @@ func (s *Server) setupRoutes() {
 		bots.PATCH("/:id/assets/:assetId", s.botHandler.UpdateAsset)
 		bots.GET("/:id/assets/:assetId/versions", s.botHandler.ListAssetVersions)
 		bots.GET("/:id/assets/:assetId/diff", s.botHandler.DiffAssetVersions)
+		bots.POST("/:id/assets/:assetId/evaluate", s.botHandler.EvaluateAsset)
 		bots.POST("/:id/assets/:assetId/rollback", s.botHandler.RollbackAsset)
 		bots.POST("/:id/assets/:assetId/promote-automation", s.botHandler.PromoteAutomationDraft)
 		bots.GET("/:id/asset-versions/pending", s.botHandler.ListPendingAssetVersions)

@@ -76,10 +76,11 @@ type BotAuditEventResponse struct {
 }
 
 type BotAssetModifyResponse struct {
-	Asset      *BotAssetResponse       `json:"asset,omitempty"`
-	Version    BotAssetVersionResponse `json:"version"`
-	Pending    bool                    `json:"pending"`
-	AuditEvent BotAuditEventResponse   `json:"audit_event"`
+	Asset      *BotAssetResponse           `json:"asset,omitempty"`
+	Version    BotAssetVersionResponse     `json:"version"`
+	Pending    bool                        `json:"pending"`
+	AuditEvent BotAuditEventResponse       `json:"audit_event"`
+	EvalReport *service.BotAssetEvalReport `json:"eval_report,omitempty"`
 }
 
 type BotAssetDiffResponse struct {
@@ -164,6 +165,7 @@ func toBotAssetModifyResponse(res service.BotAssetModifyResult) BotAssetModifyRe
 		Version:    toBotAssetVersionResponse(res.Version),
 		Pending:    res.Pending,
 		AuditEvent: toBotAuditEventResponse(res.AuditEvent),
+		EvalReport: res.EvalReport,
 	}
 	if res.Asset != nil {
 		a := toBotAssetResponse(*res.Asset)
@@ -398,6 +400,47 @@ func (h *BotHandler) GetAssetVersion(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, toBotAssetVersionResponse(v))
+}
+
+type evaluateBotAssetRequest struct {
+	Content   *string                     `json:"content"`
+	EvalCases *[]service.BotAssetEvalCase `json:"eval_cases"`
+}
+
+// EvaluateAsset POST /api/bots/:id/assets/:assetId/evaluate
+// Runs the configured regression cases (or an override) against the active or
+// provided candidate content and returns the structured eval report without
+// changing the active version.
+func (h *BotHandler) EvaluateAsset(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	assetID, ok := parsePositiveIDParam(c, "assetId")
+	if !ok {
+		return
+	}
+	svc, ok := h.assetSvc(c)
+	if !ok {
+		return
+	}
+	var req evaluateBotAssetRequest
+	if c.Request.ContentLength > 0 {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			BadRequest(c, err.Error())
+			return
+		}
+	}
+	report, err := svc.EvaluateAsset(c.Request.Context(), owner, botID, assetID, req.Content, req.EvalCases)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, report)
 }
 
 // DiffAssetVersions GET /api/bots/:id/assets/:assetId/diff?from=&to=

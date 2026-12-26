@@ -112,6 +112,7 @@ Ops Bot 相关表与入口已硬删除（`ops_bots` 等五张表与 `im_bot_chat
 - 外部内容与工具结果统一包装为 untrusted data，按 key 与值模式脱敏（`[REDACTED]`），不进入系统指令或权限判断。
 - Skill：`/api/bots/:id/skills` 生命周期：创建、校验（`/validate`）、测试（`/test`，支持输入渲染与 eval_cases）、更新（版本自增）、版本列表（`/versions`）、回滚（`/rollback`）、启停（`/enable` / `/disable`）；调用 `POST /api/bots/:id/skill-call` 需 `allowed_tools` 授予 `skill:<key>`，项目作用域 Skill 需匹配 `project_id`。Bot 自建 Skill 同样走内部上下文与策略门禁，外部来源仅生成 pending 提案。
 - `call_skill` 执行：结构化 Skill（JSON 含 `steps` / `instructions` / `inputs` / `outputs`）不再只向主对话投递渲染文本，而是在工作流执行上下文中逐步执行：`instruction` 步骤渲染模板，`tool` 步骤经 `EvaluateToolCall` 策略门禁后调用工具执行器（未注入执行器时返回策略允许的结果信封），`connector` 步骤经 Connector 策略与授权调用，嵌套 `call_skill` 递归执行并做环路/深度限制；输入按 `inputs` 声明做必填 / 类型 / 枚举校验并补默认值，`outputs` 模板基于步骤输出渲染并持久化。Legacy 纯文本 Skill 仍按单步骤执行并保留向主对话投递的兼容行为。
+- Eval 回归：`BotAssetEvalCase` 支持 `mode`（`auto`/`template`/`skill`/`workflow`/`model`）、`input` / `input_vars` / `event`、`expect_contains` / `must_not_contain` / `expect_regex` / `must_not_match` / `expect_valid_json`、`timeout_sec`。默认评估器会真实渲染候选资产（`{{input.*}}` / `{{event.*}}`）、校验结构化 Skill 与工作流 action_spec（只校验不派发副作用）；`model` 模式通过沙箱化 one-shot 调用模型，受月预算（`ModelBudgetService`）、单用例超时、单次评估模型调用上限与输出上限约束。SelfModify / CreateSkill / UpdateAsset 失败时保留旧版本、写入 `status=failed` 版本与 diff（`/diff` 可查看非 applied 版本），评估报告写入版本 `eval_result`、审计 `details.eval_report` 与 `POST /api/bots/:id/assets/:assetId/evaluate`。
 
 ## 3. 可观测性与应急
 

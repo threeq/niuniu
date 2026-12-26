@@ -244,6 +244,7 @@ type BotSkillTestResult struct {
 	Validation   BotSkillValidationResult `json:"validation"`
 	EvalStatus   string                   `json:"eval_status"`
 	EvalResult   string                   `json:"eval_result"`
+	EvalReport   *BotAssetEvalReport      `json:"eval_report,omitempty"`
 	CaseCount    int                      `json:"case_count"`
 	Rendered     string                   `json:"rendered,omitempty"`
 	SkillID      int64                    `json:"skill_id"`
@@ -478,16 +479,26 @@ func (s *BotSkillService) TestSkill(ctx context.Context, owner OwnerRef, botID, 
 		}
 		cases = parsed
 	}
+	if err := validateBotAssetEvalCases(cases); err != nil {
+		return BotSkillTestResult{}, err
+	}
 	res.CaseCount = len(cases)
 	if !res.Validation.Valid {
 		res.Passed = false
 		res.EvalStatus = BotAssetEvalStatusFailed
 		res.EvalResult = strings.Join(res.Validation.Errors, "; ")
+		res.EvalReport = newBotAssetEvalReport(skill.ID, skill.CurrentVersion, BotAssetKindSkill, skill.Key, BotAssetEvalResult{
+			Passed: false, Detail: res.EvalResult, CaseCount: len(cases), FailedCount: len(cases), Evaluator: "validation",
+		}, s.assets.now())
 	} else {
-		evalStatus, evalResult := s.assets.runAssetEval(ctx, bot, BotAssetKindSkill, skill.Key, content, skill.Content, cases)
+		evalStatus, evalResult, evalReport := s.assets.runAssetEvalReport(ctx, bot, BotAssetKindSkill, skill.Key, content, skill.Content, cases)
 		res.EvalStatus = evalStatus
 		res.EvalResult = evalResult
 		res.Passed = evalStatus != BotAssetEvalStatusFailed
+		if evalReport != nil {
+			evalReport.AssetID, evalReport.AssetKind, evalReport.AssetKey, evalReport.Version = skill.ID, BotAssetKindSkill, skill.Key, skill.CurrentVersion
+		}
+		res.EvalReport = evalReport
 	}
 	if in.Input != nil {
 		res.Rendered = renderBotSkillTemplate(content, in.Input)
@@ -501,10 +512,9 @@ func (s *BotSkillService) TestSkill(ctx context.Context, owner OwnerRef, botID, 
 	assetID := skill.ID
 	ev, err := appendBotAuditEvent(ctx, s.assets.q, bot, BotAuditEventSkillTest, BotAssetActorOwner,
 		BotAssetSourceOwnerEdit, "", &assetID, BotAssetKindSkill, skill.Key, skill.CurrentVersion,
-		outcome, reason, map[string]any{
-			"passed": res.Passed, "eval_status": res.EvalStatus, "case_count": res.CaseCount,
-			"content_bytes": len(content),
-		})
+		outcome, reason, botAssetEvalAuditDetails(map[string]any{
+			"passed": res.Passed, "case_count": res.CaseCount, "content_bytes": len(content),
+		}, res.EvalStatus, res.EvalResult, res.EvalReport))
 	if err != nil {
 		return BotSkillTestResult{}, err
 	}

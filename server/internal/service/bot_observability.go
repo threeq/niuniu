@@ -609,6 +609,7 @@ type BotEvalVersionSummary struct {
 	Status     string    `json:"status"`
 	EvalStatus string    `json:"eval_status"`
 	EvalResult string    `json:"eval_result"`
+	Diff       string    `json:"diff,omitempty"`
 	Summary    string    `json:"summary"`
 	CreatedAt  time.Time `json:"created_at"`
 }
@@ -759,7 +760,7 @@ func (s *BotObservabilityService) GetEvaluation(ctx context.Context, owner Owner
 			out.Eval.Recent = append(out.Eval.Recent, BotEvalVersionSummary{
 				VersionID: v.ID, AssetID: v.AssetID, AssetKind: asset.Kind, AssetKey: asset.Key,
 				Version: v.Version, Author: v.Author, SourceType: v.SourceType, Status: v.Status,
-				EvalStatus: v.EvalStatus, EvalResult: v.EvalResult, Summary: v.Summary,
+				EvalStatus: v.EvalStatus, EvalResult: v.EvalResult, Diff: v.Diff, Summary: v.Summary,
 				CreatedAt: v.CreatedAt,
 			})
 		}
