@@ -13,10 +13,11 @@ import (
 type stubBotContextResolver struct {
 	prompt string
 	digest string
+	files  []BotContextFile
 }
 
 func (s *stubBotContextResolver) WorkspaceBotContext(_ context.Context, _ int64) (*BotContextData, error) {
-	return &BotContextData{Prompt: s.prompt, Digest: s.digest}, nil
+	return &BotContextData{Prompt: s.prompt, Digest: s.digest, Files: s.files}, nil
 }
 
 func TestRefreshBotContext_WritesInstructionFileAndNotifiesLiveSession(t *testing.T) {
@@ -111,5 +112,46 @@ func TestRefreshBotContext_WritesInstructionFileAndNotifiesLiveSession(t *testin
 	}
 	if len(items) != 1 || !strings.Contains(items[0].Content, "V3") {
 		t.Fatalf("queued notice missing V3: %+v", items)
+	}
+}
+
+func TestRefreshBotContext_WritesGeneratedConfigFiles(t *testing.T) {
+	ctx := context.Background()
+	q := setupDispatchDB(t)
+	dir := t.TempDir()
+	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
+		Name: "bot-config-files", Path: dir, Status: "created", OwnerType: "user", CliType: "claude",
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkspace: %v", err)
+	}
+	resolver := &stubBotContextResolver{
+		prompt: "## SOUL-core\n\nV1",
+		digest: "d1",
+		files: []BotContextFile{
+			{Path: "SOUL.md", Content: "<!-- BEGIN niuniu:generated:SOUL.md -->\nSOUL-REFRESH\n<!-- END niuniu:generated:SOUL.md -->\n"},
+			{Path: "MEMORY.md", Content: "<!-- BEGIN niuniu:generated:MEMORY.md -->\nMEMORY-REFRESH\n<!-- END niuniu:generated:MEMORY.md -->\n"},
+			{Path: "memory/bot.md", Content: "<!-- BEGIN niuniu:generated:memory/bot.md -->\nTOPIC-REFRESH\n"},
+		},
+	}
+	p := NewAgentProxy(q, nil)
+	t.Cleanup(p.Stop)
+	p.SetBotContextResolver(resolver)
+	if _, err := p.RefreshBotContext(ctx, ws.ID); err != nil {
+		t.Fatalf("RefreshBotContext: %v", err)
+	}
+	for path, want := range map[string]string{
+		"SOUL.md":       "SOUL-REFRESH",
+		"MEMORY.md":     "MEMORY-REFRESH",
+		"memory/bot.md": "TOPIC-REFRESH",
+		"CLAUDE.md":     BotContextBlockBegin,
+	} {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(path)))
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("%s missing %q:\n%s", path, want, data)
+		}
 	}
 }

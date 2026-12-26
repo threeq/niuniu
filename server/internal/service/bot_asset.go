@@ -107,34 +107,7 @@ func (s *BotAssetService) refreshBotRuntimeContext(ctx context.Context, owner Ow
 		slog.Warn("bot asset: refresh context skipped (bot lookup failed)", "bot_id", botID, "error", err)
 		return
 	}
-	seen := map[int64]bool{}
-	var workspaceIDs []int64
-	if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 > 0 {
-		seen[bot.MainWorkspaceID.Int64] = true
-		workspaceIDs = append(workspaceIDs, bot.MainWorkspaceID.Int64)
-	}
-	tasks, err := s.q.ListBotTasksByBotForOwner(ctx, store.ListBotTasksByBotForOwnerParams{
-		BotID: bot.ID, OwnerType: bot.OwnerType, OwnerID: bot.OwnerID,
-	})
-	if err != nil {
-		slog.Warn("bot asset: refresh context task list failed", "bot_id", botID, "error", err)
-	}
-	for _, task := range tasks {
-		if !task.WorkspaceID.Valid || task.WorkspaceID.Int64 <= 0 || task.Status == BotTaskStatusArchived {
-			continue
-		}
-		wsID := task.WorkspaceID.Int64
-		if seen[wsID] {
-			continue
-		}
-		seen[wsID] = true
-		workspaceIDs = append(workspaceIDs, wsID)
-	}
-	for _, wsID := range workspaceIDs {
-		if err := s.refresher.RefreshBotContext(ctx, wsID); err != nil {
-			slog.Warn("bot asset: refresh workspace context failed", "bot_id", botID, "workspace_id", wsID, "error", err)
-		}
-	}
+	refreshBotOwnedWorkspaces(ctx, s.q, s.refresher, bot)
 }
 
 // BotAssetModifyContext is the verified internal context attached to every
@@ -1620,29 +1593,35 @@ func (r *botAssetContextResolver) ResolveBotContextAssets(ctx context.Context, o
 	if err != nil {
 		return set, err
 	}
-	lookup := func(kind string) string {
+	lookup := func(kind string) (store.BotAsset, string, bool) {
 		asset, err := r.svc.q.GetBotAssetByKindKey(ctx, store.GetBotAssetByKindKeyParams{
 			BotID: bot.ID, Kind: kind, Key: "default",
 		})
 		if err != nil || asset.Status != "active" || strings.TrimSpace(asset.Content) == "" {
-			return ""
+			return store.BotAsset{}, "", false
 		}
 		if asset.OwnerType != bot.OwnerType || asset.OwnerID != bot.OwnerID {
-			return ""
+			return store.BotAsset{}, "", false
 		}
 		if !botAssetAllowedForProject(asset, projectID) {
-			return ""
+			return store.BotAsset{}, "", false
 		}
-		return strings.TrimSpace(asset.Content)
+		return asset, strings.TrimSpace(asset.Content), true
 	}
-	if v := lookup(BotAssetKindSoulCore); v != "" {
+	if asset, v, ok := lookup(BotAssetKindSoulCore); ok {
 		set.SoulCore = v
+		set.SoulCoreOrigin = BotAssetOriginAsset
+		set.SoulCoreVersion = asset.CurrentVersion
 	}
-	if v := lookup(BotAssetKindSoulLearned); v != "" {
+	if asset, v, ok := lookup(BotAssetKindSoulLearned); ok {
 		set.SoulLearned = v
+		set.SoulLearnedOrigin = BotAssetOriginAsset
+		set.SoulLearnedVersion = asset.CurrentVersion
 	}
-	if v := lookup(BotAssetKindWorkingPolicy); v != "" {
+	if asset, v, ok := lookup(BotAssetKindWorkingPolicy); ok {
 		set.WorkingPolicy = v
+		set.WorkingPolicyOrigin = BotAssetOriginAsset
+		set.WorkingPolicyVersion = asset.CurrentVersion
 	}
 	set.SOPs = loadBotSOPs(ctx, r.svc.q, bot, projectID)
 	// Explicit connector grants are surfaced by key/operation only. Credential

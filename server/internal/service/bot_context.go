@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
@@ -69,6 +70,15 @@ type BotContextAssetSet struct {
 	SOPs              []BotSOPEntry `json:"sops,omitempty"`
 	AllowedTools      []string      `json:"allowed_tools"`
 	AllowedConnectors []string      `json:"allowed_connectors"`
+
+	// Provenance metadata for the generated SOUL.md source notes. Empty
+	// origins fall back to "server database" in the rendered file.
+	SoulCoreOrigin       string `json:"soul_core_origin,omitempty"`
+	SoulCoreVersion      int64  `json:"soul_core_version,omitempty"`
+	SoulLearnedOrigin    string `json:"soul_learned_origin,omitempty"`
+	SoulLearnedVersion   int64  `json:"soul_learned_version,omitempty"`
+	WorkingPolicyOrigin  string `json:"working_policy_origin,omitempty"`
+	WorkingPolicyVersion int64  `json:"working_policy_version,omitempty"`
 }
 
 // BotAssetResolver resolves the SOUL / working policy / SOP / allowed tools
@@ -96,8 +106,18 @@ func (settingsBotAssetResolver) ResolveBotContextAssets(_ context.Context, _ Own
 		AllowedTools:      settingsStringList(raw, "allowed_tools"),
 		AllowedConnectors: settingsStringList(raw, "allowed_connectors"),
 	}
+	if set.SoulCore != "" {
+		set.SoulCoreOrigin = BotAssetOriginSettings
+	}
+	if set.SoulLearned != "" {
+		set.SoulLearnedOrigin = BotAssetOriginSettings
+	}
+	if set.WorkingPolicy != "" {
+		set.WorkingPolicyOrigin = BotAssetOriginSettings
+	}
 	if strings.TrimSpace(set.SoulCore) == "" {
 		set.SoulCore = defaultBotSoulCore(bot)
+		set.SoulCoreOrigin = BotAssetOriginDefault
 	}
 	return set, nil
 }
@@ -226,11 +246,15 @@ type AssembledBotContext struct {
 	// TurnContext carries only the query-matched memory block, suitable for
 	// injecting into an already-running agent session on every follow-up turn
 	// without resending the full instruction-file context.
-	TurnContext       string   `json:"turn_context,omitempty"`
-	BudgetTokens      int      `json:"budget_tokens"`
-	UsedTokens        int      `json:"used_tokens"`
-	TruncatedSections []string `json:"truncated_sections,omitempty"`
-	OmittedSections   []string `json:"omitted_sections,omitempty"`
+	TurnContext string `json:"turn_context,omitempty"`
+	// GeneratedFiles are the read-only workspace files (SOUL.md, MEMORY.md,
+	// memory/<scope>.md) rendered from the same effective configuration. Not
+	// serialized in API responses; the agentproxy writes them to disk.
+	GeneratedFiles    []BotGeneratedFile `json:"-"`
+	BudgetTokens      int                `json:"budget_tokens"`
+	UsedTokens        int                `json:"used_tokens"`
+	TruncatedSections []string           `json:"truncated_sections,omitempty"`
+	OmittedSections   []string           `json:"omitted_sections,omitempty"`
 }
 
 // recallItem is one rendered memory line; bot items and unified cross-store
@@ -533,15 +557,28 @@ func (s *BotContextService) Assemble(ctx context.Context, in AssembleBotContextI
 		return AssembledBotContext{}, err
 	}
 	soulCore := strings.TrimSpace(assets.SoulCore)
+	soulCoreOrigin := assets.SoulCoreOrigin
+	soulCoreVersion := assets.SoulCoreVersion
 	if override := strings.TrimSpace(in.SoulCore); override != "" {
 		soulCore = override
+		soulCoreOrigin = BotAssetOriginOverride
+		soulCoreVersion = 0
 	}
 	soulLearned := strings.TrimSpace(assets.SoulLearned)
+	soulLearnedOrigin := assets.SoulLearnedOrigin
+	soulLearnedVersion := assets.SoulLearnedVersion
 	if override := strings.TrimSpace(in.SoulLearned); override != "" {
 		soulLearned = override
+		soulLearnedOrigin = BotAssetOriginOverride
+		soulLearnedVersion = 0
 	}
 	workingPolicy := strings.TrimSpace(in.WorkingPolicy)
-	if workingPolicy == "" {
+	policyOrigin := assets.WorkingPolicyOrigin
+	policyVersion := assets.WorkingPolicyVersion
+	if workingPolicy != "" {
+		policyOrigin = BotAssetOriginOverride
+		policyVersion = 0
+	} else {
 		workingPolicy = strings.TrimSpace(assets.WorkingPolicy)
 	}
 	tools := in.AllowedTools
@@ -635,6 +672,35 @@ func (s *BotContextService) Assemble(ctx context.Context, in AssembleBotContextI
 	if out.Memories == nil {
 		out.Memories = []store.BotMemory{}
 	}
+	var effectiveSOPs []BotSOPEntry
+	if includeSOPs {
+		effectiveSOPs = assets.SOPs
+	}
+	files, ferr := s.buildBotConfigFiles(ctx, botConfigFileInput{
+		owner:              in.Owner,
+		bot:                bot,
+		surface:            surface,
+		scopes:             scopes,
+		soulCore:           soulCore,
+		soulCoreOrigin:     soulCoreOrigin,
+		soulCoreVersion:    soulCoreVersion,
+		soulLearned:        soulLearned,
+		soulLearnedOrigin:  soulLearnedOrigin,
+		soulLearnedVersion: soulLearnedVersion,
+		workingPolicy:      workingPolicy,
+		policyOrigin:       policyOrigin,
+		policyVersion:      policyVersion,
+		sops:               effectiveSOPs,
+		includeSOPs:        includeSOPs,
+		tools:              tools,
+		connectors:         connectors,
+		digest:             out.Digest,
+		generatedAt:        time.Now().UTC(),
+	})
+	if ferr != nil {
+		return AssembledBotContext{}, ferr
+	}
+	out.GeneratedFiles = files
 	if len(keptIDs) > 0 && s.memories != nil {
 		if err := s.memories.TouchLastUsed(ctx, keptIDs); err != nil {
 			slog.Warn("bot context: touch memory last_used_at failed", "bot_id", bot.ID, "error", err)
