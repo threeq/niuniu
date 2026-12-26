@@ -21,6 +21,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { getAccessToken } from '@/stores/auth-store';
 import { useThemeStore } from '@/stores/theme-store';
 import { LIGHT_TERMINAL_THEME, DARK_TERMINAL_THEME } from '@/lib/terminal-themes';
+import { TERMINAL_FONT_FAMILY } from '@/lib/terminal-font';
 import { computeGraphLayout } from '@/lib/commit-graph';
 import { DiffViewer } from '@/pages/workspaces/panels/diff-viewer';
 import type { GitFileDiff } from '@/lib/hooks/use-file-diff';
@@ -919,7 +920,7 @@ function RepoTerminalPanel({ repoId, onClose }: { repoId: string; onClose: () =>
     const terminal = new Terminal({
       cursorBlink: true,
       fontSize: 13,
-      fontFamily: '"JetBrains Mono", "Fira Code", Consolas, monospace',
+      fontFamily: TERMINAL_FONT_FAMILY,
       theme: palette,
     });
 
