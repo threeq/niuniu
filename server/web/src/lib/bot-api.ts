@@ -29,8 +29,12 @@ import type {
   BotStatsParams,
   BotStopAllAutomationsResponse,
   BotMemory,
+  BotMemoryLayerResetInput,
+  BotMemoryLayerResetResult,
+  BotMemoryLayersResponse,
   BotMemoryListParams,
   BotMemoryScope,
+  BotMemoryUpdateInput,
   BotMemoryUpkeepResult,
   BotMemoryVersion,
   BotMemoryVersionDiff,
@@ -176,10 +180,26 @@ export const botMemoryApi = {
       body: JSON.stringify(input),
       suppressError: true,
     }),
+  update: (botId: number | string, memoryId: number, input: BotMemoryUpdateInput) =>
+    apiFetch<BotMemory>(`/bots/${botId}/memories/${memoryId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+      suppressError: true,
+    }),
   remove: (botId: number | string, memoryId: number, confirm = false) =>
     api.delete<void>(`/bots/${botId}/memories/${memoryId}${confirm ? '?confirm=1' : ''}`),
   restore: (botId: number | string, memoryId: number) =>
     api.post<BotMemory>(`/bots/${botId}/memories/${memoryId}/restore`, {}),
+  layers: (botId: number | string, q?: string) =>
+    api.get<BotMemoryLayersResponse>(`/bots/${botId}/memory-layers`, {
+      params: q && q.trim() ? { q: q.trim() } : undefined,
+    }),
+  resetLayer: (botId: number | string, input: BotMemoryLayerResetInput) =>
+    apiFetch<BotMemoryLayerResetResult>(`/bots/${botId}/memory-layers/reset`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      suppressError: true,
+    }),
   runUpkeep: (botId: number | string) =>
     api.post<BotMemoryUpkeepResult>(`/bots/${botId}/memory-upkeep/run`, {}),
   listVersions: (botId: number | string) =>

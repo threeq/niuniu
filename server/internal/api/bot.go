@@ -23,6 +23,9 @@ type BotHandler struct {
 	// the Context Assembler REST surface.
 	Memories *service.BotMemoryService
 	Context  *service.BotContextService
+	// Layers aggregates every memory layer for the Bot sidebar panel and owns
+	// confirmed reset of file-backed session/native memory.
+	Layers *service.BotMemoryLayersService
 	// Assets is the operational-layer asset, version, audit and policy-gate
 	// service (Phase 2).
 	Assets *service.BotAssetService

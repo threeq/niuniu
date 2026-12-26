@@ -7,9 +7,12 @@ import {
   botObservabilityApi,
   botSafetyApi,
 } from '@/lib/bot-api';
+import { memoryApi } from '@/lib/memory-api';
 import type {
   BotEmergencyRollbackInput,
+  BotMemoryLayerResetInput,
   BotMemoryListParams,
+  BotMemoryUpdateInput,
   BotSecurityAuditParams,
   BotStatsParams,
   CreateBotAutomationInput,
@@ -309,6 +312,21 @@ export function useBotMemories(
   });
 }
 
+// Unified layered memory view. Polls while the panel is mounted so memories
+// written automatically by the Bot / agent show up without a manual refresh.
+export function useBotMemoryLayers(
+  botId: number | string | undefined,
+  q?: string,
+) {
+  return useQuery({
+    queryKey: ['bot-memory-layers', String(botId ?? ''), q?.trim() ?? ''],
+    queryFn: () => botMemoryApi.layers(botId!, q),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+    refetchInterval: 5_000,
+  });
+}
+
 export function useBotMemoryVersions(botId: number | string | undefined) {
   return useQuery({
     queryKey: ['bot-memory-versions', String(botId ?? '')],
@@ -378,6 +396,7 @@ function invalidateBotMemoryQueries(
 ) {
   qc.invalidateQueries({ queryKey: ['bot-memories', String(botId)] });
   qc.invalidateQueries({ queryKey: ['bot-memory-versions', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-memory-layers', String(botId)] });
   qc.invalidateQueries({ queryKey: ['bot-audit', String(botId)] });
 }
 
@@ -387,6 +406,65 @@ export function useCreateBotMemory(botId: number | string) {
     mutationFn: (input: Parameters<typeof botMemoryApi.create>[1]) =>
       botMemoryApi.create(botId, input),
     onSuccess: () => invalidateBotMemoryQueries(qc, botId),
+  });
+}
+
+export function useUpdateBotMemory(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ memoryId, input }: { memoryId: number; input: BotMemoryUpdateInput }) =>
+      botMemoryApi.update(botId, memoryId, input),
+    onSuccess: () => invalidateBotMemoryQueries(qc, botId),
+  });
+}
+
+export function useResetBotMemoryLayer(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: BotMemoryLayerResetInput) => botMemoryApi.resetLayer(botId, input),
+    onSuccess: () => invalidateBotMemoryQueries(qc, botId),
+  });
+}
+
+function invalidateProjectMemoryQueries(
+  qc: ReturnType<typeof useQueryClient>,
+  botId: number | string,
+) {
+  qc.invalidateQueries({ queryKey: ['bot-memory-layers', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['memories'] });
+}
+
+export function useUpdateBotProjectMemory(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: number; mem_type: string; title: string; content: string; source_path?: string }) =>
+      memoryApi.update(id, input),
+    onSuccess: () => invalidateProjectMemoryQueries(qc, botId),
+  });
+}
+
+export function useDeleteBotProjectMemory(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => memoryApi.delete(id),
+    onSuccess: () => invalidateProjectMemoryQueries(qc, botId),
+  });
+}
+
+export function useRestoreBotProjectMemory(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => memoryApi.restore(id),
+    onSuccess: () => invalidateProjectMemoryQueries(qc, botId),
+  });
+}
+
+export function useRollbackBotProjectMemory(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, version }: { id: number; version: number }) =>
+      memoryApi.rollback(id, version),
+    onSuccess: () => invalidateProjectMemoryQueries(qc, botId),
   });
 }
 

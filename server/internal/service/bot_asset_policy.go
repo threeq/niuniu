@@ -61,6 +61,7 @@ const (
 	BotAuditEventMemoryUpkeepUndo    = "memory_upkeep_undo"
 	BotAuditEventMemoryDelete        = "memory_delete"
 	BotAuditEventMemoryRestore       = "memory_restore"
+	BotAuditEventMemoryReset         = "memory_reset"
 	BotAuditEventCapabilityDenied    = "capability_denied"
 
 	defaultBotAssetMaxModificationsPerHour = 60

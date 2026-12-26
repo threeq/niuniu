@@ -62,6 +62,7 @@ type Server struct {
 	projectSvc              *service.ProjectService
 	botSvc                  *service.BotService
 	botMemorySvc            *service.BotMemoryService
+	botMemoryLayersSvc      *service.BotMemoryLayersService
 	botUpkeepCancel         context.CancelFunc
 	botContextSvc           *service.BotContextService
 	botAssetSvc             *service.BotAssetService
@@ -546,6 +547,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botMemorySvc.StartMemoryUpkeepScheduler(upkeepCtx, service.DefaultBotMemoryUpkeepInterval)
 	s.botContextSvc = service.NewBotContextService(s.queries, s.botMemorySvc)
 	s.botContextSvc.SetAssetResolver(s.botAssetSvc.ContextResolver())
+	s.botMemoryLayersSvc = service.NewBotMemoryLayersService(s.queries, db, s.botMemorySvc)
 	s.repositorySvc = service.NewRepositoryService(s.queries, db, authz, s.cfg.DataDir)
 	s.issueActivitySvc = service.NewIssueActivityService(s.queries)
 	s.issueChecklistSvc = service.NewIssueChecklistService(s.queries)
@@ -803,6 +805,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botHandler.Proxy = s.agentProxy
 	s.botHandler.Memories = s.botMemorySvc
 	s.botHandler.Context = s.botContextSvc
+	s.botHandler.Layers = s.botMemoryLayersSvc
 	s.botHandler.Assets = s.botAssetSvc
 	s.botHandler.Automations = s.botAutomationSvc
 	s.botHandler.Connectors = s.botConnectorSvc
