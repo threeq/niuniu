@@ -47,6 +47,15 @@ func buildMCPTaskMetadata(req mcpBotCreateTaskRequest) (string, error) {
 			obj = map[string]any{}
 		}
 	}
+	// IM origin metadata is server-recorded only. A model-supplied metadata
+	// object must never be able to choose where task results are reported;
+	// CreateBotTask derives it from the calling main workspace's pending origin.
+	for _, key := range []string{
+		"im_origin", "binding_id", "channel_id", "chat_ext_id", "thread_ext_id",
+		"actor_ext_id", "sender_name", "external_message_id", "reply_policy",
+	} {
+		delete(obj, key)
+	}
 	if d := strings.TrimSpace(req.Description); d != "" {
 		obj["description"] = d
 	}

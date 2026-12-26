@@ -126,6 +126,7 @@ type BotPolicyDecision struct {
 	Reason            string              `json:"reason,omitempty"`
 	Sensitive         bool                `json:"sensitive"`
 	UntrustedData     bool                `json:"untrusted_data"`
+	SourceType        string              `json:"source_type,omitempty"`
 	RequiresApproval  bool                `json:"requires_approval"`
 	ApprovalRequestID int64               `json:"approval_request_id,omitempty"`
 	AuditEventID      int64               `json:"audit_event_id"`
@@ -819,7 +820,7 @@ func (s *BotPolicyService) botApprovalConsumed(ctx context.Context, bot store.Bo
 			continue
 		}
 		if ev.EventType != BotAuditEventConnectorCall && ev.EventType != BotAuditEventToolCall &&
-			ev.EventType != BotAuditEventManagementAction {
+			ev.EventType != BotAuditEventManagementAction && ev.EventType != BotAuditEventIMSend {
 			continue
 		}
 		var details map[string]any

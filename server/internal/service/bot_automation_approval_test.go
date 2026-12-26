@@ -274,17 +274,35 @@ func TestBotAutomationApproval_ConnectorPendingWaitsAndResumes(t *testing.T) {
 	assert.Equal(t, 1, fakeInvoker.count())
 }
 
-func TestBotAutomationApproval_LaunchFailureLeavesNoPendingApproval(t *testing.T) {
+func TestBotAutomationApproval_DeliveryFailureKeepsWaitingContext(t *testing.T) {
 	e, d, bot := newWaitingApprovalEnv(t)
 	auto := e.createAuto(t, e.owner1, bot.ID, nil, "Bad IM", "", `{}`,
-		`{"type":"send_im_approval","message":"是否继续？"}`, nil)
+		`{"type":"send_im_approval","message":"是否继续？","on_approve":{"type":"send_main_message","message":"approved {{automation.name}}"}}`, nil)
 	d.im.err = errors.New("push failed")
-	_, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{})
-	require.Error(t, err)
-	var cancelled int
+	res, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{})
+	require.NoError(t, err)
+	assert.Equal(t, service.BotAutomationRunWaitingHuman, res.Run.Status)
+	assert.True(t, res.Run.ApprovalRequestID.Valid)
+	assert.Contains(t, res.Run.Details, `"delivery_failed":true`)
+	assert.NotEmpty(t, res.Run.ResumeContext)
+
+	var pending int
 	require.NoError(t, e.db.QueryRowContext(e.ctx,
-		`SELECT COUNT(*) FROM agent_ask_user_requests WHERE kind = 'bot_automation_approval' AND status = 'cancelled'`).Scan(&cancelled))
-	assert.Equal(t, 1, cancelled)
+		`SELECT COUNT(*) FROM agent_ask_user_requests WHERE kind = 'bot_automation_approval' AND status = 'pending'`).Scan(&pending))
+	assert.Equal(t, 1, pending)
+
+	assertAuditEvent(t, e, bot.ID, service.BotAuditEventAutomationApprovalDeliveryFailed, service.BotAuditOutcomeDenied)
+
+	// The owner can still approve via the UI decision path: the workflow resumes.
+	require.NoError(t, d.ask.Decide(e.ctx, res.Run.ApprovalRequestID.Int64, service.AskUserDecision{
+		Answers: []service.AskUserAnswer{{Question: "是否继续？", Labels: []string{"批准"}}},
+	}))
+	runs, err := e.autos.ListRuns(e.ctx, e.owner1, bot.ID, auto.ID, service.BotAutomationRunListFilter{})
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	assert.Equal(t, service.BotAutomationRunSuccess, runs[0].Status)
+	require.Equal(t, 1, d.main.count())
+	assert.Equal(t, "approved Bad IM", d.main.calls[0].Content)
 }
 
 func TestBotAutomationApproval_SweepReconcilesAfterRestart(t *testing.T) {

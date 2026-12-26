@@ -1978,6 +1978,7 @@ CREATE TABLE IF NOT EXISTS im_bot_chats (
     active_issue_id BIGINT,
     status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','disabled')),
     paired_by       BIGINT,
+    allowlist       TEXT NOT NULL DEFAULT '[]',
     created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(channel_id, chat_ext_id)
@@ -2861,6 +2862,53 @@ CREATE TABLE IF NOT EXISTS bot_chat_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_bot_chat_requests_owner ON bot_chat_requests(owner_type, owner_id, status);
 CREATE INDEX IF NOT EXISTS idx_bot_chat_requests_channel ON bot_chat_requests(channel_id, external_chat_id);
+
+-- Bot observe mode. Mirrors the SQLite DDL in schema.sql.
+CREATE TABLE IF NOT EXISTS bot_observe_configs (
+    binding_id   BIGINT PRIMARY KEY REFERENCES bot_chat_bindings(id) ON DELETE CASCADE,
+    bot_id       BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    config       TEXT NOT NULL DEFAULT '{}',
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_observe_configs_bot ON bot_observe_configs(bot_id);
+
+CREATE TABLE IF NOT EXISTS bot_observe_messages (
+    id                 BIGSERIAL PRIMARY KEY,
+    bot_id             BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    binding_id         BIGINT NOT NULL REFERENCES bot_chat_bindings(id) ON DELETE CASCADE,
+    channel_id         BIGINT NOT NULL REFERENCES im_bot_channels(id) ON DELETE CASCADE,
+    owner_type         TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id           BIGINT NOT NULL DEFAULT 0,
+    external_chat_id   TEXT NOT NULL DEFAULT '',
+    external_thread_id TEXT NOT NULL DEFAULT '',
+    event_key          TEXT NOT NULL DEFAULT '',
+    message_ext_id     TEXT NOT NULL DEFAULT '',
+    actor_ext_id       TEXT NOT NULL DEFAULT '',
+    actor_name         TEXT NOT NULL DEFAULT '',
+    text               TEXT NOT NULL DEFAULT '',
+    attachments        TEXT NOT NULL DEFAULT '[]',
+    mentioned          INTEGER NOT NULL DEFAULT 0 CHECK (mentioned IN (0,1)),
+    addressed          INTEGER NOT NULL DEFAULT 0 CHECK (addressed IN (0,1)),
+    trust_level        TEXT NOT NULL DEFAULT 'untrusted' CHECK (trust_level IN ('trusted','untrusted')),
+    source_type        TEXT NOT NULL DEFAULT 'im',
+    origin             TEXT NOT NULL DEFAULT 'user' CHECK (origin IN ('user','bot','system')),
+    outcome            TEXT NOT NULL DEFAULT 'observed' CHECK (outcome IN ('observed','ignored','responded')),
+    outcome_reason     TEXT NOT NULL DEFAULT '',
+    observed_at        TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_observe_messages_dedupe
+    ON bot_observe_messages(bot_id, binding_id, event_key) WHERE event_key <> '';
+CREATE INDEX IF NOT EXISTS idx_bot_observe_messages_scope
+    ON bot_observe_messages(bot_id, binding_id, external_chat_id, external_thread_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_observe_messages_owner
+    ON bot_observe_messages(owner_type, owner_id, bot_id);
+
+CREATE TABLE IF NOT EXISTS im_bot_channel_capabilities (
+    channel_id                  BIGINT PRIMARY KEY REFERENCES im_bot_channels(id) ON DELETE CASCADE,
+    receive_all_group_messages  INTEGER NOT NULL DEFAULT 0 CHECK (receive_all_group_messages IN (0,1)),
+    updated_at                  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 
 -- Bot connector bindings. Mirrors the SQLite DDL in schema.sql.
 CREATE TABLE IF NOT EXISTS bot_connectors (

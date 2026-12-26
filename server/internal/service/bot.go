@@ -138,9 +138,33 @@ type BotService struct {
 	deliverer  MessageDeliverer
 	memoryAuto *BotMemoryAutoCapture
 	usageHook  func(ctx context.Context, taskID int64)
+	refresher  BotContextRefresher
 
 	taskStartMu  sync.Mutex
 	taskAutoOnce sync.Once
+}
+
+// SetContextRefresher wires the workspace context refresher so Bot creation,
+// settings updates and task workspace provisioning immediately materialize the
+// generated SOUL.md / MEMORY.md files and managed instruction block.
+func (s *BotService) SetContextRefresher(r BotContextRefresher) {
+	s.refresher = r
+}
+
+func (s *BotService) refreshBotContext(ctx context.Context, bot store.Bot) {
+	if s.refresher == nil {
+		return
+	}
+	refreshBotOwnedWorkspaces(ctx, s.q, s.refresher, bot)
+}
+
+func (s *BotService) refreshWorkspaceContext(ctx context.Context, workspaceID int64) {
+	if s.refresher == nil || workspaceID <= 0 {
+		return
+	}
+	if err := s.refresher.RefreshBotContext(ctx, workspaceID); err != nil {
+		slog.Warn("bot: refresh workspace context failed", "workspace_id", workspaceID, "error", err)
+	}
 }
 
 // SetTaskNotifier wires the optional IM/task progress notifier.
@@ -844,6 +868,7 @@ func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bo
 		return store.Bot{}, err
 	}
 	cleanupMainWS = false
+	s.refreshBotContext(ctx, bot)
 	return bot, nil
 }
 
@@ -1006,6 +1031,9 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 		_, _ = appendBotAuditEvent(ctx, s.q, updated, eventType, BotAssetActorOwner,
 			BotAssetSourceOwnerEdit, "", nil, "", "", 0, BotAuditOutcomeAllowed, "",
 			map[string]any{"previous_status": orig.Status, "status": updated.Status})
+	}
+	if orig.Settings != updated.Settings || orig.Name != updated.Name || orig.Description != updated.Description {
+		s.refreshBotContext(ctx, updated)
 	}
 	return updated, nil
 }
@@ -1337,6 +1365,21 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	if err != nil {
 		return store.BotTask{}, err
 	}
+	// A task created from a Bot main conversation that was started by an IM
+	// message inherits that turn's server-recorded origin (and reply policy
+	// snapshot) so its result is reported back to the originating chat/thread.
+	if _, hasOrigin := taskIMOrigin(store.BotTask{Metadata: metadata, SourceRef: in.SourceRef}); !hasOrigin && s.db != nil {
+		if wsID, ok := parseWorkspaceSourceRef(in.SourceRef); ok && bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == wsID {
+			if origin, ok := loadPendingIMOrigin(ctx, s.db, wsID); ok {
+				if origin.ReplyPolicy == "" {
+					origin.ReplyPolicy = defaultBotReplyPolicy
+				}
+				if withOrigin, oerr := attachIMOrigin(metadata, origin); oerr == nil {
+					metadata = withOrigin
+				}
+			}
+		}
+	}
 
 	sandboxRequested := taskType == BotTaskTypeTerminal && in.BoundDefaultProjectID == nil &&
 		(in.Sandbox || (in.ProjectID != nil && *in.ProjectID == 0))
@@ -1464,7 +1507,14 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	}
 	if task.WorkspaceID.Valid {
 		provenanceSource := BotAssetSourceFromTaskSource(task.Source, task.SourceRef, task.Metadata)
-		if rerr := recordBotWorkspaceProvenance(ctx, s.db, task.WorkspaceID.Int64, provenanceSource, task.SourceRef); rerr != nil {
+		provenanceRef := task.SourceRef
+		if origin, ok := taskIMOrigin(task); ok {
+			provenanceSource = BotAssetSourceExternalIM
+			if origin.SourceRef != "" {
+				provenanceRef = origin.SourceRef
+			}
+		}
+		if rerr := recordBotWorkspaceProvenance(ctx, s.db, task.WorkspaceID.Int64, provenanceSource, provenanceRef); rerr != nil {
 			slog.Warn("bot task: record workspace provenance failed",
 				"workspace_id", task.WorkspaceID.Int64, "error", rerr)
 		}
@@ -1474,6 +1524,9 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 			"task_id": task.ID, "task_type": task.TaskType, "title": task.Title,
 			"project_id": nullableBotInt64(task.ProjectID), "source": source,
 		})
+	if task.WorkspaceID.Valid {
+		s.refreshWorkspaceContext(ctx, task.WorkspaceID.Int64)
+	}
 	return task, nil
 }
 
@@ -1814,7 +1867,14 @@ func (s *BotService) SetBotTaskWorkspace(ctx context.Context, owner OwnerRef, bo
 		}
 		ws = sql.NullInt64{Int64: *workspaceID, Valid: true}
 	}
-	return s.q.SetBotTaskWorkspace(ctx, store.SetBotTaskWorkspaceParams{WorkspaceID: ws, ID: taskID})
+	updated, err := s.q.SetBotTaskWorkspace(ctx, store.SetBotTaskWorkspaceParams{WorkspaceID: ws, ID: taskID})
+	if err != nil {
+		return store.BotTask{}, err
+	}
+	if ws.Valid {
+		s.refreshWorkspaceContext(ctx, ws.Int64)
+	}
+	return updated, nil
 }
 
 func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, taskID int64) error {

@@ -10,6 +10,41 @@ import (
 	"database/sql"
 )
 
+const countDistinctBotsBoundToOwnerChat = `-- name: CountDistinctBotsBoundToOwnerChat :one
+SELECT COUNT(DISTINCT bcb.bot_id) FROM bot_chat_bindings bcb
+JOIN bots b ON b.id = bcb.bot_id
+JOIN im_bot_channels c ON c.id = bcb.channel_id
+WHERE b.owner_type = ?1 AND b.owner_id = ?2
+  AND c.owner_type = b.owner_type AND c.owner_id = b.owner_id
+  AND bcb.enabled = 1
+  AND bcb.status <> 'disabled'
+  AND bcb.purpose <> 'notify'
+  AND (bcb.external_chat_id = '' OR bcb.external_chat_id = ?3)
+  AND (bcb.external_thread_id = '' OR bcb.external_thread_id = ?4)
+`
+
+type CountDistinctBotsBoundToOwnerChatParams struct {
+	OwnerType   string `json:"owner_type"`
+	OwnerID     int64  `json:"owner_id"`
+	ChatExtID   string `json:"chat_ext_id"`
+	ThreadExtID string `json:"thread_ext_id"`
+}
+
+// Number of distinct Bots bound to the same external chat/thread across all of
+// an owner's channels. >1 means a multi-Bot group, where non-notify bindings
+// must be mention/observe (never always).
+func (q *Queries) CountDistinctBotsBoundToOwnerChat(ctx context.Context, arg CountDistinctBotsBoundToOwnerChatParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countDistinctBotsBoundToOwnerChat,
+		arg.OwnerType,
+		arg.OwnerID,
+		arg.ChatExtID,
+		arg.ThreadExtID,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createBotChatBinding = `-- name: CreateBotChatBinding :one
 
 INSERT INTO bot_chat_bindings (
@@ -247,6 +282,73 @@ type ListActiveBotChatBindingsByChatParams struct {
 // Used to enforce the same-bot active uniqueness and multi-Bot trigger rules.
 func (q *Queries) ListActiveBotChatBindingsByChat(ctx context.Context, arg ListActiveBotChatBindingsByChatParams) ([]BotChatBinding, error) {
 	rows, err := q.db.QueryContext(ctx, listActiveBotChatBindingsByChat, arg.ChannelID, arg.ExternalChatID, arg.ExternalThreadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BotChatBinding{}
+	for rows.Next() {
+		var i BotChatBinding
+		if err := rows.Scan(
+			&i.ID,
+			&i.BotID,
+			&i.ChannelID,
+			&i.ExternalChatID,
+			&i.ExternalThreadID,
+			&i.Purpose,
+			&i.DefaultProjectID,
+			&i.Allowlist,
+			&i.Enabled,
+			&i.Status,
+			&i.TriggerMode,
+			&i.ReplyPolicy,
+			&i.ExternalChatName,
+			&i.ExternalChatType,
+			&i.LastMessageAt,
+			&i.PairedBy,
+			&i.PairedAt,
+			&i.OwnerActorID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAllMatchingBotChatBindingsForInbound = `-- name: ListAllMatchingBotChatBindingsForInbound :many
+SELECT bcb.id, bcb.bot_id, bcb.channel_id, bcb.external_chat_id, bcb.external_thread_id, bcb.purpose, bcb.default_project_id, bcb.allowlist, bcb.enabled, bcb.status, bcb.trigger_mode, bcb.reply_policy, bcb.external_chat_name, bcb.external_chat_type, bcb.last_message_at, bcb.paired_by, bcb.paired_at, bcb.owner_actor_id, bcb.created_at, bcb.updated_at FROM bot_chat_bindings bcb
+JOIN bots b ON b.id = bcb.bot_id
+JOIN im_bot_channels c ON c.id = bcb.channel_id
+WHERE bcb.channel_id = ?1
+  AND c.owner_type = b.owner_type AND c.owner_id = b.owner_id
+  AND (bcb.external_chat_id = '' OR bcb.external_chat_id = ?2)
+  AND (bcb.external_thread_id = '' OR bcb.external_thread_id = ?3)
+ORDER BY
+  CASE WHEN bcb.external_thread_id <> '' THEN 0 ELSE 1 END,
+  CASE WHEN bcb.external_chat_id <> '' THEN 0 ELSE 1 END,
+  bcb.id ASC
+`
+
+type ListAllMatchingBotChatBindingsForInboundParams struct {
+	ChannelID   int64  `json:"channel_id"`
+	ChatExtID   string `json:"chat_ext_id"`
+	ThreadExtID string `json:"thread_ext_id"`
+}
+
+// Every binding (enabled or disabled) matching the channel/chat/thread. Used to
+// decide whether a chat is Bot-managed at all: a disabled binding must block the
+// legacy im_bot_chats fallback rather than silently re-enabling project routing.
+func (q *Queries) ListAllMatchingBotChatBindingsForInbound(ctx context.Context, arg ListAllMatchingBotChatBindingsForInboundParams) ([]BotChatBinding, error) {
+	rows, err := q.db.QueryContext(ctx, listAllMatchingBotChatBindingsForInbound, arg.ChannelID, arg.ChatExtID, arg.ThreadExtID)
 	if err != nil {
 		return nil, err
 	}

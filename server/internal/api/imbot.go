@@ -1,9 +1,10 @@
-// IM Bot management REST endpoints (Epic #555). All routes live under
-// /api/projects/:id/imbot/... and are project-scoped + authz-gated: List/read
-// requires CanAccessProject; every mutation additionally requires
-// EnsureOwnerWritable (the project is the natural ownership boundary, so no
-// separate owner filter is needed). Credentials are write-only over the API —
-// they go in on create/update and are never echoed back in a DTO.
+// IM Bot management REST endpoints (Epic #555). Bot-first convergence (task
+// #28) retired the project-scoped configuration/routing surface: only the two
+// read-only project compatibility endpoints (ListChannels/ListChats) remain
+// registered there; mutations return PROJECT_IM_API_DEPRECATED with migration
+// guidance. Owner-level channels, chat requests, Bot bindings and Owner/Bot
+// onboarding tokens live in bot_im.go / bot_binding.go. Credentials are
+// write-only over the API and are never echoed back in a DTO.
 package api
 
 import (
@@ -250,6 +251,7 @@ type createChannelBody struct {
 	ConnectionMode string         `json:"connection_mode"`
 	WebhookSecret  string         `json:"webhook_secret"`
 	Credential     map[string]any `json:"credential"`
+	OwnerActorID   string         `json:"owner_actor_id"`
 }
 
 func (h *IMBotHandler) CreateChannel(c *gin.Context) {
@@ -268,6 +270,7 @@ func (h *IMBotHandler) CreateChannel(c *gin.Context) {
 		ConnectionMode: b.ConnectionMode,
 		WebhookSecret:  b.WebhookSecret,
 		Credential:     b.Credential,
+		OwnerActorID:   b.OwnerActorID,
 	})
 	if err != nil {
 		h.mapErr(c, err)
@@ -282,6 +285,7 @@ type updateChannelBody struct {
 	WebhookSecret  string         `json:"webhook_secret"`
 	Status         string         `json:"status"`
 	Credential     map[string]any `json:"credential"`
+	OwnerActorID   string         `json:"owner_actor_id"`
 }
 
 func (h *IMBotHandler) UpdateChannel(c *gin.Context) {
@@ -304,6 +308,7 @@ func (h *IMBotHandler) UpdateChannel(c *gin.Context) {
 		WebhookSecret:  b.WebhookSecret,
 		Status:         b.Status,
 		Credential:     b.Credential,
+		OwnerActorID:   b.OwnerActorID,
 	})
 	if err != nil {
 		h.mapErr(c, err)
@@ -530,6 +535,7 @@ type createBotBody struct {
 	ConnectionMode string         `json:"connection_mode"`
 	WebhookSecret  string         `json:"webhook_secret"`
 	Credential     map[string]any `json:"credential"`
+	OwnerActorID   string         `json:"owner_actor_id"`
 }
 
 // CreateBot handles POST /api/imbot/bots. The bot is created owner-level under
@@ -566,6 +572,7 @@ func (h *IMBotHandler) CreateBot(c *gin.Context) {
 		ConnectionMode: b.ConnectionMode,
 		WebhookSecret:  b.WebhookSecret,
 		Credential:     b.Credential,
+		OwnerActorID:   b.OwnerActorID,
 	})
 	if err != nil {
 		h.mapErr(c, err)
@@ -616,6 +623,7 @@ func (h *IMBotHandler) UpdateBot(c *gin.Context) {
 		WebhookSecret:  b.WebhookSecret,
 		Status:         b.Status,
 		Credential:     b.Credential,
+		OwnerActorID:   b.OwnerActorID,
 	})
 	if err != nil {
 		h.mapErr(c, err)

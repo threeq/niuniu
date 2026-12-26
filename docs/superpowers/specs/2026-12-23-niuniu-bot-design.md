@@ -286,17 +286,71 @@ Bot 不可修改：
 
 ---
 
-## 9. IM 与外部交互
+## 9. IM 与外部交互（Bot-first 模型）
 
-- 复用现有 imbot 渠道和消息基础设施，不新建渠道系统。
-- `bot_chat_bindings` 将 Bot 绑定到外部渠道、chat/thread，配置用途：
-  - `main`：消息进入 Bot 主对话处理。
-  - `task`：消息按规则创建任务。
-  - `notify`：只接收任务进展、审批和结果通知。
-- 绑定可配置默认项目、allowlist（谁可以提问/触发）和启停状态。
-- 项目解析顺序：显式指定 → 绑定默认项目 → Bot 默认项目 → 澄清卡片。
-- 审批卡片复用现有 IM 回调能力；权限校验以 Bot 所属 Owner 和绑定配置为准。
-- 跨 Owner 的 chat、Bot、项目和凭据不可见。
+IM 接入收敛为 **Bot 第一公民**：渠道连接归 Owner，IM 会话绑定归 Bot，项目只作为任务的默认上下文。旧的“项目级 IM（`im_bot_chats` 路由到项目 + 旧 Agent 员工 / intake）”已迁移并下线写入口，详见 §9.5。
+
+### 9.1 渠道连接（Owner 级，可被多个 Bot 共用）
+
+- 复用现有 `im_bot_channels` 与各平台适配器，不新建渠道系统；连接归属 `(owner_type, owner_id)`，不属于任何项目。
+- 允许同一 Owner 创建**多条同类型连接**（例如两个飞书自建应用）；每条连接是独立的 app/凭据，凭据仅以 AES-GCM 密文保存于 `credential_enc`，任何 DTO / 日志 / 审计都不回显。
+- 一条连接可被多个 Bot 绑定到不同 chat/thread（按 chat 路由）；同一外部群也可存在多个连接/应用，各绑定不同 Bot（@ 谁由谁响应）。
+- 管理接口：`GET/POST /api/imbot/channels`、`GET/PATCH/PUT/DELETE /api/imbot/channels/:cid`、`POST .../:cid/test|enable|disable`；旧 `/api/imbot/bots` 写入口下线为 410 迁移指引（只保留只读兼容读）。
+- Owner 的 IM 身份记录在 `im_bot_channels.owner_actor_id`（配对/审批时自动写入），用于白名单 fail-closed 下的 Owner 永远放行。
+
+### 9.2 Bot 会话绑定（`bot_chat_bindings`）
+
+- 接口：`GET/POST/PATCH/DELETE /api/bots/:id/im/bindings`（兼容别名 `/api/bots/:id/bindings`）。
+- 字段：`channel_id`、`external_chat_id`、`external_thread_id`、`purpose`、`trigger_mode`、`reply_policy`、`default_project_id`、`allowlist`、`status`、`external_chat_name`、`external_chat_type`（`p2p`/`group`）、`last_message_at`、`paired_by`、`paired_at`、`owner_actor_id`。
+- `purpose`：
+  - `main`：消息进入 Bot 主对话（隐藏 workspace），回复按来源定点回传，不再广播到该 Bot 的所有绑定。
+  - `task`：按项目解析规则创建 Bot 任务（`source=im`），`metadata.im_origin` 记录 `channel_id/chat_id/thread_id/external_message_id/binding_id/sender_id/sender_name/reply_policy`。
+  - `observe`：群观察者模式（见 §9.4）。
+  - `notify`：只作为主动推送 / 审批 / 结果通知目的地，可多个；忽略普通入站消息。
+- 约束：同一 `bot + channel + chat + thread` 仅一条 active 非 notify 绑定；重复返回 `409 BOT_CHAT_BINDING_DUPLICATE`。
+- 多 Bot 同群：任何非 notify 绑定都只允许 `trigger_mode=mention|observe`，`trigger_mode=always` 被拒绝（`409 BOT_CHAT_BINDING_MULTI_BOT_ALWAYS`）；单 Bot 私聊/群可用 `always|mention`。`trigger_mode=observe` 与 `purpose=observe` 等价。
+- 项目解析顺序：显式指定（事件 metadata 或 `/project` 命令）→ 绑定 `default_project_id` → Bot 默认项目 → 澄清卡片。
+
+### 9.3 准入白名单与 pending 审批（fail-closed）
+
+- 白名单 `allowlist` 为 JSON 字符串数组，**fail-closed**：Owner 的 IM 身份（`owner_actor_id`）永远允许；非 Owner 必须在白名单中；空或非法名单 = 仅 Owner；不支持 `*` 通配。未授权消息不触发任何 Bot/主对话/任务，记审计（`im_inbound` denied）并推送权限提示。
+- 无 active 绑定的未知 chat/thread 入站：只创建/复用一条 `bot_chat_requests` 待审批请求（记录 channel/chat/thread/名称/类型/actor/样例消息），不执行任何 Bot 逻辑；重复消息去重。
+- 审批：`GET /api/imbot/chat-requests?status=pending`、`POST /api/imbot/chat-requests/:id/approve`（传 `bot_id`、`purpose`、`trigger_mode`、`default_project_id`、`allowlist`、`reply_policy` 等；批准时把请求 actor 记为该绑定的 Owner actor 并创建 active 绑定）、`POST /api/imbot/chat-requests/:id/reject`。重复决策返回 `409 BOT_CHAT_REQUEST_ALREADY_DECIDED`。
+- Bot 发出的消息（`ActorIsBot` / `bot:` 身份 / 平台 bot 标记）默认不触发任何 Bot，防止多 Bot 互回循环（observe 侧仅当 Bot 自身配置显式 `allow_bot_messages` 且有跳数/冷却上限时才受限接收）。
+
+### 9.4 observe 群观察者模式
+
+- 在 `purpose=observe` 绑定上配置（`GET/PUT /api/bots/:id/bindings/:bindingId/observe-config`）；默认安全：`proactive_enabled=false`、`respond_mode=task`、主动发言默认静默。
+- 被 @（或 DM/显式命令/无结构化 mention 平台的文本 @ 降级）→ 按 `respond_mode` 正常响应：创建 Bot 任务（带来源）或回复主对话。
+- 未 @ 群消息：仅当平台 + 渠道能力允许接收全量群消息时记录为**有界、去重的不可信外部数据**（`bot_observe_messages`，`trust_level=untrusted`，按 Bot/chat/thread 保留条数与时长上限），注入上下文时使用 `<observe_context trust="untrusted">` 数据围栏并转义；否则明确降级为仅 @ 触发（不伪装支持）。
+- 平台能力与渠道开关：`GET/PUT /api/imbot/bots/:cid/group-message-capability`；微信个人号 iLink 不支持接收全量群消息，开启返回 `400 CHANNEL_CAPABILITY_UNSUPPORTED`。
+- 主动发言必须由 Bot 自己的规则 / 关键词 / SOP / 自动化显式开启，受限频、冷却、每小时 token、日预算、Bot 跳数与审计约束；每个观察结果记审计（observed / ignored(原因) / responded）。主动产生的实质工作创建 `source=im` 的 Bot 任务（默认项目为绑定 `default_project_id`）。
+- 若 Bot 记忆写入开启，观察/主动产出以 `source_type=external_im`、`trust_level=untrusted` 写入 `bot_memories`。
+
+### 9.5 结果回传、出站队列与 reply_policy
+
+- 任务创建/运行保存 `im_origin`（含 `reply_policy` 快照；后续修改绑定不影响已创建任务）。任务完成/失败时自动把结果/失败原因回传原 chat/thread；平台支持时优先回复原消息或使用原 thread，否则回落原 chat。
+- `reply_policy`：`final_only`（默认，仅最终结果/失败）、`progress_and_final`（创建回执 + 关键进展 + 最终结果）、`none`（不回传）。
+- 主对话回复定点化：按 `bot_workspace_provenance` 中持久化的待回复来源（`im:origin:<b64>`）路由回原 chat/thread/binding，不广播；WebUI 发起的回合不回传 IM；重启后来源仍可恢复。
+- 统一出站队列（`IMBotOutboundQueue`）：幂等键去重、按 chat 串行、可重试错误指数退避（≥3 次）、永久错误（4xx）不重试、目标每次重新校验 Owner/Bot/binding 归属、发送前对凭据形态内容脱敏（`[已脱敏]`）、成功/失败写审计（`outbound_send` / `outbound_failed`）。
+
+### 9.6 主动发消息与审批
+
+- MCP 工具（Bot-owned workspace）：`bot_send_im_message` / `send_im_message`、`bot_im_bindings_list`；REST：`POST /api/bots/:id/im/messages`、MCP `/mcp/workspaces/:id/bot/im/messages` 与 `/mcp/workspaces/:id/bot/im/bindings`。
+- 目标：`origin`（当前会话来源）、`binding_id` 或按 `purpose`（如 `notify`）选择；只能发到本 Bot 的 active 绑定，跨 Bot / 跨 Owner / 未绑定 / 禁用目标一律拒绝并审计；Bot/Owner 由服务端根据 workspace 解析，不信任模型自报参数。
+- 限频、内容长度上限、幂等键、失败重试与审计；外部不可信内容（IM/webhook/email/tool output）触发的发送必须经过策略门禁进入 pending 审批（`BOT_IM_SEND_APPROVAL_*`），不能伪造可信 `source_type` 绕过。
+- 自动化动作：`send_im_message`（模板渲染、notify/绑定/origin 目标、结果回流 automation run）与 `send_im_approval`（审批卡片路由到绑定/origin，IM 回调 approve/reject 幂等驱动 `waiting_human` 工作流继续或终止；发送失败保留等待上下文）。
+
+### 9.7 迁移与旧路径下线
+
+- 自动迁移（`store.Migrate` → `MigrateIMBotLegacyChats`，幂等可重跑，旧表保留不改）：
+  - 旧 `im_bot_chats`：Owner 只有一个 Bot 时自动映射为 Bot 绑定（`agent_mode=observe` 或旧 `intake_mode=observe|auto` → `purpose/trigger_mode=observe`，否则 `task/mention`；`project_id → default_project_id`；旧 allowlist 复制；active/pending 状态保留）；Owner 无 Bot 或多 Bot 时生成 pending `bot_chat_requests`（带手工指定提示）。
+  - 旧 `im_bot_threads`：映射为 thread 级绑定（单 Bot）或 pending 请求（多 Bot，附旧 issue 提示）。
+  - 旧 `im_bot_employee` / `im_bot_intake` 配置：写入 observe 绑定配置（仅旧 `agent_mode=observe && intake_mode=auto` 时 `proactive_enabled=true`）；旧观察日志 `im_bot_chat_messages` 复制为不可信 `bot_observe_messages`（`event_key=legacy:<id>` 去重，最多 4000 字符）。
+  - 旧 onboarding token：补齐 Owner 归属；无项目且绑定 Bot 的归一化为 `scope=bot`，无项目有 Owner 的归一化为 `scope=owner`；`project_id` 可为空。
+- 旧项目级 IM API 下线：`/api/projects/:id/imbot/*` 仅保留 `GET .../channels` 与 `GET .../chats` 兼容读，其余写/引导/配对路由与 `/mcp/projects/:id/imbot/*` 全部返回 `410 PROJECT_IM_API_DEPRECATED` + 迁移指引；旧 Owner 级 `/api/imbot/chats/:id/{approve,reassign}`、`PATCH/DELETE /api/imbot/chats/:id` 与 `/api/imbot/bots` 写入口同样 410（只保留 `GET /api/imbot/bots`、`GET /api/imbot/pending-chats`、`GET /api/imbot/chats` 兼容读）。
+- 旧路径 fallback：入站路由仍兼容未迁移的 active 旧 `im_bot_chats`，但必须通过 Owner/白名单准入检查，不得绕过 Bot-first 规则；迁移完成后旧员工循环对已有 observe 绑定的聊天自动离线。
+- 限制：历史 intake decisions/events 等旧项目级数据不自动转换为 Bot 任务（保留原表供追溯），需要时由 Owner 通过 Bot observe 或手工迁移入口处理；迁移不删除旧表，回滚安全。
 
 ---
 
@@ -371,8 +425,20 @@ Bot 不可修改：
 #### `bot_chat_bindings`
 
 - `id`、`bot_id`、`channel_id`、`external_chat_id`、`external_thread_id`
-- `purpose`（`main` / `task` / `notify`）
-- `default_project_id`、`allowlist` JSON、`enabled`
+- `purpose`（`main` / `task` / `observe` / `notify`）
+- `trigger_mode`（`mention` / `always` / `observe`）、`reply_policy`（`final_only` / `progress_and_final` / `none`）
+- `default_project_id`、`allowlist` JSON（fail-closed，空=仅 Owner）、`enabled`、`status`（`pending` / `active` / `disabled`，与 `enabled` 同步）
+- `external_chat_name`、`external_chat_type`（`p2p` / `group`）、`last_message_at`、`paired_by`、`paired_at`、`owner_actor_id`
+
+#### `bot_chat_requests`
+
+- 待审批会话请求：`owner_type`、`owner_id`、`channel_id`、`external_chat_id`、`external_thread_id`、`chat_name`、`chat_type`、`actor_ext_id`、`sample_message`、`status`（`pending` / `approved` / `rejected`）、`approved_bot_id`、`approved_binding_id`、`approved_by`、`rejected_by`、`decided_at`；`UNIQUE(channel_id, external_chat_id, external_thread_id)` 用于去重。
+
+#### `bot_observe_configs` / `bot_observe_messages` / `im_bot_channel_capabilities`
+
+- `bot_observe_configs`：按 `binding_id` 保存 observe 绑定配置（proactive_enabled、respond_mode、rules/keywords/SOP keys、限频/冷却/预算/token、存储上限等）。
+- `bot_observe_messages`：按 Bot/chat/thread 有界存储的不可信观察上下文（`trust_level=untrusted`、`event_key` 去重、outcome observed/ignored/responded）。
+- `im_bot_channel_capabilities`：每渠道的 `receive_all_group_messages` 运维开关；平台不支持时拒绝开启并降级为仅 @ 触发。
 
 #### `bot_audit_events`
 
@@ -509,7 +575,7 @@ Bot 不可修改：
 
 ### Phase 4：IM、Connector 与 Skill
 
-- imbot ChatBinding、allowlist、通知和审批卡片。
+- Bot-first IM：Owner 级渠道连接（多 Bot 共用）、Bot 会话绑定（main/task/observe/notify）、多 Bot 群规则、fail-closed 白名单与 pending 审批、observe 群观察者模式、结果回传 reply_policy 与出站队列、主动发消息与审批回调；旧项目级 IM 数据迁移 API/入口下线。
 - Connector 凭据绑定与最小权限。
 - Bot 自建 Skill 的校验、测试和启停。
 

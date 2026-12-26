@@ -26,12 +26,14 @@ type LegacyIMBotChatBinding struct {
 }
 
 // MapLegacyIMBotChatToBinding maps a legacy im_bot_chats row to its Bot-first
-// binding equivalent: observe agent_mode becomes purpose/trigger_mode observe,
-// otherwise task/mention; the legacy project becomes default_project_id.
+// binding equivalent: observe agent_mode or an observe/auto legacy intake_mode
+// becomes purpose/trigger_mode observe, otherwise task/mention; the legacy
+// project becomes default_project_id.
 func MapLegacyIMBotChatToBinding(chat store.ImBotChat) LegacyIMBotChatBinding {
 	purpose := BotChatBindingPurposeTask
 	triggerMode := BotChatBindingTriggerMention
-	if normalizeAgentMode(chat.AgentMode) == "observe" {
+	intakeMode := normalizeIntakeMode(chat.IntakeMode)
+	if normalizeAgentMode(chat.AgentMode) == "observe" || intakeMode == IntakeModeObserve || intakeMode == IntakeModeAuto {
 		purpose = BotChatBindingPurposeObserve
 		triggerMode = BotChatBindingTriggerObserve
 	}

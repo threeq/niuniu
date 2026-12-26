@@ -75,6 +75,9 @@ type CreateBotChatBindingInput struct {
 	ExternalChatType string
 	OwnerActorID     string
 	PairedBy         *int64
+	// ObserveConfig is the observe-mode configuration (only valid for
+	// purpose=observe). Omitted means the safe default: silent observer.
+	ObserveConfig json.RawMessage
 }
 
 type UpdateBotChatBindingInput struct {
@@ -91,6 +94,8 @@ type UpdateBotChatBindingInput struct {
 	ExternalChatName    *string
 	ExternalChatType    *string
 	OwnerActorID        *string
+	// ObserveConfig replaces the observe-mode configuration when provided.
+	ObserveConfig json.RawMessage
 }
 
 func IsValidBotChatBindingPurpose(s string) bool {
@@ -341,6 +346,15 @@ func (s *BotService) validateActiveBindingRules(ctx context.Context, botID, chan
 		if len(otherBots) > 0 && (triggerMode == BotChatBindingTriggerAlways || otherAlways) {
 			return ErrBotChatBindingMultiBotAlways
 		}
+		// Multi-Bot group rule spans all of an owner's channels: another Bot may
+		// be bound to the same external chat/thread via a different connection.
+		if triggerMode == BotChatBindingTriggerAlways {
+			if ch, cerr := s.q.GetIMBotChannel(ctx, channelID); cerr == nil {
+				if n, cerr := s.q.CountOtherActiveBotsBoundToOwnerChat(ctx, ch.OwnerType, ch.OwnerID, chatID, threadID, botID); cerr == nil && n > 0 {
+					return ErrBotChatBindingMultiBotAlways
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -394,6 +408,17 @@ func (s *BotService) CreateBotChatBinding(ctx context.Context, owner OwnerRef, b
 	}
 	if !IsValidBotChatBindingPurpose(purpose) {
 		return store.BotChatBinding{}, ErrBotChatBindingPurposeInvalid
+	}
+	observeConfig := ""
+	if len(strings.TrimSpace(string(in.ObserveConfig))) > 0 {
+		if purpose != BotChatBindingPurposeObserve {
+			return store.BotChatBinding{}, ErrBotObserveConfigRequiresObserve
+		}
+		normalized, _, oerr := NormalizeBotObserveConfig(in.ObserveConfig)
+		if oerr != nil {
+			return store.BotChatBinding{}, oerr
+		}
+		observeConfig = normalized
 	}
 	chatID := strings.TrimSpace(in.ExternalChatID)
 	threadID := strings.TrimSpace(in.ExternalThreadID)
@@ -465,6 +490,14 @@ func (s *BotService) CreateBotChatBinding(ctx context.Context, owner OwnerRef, b
 	})
 	if err != nil {
 		return store.BotChatBinding{}, err
+	}
+	if purpose == BotChatBindingPurposeObserve {
+		if observeConfig == "" {
+			observeConfig, _, _ = NormalizeBotObserveConfig(nil)
+		}
+		if serr := s.saveBotObserveConfigRow(ctx, bot.ID, row.ID, observeConfig); serr != nil {
+			return store.BotChatBinding{}, serr
+		}
 	}
 	s.recordChatBindingAudit(ctx, bot, BotAuditEventChatBindingCreate, BotAssetActorOwner, "api", row, BotAuditOutcomeAllowed, "", map[string]any{
 		"binding_id":         row.ID,
@@ -575,6 +608,17 @@ func (s *BotService) UpdateBotChatBinding(ctx context.Context, owner OwnerRef, b
 			enabled = 0
 		}
 	}
+	observeConfig := ""
+	if len(strings.TrimSpace(string(in.ObserveConfig))) > 0 {
+		if purpose != BotChatBindingPurposeObserve {
+			return store.BotChatBinding{}, ErrBotObserveConfigRequiresObserve
+		}
+		normalized, _, oerr := NormalizeBotObserveConfig(in.ObserveConfig)
+		if oerr != nil {
+			return store.BotChatBinding{}, oerr
+		}
+		observeConfig = normalized
+	}
 	if in.ClearDefaultProject {
 		defaultProject = sql.NullInt64{}
 	} else if in.DefaultProjectID != nil {
@@ -621,6 +665,15 @@ func (s *BotService) UpdateBotChatBinding(ctx context.Context, owner OwnerRef, b
 	})
 	if err != nil {
 		return store.BotChatBinding{}, err
+	}
+	if purpose == BotChatBindingPurposeObserve {
+		if observeConfig != "" {
+			if serr := s.saveBotObserveConfigRow(ctx, bot.ID, row.ID, observeConfig); serr != nil {
+				return store.BotChatBinding{}, serr
+			}
+		}
+	} else {
+		s.deleteBotObserveConfigRow(ctx, bot.ID, row.ID)
 	}
 	s.recordChatBindingAudit(ctx, bot, BotAuditEventChatBindingUpdate, BotAssetActorOwner, "api", row, BotAuditOutcomeAllowed, "", map[string]any{
 		"binding_id":         row.ID,

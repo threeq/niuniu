@@ -295,6 +295,11 @@ func (s *Server) setupRoutes() {
 		// Formal Bot task creation/listing from the Bot main conversation.
 		// Bot and owner are derived from the authenticated workspace.
 		mcpGroup.POST("/workspaces/:id/bot/tasks", s.botHandler.MCPBotCreateTask)
+		// Proactive IM send from a Bot task/main workspace: Bot and owner are
+		// derived from the workspace token; targets must be this Bot's active
+		// bindings; external content requires owner approval.
+		mcpGroup.POST("/workspaces/:id/bot/im/messages", s.botHandler.MCPBotSendIMMessage)
+		mcpGroup.GET("/workspaces/:id/bot/im/bindings", s.botHandler.MCPBotListIMBindings)
 		mcpGroup.GET("/workspaces/:id/bot/tasks", s.botHandler.MCPBotListTasks)
 		mcpGroup.GET("/workspaces/:id/bot/tasks/:taskId", s.botHandler.MCPBotGetTask)
 		mcpGroup.POST("/workspaces/:id/bot/tasks/:taskId/start", s.botHandler.MCPBotStartTask)
@@ -418,10 +423,11 @@ func (s *Server) setupRoutes() {
 		// to the right provider + source_key.
 		mcpGroup.GET("/projects/:id/external-sources", s.extSourceHandler.List)
 
-		// IM Bot onboarding MCP tools (Epic #555 T4): five project-scoped tools
-		// for the guidance agent. All enforce CanAccessProject via the :id param
-		// (must share the same wildcard name as the other /mcp/projects/:id/* routes).
-		mcpGroup.POST("/projects/:id/imbot/onboarding-token", s.imbotHandler.MCPRequestCredentialLink)
+		// Retired project-scoped IM Bot MCP tools (IM convergence task #28): these
+		// endpoints now fail closed with migration guidance toward the Bot-first
+		// bindings/channels APIs. The :id wildcard stays consistent with the other
+		// /mcp/projects/:id/* routes.
+		mcpGroup.POST("/projects/:id/imbot/onboarding-token", s.imbotHandler.MCPProjectIMDeprecated)
 
 		// Generic one-time credential links (issue #727): issue a link for a
 		// provider credential or data source, and query credential presence
@@ -430,10 +436,10 @@ func (s *Server) setupRoutes() {
 			auth.RateLimitMiddleware(0.2, 5),
 			s.credOnboardingHandler.MCPRequestCredentialLink)
 		mcpGroup.POST("/projects/:id/credential-links/status", s.credOnboardingHandler.MCPCredentialStatus)
-		mcpGroup.POST("/projects/:id/imbot/channels/:cid/test", s.imbotHandler.MCPTestChannel)
-		mcpGroup.GET("/projects/:id/imbot/pending-chats", s.imbotHandler.MCPListPendingChats)
-		mcpGroup.POST("/projects/:id/imbot/chats/:chatid/approve", s.imbotHandler.MCPApproveChat)
-		mcpGroup.GET("/projects/:id/imbot/channels/:cid/status", s.imbotHandler.MCPChannelStatus)
+		mcpGroup.POST("/projects/:id/imbot/channels/:cid/test", s.imbotHandler.MCPProjectIMDeprecated)
+		mcpGroup.GET("/projects/:id/imbot/pending-chats", s.imbotHandler.MCPProjectIMDeprecated)
+		mcpGroup.POST("/projects/:id/imbot/chats/:chatid/approve", s.imbotHandler.MCPProjectIMDeprecated)
+		mcpGroup.GET("/projects/:id/imbot/channels/:cid/status", s.imbotHandler.MCPProjectIMDeprecated)
 
 		// Intake + Completion MCP tunnels (design §6.9). Project-scoped routes
 		// share the :id wildcard with the imbot block above; decision routes are
@@ -829,6 +835,14 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/im/onboarding-tokens", s.botHandler.ListBotOnboardingTokens)
 		bots.POST("/:id/im/onboarding-tokens", s.botHandler.CreateBotOnboardingToken)
 		bots.DELETE("/:id/im/onboarding-tokens/:tokenId", s.botHandler.RevokeBotOnboardingToken)
+		// Proactive Bot IM send (owner-authenticated), targets restricted to the
+		// Bot's own active bindings.
+		bots.POST("/:id/im/messages", s.botHandler.SendIMMessage)
+		// Bot observe mode (IM convergence task #26).
+		bots.GET("/:id/bindings/:bindingId/observe-config", s.botHandler.GetBindingObserveConfig)
+		bots.PUT("/:id/bindings/:bindingId/observe-config", s.botHandler.SetBindingObserveConfig)
+		bots.GET("/:id/observe/messages", s.botHandler.ListObserveMessages)
+		bots.POST("/:id/observe/migrate-legacy", s.botHandler.MigrateLegacyObserve)
 		bots.GET("/:id/tasks", s.botHandler.ListTasks)
 		bots.POST("/:id/tasks", s.botHandler.CreateTask)
 		bots.POST("/:id/tasks/:taskId/start", s.botHandler.StartTask)
@@ -1025,23 +1039,22 @@ func (s *Server) setupRoutes() {
 		projects.POST("/:id/knowledge-bases", s.knowledgeBaseHandler.AddProjectKB)
 		projects.DELETE("/:id/knowledge-bases/:kbid", s.knowledgeBaseHandler.RemoveProjectKB)
 
-		// IM Bot remote channels + chat pairing (Epic #555), all project-scoped.
+		// Project-scoped IM configuration was retired in the Bot-first IM
+		// convergence (task #28). Only the two read-only compatibility endpoints
+		// remain (used by the project settings migration hint); every mutation and
+		// onboarding route fails closed with migration guidance.
 		projects.GET("/:id/imbot/channels", s.imbotHandler.ListChannels)
-		projects.POST("/:id/imbot/channels", s.imbotHandler.CreateChannel)
-		projects.PATCH("/:id/imbot/channels/:cid", s.imbotHandler.UpdateChannel)
-		projects.DELETE("/:id/imbot/channels/:cid", s.imbotHandler.DeleteChannel)
-		projects.POST("/:id/imbot/channels/:cid/test", s.imbotHandler.TestChannel)
-		projects.POST("/:id/imbot/channels/:cid/chats", s.imbotHandler.AddChat)
 		projects.GET("/:id/imbot/chats", s.imbotHandler.ListChats)
-		projects.POST("/:id/imbot/chats/:chatid/approve", s.imbotHandler.ApproveChat)
-		projects.PATCH("/:id/imbot/chats/:chatid", s.imbotHandler.PatchChat)
-		projects.DELETE("/:id/imbot/chats/:chatid", s.imbotHandler.DeleteChat)
-		// AI-onboarding start (Epic #555 T3): create guidance issue + workspace,
-		// seed the kickoff prompt. Authenticated + write-access gated in the handler.
-		projects.POST("/:id/imbot/onboarding", s.imbotHandler.StartOnboarding)
-		// Direct WeChat 微信ClawBot connect: mint a one-time QR-scan onboarding link
-		// so the settings UI can jump straight to the scan page (no chat step).
-		projects.POST("/:id/imbot/wechat-link", s.imbotHandler.IssueWechatLink)
+		projects.POST("/:id/imbot/channels", s.imbotHandler.ProjectIMDeprecated)
+		projects.PATCH("/:id/imbot/channels/:cid", s.imbotHandler.ProjectIMDeprecated)
+		projects.DELETE("/:id/imbot/channels/:cid", s.imbotHandler.ProjectIMDeprecated)
+		projects.POST("/:id/imbot/channels/:cid/test", s.imbotHandler.ProjectIMDeprecated)
+		projects.POST("/:id/imbot/channels/:cid/chats", s.imbotHandler.ProjectIMDeprecated)
+		projects.POST("/:id/imbot/chats/:chatid/approve", s.imbotHandler.ProjectIMDeprecated)
+		projects.PATCH("/:id/imbot/chats/:chatid", s.imbotHandler.ProjectIMDeprecated)
+		projects.DELETE("/:id/imbot/chats/:chatid", s.imbotHandler.ProjectIMDeprecated)
+		projects.POST("/:id/imbot/onboarding", s.imbotHandler.ProjectIMDeprecated)
+		projects.POST("/:id/imbot/wechat-link", s.imbotHandler.ProjectIMDeprecated)
 
 		// Automatic memory-staleness visibility: the review queue and the
 		// execution log of automatic sweeps.
@@ -1489,19 +1502,20 @@ func (s *Server) setupRoutes() {
 		comments.PATCH("/:id/resolved", s.reviewHandler.SetCommentResolved)
 	}
 
-	// Owner-level IM Bot (shared bot / multi-project routing). A bot is owned by
-	// (owner_type, owner_id) (?owner=, default personal); chats are routed to a
-	// project at approval time. See
-	// docs/superpowers/specs/2026-07-08-imbot-shared-bot-multi-project-routing-design.md
+	// Owner-level IM connections (Bot-first: channels belong to the Owner and are
+	// shared by Bots; per-chat bindings belong to each Bot). The legacy
+	// /api/imbot/bots write aliases and chat→project routing mutations are
+	// retired and return migration guidance; read-only compatibility endpoints
+	// remain for older clients.
 	{
 		api.GET("/imbot/bots", s.imbotHandler.ListBots)
-		api.POST("/imbot/bots", s.imbotHandler.CreateBot)
-		api.PATCH("/imbot/bots/:cid", s.imbotHandler.UpdateBot)
-		api.PUT("/imbot/bots/:cid", s.imbotHandler.UpdateBot)
-		api.DELETE("/imbot/bots/:cid", s.imbotHandler.DeleteBot)
-		api.POST("/imbot/bots/:cid/test", s.imbotHandler.TestBot)
-		api.POST("/imbot/bots/:cid/enable", s.imbotHandler.EnableChannel)
-		api.POST("/imbot/bots/:cid/disable", s.imbotHandler.DisableChannel)
+		api.POST("/imbot/bots", s.imbotHandler.ProjectIMDeprecated)
+		api.PATCH("/imbot/bots/:cid", s.imbotHandler.ProjectIMDeprecated)
+		api.PUT("/imbot/bots/:cid", s.imbotHandler.ProjectIMDeprecated)
+		api.DELETE("/imbot/bots/:cid", s.imbotHandler.ProjectIMDeprecated)
+		api.POST("/imbot/bots/:cid/test", s.imbotHandler.ProjectIMDeprecated)
+		api.POST("/imbot/bots/:cid/enable", s.imbotHandler.ProjectIMDeprecated)
+		api.POST("/imbot/bots/:cid/disable", s.imbotHandler.ProjectIMDeprecated)
 
 		// Owner-level IM channel connections (task #22): multiple same-type
 		// connections per Owner, explicit REST surface.
@@ -1524,12 +1538,16 @@ func (s *Server) setupRoutes() {
 		api.POST("/imbot/onboarding-tokens", s.botHandler.CreateOnboardingToken)
 		api.DELETE("/imbot/onboarding-tokens/:tokenId", s.botHandler.RevokeOnboardingToken)
 
+		api.GET("/imbot/bots/:cid/group-message-capability", s.imbotHandler.GetGroupMessageCapability)
+		api.PUT("/imbot/bots/:cid/group-message-capability", s.imbotHandler.SetGroupMessageCapability)
+		// Read-only compatibility: legacy pending/active chat lists. Mutations
+		// (approve→project / reassign / patch / delete) are retired.
 		api.GET("/imbot/pending-chats", s.imbotHandler.ListPendingChatsOwner)
 		api.GET("/imbot/chats", s.imbotHandler.ListActiveChatsOwner)
-		api.POST("/imbot/chats/:chatid/approve", s.imbotHandler.ApproveChatOwner)
-		api.POST("/imbot/chats/:chatid/reassign", s.imbotHandler.ReassignChatOwner)
-		api.PATCH("/imbot/chats/:chatid", s.imbotHandler.PatchChatOwner)
-		api.DELETE("/imbot/chats/:chatid", s.imbotHandler.DeleteChatOwner)
+		api.POST("/imbot/chats/:chatid/approve", s.imbotHandler.LegacyOwnerChatDeprecated)
+		api.POST("/imbot/chats/:chatid/reassign", s.imbotHandler.LegacyOwnerChatDeprecated)
+		api.PATCH("/imbot/chats/:chatid", s.imbotHandler.LegacyOwnerChatDeprecated)
+		api.DELETE("/imbot/chats/:chatid", s.imbotHandler.LegacyOwnerChatDeprecated)
 	}
 
 	{

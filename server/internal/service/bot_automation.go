@@ -30,11 +30,12 @@ const (
 )
 
 const (
-	BotAuditEventAutomationApprovalRequested = "automation_approval_requested"
-	BotAuditEventAutomationApprovalDecided   = "automation_approval_decided"
-	BotAuditEventAutomationApprovalTimeout   = "automation_approval_timeout"
-	BotAuditEventAutomationApprovalCancelled = "automation_approval_cancelled"
-	BotAuditEventAutomationApprovalDuplicate = "automation_approval_duplicate"
+	BotAuditEventAutomationApprovalRequested      = "automation_approval_requested"
+	BotAuditEventAutomationApprovalDecided        = "automation_approval_decided"
+	BotAuditEventAutomationApprovalTimeout        = "automation_approval_timeout"
+	BotAuditEventAutomationApprovalCancelled      = "automation_approval_cancelled"
+	BotAuditEventAutomationApprovalDuplicate      = "automation_approval_duplicate"
+	BotAuditEventAutomationApprovalDeliveryFailed = "automation_approval_delivery_failed"
 )
 
 var (
