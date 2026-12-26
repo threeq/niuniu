@@ -90,6 +90,7 @@ type BotAutomationService struct {
 	approvals  *AskUserService
 	connectors BotAutomationConnectorInvoker
 	policy     *BotPolicyService
+	memoryAuto *BotMemoryAutoCapture
 
 	mu      sync.Mutex
 	ch      chan event.OutputEvent
@@ -110,6 +111,10 @@ func NewBotAutomationService(q *store.Queries, db *sql.DB, bots *BotService) *Bo
 func (s *BotAutomationService) SetEventBus(bus *event.Bus) {
 	s.bus = bus
 }
+
+// SetMemoryAuto wires the Bot automatic memory extraction pipeline so finished
+// automation runs feed automation_feedback memories.
+func (s *BotAutomationService) SetMemoryAuto(m *BotMemoryAutoCapture) { s.memoryAuto = m }
 
 func (s *BotAutomationService) SetScheduler(sched BotAutomationScheduler) {
 	s.scheduler = sched
@@ -1068,7 +1073,7 @@ func (s *BotAutomationService) finishAutomationRun(
 			detailsJSON = string(b)
 		}
 	}
-	return s.q.UpdateBotAutomationRun(ctx, store.UpdateBotAutomationRunParams{
+	updated, err := s.q.UpdateBotAutomationRun(ctx, store.UpdateBotAutomationRunParams{
 		Status:     status,
 		ProjectID:  projectID,
 		TaskID:     taskID,
@@ -1080,6 +1085,16 @@ func (s *BotAutomationService) finishAutomationRun(
 		FinishedAt: sql.NullTime{Time: s.now(), Valid: true},
 		ID:         run.ID,
 	})
+	if err != nil {
+		return store.BotAutomationRun{}, err
+	}
+	if s.memoryAuto != nil {
+		if _, merr := s.memoryAuto.CaptureAutomationRunOutcome(ctx, updated); merr != nil {
+			slog.Warn("bot memory auto: automation feedback capture failed",
+				"automation_id", updated.AutomationID, "run_id", updated.ID, "error", merr)
+		}
+	}
+	return updated, nil
 }
 
 func (s *BotAutomationService) recordRunTimes(ctx context.Context, auto store.BotAutomation, triggerType string, now time.Time) {

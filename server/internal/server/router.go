@@ -301,6 +301,14 @@ func (s *Server) setupRoutes() {
 		// One-call Bot overview + per-project progress (token-efficient main chat).
 		mcpGroup.GET("/workspaces/:id/bot/overview", s.botHandler.MCPBotOverview)
 		mcpGroup.GET("/workspaces/:id/bot/project-progress", s.botHandler.MCPBotProjectProgress)
+		// Four-scope Bot memory MCP tools. Bot + owner are derived server-side
+		// from the authenticated workspace token; scope ids are validated against
+		// the Bot's linked projects/runs.
+		mcpGroup.GET("/workspaces/:id/bot/memories", s.botHandler.MCPBotMemorySearch)
+		mcpGroup.POST("/workspaces/:id/bot/memories", s.botHandler.MCPBotMemoryWrite)
+		mcpGroup.PATCH("/workspaces/:id/bot/memories/:memoryId", s.botHandler.MCPBotMemoryUpdate)
+		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/supersede", s.botHandler.MCPBotMemorySupersede)
+		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/forget", s.botHandler.MCPBotMemoryForget)
 		mcpGroup.GET("/workspaces/:id/team/blackboard", s.teamHandler.ListBlackboard)
 		mcpGroup.POST("/workspaces/:id/team/blackboard", s.teamHandler.WriteBlackboard)
 		mcpGroup.GET("/workspaces/:id/project-id", s.memoryHandler.GetWorkspaceProjectID)

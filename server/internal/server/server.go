@@ -62,6 +62,7 @@ type Server struct {
 	projectSvc              *service.ProjectService
 	botSvc                  *service.BotService
 	botMemorySvc            *service.BotMemoryService
+	botMemoryAutoSvc        *service.BotMemoryAutoCapture
 	botUpkeepCancel         context.CancelFunc
 	botContextSvc           *service.BotContextService
 	botAssetSvc             *service.BotAssetService
@@ -529,12 +530,15 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.projectSvc = service.NewProjectService(s.queries, db, s.notifyHub, authz)
 	s.botSvc = service.NewBotService(s.queries, db, authz)
 	s.botMemorySvc = service.NewBotMemoryService(s.queries, db)
+	s.botMemoryAutoSvc = service.NewBotMemoryAutoCapture(s.botMemorySvc)
+	s.botSvc.SetMemoryAuto(s.botMemoryAutoSvc)
 	s.botAssetSvc = service.NewBotAssetService(s.queries, db)
 	s.botConnectorSvc = service.NewBotConnectorService(s.queries, db)
 	s.botSkillSvc = service.NewBotSkillService(s.botAssetSvc)
 	s.botPolicySvc = service.NewBotPolicyService(s.queries, db, s.botConnectorSvc, s.botAssetSvc, s.botSkillSvc)
 	s.botPolicySvc.SetApprovalService(s.askUserService)
 	s.botAutomationSvc = service.NewBotAutomationService(s.queries, db, s.botSvc)
+	s.botAutomationSvc.SetMemoryAuto(s.botMemoryAutoSvc)
 	s.botAutomationSvc.SetPolicyService(s.botPolicySvc)
 	s.botAutomationSvc.SetEventBus(s.eventBus)
 	s.botAutomationSvc.SetAssetService(s.botAssetSvc)
@@ -546,6 +550,23 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botMemorySvc.StartMemoryUpkeepScheduler(upkeepCtx, service.DefaultBotMemoryUpkeepInterval)
 	s.botContextSvc = service.NewBotContextService(s.queries, s.botMemorySvc)
 	s.botContextSvc.SetAssetResolver(s.botAssetSvc.ContextResolver())
+	// Automatic Bot memory extraction: observe agent turn outcomes on the shared
+	// event bus so user corrections, task results and main-chat reflections are
+	// captured without any manual API call.
+	botMemoryCh := s.eventBus.Subscribe()
+	go func() {
+		for ev := range botMemoryCh {
+			if ev.Type != event.EventAgentDone && ev.Type != event.EventAgentFailed {
+				continue
+			}
+			if ev.WorkspaceId <= 0 {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			s.botMemoryAutoSvc.CaptureWorkspaceAgentOutcome(ctx, ev.WorkspaceId, ev.Type == event.EventAgentDone, ev.Content)
+			cancel()
+		}
+	}()
 	s.repositorySvc = service.NewRepositoryService(s.queries, db, authz, s.cfg.DataDir)
 	s.issueActivitySvc = service.NewIssueActivityService(s.queries)
 	s.issueChecklistSvc = service.NewIssueChecklistService(s.queries)
@@ -2080,6 +2101,13 @@ func (s *Server) BotObservabilitySvc() *service.BotObservabilityService { return
 
 // BotMemorySvc exposes the four-scope memory and upkeep service for tests.
 func (s *Server) BotMemorySvc() *service.BotMemoryService { return s.botMemorySvc }
+
+// BotMemoryAutoSvc exposes the automatic Bot memory extraction pipeline for tests.
+func (s *Server) BotMemoryAutoSvc() *service.BotMemoryAutoCapture { return s.botMemoryAutoSvc }
+
+// EventBus exposes the in-process event bus for tests that exercise
+// event-driven pipelines (e.g. automatic Bot memory extraction).
+func (s *Server) EventBus() *event.Bus { return s.eventBus }
 
 func (s *Server) Engine() *gin.Engine {
 	return s.engine

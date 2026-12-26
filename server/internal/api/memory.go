@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -446,7 +447,23 @@ func (h *MemoryHandler) Rollback(c *gin.Context) {
 // from the workspace so memories land under the workspace's owner with full
 // provenance, mirroring how the blackboard tools key off the workspace.
 
+// botOwnedWorkspace reports whether wsID belongs to a Bot (main conversation
+// workspace or a Bot task workspace) and returns that Bot's id.
+func botOwnedWorkspace(ctx context.Context, q *store.Queries, wsID int64) (bool, int64) {
+	wsRef := sql.NullInt64{Int64: wsID, Valid: true}
+	if bot, err := q.GetBotByMainWorkspace(ctx, wsRef); err == nil {
+		return true, bot.ID
+	}
+	if bot, err := q.GetBotByTaskWorkspace(ctx, wsRef); err == nil {
+		return true, bot.ID
+	}
+	return false, 0
+}
+
 // mcpWorkspaceContext resolves the owner and (optional) project for a workspace.
+// Bot workspaces without a linked project (notably the Bot main conversation)
+// have no project memory scope: return an actionable boundary error pointing
+// at bot_memory_* instead of the confusing NO_PROJECT failure.
 func (h *MemoryHandler) mcpWorkspaceContext(c *gin.Context) (service.OwnerRef, *int64, int64, bool) {
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -463,6 +480,13 @@ func (h *MemoryHandler) mcpWorkspaceContext(c *gin.Context) (service.OwnerRef, *
 	var projectID *int64
 	if pid, err := q.GetProjectIDForWorkspace(c.Request.Context(), wsID); err == nil && pid > 0 {
 		projectID = &pid
+	}
+	if projectID == nil && h.db != nil {
+		if owned, _ := botOwnedWorkspace(c.Request.Context(), q, wsID); owned {
+			RespondError(c, http.StatusUnprocessableEntity, "BOT_WORKSPACE_USE_BOT_MEMORY",
+				"this Bot workspace has no linked project; use bot_memory_search/bot_memory_write/bot_memory_update/bot_memory_supersede/bot_memory_forget for Bot memory (project memory_* tools only apply to project-linked workspaces)")
+			return owner, nil, wsID, false
+		}
 	}
 	return owner, projectID, wsID, true
 }
@@ -866,7 +890,10 @@ func (h *MemoryHandler) broadcastProjectMemory(projectID int64) {
 	}
 }
 
-// GetWorkspaceProjectID resolves the project a workspace belongs to.
+// GetWorkspaceProjectID resolves the project a workspace belongs to. A
+// Bot-owned workspace without a linked project (the Bot main conversation or an
+// unbound terminal task workspace) returns 200 with project_id=null plus a Bot
+// memory hint instead of a bare NO_PROJECT error.
 func (h *MemoryHandler) GetWorkspaceProjectID(c *gin.Context) {
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -876,6 +903,16 @@ func (h *MemoryHandler) GetWorkspaceProjectID(c *gin.Context) {
 	q := store.Wrap(h.db).Queries()
 	projectID, err := q.GetProjectIDForWorkspace(c.Request.Context(), wsID)
 	if err != nil {
+		if owned, botID := botOwnedWorkspace(c.Request.Context(), q, wsID); owned {
+			c.JSON(http.StatusOK, gin.H{"data": gin.H{
+				"project_id":   nil,
+				"bot_owned":    true,
+				"bot_id":       botID,
+				"memory_scope": "bot",
+				"hint":         "Bot workspaces use bot_memory_* tools for Bot memory; project memory (memory_*) only applies to project-linked workspaces",
+			}})
+			return
+		}
 		c.JSON(http.StatusNotFound, gin.H{
 			"error": gin.H{"code": "NO_PROJECT", "message": "workspace is not linked to a project"},
 		})
@@ -895,6 +932,17 @@ func (h *MemoryHandler) ExtractSession(c *gin.Context) {
 	q := store.Wrap(h.db).Queries()
 	projectID, err := q.GetProjectIDForWorkspace(c.Request.Context(), wsID)
 	if err != nil {
+		if owned, _ := botOwnedWorkspace(c.Request.Context(), q, wsID); owned {
+			// Bot workspaces feed bot_memories automatically; project-memory
+			// extraction does not apply and should not surface NO_PROJECT.
+			c.JSON(http.StatusAccepted, gin.H{"data": gin.H{
+				"running": false,
+				"skipped": true,
+				"reason":  "bot_workspace",
+				"message": "Bot memory is captured automatically and managed through bot_memory_* tools",
+			}})
+			return
+		}
 		c.JSON(http.StatusUnprocessableEntity, gin.H{
 			"error": gin.H{"code": "NO_PROJECT", "message": "workspace is not linked to a project"},
 		})

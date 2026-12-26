@@ -55,6 +55,9 @@ Ops Bot 相关表与入口已硬删除（`ops_bots` 等五张表与 `im_bot_chat
 - 主对话只加载 `bot` + `user` 作用域；任务加载 `bot` + 对应 `project`；Run 额外加载 `run` 作用域；新建 Run 不继承旧 Run 临时记忆。
 - `core` 记忆受保护（`BOT_MEMORY_PROTECTED`）；删除用户记忆需 `confirm=true`（`BOT_MEMORY_CONFIRM_REQUIRED`）；敏感内容写入返回 `BOT_MEMORY_SENSITIVE`，绕过写入的敏感行在检索时也会被跳过。
 - Memory Upkeep：`POST /api/bots/:id/memory-upkeep/run`（无工具权限，只做过期、去重、合并）；版本列表 / 详情 / diff / Undo：`GET /api/bots/:id/memory-versions`、`GET .../:versionId/diff`、`POST .../:versionId/undo`。Undo 生成新版本，不删除历史。后台每 24 小时自动执行一次定时 Upkeep（首次在启动后一个周期触发，跳过 `paused` / `archived` Bot 与 Kill switch 生效的 Owner）。
+- Bot memory MCP 工具（仅 Bot-owned workspace，服务端由 MCP workspace token 解析 Owner/Bot 并校验作用域）：`bot_memory_search`、`bot_memory_write`、`bot_memory_update`、`bot_memory_supersede`、`bot_memory_forget`，对应 `/mcp/workspaces/:id/bot/memories*`。主对话默认检索 `bot` + `user`；任务 workspace 默认 `bot` + 任务 `project`（及当前 `run`）。非 Bot workspace 调用返回 `403 BOT_WORKSPACE_NOT_OWNED`；跨 Bot 记忆返回 `404 BOT_MEMORY_NOT_FOUND`。
+- 自动记忆写入管线（无需手工 API 调用）：用户纠正（`user_correction`）、任务/运行完成或失败（`task_result`）、自动化执行反馈（`automation_feedback`）、主对话反思（`bot_reflection`）自动抽取写入 `bot_memories`，记录 `source_type` / `source_ref` / 置信度 / 作用域 / 版本。按 `source_ref` 幂等去重；命中敏感内容（`BOT_MEMORY_SENSITIVE`）或发现疑似 Prompt Injection 时跳过；跳过 `paused` / `archived` Bot 与 Kill switch 生效的 Owner。写入、更新、覆盖、删除与自动写入均记入 `bot_audit_events`（`memory_write` / `memory_update` / `memory_supersede` / `memory_delete` / `memory_auto_write`）。
+- 边界：旧 `memory_*` 工具与 `/api/bots/:id/memories` 不同——旧 `memory_*` 属于项目记忆，仅适用于关联项目的 workspace；Bot 主对话 workspace 无项目，调用旧 `memory_*` 返回 `422 BOT_WORKSPACE_USE_BOT_MEMORY` 并提示改用 `bot_memory_*`；`GET /mcp/workspaces/:id/project-id` 对 Bot 主对话返回 `project_id=null` + `bot_owned=true`（不再返回 `NO_PROJECT`）；主对话 `extract-learnings` 返回 `skipped=true, reason=bot_workspace`。
 
 ### 2.5 自进化资产与策略门禁
 
