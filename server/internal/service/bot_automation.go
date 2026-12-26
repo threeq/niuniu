@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -926,9 +927,20 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 			hint = execErr.Error()
 			details["hint"] = hint
 		}
+		for k, v := range actionResult.Details {
+			details[k] = v
+		}
+		taskID := sql.NullInt64{}
+		if actionResult.Task != nil {
+			taskID = sql.NullInt64{Int64: actionResult.Task.ID, Valid: true}
+			details["task_id"] = actionResult.Task.ID
+			details["task_type"] = actionResult.Task.TaskType
+			details["title"] = actionResult.Task.Title
+			details["source_ref"] = actionResult.Task.SourceRef
+		}
 		details["error"] = execErr.Error()
 		finished, ferr := s.finishAutomationRun(ctx, run, status, projectNull,
-			sql.NullInt64{}, execErr.Error(), hint, 0, fmt.Sprintf("automation_run:%d", run.ID), details)
+			taskID, execErr.Error(), hint, 0, fmt.Sprintf("automation_run:%d", run.ID), details)
 		if ferr != nil {
 			return BotAutomationTriggerResult{}, ferr
 		}
@@ -1116,18 +1128,40 @@ func (s *BotAutomationService) executeCreateTaskAction(
 	run store.BotAutomationRun,
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
-) (*store.BotTask, error) {
+) (*store.BotTask, map[string]any, error) {
 	if s.bots == nil {
-		return nil, errors.New("bot service unavailable for automation task creation")
+		return nil, nil, errors.New("bot service unavailable for automation task creation")
 	}
 	title := spec.Title
 	if title == "" {
 		title = auto.Name
 	}
-	title = renderBotAutomationTitle(title, auto, in)
+	title = renderBotAutomationTemplate(title, auto, in, spec.Input)
+	description := renderBotAutomationTemplate(spec.Description, auto, in, spec.Input)
+	prompt := renderBotAutomationTemplate(spec.Prompt, auto, in, spec.Input)
+	instructions := renderBotAutomationTemplate(spec.Instructions, auto, in, spec.Input)
 	meta := map[string]any{}
 	for k, v := range spec.Metadata {
+		if str, ok := v.(string); ok && isAutomationTaskTextKey(k) {
+			meta[k] = renderBotAutomationTemplate(str, auto, in, spec.Input)
+			continue
+		}
 		meta[k] = v
+	}
+	if description == "" {
+		if v, ok := meta["description"].(string); ok {
+			description = v
+		}
+	}
+	if prompt == "" {
+		if v, ok := meta["prompt"].(string); ok {
+			prompt = v
+		}
+	}
+	if instructions == "" {
+		if v, ok := meta["instructions"].(string); ok {
+			instructions = v
+		}
 	}
 	meta["automation_id"] = auto.ID
 	meta["automation_run_id"] = run.ID
@@ -1144,15 +1178,18 @@ func (s *BotAutomationService) executeCreateTaskAction(
 	if in.IdempotencyKey != "" {
 		meta["idempotency_key"] = in.IdempotencyKey
 	}
-	if spec.Description != "" {
-		meta["description"] = spec.Description
+	if description != "" {
+		meta["description"] = description
 	}
-	if spec.Prompt != "" {
-		meta["prompt"] = spec.Prompt
+	if prompt != "" {
+		meta["prompt"] = prompt
+	}
+	if instructions != "" {
+		meta["instructions"] = instructions
 	}
 	metaJSON, err := json.Marshal(meta)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	pid := projectID
 	task, err := s.bots.CreateBotTask(ctx, CreateBotTaskInput{
@@ -1166,23 +1203,104 @@ func (s *BotAutomationService) executeCreateTaskAction(
 		Metadata:  string(metaJSON),
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return &task, nil
+	details := map[string]any{
+		"task_id":     task.ID,
+		"task_type":   task.TaskType,
+		"title":       task.Title,
+		"task_status": task.Status,
+	}
+	if task.WorkspaceID.Valid {
+		details["workspace_id"] = task.WorkspaceID.Int64
+	}
+	// Terminal tasks are manually driven and must never start an agent session.
+	if task.TaskType != BotTaskTypeAgent {
+		details["agent_started"] = false
+		return &task, details, nil
+	}
+	if !task.WorkspaceID.Valid {
+		s.markAutomationTaskFailed(ctx, &task)
+		details["task_status"] = task.Status
+		details["agent_started"] = false
+		return &task, details, fmt.Errorf("agent task %d has no workspace to start", task.ID)
+	}
+	ws, err := s.q.GetWorkspace(ctx, task.WorkspaceID.Int64)
+	if err != nil {
+		s.markAutomationTaskFailed(ctx, &task)
+		details["task_status"] = task.Status
+		details["agent_started"] = false
+		return &task, details, fmt.Errorf("load agent task workspace: %w", err)
+	}
+	if s.mainChat == nil {
+		s.markAutomationTaskFailed(ctx, &task)
+		details["task_status"] = task.Status
+		details["agent_started"] = false
+		return &task, details, ErrBotAutomationDelivererUnavailable
+	}
+	message := buildAutomationAgentTaskMessage(task.Title, description, prompt, instructions)
+	queued, queueID, derr := s.mainChat.Deliver(ctx, ws.ID, ws.Path, message, "")
+	if derr != nil {
+		s.markAutomationTaskFailed(ctx, &task)
+		details["task_status"] = task.Status
+		details["agent_started"] = false
+		return &task, details, fmt.Errorf("start agent task: %w", derr)
+	}
+	running := BotTaskStatusRunning
+	if updated, uerr := s.bots.UpdateBotTask(ctx, owner, auto.BotID, task.ID, UpdateBotTaskInput{Status: &running}); uerr != nil {
+		slog.Warn("bot automation: update task status after start failed", "task_id", task.ID, "error", uerr)
+	} else {
+		task = updated
+	}
+	details["task_status"] = task.Status
+	details["agent_started"] = true
+	details["workspace_id"] = ws.ID
+	details["queued"] = queued
+	details["message_bytes"] = len(message)
+	if queueID > 0 {
+		details["queue_id"] = queueID
+	}
+	return &task, details, nil
+}
+
+func (s *BotAutomationService) markAutomationTaskFailed(ctx context.Context, task *store.BotTask) {
+	if task == nil {
+		return
+	}
+	if updated, err := s.q.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{
+		Status: BotTaskStatusFailed,
+		ID:     task.ID,
+	}); err == nil {
+		*task = updated
+	} else {
+		slog.Warn("bot automation: mark task failed failed", "task_id", task.ID, "error", err)
+	}
+}
+
+func isAutomationTaskTextKey(key string) bool {
+	switch key {
+	case "description", "prompt", "instructions", "task_description":
+		return true
+	}
+	return false
+}
+
+func buildAutomationAgentTaskMessage(title, description, prompt, instructions string) string {
+	parts := make([]string, 0, 4)
+	seen := map[string]bool{}
+	for _, part := range []string{title, description, prompt, instructions} {
+		part = strings.TrimSpace(part)
+		if part == "" || seen[part] {
+			continue
+		}
+		seen[part] = true
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 func renderBotAutomationTitle(title string, auto store.BotAutomation, in TriggerBotAutomationInput) string {
-	title = strings.NewReplacer(
-		"{{automation.name}}", auto.Name,
-		"{{event.kind}}", in.EventKind,
-		"{{event.source_ref}}", in.EventSourceRef,
-		"{{trigger.type}}", in.TriggerType,
-		"{{trigger.ref}}", in.TriggerRef,
-	).Replace(title)
-	for k, v := range in.EventPayload {
-		title = strings.ReplaceAll(title, "{{payload."+k+"}}", fmt.Sprint(v))
-	}
-	return title
+	return renderBotAutomationTemplate(title, auto, in, nil)
 }
 
 // ---------------------------------------------------------------------------
@@ -1286,6 +1404,7 @@ func (s *BotAutomationService) HandleEvent(ctx context.Context, ev event.OutputE
 	if meta == nil || meta.Kind == "" {
 		return
 	}
+	s.syncAutomationRunFromTaskEvent(ctx, ev)
 	if strings.HasPrefix(meta.Kind, "bot_automation.") {
 		return
 	}
@@ -1436,6 +1555,115 @@ func (s *BotAutomationService) resolveEventRouting(ctx context.Context, meta *ev
 		return OwnerRef{}, 0, 0, false
 	}
 	return owner, projectID, workspaceID, true
+}
+
+// syncAutomationRunFromTaskEvent feeds the real outcome of an automation-created
+// Agent task (completion/failure, error reason, tokens and actual cost) back
+// into its automation run.
+func (s *BotAutomationService) syncAutomationRunFromTaskEvent(ctx context.Context, ev event.OutputEvent) {
+	if ev.Type != event.EventAgentDone && ev.Type != event.EventAgentFailed {
+		return
+	}
+	if ev.WorkspaceId <= 0 || s.q == nil {
+		return
+	}
+	task, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: ev.WorkspaceId, Valid: true})
+	if err != nil || task.TaskType != BotTaskTypeAgent {
+		return
+	}
+	runID := botTaskAutomationRunID(task)
+	if runID <= 0 {
+		return
+	}
+	run, err := s.q.GetBotAutomationRun(ctx, runID)
+	if err != nil {
+		return
+	}
+	if run.BotID != task.BotID || run.OwnerType != task.OwnerType || run.OwnerID != task.OwnerID {
+		return
+	}
+	status := BotAutomationRunSuccess
+	taskStatus := BotTaskStatusDone
+	errMsg := ""
+	if ev.Type == event.EventAgentFailed {
+		status = BotAutomationRunFailed
+		taskStatus = BotTaskStatusFailed
+		errMsg = strings.TrimSpace(ev.Content)
+		if errMsg == "" {
+			errMsg = "agent task failed"
+		}
+	}
+	if task.Status != BotTaskStatusArchived {
+		if _, uerr := s.q.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{
+			Status: taskStatus,
+			ID:     task.ID,
+		}); uerr != nil {
+			slog.Warn("bot automation: update task status from agent event failed",
+				"task_id", task.ID, "status", taskStatus, "error", uerr)
+		}
+	}
+	details := map[string]any{}
+	if strings.TrimSpace(run.Details) != "" {
+		_ = json.Unmarshal([]byte(run.Details), &details)
+	}
+	details["task_id"] = task.ID
+	details["task_status"] = taskStatus
+	details["task_error"] = errMsg
+	details["token_usage"] = map[string]int{
+		"input_tokens":          ev.InputTokens,
+		"output_tokens":         ev.OutputTokens,
+		"cache_creation_tokens": ev.CacheCreationTokens,
+		"cache_read_tokens":     ev.CacheReadTokens,
+	}
+	if preview := strings.TrimSpace(ev.Content); preview != "" {
+		details["task_result_preview"] = truncateAutomationText(preview, 2000)
+	}
+	detailsJSON, jerr := json.Marshal(details)
+	if jerr != nil {
+		detailsJSON = []byte(run.Details)
+	}
+	taskID := run.TaskID
+	if !taskID.Valid {
+		taskID = sql.NullInt64{Int64: task.ID, Valid: true}
+	}
+	if _, uerr := s.q.UpdateBotAutomationRun(ctx, store.UpdateBotAutomationRunParams{
+		Status:     status,
+		ProjectID:  run.ProjectID,
+		TaskID:     taskID,
+		Error:      errMsg,
+		Hint:       run.Hint,
+		CostUsd:    ev.CostUsd,
+		SourceRef:  run.SourceRef,
+		Details:    string(detailsJSON),
+		FinishedAt: sql.NullTime{Time: s.now(), Valid: true},
+		ID:         run.ID,
+	}); uerr != nil {
+		slog.Warn("bot automation: backflow task result failed", "run_id", run.ID, "task_id", task.ID, "error", uerr)
+	}
+}
+
+func botTaskAutomationRunID(task store.BotTask) int64 {
+	if strings.TrimSpace(task.Metadata) != "" {
+		var meta map[string]any
+		if json.Unmarshal([]byte(task.Metadata), &meta) == nil {
+			switch v := meta["automation_run_id"].(type) {
+			case float64:
+				if v > 0 {
+					return int64(v)
+				}
+			case string:
+				if id, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && id > 0 {
+					return id
+				}
+			}
+		}
+	}
+	if ref := strings.TrimSpace(task.SourceRef); strings.HasPrefix(ref, "automation_run:") {
+		if id, err := strconv.ParseInt(strings.TrimPrefix(ref, "automation_run:"), 10, 64); err == nil && id > 0 {
+			return id
+		}
+	}
+	return 0
 }
 
 func (s *BotAutomationService) publishBlockedEvent(auto store.BotAutomation, run store.BotAutomationRun, hint string) {

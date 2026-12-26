@@ -234,6 +234,7 @@ type BotActionSpec struct {
 	Title            string              `json:"title,omitempty"`
 	Description      string              `json:"description,omitempty"`
 	Prompt           string              `json:"prompt,omitempty"`
+	Instructions     string              `json:"instructions,omitempty"`
 	Message          string              `json:"message,omitempty"`
 	Text             string              `json:"text,omitempty"`
 	ChannelID        int64               `json:"channel_id,omitempty"`
@@ -319,6 +320,7 @@ func (s *BotActionSpec) normalize() error {
 	s.Title = strings.TrimSpace(s.Title)
 	s.Description = strings.TrimSpace(s.Description)
 	s.Prompt = strings.TrimSpace(s.Prompt)
+	s.Instructions = strings.TrimSpace(s.Instructions)
 	if strings.TrimSpace(s.Message) == "" {
 		s.Message = strings.TrimSpace(s.Text)
 	} else {
@@ -334,9 +336,9 @@ func (s *BotActionSpec) normalize() error {
 	if len(s.Title) > 512 {
 		return fmt.Errorf("%w: title is too long", ErrBotAutomationInvalidAction)
 	}
-	if len(s.Description) > 64*1024 || len(s.Prompt) > 64*1024 ||
+	if len(s.Description) > 64*1024 || len(s.Prompt) > 64*1024 || len(s.Instructions) > 64*1024 ||
 		len(s.Message) > 64*1024 || len(s.Content) > 64*1024 {
-		return fmt.Errorf("%w: description, prompt, message or content is too long", ErrBotAutomationInvalidAction)
+		return fmt.Errorf("%w: description, prompt, instructions, message or content is too long", ErrBotAutomationInvalidAction)
 	}
 	if len(s.Summary) > 500 {
 		return fmt.Errorf("%w: summary is too long", ErrBotAutomationInvalidAction)

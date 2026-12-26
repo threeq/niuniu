@@ -513,12 +513,21 @@ func botTaskMetadataDescription(metadata string) string {
 	if err := json.Unmarshal([]byte(metadata), &obj); err != nil {
 		return ""
 	}
-	for _, key := range []string{"description", "instructions", "task_description"} {
-		if v, ok := obj[key].(string); ok && strings.TrimSpace(v) != "" {
-			return strings.TrimSpace(v)
+	var parts []string
+	seen := map[string]bool{}
+	for _, key := range []string{"description", "prompt", "instructions", "task_description"} {
+		v, ok := obj[key].(string)
+		if !ok {
+			continue
 		}
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		parts = append(parts, v)
 	}
-	return ""
+	return strings.Join(parts, "\n\n")
 }
 
 func renderMemorySectionBody(hits []ScoredBotMemory) string {
