@@ -80,6 +80,13 @@ type MemoryFileWriter interface {
 	EvolveProjectMemory(ctx context.Context, projectID int64) (int, error)
 }
 
+// NativeMemorySyncer imports niuniu-agent workspace markdown memory into the
+// unified project store before the session starts. Optional: when unwired the
+// native layer stays workspace-local.
+type NativeMemorySyncer interface {
+	SyncNativeMemory(ctx context.Context, projectID int64, workDir string) error
+}
+
 // MCPSessionManager issues and revokes per-workspace MCP tokens.
 // Implemented by service.MCPSessionService.
 type MCPSessionManager interface {
@@ -239,6 +246,7 @@ type AgentProxy struct {
 	capResolver        CapabilityResolver // optional; nil = no capability-description injection
 	botContextResolver BotContextResolver // optional; nil = no Bot runtime context injection
 	memoryFileWriter   MemoryFileWriter
+	nativeMemSyncer    NativeMemorySyncer // optional; imports native agent markdown memory
 	mcpSessions        MCPSessionManager
 	bgDebouncer        *notify.BgTaskDebouncer
 	usageRecorder      ClaudeUsageRecorder  // optional; nil = no-op
@@ -376,6 +384,7 @@ type WorkspaceSession struct {
 	capResolver        CapabilityResolver // resolves bound integration capability sections (#738)
 	botContextResolver BotContextResolver // resolves assembled Bot runtime context at spawn
 	memoryFileWriter   MemoryFileWriter   // generates .learnings.generated.md
+	nativeMemSyncer    NativeMemorySyncer // imports native agent markdown memory at spawn
 	sessionToken       string             // raw MCP session token written into .mcp.json env
 	// tokenMu guards sessionToken: ensureMCPToken may rotate it at a loop start
 	// while backend spawns read it.
@@ -838,6 +847,7 @@ func (p *AgentProxy) GetOrStartSession(ctx context.Context, workspaceID int64, u
 		capResolver:        p.capResolver,
 		botContextResolver: p.botContextResolver,
 		memoryFileWriter:   p.memoryFileWriter,
+		nativeMemSyncer:    p.nativeMemSyncer,
 		workspaceAlertSvc:  p.workspaceAlertSvc,
 		sessionStateSvc:    p.sessionStateSvc,
 		inflight:           NewInflightTracker(),
@@ -1162,15 +1172,16 @@ func (p *AgentProxy) RemoveSession(ctx context.Context, workspaceID int64) {
 	p.hub.RemoveWorkspace(workspaceID)
 }
 
-func (p *AgentProxy) GetHub() *SessionHub                        { return p.hub }
-func (p *AgentProxy) Q() *store.Queries                          { return p.q }
-func (p *AgentProxy) SetStatusHook(h StatusTransitioner)         { p.statusHook = h }
-func (p *AgentProxy) SetEventBus(bus *event.Bus)                 { p.eventBus = bus }
-func (p *AgentProxy) SetMCPWriter(w MCPConfigWriter)             { p.mcpWriter = w }
-func (p *AgentProxy) SetKBResolver(r KBDatasetResolver)          { p.kbResolver = r }
-func (p *AgentProxy) SetCapabilityResolver(r CapabilityResolver) { p.capResolver = r }
-func (p *AgentProxy) SetBotContextResolver(r BotContextResolver) { p.botContextResolver = r }
-func (p *AgentProxy) SetMemoryFileWriter(svc MemoryFileWriter)   { p.memoryFileWriter = svc }
+func (p *AgentProxy) GetHub() *SessionHub                          { return p.hub }
+func (p *AgentProxy) Q() *store.Queries                            { return p.q }
+func (p *AgentProxy) SetStatusHook(h StatusTransitioner)           { p.statusHook = h }
+func (p *AgentProxy) SetEventBus(bus *event.Bus)                   { p.eventBus = bus }
+func (p *AgentProxy) SetMCPWriter(w MCPConfigWriter)               { p.mcpWriter = w }
+func (p *AgentProxy) SetKBResolver(r KBDatasetResolver)            { p.kbResolver = r }
+func (p *AgentProxy) SetCapabilityResolver(r CapabilityResolver)   { p.capResolver = r }
+func (p *AgentProxy) SetBotContextResolver(r BotContextResolver)   { p.botContextResolver = r }
+func (p *AgentProxy) SetMemoryFileWriter(svc MemoryFileWriter)     { p.memoryFileWriter = svc }
+func (p *AgentProxy) SetNativeMemorySyncer(svc NativeMemorySyncer) { p.nativeMemSyncer = svc }
 func (p *AgentProxy) SetNotifyHub(hub *notify.NotificationHub) {
 	p.notifyHub = hub
 	p.debouncer = notify.NewDebouncer(hub, 500*time.Millisecond)
@@ -2652,6 +2663,14 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 	if s.memoryFileWriter != nil {
 		projectID, _ := s.q.GetProjectIDForWorkspace(ctx, s.workspaceID)
 		if projectID > 0 {
+			// Import niuniu-agent's native project-layer markdown memory into
+			// the unified project store first so the evolved/regenerated file
+			// below contains it and Bot main chat can retrieve it by scope.
+			if s.nativeMemSyncer != nil {
+				if err := s.nativeMemSyncer.SyncNativeMemory(ctx, projectID, workDir); err != nil {
+					slog.Warn("agent: native memory sync failed", "workspaceID", s.workspaceID, "error", err)
+				}
+			}
 			if changed, err := s.memoryFileWriter.EvolveProjectMemory(ctx, projectID); err != nil {
 				slog.Warn("agent: memory evolution failed", "workspaceID", s.workspaceID, "error", err)
 			} else if changed > 0 {

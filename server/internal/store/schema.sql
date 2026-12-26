@@ -1054,6 +1054,27 @@ CREATE TABLE IF NOT EXISTS memory_sweep_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_memory_sweep_runs_project ON memory_sweep_runs(project_id, created_at DESC);
 
+-- Unified memory observability (memory_unified.go): append-only log of memory
+-- writes, retrieval hits, cross-source conflicts, dedup merges, promotions,
+-- demotions and native-agent syncs. One row per event; source identifies which
+-- of the three memory systems produced it (bot_store / project_store /
+-- agent_native). Used by the unified retrieval layer and the memory events API.
+CREATE TABLE IF NOT EXISTS memory_events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_type TEXT    NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id   INTEGER NOT NULL DEFAULT 0,
+    source     TEXT    NOT NULL DEFAULT '',
+    event_type TEXT    NOT NULL,
+    scope      TEXT    NOT NULL DEFAULT '',
+    scope_id   INTEGER NOT NULL DEFAULT 0,
+    memory_ref TEXT    NOT NULL DEFAULT '',
+    query      TEXT    NOT NULL DEFAULT '',
+    detail     TEXT    NOT NULL DEFAULT '{}',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_memory_events_owner ON memory_events(owner_type, owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_memory_events_type ON memory_events(owner_type, owner_id, event_type, created_at DESC);
+
 -- ============================================================
 -- Organizations (multi-tenant)
 -- ============================================================

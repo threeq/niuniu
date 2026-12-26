@@ -23,6 +23,9 @@ type BotHandler struct {
 	// the Context Assembler REST surface.
 	Memories *service.BotMemoryService
 	Context  *service.BotContextService
+	// Unified is the cross-store memory layer (scope mapping, promotion,
+	// demotion, native sync, observability).
+	Unified *service.UnifiedMemoryService
 	// Assets is the operational-layer asset, version, audit and policy-gate
 	// service (Phase 2).
 	Assets *service.BotAssetService
@@ -302,6 +305,8 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusNotFound, "BOT_RUN_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotMemoryNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_MEMORY_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrMemoryNotFound):
+		RespondError(c, http.StatusNotFound, "MEMORY_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotMemoryVersionNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_MEMORY_VERSION_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotMemoryVersionConflict):
@@ -465,6 +470,16 @@ func writeBotError(c *gin.Context, err error) {
 		errors.Is(err, service.ErrBotContextProjectMismatch),
 		errors.Is(err, service.ErrBotContextInvalidBudget),
 		errors.Is(err, service.ErrBotContextInvalidTask),
+		errors.Is(err, service.ErrBotContextScopeNotLinked),
+		errors.Is(err, service.ErrUnifiedInvalidOrigin),
+		errors.Is(err, service.ErrUnifiedInvalidScope),
+		errors.Is(err, service.ErrUnifiedInvalidPromotion),
+		errors.Is(err, service.ErrUnifiedInvalidDemotion),
+		errors.Is(err, service.ErrUnifiedLowConfidence),
+		errors.Is(err, service.ErrUnifiedProjectRequired),
+		errors.Is(err, service.ErrUnifiedWorkspaceRequired),
+		errors.Is(err, service.ErrUnifiedBotRequired),
+		errors.Is(err, service.ErrUnifiedMemoryTitleRequire),
 		errors.Is(err, service.ErrBotAssetInvalidKind),
 		errors.Is(err, service.ErrBotAssetInvalidKey),
 		errors.Is(err, service.ErrBotAssetContentRequired),

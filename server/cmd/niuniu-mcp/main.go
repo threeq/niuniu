@@ -1708,10 +1708,13 @@ func registerMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 	s.AddTool(
 		mcp.NewTool("memory_search",
 			mcp.WithDescription("Search durable memories by keyword (title/content), optionally filtered by type. "+
-				"Returns the top matches (title matches rank first, then newest). The project memory file injected at session start is only a bounded index — use this tool to retrieve older/unlisted memories."),
+				"Returns the top matches (title matches rank first, then newest). The project memory file injected at session start is only a bounded index — use this tool to retrieve older/unlisted memories. "+
+				"Pass scope to search one unified scope across all memory systems: bot (Bot long-term memory, requires a Bot-owned workspace), project (Bot project notes + task-generated project memories, scope_id = project id; defaults to the workspace project), user, or run (scope_id = run id). Single source: source is bot_store, project_store or agent_native."),
 			mcp.WithString("query", mcp.Description("Search keyword; empty returns the newest memories")),
 			mcp.WithString("mem_type", mcp.Description(memTypeDesc)),
 			mcp.WithNumber("limit", mcp.Description("Max memories to return (default 20, max 100)")),
+			mcp.WithString("scope", mcp.Description("Optional unified scope: bot | project | user | run. Omit for the owner-wide project-memory listing.")),
+			mcp.WithNumber("scope_id", mcp.Description("Scope id for scope=project (project id) or scope=run (run id)")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
@@ -1725,6 +1728,12 @@ func registerMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			}
 			if v, ok := args["limit"].(float64); ok && int(v) > 0 {
 				q.Set("limit", strconv.Itoa(int(v)))
+			}
+			if v, ok := args["scope"].(string); ok && v != "" {
+				q.Set("scope", v)
+			}
+			if v, ok := args["scope_id"].(float64); ok && v > 0 {
+				q.Set("scope_id", strconv.Itoa(int(v)))
 			}
 			if enc := q.Encode(); enc != "" {
 				path += "?" + enc
