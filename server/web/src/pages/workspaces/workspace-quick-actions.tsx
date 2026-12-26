@@ -7,6 +7,7 @@ import { openInVSCode } from '@/lib/vscode';
 import { openInExplorer } from '@/lib/shell';
 import { isPersonalEdition } from '@/lib/edition';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface QuickActionsProps {
   workspace: Workspace;
@@ -47,62 +48,73 @@ export function WorkspaceQuickActions({ workspace, embedded = false }: QuickActi
   const iconBtn = 'h-8 w-8 rounded-md text-warm-text-muted hover:text-warm-text';
 
   return (
-    <div
-      className={
-        embedded
-          ? 'flex flex-col items-center gap-1'
-          : 'w-10 border-l border-warm-border bg-warm-muted flex flex-col items-center py-2 gap-1 shrink-0'
-      }
-    >
-      {personal ? (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={t('sideToolbar.openInExplorer')}
-          title={t('sideToolbar.openInExplorer')}
-          onClick={handleOpenExplorer}
-          className={iconBtn}
-        >
-          <FolderOpen className="w-4 h-4" aria-hidden="true" />
-        </Button>
-      ) : (
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={t('sideToolbar.openInVSCode')}
-          title={t('sideToolbar.openInVSCode')}
-          onClick={handleOpenVSCode}
-          className={iconBtn}
-        >
-          <MonitorSmartphone className="w-4 h-4" aria-hidden="true" />
-        </Button>
-      )}
-
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={t('sideToolbar.copyPath')}
-        title={t('sideToolbar.copyPath')}
-        onClick={handleCopyPath}
-        className={iconBtn}
+    <TooltipProvider delayDuration={150}>
+      <div
+        className={
+          embedded
+            ? 'flex flex-col items-center gap-1'
+            : 'w-10 border-l border-warm-border bg-warm-muted flex flex-col items-center py-2 gap-1 shrink-0'
+        }
       >
-        {copied ? (
-          <Check className="w-4 h-4 text-success" aria-hidden="true" />
-        ) : (
-          <Copy className="w-4 h-4" aria-hidden="true" />
-        )}
-      </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t(personal ? 'sideToolbar.openInExplorer' : 'sideToolbar.openInVSCode')}
+              onClick={personal ? handleOpenExplorer : handleOpenVSCode}
+              className={iconBtn}
+            >
+              {personal ? (
+                <FolderOpen className="w-4 h-4" aria-hidden="true" />
+              ) : (
+                <MonitorSmartphone className="w-4 h-4" aria-hidden="true" />
+              )}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="left" className="text-xs">
+            {t(personal ? 'sideToolbar.openInExplorer' : 'sideToolbar.openInVSCode')}
+          </TooltipContent>
+        </Tooltip>
 
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={t('sideToolbar.terminal')}
-        title={t('sideToolbar.terminal')}
-        onClick={handleToggleTerminal}
-        className={iconBtn}
-      >
-        <TerminalSquare className="w-4 h-4" aria-hidden="true" />
-      </Button>
-    </div>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t('sideToolbar.copyPath')}
+              onClick={handleCopyPath}
+              className={iconBtn}
+            >
+              {copied ? (
+                <Check className="w-4 h-4 text-success" aria-hidden="true" />
+              ) : (
+                <Copy className="w-4 h-4" aria-hidden="true" />
+              )}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="left" className="text-xs">
+            {t('sideToolbar.copyPath')}
+          </TooltipContent>
+        </Tooltip>
+
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t('sideToolbar.terminal')}
+              onClick={handleToggleTerminal}
+              className={iconBtn}
+            >
+              <TerminalSquare className="w-4 h-4" aria-hidden="true" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="left" className="text-xs">
+            {t('sideToolbar.terminal')}
+          </TooltipContent>
+        </Tooltip>
+      </div>
+    </TooltipProvider>
   );
 }
