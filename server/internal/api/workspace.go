@@ -230,7 +230,7 @@ func (h *WorkspaceHandler) List(c *gin.Context) {
 				}
 			}
 		}
-		resp := toWorkspaceResponseWithMeta(m.Workspace, SidebarMeta{
+		metaDTO := SidebarMeta{
 			ChangesCount:    m.ChangesCount,
 			AheadCount:      m.AheadCount,
 			MessageCount:    &m.MessageCount,
@@ -243,7 +243,22 @@ func (h *WorkspaceHandler) List(c *gin.Context) {
 			Worktrees:       wtDTOs,
 			ScheduleCount:   schedCount,
 			BgTasks:         bgAgg,
-		})
+			BotTaskType:     m.BotTaskType,
+			BotTaskStatus:   m.BotTaskStatus,
+		}
+		if m.BotID > 0 {
+			bid := m.BotID
+			metaDTO.BotID = &bid
+		}
+		if m.BotTaskID > 0 {
+			tid := m.BotTaskID
+			metaDTO.BotTaskID = &tid
+		}
+		if m.BotTaskProjectID > 0 {
+			pid := m.BotTaskProjectID
+			metaDTO.BotTaskProjectID = &pid
+		}
+		resp := toWorkspaceResponseWithMeta(m.Workspace, metaDTO)
 		if lk != nil {
 			resp.Owner = lk.Build(m.Workspace.OwnerType, m.Workspace.OwnerID)
 			if m.Workspace.CreatedBy.Valid {
@@ -487,7 +502,7 @@ func (h *WorkspaceHandler) Get(c *gin.Context) {
 			return
 		}
 	}
-	workspace, err := h.Svc.Get(c.Request.Context(), id)
+	meta, err := h.Svc.GetWithSidebarMeta(c.Request.Context(), id)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			slog.Warn("GetWorkspace failed", "id", id, "error", err)
@@ -495,7 +510,43 @@ func (h *WorkspaceHandler) Get(c *gin.Context) {
 		NotFound(c, "WORKSPACE")
 		return
 	}
-	resp := toWorkspaceResponse(workspace)
+	var projName *string
+	if meta.ProjectName != "" {
+		pn := meta.ProjectName
+		projName = &pn
+	}
+	var lcStatus *string
+	if meta.LifecycleStatus != "" {
+		ls := meta.LifecycleStatus
+		lcStatus = &ls
+	}
+	metaDTO := SidebarMeta{
+		ChangesCount:    meta.ChangesCount,
+		AheadCount:      meta.AheadCount,
+		ProjectName:     projName,
+		LifecycleStatus: lcStatus,
+		BotTaskType:     meta.BotTaskType,
+		BotTaskStatus:   meta.BotTaskStatus,
+	}
+	if meta.BotID > 0 {
+		bid := meta.BotID
+		metaDTO.BotID = &bid
+	}
+	if meta.BotTaskID > 0 {
+		tid := meta.BotTaskID
+		metaDTO.BotTaskID = &tid
+	}
+	if meta.BotTaskProjectID > 0 {
+		pid := meta.BotTaskProjectID
+		metaDTO.BotTaskProjectID = &pid
+	}
+	resp := toWorkspaceResponseWithMeta(meta.Workspace, metaDTO)
+	if meta.ProjectOwnerType != "" {
+		pt := meta.ProjectOwnerType
+		pid := meta.ProjectOwnerID
+		resp.ProjectOwnerType = &pt
+		resp.ProjectOwnerID = &pid
+	}
 	c.JSON(http.StatusOK, resp)
 }
 
@@ -1078,6 +1129,10 @@ func (h *WorkspaceHandler) Delete(c *gin.Context) {
 
 	if err := h.Svc.Delete(ctx, id); err != nil {
 		slog.Warn("DeleteWorkspace failed", "id", id, "error", err)
+		if errors.Is(err, service.ErrWorkspaceBotMainBoundary) {
+			RespondError(c, http.StatusConflict, "BOT_MAIN_WORKSPACE_BOUNDARY", err.Error())
+			return
+		}
 		NotFound(c, "WORKSPACE")
 		return
 	}
@@ -1383,6 +1438,10 @@ func (h *WorkspaceHandler) AddRepository(c *gin.Context) {
 	wsRepo, err := h.Svc.AddRepositoryToWorkspace(c.Request.Context(), id, repoID, req.Branch)
 	if err != nil {
 		slog.Warn("AddRepositoryToWorkspace failed", "workspace_id", id, "repo_id", repoID, "error", err)
+		if errors.Is(err, service.ErrWorkspaceBotMainBoundary) {
+			RespondError(c, http.StatusConflict, "BOT_MAIN_WORKSPACE_BOUNDARY", err.Error())
+			return
+		}
 		BadRequest(c, err.Error())
 		return
 	}
@@ -1869,6 +1928,10 @@ func (h *WorkspaceHandler) Archive(c *gin.Context) {
 		}
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusConflict, "WORKSPACE_ALREADY_ARCHIVED", "工作空间已归档", nil)
+			return
+		}
+		if errors.Is(err, service.ErrWorkspaceBotMainBoundary) {
+			RespondError(c, http.StatusConflict, "BOT_MAIN_WORKSPACE_BOUNDARY", err.Error())
 			return
 		}
 		InternalError(c, err)

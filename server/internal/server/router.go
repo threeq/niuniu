@@ -20,7 +20,7 @@ func (s *Server) setupRoutes() {
 	s.engine.Use(cors.New(cors.Config{
 		AllowOriginFunc: func(origin string) bool { return true },
 		AllowMethods:    []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowHeaders:    []string{"Origin", "Content-Type", "Authorization"},
+		AllowHeaders:    []string{"Origin", "Content-Type", "Authorization", "X-Niuniu-Internal-Token"},
 		ExposeHeaders:   []string{"X-API-Version", "X-Min-Client-Version"},
 		MaxAge:          12 * time.Hour,
 	}))
@@ -33,6 +33,12 @@ func (s *Server) setupRoutes() {
 	// channels never use it. The equivalent inbound entry to the stream long
 	// connection; the pairing-approval gate is the security boundary.
 	s.engine.POST("/api/imbot/webhook/:channelId", s.imbotHandler.Webhook)
+
+	// Controlled internal Bot configuration API (design 2026-12-23 section 7.3).
+	// Not mounted under the owner API: every request must carry a signed
+	// Bot/Owner/Run internal context token; external content and arbitrary tool
+	// input cannot produce one.
+	s.engine.POST("/api/internal/bots/:id/assets/modify", s.botHandler.InternalSelfModify)
 
 	// AI-onboarding credential submission (Epic #555 T3): one-time token is the
 	// sole authorization — mounted alongside the public webhook, OUTSIDE the
@@ -279,6 +285,18 @@ func (s *Server) setupRoutes() {
 		mcpGroup.GET("/spill/:id", s.spillHandler.MCPRead)
 
 		// Workspace tools
+		// Bot operational asset self-modification from a Bot conversation. Bot
+		// and owner are derived from the authenticated workspace; the server-
+		// side policy gate still enforces every lock and capability rule.
+		mcpGroup.POST("/workspaces/:id/bot/assets/modify", s.botHandler.MCPBotAssetSelfModify)
+		// Policy-gated Bot connector call from a Bot conversation workspace.
+		mcpGroup.POST("/workspaces/:id/bot/connectors/call", s.botHandler.MCPBotConnectorCall)
+		// Formal Bot task creation/listing from the Bot main conversation.
+		// Bot and owner are derived from the authenticated workspace.
+		mcpGroup.POST("/workspaces/:id/bot/tasks", s.botHandler.MCPBotCreateTask)
+		mcpGroup.GET("/workspaces/:id/bot/tasks", s.botHandler.MCPBotListTasks)
+		mcpGroup.GET("/workspaces/:id/bot/tasks/:taskId", s.botHandler.MCPBotGetTask)
+		mcpGroup.GET("/workspaces/:id/bot/projects", s.botHandler.MCPBotListProjects)
 		mcpGroup.GET("/workspaces/:id/team/blackboard", s.teamHandler.ListBlackboard)
 		mcpGroup.POST("/workspaces/:id/team/blackboard", s.teamHandler.WriteBlackboard)
 		mcpGroup.GET("/workspaces/:id/project-id", s.memoryHandler.GetWorkspaceProjectID)
@@ -378,14 +396,6 @@ func (s *Server) setupRoutes() {
 		mcpGroup.POST("/projects/:id/completion/profiles", s.completionHandler.MCPUpsertProfile)
 		mcpGroup.PUT("/issues/:id/completion-profile", s.completionHandler.MCPSetIssueProfile)
 		mcpGroup.GET("/issues/:id/brief", s.taskBriefHandler.GetBrief)
-
-		// Ops Bot MCP tunnel (design 2026-11-06 §12): the opsbot_*/ops_pack_*/
-		// ops_approval_* tools are thin clients over these routes.
-		mcpOps := mcpGroup.Group("/ops")
-		registerOpsRoutes(mcpOps, s.opsBotHandler)
-		// Chat → bot binding shares the imbot owner-gated patch handler; the
-		// MCP token has already resolved auth_user_id.
-		mcpOps.PATCH("/chats/:chatid", s.imbotHandler.PatchChatOwner)
 
 		// External API proxy — universal MCP tool for AI-driven external
 		// API calls. Replaces all old L4 work-item MCP tools.
@@ -727,6 +737,119 @@ func (s *Server) setupRoutes() {
 	// Global task-suggestion queue count: the SPA hides the nav entry when 0.
 	api.GET("/intake/pending-count", s.intakeHandler.PendingCount)
 
+	// Bot routes (design 2026-12-23 section 12): owner-scoped Bot CRUD,
+	// project associations, and base task/run endpoints.
+	bots := api.Group("/bots")
+	{
+		bots.GET("", s.botHandler.List)
+		bots.POST("", s.botHandler.Create)
+		bots.POST("/:id/main/open", s.botHandler.OpenMain)
+		bots.POST("/:id/main/reset", s.botHandler.ResetMain)
+		bots.GET("/:id", s.botHandler.Get)
+		bots.PATCH("/:id", s.botHandler.Update)
+		bots.DELETE("/:id", s.botHandler.Delete)
+		bots.GET("/:id/projects", s.botHandler.ListProjects)
+		bots.POST("/:id/projects", s.botHandler.AddProject)
+		bots.DELETE("/:id/projects/:projectId", s.botHandler.RemoveProject)
+		bots.POST("/:id/projects/:projectId/default", s.botHandler.SetDefaultProject)
+		// IM chat bindings (design 2026-12-23 section 9 and 12).
+		bots.GET("/:id/bindings", s.botHandler.ListBindings)
+		bots.POST("/:id/bindings", s.botHandler.CreateBinding)
+		bots.GET("/:id/bindings/:bindingId", s.botHandler.GetBinding)
+		bots.PATCH("/:id/bindings/:bindingId", s.botHandler.UpdateBinding)
+		bots.DELETE("/:id/bindings/:bindingId", s.botHandler.DeleteBinding)
+		bots.GET("/:id/tasks", s.botHandler.ListTasks)
+		bots.POST("/:id/tasks", s.botHandler.CreateTask)
+		bots.GET("/:id/tasks/:taskId", s.botHandler.GetTask)
+		bots.PATCH("/:id/tasks/:taskId", s.botHandler.UpdateTask)
+		bots.DELETE("/:id/tasks/:taskId", s.botHandler.DeleteTask)
+		bots.PUT("/:id/tasks/:taskId/workspace", s.botHandler.SetTaskWorkspace)
+		bots.POST("/:id/tasks/:taskId/archive", s.botHandler.ArchiveTask)
+		bots.POST("/:id/tasks/:taskId/restore", s.botHandler.RestoreTask)
+		bots.GET("/:id/tasks/:taskId/runs", s.botHandler.ListTaskRuns)
+		bots.POST("/:id/tasks/:taskId/runs", s.botHandler.CreateTaskRun)
+		bots.GET("/:id/runs", s.botHandler.ListRuns)
+		bots.POST("/:id/runs", s.botHandler.CreateRun)
+		bots.GET("/:id/runs/:runId", s.botHandler.GetRun)
+		bots.PATCH("/:id/runs/:runId", s.botHandler.UpdateRun)
+		// Four-scope Bot memories (design 2026-12-23 section 6).
+		bots.GET("/:id/memories", s.botHandler.ListMemories)
+		bots.POST("/:id/memories", s.botHandler.CreateMemory)
+		bots.GET("/:id/memories/:memoryId", s.botHandler.GetMemory)
+		bots.PATCH("/:id/memories/:memoryId", s.botHandler.UpdateMemory)
+		bots.DELETE("/:id/memories/:memoryId", s.botHandler.DeleteMemory)
+		bots.POST("/:id/memories/:memoryId/restore", s.botHandler.RestoreMemory)
+		bots.GET("/:id/memories/:memoryId/chain", s.botHandler.MemoryChain)
+		bots.POST("/:id/memory-expire", s.botHandler.ExpireMemories)
+		bots.POST("/:id/memory-retrieve", s.botHandler.RetrieveMemories)
+		// Tool-less Memory Upkeep, versioned snapshots, diff and Undo (Phase 2).
+		bots.POST("/:id/memory-upkeep/run", s.botHandler.RunMemoryUpkeep)
+		bots.GET("/:id/memory-versions", s.botHandler.ListMemoryVersions)
+		bots.GET("/:id/memory-versions/:versionId", s.botHandler.GetMemoryVersion)
+		bots.GET("/:id/memory-versions/:versionId/diff", s.botHandler.DiffMemoryVersion)
+		bots.POST("/:id/memory-versions/:versionId/undo", s.botHandler.UndoMemoryVersion)
+		// Context Assembler preview / inspection.
+		bots.POST("/:id/context/assemble", s.botHandler.AssembleContext)
+		// Operational-layer assets, versions, audit and rollback (Phase 2).
+		bots.GET("/:id/assets", s.botHandler.ListAssets)
+		bots.POST("/:id/assets", s.botHandler.CreateAsset)
+		bots.GET("/:id/assets/:assetId", s.botHandler.GetAsset)
+		bots.PATCH("/:id/assets/:assetId", s.botHandler.UpdateAsset)
+		bots.GET("/:id/assets/:assetId/versions", s.botHandler.ListAssetVersions)
+		bots.GET("/:id/assets/:assetId/diff", s.botHandler.DiffAssetVersions)
+		bots.POST("/:id/assets/:assetId/rollback", s.botHandler.RollbackAsset)
+		bots.GET("/:id/asset-versions/pending", s.botHandler.ListPendingAssetVersions)
+		bots.GET("/:id/asset-versions/:versionId", s.botHandler.GetAssetVersion)
+		bots.POST("/:id/asset-versions/:versionId/approve", s.botHandler.ApprovePendingAssetVersion)
+		bots.POST("/:id/asset-versions/:versionId/reject", s.botHandler.RejectPendingAssetVersion)
+		bots.GET("/:id/audit-events", s.botHandler.ListAuditEvents)
+		bots.GET("/:id/audit-events/:eventId", s.botHandler.GetAuditEvent)
+		// Automations: schedule/event/manual triggers, limits and run history (Phase 3).
+		bots.GET("/:id/automations", s.botHandler.ListAutomations)
+		bots.POST("/:id/automations", s.botHandler.CreateAutomation)
+		bots.GET("/:id/automations/:automationId", s.botHandler.GetAutomation)
+		bots.PATCH("/:id/automations/:automationId", s.botHandler.UpdateAutomation)
+		bots.DELETE("/:id/automations/:automationId", s.botHandler.DeleteAutomation)
+		bots.POST("/:id/automations/:automationId/enable", s.botHandler.EnableAutomation)
+		bots.POST("/:id/automations/:automationId/disable", s.botHandler.DisableAutomation)
+		bots.POST("/:id/automations/:automationId/trigger", s.botHandler.TriggerAutomation)
+		bots.GET("/:id/automations/:automationId/runs", s.botHandler.ListAutomationRuns)
+		bots.GET("/:id/automations/:automationId/runs/:runId", s.botHandler.GetAutomationRun)
+		// Connector bindings: Integration / MCP / credential proxy (Phase 4).
+		bots.GET("/:id/connectors", s.botHandler.ListConnectors)
+		bots.POST("/:id/connectors", s.botHandler.CreateConnector)
+		bots.GET("/:id/connectors/:connectorId", s.botHandler.GetConnector)
+		bots.PATCH("/:id/connectors/:connectorId", s.botHandler.UpdateConnector)
+		bots.DELETE("/:id/connectors/:connectorId", s.botHandler.DeleteConnector)
+		bots.POST("/:id/connectors/:connectorId/enable", s.botHandler.EnableConnector)
+		bots.POST("/:id/connectors/:connectorId/disable", s.botHandler.DisableConnector)
+		bots.POST("/:id/connector-call", s.botHandler.CallConnector)
+		bots.POST("/:id/tool-call", s.botHandler.EvaluateToolCall)
+		// Bot Skill lifecycle: create, validate, test, enable/disable, versions (Phase 4).
+		bots.GET("/:id/skills", s.botHandler.ListSkills)
+		bots.POST("/:id/skills", s.botHandler.CreateSkill)
+		bots.GET("/:id/skills/:skillId", s.botHandler.GetSkill)
+		bots.PATCH("/:id/skills/:skillId", s.botHandler.UpdateSkill)
+		bots.POST("/:id/skills/:skillId/validate", s.botHandler.ValidateSkill)
+		bots.POST("/:id/skills/:skillId/test", s.botHandler.TestSkill)
+		bots.POST("/:id/skills/:skillId/enable", s.botHandler.EnableSkill)
+		bots.POST("/:id/skills/:skillId/disable", s.botHandler.DisableSkill)
+		bots.GET("/:id/skills/:skillId/versions", s.botHandler.ListSkillVersions)
+		bots.POST("/:id/skills/:skillId/rollback", s.botHandler.RollbackSkill)
+		bots.POST("/:id/skill-call", s.botHandler.CallSkill)
+		// Observability, self-modification evaluation, security audit and
+		// emergency safety controls (Phase 5).
+		bots.GET("/:id/stats", s.botHandler.BotStats)
+		bots.GET("/:id/evaluation", s.botHandler.BotEvaluation)
+		bots.GET("/:id/security-audit", s.botHandler.SecurityAudit)
+		bots.GET("/:id/safety", s.botHandler.SafetyState)
+		bots.POST("/:id/kill-switch", s.botHandler.SetKillSwitch)
+		bots.POST("/:id/pause", s.botHandler.PauseBot)
+		bots.POST("/:id/resume", s.botHandler.ResumeBot)
+		bots.POST("/:id/automations/stop-all", s.botHandler.StopAllAutomations)
+		bots.POST("/:id/emergency-rollback", s.botHandler.EmergencyRollback)
+	}
+
 	// Project routes
 	projects := api.Group("/projects")
 	{
@@ -744,6 +867,7 @@ func (s *Server) setupRoutes() {
 		projects.GET("/:id/columns", s.kanbanHandler.ListColumns)
 		projects.POST("/:id/columns", s.kanbanHandler.CreateColumn)
 		projects.GET("/:id/issues", s.kanbanHandler.ListIssuesByProject)
+		projects.GET("/:id/bot-tasks", s.botHandler.ListProjectTasks)
 
 		// Save this project (its columns + default scenes) as a reusable
 		// blueprint / template. List + delete live at the top-level
@@ -871,7 +995,6 @@ func (s *Server) setupRoutes() {
 		// capabilities, plus the global intake pause switch (design §6.6 /
 		// §6.7.8). Cross-project, scoped to the caller's accessible projects.
 		api.GET("/mission-control", s.missionControlHandler.Get)
-		api.GET("/mission-control/ops", s.missionControlHandler.Ops)
 		api.PUT("/mission-control/pause", s.missionControlHandler.SetPause)
 
 		// Completion (自动完成) — project default + named profiles. Independent of
@@ -1065,6 +1188,8 @@ func (s *Server) setupRoutes() {
 		workspaces.POST("/:id/agent/stop", s.agentHandler.Stop)
 		workspaces.POST("/:id/agent/send", s.agentHandler.Send)
 		workspaces.GET("/:id/agent/status", s.agentHandler.Status)
+		workspaces.POST("/:id/terminal/restart", s.agentHandler.RestartTerminal)
+		workspaces.POST("/:id/terminal/stop", s.agentHandler.StopTerminal)
 
 		// AgentProxy routes (new — AI CLI chat)
 		workspaces.GET("/:id/messages", s.agentProxyHandler.ListMessages)
@@ -1271,11 +1396,6 @@ func (s *Server) setupRoutes() {
 		api.PATCH("/imbot/chats/:chatid", s.imbotHandler.PatchChatOwner)
 		api.DELETE("/imbot/chats/:chatid", s.imbotHandler.DeleteChatOwner)
 	}
-
-	// Ops Bot minimal console (design 2026-11-06 §12). The same handlers also
-	// serve the MCP tunnel below, so a UI action and an agent tool call see
-	// identical status codes and bodies.
-	registerOpsRoutes(api.Group("/ops"), s.opsBotHandler)
 
 	{
 		api.PUT("/workspaces/:id/codex-sandbox", apipkg.SetWorkspaceCodexSandbox(s.workspaceSvc, s.authzSvc))
@@ -1687,48 +1807,4 @@ func spaFileHandler(frontendFS fs.FS) gin.HandlerFunc {
 		// Fallback to index.html for SPA client-side routing (root "/" or client routes)
 		c.FileFromFS("/", fsHTTP)
 	}
-}
-
-// registerOpsRoutes mounts the Ops Bot surface on one router group. It is
-// shared by /api/ops (the console) and /mcp/ops (the agent tunnel) so the two
-// entry points cannot drift in paths, authz or response envelopes.
-func registerOpsRoutes(g *gin.RouterGroup, h *apipkg.OpsBotHandler) {
-	if h == nil {
-		return
-	}
-	g.GET("/bots", h.ListBots)
-	g.POST("/bots", h.CreateBot)
-	g.GET("/bots/:id", h.GetBot)
-	g.PATCH("/bots/:id", h.UpdateBot)
-	g.DELETE("/bots/:id", h.DeleteBot)
-	g.POST("/bots/:id/pause", h.PauseBot)
-	g.POST("/bots/:id/resume", h.ResumeBot)
-	g.POST("/bots/:id/disable", h.DisableBot)
-	g.GET("/bots/:id/budget", h.GetBudget)
-	g.POST("/bots/:id/budget", h.SetBudget)
-	g.GET("/bots/:id/metrics", h.GetMetrics)
-	g.GET("/bots/:id/engagements", h.ListEngagements)
-	g.GET("/bots/:id/calendar", h.GetCalendar)
-	g.POST("/bots/:id/publish", h.Publish)
-	g.GET("/bots/:id/browser", h.BrowserStatus)
-	g.GET("/bots/:id/browser/evidence", h.BrowserEvidence)
-	g.POST("/bots/:id/browser-login", h.BrowserLogin)
-	g.POST("/bots/:id/login", h.StartLogin)
-	g.POST("/bots/:id/login/verify", h.VerifyLogin)
-	g.POST("/bots/:id/credential-link", h.CredentialLink)
-
-	g.GET("/packs", h.ListPacks)
-	g.POST("/packs", h.GeneratePack)
-	g.POST("/packs/import", h.ImportPack)
-	g.POST("/packs/validate", h.ValidatePack)
-	g.POST("/packs/test", h.TestPack)
-	g.POST("/packs/publish", h.PublishPack)
-	g.GET("/packs/:packID/:version/export", h.ExportPack)
-
-	g.GET("/approvals", h.ListApprovals)
-	g.POST("/approvals/:id/approve", h.ApproveApproval)
-	g.POST("/approvals/:id/reject", h.RejectApproval)
-	g.POST("/approvals/:id/modify", h.ModifyApproval)
-
-	g.POST("/engagements/:id/reply", h.ReplyEngagement)
 }

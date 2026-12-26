@@ -274,6 +274,23 @@ type WorkspaceSidebarMeta struct {
 	BgWakeupCount    int
 	BgSubagentCount  int
 	BgHighlight      *BgTaskHighlightMeta
+	// Bot task linkage (set when the workspace belongs to a bot task).
+	BotID            int64
+	BotTaskID        int64
+	BotTaskType      string
+	BotTaskStatus    string
+	BotTaskProjectID int64
+}
+
+type botTaskWorkspaceMeta struct {
+	TaskID      int64
+	BotID       int64
+	TaskType    string
+	Status      string
+	ProjectID   int64
+	ProjectName string
+	OwnerType   string
+	OwnerID     int64
 }
 
 // ListWithSidebarMeta returns all workspaces enriched with sidebar metadata.
@@ -342,12 +359,40 @@ func (s *WorkspaceService) enrichSidebarMeta(ctx context.Context, workspaces []s
 		}
 	}
 
+	// Bot task linkage is batched once so project-bound bot task workspaces show
+	// the same project identity in the generic workspace list without copying
+	// any task/workspace data.
+	botTasksByWs := map[int64]botTaskWorkspaceMeta{}
+	if s.db != nil && len(wsIDs) > 0 {
+		rows, err := s.db.QueryContext(ctx, `
+			SELECT bt.workspace_id, bt.id, bt.bot_id, bt.task_type, bt.status,
+			       COALESCE(p.id, 0), COALESCE(p.name, ''), COALESCE(p.owner_type, ''), COALESCE(p.owner_id, 0)
+			FROM bot_tasks bt
+			LEFT JOIN projects p ON p.id = bt.project_id
+			WHERE bt.workspace_id IS NOT NULL`)
+		if err != nil {
+			slog.Warn("enrichSidebarMeta: bot task workspace lookup failed", "error", err)
+		} else {
+			defer rows.Close()
+			for rows.Next() {
+				var wsID int64
+				var m botTaskWorkspaceMeta
+				if err := rows.Scan(&wsID, &m.TaskID, &m.BotID, &m.TaskType, &m.Status,
+					&m.ProjectID, &m.ProjectName, &m.OwnerType, &m.OwnerID); err != nil {
+					slog.Warn("enrichSidebarMeta: scan bot task workspace failed", "error", err)
+					continue
+				}
+				botTasksByWs[wsID] = m
+			}
+		}
+	}
+
 	// fillSidebarMeta is now a pure in-memory merge of the pre-batched maps
 	// (git moved to the lazy sidebar-git endpoint), so a sequential loop is
 	// correct and cheaper than fanning out goroutines for map lookups.
 	for i, ws := range workspaces {
 		results[i].Workspace = ws
-		s.fillSidebarMeta(&results[i], projByIssue, worktreesByWs, statsByWs)
+		s.fillSidebarMeta(&results[i], projByIssue, worktreesByWs, statsByWs, botTasksByWs)
 	}
 
 	counts, err := s.q.CountSchedulesByWorkspace(ctx)
@@ -426,6 +471,7 @@ func (s *WorkspaceService) fillSidebarMeta(
 	projByIssue map[int64]store.GetProjectAndLifecycleByIssueIDsRow,
 	worktreesByWs map[int64][]store.ListWorktreesWithRepositoryForWorkspacesRow,
 	statsByWs map[int64]store.GetLatestBatchTaskStatsForWorkspacesRow,
+	botTasksByWs map[int64]botTaskWorkspaceMeta,
 ) {
 	ws := meta.Workspace
 
@@ -440,6 +486,20 @@ func (s *WorkspaceService) fillSidebarMeta(
 			if row.ParentIssueID.Valid {
 				meta.ParentIssueID = row.ParentIssueID.Int64
 			}
+		}
+	}
+	// A project-bound bot task workspace derives its project identity from the
+	// task link when it is not tied to an issue.
+	if bt, ok := botTasksByWs[ws.ID]; ok {
+		meta.BotID = bt.BotID
+		meta.BotTaskID = bt.TaskID
+		meta.BotTaskType = bt.TaskType
+		meta.BotTaskStatus = bt.Status
+		meta.BotTaskProjectID = bt.ProjectID
+		if meta.ProjectName == "" {
+			meta.ProjectName = bt.ProjectName
+			meta.ProjectOwnerType = bt.OwnerType
+			meta.ProjectOwnerID = bt.OwnerID
 		}
 	}
 
@@ -668,6 +728,21 @@ func (s *WorkspaceService) Get(ctx context.Context, id int64) (store.Workspace, 
 	return s.q.GetWorkspace(ctx, id)
 }
 
+// GetWithSidebarMeta returns one workspace enriched the same way as the
+// sidebar list (including project/bot-task linkage), for single-workspace
+// endpoints that surface the same metadata.
+func (s *WorkspaceService) GetWithSidebarMeta(ctx context.Context, id int64) (*WorkspaceSidebarMeta, error) {
+	ws, err := s.q.GetWorkspace(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	metas := s.enrichSidebarMeta(ctx, []store.Workspace{ws})
+	if len(metas) == 0 {
+		return nil, sql.ErrNoRows
+	}
+	return &metas[0], nil
+}
+
 func (s *WorkspaceService) GetWorkspacesByIssue(ctx context.Context, issueID int64) ([]store.Workspace, error) {
 	return s.q.GetWorkspacesByIssue(ctx, sql.NullInt64{Int64: issueID, Valid: true})
 }
@@ -711,6 +786,10 @@ type CreateWorkspaceInput struct {
 	// AGENTS.md so the agent defaults to the user's language. Empty or an
 	// unrecognized code falls back to a generic "follow the user" directive.
 	Language string
+	// ExtraInstructions is appended verbatim to the workspace root instruction
+	// file (CLAUDE.md/AGENTS.md/...). Used by Bot main-conversation workspaces to
+	// state their fixed conversation boundary.
+	ExtraInstructions string
 	// PermissionMode overrides the seeded NIUNIU_PERMISSION_MODE for this
 	// workspace. Empty defaults to "bypassPermissions" (skip permission prompts,
 	// no auto-continue watchdog). Autonomous flows pass "autohost" to add the
@@ -1167,7 +1246,7 @@ func (s *WorkspaceService) Create(ctx context.Context, input CreateWorkspaceInpu
 	}
 
 	// 5. Generate agent instructions describing workspace structure.
-	s.generateWorkspaceAgentInstructions(ctx, wsDir, input.Name, input.CliType, result.Repos, input.NoRepo, input.Language)
+	s.generateWorkspaceAgentInstructions(ctx, wsDir, input.Name, input.CliType, result.Repos, input.NoRepo, input.Language, input.ExtraInstructions)
 
 	// Seed the permission mode for newly created workspaces. Default is
 	// "bypassPermissions" (skip CLI permission prompts; the agent acts on its
@@ -1272,6 +1351,18 @@ func (s *WorkspaceService) Create(ctx context.Context, input CreateWorkspaceInpu
 		}
 	}
 
+	if s.eventBus != nil {
+		ws := result.Workspace
+		s.eventBus.Publish(event.NewAutomationEvent(event.EventWorkspaceCreated, &event.AutomationEventData{
+			OwnerType:   ws.OwnerType,
+			OwnerID:     ws.OwnerID,
+			WorkspaceID: ws.ID,
+			IssueID:     nullInt64Val(ws.IssueID),
+			SourceRef:   fmt.Sprintf("workspace_created:%d:%d", ws.ID, time.Now().UnixNano()),
+			Payload:     map[string]any{"workspace_id": ws.ID},
+		}))
+	}
+
 	return result, nil
 }
 
@@ -1280,7 +1371,11 @@ func (s *WorkspaceService) Create(ctx context.Context, input CreateWorkspaceInpu
 // When noRepo is true (or no worktrees were provisioned) it instead writes a
 // plain-directory brief: the workspace is just an owner-isolated folder with no
 // git worktrees, suitable for office / non-code tasks.
-func (s *WorkspaceService) generateWorkspaceAgentInstructions(ctx context.Context, wsDir, wsName, cliType string, repos []WorkspaceRepoResult, noRepo bool, language string) {
+func (s *WorkspaceService) generateWorkspaceAgentInstructions(ctx context.Context, wsDir, wsName, cliType string, repos []WorkspaceRepoResult, noRepo bool, language string, extraInstructions ...string) {
+	extra := ""
+	if len(extraInstructions) > 0 {
+		extra = extraInstructions[0]
+	}
 	instructionFile := "CLAUDE.md"
 	worktreeInstructionFiles := []string{"CLAUDE.md"}
 	switch cliType {
@@ -1313,7 +1408,7 @@ func (s *WorkspaceService) generateWorkspaceAgentInstructions(ctx context.Contex
 	}
 
 	if noRepo || len(repos) == 0 {
-		s.generateNoRepoAgentInstructions(ctx, wsDir, wsName, instructionFile, language)
+		s.generateNoRepoAgentInstructions(ctx, wsDir, wsName, instructionFile, language, extra)
 		return
 	}
 
@@ -1435,6 +1530,11 @@ func (s *WorkspaceService) generateWorkspaceAgentInstructions(ctx context.Contex
 	sb.WriteString("See `.learnings.generated.md` in the workspace root for accumulated project experience.\n")
 	sb.WriteString("Use the `memory_generate` MCP tool to record new discoveries (patterns, gotchas, decisions, error fixes).\n")
 
+	if strings.TrimSpace(extra) != "" {
+		sb.WriteString("\n")
+		sb.WriteString(strings.TrimSpace(extra))
+		sb.WriteString("\n")
+	}
 	os.WriteFile(filepath.Join(wsDir, instructionFile), []byte(sb.String()), 0644)
 }
 
@@ -1442,7 +1542,7 @@ func (s *WorkspaceService) generateWorkspaceAgentInstructions(ctx context.Contex
 // no-repo (plain-directory) workspace. There are no `.worktrees/` checkouts and
 // no per-repo git history; files the agent creates live directly under the
 // workspace root.
-func (s *WorkspaceService) generateNoRepoAgentInstructions(ctx context.Context, wsDir, wsName, instructionFile string, language string) {
+func (s *WorkspaceService) generateNoRepoAgentInstructions(ctx context.Context, wsDir, wsName, instructionFile string, language string, extraInstructions string) {
 	var sb strings.Builder
 	sb.WriteString("# Workspace: " + wsName + "（纯文件目录 / 无 repo 模式）\n\n")
 	sb.WriteString("This workspace is a plain, owner-isolated directory with **no git worktrees**.\n")
@@ -1465,6 +1565,12 @@ func (s *WorkspaceService) generateNoRepoAgentInstructions(ctx context.Context, 
 	sb.WriteString("\n## Project Learnings\n\n")
 	sb.WriteString("See `.learnings.generated.md` in the workspace root for accumulated project experience.\n")
 	sb.WriteString("Use the `memory_generate` MCP tool to record new discoveries (patterns, gotchas, decisions, error fixes).\n")
+
+	if strings.TrimSpace(extraInstructions) != "" {
+		sb.WriteString("\n")
+		sb.WriteString(strings.TrimSpace(extraInstructions))
+		sb.WriteString("\n")
+	}
 
 	os.WriteFile(filepath.Join(wsDir, instructionFile), []byte(sb.String()), 0644)
 }
@@ -1552,7 +1658,26 @@ func (s *WorkspaceService) Delete(ctx context.Context, workspaceID int64) error 
 	if err != nil {
 		return err
 	}
+	if isMain, err := s.IsBotMainWorkspace(ctx, workspaceID); err != nil {
+		return err
+	} else if isMain {
+		return ErrWorkspaceBotMainBoundary
+	}
 	return s.performDelete(ctx, workspace)
+}
+
+// IsBotMainWorkspace reports whether workspaceID is the fixed main-conversation
+// workspace of a Bot. Main workspaces are hidden from normal workspace lists
+// and cannot host project work (repositories, worktrees, tasks, deletion).
+func (s *WorkspaceService) IsBotMainWorkspace(ctx context.Context, workspaceID int64) (bool, error) {
+	_, err := s.q.GetBotByMainWorkspace(ctx, sql.NullInt64{Int64: workspaceID, Valid: true})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // performDelete runs the actual destructive cleanup for a single workspace
@@ -1657,6 +1782,13 @@ func (s *WorkspaceService) BatchDelete(ctx context.Context, ids []int64, force b
 			res.Skipped = append(res.Skipped, BatchSkippedItem{ID: id, Reason: "not_found"})
 			continue
 		}
+		if isMain, err := s.IsBotMainWorkspace(ctx, id); err != nil {
+			res.Skipped = append(res.Skipped, BatchSkippedItem{ID: id, Reason: "error"})
+			continue
+		} else if isMain {
+			res.Skipped = append(res.Skipped, BatchSkippedItem{ID: id, Reason: "bot_main"})
+			continue
+		}
 
 		if !force {
 			changes, err := s.CheckWorkspaceChanges(ctx, id)
@@ -1720,6 +1852,10 @@ func (s *WorkspaceService) asyncDelete(workspace store.Workspace, prevStatus str
 // ErrWorkspaceArchived is returned when an operation is attempted on an archived workspace.
 var ErrWorkspaceArchived = errors.New("workspace is archived")
 
+// ErrWorkspaceBotMainBoundary is returned when a project-level or destructive
+// workspace operation targets a Bot main-conversation workspace.
+var ErrWorkspaceBotMainBoundary = errors.New("bot main workspace cannot be used for project operations")
+
 // CheckNotArchived returns ErrWorkspaceArchived if the workspace with the given id is archived.
 func (s *WorkspaceService) CheckNotArchived(ctx context.Context, id int64) error {
 	ws, err := s.q.GetWorkspace(ctx, id)
@@ -1739,6 +1875,11 @@ func (s *WorkspaceService) Archive(ctx context.Context, workspaceID int64) error
 	}
 	if ws.IsArchived == 1 {
 		return ErrWorkspaceArchived
+	}
+	if isMain, err := s.IsBotMainWorkspace(ctx, workspaceID); err != nil {
+		return err
+	} else if isMain {
+		return ErrWorkspaceBotMainBoundary
 	}
 
 	repos, err := s.q.ListWorktrees(ctx, workspaceID)
@@ -1824,6 +1965,16 @@ func (s *WorkspaceService) Archive(ctx context.Context, workspaceID int64) error
 				WorkspaceId: workspaceID,
 			})
 		}
+	}
+	if s.eventBus != nil {
+		s.eventBus.Publish(event.NewAutomationEvent(event.EventWorkspaceArchived, &event.AutomationEventData{
+			OwnerType:   ws.OwnerType,
+			OwnerID:     ws.OwnerID,
+			WorkspaceID: workspaceID,
+			IssueID:     nullInt64Val(ws.IssueID),
+			SourceRef:   fmt.Sprintf("workspace_archived:%d:%d", workspaceID, time.Now().UnixNano()),
+			Payload:     map[string]any{"workspace_id": workspaceID},
+		}))
 	}
 	return nil
 }
@@ -2535,6 +2686,11 @@ func (s *WorkspaceService) AddRepositoryToWorkspace(ctx context.Context, workspa
 	workspace, err := s.q.GetWorkspace(ctx, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("workspace not found: %w", err)
+	}
+	if isMain, err := s.IsBotMainWorkspace(ctx, workspaceID); err != nil {
+		return nil, err
+	} else if isMain {
+		return nil, ErrWorkspaceBotMainBoundary
 	}
 
 	// Get repo

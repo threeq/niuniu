@@ -186,10 +186,6 @@ func main() {
 	// token's owner, so it needs no project/workspace flag — always registered.
 	registerManagedTaskTool(s, api)
 
-	// Ops Bot (design 2026-11-06 §12): owner-level tools, so they need no
-	// project/workspace flag. The owner comes from the MCP token's user.
-	registerOpsBotTools(s, api)
-
 	// Shared model library (design 2026-11-19 §11.2): ten owner-level tools over
 	// /api/models, /api/model-usage and /api/model-budget. They need no
 	// project/workspace flag; the project soft-cap tool defaults to this
@@ -248,6 +244,10 @@ func main() {
 		// White-box memory tools (generate/extract/search/consolidate).
 		// Owner is derived server-side from the workspace.
 		registerMemoryTools(s, api, wsid)
+		// Bot operational-asset self-modification (policy-gated, versioned, audited).
+		registerBotAssetTools(s, api, wsid)
+		// Formal Bot task creation/listing from the Bot main conversation.
+		registerBotTaskTools(s, api, wsid)
 		// Local knowledge-base ingestion (ingest_directory): scan a local
 		// directory -> slice -> write memories via the memory extract endpoint +
 		// blackboard for idempotency. Retrieval reuses memory_search.

@@ -11,8 +11,7 @@
     "knowledgeBases": "知識庫",
     "scenes": "場景",
     "harness": "工程規範",
-    "agents": "Agent",
-    "ops": "運營"
+    "agents": "Agent"
   },
   "actions": {
     "menu": "選單",

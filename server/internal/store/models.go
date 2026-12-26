@@ -119,6 +119,248 @@ type BlackboardEntry struct {
 	CreatedAt     time.Time      `json:"created_at"`
 }
 
+type Bot struct {
+	ID               int64         `json:"id"`
+	OwnerType        string        `json:"owner_type"`
+	OwnerID          int64         `json:"owner_id"`
+	Name             string        `json:"name"`
+	Description      string        `json:"description"`
+	Avatar           string        `json:"avatar"`
+	DefaultProjectID sql.NullInt64 `json:"default_project_id"`
+	MainWorkspaceID  sql.NullInt64 `json:"main_workspace_id"`
+	Status           string        `json:"status"`
+	Settings         string        `json:"settings"`
+	CreatedAt        time.Time     `json:"created_at"`
+	UpdatedAt        time.Time     `json:"updated_at"`
+}
+
+type BotAsset struct {
+	ID             int64         `json:"id"`
+	BotID          int64         `json:"bot_id"`
+	OwnerType      string        `json:"owner_type"`
+	OwnerID        int64         `json:"owner_id"`
+	Kind           string        `json:"kind"`
+	Key            string        `json:"key"`
+	Name           string        `json:"name"`
+	Description    string        `json:"description"`
+	Content        string        `json:"content"`
+	Scope          string        `json:"scope"`
+	ProjectID      sql.NullInt64 `json:"project_id"`
+	Status         string        `json:"status"`
+	Locked         int64         `json:"locked"`
+	CurrentVersion int64         `json:"current_version"`
+	EvalCases      string        `json:"eval_cases"`
+	Metadata       string        `json:"metadata"`
+	CreatedAt      time.Time     `json:"created_at"`
+	UpdatedAt      time.Time     `json:"updated_at"`
+}
+
+type BotAssetVersion struct {
+	ID          int64     `json:"id"`
+	AssetID     int64     `json:"asset_id"`
+	BotID       int64     `json:"bot_id"`
+	Version     int64     `json:"version"`
+	Content     string    `json:"content"`
+	Diff        string    `json:"diff"`
+	Summary     string    `json:"summary"`
+	Author      string    `json:"author"`
+	SourceType  string    `json:"source_type"`
+	SourceRef   string    `json:"source_ref"`
+	BaseVersion int64     `json:"base_version"`
+	Status      string    `json:"status"`
+	EvalStatus  string    `json:"eval_status"`
+	EvalResult  string    `json:"eval_result"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+type BotAuditEvent struct {
+	ID         int64         `json:"id"`
+	BotID      int64         `json:"bot_id"`
+	OwnerType  string        `json:"owner_type"`
+	OwnerID    int64         `json:"owner_id"`
+	EventType  string        `json:"event_type"`
+	Actor      string        `json:"actor"`
+	SourceType string        `json:"source_type"`
+	SourceRef  string        `json:"source_ref"`
+	AssetID    sql.NullInt64 `json:"asset_id"`
+	AssetKind  string        `json:"asset_kind"`
+	AssetKey   string        `json:"asset_key"`
+	Version    int64         `json:"version"`
+	Outcome    string        `json:"outcome"`
+	Reason     string        `json:"reason"`
+	Details    string        `json:"details"`
+	CreatedAt  time.Time     `json:"created_at"`
+}
+
+type BotAutomation struct {
+	ID           int64         `json:"id"`
+	BotID        int64         `json:"bot_id"`
+	OwnerType    string        `json:"owner_type"`
+	OwnerID      int64         `json:"owner_id"`
+	ProjectID    sql.NullInt64 `json:"project_id"`
+	Name         string        `json:"name"`
+	ScheduleSpec string        `json:"schedule_spec"`
+	TriggerSpec  string        `json:"trigger_spec"`
+	ActionSpec   string        `json:"action_spec"`
+	Enabled      int64         `json:"enabled"`
+	LastRunAt    sql.NullTime  `json:"last_run_at"`
+	NextRunAt    sql.NullTime  `json:"next_run_at"`
+	Version      int64         `json:"version"`
+	CreatedAt    time.Time     `json:"created_at"`
+	UpdatedAt    time.Time     `json:"updated_at"`
+}
+
+type BotAutomationRun struct {
+	ID             int64         `json:"id"`
+	AutomationID   int64         `json:"automation_id"`
+	BotID          int64         `json:"bot_id"`
+	OwnerType      string        `json:"owner_type"`
+	OwnerID        int64         `json:"owner_id"`
+	ProjectID      sql.NullInt64 `json:"project_id"`
+	TaskID         sql.NullInt64 `json:"task_id"`
+	TriggerType    string        `json:"trigger_type"`
+	TriggerRef     string        `json:"trigger_ref"`
+	IdempotencyKey string        `json:"idempotency_key"`
+	Status         string        `json:"status"`
+	Error          string        `json:"error"`
+	Hint           string        `json:"hint"`
+	CostUsd        float64       `json:"cost_usd"`
+	SourceRef      string        `json:"source_ref"`
+	Details        string        `json:"details"`
+	StartedAt      sql.NullTime  `json:"started_at"`
+	FinishedAt     sql.NullTime  `json:"finished_at"`
+	CreatedAt      time.Time     `json:"created_at"`
+	UpdatedAt      time.Time     `json:"updated_at"`
+}
+
+type BotChatBinding struct {
+	ID               int64         `json:"id"`
+	BotID            int64         `json:"bot_id"`
+	ChannelID        int64         `json:"channel_id"`
+	ExternalChatID   string        `json:"external_chat_id"`
+	ExternalThreadID string        `json:"external_thread_id"`
+	Purpose          string        `json:"purpose"`
+	DefaultProjectID sql.NullInt64 `json:"default_project_id"`
+	Allowlist        string        `json:"allowlist"`
+	Enabled          int64         `json:"enabled"`
+	CreatedAt        time.Time     `json:"created_at"`
+	UpdatedAt        time.Time     `json:"updated_at"`
+}
+
+type BotConnector struct {
+	ID                int64     `json:"id"`
+	BotID             int64     `json:"bot_id"`
+	Kind              string    `json:"kind"`
+	Key               string    `json:"key"`
+	Name              string    `json:"name"`
+	Description       string    `json:"description"`
+	TargetRef         string    `json:"target_ref"`
+	CredentialRef     string    `json:"credential_ref"`
+	AllowedOperations string    `json:"allowed_operations"`
+	ApprovalMode      string    `json:"approval_mode"`
+	Enabled           int64     `json:"enabled"`
+	Metadata          string    `json:"metadata"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+type BotMemory struct {
+	ID            int64         `json:"id"`
+	BotID         int64         `json:"bot_id"`
+	OwnerType     string        `json:"owner_type"`
+	OwnerID       int64         `json:"owner_id"`
+	Scope         string        `json:"scope"`
+	ScopeID       int64         `json:"scope_id"`
+	Kind          string        `json:"kind"`
+	Content       string        `json:"content"`
+	Confidence    float64       `json:"confidence"`
+	SourceType    string        `json:"source_type"`
+	SourceRef     string        `json:"source_ref"`
+	CredentialRef string        `json:"credential_ref"`
+	Version       int64         `json:"version"`
+	DedupKey      string        `json:"dedup_key"`
+	SupersededBy  sql.NullInt64 `json:"superseded_by"`
+	ExpiresAt     sql.NullTime  `json:"expires_at"`
+	ExpiredAt     sql.NullTime  `json:"expired_at"`
+	LastUsedAt    sql.NullTime  `json:"last_used_at"`
+	DeletedAt     sql.NullTime  `json:"deleted_at"`
+	CreatedAt     time.Time     `json:"created_at"`
+	UpdatedAt     time.Time     `json:"updated_at"`
+}
+
+type BotMemoryVersion struct {
+	ID             int64     `json:"id"`
+	BotID          int64     `json:"bot_id"`
+	OwnerType      string    `json:"owner_type"`
+	OwnerID        int64     `json:"owner_id"`
+	Version        int64     `json:"version"`
+	Kind           string    `json:"kind"`
+	Summary        string    `json:"summary"`
+	Diff           string    `json:"diff"`
+	BeforeSnapshot string    `json:"before_snapshot"`
+	AfterSnapshot  string    `json:"after_snapshot"`
+	Author         string    `json:"author"`
+	SourceType     string    `json:"source_type"`
+	SourceRef      string    `json:"source_ref"`
+	BaseVersion    int64     `json:"base_version"`
+	Status         string    `json:"status"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+type BotProject struct {
+	BotID     int64     `json:"bot_id"`
+	ProjectID int64     `json:"project_id"`
+	IsDefault int64     `json:"is_default"`
+	Role      string    `json:"role"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type BotRun struct {
+	ID                  int64         `json:"id"`
+	BotID               int64         `json:"bot_id"`
+	TaskID              sql.NullInt64 `json:"task_id"`
+	ProjectID           int64         `json:"project_id"`
+	TriggerType         string        `json:"trigger_type"`
+	TriggerRef          string        `json:"trigger_ref"`
+	Status              string        `json:"status"`
+	StartedAt           sql.NullTime  `json:"started_at"`
+	FinishedAt          sql.NullTime  `json:"finished_at"`
+	InputSummary        string        `json:"input_summary"`
+	OutputSummary       string        `json:"output_summary"`
+	Error               string        `json:"error"`
+	CostUsd             float64       `json:"cost_usd"`
+	InputTokens         int64         `json:"input_tokens"`
+	OutputTokens        int64         `json:"output_tokens"`
+	CacheCreationTokens int64         `json:"cache_creation_tokens"`
+	CacheReadTokens     int64         `json:"cache_read_tokens"`
+	AssetVersionDigest  string        `json:"asset_version_digest"`
+	TraceID             string        `json:"trace_id"`
+	CreatedAt           time.Time     `json:"created_at"`
+	UpdatedAt           time.Time     `json:"updated_at"`
+}
+
+type BotTask struct {
+	ID             int64         `json:"id"`
+	BotID          int64         `json:"bot_id"`
+	OwnerType      string        `json:"owner_type"`
+	OwnerID        int64         `json:"owner_id"`
+	ProjectID      sql.NullInt64 `json:"project_id"`
+	IssueID        sql.NullInt64 `json:"issue_id"`
+	WorkspaceID    sql.NullInt64 `json:"workspace_id"`
+	TaskType       string        `json:"task_type"`
+	Title          string        `json:"title"`
+	Status         string        `json:"status"`
+	Source         string        `json:"source"`
+	SourceRef      string        `json:"source_ref"`
+	CreatedBy      sql.NullInt64 `json:"created_by"`
+	BotRunID       sql.NullInt64 `json:"bot_run_id"`
+	LastActivityAt time.Time     `json:"last_activity_at"`
+	ArchivedAt     sql.NullTime  `json:"archived_at"`
+	Metadata       string        `json:"metadata"`
+	CreatedAt      time.Time     `json:"created_at"`
+	UpdatedAt      time.Time     `json:"updated_at"`
+}
+
 type CapabilityBackend struct {
 	ID          int64     `json:"id"`
 	OwnerType   string    `json:"owner_type"`
@@ -615,7 +857,6 @@ type ImBotChat struct {
 	IntakeMode    string        `json:"intake_mode"`
 	PinnedIssueID sql.NullInt64 `json:"pinned_issue_id"`
 	ActiveIssueID sql.NullInt64 `json:"active_issue_id"`
-	OpsBotID      sql.NullInt64 `json:"ops_bot_id"`
 	Status        string        `json:"status"`
 	PairedBy      sql.NullInt64 `json:"paired_by"`
 	CreatedAt     time.Time     `json:"created_at"`
@@ -1140,93 +1381,6 @@ type ModelUsageHourly struct {
 	CacheReadTokens     int64     `json:"cache_read_tokens"`
 	InteractionCount    int64     `json:"interaction_count"`
 	Estimated           int64     `json:"estimated"`
-}
-
-type OpsBot struct {
-	ID                 int64         `json:"id"`
-	OwnerType          string        `json:"owner_type"`
-	OwnerID            int64         `json:"owner_id"`
-	Role               string        `json:"role"`
-	PackID             string        `json:"pack_id"`
-	PackVersion        int64         `json:"pack_version"`
-	AccountRef         string        `json:"account_ref"`
-	DisplayName        string        `json:"display_name"`
-	PersonaJson        string        `json:"persona_json"`
-	CredentialRefsJson string        `json:"credential_refs_json"`
-	KnowledgeScopeJson string        `json:"knowledge_scope_json"`
-	GoalsJson          string        `json:"goals_json"`
-	CadenceJson        string        `json:"cadence_json"`
-	ApprovalPolicyJson string        `json:"approval_policy_json"`
-	BudgetJson         string        `json:"budget_json"`
-	RuntimeJson        string        `json:"runtime_json"`
-	EpicIssueID        sql.NullInt64 `json:"epic_issue_id"`
-	ControlWorkspaceID sql.NullInt64 `json:"control_workspace_id"`
-	Status             string        `json:"status"`
-	DirectorBotID      sql.NullInt64 `json:"director_bot_id"`
-	CreatedAt          time.Time     `json:"created_at"`
-	UpdatedAt          time.Time     `json:"updated_at"`
-}
-
-type OpsBrowserSession struct {
-	ID             int64        `json:"id"`
-	BotID          int64        `json:"bot_id"`
-	Backend        string       `json:"backend"`
-	ProfileDir     string       `json:"profile_dir"`
-	LoginStatus    string       `json:"login_status"`
-	LastLoginAt    sql.NullTime `json:"last_login_at"`
-	LeaseOwner     string       `json:"lease_owner"`
-	LeaseExpiresAt sql.NullTime `json:"lease_expires_at"`
-	Health         string       `json:"health"`
-	RiskState      string       `json:"risk_state"`
-	LastError      string       `json:"last_error"`
-	CreatedAt      time.Time    `json:"created_at"`
-	UpdatedAt      time.Time    `json:"updated_at"`
-}
-
-type OpsEngagement struct {
-	ID                   int64         `json:"id"`
-	BotID                int64         `json:"bot_id"`
-	IssueID              sql.NullInt64 `json:"issue_id"`
-	PlatformEngagementID string        `json:"platform_engagement_id"`
-	Kind                 string        `json:"kind"`
-	Author               string        `json:"author"`
-	Text                 string        `json:"text"`
-	Category             string        `json:"category"`
-	RiskLevel            string        `json:"risk_level"`
-	SuggestedReply       string        `json:"suggested_reply"`
-	Status               string        `json:"status"`
-	ApprovalRequestID    sql.NullInt64 `json:"approval_request_id"`
-	ReplyText            string        `json:"reply_text"`
-	Receipt              string        `json:"receipt"`
-	DecidedBy            sql.NullInt64 `json:"decided_by"`
-	DecidedAt            sql.NullTime  `json:"decided_at"`
-	CreatedAt            time.Time     `json:"created_at"`
-	UpdatedAt            time.Time     `json:"updated_at"`
-}
-
-type OpsMetricsDaily struct {
-	ID          int64     `json:"id"`
-	BotID       int64     `json:"bot_id"`
-	Date        string    `json:"date"`
-	MetricsJson string    `json:"metrics_json"`
-	Source      string    `json:"source"`
-	CreatedAt   time.Time `json:"created_at"`
-}
-
-type OpsPublishRecord struct {
-	ID             int64        `json:"id"`
-	IssueID        int64        `json:"issue_id"`
-	BotID          int64        `json:"bot_id"`
-	PackID         string       `json:"pack_id"`
-	AccountRef     string       `json:"account_ref"`
-	ContentVersion int64        `json:"content_version"`
-	IdempotencyKey string       `json:"idempotency_key"`
-	Status         string       `json:"status"`
-	Receipt        string       `json:"receipt"`
-	Url            string       `json:"url"`
-	ScreenshotPath string       `json:"screenshot_path"`
-	PublishedAt    sql.NullTime `json:"published_at"`
-	CreatedAt      time.Time    `json:"created_at"`
 }
 
 type OrgAuditLog struct {

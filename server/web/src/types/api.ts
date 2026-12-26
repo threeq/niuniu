@@ -475,6 +475,13 @@ export interface Workspace {
    */
   is_studio?: number;
   archived_at?: string | null;
+  /** Bot task linkage — present when this workspace belongs to a Bot task.
+   *  The project-side session list and the Bot side reference the same row. */
+  bot_id?: number | null;
+  bot_task_id?: number | null;
+  bot_task_type?: string;
+  bot_task_status?: string;
+  bot_task_project_id?: number | null;
 }
 
 export type CodexSandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'

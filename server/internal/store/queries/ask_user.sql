@@ -9,15 +9,6 @@ RETURNING id;
 -- name: GetAskUserRequest :one
 SELECT * FROM agent_ask_user_requests WHERE id = ?;
 
--- name: ListPendingOpsApprovalsByOwner :many
-SELECT * FROM agent_ask_user_requests
-WHERE owner_type = ? AND owner_id = ? AND kind = 'ops_approval' AND status = 'pending'
-ORDER BY requested_at ASC;
-
--- name: GetOpsApproval :one
-SELECT * FROM agent_ask_user_requests
-WHERE id = ? AND kind = 'ops_approval';
-
 -- name: ListPendingAskUserRequestsByWorkspace :many
 SELECT * FROM agent_ask_user_requests
  WHERE workspace_id = ? AND status = 'pending'

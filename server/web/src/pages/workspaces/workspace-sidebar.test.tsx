@@ -41,6 +41,25 @@ vi.mock('@tanstack/react-router', () => ({
   },
   useParams: () => mockParamsRef.value,
   useNavigate: () => vi.fn(),
+  useRouterState: ({ select }: { select?: (s: { location: { pathname: string } }) => unknown }) => {
+    const state = { location: { pathname: '/' } };
+    return select ? select(state) : state;
+  },
+}));
+
+vi.mock('@/lib/hooks/use-bots', () => ({
+  useBots: () => ({ data: [], isLoading: false }),
+  useBotTasks: () => ({ data: [], isLoading: false }),
+  useBotProjects: () => ({ data: [] }),
+  useCreateBot: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateBot: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteBot: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useAddBotProject: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useRemoveBotProject: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useSetBotDefaultProject: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCreateBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 // useWorkspaces mock — drives the sidebar content. The MOCK_WORKSPACES list
@@ -421,6 +440,30 @@ describe('WorkspaceSidebar', () => {
     expect(screen.queryByText(/^Backlog$/)).not.toBeInTheDocument();
     expect(screen.queryByText(/^Done$/)).not.toBeInTheDocument();
     expect(screen.queryByText(/^Implement$/)).not.toBeInTheDocument();
+  });
+
+  it('marks bot-created tasks in the project session list and links to the bot task page', async () => {
+    localStorage.setItem('workspaceSidebarScope', 'all');
+    MOCK_PROJECTS = [makeProject(1, '钳子AI')];
+    MOCK_WORKSPACES = [
+      makeWs(70, 'running', 'Bot created session', '钳子AI', {
+        bot_id: 5,
+        bot_task_id: 9,
+        bot_task_type: 'agent',
+        bot_task_status: 'running',
+      }),
+    ];
+    const WorkspaceSidebar = await importSidebar();
+    renderWithProviders(<WorkspaceSidebar />);
+    fireEvent.change(screen.getByPlaceholderText(/搜索|Search/i), {
+      target: { value: 'Bot' },
+    });
+    const badge = await screen.findByTestId('bot-task-badge');
+    expect(badge).toBeInTheDocument();
+    expect(screen.getByText('Bot created session').closest('a')).toHaveAttribute(
+      'href',
+      '/bots/5/tasks/9',
+    );
   });
 
   it('toggles scope and persists choice to localStorage', async () => {

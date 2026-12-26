@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -58,6 +60,11 @@ func (s *WorktreeService) Create(ctx context.Context, input CreateWorktreeInput)
 	ws, err := s.q.GetWorkspace(ctx, input.WorkspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("workspace not found: %w", err)
+	}
+	if _, err := s.q.GetBotByMainWorkspace(ctx, sql.NullInt64{Int64: input.WorkspaceID, Valid: true}); err == nil {
+		return nil, ErrWorkspaceBotMainBoundary
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
 	}
 
 	// Get repository

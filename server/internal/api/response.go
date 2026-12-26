@@ -648,6 +648,13 @@ type WorkspaceResponse struct {
 	// process actually spawned with ('' = none recorded yet). Read-only:
 	// maintained server-side at each spawn.
 	ActiveEnvProviderName string `json:"active_env_provider_name"`
+	// Bot task linkage, present only for workspaces owned by a bot task. The
+	// Bot-side task and project-side workspace reference the same workspace row.
+	BotID            *int64    `json:"bot_id,omitempty"`
+	BotTaskID        *int64    `json:"bot_task_id,omitempty"`
+	BotTaskType      string    `json:"bot_task_type,omitempty"`
+	BotTaskStatus    string    `json:"bot_task_status,omitempty"`
+	BotTaskProjectID *int64    `json:"bot_task_project_id,omitempty"`
 	CreatedAt           time.Time `json:"created_at" example:"2026-03-17T12:00:00Z"`
 	UpdatedAt           time.Time `json:"updated_at" example:"2026-03-17T12:00:00Z"`
 }
@@ -778,6 +785,11 @@ type SidebarMeta struct {
 	Worktrees       []WorktreeSidebarDTO
 	ScheduleCount   *int
 	BgTasks         *BgTaskAggregateDTO
+	BotID           *int64
+	BotTaskID       *int64
+	BotTaskType     string
+	BotTaskStatus   string
+	BotTaskProjectID *int64
 }
 
 func toWorkspaceResponseWithMeta(w store.Workspace, meta SidebarMeta) WorkspaceResponse {
@@ -794,6 +806,11 @@ func toWorkspaceResponseWithMeta(w store.Workspace, meta SidebarMeta) WorkspaceR
 	resp.Worktrees = meta.Worktrees
 	resp.ScheduleCount = meta.ScheduleCount
 	resp.BgTasks = meta.BgTasks
+	resp.BotID = meta.BotID
+	resp.BotTaskID = meta.BotTaskID
+	resp.BotTaskType = meta.BotTaskType
+	resp.BotTaskStatus = meta.BotTaskStatus
+	resp.BotTaskProjectID = meta.BotTaskProjectID
 	return resp
 }
 

@@ -1226,8 +1226,8 @@ CREATE TABLE IF NOT EXISTS agent_ask_user_requests (
     owner_id        BIGINT NOT NULL DEFAULT 0,
     session_id      TEXT NOT NULL,
     questions_json  TEXT NOT NULL,
-    -- kind separates ordinary agent questions from ops_approval cards.
-    -- Retrofitted onto existing DBs by migrateOpsBot.
+    -- kind classifies the request (ordinary agent questions use the default).
+    -- Retrofitted onto existing DBs by addColumnIfNotExists.
     kind            TEXT NOT NULL DEFAULT 'agent_question',
     metadata_json   TEXT NOT NULL DEFAULT '{}',
     status          TEXT NOT NULL CHECK (status IN ('pending','answered','timeout','cancelled')),
@@ -1956,9 +1956,6 @@ CREATE TABLE IF NOT EXISTS im_bot_chats (
     intake_mode     TEXT NOT NULL DEFAULT 'respond',
     pinned_issue_id BIGINT,
     active_issue_id BIGINT,
-    -- ops_bot_id: routes an inbound chat to its Ops Bot (NULL = no binding).
-    -- Retrofitted onto existing DBs by migrateOpsBot (no CHECK, same reason).
-    ops_bot_id      BIGINT,
     status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','disabled')),
     paired_by       BIGINT,
     created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -2428,110 +2425,6 @@ CREATE TABLE IF NOT EXISTS completion_profiles (
     UNIQUE(project_id, name)
 );
 
--- ============================================================
--- Ops Bot (design 2026-11-06 §11) -- added 2026-11-07
--- Five new tables; the rest of the Ops Bot model reuses existing tables.
--- ============================================================
-
--- ops_bots: director/account bot configuration, per-account isolation.
-CREATE TABLE IF NOT EXISTS ops_bots (
-    id                   BIGSERIAL PRIMARY KEY,
-    owner_type           TEXT NOT NULL DEFAULT 'user',
-    owner_id             BIGINT NOT NULL DEFAULT 0,
-    role                 TEXT NOT NULL DEFAULT 'account', -- director | account
-    pack_id              TEXT NOT NULL DEFAULT '',
-    pack_version         INTEGER NOT NULL DEFAULT 0,      -- 0 = follow latest
-    account_ref          TEXT NOT NULL DEFAULT '',
-    display_name         TEXT NOT NULL DEFAULT '',
-    persona_json         TEXT NOT NULL DEFAULT '{}',
-    credential_refs_json TEXT NOT NULL DEFAULT '{}',      -- {app, account}
-    knowledge_scope_json TEXT NOT NULL DEFAULT '{}',
-    goals_json           TEXT NOT NULL DEFAULT '{}',
-    cadence_json         TEXT NOT NULL DEFAULT '{}',
-    approval_policy_json TEXT NOT NULL DEFAULT '{}',
-    budget_json          TEXT NOT NULL DEFAULT '{}',
-    runtime_json         TEXT NOT NULL DEFAULT '{}',
-    epic_issue_id        BIGINT,
-    control_workspace_id BIGINT,
-    status               TEXT NOT NULL DEFAULT 'active',  -- active | paused | disabled
-    director_bot_id      BIGINT,
-    created_at           TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at           TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(owner_type, owner_id, pack_id, account_ref)
-);
-
--- ops_publish_records: publish idempotency, receipt, URL, screenshot, version.
-CREATE TABLE IF NOT EXISTS ops_publish_records (
-    id               BIGSERIAL PRIMARY KEY,
-    issue_id         BIGINT NOT NULL,
-    bot_id           BIGINT NOT NULL REFERENCES ops_bots(id) ON DELETE CASCADE,
-    pack_id          TEXT NOT NULL DEFAULT '',
-    account_ref      TEXT NOT NULL DEFAULT '',
-    content_version  INTEGER NOT NULL DEFAULT 1,
-    idempotency_key  TEXT NOT NULL,
-    status           TEXT NOT NULL DEFAULT 'pending',
-    receipt          TEXT NOT NULL DEFAULT '',
-    url              TEXT NOT NULL DEFAULT '',
-    screenshot_path  TEXT NOT NULL DEFAULT '',
-    published_at     TIMESTAMP,
-    created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(bot_id, idempotency_key)
-);
-
--- ops_metrics_daily: per-account daily metric history.
-CREATE TABLE IF NOT EXISTS ops_metrics_daily (
-    id           BIGSERIAL PRIMARY KEY,
-    bot_id       BIGINT NOT NULL REFERENCES ops_bots(id) ON DELETE CASCADE,
-    date         TEXT NOT NULL,
-    metrics_json TEXT NOT NULL DEFAULT '{}',
-    source       TEXT NOT NULL DEFAULT '',
-    created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(bot_id, date)
-);
-
--- ops_engagements: comments/DMs with dedupe, classification, approval, receipt.
-CREATE TABLE IF NOT EXISTS ops_engagements (
-    id                     BIGSERIAL PRIMARY KEY,
-    bot_id                 BIGINT NOT NULL REFERENCES ops_bots(id) ON DELETE CASCADE,
-    issue_id               BIGINT,
-    platform_engagement_id TEXT NOT NULL,
-    kind                   TEXT NOT NULL DEFAULT 'comment', -- comment | dm
-    author                 TEXT NOT NULL DEFAULT '',
-    text                   TEXT NOT NULL DEFAULT '',
-    category               TEXT NOT NULL DEFAULT '',
-    risk_level             TEXT NOT NULL DEFAULT 'low',    -- low | medium | high
-    suggested_reply        TEXT NOT NULL DEFAULT '',
-    status                 TEXT NOT NULL DEFAULT 'new',
-        -- new|classified|suggested|approved|sent|rejected|escalated|failed
-    approval_request_id    BIGINT,
-    reply_text             TEXT NOT NULL DEFAULT '',
-    receipt                TEXT NOT NULL DEFAULT '',
-    decided_by             BIGINT,
-    decided_at             TIMESTAMP,
-    created_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(bot_id, platform_engagement_id)
-);
-CREATE INDEX IF NOT EXISTS idx_ops_engagements_bot_status ON ops_engagements(bot_id, status);
-
--- ops_browser_sessions: browser profile, login state, operation lease, health.
-CREATE TABLE IF NOT EXISTS ops_browser_sessions (
-    id               BIGSERIAL PRIMARY KEY,
-    bot_id           BIGINT NOT NULL REFERENCES ops_bots(id) ON DELETE CASCADE,
-    backend          TEXT NOT NULL DEFAULT 'local',   -- local | cloud
-    profile_dir      TEXT NOT NULL DEFAULT '',
-    login_status     TEXT NOT NULL DEFAULT 'unknown', -- unknown | valid | expired
-    last_login_at    TIMESTAMP,
-    lease_owner      TEXT NOT NULL DEFAULT '',
-    lease_expires_at TIMESTAMP,
-    health           TEXT NOT NULL DEFAULT 'unknown', -- unknown | healthy | degraded | down
-    risk_state       TEXT NOT NULL DEFAULT 'normal',  -- normal | throttled | blocked
-    last_error       TEXT NOT NULL DEFAULT '',
-    created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(bot_id, backend)
-);
-
 -- Deferred FKs for columns declared before their parent table existed.
 -- Guarded on column existence because on upgraded DBs these columns are added
 -- by migrate.go, which runs AFTER schema execution; migrate.go adds the same
@@ -2608,3 +2501,354 @@ CREATE TABLE IF NOT EXISTS model_budget_settings (
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(owner_type, owner_id, project_id)
 );
+
+-- ============================================================
+-- Bots: owner-level AI teammates with a unique main workspace, linked
+-- projects, tasks and project-bound runs (design 2026-12-23 §3, §10.1).
+-- Mirrors the SQLite DDL in schema.sql.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS bots (
+    id                 BIGSERIAL PRIMARY KEY,
+    owner_type         TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id           BIGINT NOT NULL DEFAULT 0,
+    name               TEXT NOT NULL,
+    description        TEXT NOT NULL DEFAULT '',
+    avatar             TEXT NOT NULL DEFAULT '',
+    default_project_id BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    main_workspace_id  BIGINT UNIQUE REFERENCES workspaces(id) ON DELETE SET NULL,
+    status             TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','archived')),
+    settings           TEXT NOT NULL DEFAULT '{}',
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bots_owner ON bots(owner_type, owner_id);
+
+CREATE TABLE IF NOT EXISTS bot_projects (
+    bot_id     BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    project_id BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0,1)),
+    role       TEXT NOT NULL DEFAULT 'member',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (bot_id, project_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_projects_project ON bot_projects(project_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_projects_one_default ON bot_projects(bot_id) WHERE is_default = 1;
+
+CREATE TABLE IF NOT EXISTS bot_tasks (
+    id               BIGSERIAL PRIMARY KEY,
+    bot_id           BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type       TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id         BIGINT NOT NULL DEFAULT 0,
+    project_id       BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    issue_id         BIGINT DEFAULT NULL REFERENCES issues(id) ON DELETE SET NULL,
+    workspace_id     BIGINT UNIQUE REFERENCES workspaces(id) ON DELETE SET NULL,
+    task_type        TEXT NOT NULL DEFAULT 'agent' CHECK (task_type IN ('agent','terminal')),
+    title            TEXT NOT NULL DEFAULT '',
+    status           TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','waiting_human','done','failed','archived')),
+    source           TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user','bot','automation','im')),
+    source_ref       TEXT NOT NULL DEFAULT '',
+    created_by       BIGINT DEFAULT NULL,
+    bot_run_id       BIGINT DEFAULT NULL,
+    last_activity_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    archived_at      TIMESTAMPTZ DEFAULT NULL,
+    metadata         TEXT NOT NULL DEFAULT '{}',
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_tasks_bot_activity ON bot_tasks(bot_id, last_activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_tasks_project_activity ON bot_tasks(project_id, last_activity_at DESC);
+
+CREATE TABLE IF NOT EXISTS bot_runs (
+    id                    BIGSERIAL PRIMARY KEY,
+    bot_id                BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    task_id               BIGINT DEFAULT NULL REFERENCES bot_tasks(id) ON DELETE SET NULL,
+    project_id            BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    trigger_type          TEXT NOT NULL DEFAULT 'manual' CHECK (trigger_type IN ('manual','message','bot','automation','im','webhook')),
+    trigger_ref           TEXT NOT NULL DEFAULT '',
+    status                TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','waiting_human','done','failed','cancelled')),
+    started_at            TIMESTAMPTZ DEFAULT NULL,
+    finished_at           TIMESTAMPTZ DEFAULT NULL,
+    input_summary         TEXT NOT NULL DEFAULT '',
+    output_summary        TEXT NOT NULL DEFAULT '',
+    error                 TEXT NOT NULL DEFAULT '',
+    cost_usd              DOUBLE PRECISION NOT NULL DEFAULT 0,
+    input_tokens          BIGINT NOT NULL DEFAULT 0,
+    output_tokens         BIGINT NOT NULL DEFAULT 0,
+    cache_creation_tokens BIGINT NOT NULL DEFAULT 0,
+    cache_read_tokens     BIGINT NOT NULL DEFAULT 0,
+    asset_version_digest  TEXT NOT NULL DEFAULT '',
+    trace_id              TEXT NOT NULL DEFAULT '',
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_runs_bot_created ON bot_runs(bot_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_runs_task ON bot_runs(task_id);
+CREATE INDEX IF NOT EXISTS idx_bot_runs_project_created ON bot_runs(project_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_runs_trace ON bot_runs(trace_id);
+
+-- Deferred FK: bot_tasks.bot_run_id references bot_runs, which is created
+-- after bot_tasks to avoid a forward reference.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_bot_tasks_bot_run_id')
+       AND EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'bot_tasks' AND column_name = 'bot_run_id') THEN
+        ALTER TABLE bot_tasks ADD CONSTRAINT fk_bot_tasks_bot_run_id
+            FOREIGN KEY (bot_run_id) REFERENCES bot_runs(id) ON DELETE SET NULL;
+    END IF;
+END $$;
+
+-- Bot automations: schedule/event/manual triggers with validated specs and
+-- bounded execution records (design 2026-12-23 section 8 and 10.1).
+-- Mirrors the SQLite DDL in schema.sql.
+CREATE TABLE IF NOT EXISTS bot_automations (
+    id            BIGSERIAL PRIMARY KEY,
+    bot_id        BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type    TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id      BIGINT NOT NULL DEFAULT 0,
+    project_id    BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    name          TEXT NOT NULL,
+    schedule_spec TEXT NOT NULL DEFAULT '{}',
+    trigger_spec  TEXT NOT NULL DEFAULT '{}',
+    action_spec   TEXT NOT NULL DEFAULT '{}',
+    enabled       INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    last_run_at   TIMESTAMPTZ DEFAULT NULL,
+    next_run_at   TIMESTAMPTZ DEFAULT NULL,
+    version       INTEGER NOT NULL DEFAULT 1,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_automations_bot ON bot_automations(bot_id);
+CREATE INDEX IF NOT EXISTS idx_bot_automations_owner ON bot_automations(owner_type, owner_id);
+CREATE INDEX IF NOT EXISTS idx_bot_automations_enabled_next ON bot_automations(enabled, next_run_at);
+
+CREATE TABLE IF NOT EXISTS bot_automation_runs (
+    id              BIGSERIAL PRIMARY KEY,
+    automation_id   BIGINT NOT NULL REFERENCES bot_automations(id) ON DELETE CASCADE,
+    bot_id          BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id        BIGINT NOT NULL DEFAULT 0,
+    project_id      BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    task_id         BIGINT DEFAULT NULL REFERENCES bot_tasks(id) ON DELETE SET NULL,
+    trigger_type    TEXT NOT NULL DEFAULT 'manual' CHECK (trigger_type IN ('manual','schedule','event','webhook')),
+    trigger_ref     TEXT NOT NULL DEFAULT '',
+    idempotency_key TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('queued','running','success','failed','blocked','skipped','rate_limited','concurrency_limited','budget_exceeded')),
+    error           TEXT NOT NULL DEFAULT '',
+    hint            TEXT NOT NULL DEFAULT '',
+    cost_usd        DOUBLE PRECISION NOT NULL DEFAULT 0,
+    source_ref      TEXT NOT NULL DEFAULT '',
+    details         TEXT NOT NULL DEFAULT '{}',
+    started_at      TIMESTAMPTZ DEFAULT NULL,
+    finished_at     TIMESTAMPTZ DEFAULT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_automation_created ON bot_automation_runs(automation_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_bot_created ON bot_automation_runs(bot_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_owner ON bot_automation_runs(owner_type, owner_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_automation_runs_idempotency ON bot_automation_runs(automation_id, idempotency_key) WHERE idempotency_key <> '';
+
+-- Bot four-scope memory (design 2026-12-23 section 6 and 10.1). Mirrors the
+-- SQLite DDL in schema.sql.
+CREATE TABLE IF NOT EXISTS bot_memories (
+    id             BIGSERIAL PRIMARY KEY,
+    bot_id         BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type     TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id       BIGINT NOT NULL DEFAULT 0,
+    scope          TEXT NOT NULL CHECK (scope IN ('bot','project','user','run')),
+    scope_id       BIGINT NOT NULL DEFAULT 0,
+    kind           TEXT NOT NULL DEFAULT 'note',
+    content        TEXT NOT NULL,
+    confidence     DOUBLE PRECISION NOT NULL DEFAULT 0.5 CHECK (confidence >= 0 AND confidence <= 1),
+    source_type    TEXT NOT NULL DEFAULT 'manual' CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','manual','system')),
+    source_ref     TEXT NOT NULL DEFAULT '',
+    credential_ref TEXT NOT NULL DEFAULT '',
+    version        BIGINT NOT NULL DEFAULT 1,
+    dedup_key      TEXT NOT NULL DEFAULT '',
+    superseded_by  BIGINT DEFAULT NULL REFERENCES bot_memories(id) ON DELETE SET NULL,
+    expires_at     TIMESTAMPTZ DEFAULT NULL,
+    expired_at     TIMESTAMPTZ DEFAULT NULL,
+    last_used_at   TIMESTAMPTZ DEFAULT NULL,
+    deleted_at     TIMESTAMPTZ DEFAULT NULL,
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at     TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_memories_scope ON bot_memories(bot_id, scope, scope_id);
+CREATE INDEX IF NOT EXISTS idx_bot_memories_dedup ON bot_memories(bot_id, scope, scope_id, dedup_key);
+CREATE INDEX IF NOT EXISTS idx_bot_memories_superseded ON bot_memories(superseded_by);
+CREATE INDEX IF NOT EXISTS idx_bot_memories_owner ON bot_memories(owner_type, owner_id);
+
+-- Bot IM chat bindings (design 2026-12-23 section 9 and 10.1).
+-- Mirrors the SQLite DDL in schema.sql.
+CREATE TABLE IF NOT EXISTS bot_chat_bindings (
+    id                 BIGSERIAL PRIMARY KEY,
+    bot_id             BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    channel_id         BIGINT NOT NULL REFERENCES im_bot_channels(id) ON DELETE CASCADE,
+    external_chat_id   TEXT NOT NULL DEFAULT '',
+    external_thread_id TEXT NOT NULL DEFAULT '',
+    purpose            TEXT NOT NULL DEFAULT 'main' CHECK (purpose IN ('main','task','notify')),
+    default_project_id BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    allowlist          TEXT NOT NULL DEFAULT '[]',
+    enabled            INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(bot_id, channel_id, external_chat_id, external_thread_id, purpose)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_bot ON bot_chat_bindings(bot_id);
+CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_channel ON bot_chat_bindings(channel_id, external_chat_id);
+
+-- Bot connector bindings. Mirrors the SQLite DDL in schema.sql.
+CREATE TABLE IF NOT EXISTS bot_connectors (
+    id                 BIGSERIAL PRIMARY KEY,
+    bot_id             BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    kind               TEXT NOT NULL CHECK (kind IN ('integration','mcp','credential_proxy')),
+    key                TEXT NOT NULL,
+    name               TEXT NOT NULL DEFAULT '',
+    description        TEXT NOT NULL DEFAULT '',
+    target_ref         TEXT NOT NULL DEFAULT '',
+    credential_ref     TEXT NOT NULL DEFAULT '',
+    allowed_operations TEXT NOT NULL DEFAULT '[]',
+    approval_mode      TEXT NOT NULL DEFAULT 'sensitive' CHECK (approval_mode IN ('sensitive','always')),
+    enabled            INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    metadata           TEXT NOT NULL DEFAULT '{}',
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(bot_id, key)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_connectors_bot ON bot_connectors(bot_id);
+
+-- Bot operational assets, version history and append-only audit trail.
+-- Mirrors the SQLite DDL in schema.sql.
+CREATE TABLE IF NOT EXISTS bot_assets (
+    id              BIGSERIAL PRIMARY KEY,
+    bot_id          BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id        BIGINT NOT NULL DEFAULT 0,
+    kind            TEXT NOT NULL CHECK (kind IN ('soul_core','soul_learned','skill','sop','working_policy','prompt_template','automation_draft','ops_config')),
+    key             TEXT NOT NULL DEFAULT 'default',
+    name            TEXT NOT NULL DEFAULT '',
+    description     TEXT NOT NULL DEFAULT '',
+    content         TEXT NOT NULL DEFAULT '',
+    scope           TEXT NOT NULL DEFAULT 'bot' CHECK (scope IN ('bot','project')),
+    project_id      BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived','draft')),
+    locked          INTEGER NOT NULL DEFAULT 0 CHECK (locked IN (0,1)),
+    current_version BIGINT NOT NULL DEFAULT 0,
+    eval_cases      TEXT NOT NULL DEFAULT '[]',
+    metadata        TEXT NOT NULL DEFAULT '{}',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(bot_id, kind, key)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_assets_bot_kind ON bot_assets(bot_id, kind);
+CREATE INDEX IF NOT EXISTS idx_bot_assets_owner ON bot_assets(owner_type, owner_id);
+
+CREATE TABLE IF NOT EXISTS bot_asset_versions (
+    id           BIGSERIAL PRIMARY KEY,
+    asset_id     BIGINT NOT NULL REFERENCES bot_assets(id) ON DELETE CASCADE,
+    bot_id       BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    version      BIGINT NOT NULL DEFAULT 0,
+    content      TEXT NOT NULL DEFAULT '',
+    diff         TEXT NOT NULL DEFAULT '',
+    summary      TEXT NOT NULL DEFAULT '',
+    author       TEXT NOT NULL DEFAULT 'bot' CHECK (author IN ('bot','owner','system')),
+    source_type  TEXT NOT NULL DEFAULT 'manual',
+    source_ref   TEXT NOT NULL DEFAULT '',
+    base_version BIGINT NOT NULL DEFAULT 0,
+    status       TEXT NOT NULL DEFAULT 'applied' CHECK (status IN ('applied','pending','rejected','failed')),
+    eval_status  TEXT NOT NULL DEFAULT 'not_run' CHECK (eval_status IN ('not_run','passed','failed','skipped')),
+    eval_result  TEXT NOT NULL DEFAULT '',
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_asset_versions_asset ON bot_asset_versions(asset_id, version DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_asset_versions_bot ON bot_asset_versions(bot_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_asset_versions_applied ON bot_asset_versions(asset_id, version) WHERE status = 'applied';
+
+CREATE TABLE IF NOT EXISTS bot_audit_events (
+    id          BIGSERIAL PRIMARY KEY,
+    bot_id      BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type  TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id    BIGINT NOT NULL DEFAULT 0,
+    event_type  TEXT NOT NULL,
+    actor       TEXT NOT NULL DEFAULT 'system' CHECK (actor IN ('bot','owner','system','external')),
+    source_type TEXT NOT NULL DEFAULT '',
+    source_ref  TEXT NOT NULL DEFAULT '',
+    asset_id    BIGINT DEFAULT NULL REFERENCES bot_assets(id) ON DELETE SET NULL,
+    asset_kind  TEXT NOT NULL DEFAULT '',
+    asset_key   TEXT NOT NULL DEFAULT '',
+    version     BIGINT NOT NULL DEFAULT 0,
+    outcome     TEXT NOT NULL DEFAULT 'allowed' CHECK (outcome IN ('allowed','denied','pending')),
+    reason      TEXT NOT NULL DEFAULT '',
+    details     TEXT NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_audit_events_bot ON bot_audit_events(bot_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_audit_events_owner ON bot_audit_events(owner_type, owner_id);
+
+-- Bot memory upkeep / version history (design 2026-12-23 section 6.3).
+-- Mirrors the SQLite DDL in schema.sql.
+CREATE TABLE IF NOT EXISTS bot_memory_versions (
+    id              BIGSERIAL PRIMARY KEY,
+    bot_id          BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id        BIGINT NOT NULL DEFAULT 0,
+    version         BIGINT NOT NULL DEFAULT 1,
+    kind            TEXT NOT NULL DEFAULT 'upkeep' CHECK (kind IN ('upkeep','undo')),
+    summary         TEXT NOT NULL DEFAULT '',
+    diff            TEXT NOT NULL DEFAULT '',
+    before_snapshot TEXT NOT NULL DEFAULT '[]',
+    after_snapshot  TEXT NOT NULL DEFAULT '[]',
+    author          TEXT NOT NULL DEFAULT 'system' CHECK (author IN ('bot','owner','system')),
+    source_type     TEXT NOT NULL DEFAULT 'memory_upkeep',
+    source_ref      TEXT NOT NULL DEFAULT '',
+    base_version    BIGINT NOT NULL DEFAULT 0,
+    status          TEXT NOT NULL DEFAULT 'applied' CHECK (status IN ('applied','failed')),
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(bot_id, version)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_memory_versions_bot ON bot_memory_versions(bot_id, created_at DESC);
+
+-- Owner-level Bot safety controls (design 2026-12-23 sections 7.1, 8 and 15).
+-- Mirrors the SQLite DDL in schema.sql.
+CREATE TABLE IF NOT EXISTS bot_safety_controls (
+    id                  BIGSERIAL PRIMARY KEY,
+    owner_type          TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id            BIGINT NOT NULL DEFAULT 0,
+    kill_switch_enabled INTEGER NOT NULL DEFAULT 0 CHECK (kill_switch_enabled IN (0,1)),
+    reason              TEXT NOT NULL DEFAULT '',
+    updated_by          TEXT NOT NULL DEFAULT 'owner',
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(owner_type, owner_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_safety_controls_owner ON bot_safety_controls(owner_type, owner_id);
+
+-- Audit rows are append-only: UPDATE is always rejected and a direct DELETE is
+-- rejected while the owning Bot exists. Cascade cleanup on Bot deletion still
+-- succeeds because the parent row is already gone when the child rows go.
+CREATE OR REPLACE FUNCTION bot_audit_events_append_only() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF OLD.asset_id IS NOT NULL AND NEW.asset_id IS NULL
+           AND NEW.id = OLD.id AND NEW.bot_id = OLD.bot_id
+           AND NEW.owner_type = OLD.owner_type AND NEW.owner_id = OLD.owner_id
+           AND NEW.event_type = OLD.event_type AND NEW.actor = OLD.actor
+           AND NEW.source_type = OLD.source_type AND NEW.source_ref = OLD.source_ref
+           AND NEW.asset_kind = OLD.asset_kind AND NEW.asset_key = OLD.asset_key
+           AND NEW.version = OLD.version AND NEW.outcome = OLD.outcome
+           AND NEW.reason = OLD.reason AND NEW.details = OLD.details
+           AND NEW.created_at = OLD.created_at THEN
+            RETURN NEW;
+        END IF;
+        RAISE EXCEPTION 'bot_audit_events is append-only';
+    END IF;
+    IF TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM bots WHERE id = OLD.bot_id) THEN
+        RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'bot_audit_events is append-only';
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_bot_audit_events_append_only ON bot_audit_events;
+CREATE TRIGGER trg_bot_audit_events_append_only
+BEFORE UPDATE OR DELETE ON bot_audit_events
+FOR EACH ROW EXECUTE FUNCTION bot_audit_events_append_only();

@@ -43,6 +43,8 @@ type Scheduler struct {
 	allowRun        func() bool            // license gate; nil = always allowed
 	entries         map[int64]cron.EntryID // scheduleID → cron entry
 	timers          map[int64]*time.Timer  // scheduleID → one-shot timer
+	botAutoEntries  map[int64]cron.EntryID // bot automation ID → cron entry
+	botAutoTimers   map[int64]*time.Timer  // bot automation ID → one-shot timer
 	healthEntry     cron.EntryID           // integration-source health sweep (#744); 0 = unregistered
 	githubPollEntry cron.EntryID           // GitHub Source polling (#773); 0 = unregistered
 	emailPollEntry  cron.EntryID           // Email IMAP Source polling; 0 = unregistered
@@ -52,11 +54,13 @@ type Scheduler struct {
 // New creates a new Scheduler.
 func New(q *store.Queries, proxy *agentproxy.AgentProxy) *Scheduler {
 	return &Scheduler{
-		cron:    cron.New(),
-		q:       q,
-		proxy:   proxy,
-		entries: make(map[int64]cron.EntryID),
-		timers:  make(map[int64]*time.Timer),
+		cron:           cron.New(),
+		q:              q,
+		proxy:          proxy,
+		entries:        make(map[int64]cron.EntryID),
+		timers:         make(map[int64]*time.Timer),
+		botAutoEntries: make(map[int64]cron.EntryID),
+		botAutoTimers:  make(map[int64]*time.Timer),
 	}
 }
 
@@ -160,8 +164,69 @@ func (s *Scheduler) Stop() {
 		t.Stop()
 		delete(s.timers, id)
 	}
+	for id, t := range s.botAutoTimers {
+		t.Stop()
+		delete(s.botAutoTimers, id)
+	}
+	for id := range s.botAutoEntries {
+		delete(s.botAutoEntries, id)
+	}
 	s.mu.Unlock()
 	slog.Info("scheduler: stopped")
+}
+
+// RegisterBotAutomationCron registers or replaces a Bot automation job on the
+// shared cron engine. An empty expr or nil fire removes any existing entry.
+func (s *Scheduler) RegisterBotAutomationCron(automationID int64, expr string, fire func()) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.unregisterBotAutomationLocked(automationID)
+	if expr == "" || fire == nil {
+		return nil
+	}
+	entryID, err := s.cron.AddFunc(expr, fire)
+	if err != nil {
+		return fmt.Errorf("scheduler: add bot automation cron %d: %w", automationID, err)
+	}
+	s.botAutoEntries[automationID] = entryID
+	slog.Info("scheduler: registered bot automation cron", "automationID", automationID, "expr", expr)
+	return nil
+}
+
+// ScheduleBotAutomationOnce arms a one-shot timer for a Bot automation. Used
+// for RRULE schedules, which are re-armed after each firing.
+func (s *Scheduler) ScheduleBotAutomationOnce(automationID int64, runAt time.Time, fire func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.unregisterBotAutomationLocked(automationID)
+	if fire == nil {
+		return
+	}
+	delay := time.Until(runAt)
+	if delay < 0 {
+		delay = 0
+	}
+	s.botAutoTimers[automationID] = time.AfterFunc(delay, fire)
+	slog.Info("scheduler: scheduled bot automation once",
+		"automationID", automationID, "runAt", runAt, "delay", delay)
+}
+
+// UnregisterBotAutomation removes a Bot automation job from the scheduler.
+func (s *Scheduler) UnregisterBotAutomation(automationID int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.unregisterBotAutomationLocked(automationID)
+}
+
+func (s *Scheduler) unregisterBotAutomationLocked(automationID int64) {
+	if entryID, ok := s.botAutoEntries[automationID]; ok {
+		s.cron.Remove(entryID)
+		delete(s.botAutoEntries, automationID)
+	}
+	if timer, ok := s.botAutoTimers[automationID]; ok {
+		timer.Stop()
+		delete(s.botAutoTimers, automationID)
+	}
 }
 
 // RecoverOnStartup loads all enabled schedules and registers them.

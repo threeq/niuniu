@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { FolderTree, GitCompareArrows, CircleDot, Archive, Sparkles, Pin, Presentation, Clapperboard, Loader2, Library, Search, Share2, PanelLeftOpen } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { Bot as BotIcon, FolderTree, GitCompareArrows, CircleDot, Archive, Sparkles, Pin, Presentation, Clapperboard, Loader2, Library, Search, Share2, PanelLeftOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { useWorkspacePanelStore, type PanelId } from '@/stores/workspace-panel-store';
@@ -38,6 +39,7 @@ const allPanelButtons: { id: PanelId; icon: React.ComponentType<{ className?: st
 
 export function WorkspaceToolbar({ workspace, onOpenSearch, onOpenWorkspaceList }: WorkspaceToolbarProps) {
   const { t } = useTranslation('workspaces');
+  const { t: tBots } = useTranslation('bots');
   const { togglePanel, isPanelOpen } = useWorkspacePanelStore();
   const personalMode = useConfigStore((s) => s.personalMode);
   const [shareOpen, setShareOpen] = useState(false);
@@ -107,6 +109,19 @@ export function WorkspaceToolbar({ workspace, onOpenSearch, onOpenWorkspaceList 
         )}
         <span className="text-warm-text-muted/60">/</span>
         <span className="truncate text-sm font-medium text-warm-text">{workspace.name}</span>
+        {workspace.bot_id != null && workspace.bot_task_id != null && (
+          <Link
+            to="/bots/$id/tasks/$taskId"
+            params={{ id: String(workspace.bot_id), taskId: String(workspace.bot_task_id) }}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-brand-soft px-1.5 py-0.5 text-[11px] font-medium text-brand hover:bg-brand/15"
+            data-testid="bot-task-badge"
+          >
+            <BotIcon className="h-3 w-3" aria-hidden="true" />
+            {workspace.bot_task_type
+              ? tBots('status.type.' + workspace.bot_task_type)
+              : tBots('sidebar.sectionTitle')}
+          </Link>
+        )}
         <Button
           type="button"
           variant="ghost"

@@ -737,10 +737,10 @@ func logAuthInjection(in ProxyInput, outcome *AuthOutcome, mode string, cfgKeys 
 // SPA direct calls (WorkspaceID==0, settings self-test) keep the legacy
 // behaviour: the caller's own credential for that provider.
 func (s *ExternalProxyService) resolveCredential(ctx context.Context, in ProxyInput) (*ExternalCredentialDecoded, error) {
-	// Explicit account selection (Ops Bot runtime): the caller acts for one ops
-	// bot account, so it names the credential alias owned by that bot's owner.
-	// The query is scoped by (owner, user, provider, alias); an alias belonging
-	// to another owner simply does not match.
+	// Explicit account selection: the caller acts for one specific account, so
+	// it names the credential alias owned by that account's owner. The query is
+	// scoped by (owner, user, provider, alias); an alias belonging to another
+	// owner simply does not match.
 	if alias := strings.TrimSpace(in.CredentialAlias); alias != "" {
 		if in.OwnerType == "" || in.OwnerID <= 0 || in.UserID <= 0 {
 			return nil, &ProxyError{Code: "credential_scope_required",

@@ -10,7 +10,7 @@ import (
 // TestWechatMPScene_Projects is the end-to-end composition check for the
 // 微信公众号运营 scene: parsing its builtin YAML and projecting it (the same
 // MergeFrom path used at workspace-enable) yields a no_repo-friendly bundle with
-// NO external MCP dependency (the official API is called by the built-in Ops Bot),
+// NO external MCP dependency (official API / 后台导出 are the source of truth),
 // the 发布前审校 gate template, the phase-aligned quick actions, and the
 // scheduling/notify + compliance guidance prompts.
 func TestWechatMPScene_Projects(t *testing.T) {
@@ -21,8 +21,8 @@ func TestWechatMPScene_Projects(t *testing.T) {
 	p := NewProjection()
 	p.MergeFrom(def, BaseLayerOrigin)
 
-	// No external MCP: publishing runs through the built-in Ops Bot on the
-	// official API, so the scene must not project a third-party server.
+	// No external MCP: publishing follows the official API / 后台导出 path, so
+	// the scene must not project a third-party server.
 	assert.Empty(t, p.MCPNames, "the WeChat scene must not require an external MCP")
 	assert.Empty(t, doc.MCP, "the WeChat scene declares no MCP servers")
 
@@ -51,8 +51,8 @@ func TestWechatMPScene_Projects(t *testing.T) {
 	assert.True(t, promptIDs["wechat-mp-compliance"], "compliance red-line prompt missing")
 	assert.True(t, promptIDs["wechat-mp-scheduling-notify"], "scheduling/notify guidance prompt missing")
 
-	// No scene-level credential: AppID/AppSecret are account-level credentials
-	// entered through the Ops Bot link, never declared in the scene.
+	// No scene-level credential: AppID/AppSecret are supplied by the user and
+	// never declared in the scene.
 	assert.Empty(t, def.RequiredCredentials, "the WeChat scene declares no credential slots")
 
 	// Single-agent no_repo focus: cross-agent + agent-facing harness tools hidden.

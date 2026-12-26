@@ -1,0 +1,147 @@
+# 通用 Bot 运维手册
+
+适用于设计文档 `docs/superpowers/specs/2026-12-23-niuniu-bot-design.md` 定义的 Owner 级通用 Bot（Phase 0–5）。所有接口走现有认证与 Owner 隔离（个人版默认 auth off，仍按 owner 过滤）；跨 Owner 访问 Bot 及子资源一律返回 404/403。
+
+可观测性、安全审计、Kill switch 与紧急止损另有专项手册：`docs/operations/bot-observability-safety-runbook.md`。
+
+## 1. 资产与数据模型
+
+| 概念 | 表 / 存储 | 说明 |
+|---|---|---|
+| Bot | `bots` | 归属 Owner；`status` 为 `active` / `paused` / `archived`；`settings` 存非敏感配置（模型、语言、初始 SOUL 等） |
+| 主对话 | `bots.main_workspace_id` → `workspaces` | 每个 Bot 唯一、`issue_id IS NULL` 的隐藏 workspace，不出现在普通会话列表和项目工作区列表 |
+| 项目关联 | `bot_projects` | Bot ↔ 项目多对多；每个 Bot 最多一个默认项目（`idx_bot_projects_one_default`） |
+| 任务 | `bot_tasks` | `task_type`: `agent` / `terminal`；`source`: `user` / `bot` / `automation` / `im`；绑定唯一 workspace |
+| Run | `bot_runs` | `project_id NOT NULL`；记录触发来源、状态、成本、token、`asset_version_digest`、`trace_id` |
+| 记忆 | `bot_memories`、`bot_memory_versions` | `scope`: `bot` / `project` / `user` / `run`；敏感值拒绝写入，只允许凭据引用 |
+| 运营层资产 | `bot_assets`、`bot_asset_versions` | `soul_learned` / `skill` / `sop` / `working_policy` / `prompt_template` / `automation_draft` / `ops_config`；`soul_core` 锁定且仅 Owner 可编辑 |
+| 自动化 | `bot_automations`、`bot_automation_runs` | 定时 / 事件 / Webhook / 手动触发；幂等键、频率/并发/预算限制 |
+| IM 绑定 | `bot_chat_bindings` | 复用现有 `im_bot_channels`；`purpose`: `main` / `task` / `notify` |
+| Connector | `bot_connectors` | `kind`: `integration` / `mcp` / `credential_proxy`；仅存 `credential_ref` 引用与最小权限操作白名单 |
+| 安全控制 | `bot_safety_controls` | Owner 级 Kill switch（覆盖该 Owner 全部 Bot / 自动化） |
+| 审计 | `bot_audit_events` | 只追加（UPDATE 恒定拒绝；Bot 存在时 DELETE 拒绝），所有变更与拒绝尝试均记录 |
+
+Ops Bot 相关表与入口已硬删除（`ops_bots` 等五张表与 `im_bot_chats.ops_bot_id`），不迁移数据。升级清理由一次性迁移 `server/internal/migration/drop_legacy_ops_tables.go` 完成（幂等、按驱动处理）。
+
+## 2. 日常操作
+
+### 2.1 Bot 生命周期
+
+- 列表 / 创建 / 查询 / 更新 / 删除：`GET/POST /api/bots`、`GET/PATCH/DELETE /api/bots/:id`。
+- 创建时自动创建唯一主对话隐藏 workspace；删除 Bot 级联清理项目关联、任务、Run、记忆、资产、自动化、绑定、Connector 与会话审计（`ON DELETE CASCADE`）。
+- 点击 Bot 默认打开主对话：`POST /api/bots/:id/main/open`；重置上下文 `POST /api/bots/:id/main/reset` 只清理活动 session id，保留全部历史消息。
+- 主对话 workspace 拒绝绑定仓库与终端连接（`BOT_MAIN_WORKSPACE_BOUNDARY`）。
+- 主对话可在上下文栏选择“当前项目上下文”，持久化在 `settings.context_project_id`，用于从主对话新建任务时的默认项目；项目改动仍需转为项目任务执行。
+- `settings` 中敏感键名（`api_key`、`password`、`token` 等）与敏感值（`sk-`、`ghp_`、`Bearer ...`、`password=...` 等）均被拒绝（`SENSITIVE_SETTING_NOT_ALLOWED`）。
+
+### 2.2 项目解析
+
+每次任务与 Run 必须解析到一个项目，顺序为：**显式指定 → 自动化 / IM 绑定默认项目 → Bot 默认项目 → 澄清**。无法解析时返回 `409 PROJECT_CLARIFICATION_REQUIRED`（`resolution.needs_clarification=true`，不创建可执行 Run）；无项目的 Terminal 任务必须显式使用 `sandbox=true` 的 Bot 受控沙箱目录。
+
+### 2.3 任务
+
+- 列表 / 创建 / 查询 / 更新 / 删除：`GET/POST /api/bots/:id/tasks`、`GET/PATCH/DELETE /api/bots/:id/tasks/:taskId`。
+- Agent 任务：复用标准对话 workspace，可多轮对话、审批、继续执行；`project_id` 通常必填。
+- Terminal 任务：只复用终端 workspace，不启动 Agent（`TERMINAL_TASK_AGENT_DISABLED`）；可绑定项目 worktree，或使用 Bot 沙箱目录；拒绝任意宿主机路径（`WORKSPACE_PATH_NOT_ALLOWED`）。
+- 任务可关联 `issue_id`（必须属于同一项目，否则 `ISSUE_PROJECT_MISMATCH`）。
+- 可见性：任务始终出现在 Bot 任务列表；绑定项目的任务同时出现在 `GET /api/projects/:id/bot-tasks`，两侧指向同一 workspace，状态实时同步。
+- 归档 / 恢复：`POST /api/bots/:id/tasks/:taskId/archive|restore`；删除任务保留既有 Run 记录与审计。Bot 不能静默删除用户任务。
+
+### 2.4 记忆
+
+- 增删改查：`GET/POST /api/bots/:id/memories`、`GET/PATCH/DELETE /api/bots/:id/memories/:memoryId`。
+- 作用域：`bot`（scope_id=0）、`project`（项目 ID）、`user`（Owner ID）、`run`（Run ID）。写入按作用域计数、去重（规范化内容哈希）、支持覆盖链（`supersedes_id`）、过期时间与过期标记。
+- 检索：`POST /api/bots/:id/memory-retrieve`；Context Assembler：`POST /api/bots/:id/context/assemble`，注入顺序为 SOUL-core → SOUL-learned → 相关记忆 → 任务说明 → 工作 Policy → 允许的工具 / Connector，并按 token 预算裁剪。
+- 主对话只加载 `bot` + `user` 作用域；任务加载 `bot` + 对应 `project`；Run 额外加载 `run` 作用域；新建 Run 不继承旧 Run 临时记忆。
+- `core` 记忆受保护（`BOT_MEMORY_PROTECTED`）；删除用户记忆需 `confirm=true`（`BOT_MEMORY_CONFIRM_REQUIRED`）；敏感内容写入返回 `BOT_MEMORY_SENSITIVE`，绕过写入的敏感行在检索时也会被跳过。
+- Memory Upkeep：`POST /api/bots/:id/memory-upkeep/run`（无工具权限，只做过期、去重、合并）；版本列表 / 详情 / diff / Undo：`GET /api/bots/:id/memory-versions`、`GET .../:versionId/diff`、`POST .../:versionId/undo`。Undo 生成新版本，不删除历史。后台每 24 小时自动执行一次定时 Upkeep（首次在启动后一个周期触发，跳过 `paused` / `archived` Bot 与 Kill switch 生效的 Owner）。
+
+### 2.5 自进化资产与策略门禁
+
+- Owner 路径：`GET/POST /api/bots/:id/assets`、`GET/PATCH /api/bots/:id/assets/:assetId`、`POST .../rollback`；`soul_core` 仅 Owner 可创建/编辑（`locked=true`），Bot 修改返回 `BOT_ASSET_LOCKED`。
+- Bot 自修改唯一入口：`POST /api/internal/bots/:id/assets/modify`。必须携带进程内签发的短时（5 分钟）内部上下文 token（`X-Niuniu-Bot-Internal-Context`，绑定 Owner / Bot / Run / 来源）；缺失或伪造返回 `BOT_ASSET_INTERNAL_CONTEXT_REQUIRED`。
+- 可用 `source_type`：`user_message`、`bot_reflection`、`task_result`、`automation_feedback`、`external_web`、`external_im`、`external_email`、`tool_output` 等。外部来源只能生成 `pending` 提案（202），Owner 通过 `GET /api/bots/:id/asset-versions/pending` 与 `POST /api/bots/:id/asset-versions/:versionId/approve|reject` 决策；Prompt Injection 形态内容（越权指令、提权字段等）直接拒绝（`BOT_ASSET_PRIVILEGE_ESCALATION`）。
+- 门禁规则：字段白名单 `{content, summary, name, description}`；敏感内容拒绝（`BOT_ASSET_SENSITIVE`）；核心/治理目标锁定；内容大小与修改频率限制（默认 60 次/小时，`BOT_ASSET_RATE_LIMITED`）；`base_version` 冲突返回 `409 BOT_ASSET_VERSION_CONFLICT`；配置 Eval 样例失败保留旧版本并返回 `422 BOT_ASSET_EVAL_FAILED`。
+- 回滚：`POST /api/bots/:id/assets/:assetId/rollback` 基于旧版本生成新版本，历史保留。
+- 审计：`GET /api/bots/:id/audit-events`、`GET /api/bots/:id/audit-events/:eventId`。记录 allowed / denied / pending 结果，且不包含明文凭据。
+
+### 2.6 自动化
+
+- 增删改查 / 启停：`/api/bots/:id/automations`；手动触发 `POST .../:automationId/trigger`；执行记录 `GET .../:automationId/runs`。
+- 触发：定时（`hourly` / `daily` / `weekdays` / `weekly` / `cron` / `rrule`，支持时区）注册到现有 Scheduler；事件通过 Event bus 分发（`issue` / `workspace` / `git` / `schedule` / `webhook` / `im` / `integration` 类别，支持 `category.*` 与 `*`）；Webhook 事件来自既有 IM/Integration Webhook 入口；手动触发支持 `idempotency_key` 去重。
+- 动作：`create_task`（Agent/Terminal）、`send_main_message`、`send_im_notification`、`send_im_approval`、`call_skill`、`call_connector`、`update_ops_draft`。能力调用受 `allowed_tools` / `allowed_connectors` 与 Connector 授权约束，未授权返回 `403 BOT_AUTOMATION_CAPABILITY_DENIED` 并记 blocked run。
+- 约束：目标项目无法解析时阻断并给出 `hint`（`BOT_AUTOMATION_NO_PROJECT`）；频率 / 并发 / 预算限制对应 `rate_limited` / `concurrency_limited` / `budget_exceeded`；启用 / 停用 / 全部停止（`POST /api/bots/:id/automations/stop-all`）。
+- 自动化创建的任务进入 Bot 任务列表，`source=automation`，`source_ref=automation_run:<id>`。
+
+### 2.7 IM 绑定
+
+- 绑定管理：`/api/bots/:id/bindings`。用途：`main`（消息进入主对话）、`task`（按规则创建任务）、`notify`（只推送进展 / 审批 / 结果）。
+- 绑定可配置默认项目、allowlist（未授权 actor 消息被拒绝并推送权限提示 + 审计）、启停；重复绑定返回 `409 BOT_CHAT_BINDING_DUPLICATE`；不能绑定到其他 Owner 的渠道（`403 FORBIDDEN`）。
+- 入站项目解析顺序：显式指定（事件 metadata 或 `/project` 命令）→ 绑定默认项目 → Bot 默认项目 → 澄清；未通过 allowlist 的审批回调不会改变请求状态。
+- 审批卡片复用现有 ask-user 回调；跨 Owner 或其他 Bot 的审批 / 权限请求不可被本 Bot 绑定决定。
+- 凭据只存在 `im_bot_channels`，绑定接口与响应不回显渠道密钥。
+
+### 2.8 Connector 与 Skill
+
+- Connector：`/api/bots/:id/connectors`，支持 `integration`（必须指向已启用 provider）、`mcp`、`credential_proxy`（必须带凭据引用）。操作白名单必填且禁止通配符；`credential_ref` 只接受 `credential:` / `external_credential:` / `vault:` 等引用格式，拒绝明文密钥；数字型凭据引用校验 Owner 归属（`403 BOT_CONNECTOR_CREDENTIAL_DENIED`）与 provider 匹配；`metadata` 不得含密钥。
+- 调用：`POST /api/bots/:id/connector-call`，敏感操作（写 / 删除 / 凭据 / 配置变更等，或 `approval_mode=always`）进入审批（`202 pending_approval`）；未授权操作 `403 BOT_POLICY_DENIED`；审批请求 ID 不合法或重复使用返回 `403 BOT_APPROVAL_INVALID`；外部内容不能触发治理类操作（`BOT_POLICY_DENIED`）。工具调用：`POST /api/bots/:id/tool-call`。
+- 外部内容与工具结果统一包装为 untrusted data，按 key 与值模式脱敏（`[REDACTED]`），不进入系统指令或权限判断。
+- Skill：`/api/bots/:id/skills` 生命周期：创建、校验（`/validate`）、测试（`/test`，支持输入渲染与 eval_cases）、更新（版本自增）、版本列表（`/versions`）、回滚（`/rollback`）、启停（`/enable` / `/disable`）；调用 `POST /api/bots/:id/skill-call` 需 `allowed_tools` 授予 `skill:<key>`，项目作用域 Skill 需匹配 `project_id`。Bot 自建 Skill 同样走内部上下文与策略门禁，外部来源仅生成 pending 提案。
+
+## 3. 可观测性与应急
+
+- 统计：`GET /api/bots/:id/stats`（成功率、耗时、成本、token、失败原因、项目维度）。
+- 自修改评估：`GET /api/bots/:id/evaluation?window_days=7`（Eval、记忆命中、回滚次数、异常告警、`health`）。
+- 安全审计视图：`GET /api/bots/:id/security-audit`（越权、外部注入、权限/凭据变更、审批绕过、任务/配置变更、应急控制、其他）。
+- 应急控制：`kill-switch`、`pause`、`resume`、`automations/stop-all`、`emergency-rollback`，均写入审计。详见 `docs/operations/bot-observability-safety-runbook.md`。
+
+## 4. 安全基线
+
+- 凭据：只存引用（`credential_ref` / `credential:<id>`），不落 settings、记忆、资产、对话上下文、审计与日志；外部内容按模式及敏感字段名脱敏。
+- 外部注入：外部网页 / IM / 邮件 / 工具结果只能作为数据；配置写入必须经签名内部上下文 + 策略门禁，外部来源仅生成待审批提案。
+- 隔离：所有 Bot 及子资源按 Owner 过滤；跨 Owner 读写返回 404；跨 Owner 关联项目 / 渠道 / 凭据返回 403。
+- 审批：敏感操作必须存在有效、未使用、归属一致的审批请求，否则拒绝并记入 `approval_bypass_attempt`。
+- 审计：`bot_audit_events` 只追加，SQLite 通过触发器、PostgreSQL 通过触发器函数强制；Bot 删除级联清理时仍允许。
+
+## 5. 数据库与升级验证
+
+- 双 schema：`server/internal/store/schema.sql` 与 `schema_postgres.sql` 必须同步；`make schema-diff` 必须输出 `OK: no table-level drift detected between SQLite and PostgreSQL schemas`。
+- 升级迁移测试：`server/internal/store/bot_schema_test.go`（SQLite 预 Bot 数据库升级后表、索引、触发器、约束与旧数据保留）。
+- PostgreSQL 验证：`server/internal/store/bot_schema_pg_test.go` 提供静态契约检查（双 schema 一致性、Bot 表/约束/延迟 FK/审计触发器、Ops 表已移除）与真实 PG 约束集成测试（需要 Docker 或 `NIUNIU_TEST_PG_DSN`，否则自动跳过）。
+- 迁移注意：迁移新增列的索引写在 `migrate.go`，不要写入 schema 文件；所有 SQL 注释使用 ASCII。
+
+## 6. 验证命令
+
+```bash
+make schema-diff
+cd server && go test ./internal/service/ -run 'TestBot' -count=1
+cd server && go test ./internal/api/ -run 'TestBot' -count=1
+cd server && go test ./internal/store/ ./internal/migration/ -count=1
+cd server/web && NODE_OPTIONS=--no-experimental-webstorage pnpm test:run
+cd server/web && pnpm lint && pnpm build
+```
+
+端到端与回归测试：
+
+- 全链路：`server/internal/api/bot_full_chain_e2e_test.go`（Bot → 主对话 → 多项目 → Agent/Terminal 任务 → 记忆 → 自进化与回滚 → 自动化 → IM → Connector/Skill → 审计与 Kill switch）。
+- 安全回归：`server/internal/api/bot_security_regression_e2e_test.go`、`server/internal/service/bot_security_logging_test.go`。
+- Phase 1–4 专项：`bot_e2e_test.go`、`bot_memory_e2e_test.go`、`bot_memory_upkeep_e2e_test.go`、`bot_asset_e2e_test.go`、`bot_automation_e2e_test.go`、`bot_binding_e2e_test.go`、`bot_connector_skill_e2e_test.go`、`bot_observability_e2e_test.go`。
+
+## 7. 常见错误码与处理
+
+| 错误码 | 含义 | 处理 |
+|---|---|---|
+| `PROJECT_CLARIFICATION_REQUIRED` | 无法解析目标项目 | 在请求显式指定 `project_id`，或配置默认项目 / 绑定默认项目 |
+| `WORKSPACE_PATH_NOT_ALLOWED` | 试图传入宿主机路径 | 使用项目 worktree 或 `sandbox=true` 的 Bot 沙箱 |
+| `TERMINAL_TASK_AGENT_DISABLED` | 试图在 Terminal 任务启动 Agent | Terminal 任务由用户手工执行 |
+| `BOT_MEMORY_SENSITIVE` / `BOT_ASSET_SENSITIVE` / `BOT_CONNECTOR_SENSITIVE` / `SENSITIVE_SETTING_NOT_ALLOWED` | 内容含疑似凭据 | 改用凭据引用（`credential:` / `vault:`） |
+| `BOT_ASSET_INTERNAL_CONTEXT_REQUIRED` | 内部配置 API 缺少或伪造 token | 仅由进程内运行时签发短时上下文 token |
+| `BOT_ASSET_LOCKED` / `BOT_ASSET_PRIVILEGE_ESCALATION` | 修改锁定核心或提权字段 | Bot 不可修改核心层与权限；由 Owner 显式操作 |
+| `BOT_ASSET_VERSION_CONFLICT` | 基于旧版本并发写入 | 重新读取当前版本后以新 `base_version` 提交 |
+| `BOT_ASSET_EVAL_FAILED` | 回归样例未通过 | 保留旧版本，修正内容后重试 |
+| `BOT_ASSET_RATE_LIMITED` | 自修改超出频率限制 | 稍后重试或提高上限前先人工确认 |
+| `BOT_POLICY_DENIED` / `BOT_APPROVAL_INVALID` | 未授权或审批无效 / 被绕过 | 检查 `allowed_tools` / `allowed_connectors` / Connector 授权与审批请求归属 |
+| `BOT_KILL_SWITCH_ENABLED` | Owner 级 Kill switch 生效 | 确认事故处置完成后关闭 Kill switch |
+| `BOT_MEMORY_PROTECTED` / `BOT_MEMORY_CONFIRM_REQUIRED` | 核心记忆受保护 / 删除用户记忆需确认 | 由 Owner 操作并传入 `confirm=true` |
+| `BOT_AUTOMATION_NO_PROJECT` / `BOT_AUTOMATION_CAPABILITY_DENIED` | 自动化无目标项目 / 能力未授权 | 设置项目或补授权后重新启用 |
+| `BOT_AUTOMATION_RATE_LIMITED` / `CONCURRENCY_LIMITED` / `BUDGET_EXCEEDED` | 自动化触发受限 | 调整 `limits` 或等待窗口结束 |

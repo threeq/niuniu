@@ -274,8 +274,8 @@ func (s *ExternalCredentialService) GetBoundByID(ctx context.Context, id int64) 
 
 // GetByAlias loads one credential by (owner, user, provider, alias) and
 // returns the decoded form. Server-side callers that act on behalf of a
-// specific account (the Ops Bot runtime) use it to select that account's
-// credential without going through a project source binding.
+// specific account use it to select that account's credential without going
+// through a project source binding.
 func (s *ExternalCredentialService) GetByAlias(
 	ctx context.Context, owner OwnerRef, userID int64,
 	provider integration.ProviderName, alias string,

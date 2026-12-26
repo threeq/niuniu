@@ -864,6 +864,12 @@ func Migrate(db *sql.DB) {
 	// so the old→new enum chain stays incremental.
 	migrateAllowDshCLIType(db)
 
+	// Repair pass: some upgraded DBs can be left on an older enum (e.g. the
+	// 4-value omp-only CHECK) when an earlier marker-gated widening skipped or
+	// failed, and marker state alone cannot heal them. Inspect the actual
+	// constraint DDL and widen directly to the full supported set.
+	migrateRepairCLITypeEnums(db)
+
 	// 2026-08-12 KB first-class citizen: admit 'mcp' to knowledge_bases.source_kind
 	// so an external knowledge-base MCP endpoint can be a KB source kind (managed
 	// in the unified KB list) instead of a hand-configured scene MCP server.
@@ -892,10 +898,10 @@ func Migrate(db *sql.DB) {
 		slog.Warn("email poll state index creation failed", "error", err)
 	}
 
-	// 2026-11-07 Ops Bot (Epic #788): retrofit chat routing and approval kind
-	// columns. The five ops_* tables are created by schema.sql on every startup.
-	if err := migrateOpsBot(db); err != nil {
-		slog.Warn("ops bot migration failed", "error", err)
+	// 2026-11-07 ask-user request kind/metadata: retrofit the columns onto
+	// existing DBs.
+	if err := migrateAskUserRequestKind(db); err != nil {
+		slog.Warn("ask-user request kind migration failed", "error", err)
 	}
 
 	// 2026-11-19 Shared model library + usage budget: the three tables are
@@ -903,6 +909,116 @@ func Migrate(db *sql.DB) {
 	// live here per the rule that indexes on tables added to existing DBs are
 	// created during migration.
 	migrateModels(db)
+
+	// Generic bots (design 2026-12-23 section 10.1): the four tables are created
+	// by schema.sql / schema_postgres.sql on every startup; ensure their indexes
+	// on existing DBs too.
+	migrateBots(db)
+}
+
+// migrateBots ensures the Bot tables' indexes exist on upgraded databases. The
+// bots / bot_projects / bot_tasks / bot_runs tables themselves are created by
+// the schema files (CREATE TABLE IF NOT EXISTS) before Migrate runs, so this
+// pass is idempotent on fresh installs and upgrades alike.
+func migrateBots(db *sql.DB) {
+	indexes := []string{
+		`CREATE INDEX IF NOT EXISTS idx_bots_owner ON bots(owner_type, owner_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_projects_project ON bot_projects(project_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_projects_one_default ON bot_projects(bot_id) WHERE is_default = 1`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_tasks_bot_activity ON bot_tasks(bot_id, last_activity_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_tasks_project_activity ON bot_tasks(project_id, last_activity_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_runs_bot_created ON bot_runs(bot_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_runs_task ON bot_runs(task_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_runs_project_created ON bot_runs(project_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_runs_trace ON bot_runs(trace_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_memories_scope ON bot_memories(bot_id, scope, scope_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_memories_dedup ON bot_memories(bot_id, scope, scope_id, dedup_key)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_memories_superseded ON bot_memories(superseded_by)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_memories_owner ON bot_memories(owner_type, owner_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_assets_bot_kind ON bot_assets(bot_id, kind)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_assets_owner ON bot_assets(owner_type, owner_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_asset_versions_asset ON bot_asset_versions(asset_id, version DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_asset_versions_bot ON bot_asset_versions(bot_id, created_at DESC)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_asset_versions_applied ON bot_asset_versions(asset_id, version) WHERE status = 'applied'`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_audit_events_bot ON bot_audit_events(bot_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_audit_events_owner ON bot_audit_events(owner_type, owner_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_memory_versions_bot ON bot_memory_versions(bot_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_bot ON bot_chat_bindings(bot_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_channel ON bot_chat_bindings(channel_id, external_chat_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_connectors_bot ON bot_connectors(bot_id)`,
+	}
+	for _, stmt := range indexes {
+		if _, err := execMigration(db, stmt); err != nil {
+			slog.Warn("bot table index creation failed", "error", err)
+		}
+	}
+	// The append-only audit triggers also exist in the schema files for fresh
+	// installs; create them here for databases created before this migration.
+	if Driver == "postgres" {
+		stmts := []string{
+			`CREATE OR REPLACE FUNCTION bot_audit_events_append_only() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF OLD.asset_id IS NOT NULL AND NEW.asset_id IS NULL
+           AND NEW.id = OLD.id AND NEW.bot_id = OLD.bot_id
+           AND NEW.owner_type = OLD.owner_type AND NEW.owner_id = OLD.owner_id
+           AND NEW.event_type = OLD.event_type AND NEW.actor = OLD.actor
+           AND NEW.source_type = OLD.source_type AND NEW.source_ref = OLD.source_ref
+           AND NEW.asset_kind = OLD.asset_kind AND NEW.asset_key = OLD.asset_key
+           AND NEW.version = OLD.version AND NEW.outcome = OLD.outcome
+           AND NEW.reason = OLD.reason AND NEW.details = OLD.details
+           AND NEW.created_at = OLD.created_at THEN
+            RETURN NEW;
+        END IF;
+        RAISE EXCEPTION 'bot_audit_events is append-only';
+    END IF;
+    IF TG_OP = 'DELETE' AND NOT EXISTS (SELECT 1 FROM bots WHERE id = OLD.bot_id) THEN
+        RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'bot_audit_events is append-only';
+END;
+$$ LANGUAGE plpgsql`,
+			`DROP TRIGGER IF EXISTS trg_bot_audit_events_append_only ON bot_audit_events`,
+			`CREATE TRIGGER trg_bot_audit_events_append_only
+BEFORE UPDATE OR DELETE ON bot_audit_events
+FOR EACH ROW EXECUTE FUNCTION bot_audit_events_append_only()`,
+		}
+		for _, stmt := range stmts {
+			if _, err := execMigration(db, stmt); err != nil {
+				slog.Warn("bot audit trigger creation failed", "error", err)
+			}
+		}
+		return
+	}
+	triggers := []string{
+		`CREATE TRIGGER IF NOT EXISTS trg_bot_audit_events_no_update
+BEFORE UPDATE ON bot_audit_events
+WHEN NOT (
+    OLD.asset_id IS NOT NULL AND NEW.asset_id IS NULL
+    AND OLD.id = NEW.id AND OLD.bot_id = NEW.bot_id
+    AND OLD.owner_type = NEW.owner_type AND OLD.owner_id = NEW.owner_id
+    AND OLD.event_type = NEW.event_type AND OLD.actor = NEW.actor
+    AND OLD.source_type = NEW.source_type AND OLD.source_ref = NEW.source_ref
+    AND OLD.asset_kind = NEW.asset_kind AND OLD.asset_key = NEW.asset_key
+    AND OLD.version = NEW.version AND OLD.outcome = NEW.outcome
+    AND OLD.reason = NEW.reason AND OLD.details = NEW.details
+    AND OLD.created_at = NEW.created_at
+)
+BEGIN
+    SELECT RAISE(ABORT, 'bot_audit_events is append-only');
+END`,
+		`CREATE TRIGGER IF NOT EXISTS trg_bot_audit_events_no_delete
+BEFORE DELETE ON bot_audit_events
+WHEN EXISTS (SELECT 1 FROM bots WHERE id = OLD.bot_id)
+BEGIN
+    SELECT RAISE(ABORT, 'bot_audit_events is append-only');
+END`,
+	}
+	for _, stmt := range triggers {
+		if _, err := execMigration(db, stmt); err != nil {
+			slog.Warn("bot audit trigger creation failed", "error", err)
+		}
+	}
 }
 
 // migrateModels retrofits the DSH model-window columns onto existing models
@@ -927,17 +1043,12 @@ func migrateModels(db *sql.DB) {
 	}
 }
 
-// migrateOpsBot retrofits the Ops Bot columns onto existing databases (design
-// 2026-11-06 §11.4). The five new tables are created by schema.sql /
-// schema_postgres.sql on every startup (CREATE TABLE IF NOT EXISTS), so only
-// the columns added to pre-existing tables need handling here.
-//
-// Defaults preserve current behavior: legacy ask-user rows read back as
-// kind='agent_question' with an empty metadata object. No CHECK is added to
-// these migration columns (SQLite cannot add one via ALTER TABLE), and fresh
-// DBs get none either, so both paths stay equivalent.
-func migrateOpsBot(db *sql.DB) error {
-	addColumnIfNotExists(db, "im_bot_chats", "ops_bot_id", fkType())
+// migrateAskUserRequestKind retrofits the ask-user kind/metadata columns onto
+// existing databases. Defaults preserve current behavior: legacy ask-user rows
+// read back as kind='agent_question' with an empty metadata object. No CHECK is
+// added to these migration columns (SQLite cannot add one via ALTER TABLE), and
+// fresh DBs get none either, so both paths stay equivalent.
+func migrateAskUserRequestKind(db *sql.DB) error {
 	addColumnIfNotExists(db, "agent_ask_user_requests", "kind", "TEXT NOT NULL DEFAULT 'agent_question'")
 	addColumnIfNotExists(db, "agent_ask_user_requests", "metadata_json", "TEXT NOT NULL DEFAULT '{}'")
 
@@ -1632,11 +1743,18 @@ func migrateAllowMcpKBSource(db *sql.DB) {
 	slog.Info("migrateAllowMcpKBSource: knowledge_bases.source_kind CHECK widened for 'mcp'")
 }
 
-// rebuildSQLiteWidenCheck rebuilds a single SQLite table with oldEnum replaced by
-// newEnum inside its stored CREATE TABLE DDL, preserving all columns/constraints
-// (only the enum literal changes) and recreating its indexes. It is a marker-less
-// step; the caller owns the migration marker. Returns nil when the table is
-// missing or already widened (so the caller can proceed and mark applied).
+const allCliTypeEnum = "('claude','codex','qwen','omp','goose','cursor','niuniu','dsh')"
+
+// rebuildSQLiteWidenCheck rebuilds a single SQLite table with oldEnum replaced
+// by newEnum inside its stored CREATE TABLE DDL, preserving all columns and
+// constraints (only the enum literal changes) and recreating its indexes.
+// It is a marker-less step; the caller owns the migration marker. Returns nil
+// when the table is missing or already widened.
+//
+// SQLite rewrites the stored DDL after ALTER TABLE ... RENAME TO with the
+// table name quoted (CREATE TABLE "workspaces" ...), so the new-table rename
+// below must match optional quotes; a naive "CREATE TABLE workspaces" replace
+// silently leaves the old name and the CREATE then fails on every retry.
 func rebuildSQLiteWidenCheck(db *sql.DB, table, oldEnum, newEnum string) error {
 	var ddl string
 	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&ddl); err != nil {
@@ -1650,8 +1768,22 @@ func rebuildSQLiteWidenCheck(db *sql.DB, table, oldEnum, newEnum string) error {
 		return nil
 	}
 	newDDL := strings.Replace(ddl, oldEnum, newEnum, 1)
-	newName := table + "_omp_new"
-	newDDL = strings.Replace(newDDL, "CREATE TABLE "+table, "CREATE TABLE "+newName, 1)
+	return rebuildSQLiteTableDDL(db, table, newDDL)
+}
+
+// rebuildSQLiteTableDDL replaces a SQLite table using the supplied CREATE
+// TABLE statement (which must name the table exactly as `table`), copying all
+// rows and recreating indexes. FK enforcement is disabled on the same pinned
+// *sql.Conn that runs the transaction: PRAGMA foreign_keys is per connection,
+// so issuing it on the *sql.DB pool can land on a different connection and
+// make DROP TABLE fail with FK violations on populated DBs.
+func rebuildSQLiteTableDDL(db *sql.DB, table, newDDL string) error {
+	nameRe := regexp.MustCompile(`(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["` + "`" + `]?` + regexp.QuoteMeta(table) + `["` + "`" + `]?`)
+	if !nameRe.MatchString(newDDL) {
+		return fmt.Errorf("rebuild %s: CREATE TABLE statement for %s not found", table, table)
+	}
+	newName := table + "_cli_widen_new"
+	newDDL = nameRe.ReplaceAllString(newDDL, "CREATE TABLE "+newName)
 
 	// Preserve indexes.
 	type idx struct{ name, sql string }
@@ -1670,16 +1802,24 @@ func rebuildSQLiteWidenCheck(db *sql.DB, table, oldEnum, newEnum string) error {
 	}
 	rows.Close()
 
-	if _, err := db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
-		return err
-	}
-	defer db.Exec(`PRAGMA foreign_keys = ON`) //nolint:errcheck
-
-	tx, err := db.Begin()
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
 	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return err
+	}
+	defer conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`) //nolint:errcheck
+
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	// Drop any stale scratch table left by an interrupted manual attempt.
 	stmts := []string{
+		`DROP TABLE IF EXISTS ` + newName,
 		newDDL,
 		`INSERT INTO ` + newName + ` SELECT * FROM ` + table,
 		`DROP TABLE ` + table,
@@ -1697,10 +1837,83 @@ func rebuildSQLiteWidenCheck(db *sql.DB, table, oldEnum, newEnum string) error {
 			return err
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return err
+	return tx.Commit()
+}
+
+// migrateRepairCLITypeEnums checks the live cli_type / default_cli_type CHECK
+// constraints and widens them to the full supported enum. Unlike the
+// incremental chain above it does not depend on old→new enum literals or
+// migration markers, so databases left on an older constraint (for example the
+// 4-value omp-only CHECK) are healed on the next startup.
+func migrateRepairCLITypeEnums(db *sql.DB) {
+	if Driver == "postgres" {
+		repairPostgresCLITypeConstraint(db, "workspaces", "workspaces_cli_type_check", "cli_type")
+		repairPostgresCLITypeConstraint(db, "projects", "projects_default_cli_type_check", "default_cli_type")
+		return
 	}
-	return nil
+	for _, table := range []string{"workspaces", "projects"} {
+		if err := widenSQLiteCLITypeCheck(db, table, allCliTypeEnum); err != nil {
+			slog.Warn("migrateRepairCLITypeEnums (sqlite): repair failed", "table", table, "error", err)
+		}
+	}
+}
+
+func repairPostgresCLITypeConstraint(db *sql.DB, table, constraint, column string) {
+	var def string
+	err := db.QueryRow(`SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2`, table, constraint).Scan(&def)
+	if err == nil && strings.Contains(def, "'claude'") && strings.Contains(def, "'codex'") &&
+		strings.Contains(def, "'qwen'") && strings.Contains(def, "'omp'") &&
+		strings.Contains(def, "'goose'") && strings.Contains(def, "'cursor'") &&
+		strings.Contains(def, "'niuniu'") && strings.Contains(def, "'dsh'") {
+		return // already admits every engine
+	}
+	if err != nil && !strings.Contains(err.Error(), "no rows") {
+		slog.Warn("migrateRepairCLITypeEnums (pg): read constraint failed", "table", table, "error", err)
+		return
+	}
+	stmts := []string{
+		fmt.Sprintf(`ALTER TABLE %s DROP CONSTRAINT IF EXISTS %s`, table, constraint),
+		fmt.Sprintf(`ALTER TABLE %s ADD CONSTRAINT %s CHECK (%s IN %s)`, table, constraint, column, allCliTypeEnum),
+	}
+	for _, s := range stmts {
+		if _, err := db.Exec(s); err != nil {
+			slog.Warn("migrateRepairCLITypeEnums (pg): step failed", "table", table, "error", err)
+			return
+		}
+	}
+	slog.Info("migrateRepairCLITypeEnums: widened cli_type CHECK", "table", table)
+}
+
+var cliTypeCheckRe = regexp.MustCompile(`(?i)\b((?:default_)?cli_type)\s+IN\s*\([^)]*\)`)
+
+// widenSQLiteCLITypeCheck rewrites every cli_type-style enum CHECK in a table's
+// stored DDL to fullEnum when it is narrower. Tables whose cli_type column was
+// added via ALTER (no CHECK) are left untouched.
+func widenSQLiteCLITypeCheck(db *sql.DB, table, fullEnum string) error {
+	var ddl string
+	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&ddl); err != nil {
+		return nil // table missing
+	}
+	matches := cliTypeCheckRe.FindAllStringSubmatch(ddl, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	changed := false
+	newDDL := cliTypeCheckRe.ReplaceAllStringFunc(ddl, func(m string) string {
+		sub := cliTypeCheckRe.FindStringSubmatch(m)
+		if len(sub) < 2 {
+			return m
+		}
+		repl := sub[1] + " IN " + fullEnum
+		if repl != m {
+			changed = true
+		}
+		return repl
+	})
+	if !changed {
+		return nil
+	}
+	return rebuildSQLiteTableDDL(db, table, newDDL)
 }
 
 // migrateIMBotOnboardingTokens creates the im_bot_onboarding_tokens table on

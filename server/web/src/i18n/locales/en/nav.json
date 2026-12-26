@@ -11,8 +11,7 @@
     "knowledgeBases": "Knowledge bases",
     "scenes": "Scenes",
     "harness": "Harness",
-    "agents": "Agents",
-    "ops": "Ops"
+    "agents": "Agents"
   },
   "actions": {
     "menu": "Menu",

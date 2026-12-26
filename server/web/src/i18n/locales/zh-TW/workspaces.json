@@ -1314,5 +1314,15 @@
     "chatPlaceholder": "輸入訊息，與該會話的 AI 助手對話…",
     "chatSend": "傳送",
     "chatSendFailed": "傳送失敗，請重試"
+  },
+  "terminalPanel": {
+    "title": "終端",
+    "connected": "已連線",
+    "reconnecting": "重連中…",
+    "disconnected": "未連線",
+    "reconnect": "重連",
+    "restart": "重啟",
+    "restartFailed": "重啟終端失敗",
+    "reconnected": "已重新連線"
   }
 }

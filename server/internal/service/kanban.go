@@ -1368,7 +1368,29 @@ func (s *KanbanService) CreateIssue(ctx context.Context, columnID int64, title, 
 		}
 	}
 	s.activitySvc.LogCreated(ctx, issue.ID, "")
+	projectID := int64(0)
+	if col, cerr := s.q.GetColumn(ctx, columnID); cerr == nil {
+		projectID = col.ProjectID
+	}
+	s.publishIssueAutomationEvent(ctx, event.EventIssueCreated, issue.ID, projectID, map[string]any{"title": issue.Title})
 	return s.loadIssueDetail(ctx, issue.ID)
+}
+
+func (s *KanbanService) publishIssueAutomationEvent(ctx context.Context, kind string, issueID, projectID int64, extra map[string]any) {
+	if s.eventBus == nil || issueID <= 0 {
+		return
+	}
+	payload := map[string]any{}
+	for k, v := range extra {
+		payload[k] = v
+	}
+	s.eventBus.Publish(event.NewAutomationEvent(kind, &event.AutomationEventData{
+		Kind:      kind,
+		ProjectID: projectID,
+		IssueID:   issueID,
+		SourceRef: fmt.Sprintf("%s:%d:%d", kind, issueID, time.Now().UnixNano()),
+		Payload:   payload,
+	}))
 }
 
 // UpdateIssue updates only the scalar fields of an issue. Assignees and
@@ -1442,6 +1464,11 @@ func (s *KanbanService) UpdateIssue(ctx context.Context, id int64, title, descri
 	if !goalUnchanged {
 		s.activitySvc.LogFieldChange(ctx, id, "goal_condition", old.GoalCondition, *goalCondition, author)
 	}
+	projectID := int64(0)
+	if col, cerr := s.q.GetColumn(ctx, old.ColumnID); cerr == nil {
+		projectID = col.ProjectID
+	}
+	s.publishIssueAutomationEvent(ctx, event.EventIssueUpdated, id, projectID, map[string]any{"title": title})
 
 	return s.loadIssueDetail(ctx, id)
 }
@@ -1553,7 +1580,13 @@ func (s *KanbanService) MoveIssueWithSource(ctx context.Context, issueID int64, 
 		})
 		return err
 	}
-	return s.moveIssueLegacy(ctx, issueID, targetColumnID, targetPosition, callerUserID)
+	if err := s.moveIssueLegacy(ctx, issueID, targetColumnID, targetPosition, callerUserID); err != nil {
+		return err
+	}
+	if col, cerr := s.q.GetColumn(ctx, targetColumnID); cerr == nil {
+		s.publishIssueAutomationEvent(ctx, event.EventIssueMoved, issueID, col.ProjectID, map[string]any{"column_id": targetColumnID})
+	}
+	return nil
 }
 
 // applyLifecycleReverseSync implements "Direction 2": when an Issue is dragged
@@ -1711,8 +1744,14 @@ func (s *KanbanService) DeleteIssue(ctx context.Context, id int64) error {
 	// Capture the parent before deletion so we can re-derive its type afterwards
 	// (it may have just lost its last child and should revert from Epic to task).
 	var parentID int64
-	if iss, err := s.q.GetIssue(ctx, id); err == nil && iss.ParentIssueID.Valid {
-		parentID = iss.ParentIssueID.Int64
+	projectID := int64(0)
+	if iss, err := s.q.GetIssue(ctx, id); err == nil {
+		if iss.ParentIssueID.Valid {
+			parentID = iss.ParentIssueID.Int64
+		}
+		if col, cerr := s.q.GetColumn(ctx, iss.ColumnID); cerr == nil {
+			projectID = col.ProjectID
+		}
 	}
 	if err := s.q.DeleteIssue(ctx, id); err != nil {
 		return err
@@ -1722,6 +1761,7 @@ func (s *KanbanService) DeleteIssue(ctx context.Context, id int64) error {
 			slog.Warn("syncIssueType after delete failed", "parent", parentID, "error", err)
 		}
 	}
+	s.publishIssueAutomationEvent(ctx, event.EventIssueDeleted, id, projectID, nil)
 	return nil
 }
 

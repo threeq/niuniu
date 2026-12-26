@@ -1,0 +1,585 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  botApi,
+  botAssetApi,
+  botAutomationApi,
+  botMemoryApi,
+  botObservabilityApi,
+  botSafetyApi,
+} from '@/lib/bot-api';
+import type {
+  BotEmergencyRollbackInput,
+  BotMemoryListParams,
+  BotSecurityAuditParams,
+  BotStatsParams,
+  CreateBotAutomationInput,
+  UpdateBotAutomationInput,
+  CreateBotInput,
+  CreateBotTaskInput,
+  UpdateBotInput,
+  UpdateBotTaskInput,
+} from '@/types/bot';
+
+const BOTS_KEY = ['bots'] as const;
+
+function botKey(botId: number | string) {
+  return ['bots', String(botId)] as const;
+}
+
+function botTasksKey(botId: number | string, includeArchived: boolean) {
+  return ['bot-tasks', String(botId), includeArchived ? 'all' : 'active'] as const;
+}
+
+export function useBots() {
+  return useQuery({
+    queryKey: ['bots'],
+    queryFn: () => botApi.list(),
+    retry: 1,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useBot(botId: number | string | undefined) {
+  return useQuery({
+    queryKey: botKey(botId ?? ''),
+    queryFn: () => botApi.get(botId!),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+export function useBotProjects(botId: number | string | undefined) {
+  return useQuery({
+    queryKey: ['bot-projects', String(botId ?? '')],
+    queryFn: () => botApi.listProjects(botId!),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+export function useBotTasks(
+  botId: number | string | undefined,
+  options: { includeArchived?: boolean; enabled?: boolean } = {},
+) {
+  const includeArchived = options.includeArchived ?? false;
+  return useQuery({
+    queryKey: botTasksKey(botId ?? '', includeArchived),
+    queryFn: () => botApi.listTasks(botId!, includeArchived),
+    enabled: (botId !== undefined && botId !== '') && options.enabled !== false,
+    retry: 1,
+    refetchInterval: 15_000,
+  });
+}
+
+export function useBotTask(
+  botId: number | string | undefined,
+  taskId: number | string | undefined,
+) {
+  return useQuery({
+    queryKey: ['bot-task', String(botId ?? ''), String(taskId ?? '')],
+    queryFn: () => botApi.getTask(botId!, taskId!),
+    enabled: botId !== undefined && botId !== '' && taskId !== undefined && taskId !== '',
+    retry: 1,
+    refetchInterval: 10_000,
+  });
+}
+
+export function useBotRuns(botId: number | string | undefined, taskId?: number | string) {
+  return useQuery({
+    queryKey: ['bot-runs', String(botId ?? ''), taskId !== undefined ? String(taskId) : 'all'],
+    queryFn: () => botApi.listRuns(botId!, taskId),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+export function useBotMainWorkspace(botId: number | string | undefined) {
+  return useQuery({
+    queryKey: ['bot-main', String(botId ?? '')],
+    queryFn: () => botApi.openMain(botId!),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useCreateBot() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateBotInput) => botApi.create(input),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: BOTS_KEY });
+    },
+  });
+}
+
+export function useUpdateBot(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateBotInput) => botApi.update(botId, input),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: BOTS_KEY });
+      qc.invalidateQueries({ queryKey: botKey(botId) });
+      qc.invalidateQueries({ queryKey: ['bot-main', String(botId)] });
+      qc.invalidateQueries({ queryKey: ['bot-projects', String(botId)] });
+    },
+  });
+}
+
+export function useDeleteBot() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (botId: number | string) => botApi.remove(botId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: BOTS_KEY });
+      qc.invalidateQueries({ queryKey: ['workspaces'] });
+    },
+  });
+}
+
+export function useAddBotProject(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ projectId, isDefault }: { projectId: number; isDefault?: boolean }) =>
+      botApi.addProject(botId, projectId, isDefault ?? false),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bot-projects', String(botId)] });
+      qc.invalidateQueries({ queryKey: botKey(botId) });
+      qc.invalidateQueries({ queryKey: BOTS_KEY });
+    },
+  });
+}
+
+export function useRemoveBotProject(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: number) => botApi.removeProject(botId, projectId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bot-projects', String(botId)] });
+      qc.invalidateQueries({ queryKey: botKey(botId) });
+      qc.invalidateQueries({ queryKey: BOTS_KEY });
+    },
+  });
+}
+
+export function useSetBotDefaultProject(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: number) => botApi.setDefaultProject(botId, projectId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bot-projects', String(botId)] });
+      qc.invalidateQueries({ queryKey: botKey(botId) });
+      qc.invalidateQueries({ queryKey: BOTS_KEY });
+    },
+  });
+}
+
+export function useResetBotMain(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => botApi.resetMain(botId),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['bot-main', String(botId)] });
+      qc.invalidateQueries({ queryKey: ['workspace', String(res.workspace.id)] });
+      qc.invalidateQueries({ queryKey: botKey(botId) });
+    },
+  });
+}
+
+export function useCreateBotTask(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateBotTaskInput) => botApi.createTask(botId, input),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bot-tasks', String(botId)] });
+      qc.invalidateQueries({ queryKey: BOTS_KEY });
+      qc.invalidateQueries({ queryKey: ['workspaces'] });
+    },
+  });
+}
+
+export function useUpdateBotTask(botId: number | string, taskId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateBotTaskInput) => botApi.updateTask(botId, taskId, input),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bot-tasks', String(botId)] });
+      qc.invalidateQueries({ queryKey: ['bot-task', String(botId), String(taskId)] });
+      qc.invalidateQueries({ queryKey: BOTS_KEY });
+      qc.invalidateQueries({ queryKey: ['workspaces'] });
+    },
+  });
+}
+
+export function useArchiveBotTask(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (taskId: number | string) =>
+      botApi.updateTask(botId, taskId, { status: 'archived' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bot-tasks', String(botId)] });
+      qc.invalidateQueries({ queryKey: BOTS_KEY });
+    },
+  });
+}
+
+export function useRestoreBotTask(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (taskId: number | string) => botApi.restoreTask(botId, taskId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bot-tasks', String(botId)] });
+      qc.invalidateQueries({ queryKey: BOTS_KEY });
+    },
+  });
+}
+
+export function useDeleteBotTask(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (taskId: number | string) => botApi.deleteTask(botId, taskId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bot-tasks', String(botId)] });
+      qc.invalidateQueries({ queryKey: BOTS_KEY });
+      qc.invalidateQueries({ queryKey: ['workspaces'] });
+    },
+  });
+}
+
+export function useBotAssets(botId: number | string | undefined) {
+  return useQuery({
+    queryKey: ['bot-assets', String(botId ?? '')],
+    queryFn: () => botAssetApi.list(botId!),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+export function useBotAssetVersions(botId: number | string | undefined, assetId: number | undefined) {
+  return useQuery({
+    queryKey: ['bot-asset-versions', String(botId ?? ''), String(assetId ?? '')],
+    queryFn: () => botAssetApi.listVersions(botId!, assetId!),
+    enabled: botId !== undefined && botId !== '' && assetId !== undefined,
+    retry: 1,
+  });
+}
+
+export function useBotPendingAssetVersions(botId: number | string | undefined) {
+  return useQuery({
+    queryKey: ['bot-pending-versions', String(botId ?? '')],
+    queryFn: () => botAssetApi.listPending(botId!),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+export function useBotAuditEvents(botId: number | string | undefined) {
+  return useQuery({
+    queryKey: ['bot-audit', String(botId ?? '')],
+    queryFn: () => botAssetApi.listAudit(botId!, 100),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+export function useBotMemories(
+  botId: number | string | undefined,
+  params?: BotMemoryListParams,
+) {
+  return useQuery({
+    queryKey: ['bot-memories', String(botId ?? ''), params ?? {}],
+    queryFn: () => botMemoryApi.list(botId!, params),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+export function useBotMemoryVersions(botId: number | string | undefined) {
+  return useQuery({
+    queryKey: ['bot-memory-versions', String(botId ?? '')],
+    queryFn: () => botMemoryApi.listVersions(botId!),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+function invalidateBotAssetQueries(qc: ReturnType<typeof useQueryClient>, botId: number | string) {
+  qc.invalidateQueries({ queryKey: ['bot-assets', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-asset-versions', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-pending-versions', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-audit', String(botId)] });
+}
+
+export function useCreateBotAsset(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Parameters<typeof botAssetApi.create>[1]) =>
+      botAssetApi.create(botId, input),
+    onSuccess: () => invalidateBotAssetQueries(qc, botId),
+  });
+}
+
+export function useUpdateBotAsset(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      assetId,
+      ...input
+    }: { assetId: number } & Parameters<typeof botAssetApi.update>[2]) =>
+      botAssetApi.update(botId, assetId, input),
+    onSuccess: () => invalidateBotAssetQueries(qc, botId),
+  });
+}
+
+export function useRollbackBotAsset(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ assetId, version, summary }: { assetId: number; version: number; summary?: string }) =>
+      botAssetApi.rollback(botId, assetId, version, summary),
+    onSuccess: () => invalidateBotAssetQueries(qc, botId),
+  });
+}
+
+export function useApproveBotAssetVersion(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (versionId: number) => botAssetApi.approve(botId, versionId),
+    onSuccess: () => invalidateBotAssetQueries(qc, botId),
+  });
+}
+
+export function useRejectBotAssetVersion(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ versionId, reason }: { versionId: number; reason?: string }) =>
+      botAssetApi.reject(botId, versionId, reason),
+    onSuccess: () => invalidateBotAssetQueries(qc, botId),
+  });
+}
+
+function invalidateBotMemoryQueries(
+  qc: ReturnType<typeof useQueryClient>,
+  botId: number | string,
+) {
+  qc.invalidateQueries({ queryKey: ['bot-memories', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-memory-versions', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-audit', String(botId)] });
+}
+
+export function useCreateBotMemory(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Parameters<typeof botMemoryApi.create>[1]) =>
+      botMemoryApi.create(botId, input),
+    onSuccess: () => invalidateBotMemoryQueries(qc, botId),
+  });
+}
+
+export function useDeleteBotMemory(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ memoryId, confirm = false }: { memoryId: number; confirm?: boolean }) =>
+      botMemoryApi.remove(botId, memoryId, confirm),
+    onSuccess: () => invalidateBotMemoryQueries(qc, botId),
+  });
+}
+
+export function useRestoreBotMemory(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (memoryId: number) => botMemoryApi.restore(botId, memoryId),
+    onSuccess: () => invalidateBotMemoryQueries(qc, botId),
+  });
+}
+
+export function useRunBotMemoryUpkeep(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => botMemoryApi.runUpkeep(botId),
+    onSuccess: () => invalidateBotMemoryQueries(qc, botId),
+  });
+}
+
+export function useUndoBotMemoryVersion(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (versionId: number) => botMemoryApi.undoVersion(botId, versionId),
+    onSuccess: () => invalidateBotMemoryQueries(qc, botId),
+  });
+}
+
+function invalidateBotAutomationQueries(qc: ReturnType<typeof useQueryClient>, botId: number | string) {
+  qc.invalidateQueries({ queryKey: ['bot-automations', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-automation-runs', String(botId)] });
+}
+
+export function useBotAutomations(botId: number | string | undefined) {
+  return useQuery({
+    queryKey: ['bot-automations', String(botId ?? '')],
+    queryFn: () => botAutomationApi.list(botId!),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useBotAutomationRuns(
+  botId: number | string | undefined,
+  automationId: number | string | undefined,
+  options: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: ['bot-automation-runs', String(botId ?? ''), String(automationId ?? '')],
+    queryFn: () => botAutomationApi.listRuns(botId!, automationId!),
+    enabled:
+      botId !== undefined && botId !== '' &&
+      automationId !== undefined && automationId !== '' &&
+      options.enabled !== false,
+    retry: 1,
+  });
+}
+
+export function useCreateBotAutomation(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateBotAutomationInput) => botAutomationApi.create(botId, input),
+    onSuccess: () => invalidateBotAutomationQueries(qc, botId),
+  });
+}
+
+export function useUpdateBotAutomation(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ automationId, input }: { automationId: number | string; input: UpdateBotAutomationInput }) =>
+      botAutomationApi.update(botId, automationId, input),
+    onSuccess: () => invalidateBotAutomationQueries(qc, botId),
+  });
+}
+
+export function useDeleteBotAutomation(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (automationId: number | string) => botAutomationApi.remove(botId, automationId),
+    onSuccess: () => invalidateBotAutomationQueries(qc, botId),
+  });
+}
+
+export function useSetBotAutomationEnabled(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ automationId, enabled }: { automationId: number | string; enabled: boolean }) =>
+      enabled ? botAutomationApi.enable(botId, automationId) : botAutomationApi.disable(botId, automationId),
+    onSuccess: () => invalidateBotAutomationQueries(qc, botId),
+  });
+}
+
+export function useTriggerBotAutomation(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ automationId, input }: { automationId: number | string; input?: Record<string, unknown> }) =>
+      botAutomationApi.trigger(botId, automationId, input),
+    onSuccess: () => {
+      invalidateBotAutomationQueries(qc, botId);
+      qc.invalidateQueries({ queryKey: ['bot-tasks', String(botId)] });
+      qc.invalidateQueries({ queryKey: ['bot-runs', String(botId)] });
+      qc.invalidateQueries({ queryKey: ['bot-assets', String(botId)] });
+      qc.invalidateQueries({ queryKey: ['bot-audit', String(botId)] });
+    },
+  });
+}
+
+function invalidateBotObservabilityQueries(qc: ReturnType<typeof useQueryClient>, botId: number | string) {
+  qc.invalidateQueries({ queryKey: ['bot-stats', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-evaluation', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-security-audit', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-safety', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-audit', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-tasks', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-runs', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-assets', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-automations', String(botId)] });
+  qc.invalidateQueries({ queryKey: BOTS_KEY });
+  qc.invalidateQueries({ queryKey: botKey(botId) });
+}
+
+export function useBotStats(
+  botId: number | string | undefined,
+  params?: BotStatsParams,
+  options: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: ['bot-stats', String(botId ?? ''), JSON.stringify(params ?? {})],
+    queryFn: () => botObservabilityApi.stats(botId!, params),
+    enabled: botId !== undefined && botId !== '' && options.enabled !== false,
+    retry: 1,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useBotEvaluation(botId: number | string | undefined, windowDays = 7) {
+  return useQuery({
+    queryKey: ['bot-evaluation', String(botId ?? ''), windowDays],
+    queryFn: () => botObservabilityApi.evaluation(botId!, windowDays),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useBotSecurityAudit(
+  botId: number | string | undefined,
+  params?: BotSecurityAuditParams,
+) {
+  return useQuery({
+    queryKey: ['bot-security-audit', String(botId ?? ''), JSON.stringify(params ?? {})],
+    queryFn: () => botObservabilityApi.securityAudit(botId!, params),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useBotSafety(botId: number | string | undefined) {
+  return useQuery({
+    queryKey: ['bot-safety', String(botId ?? '')],
+    queryFn: () => botSafetyApi.state(botId!),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+    refetchInterval: 15_000,
+  });
+}
+
+export function useBotKillSwitch(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ enabled, reason }: { enabled: boolean; reason?: string }) =>
+      botSafetyApi.setKillSwitch(botId, enabled, reason),
+    onSuccess: () => invalidateBotObservabilityQueries(qc, botId),
+  });
+}
+
+export function useSetBotPaused(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ paused, reason }: { paused: boolean; reason?: string }) =>
+      paused ? botSafetyApi.pause(botId, reason) : botSafetyApi.resume(botId, reason),
+    onSuccess: () => invalidateBotObservabilityQueries(qc, botId),
+  });
+}
+
+export function useStopAllBotAutomations(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (reason?: string) => botSafetyApi.stopAllAutomations(botId, reason),
+    onSuccess: () => invalidateBotObservabilityQueries(qc, botId),
+  });
+}
+
+export function useEmergencyBotRollback(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input?: BotEmergencyRollbackInput) => botSafetyApi.emergencyRollback(botId, input),
+    onSuccess: () => invalidateBotObservabilityQueries(qc, botId),
+  });
+}

@@ -49,6 +49,30 @@ const (
 	// Workspace completion (Executable Epic E4 — drives the event-driven Epic
 	// execution engine's wave advance). Published by WorkspaceOpsService.
 	EventWorkspaceCompleted = "workspace_completed"
+
+	// Bot automation domain events (design 2026-12-23 section 8). The event Type
+	// carries the canonical kind and Automation carries the structured metadata
+	// the automation dispatcher resolves owner/project from.
+	EventIssueCreated          = "issue.created"
+	EventIssueUpdated          = "issue.updated"
+	EventIssueDeleted          = "issue.deleted"
+	EventIssueMoved            = "issue.moved"
+	EventIssueLifecycleChanged = "issue.lifecycle_changed"
+	EventWorkspaceCreated      = "workspace.created"
+	EventWorkspaceCompletedDom = "workspace.completed"
+	EventWorkspaceFailedDom    = "workspace.failed"
+	EventWorkspaceArchived     = "workspace.archived"
+	EventWorkspaceAgentDone    = "workspace.agent_done"
+	EventWorkspaceAgentFailed  = "workspace.agent_failed"
+	EventGitCommit             = "git.commit"
+	EventGitPush               = "git.push"
+	EventGitMerge              = "git.merge"
+	EventWebhookReceived       = "webhook.received"
+	EventIMMessageReceived     = "im.message_received"
+	EventIntegrationProbed     = "integration.probed"
+	EventScheduleTriggered     = "schedule.triggered"
+	EventBotAutomationExecuted = "bot_automation.executed"
+	EventBotAutomationBlocked  = "bot_automation.blocked"
 )
 
 // OutputEvent is sent to SSE subscribers and persisted to DB.
@@ -95,6 +119,24 @@ type OutputEvent struct {
 	// Gate execution progress payloads (Phase 2 Task 5)
 	GateProgress *GateProgressPayload `json:"gateProgress,omitempty"`
 	GateDone     *GateDonePayload     `json:"gateDone,omitempty"`
+	// Automation domain event metadata (Phase 3). Present only on automation
+	// trigger events published by issue/workspace/git/webhook/im/integration
+	// sources; stream consumers ignore it.
+	Automation *AutomationEventData `json:"automation,omitempty"`
+}
+
+// AutomationEventData carries the canonical automation event kind and routing
+// metadata. Owner/project may be resolved from WorkspaceID/IssueID by the
+// automation dispatcher when omitted by the publisher.
+type AutomationEventData struct {
+	Kind        string         `json:"kind"`
+	OwnerType   string         `json:"ownerType,omitempty"`
+	OwnerID     int64          `json:"ownerId,omitempty"`
+	ProjectID   int64          `json:"projectId,omitempty"`
+	WorkspaceID int64          `json:"workspaceId,omitempty"`
+	IssueID     int64          `json:"issueId,omitempty"`
+	SourceRef   string         `json:"sourceRef,omitempty"`
+	Payload     map[string]any `json:"payload,omitempty"`
 }
 
 // RateLimitData carries rate limit info from the Claude CLI rate_limit_event.
@@ -338,4 +380,25 @@ func NewOutputEvent(typ, content, msgId, role string, workspaceId int64) OutputE
 		Ts:          time.Now().UnixMilli(),
 		WorkspaceId: workspaceId,
 	}
+}
+
+// NewAutomationEvent builds an OutputEvent carrying automation trigger metadata.
+// kind is the canonical event kind (e.g. "issue.created"); data may be nil and
+// is copied so the caller's struct is not mutated.
+func NewAutomationEvent(kind string, data *AutomationEventData) OutputEvent {
+	ev := OutputEvent{
+		Type: kind,
+		Role: "system",
+		Ts:   time.Now().UnixMilli(),
+	}
+	meta := &AutomationEventData{Kind: kind}
+	if data != nil {
+		*meta = *data
+		meta.Kind = kind
+		if meta.WorkspaceID != 0 {
+			ev.WorkspaceId = meta.WorkspaceID
+		}
+	}
+	ev.Automation = meta
+	return ev
 }

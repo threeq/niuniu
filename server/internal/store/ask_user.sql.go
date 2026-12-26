@@ -118,34 +118,6 @@ func (q *Queries) GetAskUserRequest(ctx context.Context, id int64) (AgentAskUser
 	return i, err
 }
 
-const getOpsApproval = `-- name: GetOpsApproval :one
-SELECT id, workspace_id, owner_type, owner_id, session_id, questions_json, kind, metadata_json, status, decision_source, decided_by, answers_json, requested_at, decided_at, expires_at FROM agent_ask_user_requests
-WHERE id = ? AND kind = 'ops_approval'
-`
-
-func (q *Queries) GetOpsApproval(ctx context.Context, id int64) (AgentAskUserRequest, error) {
-	row := q.db.QueryRowContext(ctx, getOpsApproval, id)
-	var i AgentAskUserRequest
-	err := row.Scan(
-		&i.ID,
-		&i.WorkspaceID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.SessionID,
-		&i.QuestionsJson,
-		&i.Kind,
-		&i.MetadataJson,
-		&i.Status,
-		&i.DecisionSource,
-		&i.DecidedBy,
-		&i.AnswersJson,
-		&i.RequestedAt,
-		&i.DecidedAt,
-		&i.ExpiresAt,
-	)
-	return i, err
-}
-
 const insertAskUserRequest = `-- name: InsertAskUserRequest :one
 INSERT INTO agent_ask_user_requests
     (workspace_id, owner_type, owner_id, session_id, questions_json,
@@ -190,56 +162,6 @@ SELECT id, workspace_id, owner_type, owner_id, session_id, questions_json, kind,
 
 func (q *Queries) ListPendingAskUserRequestsByWorkspace(ctx context.Context, workspaceID int64) ([]AgentAskUserRequest, error) {
 	rows, err := q.db.QueryContext(ctx, listPendingAskUserRequestsByWorkspace, workspaceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []AgentAskUserRequest{}
-	for rows.Next() {
-		var i AgentAskUserRequest
-		if err := rows.Scan(
-			&i.ID,
-			&i.WorkspaceID,
-			&i.OwnerType,
-			&i.OwnerID,
-			&i.SessionID,
-			&i.QuestionsJson,
-			&i.Kind,
-			&i.MetadataJson,
-			&i.Status,
-			&i.DecisionSource,
-			&i.DecidedBy,
-			&i.AnswersJson,
-			&i.RequestedAt,
-			&i.DecidedAt,
-			&i.ExpiresAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPendingOpsApprovalsByOwner = `-- name: ListPendingOpsApprovalsByOwner :many
-SELECT id, workspace_id, owner_type, owner_id, session_id, questions_json, kind, metadata_json, status, decision_source, decided_by, answers_json, requested_at, decided_at, expires_at FROM agent_ask_user_requests
-WHERE owner_type = ? AND owner_id = ? AND kind = 'ops_approval' AND status = 'pending'
-ORDER BY requested_at ASC
-`
-
-type ListPendingOpsApprovalsByOwnerParams struct {
-	OwnerType string `json:"owner_type"`
-	OwnerID   int64  `json:"owner_id"`
-}
-
-func (q *Queries) ListPendingOpsApprovalsByOwner(ctx context.Context, arg ListPendingOpsApprovalsByOwnerParams) ([]AgentAskUserRequest, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingOpsApprovalsByOwner, arg.OwnerType, arg.OwnerID)
 	if err != nil {
 		return nil, err
 	}

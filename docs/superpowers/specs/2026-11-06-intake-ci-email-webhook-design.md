@@ -1,7 +1,7 @@
 # 任务来源补全：CI、邮件、Webhook 设计
 
 日期：2026-11-06 ｜ 状态：待审核（Draft for review）
-关联：`2026-11-03-intake-completion-autonomy-design.md`、`2026-11-06-niuniu-ops-bot-design.md`
+关联：`2026-11-03-intake-completion-autonomy-design.md`
 
 ## 0. 一句话
 

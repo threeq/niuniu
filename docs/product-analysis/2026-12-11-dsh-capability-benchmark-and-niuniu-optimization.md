@@ -19,7 +19,7 @@ Niuniu 在**记忆写侧治理**（版本化、可回滚、维护代理）和**�
 | 能力域 | DSH 的关键做法 | Niuniu 现状 | 主要差距 | 建议优先级 |
 |---|---|---|---|---|
 | 记忆 | 不自建记忆，接第三方 MCP；默认关闭；按需检索，不做全量注入；通用指令“让记就写、可能相关就查” | owner 级版本化记忆；会话抽取；去重；维护代理；`.learnings.generated.md` 指针 | 检索是字面匹配、无排序；记忆文件无预算；缺冲突/置信度；抽取窗口偏小 | P1 |
-| 电脑操作 | CUA：应用/窗口对象、辅助功能树、显式截图、相对坐标、按应用持久授权、输入不重放 | 浏览器 recipe 自动化（opsbot）；本地执行器反向通道（命令白名单 + 原生确认 + 审计）；无通用桌面控制 | 缺应用/窗口抽象、AX 树、截图、输入、按应用同意与审计 | **P0（本次重点）** |
+| 电脑操作 | CUA：应用/窗口对象、辅助功能树、显式截图、相对坐标、按应用持久授权、输入不重放 | 本地执行器反向通道（命令白名单 + 原生确认 + 审计）；无通用桌面控制 | 缺应用/窗口抽象、AX 树、截图、输入、按应用同意与审计 | **P0（本次重点）** |
 | 深度思考 | 原生 `reasoningEffort` off/low/high/max；thinking 开关；`output_config.effort`；缓存友好更新 | DSH 适配器已支持；Codex 侧有 reasoning level；Claude 只透传 thinking 块；无统一设置 | 用户无法跨引擎设置“想多深”；默认值不透明；不支持时静默 | P1 |
 | 复杂任务 | Goal 状态机（active/paused/blocked/complete）；blocked 原因；Plan 模式审批；Subagent 容量/深度；Workflow PTC | autohost 预算 36/9；看板 issue；checkpoint；维护代理 | 无持久 goal 状态、无 blocked 稳定性、无计划审批门、无全局 subagent 预算 | P1 |
 | 长任务 | round driver 仅在空闲续跑、轮次预留、持久化检查点、恢复后不自动复活；Ralph 新 agent + 有界 handoff | autohost 续跑/恢复；workspace 持久化；会话消息持久化 | 无结构化 handoff、无 fresh-agent 模式、无轮次预留 | P2 |
@@ -32,7 +32,7 @@ Niuniu 在**记忆写侧治理**（版本化、可回滚、维护代理）和**�
 ## 1. 研究范围与方法
 
 - **DSH 侧**：阅读安装包内的 `docs/subsystems/*.zh.md`、`docs/config-catalog.zh.md`、`docs/tool-catalog.zh.md`，以及 `dsh-cua`、`dsh-cua-bundle`、`dsh-goal`、`dsh-goal-round-driver`、`dsh-workflow-ptc`、`dsh-tool-ralph`、`dsh-subagent`、`dsh-llm-deepseek`、`dsh-compaction-*`、`dsh-spill-*` 等包 README。
-- **Niuniu 侧**：阅读 `server/internal/service/memory*.go`、`workspace.go`、`agentproxy/auto_compact.go`、`agentproxy/autohost.go`、`agentproxy/dsh_*.go`、`agentbackend/dsh/`、`opsbot/browser/`、`service/local_runner.go`、`cmd/niuniu-mcp/main.go`、`service/scene*.go`。
+- **Niuniu 侧**：阅读 `server/internal/service/memory*.go`、`workspace.go`、`agentproxy/auto_compact.go`、`agentproxy/autohost.go`、`agentproxy/dsh_*.go`、`agentbackend/dsh/`、`service/local_runner.go`、`cmd/niuniu-mcp/main.go`、`service/scene*.go`。
 - **方法**：设计级对比，不做同模型同任务的性能跑分。结论用于确定优化方向与验收口径；具体数值（压缩比、token 节省）需在实现阶段用真实会话测量。
 - **版本事实**：DSH 的 Computer Use 目前仅支持 macOS Host，Windows 支持在开发中；因此本文把 DSH 的 CUA 当作**设计参考**，而不是可直接照搬的实现。
 
@@ -109,14 +109,8 @@ DSH 的 Computer Use（CUA）不是“给模型一个 `pyautogui`”，而是一
 
 Niuniu 有两块可复用的基础，但没有通用桌面控制：
 
-1. **浏览器自动化（opsbot）**：`BrowserBackend` 契约（`server/internal/opsbot/browser/backend.go:21`）把“启动/停止/执行 recipe/健康检查”抽象出来；个人版 `LocalBackend` 用 CDP 驱动本机 Chrome，具备：
-   - 出网 allowlist（空列表拒绝所有导航）；
-   - 每账号 profile 隔离 + 行级租约，避免并发操作同一账号；
-   - 动作白名单（goto/wait/click/fill/upload/extract/screenshot/assert/loop/branch），不执行任意代码；
-   - 失败分类（登录过期、限流、封禁、recipe 损坏、超时、瞬时错误）；
-   - 证据截图落盘。
-2. **本地执行器（local runner）**：桌面端通过 `/ws/workspaces/:id/local-runner/runner` 建反向长连；服务端 `LocalRunnerService` 维护在线状态、按 workspace 分发 `exec/read/sync` 请求；桌面端网关**默认拒绝**，命令需命中白名单或弹原生 OS 确认框，路径经 `securejoin` 限制在绑定目录，放行/拒绝写本地 JSONL 审计；`local-runner` 工具组只在 runner 在线时注入（`server/internal/service/local_runner.go`、`docs/architecture/personal-edition.md`）。
-3. **场景化工具组**：`scene.go` 支持 `enable_tool_groups`，`niuniu-mcp` 对 `browser-history` 这类隐私敏感组采用“默认关闭、场景显式开启”的模式（`cmd/niuniu-mcp/main.go:39`）。
+1. **本地执行器（local runner）**：桌面端通过 `/ws/workspaces/:id/local-runner/runner` 建反向长连；服务端 `LocalRunnerService` 维护在线状态、按 workspace 分发 `exec/read/sync` 请求；桌面端网关**默认拒绝**，命令需命中白名单或弹原生 OS 确认框，路径经 `securejoin` 限制在绑定目录，放行/拒绝写本地 JSONL 审计；`local-runner` 工具组只在 runner 在线时注入（`server/internal/service/local_runner.go`、`docs/architecture/personal-edition.md`）。
+2. **场景化工具组**：`scene.go` 支持 `enable_tool_groups`，`niuniu-mcp` 对 `browser-history` 这类隐私敏感组采用“默认关闭、场景显式开启”的模式（`cmd/niuniu-mcp/main.go:39`）。
 
 **结论**：Niuniu 已经具备“反向通道 + 默认拒绝网关 + 场景级工具开关 + 审计”的骨架，缺的是**桌面对象协议**本身。这比从零做一个 CUA 便宜得多，也比在服务端直接调 Win32 API 安全得多。
 
@@ -389,8 +383,6 @@ Niuniu 有两块可复用的基础，但没有通用桌面控制：
 - `server/internal/service/workspace.go`（Project Learnings 指针）
 - `server/internal/agentproxy/auto_compact.go`、`autohost.go`、`dsh_settings.go`、`dsh_backend_exec.go`
 - `server/internal/agentbackend/dsh/`
-- `server/internal/opsbot/browser/backend.go`、`backend_local.go`
 - `server/internal/service/local_runner.go`、`server/internal/api/local_runner.go`
 - `server/cmd/niuniu-mcp/main.go`、`server/internal/service/scene.go`
 - `docs/architecture/personal-edition.md`（本地执行器反向通道与安全网关）
-- `docs/operations/ops-bot-browser-backends.md`（浏览器后端契约与失败分类）

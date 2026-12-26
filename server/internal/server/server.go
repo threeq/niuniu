@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -39,9 +38,6 @@ import (
 	"github.com/niuniu-dev/niuniu/internal/kbindex"
 	"github.com/niuniu-dev/niuniu/internal/mfapolicy"
 	"github.com/niuniu-dev/niuniu/internal/notify"
-	"github.com/niuniu-dev/niuniu/internal/opsbot"
-	"github.com/niuniu-dev/niuniu/internal/opsbot/browser"
-	"github.com/niuniu-dev/niuniu/internal/opsbot/packs"
 	"github.com/niuniu-dev/niuniu/internal/registry"
 	"github.com/niuniu-dev/niuniu/internal/scheduler"
 	"github.com/niuniu-dev/niuniu/internal/service"
@@ -64,6 +60,17 @@ type Server struct {
 
 	// Services
 	projectSvc              *service.ProjectService
+	botSvc                  *service.BotService
+	botMemorySvc            *service.BotMemoryService
+	botUpkeepCancel         context.CancelFunc
+	botContextSvc           *service.BotContextService
+	botAssetSvc             *service.BotAssetService
+	botAutomationSvc        *service.BotAutomationService
+	botConnectorSvc         *service.BotConnectorService
+	botSkillSvc             *service.BotSkillService
+	botPolicySvc            *service.BotPolicyService
+	botSafetySvc            *service.BotSafetyService
+	botObservabilitySvc     *service.BotObservabilityService
 	projectBlueprintSvc     *service.ProjectBlueprintService
 	repositorySvc           *service.RepositoryService
 	issueActivitySvc        *service.IssueActivityService
@@ -136,32 +143,6 @@ type Server struct {
 	missionControlSvc     *service.MissionControlService
 	missionControlHandler *api.MissionControlHandler
 
-	// Ops Bot (design 2026-11-06 §12): account/director configuration,
-	// approvals, budget and the pack registry.
-	opsPackRegistry  *packs.Registry
-	opsPackGenerator *packs.Generator
-	opsBotSvc        *opsbot.Service
-	opsApproval      *opsbot.Approval
-	opsBudget        *opsbot.Budget
-	opsRisk          *opsbot.Risk
-	opsProvisioner   *opsbot.Provisioner
-	opsBotHandler    *api.OpsBotHandler
-	// Runnable Ops Bot runtime (design 2026-11-06 §15): adapter resolution,
-	// publish, engagement dispatch, metrics and the director/review services.
-	opsSessions   *browser.SessionManager
-	opsWorker     *browser.Worker
-	opsResolver   *opsbot.AdapterResolver
-	opsLogin      *opsbot.LoginManager
-	opsScheduler  *opsTimerScheduler
-	opsPublisher  *opsbot.Publisher
-	opsEngagement *opsbot.Engagement
-	opsDispatcher *opsbot.EngagementDispatcher
-	opsMetrics    *opsbot.Metrics
-	opsCalendar   *opsbot.Calendar
-	opsFeedback   *opsbot.Feedback
-	opsDirector   *opsbot.Director
-	opsTrend      *opsbot.Trend
-
 	// External credential management (encrypted token storage).
 	intgKeyring          *crypto.Keyring
 	extCredSvc           *service.ExternalCredentialService
@@ -218,7 +199,6 @@ type Server struct {
 	// a ConnectorManager of per-channel outbound long connections, and an
 	// event-bus dispatcher pushing outbound notifications.
 	imbotSvc             *service.IMBotService
-	opsOnboarding        *opsbot.Onboarding
 	integrationHealthSvc *service.IntegrationHealthService
 	// integrationDraftSvc is the shared draft -> lint -> confirm -> publish ->
 	// verify/rollback pipeline for both onboarding lines (Epic #726 / #734).
@@ -238,6 +218,7 @@ type Server struct {
 
 	// Handlers
 	projectHandler           *api.ProjectHandler
+	botHandler               *api.BotHandler
 	repositoryHandler        *api.RepositoryHandler
 	issueChecklistHandler    *api.IssueChecklistHandler
 	issueCommentHandler      *api.IssueCommentHandler
@@ -546,12 +527,33 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 
 	// Initialize services
 	s.projectSvc = service.NewProjectService(s.queries, db, s.notifyHub, authz)
+	s.botSvc = service.NewBotService(s.queries, db, authz)
+	s.botMemorySvc = service.NewBotMemoryService(s.queries, db)
+	s.botAssetSvc = service.NewBotAssetService(s.queries, db)
+	s.botConnectorSvc = service.NewBotConnectorService(s.queries, db)
+	s.botSkillSvc = service.NewBotSkillService(s.botAssetSvc)
+	s.botPolicySvc = service.NewBotPolicyService(s.queries, db, s.botConnectorSvc, s.botAssetSvc, s.botSkillSvc)
+	s.botPolicySvc.SetApprovalService(s.askUserService)
+	s.botAutomationSvc = service.NewBotAutomationService(s.queries, db, s.botSvc)
+	s.botAutomationSvc.SetPolicyService(s.botPolicySvc)
+	s.botAutomationSvc.SetEventBus(s.eventBus)
+	s.botAutomationSvc.SetAssetService(s.botAssetSvc)
+	s.botAutomationSvc.SetApprovalService(s.askUserService)
+	s.botSafetySvc = service.NewBotSafetyService(s.queries, db, s.botSvc, s.botAssetSvc, s.botAutomationSvc)
+	s.botObservabilitySvc = service.NewBotObservabilityService(s.queries, db)
+	upkeepCtx, upkeepCancel := context.WithCancel(context.Background())
+	s.botUpkeepCancel = upkeepCancel
+	s.botMemorySvc.StartMemoryUpkeepScheduler(upkeepCtx, service.DefaultBotMemoryUpkeepInterval)
+	s.botContextSvc = service.NewBotContextService(s.queries, s.botMemorySvc)
+	s.botContextSvc.SetAssetResolver(s.botAssetSvc.ContextResolver())
 	s.repositorySvc = service.NewRepositoryService(s.queries, db, authz, s.cfg.DataDir)
 	s.issueActivitySvc = service.NewIssueActivityService(s.queries)
 	s.issueChecklistSvc = service.NewIssueChecklistService(s.queries)
 	s.issueCommentSvc = service.NewIssueCommentService(s.queries)
 	s.kanbanSvc = service.NewKanbanService(db, s.queries, s.issueActivitySvc, s.eventBus, s.notifyHub)
 	s.workspaceSvc = service.NewWorkspaceService(s.queries, db, &s.cfg.Workspace, s.cfg.DataDir, s.notifyHub, authz)
+	s.botSvc.SetWorkspaceService(s.workspaceSvc)
+	s.botSvc.SetDataDir(s.cfg.DataDir)
 	s.localRunnerSvc = service.NewLocalRunnerService(s.queries, store.Wrap(db), s.notifyHub)
 	s.workspaceSvc.SetPermissionService(s.permService)
 	s.workspaceSvc.SetAskUserService(s.askUserService)
@@ -564,9 +566,11 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.agentMgr.SetMCPSessionService(s.mcpSessions)
 	s.agentMgr.SetPermissionService(s.permService)
 	s.agentMgr.SetAskUserService(s.askUserService)
+	s.agentMgr.SetTerminalWorkspaceValidator(s.botSvc.ValidateTerminalWorkspace)
 	// mcpWriter is wired after mcpGen is created below.
 	s.reviewSvc = service.NewReviewService(s.queries)
 	s.gitOpsSvc = service.NewGitOpsService(s.queries, s.notifyHub)
+	s.gitOpsSvc.SetEventBus(s.eventBus)
 	s.directorySvc = service.NewDirectoryService(s.cfg.DataDir)
 	s.systemDepsSvc = service.NewSystemDepsService()
 	// Pin the data dir: the in-app ffmpeg download installs under
@@ -714,6 +718,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 
 	// AgentProxy (initialized before handlers that depend on it)
 	s.agentProxy = agentproxy.NewAgentProxy(s.queries, s.cfg)
+	s.botAutomationSvc.SetMainChatDeliverer(s.agentProxy)
 	s.agentProxy.SetServerSettings(s.serverSettingsSvc)
 	// Probe claude CLI availability in a goroutine so a slow / hanging CLI never
 	// blocks server startup; the result feeds ClaudeCLIAvailable(), which gates
@@ -792,6 +797,18 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// Initialize handlers
 	s.projectHandler = api.NewProjectHandler(s.projectSvc, s.kanbanSvc, s.projectBlueprintSvc, authz)
 	s.projectHandler.DB = db
+	s.botHandler = api.NewBotHandler(s.botSvc, authz)
+	s.botHandler.DB = db
+	s.botHandler.Proxy = s.agentProxy
+	s.botHandler.Memories = s.botMemorySvc
+	s.botHandler.Context = s.botContextSvc
+	s.botHandler.Assets = s.botAssetSvc
+	s.botHandler.Automations = s.botAutomationSvc
+	s.botHandler.Connectors = s.botConnectorSvc
+	s.botHandler.Skills = s.botSkillSvc
+	s.botHandler.Policy = s.botPolicySvc
+	s.botHandler.Observability = s.botObservabilitySvc
+	s.botHandler.Safety = s.botSafetySvc
 	s.repositoryHandler = api.NewRepositoryHandler(s.repositorySvc)
 	s.repositoryHandler.Authz = authz
 	s.repositoryHandler.DB = db
@@ -1012,12 +1029,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// after intakeSvc (it reuses its pause get/set) and owns no writes of its own.
 	s.missionControlSvc = service.NewMissionControlService(store.Wrap(db), s.queries, authz, s.intakeSvc)
 	s.missionControlHandler = &api.MissionControlHandler{Svc: s.missionControlSvc, DB: db}
-	// Ops Bot (design 2026-11-06 §12). The credential-link service is wired
-	// after it is constructed further below.
-	s.initOpsBot(authz)
-	// Builtin packs are product-owned: advance bots pinned to an older seed
-	// version so a shipped recipe fix reaches them without user action.
-	s.backfillBuiltinPackVersions(context.Background())
 	// Delivery health (design §12): intake events/decisions are the durable half;
 	// this in-memory tracker carries the 401/400/duplicate signals that are
 	// deliberately not recorded as events. One instance is shared by the inbound
@@ -1056,6 +1067,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.worktreeHandler = api.NewWorktreeHandler(s.worktreeSvc)
 	s.agentHandler = api.NewAgentHandler(s.agentMgr, s.workspaceSvc)
 	s.agentHandler.Authz = authz
+	s.agentHandler.BotSvc = s.botSvc
 	// Route review comments through the agentproxy chat session (not the PTY
 	// AgentManager, which is idle during proxy-based chat) so "send to agent"
 	// works while reviewing in focus mode.
@@ -1071,6 +1083,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.fsHandler = api.NewFSHandler(!s.cfg.Auth.Enabled)
 	s.agentProxyHandler = api.NewAgentProxyHandler(s.agentProxy, s.workspaceSvc)
 	s.agentProxyHandler.Authz = authz
+	s.agentProxyHandler.BotSvc = s.botSvc
 	s.quickActionHandler = api.NewQuickActionHandler(s.quickActionSvc)
 	s.quickActionHandler.Authz = authz
 	s.quickActionHandler.DB = db
@@ -1513,6 +1526,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.scheduler = scheduler.New(s.queries, s.agentProxy)
 	s.scheduler.SetNotifyHub(s.notifyHub)
 	s.scheduler.SetDB(db)
+	s.botAutomationSvc.SetScheduler(s.scheduler)
 	// Pre-flight harness gate: on_schedule specs run against the workspace
 	// before the agent session starts. See docs/architecture/workspace-model.md.
 	s.scheduler.SetHarnessGate(s.harnessSvc)
@@ -1699,8 +1713,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	proxySvc := service.NewExternalProxyService(s.queries, db, providerSvc, s.extCredSvc, authz, s.credUsagePolicySvc)
 	s.externalProviderSvc = providerSvc
 	s.externalProxySvc = proxySvc
+	s.botAutomationSvc.SetConnectorInvoker(&service.ExternalProxyConnectorInvoker{Proxy: proxySvc})
+	s.botPolicySvc.SetConnectorInvoker(&service.ExternalProxyBotConnectorInvoker{Proxy: proxySvc})
 	s.mcpGateway = service.NewMCPGateway(s.queries, providerSvc, s.extCredSvc, proxySvc.HTTPClient())
-	s.seedOpsProviders(context.Background())
 	s.integrationAuditSvc = service.NewIntegrationAuditService(s.queries)
 	// Reproject the owner's office-mail workspaces when the imap write-
 	// permission toggle changes, so config.toml (outgoing/SMTP) +
@@ -1731,6 +1746,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 			FailureThreshold: int64(cfg.IntegrationHealth.FailureThreshold),
 		},
 	)
+	s.integrationHealthSvc.SetEventBus(s.eventBus)
 	// Schedule the sweep on the EXISTING scheduler's cron engine (no second
 	// scheduler). Each source is still gated by its own probe_interval_seconds,
 	// so the sweep cadence only controls how often the due-check runs.
@@ -1761,9 +1777,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.connectionSvc = service.NewConnectionService(
 		s.queries, db, providerSvc, s.extCredSvc, s.extSourceSvc,
 		s.integrationDraftSvc, s.credOnboardingSvc, proxySvc, authz, s.credUsagePolicySvc)
-	if s.opsBotHandler != nil {
-		s.opsBotHandler.CredLinks = s.credOnboardingSvc
-	}
 	s.credOnboardingHandler = api.NewCredentialOnboardingHandler(s.credOnboardingSvc, s.authzSvc)
 
 	// Data proxy: the three-layer gate (read/write separation, data-scope
@@ -1805,6 +1818,11 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// spawn so a republished contract is reflected on the next start.
 	s.agentProxy.SetCapabilityResolver(service.NewAgentProxyCapabilityResolver(s.capabilitySvc))
 
+	// Bot runtime context (design 2026-12-23 section 6): inject the assembled
+	// SOUL / memory / task / policy / tools context into Bot-owned workspace
+	// instruction files at spawn, with scope loading timing enforced server-side.
+	s.agentProxy.SetBotContextResolver(service.NewAgentProxyBotContextResolver(s.botContextSvc))
+
 	// Knowledge-base management UI (Epic #496 · #498): REST layer over #497's
 	// KBService + raw-SQL lifecycle/binding columns. Drives the settings panel.
 	s.knowledgeBaseHandler = api.NewKnowledgeBaseHandler(s.kbSvc, db, s.cfg.DataDir)
@@ -1823,48 +1841,11 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 		imbot.ChannelWechat:   wechat.New(),
 	}
 	s.imbotSvc = service.NewIMBotService(s.queries, db, keyring, s.authzSvc, imbotAdapters)
-	// Ops Bot conversational setup (Epic #788, design §13): the IM bot gets first
-	// refusal on inbound text for "接入 <渠道>", /bots, /budget and friends.
-	// The domain services come from initOpsBot; onboarding shares that instance
-	// so /approvals and the kill switch see the same state machine.
-	s.opsOnboarding = opsbot.NewOnboarding(s.opsBotSvc)
-	s.opsOnboarding.Approvals = s.opsApproval
-	s.opsOnboarding.Risk = s.opsRisk
-	s.opsOnboarding.Provisioner = s.opsProvisioner
-	s.opsOnboarding.Generator = &opsbot.PackDraftGenerator{Generator: s.opsPackGenerator}
-	s.opsOnboarding.InstallPacks = func(ctx context.Context, ownerType string, ownerID int64) error {
-		return packs.InstallBuiltins(s.opsPackRegistry, ownerType, ownerID)
-	}
-	s.imbotSvc.SetOpsOnboarding(s.opsOnboarding)
-
-	// Chat → Ops Bot routing and approval cards (design §10, §13.4): the IM
-	// service already owns the channel adapters, so it renders/sends the
-	// notification templates and drives the approval state machine on a tap.
-	// Notification is best-effort by contract: NotifyOpsApproval logs failures.
-	s.imbotSvc.SetOpsApproval(s.opsApproval)
-	s.imbotSvc.SetOpsNotifier(&opsbot.Notifier{})
-	// Risk alerts (kill switch, login expiry, throttling) reach the bot's bound
-	// chats through the same best-effort path as budget alerts.
-	s.opsRisk.Notify = func(ctx context.Context, botID int64, reason string) error {
-		s.imbotSvc.NotifyOpsRisk(ctx, botID, reason)
-		return nil
-	}
-	// Credential reader, browser re-login notifier, director messenger, the
-	// real login probe behind /resume, and the approved-reply dispatcher.
-	s.wireOpsLate()
-	s.opsApproval.OnCreated = func(ctx context.Context, req opsbot.ApprovalRequest) error {
-		s.imbotSvc.NotifyOpsApproval(ctx, req)
-		return nil
-	}
-	// The budget pause already broadcasts to the station-in hub; mirror it to the
-	// bot's bound chats as a risk alert (best-effort, never changes the verdict).
-	if prevNotify := s.opsBudget.Notify; prevNotify != nil {
-		s.opsBudget.Notify = func(ctx context.Context, botID int64, reason string) error {
-			err := prevNotify(ctx, botID, reason)
-			s.imbotSvc.NotifyOpsRisk(ctx, botID, reason)
-			return err
-		}
-	}
+	s.imbotSvc.SetEventBus(s.eventBus)
+	s.imbotSvc.SetBotService(s.botSvc)
+	s.imbotSvc.SetBotApprovalService(s.askUserService)
+	s.botSvc.SetTaskNotifier(s.imbotSvc)
+	s.botAutomationSvc.SetIMDeliverer(s.imbotSvc)
 	// Rollback switch for the per-chat agent_mode → intake_mode migration (§7.1).
 	s.imbotSvc.SetIntakeLegacyChatMode(s.cfg.Intake.LegacyChatMode)
 	// Health alerts now reach both channels: station-in hub + IM Bot (#744).
@@ -1997,6 +1978,10 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.imbotDispatcher.Start()
 	s.imbotEmployee.Start()
 
+	if err := s.botAutomationSvc.Start(context.Background()); err != nil {
+		slog.Warn("bot automation start failed", "error", err)
+	}
+
 	s.setupRoutes()
 	return s
 }
@@ -2036,20 +2021,20 @@ func (s *Server) Run(addr string) error {
 // Shutdown releases background resources (hub ping loop, etc.).
 // Call when the server is shutting down.
 func (s *Server) Shutdown() {
+	if s.botUpkeepCancel != nil {
+		s.botUpkeepCancel()
+	}
 	if s.relaySvc != nil {
 		s.relaySvc.Stop()
+	}
+	if s.botAutomationSvc != nil {
+		s.botAutomationSvc.Stop()
 	}
 	if s.scheduler != nil {
 		s.scheduler.Stop()
 	}
 	if s.imbotDispatcher != nil {
 		s.imbotDispatcher.Stop()
-	}
-	if s.opsDispatcher != nil {
-		s.opsDispatcher.Stop()
-	}
-	if s.opsScheduler != nil {
-		s.opsScheduler.Stop()
 	}
 	if s.githubReplySvc != nil {
 		s.githubReplySvc.Stop()
@@ -2078,6 +2063,23 @@ func (s *Server) Shutdown() {
 }
 
 // Engine returns the Gin engine for testing purposes
+// BotAssetSvc exposes the operational-layer asset service for in-process
+// internal callers and tests that need to mint a signed Bot/Owner/Run context.
+func (s *Server) BotAssetSvc() *service.BotAssetService { return s.botAssetSvc }
+
+func (s *Server) BotConnectorSvc() *service.BotConnectorService { return s.botConnectorSvc }
+
+func (s *Server) BotSkillSvc() *service.BotSkillService { return s.botSkillSvc }
+
+func (s *Server) BotPolicySvc() *service.BotPolicyService { return s.botPolicySvc }
+
+func (s *Server) BotSafetySvc() *service.BotSafetyService { return s.botSafetySvc }
+
+func (s *Server) BotObservabilitySvc() *service.BotObservabilityService { return s.botObservabilitySvc }
+
+// BotMemorySvc exposes the four-scope memory and upkeep service for tests.
+func (s *Server) BotMemorySvc() *service.BotMemoryService { return s.botMemorySvc }
+
 func (s *Server) Engine() *gin.Engine {
 	return s.engine
 }
@@ -2101,288 +2103,4 @@ func (g goalConditionSuggester) Classify(ctx context.Context, userID int64, titl
 		return nil, err
 	}
 	return &service.GoalAssessment{Actionable: a.Actionable, Reason: a.Reason, GoalCondition: a.GoalCondition}, nil
-}
-
-// --- Ops Bot wiring (design 2026-11-06 §12) ---
-
-// initOpsBot builds the Ops Bot domain services and their provisioning
-// adapters. Called once from New, after the kanban/workspace services exist.
-func (s *Server) initOpsBot(authz *service.Authz) {
-	registry := &packs.Registry{DataDir: s.cfg.DataDir}
-	// Conversational Pack generation (design §5.5): OpenAPI documents go
-	// through the SSRF-guarded fetcher, and generated browser recipes are
-	// sandbox-tested against local fixtures before they can be published.
-	packGenerator := &packs.Generator{
-		Registry:      registry,
-		Fetch:         service.FetchOpenAPIDocument,
-		DraftContract: s.draftOpsPackProviderContract,
-		RecipeTester: func(ctx context.Context, root string, recipe packs.Recipe, values map[string]string) error {
-			return (&browser.Sandbox{Root: root, Values: values}).Run(ctx, recipe, nil)
-		},
-	}
-	svc := opsbot.NewService(s.queries, registry)
-	svc.Writes = opsProviderWrites{s: s}
-	approval := opsbot.NewApproval(store.Wrap(s.db), opsbot.ApprovalPolicy{})
-	svc.Approve = approval
-
-	budget := &opsbot.Budget{}
-	budget.Sum = func(ctx context.Context, epicIssueID int64, from, to time.Time) (float64, error) {
-		return s.queries.SumOpsAccountCost(ctx, store.SumOpsAccountCostParams{
-			ParentIssueID: sql.NullInt64{Int64: epicIssueID, Valid: epicIssueID > 0},
-			CreatedAt:     from,
-			CreatedAt_2:   to,
-		})
-	}
-	budget.Breakdown = func(ctx context.Context, epicIssueID int64, from, to time.Time) ([]opsbot.UsageItem, error) {
-		return opsCostBreakdown(ctx, store.Wrap(s.db), epicIssueID, from, to)
-	}
-	budget.Limit = func(ctx context.Context, botID int64) (float64, string, error) {
-		bot, err := svc.Get(ctx, botID)
-		if err != nil {
-			return 0, "", err
-		}
-		cfg := opsBudgetConfig(bot.BudgetJson)
-		limit, _ := cfg["monthly_limit"].(float64)
-		currency, _ := cfg["currency"].(string)
-		return limit, currency, nil
-	}
-	budget.SaveLimit = func(ctx context.Context, botID int64, limit float64, currency string) error {
-		return s.updateOpsBudget(ctx, svc, botID, func(cfg map[string]any) {
-			cfg["monthly_limit"] = limit
-			cfg["currency"] = currency
-		})
-	}
-	budget.Pause = func(ctx context.Context, botID int64) error {
-		if err := s.updateOpsBudget(ctx, svc, botID, func(cfg map[string]any) {
-			cfg["paused_reason"] = "budget"
-		}); err != nil {
-			return err
-		}
-		_, err := svc.SetStatus(ctx, botID, opsbot.StatusPaused)
-		return err
-	}
-	// Resume only clears a pause this service caused. A manual pause has no
-	// paused_reason marker and is left untouched.
-	budget.Resume = func(ctx context.Context, botID int64) error {
-		bot, err := svc.Get(ctx, botID)
-		if err != nil {
-			return err
-		}
-		cfg := opsBudgetConfig(bot.BudgetJson)
-		if cfg["paused_reason"] != "budget" {
-			return nil
-		}
-		if err := s.updateOpsBudget(ctx, svc, botID, func(cfg map[string]any) {
-			delete(cfg, "paused_reason")
-		}); err != nil {
-			return err
-		}
-		if bot.Status == opsbot.StatusPaused {
-			_, err = svc.SetStatus(ctx, botID, opsbot.StatusActive)
-		}
-		return err
-	}
-	budget.Notify = func(ctx context.Context, botID int64, reason string) error {
-		bot, err := svc.Get(ctx, botID)
-		if err != nil {
-			return err
-		}
-		s.notifyHub.Broadcast(notify.Notification{
-			Topic:     "opsbot",
-			Action:    "budget_exceeded",
-			ID:        botID,
-			OwnerType: bot.OwnerType,
-			OwnerID:   bot.OwnerID,
-			Extra: map[string]any{
-				"bot_id": botID,
-				"reason": reason,
-			},
-		})
-		return nil
-	}
-
-	provisioner := &opsbot.Provisioner{
-		Issues:           opsIssueCreator{kanban: s.kanbanSvc},
-		Workspaces:       opsWorkspaceCreator{workspaces: s.workspaceSvc},
-		Columns:          opsColumnResolver{q: s.queries},
-		Bots:             s.queries,
-		DeleteIssues:     opsIssueDeleter{kanban: s.kanbanSvc},
-		DeleteWorkspaces: opsWorkspaceDeleter{workspaces: s.workspaceSvc},
-	}
-
-	// Risk is the account kill switch and signal evaluator. The IM notifier is
-	// attached once imbotSvc exists; the session backend is shared with the
-	// browser worker's ops_browser_sessions rows.
-	risk := &opsbot.Risk{
-		Bots:        svc,
-		Approvals:   approval,
-		Engagements: s.queries,
-		Sessions:    browser.NewSessionManager(s.queries, s.cfg.DataDir),
-	}
-
-	s.opsPackRegistry = registry
-	s.opsPackGenerator = packGenerator
-	s.opsBotSvc = svc
-	s.opsApproval = approval
-	s.opsBudget = budget
-	s.opsRisk = risk
-	s.opsProvisioner = provisioner
-	s.opsBotHandler = &api.OpsBotHandler{
-		Svc:       svc,
-		Provision: provisioner,
-		Approval:  approval,
-		Budget:    budget,
-		Risk:      risk,
-		Packs:     registry,
-		Authz:     authz,
-		Queries:   s.queries,
-		DB:        s.db,
-		DataDir:   s.cfg.DataDir,
-	}
-
-	// The runnable half: adapter resolver, publisher, engagement + dispatcher,
-	// metrics and the director/calendar/review services.
-	s.initOpsRuntime(svc, approval, budget, registry)
-}
-
-// draftOpsPackProviderContract feeds a Pack generator's OpenAPI contract into
-// the existing integration draft pipeline. It never publishes: the user still
-// confirms the provider draft in the integration card. A nil pipeline (early
-// boot, tests without integrations) simply skips the draft.
-func (s *Server) draftOpsPackProviderContract(ctx context.Context, owner packs.Owner, draft packs.ProviderContractDraft, sourceName, sourceURL string) (int64, error) {
-	if s.integrationDraftSvc == nil {
-		return 0, nil
-	}
-	raw, err := json.Marshal(draft)
-	if err != nil {
-		return 0, err
-	}
-	var contract service.ProviderContract
-	if err := json.Unmarshal(raw, &contract); err != nil {
-		return 0, err
-	}
-
-	ref := strings.TrimSpace(sourceURL)
-	if ref == "" {
-		ref = strings.TrimSpace(sourceName)
-	}
-	host := ""
-	if u, err := url.Parse(contract.BaseURL); err == nil {
-		host = u.Hostname()
-	}
-	docOps := make([]service.OperationKey, 0, len(contract.Operations))
-	for _, op := range contract.Operations {
-		docOps = append(docOps, service.OperationKey{Method: op.Method, Path: op.Path})
-	}
-	createdBy := int64(0)
-	if owner.Type == "user" {
-		createdBy = owner.ID
-	}
-
-	view, err := s.integrationDraftSvc.CreateDraft(ctx, service.CreateDraftInput{
-		OwnerType:     owner.Type,
-		OwnerID:       owner.ID,
-		CreatedBy:     createdBy,
-		Kind:          service.DraftKindProvider,
-		TargetName:    draft.Provider,
-		AgentAuthored: true,
-		Provider: &service.ProviderDraftPayload{
-			Label:      draft.Provider,
-			BaseURL:    contract.BaseURL,
-			Contract:   &contract,
-			OpenAPIURL: sourceURL,
-			// Reads only; enabling writes stays the user's explicit act.
-			WriteEnabled: false,
-		},
-		Origin:  service.NewUntrustedOrigin(service.UntrustedKindOpenAPI, ref),
-		DocOps:  docOps,
-		DocHost: host,
-	})
-	if err != nil {
-		return 0, err
-	}
-	return view.ID, nil
-}
-
-// opsBudgetConfig decodes a bot's budget_json, preserving unknown keys.
-func opsBudgetConfig(raw string) map[string]any {
-	cfg := map[string]any{}
-	if strings.TrimSpace(raw) != "" {
-		_ = json.Unmarshal([]byte(raw), &cfg)
-	}
-	if cfg == nil {
-		cfg = map[string]any{}
-	}
-	return cfg
-}
-
-func (s *Server) updateOpsBudget(ctx context.Context, svc *opsbot.Service, botID int64, mutate func(map[string]any)) error {
-	bot, err := svc.Get(ctx, botID)
-	if err != nil {
-		return err
-	}
-	cfg := opsBudgetConfig(bot.BudgetJson)
-	mutate(cfg)
-	raw, err := json.Marshal(cfg)
-	if err != nil {
-		return err
-	}
-	body := string(raw)
-	_, err = svc.UpdateConfig(ctx, botID, opsbot.ConfigPatch{BudgetJSON: &body})
-	return err
-}
-
-// opsIssueCreator adapts *service.KanbanService to opsbot.IssueCreator.
-type opsIssueCreator struct{ kanban *service.KanbanService }
-
-func (a opsIssueCreator) CreateEpic(ctx context.Context, columnID int64, title, description string, byUserID int64) (int64, error) {
-	issue, err := a.kanban.CreateIssue(ctx, columnID, title, description, 1, 0,
-		"", "", "", 0, nil, "epic", 0, nil, nil, byUserID)
-	if err != nil {
-		return 0, err
-	}
-	return issue.ID, nil
-}
-
-type opsIssueDeleter struct{ kanban *service.KanbanService }
-
-func (d opsIssueDeleter) DeleteIssue(ctx context.Context, issueID int64) error {
-	return d.kanban.DeleteIssue(ctx, issueID)
-}
-
-type opsColumnResolver struct{ q *store.Queries }
-
-func (r opsColumnResolver) FirstColumn(ctx context.Context, projectID int64) (int64, error) {
-	columns, err := r.q.ListColumnsByProject(ctx, projectID)
-	if err != nil {
-		return 0, err
-	}
-	if len(columns) == 0 {
-		return 0, fmt.Errorf("project %d has no columns", projectID)
-	}
-	return columns[0].ID, nil
-}
-
-type opsWorkspaceCreator struct{ workspaces *service.WorkspaceService }
-
-func (w opsWorkspaceCreator) CreateControl(ctx context.Context, issueID int64, ownerType string, ownerID, createdBy int64) (int64, error) {
-	created := createdBy
-	result, err := w.workspaces.Create(ctx, service.CreateWorkspaceInput{
-		IssueID:   &issueID,
-		Name:      fmt.Sprintf("Ops Bot %d", issueID),
-		OwnerType: ownerType,
-		OwnerID:   ownerID,
-		CreatedBy: &created,
-		NoRepo:    true,
-	})
-	if err != nil {
-		return 0, err
-	}
-	return result.Workspace.ID, nil
-}
-
-type opsWorkspaceDeleter struct{ workspaces *service.WorkspaceService }
-
-func (d opsWorkspaceDeleter) DeleteWorkspace(ctx context.Context, workspaceID int64) error {
-	return d.workspaces.Delete(ctx, workspaceID)
 }
