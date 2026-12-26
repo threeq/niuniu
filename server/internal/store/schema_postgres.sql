@@ -2677,6 +2677,9 @@ CREATE INDEX IF NOT EXISTS idx_bot_memories_scope ON bot_memories(bot_id, scope,
 CREATE INDEX IF NOT EXISTS idx_bot_memories_dedup ON bot_memories(bot_id, scope, scope_id, dedup_key);
 CREATE INDEX IF NOT EXISTS idx_bot_memories_superseded ON bot_memories(superseded_by);
 CREATE INDEX IF NOT EXISTS idx_bot_memories_owner ON bot_memories(owner_type, owner_id);
+-- Covering index for the retrieval hot path: active rows in one scope slice.
+CREATE INDEX IF NOT EXISTS idx_bot_memories_active_scope ON bot_memories(bot_id, owner_type, owner_id, scope, scope_id)
+    WHERE deleted_at IS NULL AND superseded_by IS NULL AND expired_at IS NULL;
 
 -- Bot IM chat bindings (design 2026-12-23 section 9 and 10.1).
 -- Mirrors the SQLite DDL in schema.sql.
@@ -2807,6 +2810,18 @@ CREATE TABLE IF NOT EXISTS bot_memory_versions (
     UNIQUE(bot_id, version)
 );
 CREATE INDEX IF NOT EXISTS idx_bot_memory_versions_bot ON bot_memory_versions(bot_id, created_at DESC);
+
+-- Per-bot lease guarding Memory Upkeep / Undo against concurrent execution
+-- across multiple server instances. Mirrors the SQLite DDL in schema.sql.
+CREATE TABLE IF NOT EXISTS bot_memory_upkeep_leases (
+    bot_id              BIGINT PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type          TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id            BIGINT NOT NULL DEFAULT 0,
+    holder              TEXT NOT NULL DEFAULT '',
+    lease_expires_at_ms BIGINT NOT NULL DEFAULT 0,
+    acquired_at_ms      BIGINT NOT NULL DEFAULT 0,
+    updated_at_ms       BIGINT NOT NULL DEFAULT 0
+);
 
 -- Owner-level Bot safety controls (design 2026-12-23 sections 7.1, 8 and 15).
 -- Mirrors the SQLite DDL in schema.sql.

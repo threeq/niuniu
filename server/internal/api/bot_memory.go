@@ -519,6 +519,7 @@ type BotMemoryVersionResponse struct {
 
 type BotMemoryUpkeepResponse struct {
 	Changed    bool                      `json:"changed"`
+	Skipped    bool                      `json:"skipped,omitempty"`
 	Scanned    int                       `json:"scanned"`
 	Expired    int                       `json:"expired"`
 	Merged     int                       `json:"merged"`
@@ -551,6 +552,7 @@ func toBotMemoryVersionResponse(v store.BotMemoryVersion) BotMemoryVersionRespon
 func toBotMemoryUpkeepResponse(res service.BotMemoryUpkeepResult) BotMemoryUpkeepResponse {
 	out := BotMemoryUpkeepResponse{
 		Changed:  res.Changed,
+		Skipped:  res.Skipped,
 		Scanned:  res.Scanned,
 		Expired:  res.Expired,
 		Merged:   res.Merged,

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -630,14 +631,23 @@ type BotEvalSummary struct {
 }
 
 type BotMemoryHitStats struct {
-	TotalActive     int            `json:"total_active"`
-	Used            int            `json:"used"`
-	HitRate         float64        `json:"hit_rate"`
-	UsedInWindow    int            `json:"used_in_window"`
-	ByScope         map[string]int `json:"by_scope"`
-	TotalVersions   int            `json:"total_versions"`
-	UpkeepsInWindow int            `json:"upkeeps_in_window"`
-	LastUsedAt      *time.Time     `json:"last_used_at,omitempty"`
+	TotalActive             int            `json:"total_active"`
+	Used                    int            `json:"used"`
+	HitRate                 float64        `json:"hit_rate"`
+	UsedInWindow            int            `json:"used_in_window"`
+	RecallEventsInWindow    int            `json:"recall_events_in_window"`
+	RecalledInWindow        int            `json:"recalled_in_window"`
+	InjectionEventsInWindow int            `json:"injection_events_in_window"`
+	InjectedInWindow        int            `json:"injected_in_window"`
+	InjectionRate           float64        `json:"injection_rate"`
+	AvgRecallLatencyMs      float64        `json:"avg_recall_latency_ms"`
+	MaxRecallLatencyMs      float64        `json:"max_recall_latency_ms"`
+	SlowRecallsInWindow     int            `json:"slow_recalls_in_window"`
+	RecallLatencyBudgetMs   int            `json:"recall_latency_budget_ms"`
+	ByScope                 map[string]int `json:"by_scope"`
+	TotalVersions           int            `json:"total_versions"`
+	UpkeepsInWindow         int            `json:"upkeeps_in_window"`
+	LastUsedAt              *time.Time     `json:"last_used_at,omitempty"`
 }
 
 type BotRollbackStats struct {
@@ -694,7 +704,8 @@ func (s *BotObservabilityService) GetEvaluation(ctx context.Context, owner Owner
 			Recent: []BotEvalVersionSummary{},
 		},
 		Memory: BotMemoryHitStats{
-			ByScope: map[string]int{},
+			ByScope:               map[string]int{},
+			RecallLatencyBudgetMs: BotMemoryRecallLatencyBudgetMs,
 		},
 		Alerts: []BotAnomalyAlert{},
 		Health: "healthy",
@@ -794,7 +805,7 @@ func (s *BotObservabilityService) GetEvaluation(ctx context.Context, owner Owner
 		}
 	}
 	if out.Memory.TotalActive > 0 {
-		out.Memory.HitRate = float64(out.Memory.Used) / float64(out.Memory.TotalActive)
+		out.Memory.HitRate = float64(out.Memory.UsedInWindow) / float64(out.Memory.TotalActive)
 	}
 	memVersions, err := s.q.ListBotMemoryVersions(ctx, store.ListBotMemoryVersionsParams{
 		BotID: bot.ID, OwnerType: owner.Type, OwnerID: owner.ID,
@@ -818,11 +829,37 @@ func (s *BotObservabilityService) GetEvaluation(ctx context.Context, owner Owner
 	var deniedCount, approvalBypassCount, memoryDeleteCount, permissionChangeCount int
 	var sensitiveTargetAttempts int
 	var firstDenied, lastDenied *time.Time
+	var recallLatencySum float64
+	var recallLatencyCount int
 	rollbackByAsset := map[int64]int{}
 	for _, ev := range events {
 		inWindow := !ev.CreatedAt.Before(since)
 		category := classifyBotAuditEvent(ev)
 		switch ev.EventType {
+		case BotAuditEventMemoryRecall:
+			if inWindow {
+				details := parseBotAuditDetails(ev.Details)
+				out.Memory.RecallEventsInWindow++
+				out.Memory.RecalledInWindow += botAuditDetailInt(details, "recalled")
+				latency := botAuditDetailFloat(details, "duration_ms")
+				if latency > 0 {
+					recallLatencySum += latency
+					recallLatencyCount++
+					if latency > out.Memory.MaxRecallLatencyMs {
+						out.Memory.MaxRecallLatencyMs = latency
+					}
+				}
+				slow, _ := details["slow"].(bool)
+				if slow || latency > float64(BotMemoryRecallLatencyBudgetMs) {
+					out.Memory.SlowRecallsInWindow++
+				}
+			}
+		case BotAuditEventMemoryInject:
+			if inWindow {
+				details := parseBotAuditDetails(ev.Details)
+				out.Memory.InjectionEventsInWindow++
+				out.Memory.InjectedInWindow += botAuditDetailInt(details, "injected")
+			}
 		case BotAuditEventAssetRollback:
 			out.Rollbacks.AssetRollbacks++
 			if inWindow {
@@ -874,6 +911,25 @@ func (s *BotObservabilityService) GetEvaluation(ctx context.Context, owner Owner
 		}
 	}
 	out.Rollbacks.Total = out.Rollbacks.AssetRollbacks + out.Rollbacks.MemoryUndos
+	if out.Memory.RecalledInWindow > 0 {
+		out.Memory.InjectionRate = float64(out.Memory.InjectedInWindow) / float64(out.Memory.RecalledInWindow)
+	}
+	if recallLatencyCount > 0 {
+		out.Memory.AvgRecallLatencyMs = recallLatencySum / float64(recallLatencyCount)
+	}
+
+	if out.Memory.SlowRecallsInWindow > 0 {
+		out.Alerts = append(out.Alerts, BotAnomalyAlert{
+			ID: "memory_recall_slow", Type: "memory_recall_slow", Severity: "warning",
+			Message: fmt.Sprintf("%d memory recall(s) exceeded the %dms latency budget in the last %d day(s)",
+				out.Memory.SlowRecallsInWindow, BotMemoryRecallLatencyBudgetMs, windowDays),
+			Count: out.Memory.SlowRecallsInWindow,
+			Details: map[string]any{
+				"budget_ms":      BotMemoryRecallLatencyBudgetMs,
+				"max_latency_ms": out.Memory.MaxRecallLatencyMs,
+			},
+		})
+	}
 
 	control, err := loadBotSafetyControl(ctx, s.db, owner)
 	if err != nil {
@@ -991,6 +1047,43 @@ func updateRollbackLast(stats *BotRollbackStats, at time.Time) {
 		t := at
 		stats.LastRollbackAt = &t
 	}
+}
+
+func parseBotAuditDetails(raw string) map[string]any {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var out map[string]any
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return nil
+	}
+	return out
+}
+
+func botAuditDetailInt(details map[string]any, key string) int {
+	if details == nil {
+		return 0
+	}
+	switch v := details[key].(type) {
+	case float64:
+		return int(v)
+	case int:
+		return v
+	}
+	return 0
+}
+
+func botAuditDetailFloat(details map[string]any, key string) float64 {
+	if details == nil {
+		return 0
+	}
+	switch v := details[key].(type) {
+	case float64:
+		return v
+	case int:
+		return float64(v)
+	}
+	return 0
 }
 
 func (s *BotObservabilityService) assetsByID(ctx context.Context, owner OwnerRef, bot store.Bot) (map[int64]store.BotAsset, error) {
