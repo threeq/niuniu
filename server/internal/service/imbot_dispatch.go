@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -37,6 +38,11 @@ type IMBotDispatcher struct {
 	sendMu  sync.Mutex
 	senders map[int64]*chatSender
 	wg      sync.WaitGroup
+
+	// seenMu guards seenKeys: bounded idempotency keys for legacy project-chat
+	// outbound messages so a redelivered bus event cannot double-send.
+	seenMu   sync.Mutex
+	seenKeys map[string]time.Time
 
 	// retrySleep is the backoff sleeper, overridable in tests so a retry schedule
 	// can be exercised without real waiting. It must respect the stop channel.
@@ -187,7 +193,12 @@ func (d *IMBotDispatcher) handle(ev event.OutputEvent, stop <-chan struct{}) {
 	// sending (runes) and to how many chats. Pairs with each adapter's send log
 	// to trace an outbound message end-to-end when a reply goes missing in IM.
 	slog.Info("imbot: dispatch outbound", "workspace", ev.WorkspaceId, "issue", issueID, "type", ev.Type, "runes", utf8.RuneCountInString(text), "targets", len(targets))
+	turnRef := eventTurnRef(ev)
 	for _, tg := range targets {
+		key := fmt.Sprintf("legacy:%d:%s:%s:%d:%s", ev.WorkspaceId, ev.Type, turnRef, tg.chatID, tg.threadExtID)
+		if !d.reserveSeenKey(key) {
+			continue
+		}
 		adapter, ok := d.adapters[imbot.ChannelType(tg.channelType)]
 		if !ok {
 			continue
@@ -244,6 +255,29 @@ func (d *IMBotDispatcher) handleBotWorkspaceEvent(ctx context.Context, ev event.
 		if text == "" {
 			return true
 		}
+		if origin, hasOrigin := taskIMOrigin(task); hasOrigin {
+			// IM-triggered task: report the result back only to its originating
+			// chat/thread/binding, honoring the snapshotted reply_policy.
+			if ev.Type == event.EventAgentDone || ev.Type == event.EventAgentFailed {
+				policy := d.svc.resolveTaskReplyPolicy(ctx, owner, bot, task, origin)
+				if policy == BotReplyPolicyNone {
+					return true
+				}
+				key := botTaskResultKey(task, eventKind, eventTurnRef(ev), ev.Content, origin)
+				if err := d.svc.enqueueOriginOutbound(ctx, owner, bot, origin, text, buttons, "task_result", key, true); err != nil {
+					slog.Warn("imbot: bot task origin result push failed", "bot", bot.ID, "task", task.ID, "event", eventKind, "error", err)
+				}
+				return true
+			}
+			// Interaction events (permission/ask_user/...) must reach the chat that
+			// started the task even when reply_policy is none — otherwise the task
+			// blocks forever waiting for an answer nobody sees.
+			key := fmt.Sprintf("task-interaction:%d:%s:%s:%s", task.ID, ev.Type, eventTurnRef(ev), origin.targetKey())
+			if err := d.svc.enqueueOriginOutbound(ctx, owner, bot, origin, text, buttons, "task_interaction", key, true); err != nil {
+				slog.Warn("imbot: bot task origin interaction push failed", "bot", bot.ID, "task", task.ID, "event", eventKind, "error", err)
+			}
+			return true
+		}
 		bindings := d.svc.botTaskNotificationBindings(ctx, owner, bot, &task)
 		if len(bindings) > 0 {
 			if _, serr := d.svc.sendToBotBindings(ctx, owner, bot, bindings, text, buttons); serr != nil {
@@ -257,16 +291,54 @@ func (d *IMBotDispatcher) handleBotWorkspaceEvent(ctx context.Context, ev event.
 		return false
 	}
 	owner := OwnerRef{Type: bot.OwnerType, ID: bot.OwnerID}
-	bindings, err := d.svc.botBindingsForPurpose(ctx, owner, bot.ID, BotChatBindingPurposeMain)
-	if err != nil || len(bindings) == 0 {
-		return true
-	}
 	text, buttons := renderOutbound(ev, 0, bot.Name)
 	if text == "" {
 		return true
 	}
-	if _, serr := d.svc.sendToBotBindings(ctx, owner, bot, bindings, text, buttons); serr != nil {
-		slog.Warn("imbot: bot main conversation push failed", "bot", bot.ID, "error", serr)
+	// Main conversation replies are point-to-point: route to the chat/thread
+	// that produced this turn only. The pending origin is consumed on turn end
+	// (agent_done/agent_failed) and peeked for mid-turn interaction cards. With
+	// no recorded IM origin (e.g. a WebUI-initiated turn) nothing is broadcast
+	// to IM bindings.
+	consume := ev.Type == event.EventAgentDone || ev.Type == event.EventAgentFailed
+	origin, hasOrigin := d.svc.popPendingMainOrigin(ctx, ev.WorkspaceId, consume)
+	if !hasOrigin {
+		slog.Debug("imbot: main conversation event without IM origin; not broadcasting", "workspace", ev.WorkspaceId, "type", ev.Type)
+		return true
+	}
+	key := fmt.Sprintf("main:%d:%s:%s:%s", ev.WorkspaceId, ev.Type, eventTurnRef(ev), origin.targetKey())
+	if err := d.svc.enqueueOriginOutbound(ctx, owner, bot, origin, text, buttons, "main_reply", key, true); err != nil {
+		slog.Warn("imbot: bot main conversation reply push failed", "bot", bot.ID, "workspace", ev.WorkspaceId, "error", err)
+	}
+	return true
+}
+
+// reserveSeenKey claims a legacy outbound idempotency key.
+func (d *IMBotDispatcher) reserveSeenKey(key string) bool {
+	if key == "" {
+		return true
+	}
+	now := time.Now()
+	d.seenMu.Lock()
+	defer d.seenMu.Unlock()
+	if d.seenKeys == nil {
+		d.seenKeys = map[string]time.Time{}
+	}
+	if at, ok := d.seenKeys[key]; ok && now.Sub(at) < outboundDedupTTL {
+		return false
+	}
+	d.seenKeys[key] = now
+	if len(d.seenKeys) > outboundDedupMaxEntries {
+		var oldestKey string
+		var oldest time.Time
+		for k, at := range d.seenKeys {
+			if oldestKey == "" || at.Before(oldest) {
+				oldestKey, oldest = k, at
+			}
+		}
+		if oldestKey != "" {
+			delete(d.seenKeys, oldestKey)
+		}
 	}
 	return true
 }
@@ -562,10 +634,10 @@ func truncateOutbound(s string) string {
 // approve/deny buttons whose callback payloads the inbound handler decodes back
 // into a PermissionService.Decide (the W2 permission闭环).
 func renderOutbound(ev event.OutputEvent, issueID int64, issueTitle string) (string, []imbot.Button) {
-	header := outboundTitle(issueID, issueTitle)
+	header := sanitizeOutboundText(outboundTitle(issueID, issueTitle))
 	switch ev.Type {
 	case event.EventAgentDone:
-		body := strings.TrimSpace(ev.Content)
+		body := strings.TrimSpace(sanitizeOutboundText(ev.Content))
 		if body == "" || body == "completed" {
 			body = "✅ 已处理完成。"
 		}
@@ -579,7 +651,7 @@ func renderOutbound(ev event.OutputEvent, issueID int64, issueTitle string) (str
 		// Clipped rather than truncated to the full outbound budget: an agent failure
 		// can carry a very long stack trace, and a wall of it in a group chat buries
 		// the one line that matters.
-		body := clipDetail(ev.Content, failureDetailMaxRunes)
+		body := clipDetail(sanitizeOutboundText(ev.Content), failureDetailMaxRunes)
 		if body == "" {
 			return header + "\n\n❌ 执行失败了，请到牛牛里查看详情。", nil
 		}
@@ -598,7 +670,8 @@ func renderOutbound(ev event.OutputEvent, issueID int64, issueTitle string) (str
 		}
 		return header + "\n\n✅ 检查通过。", nil
 	case event.EventAskUserRequest:
-		return renderAskUser(header, ev)
+		text, buttons := renderAskUser(header, ev)
+		return sanitizeOutboundText(text), buttons
 	case event.EventPermissionRequest:
 		if ev.PermissionRequest == nil || ev.PermissionRequest.RequestID <= 0 {
 			// No decidable request id — fall back to a "go check in 牛牛" nudge.

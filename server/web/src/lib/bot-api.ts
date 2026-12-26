@@ -1,4 +1,4 @@
-import { api, apiFetch } from '@/lib/api';
+import { api, apiFetch, ApiError } from '@/lib/api';
 import type {
   Bot,
   BotAsset,
@@ -6,6 +6,7 @@ import type {
   BotAutomationDraftPromotion,
   BotAutomationRun,
   BotChatBinding,
+  BotChatBindingInput,
   BotConnector,
   BotConnectorKind,
   BotSkillTestResult,
@@ -298,33 +299,149 @@ export const botAutomationApi = {
 };
 
 
+// The Bot-first binding contract lives at /api/bots/:id/im/bindings; older
+// servers only expose /api/bots/:id/bindings. Detect once per session and stick
+// with whichever route answers, so neither deployment needs a rebuild.
+let botBindingRouteStyle: 'im' | 'legacy' | null = null;
+
+function isMissingRouteError(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 404 || err.status === 405);
+}
+
+function normalizeBotChatBinding(raw: Partial<BotChatBinding> & {
+  allowlist?: unknown;
+  enabled?: boolean;
+  status?: string;
+  trigger_mode?: string;
+  reply_policy?: string;
+}): BotChatBinding {
+  const allowlist = Array.isArray(raw.allowlist)
+    ? raw.allowlist.filter((v): v is string => typeof v === 'string')
+    : [];
+  const rawStatus = raw.status;
+  const status = (
+    rawStatus === 'pending' || rawStatus === 'disabled' || rawStatus === 'active'
+      ? rawStatus
+      : raw.enabled === false
+        ? 'disabled'
+        : 'active'
+  ) as BotChatBinding['status'];
+  const enabled = raw.enabled ?? status === 'active';
+  const rawPurpose = raw.purpose ?? 'main';
+  const purpose = (
+    rawPurpose === 'main' || rawPurpose === 'task' || rawPurpose === 'observe' || rawPurpose === 'notify'
+      ? rawPurpose
+      : 'main'
+  ) as BotChatBinding['purpose'];
+  const triggerMode = (
+    raw.trigger_mode === 'mention' || raw.trigger_mode === 'always' || raw.trigger_mode === 'observe'
+      ? raw.trigger_mode
+      : 'mention'
+  ) as NonNullable<BotChatBinding['trigger_mode']>;
+  const replyPolicy = (
+    raw.reply_policy === 'final_only' ||
+    raw.reply_policy === 'progress_and_final' ||
+    raw.reply_policy === 'none'
+      ? raw.reply_policy
+      : 'final_only'
+  ) as NonNullable<BotChatBinding['reply_policy']>;
+  return {
+    id: Number(raw.id ?? 0),
+    bot_id: Number(raw.bot_id ?? 0),
+    channel_id: Number(raw.channel_id ?? 0),
+    external_chat_id: raw.external_chat_id ?? '',
+    external_thread_id: raw.external_thread_id ?? '',
+    external_chat_name: raw.external_chat_name ?? raw.external_chat_id ?? '',
+    external_chat_type: raw.external_chat_type ?? '',
+    purpose,
+    trigger_mode: triggerMode,
+    reply_policy: replyPolicy,
+    status,
+    last_message_at: raw.last_message_at ?? null,
+    default_project_id: raw.default_project_id ?? null,
+    allowlist,
+    enabled,
+    created_at: raw.created_at ?? '',
+    updated_at: raw.updated_at ?? '',
+  };
+}
+
+function serializeBotChatBindingInput(input: Partial<BotChatBindingInput>): Record<string, unknown> {
+  const { allowlist, ...rest } = input;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(rest)) {
+    if (value !== undefined) out[key] = value;
+  }
+  if (allowlist !== undefined) out.allowlist = allowlist;
+  // Send both legacy `enabled` and new `status` so either server persists the
+  // toggle; both decode the extra field as a no-op.
+  if (out.status === undefined && typeof out.enabled === 'boolean') {
+    out.status = out.enabled ? 'active' : 'disabled';
+  }
+  if (out.enabled === undefined && typeof out.status === 'string') {
+    out.enabled = out.status === 'active';
+  }
+  return out;
+}
+
+async function botBindingRequest<T>(
+  botId: number | string,
+  init: RequestInit & { method: string },
+  suffix = '',
+): Promise<T> {
+  const urlFor = (style: 'im' | 'legacy') =>
+    `/bots/${botId}/${style === 'im' ? 'im/' : ''}bindings${suffix}`;
+  const attempt = (style: 'im' | 'legacy') =>
+    apiFetch<T>(urlFor(style), { ...init, suppressError: true });
+
+  if (botBindingRouteStyle) {
+    try {
+      return await attempt(botBindingRouteStyle);
+    } catch (err) {
+      if (botBindingRouteStyle !== 'im' || !isMissingRouteError(err)) throw err;
+      botBindingRouteStyle = 'legacy';
+      return attempt('legacy');
+    }
+  }
+  try {
+    const result = await attempt('im');
+    botBindingRouteStyle = 'im';
+    return result;
+  } catch (err) {
+    if (!isMissingRouteError(err)) throw err;
+    botBindingRouteStyle = 'legacy';
+    return attempt('legacy');
+  }
+}
+
 export const botBindingApi = {
-  list: (botId: number | string) => api.get<BotChatBinding[]>(`/bots/${botId}/bindings`),
-  create: (
-    botId: number | string,
-    input: {
-      channel_id: number;
-      external_chat_id?: string;
-      external_thread_id?: string;
-      purpose?: string;
-      default_project_id?: number | null;
-      allowlist?: string[];
-      enabled?: boolean;
-    },
-  ) =>
-    apiFetch<BotChatBinding>(`/bots/${botId}/bindings`, {
+  list: async (botId: number | string): Promise<BotChatBinding[]> => {
+    const raw = await botBindingRequest<
+      BotChatBinding[] | { items?: BotChatBinding[] }
+    >(botId, { method: 'GET' });
+    const items = Array.isArray(raw) ? raw : (raw?.items ?? []);
+    return items.map((item) => normalizeBotChatBinding(item));
+  },
+  create: async (botId: number | string, input: BotChatBindingInput): Promise<BotChatBinding> => {
+    const raw = await botBindingRequest<BotChatBinding>(botId, {
       method: 'POST',
-      body: JSON.stringify(input),
-      suppressError: true,
-    }),
-  update: (botId: number | string, bindingId: number, input: Partial<BotChatBinding>) =>
-    apiFetch<BotChatBinding>(`/bots/${botId}/bindings/${bindingId}`, {
+      body: JSON.stringify(serializeBotChatBindingInput(input)),
+    });
+    return normalizeBotChatBinding(raw);
+  },
+  update: async (
+    botId: number | string,
+    bindingId: number,
+    input: Partial<BotChatBindingInput>,
+  ): Promise<BotChatBinding> => {
+    const raw = await botBindingRequest<BotChatBinding>(botId, {
       method: 'PATCH',
-      body: JSON.stringify(input),
-      suppressError: true,
-    }),
-  remove: (botId: number | string, bindingId: number) =>
-    api.delete<void>(`/bots/${botId}/bindings/${bindingId}`),
+      body: JSON.stringify(serializeBotChatBindingInput(input)),
+    }, `/${bindingId}`);
+    return normalizeBotChatBinding(raw);
+  },
+  remove: (botId: number | string, bindingId: number): Promise<void> =>
+    botBindingRequest<void>(botId, { method: 'DELETE' }, `/${bindingId}`),
 };
 
 export const botConnectorApi = {

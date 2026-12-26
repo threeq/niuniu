@@ -250,6 +250,7 @@ type createChannelBody struct {
 	ConnectionMode string         `json:"connection_mode"`
 	WebhookSecret  string         `json:"webhook_secret"`
 	Credential     map[string]any `json:"credential"`
+	OwnerActorID   string         `json:"owner_actor_id"`
 }
 
 func (h *IMBotHandler) CreateChannel(c *gin.Context) {
@@ -268,6 +269,7 @@ func (h *IMBotHandler) CreateChannel(c *gin.Context) {
 		ConnectionMode: b.ConnectionMode,
 		WebhookSecret:  b.WebhookSecret,
 		Credential:     b.Credential,
+		OwnerActorID:   b.OwnerActorID,
 	})
 	if err != nil {
 		h.mapErr(c, err)
@@ -282,6 +284,7 @@ type updateChannelBody struct {
 	WebhookSecret  string         `json:"webhook_secret"`
 	Status         string         `json:"status"`
 	Credential     map[string]any `json:"credential"`
+	OwnerActorID   string         `json:"owner_actor_id"`
 }
 
 func (h *IMBotHandler) UpdateChannel(c *gin.Context) {
@@ -304,6 +307,7 @@ func (h *IMBotHandler) UpdateChannel(c *gin.Context) {
 		WebhookSecret:  b.WebhookSecret,
 		Status:         b.Status,
 		Credential:     b.Credential,
+		OwnerActorID:   b.OwnerActorID,
 	})
 	if err != nil {
 		h.mapErr(c, err)
@@ -524,12 +528,13 @@ func (h *IMBotHandler) ListBots(c *gin.Context) {
 }
 
 type createBotBody struct {
-	ProjectID      int64          `json:"project_id" binding:"required"`
+	ProjectID      int64          `json:"project_id"`
 	ChannelType    string         `json:"channel_type" binding:"required"`
 	Name           string         `json:"name" binding:"required"`
 	ConnectionMode string         `json:"connection_mode"`
 	WebhookSecret  string         `json:"webhook_secret"`
 	Credential     map[string]any `json:"credential"`
+	OwnerActorID   string         `json:"owner_actor_id"`
 }
 
 // CreateBot handles POST /api/imbot/bots. The bot is created owner-level under
@@ -547,16 +552,18 @@ func (h *IMBotHandler) CreateBot(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	// The referenced project must belong to the resolved owner (so the request is
-	// owner-consistent). CanAccessProject returns the project's owner.
-	projOwner, err := h.authz.CanAccessProject(c.Request.Context(), uid, b.ProjectID)
-	if err != nil {
-		writeAuthzError(c, err)
-		return
-	}
-	if projOwner.Type != owner.Type || projOwner.ID != owner.ID {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "project owner mismatch"})
-		return
+	// project_id is optional: when supplied it must belong to the resolved owner
+	// (owner-consistent); channels themselves are Owner-level and project-free.
+	if b.ProjectID > 0 {
+		projOwner, err := h.authz.CanAccessProject(c.Request.Context(), uid, b.ProjectID)
+		if err != nil {
+			writeAuthzError(c, err)
+			return
+		}
+		if projOwner.Type != owner.Type || projOwner.ID != owner.ID {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "project owner mismatch"})
+			return
+		}
 	}
 	dto, err := h.svc.CreateChannel(c.Request.Context(), owner, service.CreateChannelInput{
 		ChannelType:    b.ChannelType,
@@ -564,6 +571,7 @@ func (h *IMBotHandler) CreateBot(c *gin.Context) {
 		ConnectionMode: b.ConnectionMode,
 		WebhookSecret:  b.WebhookSecret,
 		Credential:     b.Credential,
+		OwnerActorID:   b.OwnerActorID,
 	})
 	if err != nil {
 		h.mapErr(c, err)
@@ -614,6 +622,7 @@ func (h *IMBotHandler) UpdateBot(c *gin.Context) {
 		WebhookSecret:  b.WebhookSecret,
 		Status:         b.Status,
 		Credential:     b.Credential,
+		OwnerActorID:   b.OwnerActorID,
 	})
 	if err != nil {
 		h.mapErr(c, err)

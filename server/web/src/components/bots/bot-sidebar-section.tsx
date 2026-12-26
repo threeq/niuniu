@@ -13,12 +13,14 @@ import {
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useBotTasks, useBots } from '@/lib/hooks/use-bots';
 import {
   BOT_TASK_STATUS_FILTERS,
@@ -34,7 +36,7 @@ import type { Bot, BotTaskType } from '@/types/bot';
 
 interface BotTaskFilterState {
   typeFilter: BotTaskTypeFilter;
-  statusFilter: BotTaskStatusFilter;
+  statusFilters: BotTaskStatusFilter[];
   includeArchived: boolean;
 }
 
@@ -45,7 +47,7 @@ function botTaskFilterStorageKey(botId: number): string {
 function loadBotTaskFilters(botId: number): BotTaskFilterState {
   const fallback: BotTaskFilterState = {
     typeFilter: 'all',
-    statusFilter: 'all',
+    statusFilters: [],
     includeArchived: false,
   };
   if (typeof window === 'undefined') return fallback;
@@ -57,13 +59,26 @@ function loadBotTaskFilters(botId: number): BotTaskFilterState {
     const typeFilter = (BOT_TASK_TYPE_FILTERS as readonly string[]).includes(parsed.typeFilter ?? '')
       ? (parsed.typeFilter as BotTaskTypeFilter)
       : 'all';
-    const rawStatus = typeof parsed.statusFilter === 'string' ? parsed.statusFilter : 'all';
-    const statusValid =
-      (BOT_TASK_STATUS_FILTERS as readonly string[]).includes(rawStatus) || rawStatus === 'archived';
-    let statusFilter: BotTaskStatusFilter = statusValid ? (rawStatus as BotTaskStatusFilter) : 'all';
-    let includeArchived = parsed.includeArchived === true;
-    if (statusFilter === 'archived') includeArchived = true;
-    return { typeFilter, statusFilter, includeArchived };
+    // Backward-compatible with the old single-string statusFilter shape.
+    const legacy = (parsed as { statusFilter?: unknown }).statusFilter;
+    const rawList = Array.isArray(parsed.statusFilters)
+      ? parsed.statusFilters
+      : typeof legacy === 'string' && legacy !== 'all'
+        ? [legacy]
+        : [];
+    let statusFilters = rawList.filter(
+      (s): s is BotTaskStatusFilter =>
+        typeof s === 'string' &&
+        (BOT_TASK_STATUS_FILTERS as readonly string[]).includes(s) &&
+        s !== 'all',
+    );
+    if (Array.isArray(parsed.statusFilters) || typeof legacy === 'string') {
+      statusFilters = statusFilters.filter((s) => s !== 'archived');
+      if (rawList.includes('archived')) statusFilters.push('archived' as BotTaskStatusFilter);
+    }
+    const includeArchived = parsed.includeArchived === true || statusFilters.includes('archived');
+    if (!includeArchived) statusFilters = statusFilters.filter((s) => s !== 'archived');
+    return { typeFilter, statusFilters, includeArchived };
   } catch {
     return fallback;
   }
@@ -258,19 +273,21 @@ function BotSidebarItem({
   const { t } = useTranslation('bots');
   const initialFilters = useMemo(() => loadBotTaskFilters(bot.id), [bot.id]);
   const [typeFilter, setTypeFilter] = useState<BotTaskTypeFilter>(initialFilters.typeFilter);
-  const [statusFilter, setStatusFilter] = useState<BotTaskStatusFilter>(initialFilters.statusFilter);
+  const [statusFilters, setStatusFilters] = useState<BotTaskStatusFilter[]>(
+    initialFilters.statusFilters,
+  );
   const [includeArchived, setIncludeArchived] = useState(initialFilters.includeArchived);
   useEffect(() => {
-    saveBotTaskFilters(bot.id, { typeFilter, statusFilter, includeArchived });
-  }, [bot.id, typeFilter, statusFilter, includeArchived]);
+    saveBotTaskFilters(bot.id, { typeFilter, statusFilters, includeArchived });
+  }, [bot.id, typeFilter, statusFilters, includeArchived]);
   const { data: tasks } = useBotTasks(bot.id, { includeArchived });
 
   const query = search.trim().toLowerCase();
   const filteredTasks = useMemo(() => {
-    const list = filterBotTasks(tasks ?? [], typeFilter, statusFilter);
+    const list = filterBotTasks(tasks ?? [], typeFilter, statusFilters);
     if (!query) return list;
     return list.filter((task) => task.title.toLowerCase().includes(query));
-  }, [tasks, typeFilter, statusFilter, query]);
+  }, [tasks, typeFilter, statusFilters, query]);
 
   const isMainActive = currentPathname === `/bots/${bot.id}`;
   const totalTasks = (tasks ?? []).filter((task) => task.status !== 'archived').length;
@@ -287,6 +304,20 @@ function BotSidebarItem({
     ...BOT_TASK_STATUS_FILTERS.filter((s): s is Exclude<BotTaskStatusFilter, 'all'> => s !== 'all'),
     ...(includeArchived ? (['archived'] as const) : []),
   ];
+  const toggleStatusFilter = (status: BotTaskStatusFilter, checked: boolean) => {
+    setStatusFilters((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(status);
+      else next.delete(status);
+      return Array.from(next);
+    });
+  };
+  const statusTriggerLabel =
+    statusFilters.length === 0
+      ? t('sidebar.filterStatusAll')
+      : statusFilters.length === 1
+        ? t(`status.task.${statusFilters[0]}`)
+        : `${t(`status.task.${statusFilters[0]}`)} +${statusFilters.length - 1}`;
 
   return (
     <div className="rounded-md" data-testid={`bot-item-${bot.id}`}>
@@ -336,7 +367,9 @@ function BotSidebarItem({
           type="button"
           onClick={() => {
             setIncludeArchived((prev) => {
-              if (prev) setStatusFilter('all');
+              if (prev) {
+                setStatusFilters((current) => current.filter((s) => s !== 'archived'));
+              }
               return !prev;
             });
           }}
@@ -397,31 +430,41 @@ function BotSidebarItem({
               </div>
 
               <div className="w-20 shrink-0">
-                <Select
-                  value={statusFilter}
-                  onValueChange={(v) => setStatusFilter(v as BotTaskStatusFilter)}
-                >
-                  <SelectTrigger
-                    className="h-5 w-full gap-0.5 border-border px-1 text-[10px] leading-none shadow-none [&>span]:truncate"
-                    aria-label={t('sidebar.filterStatus')}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent align="end" className="min-w-0">
-                    <SelectItem value="all" className="py-1 pl-6 pr-2 text-[11px]">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={t('sidebar.filterStatus')}
+                      className="flex h-5 w-full items-center justify-between gap-0.5 rounded-md border border-border bg-background px-1 text-[10px] leading-none shadow-sm hover:bg-accent"
+                    >
+                      <span className="min-w-0 truncate">{statusTriggerLabel}</span>
+                      <ChevronDown className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="min-w-32 p-1">
+                    <DropdownMenuLabel className="px-2 py-1 text-[10px] font-medium text-muted-foreground">
+                      {t('sidebar.filterStatus')}
+                    </DropdownMenuLabel>
+                    <DropdownMenuItem
+                      className="py-1 pl-2 pr-2 text-[11px]"
+                      onSelect={() => setStatusFilters([])}
+                    >
                       {t('sidebar.filterStatusAll')}
-                    </SelectItem>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
                     {statusOptions.map((status) => (
-                      <SelectItem
+                      <DropdownMenuCheckboxItem
                         key={status}
-                        value={status}
+                        checked={statusFilters.includes(status)}
+                        onCheckedChange={(checked) => toggleStatusFilter(status, checked === true)}
+                        onSelect={(e) => e.preventDefault()}
                         className="py-1 pl-6 pr-2 text-[11px]"
                       >
                         {t(`status.task.${status}`)}
-                      </SelectItem>
+                      </DropdownMenuCheckboxItem>
                     ))}
-                  </SelectContent>
-                </Select>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </div>
 

@@ -109,6 +109,8 @@ type BotMemoryService struct {
 
 	holderID string
 
+	refresher BotContextRefresher
+
 	cacheMu    sync.Mutex
 	scopeCache map[botMemoryScopeCacheKey]botMemoryScopeCacheEntry
 }
@@ -159,6 +161,22 @@ func (s *BotMemoryService) SetRelevanceProvider(p BotMemoryRelevanceProvider) {
 // the lexical relevance provider. Passing nil disables semantic fusion.
 func (s *BotMemoryService) SetEmbeddingProvider(p BotMemoryEmbeddingProvider) {
 	s.embedding = p
+}
+
+// SetContextRefresher wires the workspace context refresher so memory changes
+// (write/update/delete/restore/expire/upkeep) rewrite the generated SOUL.md /
+// MEMORY.md files and notify live sessions without waiting for the next spawn.
+func (s *BotMemoryService) SetContextRefresher(r BotContextRefresher) {
+	s.refresher = r
+}
+
+// notifyMemoryContextChanged refreshes the Bot's workspaces after a committed
+// memory mutation. Best-effort: failures are logged, never rolled back.
+func (s *BotMemoryService) notifyMemoryContextChanged(ctx context.Context, owner OwnerRef, bot store.Bot) {
+	if s.refresher == nil {
+		return
+	}
+	refreshBotOwnedWorkspaces(ctx, s.q, s.refresher, bot)
 }
 
 func (s *BotMemoryService) cachedActiveScope(owner OwnerRef, botID int64, ref MemoryScopeRef, now time.Time) ([]store.BotMemory, []string, []string, bool) {
@@ -825,6 +843,7 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 				return WriteBotMemoryResult{}, err
 			}
 			s.invalidateMemoryCache(in.Owner, bot.ID)
+			s.notifyMemoryContextChanged(ctx, in.Owner, bot)
 			res := WriteBotMemoryResult{Memory: existing, Deduplicated: true, Version: &ver, AuditEvent: &ev}
 			if supersededOld {
 				res.SupersededID = old.ID
@@ -915,6 +934,7 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 	result.Version = &ver
 	result.AuditEvent = &ev
 	s.invalidateMemoryCache(in.Owner, bot.ID)
+	s.notifyMemoryContextChanged(ctx, in.Owner, bot)
 	return result, nil
 }
 
@@ -1112,6 +1132,7 @@ func (s *BotMemoryService) Update(ctx context.Context, owner OwnerRef, botID, me
 		return store.BotMemory{}, err
 	}
 	s.invalidateMemoryCache(owner, botID)
+	s.notifyMemoryContextChanged(ctx, owner, bot)
 	return updated, nil
 }
 
@@ -1192,6 +1213,7 @@ func (s *BotMemoryService) DeleteByActor(ctx context.Context, owner OwnerRef, bo
 		return err
 	}
 	s.invalidateMemoryCache(owner, botID)
+	s.notifyMemoryContextChanged(ctx, owner, bot)
 	return nil
 }
 
@@ -1279,6 +1301,7 @@ func (s *BotMemoryService) RestoreByActor(ctx context.Context, owner OwnerRef, b
 		return store.BotMemory{}, err
 	}
 	s.invalidateMemoryCache(owner, botID)
+	s.notifyMemoryContextChanged(ctx, owner, bot)
 	return restored, nil
 }
 
@@ -1618,6 +1641,7 @@ func (s *BotMemoryService) ExpireDue(ctx context.Context, owner OwnerRef, botID 
 		return count, err
 	}
 	s.invalidateMemoryCache(owner, botID)
+	s.notifyMemoryContextChanged(ctx, owner, bot)
 	return count, nil
 }
 

@@ -560,6 +560,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botMemorySvc.StartMemoryUpkeepScheduler(upkeepCtx, service.DefaultBotMemoryUpkeepInterval)
 	s.botContextSvc = service.NewBotContextService(s.queries, s.botMemorySvc)
 	s.botContextSvc.SetAssetResolver(s.botAssetSvc.ContextResolver())
+	s.botContextSvc.SetObserveContextProvider(s.botSvc)
 	// Automatic Bot memory extraction: observe agent turn outcomes on the shared
 	// event bus so user corrections, task results and main-chat reflections are
 	// captured without any manual API call.
@@ -1883,8 +1884,12 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// instruction files at spawn, with scope loading timing enforced server-side.
 	s.agentProxy.SetBotContextResolver(service.NewAgentProxyBotContextResolver(s.botContextSvc))
 	// Push operational-layer asset changes into live Bot workspaces (instruction
-	// file refresh + in-session context update notification), not only at spawn.
+	// file refresh + generated SOUL.md/MEMORY.md + in-session update notice).
 	s.botAssetSvc.SetContextRefresher(service.NewBotContextRefresher(s.agentProxy))
+	// Memory mutations and Bot settings/task-workspace provisioning refresh the
+	// generated workspace config files and managed context block immediately.
+	s.botMemorySvc.SetContextRefresher(service.NewBotContextRefresher(s.agentProxy))
+	s.botSvc.SetContextRefresher(service.NewBotContextRefresher(s.agentProxy))
 
 	// Knowledge-base management UI (Epic #496 · #498): REST layer over #497's
 	// KBService + raw-SQL lifecycle/binding columns. Drives the settings panel.
@@ -1907,6 +1912,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.imbotSvc.SetEventBus(s.eventBus)
 	s.imbotSvc.SetBotService(s.botSvc)
 	s.imbotSvc.SetBotApprovalService(s.askUserService)
+	s.imbotSvc.SetPolicyService(s.botPolicySvc)
+	s.imbotSvc.SetBotMemoryService(s.botMemorySvc)
+	s.botHandler.IM = s.imbotSvc
 	s.botSvc.SetTaskNotifier(s.imbotSvc)
 	s.botAutomationSvc.SetIMDeliverer(s.imbotSvc)
 	// Rollback switch for the per-chat agent_mode → intake_mode migration (§7.1).

@@ -5,9 +5,21 @@ import (
 	"testing"
 
 	"github.com/niuniu-dev/niuniu/internal/config"
+	"github.com/niuniu-dev/niuniu/internal/integration/crypto"
 	"github.com/niuniu-dev/niuniu/internal/server"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
+
+// ForceFileKeyringBackend pins integration-master-key storage to the plaintext
+// file backend for the duration of the test. Tests (especially ones that point
+// HOME at a temp dir) would otherwise fall through to the real OS keychain:
+// on macOS with no login keychain `security find-generic-password` reports the
+// key as missing, and the seed path then runs `security add-generic-password`,
+// which blocks on a SecurityAgent dialog.
+func ForceFileKeyringBackend(t *testing.T) {
+	t.Helper()
+	t.Setenv(crypto.EnvBackend, "file")
+}
 
 // SetupTestDB creates an in-memory SQLite database for testing
 func SetupTestDB(t *testing.T) *sql.DB {
@@ -49,6 +61,7 @@ func SetupTestServer(t *testing.T) (*server.Server, *sql.DB) {
 	t.Helper()
 
 	db := SetupTestDB(t)
+	ForceFileKeyringBackend(t)
 
 	cfg := &config.Config{
 		Server: config.ServerConfig{

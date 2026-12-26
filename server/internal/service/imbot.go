@@ -71,6 +71,9 @@ type IMBotService struct {
 	// approvals creates pending ask-user/approval requests for Bot binding
 	// approval cards. Optional (nil leaves approval-card sending unavailable).
 	approvals BotApprovalCreator
+	// observeSvc is the observation pipeline (task #26) for observe-purpose and
+	// multi-Bot unmentioned messages. Optional; nil degrades to a placeholder.
+	observeSvc ObserveService
 
 	// intake is the platform-neutral task-intake pipeline (Epic #755). Every
 	// admitted, routable inbound message runs through it; the IM collaborators
@@ -121,6 +124,39 @@ type IMBotService struct {
 	// sync.Map is ready to use); a lost session just makes the user restart the
 	// QR flow. See imbot_wechat_login.go.
 	wechatSessions sync.Map
+
+	// originMu guards originQueues: pending IM origins for each Bot main
+	// workspace, in delivery order, so a reply goes back to the chat/thread that
+	// triggered its turn (and never broadcasts to every main binding).
+	originMu     sync.Mutex
+	originQueues map[int64][]BotIMOrigin
+	outboundMu   sync.Mutex
+	outbound     *IMBotOutboundQueue
+
+	// policy is the server-side Bot policy engine used to gate proactive IM
+	// sends triggered by external content. Optional; nil fails closed for
+	// untrusted sources.
+	policy *BotPolicyService
+
+	// Proactive Bot IM send guards (rate limit + idempotency); process-local.
+	imSendMu         sync.Mutex
+	imSendIdem       map[string]botIMSendIdemEntry
+	imSendRate       map[int64][]time.Time
+	imSendRateLimit  int
+	imSendRateWindow time.Duration
+	imSendClock      func() time.Time
+	imSendRetrySleep func(time.Duration)
+
+	// --- Bot observe mode (task #26) ---
+	// observeMu guards the process-local observe rate/cooldown state and the
+	// recent Bot outbound fingerprint set used for anti-loop echo suppression.
+	observeMu         sync.Mutex
+	observeRate       map[string]*botObserveRateState
+	observeBotHops    map[string]*botObserveBotHopState
+	botOutboundRecent map[string]time.Time
+	observeEvaluator  BotObserveEvaluator
+	observeBotMemory  *BotMemoryService
+	observeNowFn      func() time.Time
 }
 
 // TaskRouter decides continue-vs-new in a project and provisions the
@@ -243,10 +279,27 @@ func (s *IMBotService) SetBotService(b *BotService) {
 // pending approval requests shown as IM cards on Bot bindings.
 func (s *IMBotService) SetBotApprovalService(a BotApprovalCreator) { s.approvals = a }
 
+// SetPolicyService wires the Bot policy gate used to authorize proactive IM
+// sends (external content requires owner approval).
+func (s *IMBotService) SetPolicyService(p *BotPolicyService) { s.policy = p }
+
 // SetEmployee wires the proactive employee so each recorded observation nudges it
 // (message-driven analysis). Optional; nil falls back to the employee's own
 // heartbeat.
 func (s *IMBotService) SetEmployee(e *IMBotEmployee) { s.employee = e }
+
+// SetBotObserveEvaluator injects the proactive evaluator used by Bot observe
+// bindings. Passing nil keeps the default rule/SOP evaluator.
+func (s *IMBotService) SetBotObserveEvaluator(e BotObserveEvaluator) { s.observeEvaluator = e }
+
+// SetBotMemoryService wires the Bot memory service so observe-generated
+// substantive outcomes can be recorded into the Bot memory system when the
+// binding config opts in.
+func (s *IMBotService) SetBotMemoryService(m *BotMemoryService) { s.observeBotMemory = m }
+
+// SetObserveClock overrides the clock used by observe rate/cooldown limits
+// (tests use it to advance windows without sleeping).
+func (s *IMBotService) SetObserveClock(fn func() time.Time) { s.observeNowFn = fn }
 
 // WorkspacePath returns the filesystem path of a workspace, used by callers
 // that need to pass a real workDir to MessageDeliverer.Deliver. Returns an
@@ -280,20 +333,23 @@ type IMBotChannelDTO struct {
 // only when the bot is addressed, "observe" also records all chatter and
 // periodically analyzes it, proactively reporting or starting work.
 type IMBotChatDTO struct {
-	ID            int64     `json:"id"`
-	ChannelID     int64     `json:"channel_id"`
-	ProjectID     *int64    `json:"project_id"`
-	ChatExtID     string    `json:"chat_ext_id"`
-	ChatName      string    `json:"chat_name"`
-	BindMode      string    `json:"bind_mode"`
-	AgentMode     string    `json:"agent_mode"`
-	IntakeMode    string    `json:"intake_mode"`
-	PinnedIssueID *int64    `json:"pinned_issue_id"`
-	ActiveIssueID *int64    `json:"active_issue_id"`
-	Status        string    `json:"status"`
-	PairedBy      *int64    `json:"paired_by"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID            int64  `json:"id"`
+	ChannelID     int64  `json:"channel_id"`
+	ProjectID     *int64 `json:"project_id"`
+	ChatExtID     string `json:"chat_ext_id"`
+	ChatName      string `json:"chat_name"`
+	BindMode      string `json:"bind_mode"`
+	AgentMode     string `json:"agent_mode"`
+	IntakeMode    string `json:"intake_mode"`
+	PinnedIssueID *int64 `json:"pinned_issue_id"`
+	ActiveIssueID *int64 `json:"active_issue_id"`
+	Status        string `json:"status"`
+	PairedBy      *int64 `json:"paired_by"`
+	// ObserveCompat is an additive migration hint for legacy Agent-employee /
+	// observe chats (task #26). It never mutates data.
+	ObserveCompat map[string]any `json:"observe_compat,omitempty"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
 }
 
 func channelDTO(r store.ImBotChannel) IMBotChannelDTO {
@@ -315,7 +371,7 @@ func channelDTO(r store.ImBotChannel) IMBotChannelDTO {
 // written before the column existed (empty string) reads as the conservative
 // default rather than as an unknown mode.
 func chatDTO(r store.ImBotChat) IMBotChatDTO {
-	return IMBotChatDTO{
+	dto := IMBotChatDTO{
 		ID:            r.ID,
 		ChannelID:     r.ChannelID,
 		ProjectID:     nullInt64Ptr(r.ProjectID),
@@ -331,6 +387,10 @@ func chatDTO(r store.ImBotChat) IMBotChatDTO {
 		CreatedAt:     r.CreatedAt,
 		UpdatedAt:     r.UpdatedAt,
 	}
+	if h := LegacyObserveCompatHint(r); h["should_observe"] == true || h["proactive_enabled"] == true {
+		dto.ObserveCompat = h
+	}
+	return dto
 }
 
 // credentialFingerprint derives a stable, non-reversible SHA-256 (hex) of the
@@ -484,6 +544,7 @@ type CreateChannelInput struct {
 	ConnectionMode string
 	WebhookSecret  string
 	Credential     map[string]any
+	OwnerActorID   string
 }
 
 // validateWebhookConfig enforces defense-in-depth at write time: a webhook-mode
@@ -554,6 +615,11 @@ func (s *IMBotService) CreateChannel(ctx context.Context, owner OwnerRef, in Cre
 	if err != nil {
 		return IMBotChannelDTO{}, err
 	}
+	if ownerActor := strings.TrimSpace(in.OwnerActorID); ownerActor != "" {
+		if serr := s.q.SetIMBotChannelOwnerActor(ctx, store.SetIMBotChannelOwnerActorParams{OwnerActorID: ownerActor, ID: row.ID}); serr != nil {
+			slog.Warn("imbot: set channel owner actor failed", "channel", row.ID, "error", serr)
+		}
+	}
 	s.reload(ctx, row.ID)
 	return channelDTO(row), nil
 }
@@ -564,6 +630,7 @@ type UpdateChannelInput struct {
 	WebhookSecret  string
 	Status         string
 	Credential     map[string]any // nil = keep existing
+	OwnerActorID   string         // empty = keep existing
 }
 
 func (s *IMBotService) UpdateChannel(ctx context.Context, owner OwnerRef, id int64, in UpdateChannelInput) (IMBotChannelDTO, error) {
@@ -593,6 +660,9 @@ func (s *IMBotService) UpdateChannel(ctx context.Context, owner OwnerRef, id int
 	status := in.Status
 	if status == "" {
 		status = cur.Status
+	}
+	if status != "active" && status != "disabled" {
+		return IMBotChannelDTO{}, fmt.Errorf("%w: status must be active|disabled, got %q", ErrInvalidChannelConfig, status)
 	}
 	row, err := s.q.UpdateIMBotChannel(ctx, store.UpdateIMBotChannelParams{
 		Name:           name,
@@ -641,6 +711,39 @@ func (s *IMBotService) UpdateChannel(ctx context.Context, owner OwnerRef, id int
 			row.CredentialFingerprint = fp
 		}
 		row.CredentialEnc = enc
+	}
+	if ownerActor := strings.TrimSpace(in.OwnerActorID); ownerActor != "" {
+		if serr := s.q.SetIMBotChannelOwnerActor(ctx, store.SetIMBotChannelOwnerActorParams{OwnerActorID: ownerActor, ID: id}); serr != nil {
+			slog.Warn("imbot: set channel owner actor failed", "channel", id, "error", serr)
+		}
+	}
+	s.reload(ctx, id)
+	return channelDTO(row), nil
+}
+
+// SetChannelEnabled enables or disables an Owner-level channel connection and
+// reloads the connector manager so a disabled connection stops streaming and a
+// re-enabled one reconnects.
+func (s *IMBotService) SetChannelEnabled(ctx context.Context, owner OwnerRef, id int64, enabled bool) (IMBotChannelDTO, error) {
+	status := "disabled"
+	if enabled {
+		status = "active"
+	}
+	return s.SetChannelStatus(ctx, owner, id, status)
+}
+
+// SetChannelStatus sets an Owner-level channel connection status (active or
+// disabled). Cross-owner access is hidden as ErrIMBotNotFound.
+func (s *IMBotService) SetChannelStatus(ctx context.Context, owner OwnerRef, id int64, status string) (IMBotChannelDTO, error) {
+	if status != "active" && status != "disabled" {
+		return IMBotChannelDTO{}, fmt.Errorf("%w: status must be active|disabled, got %q", ErrInvalidChannelConfig, status)
+	}
+	if _, err := s.getOwnedChannelByOwner(ctx, owner, id); err != nil {
+		return IMBotChannelDTO{}, err
+	}
+	row, err := s.q.SetIMBotChannelStatus(ctx, store.SetIMBotChannelStatusParams{Status: status, ID: id})
+	if err != nil {
+		return IMBotChannelDTO{}, err
 	}
 	s.reload(ctx, id)
 	return channelDTO(row), nil

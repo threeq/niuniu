@@ -20,8 +20,15 @@ import (
 )
 
 type bindingAdapter struct {
-	mu     sync.Mutex
-	pushes []imbot.OutboundMessage
+	mu            sync.Mutex
+	pushes        []imbot.OutboundMessage
+	failRemaining int
+	failErr       error
+	attempts      int
+	replies       []struct {
+		MessageExtID string
+		Text         string
+	}
 }
 
 func (a *bindingAdapter) Type() imbot.ChannelType { return imbot.ChannelLark }
@@ -32,7 +39,26 @@ func (a *bindingAdapter) Connect(ctx context.Context, _ imbot.Credential, _ imbo
 func (a *bindingAdapter) Push(_ context.Context, _ imbot.Credential, msg imbot.OutboundMessage) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.attempts++
+	if a.failRemaining > 0 {
+		a.failRemaining--
+		return a.failErr
+	}
 	a.pushes = append(a.pushes, msg)
+	return nil
+}
+func (a *bindingAdapter) Reply(_ context.Context, _ imbot.Credential, messageExtID, text string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.attempts++
+	if a.failRemaining > 0 {
+		a.failRemaining--
+		return a.failErr
+	}
+	a.replies = append(a.replies, struct {
+		MessageExtID string
+		Text         string
+	}{MessageExtID: messageExtID, Text: text})
 	return nil
 }
 func (a *bindingAdapter) VerifyWebhook(*http.Request, imbot.Credential) (imbot.InboundEvent, error) {
@@ -371,9 +397,11 @@ func TestBotChatBinding_TaskRoutingProjectResolutionAndAllowlist(t *testing.T) {
 		in.ProjectIDs = []int64{e.p1.ID, e.p2.ID}
 	})
 	plainCh := e.newChannel(t, e.owner1, "plain-ch")
+	require.NoError(t, e.imbot.SetChannelOwnerActorID(e.ctx, e.owner1, plainCh.ID, "u_any"))
 	e.createBinding(t, e.owner1, plain.ID, service.CreateBotChatBindingInput{
 		ChannelID: plainCh.ID, ExternalChatID: "oc_plain",
-		Purpose: service.BotChatBindingPurposeTask,
+		Purpose:   service.BotChatBindingPurposeTask,
+		Allowlist: json.RawMessage(`["u_any"]`),
 	})
 	e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
 		ChannelID: plainCh.ID, ChatExtID: "oc_plain", ActorExtID: "u_any",
@@ -647,14 +675,17 @@ func TestBotChatBinding_ThreadSpecificBindingAndBotDefault(t *testing.T) {
 		in.DefaultProjectID = int64Ptr(e.p1.ID)
 	})
 	ch := e.newChannel(t, e.owner1, "thread-ch")
+	require.NoError(t, e.imbot.SetChannelOwnerActorID(e.ctx, e.owner1, ch.ID, "u_any"))
 	// Chat-wide main binding plus a thread-specific task binding.
 	e.createBinding(t, e.owner1, bot.ID, service.CreateBotChatBindingInput{
 		ChannelID: ch.ID, ExternalChatID: "oc_thread",
-		Purpose: service.BotChatBindingPurposeMain,
+		Purpose:   service.BotChatBindingPurposeMain,
+		Allowlist: json.RawMessage(`["u_any"]`),
 	})
 	e.createBinding(t, e.owner1, bot.ID, service.CreateBotChatBindingInput{
 		ChannelID: ch.ID, ExternalChatID: "oc_thread", ExternalThreadID: "th_task",
-		Purpose: service.BotChatBindingPurposeTask,
+		Purpose:   service.BotChatBindingPurposeTask,
+		Allowlist: json.RawMessage(`["u_any"]`),
 	})
 
 	// Message in the thread routes to the task binding; Bot default project is

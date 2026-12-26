@@ -250,6 +250,24 @@ describe('BotSidebarSection', () => {
     expect(within(remounted).getByRole('button', { name: /^隐藏已归档任务/ })).toBeInTheDocument();
   });
 
+  it('combines multiple persisted status filters', async () => {
+    window.localStorage.setItem(
+      'niuniu.botSidebarTaskFilters.v1:1',
+      JSON.stringify({ typeFilter: 'all', statusFilters: ['running', 'done'], includeArchived: false }),
+    );
+    dataMock.tasksByBot['1'] = [
+      makeTask(21, 'done-task', { status: 'done' }),
+      makeTask(22, 'running-task', { status: 'running' }),
+      makeTask(23, 'queued-task', { status: 'queued' }),
+    ];
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+    expect(within(bot1).getByRole('link', { name: /running-task/ })).toBeInTheDocument();
+    expect(within(bot1).getByRole('link', { name: /done-task/ })).toBeInTheDocument();
+    expect(within(bot1).queryByRole('link', { name: /queued-task/ })).not.toBeInTheDocument();
+  });
+
   it('shows the empty state with a create action when there are no bots', async () => {
     dataMock.bots = [];
     const BotSidebarSection = await importSection();

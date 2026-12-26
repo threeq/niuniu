@@ -51,6 +51,8 @@ type BotHandler struct {
 	// audit and emergency control endpoints.
 	Observability *service.BotObservabilityService
 	Safety        *service.BotSafetyService
+	// IM backs proactive Bot IM sending (MCP tool + REST API).
+	IM *service.IMBotService
 	// Proxy is optional; when wired, ResetMain also tears down the live
 	// agentproxy session for the main workspace before clearing the DB state.
 	Proxy *agentproxy.AgentProxy
@@ -392,6 +394,33 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusConflict, "BOT_CHAT_BINDING_DUPLICATE", err.Error())
 	case errors.Is(err, service.ErrBotChatBindingUnauthorized):
 		RespondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+	case errors.Is(err, service.ErrBotIMSendEmptyContent), errors.Is(err, service.ErrBotIMSendInvalidRequest),
+		errors.Is(err, service.ErrBotIMSendInvalidTarget):
+		RespondError(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+	case errors.Is(err, service.ErrBotIMSendContentTooLong):
+		RespondError(c, http.StatusBadRequest, "BOT_IM_SEND_CONTENT_TOO_LONG", err.Error())
+	case errors.Is(err, service.ErrBotIMSendBindingNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_CHAT_BINDING_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotIMSendBindingDisabled), errors.Is(err, service.ErrBotIMSendOriginUnavailable),
+		errors.Is(err, service.ErrBotIMSendChannelUnavailable), errors.Is(err, service.ErrBotIMSendApprovalDenied),
+		errors.Is(err, service.ErrBotIMSendUntrustedDenied):
+		RespondError(c, http.StatusForbidden, "BOT_IM_SEND_DENIED", err.Error())
+	case errors.Is(err, service.ErrBotIMSendNoTarget):
+		RespondError(c, http.StatusConflict, "BOT_IM_SEND_NO_TARGET", err.Error())
+	case errors.Is(err, service.ErrBotIMSendRateLimited):
+		RespondError(c, http.StatusTooManyRequests, "BOT_IM_SEND_RATE_LIMITED", err.Error())
+	case errors.Is(err, service.ErrBotIMSendIdempotencyConflict):
+		RespondError(c, http.StatusConflict, "BOT_IM_SEND_IDEMPOTENCY_CONFLICT", err.Error())
+	case errors.Is(err, service.ErrBotIMSendPolicyUnavailable):
+		RespondError(c, http.StatusServiceUnavailable, "BOT_IM_SEND_POLICY_UNAVAILABLE", err.Error())
+	case errors.Is(err, service.ErrBotObserveConfigInvalid):
+		RespondError(c, http.StatusBadRequest, "BOT_OBSERVE_CONFIG_INVALID", err.Error())
+	case errors.Is(err, service.ErrBotObserveConfigRequiresObserve):
+		RespondError(c, http.StatusBadRequest, "BOT_OBSERVE_CONFIG_REQUIRES_OBSERVE_BINDING", err.Error())
+	case errors.Is(err, service.ErrBotObserveMessageNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_OBSERVE_MESSAGE_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrChannelCapabilityUnsupported):
+		RespondError(c, http.StatusBadRequest, "CHANNEL_CAPABILITY_UNSUPPORTED", err.Error())
 	case errors.Is(err, service.ErrBotConnectorNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_CONNECTOR_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotConnectorDuplicate):
@@ -452,8 +481,24 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusConflict, "BOT_SKILL_INVALID_STATE", err.Error())
 	case errors.Is(err, service.ErrBotChatBindingPurposeInvalid),
 		errors.Is(err, service.ErrBotChatBindingInvalidTarget),
-		errors.Is(err, service.ErrBotChatBindingAllowlist):
+		errors.Is(err, service.ErrBotChatBindingAllowlist),
+		errors.Is(err, service.ErrBotChatBindingStatusInvalid),
+		errors.Is(err, service.ErrBotChatBindingTriggerInvalid),
+		errors.Is(err, service.ErrBotChatBindingReplyInvalid),
+		errors.Is(err, service.ErrBotChatBindingChatTypeInvalid),
+		errors.Is(err, service.ErrBotChatRequestInvalid),
+		errors.Is(err, service.ErrBotChatRequestStatusInvalid):
 		RespondError(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())
+	case errors.Is(err, service.ErrBotChatBindingMultiBotAlways):
+		RespondError(c, http.StatusConflict, "BOT_CHAT_BINDING_MULTI_BOT_ALWAYS", err.Error())
+	case errors.Is(err, service.ErrBotChatRequestNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_CHAT_REQUEST_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotChatRequestAlreadyDecided):
+		RespondError(c, http.StatusConflict, "BOT_CHAT_REQUEST_ALREADY_DECIDED", err.Error())
+	case errors.Is(err, service.ErrOnboardingTokenNotFound):
+		RespondError(c, http.StatusNotFound, "IMBOT_ONBOARDING_TOKEN_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrOnboardingTokenInvalid):
+		RespondError(c, http.StatusGone, "IMBOT_ONBOARDING_TOKEN_INVALID", err.Error())
 	case errors.Is(err, service.ErrForbidden), errors.Is(err, service.ErrBotOwnerMismatch), errors.Is(err, service.ErrBotInvalidOwner):
 		RespondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
 	case errors.Is(err, service.ErrBotInvalidProject):

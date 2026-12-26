@@ -534,6 +534,7 @@ func summarizeBotAutomationAction(act BotActionSpec, automationName string) stri
 			summary = fmt.Sprintf("%s · %s (%s)", act.Type, truncateScheduleText(title, 60), kind)
 		}
 	case BotAutomationActionSendMainMessage,
+		BotAutomationActionSendIMMessage,
 		BotAutomationActionSendIMNotification,
 		BotAutomationActionSendIMApproval:
 		if act.Message != "" {

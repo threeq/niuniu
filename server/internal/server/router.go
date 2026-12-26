@@ -295,6 +295,11 @@ func (s *Server) setupRoutes() {
 		// Formal Bot task creation/listing from the Bot main conversation.
 		// Bot and owner are derived from the authenticated workspace.
 		mcpGroup.POST("/workspaces/:id/bot/tasks", s.botHandler.MCPBotCreateTask)
+		// Proactive IM send from a Bot task/main workspace: Bot and owner are
+		// derived from the workspace token; targets must be this Bot's active
+		// bindings; external content requires owner approval.
+		mcpGroup.POST("/workspaces/:id/bot/im/messages", s.botHandler.MCPBotSendIMMessage)
+		mcpGroup.GET("/workspaces/:id/bot/im/bindings", s.botHandler.MCPBotListIMBindings)
 		mcpGroup.GET("/workspaces/:id/bot/tasks", s.botHandler.MCPBotListTasks)
 		mcpGroup.GET("/workspaces/:id/bot/tasks/:taskId", s.botHandler.MCPBotGetTask)
 		mcpGroup.POST("/workspaces/:id/bot/tasks/:taskId/start", s.botHandler.MCPBotStartTask)
@@ -819,6 +824,24 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/bindings/:bindingId", s.botHandler.GetBinding)
 		bots.PATCH("/:id/bindings/:bindingId", s.botHandler.UpdateBinding)
 		bots.DELETE("/:id/bindings/:bindingId", s.botHandler.DeleteBinding)
+		// Bot-first IM binding surface (task #22): same handlers under /im/bindings.
+		bots.GET("/:id/im/bindings", s.botHandler.ListBindings)
+		bots.POST("/:id/im/bindings", s.botHandler.CreateBinding)
+		bots.GET("/:id/im/bindings/:bindingId", s.botHandler.GetBinding)
+		bots.PATCH("/:id/im/bindings/:bindingId", s.botHandler.UpdateBinding)
+		bots.DELETE("/:id/im/bindings/:bindingId", s.botHandler.DeleteBinding)
+		// Bot-scoped onboarding tokens.
+		bots.GET("/:id/im/onboarding-tokens", s.botHandler.ListBotOnboardingTokens)
+		bots.POST("/:id/im/onboarding-tokens", s.botHandler.CreateBotOnboardingToken)
+		bots.DELETE("/:id/im/onboarding-tokens/:tokenId", s.botHandler.RevokeBotOnboardingToken)
+		// Proactive Bot IM send (owner-authenticated), targets restricted to the
+		// Bot's own active bindings.
+		bots.POST("/:id/im/messages", s.botHandler.SendIMMessage)
+		// Bot observe mode (IM convergence task #26).
+		bots.GET("/:id/bindings/:bindingId/observe-config", s.botHandler.GetBindingObserveConfig)
+		bots.PUT("/:id/bindings/:bindingId/observe-config", s.botHandler.SetBindingObserveConfig)
+		bots.GET("/:id/observe/messages", s.botHandler.ListObserveMessages)
+		bots.POST("/:id/observe/migrate-legacy", s.botHandler.MigrateLegacyObserve)
 		bots.GET("/:id/tasks", s.botHandler.ListTasks)
 		bots.POST("/:id/tasks", s.botHandler.CreateTask)
 		bots.POST("/:id/tasks/:taskId/start", s.botHandler.StartTask)
@@ -1486,9 +1509,36 @@ func (s *Server) setupRoutes() {
 	{
 		api.GET("/imbot/bots", s.imbotHandler.ListBots)
 		api.POST("/imbot/bots", s.imbotHandler.CreateBot)
+		api.PATCH("/imbot/bots/:cid", s.imbotHandler.UpdateBot)
 		api.PUT("/imbot/bots/:cid", s.imbotHandler.UpdateBot)
 		api.DELETE("/imbot/bots/:cid", s.imbotHandler.DeleteBot)
 		api.POST("/imbot/bots/:cid/test", s.imbotHandler.TestBot)
+		api.POST("/imbot/bots/:cid/enable", s.imbotHandler.EnableChannel)
+		api.POST("/imbot/bots/:cid/disable", s.imbotHandler.DisableChannel)
+
+		// Owner-level IM channel connections (task #22): multiple same-type
+		// connections per Owner, explicit REST surface.
+		api.GET("/imbot/channels", s.imbotHandler.ListOwnerChannels)
+		api.POST("/imbot/channels", s.imbotHandler.CreateOwnerChannel)
+		api.PATCH("/imbot/channels/:cid", s.imbotHandler.UpdateBot)
+		api.PUT("/imbot/channels/:cid", s.imbotHandler.UpdateBot)
+		api.DELETE("/imbot/channels/:cid", s.imbotHandler.DeleteBot)
+		api.POST("/imbot/channels/:cid/test", s.imbotHandler.TestBot)
+		api.POST("/imbot/channels/:cid/enable", s.imbotHandler.EnableChannel)
+		api.POST("/imbot/channels/:cid/disable", s.imbotHandler.DisableChannel)
+
+		// Pending chat pairing requests (owner-scoped).
+		api.GET("/imbot/chat-requests", s.botHandler.ListChatRequests)
+		api.POST("/imbot/chat-requests/:id/approve", s.botHandler.ApproveChatRequest)
+		api.POST("/imbot/chat-requests/:id/reject", s.botHandler.RejectChatRequest)
+
+		// Owner/Bot-scoped onboarding tokens.
+		api.GET("/imbot/onboarding-tokens", s.botHandler.ListOnboardingTokens)
+		api.POST("/imbot/onboarding-tokens", s.botHandler.CreateOnboardingToken)
+		api.DELETE("/imbot/onboarding-tokens/:tokenId", s.botHandler.RevokeOnboardingToken)
+
+		api.GET("/imbot/bots/:cid/group-message-capability", s.imbotHandler.GetGroupMessageCapability)
+		api.PUT("/imbot/bots/:cid/group-message-capability", s.imbotHandler.SetGroupMessageCapability)
 		api.GET("/imbot/pending-chats", s.imbotHandler.ListPendingChatsOwner)
 		api.GET("/imbot/chats", s.imbotHandler.ListActiveChatsOwner)
 		api.POST("/imbot/chats/:chatid/approve", s.imbotHandler.ApproveChatOwner)

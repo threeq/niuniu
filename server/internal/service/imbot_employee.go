@@ -464,6 +464,12 @@ func (e *IMBotEmployee) sweep(ctx context.Context) {
 // than silently dropping it. Conversely, once a verdict is obtained the batch is
 // always stamped — even for "none" — so the same discussion is never reconsidered.
 func (e *IMBotEmployee) considerChat(ctx context.Context, chat store.ImBotChat) {
+	// Downline scoping (IM convergence task #26): once a legacy chat is migrated
+	// to / owned by a Bot observe binding, the legacy project-level employee
+	// loop stays offline so the two pipelines never analyze the same chatter.
+	if e.svc.bots != nil && e.svc.bots.HasObserveBindingForLegacyChat(ctx, chat.ChannelID, chat.ChatExtID) {
+		return
+	}
 	// Background analysis is part of the auto mode only: a respond chat does not
 	// want the bot reading along at all.
 	if e.svc.effectiveChatIntakeMode(ctx, chat) != intake.ModeAuto {

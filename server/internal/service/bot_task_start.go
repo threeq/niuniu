@@ -61,12 +61,25 @@ func (s *BotService) StartBotTask(ctx context.Context, owner OwnerRef, botID, ta
 		}
 	}
 
+	triggerType := BotTriggerBot
+	triggerRef := fmt.Sprintf("task:%d", taskID)
+	if origin, ok := taskIMOrigin(task); ok {
+		triggerType = BotTriggerIM
+		if origin.SourceRef != "" {
+			triggerRef = origin.SourceRef
+		} else if task.SourceRef != "" {
+			triggerRef = task.SourceRef
+		}
+	} else if task.Source == BotTaskSourceIM && task.SourceRef != "" {
+		triggerType = BotTriggerIM
+		triggerRef = task.SourceRef
+	}
 	run, err := s.CreateBotRun(ctx, CreateBotRunInput{
 		Owner:        owner,
 		BotID:        bot.ID,
 		TaskID:       &taskID,
-		TriggerType:  BotTriggerBot,
-		TriggerRef:   fmt.Sprintf("task:%d", taskID),
+		TriggerType:  triggerType,
+		TriggerRef:   triggerRef,
 		InputSummary: task.Title,
 	})
 	if err != nil {
