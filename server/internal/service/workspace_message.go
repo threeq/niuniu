@@ -217,6 +217,7 @@ func (s *WorkspaceMessageService) Send(ctx context.Context, senderWorkspaceID in
 			slog.Warn("workspace message: record provenance failed", "workspace_id", target.WorkspaceID, "error", rerr)
 		}
 	}
+	MarkWorkspaceInputSource(target.WorkspaceID, WorkspaceInputSourceAgentMessage)
 	return WorkspaceMessageResult{MessageID: messageID, WorkspaceID: target.WorkspaceID, Queued: queued}, nil
 }
 

@@ -448,6 +448,7 @@ type CreateBotAutomationInput struct {
 	TriggerSpec  string
 	ActionSpec   string
 	Enabled      *bool
+	Meta         BotManagementMeta
 }
 
 type UpdateBotAutomationInput struct {
@@ -458,6 +459,7 @@ type UpdateBotAutomationInput struct {
 	TriggerSpec  *string
 	ActionSpec   *string
 	Enabled      *bool
+	Meta         BotManagementMeta
 }
 
 type BotAutomationListFilter struct {
@@ -609,8 +611,9 @@ func (s *BotAutomationService) Create(ctx context.Context, in CreateBotAutomatio
 		return store.BotAutomation{}, err
 	}
 	s.syncSchedule(auto)
-	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventAutomationCreate, BotAssetActorOwner,
-		BotAssetSourceOwnerEdit, fmt.Sprintf("automation:%d", auto.ID), nil, "", "", auto.Version,
+	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventAutomationCreate,
+		in.Meta.actor(BotAssetActorOwner), in.Meta.sourceType(BotAssetSourceOwnerEdit),
+		in.Meta.sourceRef(fmt.Sprintf("automation:%d", auto.ID)), nil, "", "", auto.Version,
 		BotAuditOutcomeAllowed, "", map[string]any{
 			"automation_id": auto.ID, "name": auto.Name, "enabled": auto.Enabled != 0,
 			"project_id": nullableBotInt64(auto.ProjectID),
@@ -720,8 +723,9 @@ func (s *BotAutomationService) Update(ctx context.Context, owner OwnerRef, botID
 	}
 	s.syncSchedule(updated)
 	if bot, berr := s.bots.getBotForOwner(ctx, owner, botID); berr == nil {
-		_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventAutomationUpdate, BotAssetActorOwner,
-			BotAssetSourceOwnerEdit, fmt.Sprintf("automation:%d", updated.ID), nil, "", "", updated.Version,
+		_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventAutomationUpdate,
+			in.Meta.actor(BotAssetActorOwner), in.Meta.sourceType(BotAssetSourceOwnerEdit),
+			in.Meta.sourceRef(fmt.Sprintf("automation:%d", updated.ID)), nil, "", "", updated.Version,
 			BotAuditOutcomeAllowed, "", map[string]any{
 				"automation_id": updated.ID, "name": updated.Name, "enabled": updated.Enabled != 0,
 			})
@@ -872,6 +876,12 @@ func (s *BotAutomationService) PromoteAutomationDraft(ctx context.Context, owner
 }
 
 func (s *BotAutomationService) SetEnabled(ctx context.Context, owner OwnerRef, botID, automationID int64, enabled bool) (store.BotAutomation, error) {
+	return s.SetEnabledWithMeta(ctx, owner, botID, automationID, enabled, BotManagementMeta{})
+}
+
+// SetEnabledWithMeta toggles an automation and records the supplied actor and
+// source on the audit trail (used by MCP management actions).
+func (s *BotAutomationService) SetEnabledWithMeta(ctx context.Context, owner OwnerRef, botID, automationID int64, enabled bool, meta BotManagementMeta) (store.BotAutomation, error) {
 	cur, err := s.getForOwner(ctx, owner, botID, automationID)
 	if err != nil {
 		return store.BotAutomation{}, err
@@ -902,14 +912,20 @@ func (s *BotAutomationService) SetEnabled(ctx context.Context, owner OwnerRef, b
 		if enabled {
 			eventType = BotAuditEventAutomationEnable
 		}
-		_, _ = appendBotAuditEvent(ctx, s.q, bot, eventType, BotAssetActorOwner,
-			BotAssetSourceOwnerEdit, fmt.Sprintf("automation:%d", updated.ID), nil, "", "", updated.Version,
+		_, _ = appendBotAuditEvent(ctx, s.q, bot, eventType,
+			meta.actor(BotAssetActorOwner), meta.sourceType(BotAssetSourceOwnerEdit),
+			meta.sourceRef(fmt.Sprintf("automation:%d", updated.ID)), nil, "", "", updated.Version,
 			BotAuditOutcomeAllowed, "", map[string]any{"automation_id": updated.ID, "enabled": enabled})
 	}
 	return updated, nil
 }
 
 func (s *BotAutomationService) Delete(ctx context.Context, owner OwnerRef, botID, automationID int64) error {
+	return s.DeleteWithMeta(ctx, owner, botID, automationID, BotManagementMeta{})
+}
+
+// DeleteWithMeta removes an automation and records the supplied actor/source.
+func (s *BotAutomationService) DeleteWithMeta(ctx context.Context, owner OwnerRef, botID, automationID int64, meta BotManagementMeta) error {
 	cur, err := s.getForOwner(ctx, owner, botID, automationID)
 	if err != nil {
 		return err
@@ -921,8 +937,9 @@ func (s *BotAutomationService) Delete(ctx context.Context, owner OwnerRef, botID
 		s.scheduler.UnregisterBotAutomation(cur.ID)
 	}
 	if bot, berr := s.bots.getBotForOwner(ctx, owner, botID); berr == nil {
-		_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventAutomationDelete, BotAssetActorOwner,
-			BotAssetSourceOwnerEdit, fmt.Sprintf("automation:%d", cur.ID), nil, "", "", cur.Version,
+		_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventAutomationDelete,
+			meta.actor(BotAssetActorOwner), meta.sourceType(BotAssetSourceOwnerEdit),
+			meta.sourceRef(fmt.Sprintf("automation:%d", cur.ID)), nil, "", "", cur.Version,
 			BotAuditOutcomeAllowed, "", map[string]any{"automation_id": cur.ID, "name": cur.Name})
 	}
 	return nil

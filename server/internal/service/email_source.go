@@ -773,6 +773,7 @@ func (s *EmailSourceService) deliver(ctx context.Context, workspaceID int64, t i
 	if rerr := recordBotWorkspaceProvenance(ctx, s.db, workspaceID, BotAssetSourceExternalEmail, t.SourceRef); rerr != nil {
 		slog.Warn("email intake: record workspace provenance failed", "workspace", workspaceID, "error", rerr)
 	}
+	MarkWorkspaceInputSource(workspaceID, WorkspaceInputSourceExternalEmail)
 }
 
 func emailDeliveryText(t intake.Trigger) string {

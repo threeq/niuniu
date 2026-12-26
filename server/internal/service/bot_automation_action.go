@@ -370,6 +370,7 @@ func (s *BotAutomationService) deliverToMainConversation(ctx context.Context, ow
 	if rerr := recordBotWorkspaceProvenance(ctx, s.db, ws.ID, sourceType, sourceRef); rerr != nil {
 		slog.Warn("bot automation: record main workspace provenance failed", "workspace_id", ws.ID, "error", rerr)
 	}
+	MarkWorkspaceInputSource(ws.ID, WorkspaceInputSourceAutomation)
 	return ws.ID, queued, queueID, nil
 }
 

@@ -546,6 +546,7 @@ func (s *ReviewService) SendCommentToAgent(ctx context.Context, commentID int64)
 	if _, _, err := s.agentProxy.Deliver(ctx, comment.WorkspaceID, ws.Path, instruction, ""); err != nil {
 		return fmt.Errorf("send to agent: %w", err)
 	}
+	MarkWorkspaceInputSource(comment.WorkspaceID, WorkspaceInputSourceGitHub)
 
 	// Mark as sent
 	return s.q.MarkCommentSent(ctx, commentID)

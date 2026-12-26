@@ -290,6 +290,7 @@ func (s *IMBotService) deliverToWorkspace(ctx context.Context, channel store.ImB
 	if rerr := recordBotWorkspaceProvenance(ctx, s.db, wsID, BotAssetSourceExternalIM, botBindingSourceRef(channel.ID, ev)); rerr != nil {
 		slog.Warn("imbot: record workspace provenance failed", "workspace", wsID, "error", rerr)
 	}
+	MarkWorkspaceInputSource(wsID, WorkspaceInputSourceExternalIM)
 	return nil
 }
 

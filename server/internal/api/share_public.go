@@ -321,6 +321,7 @@ func (h *SharePublicHandler) Chat(c *gin.Context) {
 			slog.Warn("share chat: record workspace provenance failed", "workspace_id", resolved.WorkspaceID, "error", rerr)
 		}
 	}
+	service.MarkWorkspaceInputSource(resolved.WorkspaceID, service.WorkspaceInputSourceShare)
 	if queued {
 		c.JSON(http.StatusAccepted, gin.H{"status": "queued", "queueId": queueID})
 		return

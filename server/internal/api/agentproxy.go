@@ -275,6 +275,7 @@ func (h *AgentProxyHandler) SendMessage(c *gin.Context) {
 	if rerr := h.proxy.RecordWorkspaceProvenance(ctx, workspaceID, service.BotAssetSourceUserMessage, "user_send"); rerr != nil {
 		slog.Warn("SendMessage: record workspace provenance failed", "workspaceID", workspaceID, "error", rerr)
 	}
+	service.MarkWorkspaceInputSource(workspaceID, service.WorkspaceInputSourceUser)
 	if queued {
 		slog.Info("SendMessage: queued (session busy)", "workspaceID", workspaceID, "queueId", queueID)
 		c.JSON(http.StatusAccepted, gin.H{"status": "queued", "queueId": queueID})
