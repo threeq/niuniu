@@ -286,6 +286,8 @@ export interface BotMemoryWriteResponse {
   memory: BotMemory;
   deduplicated: boolean;
   superseded_id?: number;
+  version?: BotMemoryVersion;
+  audit_event?: BotAuditEvent;
 }
 
 export interface BotMemoryListParams {
@@ -343,9 +345,19 @@ export interface BotMemoryUpkeepResult {
   changed: boolean;
   scanned: number;
   expired: number;
+  run_expired?: number;
   merged: number;
+  semantic_merged?: number;
+  summarized?: number;
+  conflicts?: number;
+  decayed?: number;
+  cleaned?: number;
   restored: number;
+  skipped?: number;
   active: number;
+  llm_used?: boolean;
+  fallback?: boolean;
+  llm_summary?: string;
   summary: string;
   version?: BotMemoryVersion;
   audit_event?: BotAuditEvent;

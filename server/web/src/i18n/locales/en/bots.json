@@ -311,7 +311,13 @@
     "versionsEmpty": "No upkeep versions yet.",
     "versionKind": {
       "upkeep": "Upkeep",
-      "undo": "Undo"
+      "undo": "Undo",
+      "write": "Write",
+      "update": "Update",
+      "supersede": "Supersede",
+      "delete": "Delete",
+      "restore": "Restore",
+      "expire": "Expire"
     },
     "viewDiff": "Diff",
     "hideDiff": "Hide diff",

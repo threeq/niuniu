@@ -142,7 +142,8 @@ func classifyBotAuditEvent(ev store.BotAuditEvent) string {
 		BotAuditEventAssetCreate, BotAuditEventAssetUpdate, BotAuditEventAssetRollback,
 		BotAuditEventAssetPendingPropose, BotAuditEventAssetPendingApprove, BotAuditEventAssetPendingReject,
 		BotAuditEventEvalRun, BotAuditEventMemoryUpkeep, BotAuditEventMemoryUpkeepUndo,
-		BotAuditEventMemoryDelete, BotAuditEventMemoryRestore,
+		BotAuditEventMemoryWrite, BotAuditEventMemoryUpdate, BotAuditEventMemorySupersede,
+		BotAuditEventMemoryDelete, BotAuditEventMemoryRestore, BotAuditEventMemoryExpire,
 		BotAuditEventConnectorCall, BotAuditEventToolCall, BotAuditEventSkillCall:
 		return BotAuditCategoryTaskConfig
 	}

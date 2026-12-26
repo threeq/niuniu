@@ -2862,7 +2862,7 @@ CREATE TABLE IF NOT EXISTS bot_memory_versions (
     owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
     owner_id        INTEGER NOT NULL DEFAULT 0,
     version         INTEGER NOT NULL DEFAULT 1,
-    kind            TEXT NOT NULL DEFAULT 'upkeep' CHECK (kind IN ('upkeep','undo')),
+    kind            TEXT NOT NULL DEFAULT 'upkeep' CHECK (kind IN ('upkeep','undo','write','update','supersede','delete','restore','expire')),
     summary         TEXT NOT NULL DEFAULT '',
     diff            TEXT NOT NULL DEFAULT '',
     before_snapshot TEXT NOT NULL DEFAULT '[]',

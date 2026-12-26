@@ -529,6 +529,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.projectSvc = service.NewProjectService(s.queries, db, s.notifyHub, authz)
 	s.botSvc = service.NewBotService(s.queries, db, authz)
 	s.botMemorySvc = service.NewBotMemoryService(s.queries, db)
+	if s.cfg.AI.AnthropicAPIKey != "" || os.Getenv("ANTHROPIC_API_KEY") != "" || os.Getenv("NIUNIU_BOT_MEMORY_LLM_ENDPOINT") != "" {
+		s.botMemorySvc.SetUpkeepLLM(service.NewAnthropicBotMemoryUpkeepLLM(s.cfg.AI.AnthropicAPIKey, "", ""))
+	}
 	s.botAssetSvc = service.NewBotAssetService(s.queries, db)
 	s.botConnectorSvc = service.NewBotConnectorService(s.queries, db)
 	s.botSkillSvc = service.NewBotSkillService(s.botAssetSvc)
