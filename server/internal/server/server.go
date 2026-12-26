@@ -2015,6 +2015,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	if err := s.botAutomationSvc.Start(context.Background()); err != nil {
 		slog.Warn("bot automation start failed", "error", err)
 	}
+	s.botSvc.StartTaskAutomation(context.Background(), s.eventBus)
 
 	s.setupRoutes()
 	return s

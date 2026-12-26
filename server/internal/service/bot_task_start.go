@@ -15,6 +15,8 @@ import (
 // title/description/instructions to the task's own workspace agent session.
 // Terminal tasks are manual-only and are rejected by design.
 func (s *BotService) StartBotTask(ctx context.Context, owner OwnerRef, botID, taskID int64) (store.BotTask, store.BotRun, error) {
+	s.taskStartMu.Lock()
+	defer s.taskStartMu.Unlock()
 	bot, err := s.getBotForOwner(ctx, owner, botID)
 	if err != nil {
 		return store.BotTask{}, store.BotRun{}, err
