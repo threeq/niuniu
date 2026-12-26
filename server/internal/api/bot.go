@@ -23,6 +23,10 @@ type BotHandler struct {
 	// the Context Assembler REST surface.
 	Memories *service.BotMemoryService
 	Context  *service.BotContextService
+	// Hub backs the layered memory center (issue #20): aggregate overview,
+	// workspace session memory, niuniu-agent native memory and other local
+	// sources.
+	Hub *service.BotMemoryHubService
 	// Assets is the operational-layer asset, version, audit and policy-gate
 	// service (Phase 2).
 	Assets *service.BotAssetService
@@ -424,8 +428,13 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusBadRequest, "SENSITIVE_SETTING_NOT_ALLOWED", err.Error())
 	case errors.Is(err, service.ErrBotMemoryProtected):
 		RespondError(c, http.StatusForbidden, "BOT_MEMORY_PROTECTED", err.Error())
-	case errors.Is(err, service.ErrBotMemoryDeleteConfirm):
+	case errors.Is(err, service.ErrBotMemoryDeleteConfirm),
+		errors.Is(err, service.ErrBotMemoryHubConfirmRequired):
 		RespondError(c, http.StatusConflict, "BOT_MEMORY_CONFIRM_REQUIRED", err.Error())
+	case errors.Is(err, service.ErrBotMemoryHubEntryNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_MEMORY_ENTRY_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotMemoryHubInvalidTarget):
+		RespondError(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 	case errors.Is(err, service.ErrBotMemorySensitive):
 		RespondError(c, http.StatusBadRequest, "BOT_MEMORY_SENSITIVE", err.Error())
 	case errors.Is(err, service.ErrBotMemoryDuplicate):

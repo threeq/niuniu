@@ -803,6 +803,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botHandler.Proxy = s.agentProxy
 	s.botHandler.Memories = s.botMemorySvc
 	s.botHandler.Context = s.botContextSvc
+	s.botHandler.Hub = service.NewBotMemoryHubService(s.queries, db, s.botMemorySvc, s.cfg.DataDir)
 	s.botHandler.Assets = s.botAssetSvc
 	s.botHandler.Automations = s.botAutomationSvc
 	s.botHandler.Connectors = s.botConnectorSvc

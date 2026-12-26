@@ -9,8 +9,11 @@ import {
 } from '@/lib/bot-api';
 import type {
   BotEmergencyRollbackInput,
+  BotMemoryHubParams,
   BotMemoryListParams,
   BotSecurityAuditParams,
+  BotSessionResetTarget,
+  UpdateBotMemoryInput,
   BotStatsParams,
   CreateBotAutomationInput,
   UpdateBotAutomationInput,
@@ -379,6 +382,11 @@ function invalidateBotMemoryQueries(
   qc.invalidateQueries({ queryKey: ['bot-memories', String(botId)] });
   qc.invalidateQueries({ queryKey: ['bot-memory-versions', String(botId)] });
   qc.invalidateQueries({ queryKey: ['bot-audit', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-memory-overview', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-memory-session', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-memory-agent', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-memory-local', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['bot-memory-project', String(botId)] });
 }
 
 export function useCreateBotMemory(botId: number | string) {
@@ -386,6 +394,15 @@ export function useCreateBotMemory(botId: number | string) {
   return useMutation({
     mutationFn: (input: Parameters<typeof botMemoryApi.create>[1]) =>
       botMemoryApi.create(botId, input),
+    onSuccess: () => invalidateBotMemoryQueries(qc, botId),
+  });
+}
+
+export function useUpdateBotMemory(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ memoryId, ...input }: { memoryId: number } & UpdateBotMemoryInput) =>
+      botMemoryApi.update(botId, memoryId, input),
     onSuccess: () => invalidateBotMemoryQueries(qc, botId),
   });
 }
@@ -420,6 +437,86 @@ export function useUndoBotMemoryVersion(botId: number | string) {
   return useMutation({
     mutationFn: (versionId: number) => botMemoryApi.undoVersion(botId, versionId),
     onSuccess: () => invalidateBotMemoryQueries(qc, botId),
+  });
+}
+
+export function useBotMemoryOverview(
+  botId: number | string | undefined,
+  params?: BotMemoryHubParams,
+) {
+  return useQuery({
+    queryKey: ['bot-memory-overview', String(botId ?? ''), params ?? {}],
+    queryFn: () => botMemoryApi.overview(botId!, params),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+    refetchInterval: 15_000,
+  });
+}
+
+export function useBotSessionMemory(
+  botId: number | string | undefined,
+  workspaceId?: number,
+) {
+  return useQuery({
+    queryKey: ['bot-memory-session', String(botId ?? ''), workspaceId ?? 'default'],
+    queryFn: () => botMemoryApi.session(botId!, workspaceId),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+export function useResetBotSessionMemory(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { workspace_id?: number; targets: BotSessionResetTarget[]; confirm: boolean }) =>
+      botMemoryApi.resetSession(botId, input),
+    onSuccess: () => invalidateBotMemoryQueries(qc, botId),
+  });
+}
+
+export function useBotAgentNativeMemory(
+  botId: number | string | undefined,
+  params?: BotMemoryHubParams,
+) {
+  return useQuery({
+    queryKey: ['bot-memory-agent', String(botId ?? ''), params ?? {}],
+    queryFn: () => botMemoryApi.agentNative(botId!, params),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+export function useDeleteBotAgentNativeMemory(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { workspace_id?: number; layer: 'user' | 'project'; id: string; confirm: boolean }) =>
+      botMemoryApi.deleteAgentNative(botId, input),
+    onSuccess: () => invalidateBotMemoryQueries(qc, botId),
+  });
+}
+
+export function useBotLocalMemory(
+  botId: number | string | undefined,
+  workspaceId?: number,
+) {
+  return useQuery({
+    queryKey: ['bot-memory-local', String(botId ?? ''), workspaceId ?? 'default'],
+    queryFn: () => botMemoryApi.local(botId!, workspaceId !== undefined ? { workspace_id: workspaceId } : undefined),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+export function useBotProjectMemoryContext(
+  botId: number | string | undefined,
+  projectId?: number,
+  workspaceId?: number,
+) {
+  return useQuery({
+    queryKey: ['bot-memory-project', String(botId ?? ''), projectId ?? 'default', workspaceId ?? 'default'],
+    queryFn: () => botMemoryApi.projectContext(botId!, { project_id: projectId, workspace_id: workspaceId }),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
   });
 }
 
