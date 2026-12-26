@@ -394,14 +394,15 @@ func (s *BotService) createTaskWorkspace(
 		repos = nil
 	}
 	result, err := s.workspaces.Create(ctx, CreateWorkspaceInput{
-		IssueID:   issuePtr,
-		ProjectID: projectPtr,
-		Name:      strings.TrimSpace(in.Title),
-		Repos:     repos,
-		OwnerType: in.Owner.Type,
-		OwnerID:   in.Owner.ID,
-		CreatedBy: in.CreatedBy,
-		NoRepo:    noRepo,
+		IssueID:        issuePtr,
+		ProjectID:      projectPtr,
+		Name:           strings.TrimSpace(in.Title),
+		Repos:          repos,
+		OwnerType:      in.Owner.Type,
+		OwnerID:        in.Owner.ID,
+		CreatedBy:      in.CreatedBy,
+		NoRepo:         noRepo,
+		PermissionMode: botSettingsPermissionMode(bot.Settings),
 	})
 	if err != nil {
 		return store.Workspace{}, fmt.Errorf("create bot task workspace: %w", err)
@@ -944,6 +945,13 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 		if oldPID != newPID || oldGroup != newGroup {
 			if err := s.applyBotEnvProviderToWorkspace(ctx, updated.MainWorkspaceID.Int64, updated.Settings, true); err != nil {
 				slog.Warn("bot update: sync main workspace provider binding failed",
+					"bot_id", updated.ID, "workspace_id", updated.MainWorkspaceID.Int64, "error", err)
+			}
+		}
+		if botSettingsPermissionMode(orig.Settings) != botSettingsPermissionMode(updated.Settings) && s.workspaces != nil {
+			if err := s.workspaces.SetWorkspaceEnv(ctx, updated.MainWorkspaceID.Int64,
+				permissionModeEnvKey, botSettingsPermissionMode(updated.Settings)); err != nil {
+				slog.Warn("bot update: sync main workspace permission mode failed",
 					"bot_id", updated.ID, "workspace_id", updated.MainWorkspaceID.Int64, "error", err)
 			}
 		}

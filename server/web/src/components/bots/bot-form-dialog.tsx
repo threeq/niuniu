@@ -60,6 +60,9 @@ interface BotFormDialogProps {
 }
 
 const DEFAULT_CLI: CliType = 'claude';
+const PERMISSION_MODES = ['bypassPermissions', 'autohost', 'acceptEdits', 'default'] as const;
+type BotPermissionMode = (typeof PERMISSION_MODES)[number];
+const DEFAULT_PERMISSION_MODE: BotPermissionMode = 'bypassPermissions';
 
 export function BotFormDialog({
   open,
@@ -85,6 +88,7 @@ export function BotFormDialog({
   const [cliType, setCliType] = useState<CliType>(DEFAULT_CLI);
   const [providerBinding, setProviderBinding] = useState('0');
   const [providers, setProviders] = useState<EnvProvider[]>([]);
+  const [permissionMode, setPermissionMode] = useState<BotPermissionMode>(DEFAULT_PERMISSION_MODE);
   const [soul, setSoul] = useState('');
   const [status, setStatus] = useState<BotStatus>('active');
   const [selectedProjects, setSelectedProjects] = useState<number[]>([]);
@@ -110,6 +114,12 @@ export function BotFormDialog({
       const groupName = typeof settings.env_provider_group === 'string' ? settings.env_provider_group.trim() : '';
       const providerId = typeof settings.env_provider_id === 'number' ? settings.env_provider_id : 0;
       setProviderBinding(groupName ? `g:${groupName}` : providerId > 0 ? `p:${providerId}` : '0');
+      const pm = typeof settings.permission_mode === 'string' ? settings.permission_mode : '';
+      setPermissionMode(
+        (PERMISSION_MODES as readonly string[]).includes(pm)
+          ? (pm as BotPermissionMode)
+          : DEFAULT_PERMISSION_MODE,
+      );
       setSoul(settings.soul ?? '');
       setStatus(bot.status ?? 'active');
       setDefaultProjectId(bot.default_project_id ?? null);
@@ -121,6 +131,7 @@ export function BotFormDialog({
       setTemplate(tpl.id);
       setCliType(isCliType(tpl.defaultCliType) ? (tpl.defaultCliType as CliType) : DEFAULT_CLI);
       setProviderBinding('0');
+      setPermissionMode(DEFAULT_PERMISSION_MODE);
       setSoul(t(`form.templates.${tpl.id}.soul`));
       setStatus('active');
       setSelectedProjects([]);
@@ -202,6 +213,7 @@ export function BotFormDialog({
       template,
       cli_type: cliType,
       ...providerFields,
+      permission_mode: permissionMode,
       soul: soul.trim(),
     };
     setSaving(true);
@@ -386,6 +398,26 @@ export function BotFormDialog({
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="bot-permission-mode">{t('form.permissionMode')}</Label>
+              <Select
+                value={permissionMode}
+                onValueChange={(v) => setPermissionMode(v as BotPermissionMode)}
+              >
+                <SelectTrigger id="bot-permission-mode">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PERMISSION_MODES.map((mode) => (
+                    <SelectItem key={mode} value={mode}>
+                      {t(`form.permissionModes.${mode}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">{t('form.permissionModeHint')}</p>
             </div>
 
             <div className="flex flex-col gap-1.5">

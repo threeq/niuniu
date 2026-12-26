@@ -57,7 +57,7 @@ func TestBotService_MainWorkspaceProvisioningAndIsolation(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Len(t, envs, 1)
-	assert.Equal(t, "default", envs[0].Value)
+	assert.Equal(t, "bypassPermissions", envs[0].Value)
 	raw, err := os.ReadFile(filepath.Join(ws.Path, "CLAUDE.md"))
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), "Bot 主对话边界")

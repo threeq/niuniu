@@ -65,6 +65,24 @@ func botMainWorkspaceInstructions(botName string) string {
 		"- Main chat and tasks share the Bot's SOUL, long-term memory, Skills and permission policy, while each task keeps an independent workspace and conversation context."
 }
 
+// botSettingsPermissionMode returns the Bot workspace permission mode. Defaults
+// to bypassPermissions so Bot main/task agents run without per-action approval
+// prompts (Claude and Codex both full-open); owners may override it per Bot via
+// settings.permission_mode.
+func botSettingsPermissionMode(settings string) string {
+	var obj map[string]any
+	if json.Unmarshal([]byte(settings), &obj) == nil {
+		if v, ok := obj["permission_mode"].(string); ok {
+			mode := strings.TrimSpace(v)
+			switch mode {
+			case "default", "acceptEdits", "auto", "plan", "bypassPermissions", "autohost":
+				return mode
+			}
+		}
+	}
+	return "bypassPermissions"
+}
+
 // provisionMainWorkspace creates the hidden main-conversation workspace for a
 // Bot: issue-less (issue_id IS NULL), no repositories, owner-scoped, and with
 // approval-based permissions so project work cannot run unattended here.
@@ -88,7 +106,7 @@ func (s *BotService) provisionMainWorkspace(ctx context.Context, owner OwnerRef,
 		NoRepo:            true,
 		CliType:           cliType,
 		Language:          language,
-		PermissionMode:    "default",
+		PermissionMode:    botSettingsPermissionMode(settings),
 		ExtraInstructions: botMainWorkspaceInstructions(botName),
 	})
 	if err != nil {
