@@ -18,6 +18,7 @@ export interface BotSettings {
   model?: string;
   env_provider_id?: number | null;
   env_provider_group?: string;
+  permission_mode?: string;
   soul?: string;
   language?: string;
   /** Project selected as the main conversation's current context (design §4.2). */

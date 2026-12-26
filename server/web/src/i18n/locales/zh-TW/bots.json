@@ -102,6 +102,14 @@
     "providerHint": "和會話一樣選擇 Provider 或 Provider 組：Agent 啟動時按其 base_url / 模型 / API Key 自動展開環境變數。",
     "modelHintLabel": "Provider 繫結說明",
     "cliType": "執行引擎",
+    "permissionMode": "執行權限",
+    "permissionModeHint": "預設全放開，Bot 執行時不再逐次詢問授權（Claude 與 Codex 均生效）。",
+    "permissionModes": {
+      "bypassPermissions": "全放開（推薦）",
+      "autohost": "自動託管（跳過授權並自動續跑）",
+      "acceptEdits": "允許編輯（其他操作需授權）",
+      "default": "需授權（每次操作確認）"
+    },
     "soul": "初始 SOUL",
     "soulPlaceholder": "描述 Bot 的身份、職責和禁做事項…",
     "soulHint": "核心 SOUL 僅可由你編輯。",

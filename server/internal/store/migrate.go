@@ -987,6 +987,25 @@ func migrateBots(db *sql.DB) {
 			slog.Warn("bot table index creation failed", "error", err)
 		}
 	}
+	// Existing Bot main/task workspaces created before full-open permissions
+	// defaulted to "default" (per-action approval prompts). Move them to
+	// bypassPermissions once so Bot agents run without repeated authorization.
+	w := Wrap(db)
+	if !migrationApplied(w, "bot_workspace_bypass_permissions_v1") {
+		if _, err := execMigration(db, `UPDATE workspace_env
+			SET value = 'bypassPermissions'
+			WHERE key = 'NIUNIU_PERMISSION_MODE'
+			  AND value = 'default'
+			  AND workspace_id IN (
+				SELECT main_workspace_id FROM bots WHERE main_workspace_id IS NOT NULL
+				UNION
+				SELECT workspace_id FROM bot_tasks WHERE workspace_id IS NOT NULL
+			  )`); err != nil {
+			slog.Warn("bot workspace permission upgrade failed", "error", err)
+		} else {
+			markMigration(w, "bot_workspace_bypass_permissions_v1")
+		}
+	}
 	// The append-only audit triggers also exist in the schema files for fresh
 	// installs; create them here for databases created before this migration.
 	if Driver == "postgres" {

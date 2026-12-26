@@ -102,6 +102,14 @@
     "providerHint": "Pick a Provider or Provider group just like a session: its base_url / model / API key are expanded into env vars when the agent starts.",
     "modelHintLabel": "About provider binding",
     "cliType": "Runtime engine",
+    "permissionMode": "Execution permissions",
+    "permissionModeHint": "Full access by default: the Bot runs without per-action approval prompts for both Claude and Codex.",
+    "permissionModes": {
+      "bypassPermissions": "Full access (recommended)",
+      "autohost": "Autohost (skip approvals + auto-continue)",
+      "acceptEdits": "Accept edits (other actions need approval)",
+      "default": "Ask permission (confirm every action)"
+    },
     "soul": "Initial SOUL",
     "soulPlaceholder": "Describe the bot's identity, responsibilities and boundaries…",
     "soulHint": "Core SOUL can only be edited by you.",
