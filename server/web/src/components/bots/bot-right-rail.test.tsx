@@ -78,6 +78,7 @@ vi.mock('@/lib/hooks/use-bots', () => ({
   useRollbackBotAsset: () => noopMutation(),
   useApproveBotAssetVersion: () => noopMutation(),
   useRejectBotAssetVersion: () => noopMutation(),
+  usePromoteBotAutomationDraft: () => noopMutation(),
   useCreateBotMemory: () => noopMutation(),
   useDeleteBotMemory: () => noopMutation(),
   useRestoreBotMemory: () => noopMutation(),

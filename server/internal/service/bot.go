@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
@@ -137,6 +138,9 @@ type BotService struct {
 	deliverer  MessageDeliverer
 	memoryAuto *BotMemoryAutoCapture
 	usageHook  func(ctx context.Context, taskID int64)
+
+	taskStartMu  sync.Mutex
+	taskAutoOnce sync.Once
 }
 
 // SetTaskNotifier wires the optional IM/task progress notifier.
@@ -404,14 +408,15 @@ func (s *BotService) createTaskWorkspace(
 		repos = nil
 	}
 	result, err := s.workspaces.Create(ctx, CreateWorkspaceInput{
-		IssueID:   issuePtr,
-		ProjectID: projectPtr,
-		Name:      strings.TrimSpace(in.Title),
-		Repos:     repos,
-		OwnerType: in.Owner.Type,
-		OwnerID:   in.Owner.ID,
-		CreatedBy: in.CreatedBy,
-		NoRepo:    noRepo,
+		IssueID:        issuePtr,
+		ProjectID:      projectPtr,
+		Name:           strings.TrimSpace(in.Title),
+		Repos:          repos,
+		OwnerType:      in.Owner.Type,
+		OwnerID:        in.Owner.ID,
+		CreatedBy:      in.CreatedBy,
+		NoRepo:         noRepo,
+		PermissionMode: botSettingsPermissionMode(bot.Settings),
 	})
 	if err != nil {
 		return store.Workspace{}, fmt.Errorf("create bot task workspace: %w", err)
@@ -957,6 +962,13 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 					"bot_id", updated.ID, "workspace_id", updated.MainWorkspaceID.Int64, "error", err)
 			}
 		}
+		if botSettingsPermissionMode(orig.Settings) != botSettingsPermissionMode(updated.Settings) && s.workspaces != nil {
+			if err := s.workspaces.SetWorkspaceEnv(ctx, updated.MainWorkspaceID.Int64,
+				permissionModeEnvKey, botSettingsPermissionMode(updated.Settings)); err != nil {
+				slog.Warn("bot update: sync main workspace permission mode failed",
+					"bot_id", updated.ID, "workspace_id", updated.MainWorkspaceID.Int64, "error", err)
+			}
+		}
 	}
 	changed := make([]string, 0, 6)
 	if orig.Name != updated.Name {
@@ -1009,16 +1021,73 @@ func (s *BotService) DeleteBot(ctx context.Context, owner OwnerRef, id int64) er
 			mainWS = &ws
 		}
 	}
+	// Collect task workspaces BEFORE the Bot row cascades bot_tasks away; the
+	// task rows are deleted with the Bot but their workspaces are not FK-owned
+	// by bot_tasks, so they must be cleaned explicitly to avoid orphan sessions.
+	tasks, terr := s.q.ListBotTasksByBot(ctx, id)
+	if terr != nil {
+		return terr
+	}
+	taskWorkspaceIDs := make([]int64, 0, len(tasks))
+	seenWS := map[int64]bool{}
+	for _, t := range tasks {
+		if !t.WorkspaceID.Valid {
+			continue
+		}
+		wid := t.WorkspaceID.Int64
+		if (mainWS != nil && mainWS.ID == wid) || seenWS[wid] {
+			continue
+		}
+		seenWS[wid] = true
+		taskWorkspaceIDs = append(taskWorkspaceIDs, wid)
+	}
+	// Delete task/run rows explicitly as well as relying on FK cascade: older
+	// SQLite databases may have foreign_keys disabled, and the Bot task rows
+	// are part of the Bot lifecycle the owner expects removed with it.
+	if _, derr := s.db.ExecContext(ctx, `DELETE FROM bot_runs WHERE bot_id = ?`, id); derr != nil {
+		return derr
+	}
+	if _, derr := s.db.ExecContext(ctx, `DELETE FROM bot_tasks WHERE bot_id = ?`, id); derr != nil {
+		return derr
+	}
 	if err := s.q.DeleteBot(ctx, id); err != nil {
 		return err
 	}
+	var firstErr error
 	if mainWS != nil {
-		if s.workspaces != nil {
-			return s.workspaces.performDelete(ctx, *mainWS)
+		if derr := s.deleteBotWorkspace(ctx, *mainWS); derr != nil {
+			firstErr = derr
 		}
-		return s.q.DeleteWorkspace(ctx, mainWS.ID)
 	}
-	return nil
+	for _, wid := range taskWorkspaceIDs {
+		ws, werr := s.q.GetWorkspace(ctx, wid)
+		if errors.Is(werr, sql.ErrNoRows) {
+			continue
+		}
+		if werr != nil {
+			if firstErr == nil {
+				firstErr = werr
+			}
+			continue
+		}
+		if derr := s.deleteBotWorkspace(ctx, ws); derr != nil && firstErr == nil {
+			firstErr = derr
+		}
+	}
+	return firstErr
+}
+
+// deleteBotWorkspace removes a Bot-owned workspace row + directory. Issue-linked
+// workspaces are shared with the kanban issue and must not be destroyed by a
+// Bot/task deletion.
+func (s *BotService) deleteBotWorkspace(ctx context.Context, ws store.Workspace) error {
+	if ws.IssueID.Valid {
+		return nil
+	}
+	if s.workspaces != nil {
+		return s.workspaces.performDelete(ctx, ws)
+	}
+	return s.q.DeleteWorkspace(ctx, ws.ID)
 }
 
 type AddBotProjectInput struct {

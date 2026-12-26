@@ -16,6 +16,7 @@
     "filterType": "按类型筛选",
     "filterStatus": "按状态筛选",
     "filterAll": "全部",
+    "filterAllCount": "全部 ({{count}})",
     "filterStatusAll": "全部状态",
     "newTask": "新建任务",
     "openBot": "打开 Bot",
@@ -102,6 +103,14 @@
     "providerHint": "和会话一样选择 Provider 或 Provider 组：Agent 启动时按其 base_url / 模型 / API Key 自动展开环境变量。",
     "modelHintLabel": "Provider 绑定说明",
     "cliType": "运行引擎",
+    "permissionMode": "执行权限",
+    "permissionModeHint": "默认全放开，Bot 执行时不再逐次询问授权（Claude 与 Codex 均生效）。",
+    "permissionModes": {
+      "bypassPermissions": "全放开（推荐）",
+      "autohost": "自动托管（跳过授权并自动续跑）",
+      "acceptEdits": "允许编辑（其他操作需授权）",
+      "default": "需授权（每次操作确认）"
+    },
     "soul": "初始 SOUL",
     "soulPlaceholder": "描述 Bot 的身份、职责和禁做事项…",
     "soulHint": "核心 SOUL 仅可由你编辑。",

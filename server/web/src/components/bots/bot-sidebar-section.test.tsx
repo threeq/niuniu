@@ -183,7 +183,7 @@ describe('BotSidebarSection', () => {
     expect(within(bot1).queryByRole('link', { name: /newest-agent/ })).not.toBeInTheDocument();
     expect(within(bot1).getByRole('link', { name: /recent-terminal/ })).toBeInTheDocument();
 
-    fireEvent.click(within(bot1).getByRole('button', { name: '全部' }));
+    fireEvent.click(within(bot1).getByRole('button', { name: /^全部/ }));
     expect(within(bot1).getByRole('link', { name: /newest-agent/ })).toBeInTheDocument();
   });
 
