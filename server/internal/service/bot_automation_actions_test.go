@@ -244,14 +244,20 @@ func TestBotAutomationAction_SendIMApprovalCard(t *testing.T) {
 	require.Len(t, runs, 1)
 	assert.Equal(t, service.BotAutomationRunSuccess, runs[0].Status)
 
-	// Failed IM delivery cancels the pending approval request.
+	// Failed IM delivery must NOT fail the run or drop the pending approval:
+	// keep waiting_human with the approval request intact so the owner can still
+	// decide via the UI (or the request can time out).
 	d.im.err = errors.New("push failed")
-	_, err = e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{IdempotencyKey: "fail-1"})
-	assert.Error(t, err)
-	var cancelledCount int
-	require.NoError(t, e.db.QueryRowContext(e.ctx,
-		`SELECT COUNT(*) FROM agent_ask_user_requests WHERE kind = 'bot_automation_approval' AND status = 'cancelled'`).Scan(&cancelledCount))
-	assert.Equal(t, 1, cancelledCount)
+	failRes, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{IdempotencyKey: "fail-1"})
+	require.NoError(t, err)
+	assert.Equal(t, service.BotAutomationRunWaitingHuman, failRes.Run.Status)
+	assert.True(t, failRes.Run.ApprovalRequestID.Valid)
+	assert.Contains(t, failRes.Run.Details, `"delivery_failed":true`)
+	failReqID := failRes.Run.ApprovalRequestID.Int64
+	failReq, err := e.q.GetAskUserRequest(e.ctx, failReqID)
+	require.NoError(t, err)
+	assert.Equal(t, "pending", failReq.Status)
+	assert.NotEmpty(t, failRes.Run.ResumeContext)
 }
 
 func TestBotAutomationAction_CallSkillPolicyAndExecution(t *testing.T) {

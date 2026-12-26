@@ -123,6 +123,9 @@ func (s *IMBotService) handleBotBindingMain(ctx context.Context, channel store.I
 		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "消息投递到主对话失败，请稍后再试。")
 		return
 	}
+	if rerr := recordBotWorkspaceOriginBinding(ctx, s.db, ws.ID, binding.ID); rerr != nil {
+		slog.Warn("imbot: record main origin binding failed", "workspace", ws.ID, "binding", binding.ID, "error", rerr)
+	}
 	s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
 		BotAuditOutcomeAllowed, "delivered to main conversation", map[string]any{
 			"binding_id": binding.ID, "purpose": binding.Purpose, "workspace_id": ws.ID,
@@ -205,6 +208,11 @@ func (s *IMBotService) handleBotBindingTask(ctx context.Context, channel store.I
 			if updated, uerr := s.bots.UpdateBotTask(ctx, owner, bot.ID, task.ID, UpdateBotTaskInput{Status: &running}); uerr == nil {
 				task = updated
 			}
+		}
+	}
+	if task.WorkspaceID.Valid {
+		if rerr := recordBotWorkspaceOriginBinding(ctx, s.db, task.WorkspaceID.Int64, binding.ID); rerr != nil {
+			slog.Warn("imbot: record task origin binding failed", "workspace", task.WorkspaceID.Int64, "binding", binding.ID, "error", rerr)
 		}
 	}
 	s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),

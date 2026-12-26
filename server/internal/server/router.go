@@ -295,6 +295,11 @@ func (s *Server) setupRoutes() {
 		// Formal Bot task creation/listing from the Bot main conversation.
 		// Bot and owner are derived from the authenticated workspace.
 		mcpGroup.POST("/workspaces/:id/bot/tasks", s.botHandler.MCPBotCreateTask)
+		// Proactive IM send from a Bot task/main workspace: Bot and owner are
+		// derived from the workspace token; targets must be this Bot's active
+		// bindings; external content requires owner approval.
+		mcpGroup.POST("/workspaces/:id/bot/im/messages", s.botHandler.MCPBotSendIMMessage)
+		mcpGroup.GET("/workspaces/:id/bot/im/bindings", s.botHandler.MCPBotListIMBindings)
 		mcpGroup.GET("/workspaces/:id/bot/tasks", s.botHandler.MCPBotListTasks)
 		mcpGroup.GET("/workspaces/:id/bot/tasks/:taskId", s.botHandler.MCPBotGetTask)
 		mcpGroup.POST("/workspaces/:id/bot/tasks/:taskId/start", s.botHandler.MCPBotStartTask)
@@ -819,6 +824,9 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/bindings/:bindingId", s.botHandler.GetBinding)
 		bots.PATCH("/:id/bindings/:bindingId", s.botHandler.UpdateBinding)
 		bots.DELETE("/:id/bindings/:bindingId", s.botHandler.DeleteBinding)
+		// Proactive Bot IM send (owner-authenticated), targets restricted to the
+		// Bot's own active bindings.
+		bots.POST("/:id/im/messages", s.botHandler.SendIMMessage)
 		bots.GET("/:id/tasks", s.botHandler.ListTasks)
 		bots.POST("/:id/tasks", s.botHandler.CreateTask)
 		bots.POST("/:id/tasks/:taskId/start", s.botHandler.StartTask)

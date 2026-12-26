@@ -23,6 +23,7 @@ const (
 
 	BotAutomationActionCreateTask         = "create_task"
 	BotAutomationActionSendMainMessage    = "send_main_message"
+	BotAutomationActionSendIMMessage      = "send_im_message"
 	BotAutomationActionSendIMNotification = "send_im_notification"
 	BotAutomationActionSendIMApproval     = "send_im_approval"
 	BotAutomationActionCallSkill          = "call_skill"
@@ -228,8 +229,9 @@ func (l BotAutomationLimits) EffectiveMaxConcurrency() int {
 }
 
 // BotActionSpec is the parsed action_spec JSON for every supported action:
-// create_task (Agent/Terminal task), send_main_message, send_im_notification,
-// send_im_approval, call_skill, call_connector and update_ops_draft.
+// create_task (Agent/Terminal task), send_main_message, send_im_message,
+// send_im_notification, send_im_approval, call_skill, call_connector and
+// update_ops_draft.
 type BotActionSpec struct {
 	Type              string              `json:"type"`
 	TaskType          string              `json:"task_type,omitempty"`
@@ -241,6 +243,11 @@ type BotActionSpec struct {
 	Text              string              `json:"text,omitempty"`
 	ChannelID         int64               `json:"channel_id,omitempty"`
 	ChatID            int64               `json:"chat_id,omitempty"`
+	Target            string              `json:"target,omitempty"`
+	BindingID         int64               `json:"binding_id,omitempty"`
+	Purpose           string              `json:"purpose,omitempty"`
+	ThreadID          string              `json:"thread_id,omitempty"`
+	ReplyToMessageID  string              `json:"reply_to_message_id,omitempty"`
 	SkillKey          string              `json:"skill_key,omitempty"`
 	SOPKey            string              `json:"sop_key,omitempty"`
 	PromptTemplateKey string              `json:"prompt_template_key,omitempty"`
@@ -301,6 +308,69 @@ func ParseBotActionSpec(raw string) (BotActionSpec, error) {
 const maxBotActionNestingDepth = 5
 const maxBotActionNodes = 32
 
+func normalizeBotAutomationIMTarget(s *BotActionSpec) error {
+	s.Target = strings.ToLower(strings.TrimSpace(s.Target))
+	s.Purpose = strings.ToLower(strings.TrimSpace(s.Purpose))
+	s.ThreadID = strings.TrimSpace(s.ThreadID)
+	s.ReplyToMessageID = strings.TrimSpace(s.ReplyToMessageID)
+	if s.BindingID < 0 {
+		return fmt.Errorf("%w: binding_id must not be negative", ErrBotAutomationInvalidAction)
+	}
+	if len(s.ThreadID) > BotIMSendMaxRefLen || len(s.ReplyToMessageID) > BotIMSendMaxRefLen {
+		return fmt.Errorf("%w: thread_id or reply_to_message_id is too long", ErrBotAutomationInvalidAction)
+	}
+	if s.Purpose != "" && !IsValidBotChatBindingPurpose(s.Purpose) {
+		return fmt.Errorf("%w: invalid purpose %q", ErrBotAutomationInvalidAction, s.Purpose)
+	}
+	switch s.Target {
+	case "", "auto":
+		if s.BindingID > 0 {
+			s.Target = BotIMSendTargetBinding
+		} else if s.Purpose != "" {
+			s.Target = BotIMSendTargetPurpose
+		} else {
+			s.Target = ""
+		}
+	case "notify", "notification", "notifications":
+		s.Target = BotIMSendTargetNotify
+		if s.Purpose == "" {
+			s.Purpose = BotChatBindingPurposeNotify
+		}
+	case "binding_id":
+		s.Target = BotIMSendTargetBinding
+	case "reply", "current":
+		s.Target = BotIMSendTargetOrigin
+	}
+	switch s.Target {
+	case "":
+		// Legacy channel_id/chat_id targeting (or default notify for bindings).
+	case BotIMSendTargetOrigin:
+		if s.BindingID > 0 || s.Purpose != "" {
+			return fmt.Errorf("%w: origin target cannot set binding_id or purpose", ErrBotAutomationInvalidAction)
+		}
+	case BotIMSendTargetNotify, BotIMSendTargetPurpose:
+		if s.BindingID > 0 {
+			return fmt.Errorf("%w: purpose target cannot set binding_id", ErrBotAutomationInvalidAction)
+		}
+		if s.Purpose == "" {
+			s.Purpose = BotChatBindingPurposeNotify
+		}
+		if !IsValidBotChatBindingPurpose(s.Purpose) {
+			return fmt.Errorf("%w: invalid purpose %q", ErrBotAutomationInvalidAction, s.Purpose)
+		}
+	case BotIMSendTargetBinding:
+		if s.BindingID <= 0 {
+			return fmt.Errorf("%w: binding_id is required for binding target", ErrBotAutomationInvalidAction)
+		}
+		if s.Purpose != "" {
+			return fmt.Errorf("%w: binding target cannot set purpose", ErrBotAutomationInvalidAction)
+		}
+	default:
+		return fmt.Errorf("%w: unsupported im target %q", ErrBotAutomationInvalidAction, s.Target)
+	}
+	return nil
+}
+
 func (s *BotActionSpec) normalize() error {
 	nodes := 0
 	return s.normalizeDepth(0, &nodes)
@@ -340,8 +410,10 @@ func (s *BotActionSpec) normalizeDepth(depth int, nodes *int) error {
 		}
 	case "main_message", "main_chat_message", "main_chat_summary", "summarize_main", "notify_main":
 		s.Type = BotAutomationActionSendMainMessage
-	case "im_notify", "notify_im", "im_notification", "send_im_message":
+	case "im_notify", "notify_im", "im_notification":
 		s.Type = BotAutomationActionSendIMNotification
+	case "im_message", "send_im":
+		s.Type = BotAutomationActionSendIMMessage
 	case "im_approval", "im_approval_card", "send_im_approval_card", "approval_card":
 		s.Type = BotAutomationActionSendIMApproval
 	case "invoke_skill", "skill", "skill_call":
@@ -353,6 +425,7 @@ func (s *BotActionSpec) normalizeDepth(depth int, nodes *int) error {
 	case "update_ops_config", "update_ops_asset", "ops_draft", "update_ops":
 		s.Type = BotAutomationActionUpdateOpsDraft
 	case BotAutomationActionSendMainMessage,
+		BotAutomationActionSendIMMessage,
 		BotAutomationActionSendIMNotification,
 		BotAutomationActionSendIMApproval,
 		BotAutomationActionCallSkill,
@@ -394,6 +467,11 @@ func (s *BotActionSpec) normalizeDepth(depth int, nodes *int) error {
 	if s.ChannelID < 0 || s.ChatID < 0 {
 		return fmt.Errorf("%w: channel_id and chat_id must not be negative", ErrBotAutomationInvalidAction)
 	}
+	if s.Type == BotAutomationActionSendIMMessage || s.Type == BotAutomationActionSendIMNotification || s.Type == BotAutomationActionSendIMApproval {
+		if err := normalizeBotAutomationIMTarget(s); err != nil {
+			return err
+		}
+	}
 	if s.BaseVersion != nil && *s.BaseVersion < 0 {
 		return fmt.Errorf("%w: base_version must not be negative", ErrBotAutomationInvalidAction)
 	}
@@ -410,7 +488,7 @@ func (s *BotActionSpec) normalizeDepth(depth int, nodes *int) error {
 		if s.Message == "" && s.PromptTemplateKey == "" {
 			return fmt.Errorf("%w: message is required for %s", ErrBotAutomationInvalidAction, s.Type)
 		}
-	case BotAutomationActionSendIMNotification:
+	case BotAutomationActionSendIMMessage, BotAutomationActionSendIMNotification:
 		if s.Message == "" && s.PromptTemplateKey == "" {
 			return fmt.Errorf("%w: message is required for %s", ErrBotAutomationInvalidAction, s.Type)
 		}

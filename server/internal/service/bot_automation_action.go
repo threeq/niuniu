@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,6 +53,48 @@ func (s *BotAutomationService) sendAutomationIM(ctx context.Context, owner Owner
 		return bd.SendBotAutomationIMForBot(ctx, owner, botID, target, text, buttons)
 	}
 	return s.im.SendBotAutomationIM(ctx, owner, target, text, buttons)
+}
+
+// botAutomationIMBotMessageSender is the extended binding-aware proactive send
+// capability implemented by *IMBotService (target selection, policy gate,
+// rate limit, idempotency, audit). Fakes without it fall back to the legacy
+// deliverer interface.
+type botAutomationIMBotMessageSender interface {
+	SendBotAutomationIMMessage(ctx context.Context, owner OwnerRef, botID int64, in BotIMSendInput) (BotIMSendResult, error)
+}
+
+type botAutomationIMBindingButtonSender interface {
+	SendBotIMMessageWithButtons(ctx context.Context, owner OwnerRef, botID int64, in BotIMSendInput, text string, buttons []imbot.Button) (BotIMSendResult, error)
+}
+
+// botAutomationApprovalKindIMSend marks a run suspended because an external
+// content triggered automation tried to send an IM message without approval.
+const botAutomationApprovalKindIMSend = "im_send"
+
+func botAutomationIMTargetKey(spec BotActionSpec) string {
+	switch spec.Target {
+	case BotIMSendTargetOrigin:
+		return BotIMSendTargetOrigin
+	case BotIMSendTargetBinding:
+		return fmt.Sprintf("binding:%d", spec.BindingID)
+	case BotIMSendTargetNotify, BotIMSendTargetPurpose:
+		purpose := spec.Purpose
+		if purpose == "" {
+			purpose = BotChatBindingPurposeNotify
+		}
+		return fmt.Sprintf("purpose:%s", purpose)
+	}
+	if spec.BindingID > 0 {
+		return fmt.Sprintf("binding:%d", spec.BindingID)
+	}
+	if spec.Purpose != "" {
+		return fmt.Sprintf("purpose:%s", spec.Purpose)
+	}
+	return fmt.Sprintf("legacy:%d:%d", spec.ChannelID, spec.ChatID)
+}
+
+func botAutomationUsesBindingTarget(spec BotActionSpec) bool {
+	return spec.Target != "" || spec.BindingID > 0 || spec.Purpose != ""
 }
 
 // BotAutomationConnectorInvocation is one authorized Bot connector call.
@@ -245,8 +286,8 @@ func (s *BotAutomationService) executeAutomationAction(
 		return botAutomationActionResult{Task: task, Details: details}, err
 	case BotAutomationActionSendMainMessage:
 		return s.executeSendMainMessageAction(ctx, auto, owner, bot, projectID, run, spec, in)
-	case BotAutomationActionSendIMNotification:
-		return s.executeSendIMNotificationAction(ctx, auto, owner, bot, projectID, spec, in)
+	case BotAutomationActionSendIMMessage, BotAutomationActionSendIMNotification:
+		return s.executeSendIMNotificationAction(ctx, auto, owner, bot, projectID, run, spec, in, approvalRequestID)
 	case BotAutomationActionSendIMApproval:
 		return s.executeSendIMApprovalAction(ctx, auto, owner, bot, projectID, run, spec, in)
 	case BotAutomationActionCallSkill:
@@ -419,8 +460,10 @@ func (s *BotAutomationService) executeSendIMNotificationAction(
 	owner OwnerRef,
 	bot store.Bot,
 	projectID int64,
+	run store.BotAutomationRun,
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
+	approvalRequestID int64,
 ) (botAutomationActionResult, error) {
 	if s.im == nil {
 		return botAutomationActionResult{}, ErrBotAutomationIMUnavailable
@@ -437,20 +480,91 @@ func (s *BotAutomationService) executeSendIMNotificationAction(
 	if strings.TrimSpace(text) == "" {
 		return botAutomationActionResult{}, fmt.Errorf("%w: rendered message is empty", ErrBotAutomationInvalidAction)
 	}
-	target := BotAutomationIMTarget{ChannelID: spec.ChannelID, ChatID: spec.ChatID}
-	sent, err := s.sendAutomationIM(ctx, owner, auto.BotID, target, text, nil)
-	if err != nil {
-		return botAutomationActionResult{}, err
-	}
+	sourceType, sourceRef := automationTriggerProvenance(run, in)
 	details := map[string]any{
-		"channel_id":    target.ChannelID,
-		"chat_id":       target.ChatID,
-		"sent":          sent,
+		"source_type":   sourceType,
+		"target":        botAutomationIMTargetKey(spec),
 		"message_bytes": len(text),
 	}
 	for k, v := range templateDetailFields(tmplAsset) {
 		details[k] = v
 	}
+	if sender, ok := s.im.(botAutomationIMBotMessageSender); ok {
+		originWSID := int64(0)
+		if bot.MainWorkspaceID.Valid {
+			originWSID = bot.MainWorkspaceID.Int64
+		}
+		if run.TaskID.Valid {
+			if task, terr := s.q.GetBotTask(ctx, run.TaskID.Int64); terr == nil && task.WorkspaceID.Valid {
+				originWSID = task.WorkspaceID.Int64
+			}
+		}
+		res, err := sender.SendBotAutomationIMMessage(ctx, owner, bot.ID, BotIMSendInput{
+			WorkspaceID: originWSID,
+			Content:     text, Target: spec.Target, BindingID: spec.BindingID, Purpose: spec.Purpose,
+			ChannelID: spec.ChannelID, ChatID: spec.ChatID,
+			ThreadID: spec.ThreadID, ReplyToMessageID: spec.ReplyToMessageID,
+			IdempotencyKey: run.IdempotencyKey,
+			SourceType:     sourceType, TriggerRef: sourceRef, RunID: run.ID,
+			ApprovalRequestID: approvalRequestID, Actor: BotAssetActorBot,
+		})
+		if err != nil {
+			if errors.Is(err, ErrBotIMSendNoTarget) || errors.Is(err, ErrBotChatBindingNoTarget) || errors.Is(err, ErrBotAutomationNoIMTarget) {
+				return botAutomationActionResult{Details: details}, ErrBotAutomationNoIMTarget
+			}
+			if isBotIMSendPermissionError(err) {
+				s.recordAutomationCapabilityDenied(ctx, bot, run, "im_send", botAutomationIMTargetKey(spec), err.Error())
+				return botAutomationActionResult{Details: details}, fmt.Errorf("%w: %s", ErrBotAutomationCapabilityDenied, err.Error())
+			}
+			return botAutomationActionResult{Details: details}, err
+		}
+		if res.Status == BotIMSendStatusPendingApproval {
+			details["approval_request_id"] = res.ApprovalRequestID
+			details["approval_kind"] = botAutomationApprovalKindIMSend
+			details["approval_state"] = BotPolicyStatusPendingApproval
+			details["untrusted_data"] = true
+			details["binding_ids"] = res.BindingIDs
+			if res.AuditEventID > 0 {
+				details["policy_audit_event_id"] = res.AuditEventID
+			}
+			return botAutomationActionResult{
+				Details: details,
+				Suspension: &botAutomationSuspension{
+					ApprovalRequestID: res.ApprovalRequestID,
+					ApprovalKind:      botAutomationApprovalKindIMSend,
+					Details:           details,
+				},
+			}, nil
+		}
+		details["sent"] = res.Sent
+		details["failed"] = res.Failed
+		details["binding_ids"] = res.BindingIDs
+		details["targets"] = res.Targets
+		details["message_bytes"] = res.MessageBytes
+		if res.UntrustedData {
+			details["untrusted_data"] = true
+		}
+		if res.Deduplicated {
+			details["deduplicated"] = true
+		}
+		if res.AuditEventID > 0 {
+			details["audit_event_id"] = res.AuditEventID
+		}
+		return botAutomationActionResult{Details: details}, nil
+	}
+	if botAutomationUsesBindingTarget(spec) {
+		return botAutomationActionResult{Details: details}, ErrBotAutomationIMUnavailable
+	}
+	// Legacy deliverer fallback (fakes / pre-binding targets).
+	target := BotAutomationIMTarget{ChannelID: spec.ChannelID, ChatID: spec.ChatID}
+	sent, err := s.sendAutomationIM(ctx, owner, auto.BotID, target, text, nil)
+	if err != nil {
+		return botAutomationActionResult{Details: details}, err
+	}
+	details["channel_id"] = target.ChannelID
+	details["chat_id"] = target.ChatID
+	details["sent"] = sent
+	details["message_bytes"] = len(text)
 	return botAutomationActionResult{Details: details}, nil
 }
 
@@ -509,30 +623,75 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 		{Label: "批准", Value: fmt.Sprintf("askuser:%d:0", reqID)},
 		{Label: "拒绝", Value: fmt.Sprintf("askuser:%d:1", reqID)},
 	}
-	target := BotAutomationIMTarget{ChannelID: spec.ChannelID, ChatID: spec.ChatID}
-	sent, sendErr := s.sendAutomationIM(ctx, owner, bot.ID, target, message, buttons)
-	if sendErr != nil {
-		_, _ = s.q.MarkAskUserRequestCancelled(ctx, store.MarkAskUserRequestCancelledParams{
-			ID:             reqID,
-			DecisionSource: sql.NullString{String: "automation_send_failed", Valid: true},
-		})
-		s.auditRunApproval(ctx, run, bot, BotAuditEventAutomationApprovalCancelled, BotAssetActorSystem,
-			"im_delivery", BotAuditOutcomeDenied, "approval card delivery failed",
-			map[string]any{"automation_id": auto.ID, "run_id": run.ID, "approval_request_id": reqID})
-		return botAutomationActionResult{}, sendErr
-	}
+	sourceType, sourceRef := automationTriggerProvenance(run, in)
+	useBindingDelivery := botAutomationUsesBindingTarget(spec) || (spec.ChannelID == 0 && spec.ChatID == 0)
 	details := map[string]any{
 		"approval_request_id": reqID,
 		"approval_kind":       botAutomationApprovalKindIM,
 		"main_workspace_id":   mainWS.ID,
-		"channel_id":          target.ChannelID,
-		"chat_id":             target.ChatID,
-		"sent":                sent,
+		"target":              botAutomationIMTargetKey(spec),
 		"message_bytes":       len(message),
 	}
 	for k, v := range templateDetailFields(tmplAsset) {
 		details[k] = v
 	}
+	var sent int
+	var sendErr error
+	if btnSender, ok := s.im.(botAutomationIMBindingButtonSender); ok && useBindingDelivery {
+		originWSID := mainWS.ID
+		if run.TaskID.Valid {
+			if task, terr := s.q.GetBotTask(ctx, run.TaskID.Int64); terr == nil && task.WorkspaceID.Valid {
+				originWSID = task.WorkspaceID.Int64
+			}
+		}
+		res, derr := btnSender.SendBotIMMessageWithButtons(ctx, owner, bot.ID, BotIMSendInput{
+			WorkspaceID: originWSID,
+			Target:      spec.Target, BindingID: spec.BindingID, Purpose: spec.Purpose,
+			ThreadID: spec.ThreadID, ReplyToMessageID: spec.ReplyToMessageID,
+			SourceType: sourceType, TriggerRef: sourceRef, RunID: run.ID, Actor: BotAssetActorBot,
+		}, message, buttons)
+		sent = res.Sent
+		sendErr = derr
+		details["binding_ids"] = res.BindingIDs
+		details["targets"] = res.Targets
+		if res.AuditEventID > 0 {
+			details["audit_event_id"] = res.AuditEventID
+		}
+	} else if !botAutomationUsesBindingTarget(spec) || spec.ChannelID > 0 || spec.ChatID > 0 {
+		target := BotAutomationIMTarget{ChannelID: spec.ChannelID, ChatID: spec.ChatID}
+		sent, sendErr = s.sendAutomationIM(ctx, owner, bot.ID, target, message, buttons)
+		details["channel_id"] = target.ChannelID
+		details["chat_id"] = target.ChatID
+	} else {
+		sendErr = ErrBotAutomationIMUnavailable
+	}
+	if sendErr != nil || sent == 0 {
+		if sendErr == nil {
+			sendErr = ErrBotAutomationNoIMTarget
+		}
+		// Never cancel the approval request or fail the run here: keep the run
+		// waiting_human with its resume context so the owner can still answer via
+		// the UI (or the request can time out) without losing workflow state.
+		details["delivery_failed"] = true
+		details["delivery_error"] = sendErr.Error()
+		details["sent"] = sent
+		s.auditRunApproval(ctx, run, bot, BotAuditEventAutomationApprovalDeliveryFailed, BotAssetActorSystem,
+			"im_delivery", BotAuditOutcomeDenied, "approval card delivery failed",
+			map[string]any{
+				"automation_id": auto.ID, "run_id": run.ID, "approval_request_id": reqID,
+				"target": botAutomationIMTargetKey(spec), "error": sendErr.Error(), "sent": sent,
+			})
+		return botAutomationActionResult{
+			Details: details,
+			Suspension: &botAutomationSuspension{
+				ApprovalRequestID: reqID,
+				ApprovalKind:      botAutomationApprovalKindIM,
+				Details:           details,
+			},
+		}, nil
+	}
+	details["sent"] = sent
+	details["message_bytes"] = len(message)
 	return botAutomationActionResult{
 		Details: details,
 		Suspension: &botAutomationSuspension{
