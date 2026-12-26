@@ -199,7 +199,16 @@ func (s *BotService) HandleTaskAgentOutcome(ctx context.Context, ev event.Output
 	}
 	if s.notifier != nil {
 		if bot, berr := s.q.GetBot(ctx, task.BotID); berr == nil {
-			s.notifier.NotifyBotTaskProgress(ctx, OwnerRef{Type: task.OwnerType, ID: task.OwnerID}, bot, task, "status_changed")
+			owner := OwnerRef{Type: task.OwnerType, ID: task.OwnerID}
+			eventKind := "result_done"
+			if status == BotTaskStatusFailed {
+				eventKind = "result_failed"
+			}
+			if outcomeNotifier, ok := s.notifier.(botTaskOutcomeNotifier); ok {
+				outcomeNotifier.NotifyBotTaskOutcome(ctx, owner, bot, task, eventKind, ev.Content, eventTurnRef(ev))
+			} else {
+				s.notifier.NotifyBotTaskProgress(ctx, owner, bot, task, "status_changed")
+			}
 		}
 	}
 }

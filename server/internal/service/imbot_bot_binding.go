@@ -123,6 +123,11 @@ func (s *IMBotService) handleBotBindingMain(ctx context.Context, channel store.I
 		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "消息投递到主对话失败，请稍后再试。")
 		return
 	}
+	// Record where this main-conversation turn came from so its reply returns
+	// only to this chat/thread/binding instead of broadcasting to every main
+	// binding of the Bot.
+	origin := botIMOriginFromInbound(channel, &binding, ev, s.resolveBindingReplyPolicy(ctx, owner, bot, &binding))
+	s.pushMainOrigin(ctx, ws.ID, origin)
 	s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
 		BotAuditOutcomeAllowed, "delivered to main conversation", map[string]any{
 			"binding_id": binding.ID, "purpose": binding.Purpose, "workspace_id": ws.ID,
@@ -161,6 +166,8 @@ func (s *IMBotService) handleBotBindingTask(ctx context.Context, channel store.I
 		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, s.botProjectClarificationText(ctx, owner, resolution))
 		return
 	}
+	policy := s.resolveBindingReplyPolicy(ctx, owner, bot, &binding)
+	origin := botIMOriginFromInbound(channel, &binding, ev, policy)
 	meta := map[string]any{
 		"binding_id":         binding.ID,
 		"channel_id":         channel.ID,
@@ -169,6 +176,7 @@ func (s *IMBotService) handleBotBindingTask(ctx context.Context, channel store.I
 		"actor_ext_id":       ev.ActorExtID,
 		"resolution_source":  resolution.Source,
 		"default_project_id": resolution.ProjectID,
+		"im_origin":          origin,
 	}
 	metaJSON, _ := json.Marshal(meta)
 	title := botTaskTitleFromText(body)
@@ -180,7 +188,7 @@ func (s *IMBotService) handleBotBindingTask(ctx context.Context, channel store.I
 		TaskType:              BotTaskTypeAgent,
 		Title:                 title,
 		Source:                BotTaskSourceIM,
-		SourceRef:             botBindingSourceRef(channel.ID, ev),
+		SourceRef:             origin.SourceRef,
 		Metadata:              string(metaJSON),
 	}
 	task, err := s.bots.CreateBotTask(ctx, createIn)
@@ -197,6 +205,28 @@ func (s *IMBotService) handleBotBindingTask(ctx context.Context, channel store.I
 		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "创建任务失败："+err.Error())
 		return
 	}
+	// Record an IM-triggered run so task/run metadata both preserve the origin
+	// and cost/usage backflow has a run to settle against.
+	if run, rerr := s.bots.CreateBotRun(ctx, CreateBotRunInput{
+		Owner: owner, BotID: bot.ID, TaskID: &task.ID,
+		TriggerType: BotTriggerIM, TriggerRef: origin.SourceRef, InputSummary: title,
+	}); rerr != nil {
+		slog.Debug("imbot: bot binding task run not created", "task", task.ID, "error", rerr)
+	} else if started, serr := s.q.StartBotRun(ctx, run.ID); serr == nil {
+		run = started
+		if refreshed, gerr := s.q.GetBotTask(ctx, task.ID); gerr == nil {
+			task = refreshed
+		}
+	}
+	// Creation receipt policy: progress_and_final acknowledges creation;
+	// final_only stays silent until the final result; none never posts back.
+	if policy == BotReplyPolicyProgressAndFinal {
+		if rerr := s.sendOriginOutbound(ctx, owner, bot, origin,
+			fmt.Sprintf("已创建任务 #%d：%s", task.ID, task.Title), nil,
+			"task_receipt", fmt.Sprintf("task-receipt:%d:%s", task.ID, origin.targetKey()), true); rerr != nil {
+			slog.Warn("imbot: bot binding receipt push failed", "task", task.ID, "error", rerr)
+		}
+	}
 	if task.WorkspaceID.Valid && s.deliverer != nil {
 		if derr := s.deliverToWorkspace(ctx, channel, ev, task.WorkspaceID.Int64, body); derr != nil {
 			slog.Warn("imbot: bot binding task deliver failed", "task", task.ID, "workspace", task.WorkspaceID.Int64, "error", derr)
@@ -211,9 +241,8 @@ func (s *IMBotService) handleBotBindingTask(ctx context.Context, channel store.I
 		BotAuditOutcomeAllowed, "task created from im binding", map[string]any{
 			"binding_id": binding.ID, "purpose": binding.Purpose, "task_id": task.ID,
 			"project_id": *resolution.ProjectID, "resolution_source": resolution.Source,
+			"reply_policy": policy,
 		})
-	s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID,
-		fmt.Sprintf("已创建任务 #%d：%s", task.ID, task.Title))
 }
 
 func (s *IMBotService) botProjectClarificationText(ctx context.Context, owner OwnerRef, res ProjectResolution) string {
@@ -508,12 +537,17 @@ func (s *IMBotService) botTaskNotificationBindings(ctx context.Context, owner Ow
 	return out
 }
 
-// sendToBotBindings pushes one message to concrete bindings using the existing
-// imbot channel adapters/credentials. Owner, bot ownership, enabled state and
-// channel ownership/status are re-verified for every target.
+// sendToBotBindings pushes one message to concrete bindings through the
+// unified outbound queue (idempotency, retry, audit and owner/bot/channel
+// re-verification for every target).
 func (s *IMBotService) sendToBotBindings(ctx context.Context, owner OwnerRef, bot store.Bot, bindings []store.BotChatBinding, text string, buttons []imbot.Button) (int, error) {
+	return s.sendToBotBindingsWithKey(ctx, owner, bot, bindings, text, buttons, "")
+}
+
+func (s *IMBotService) sendToBotBindingsWithKey(ctx context.Context, owner OwnerRef, bot store.Bot, bindings []store.BotChatBinding, text string, buttons []imbot.Button, keyPrefix string) (int, error) {
 	sent := 0
 	var lastErr error
+	queue := s.outboundQueue()
 	for _, b := range bindings {
 		if b.BotID != bot.ID || b.Enabled == 0 {
 			continue
@@ -522,31 +556,23 @@ func (s *IMBotService) sendToBotBindings(ctx context.Context, owner OwnerRef, bo
 		if chatExtID == "" {
 			continue
 		}
-		ch, err := s.q.GetIMBotChannel(ctx, b.ChannelID)
+		key := ""
+		if keyPrefix != "" {
+			key = fmt.Sprintf("%s:%d", keyPrefix, b.ID)
+		}
+		err := queue.SendSync(ctx, IMOutboundRequest{
+			Owner:          owner,
+			Bot:            bot,
+			BindingID:      b.ID,
+			ChannelID:      b.ChannelID,
+			ChatExtID:      chatExtID,
+			ThreadExtID:    b.ExternalThreadID,
+			Text:           text,
+			Buttons:        buttons,
+			EventType:      "binding_message",
+			IdempotencyKey: key,
+		})
 		if err != nil {
-			lastErr = err
-			continue
-		}
-		if ch.OwnerType != owner.Type || ch.OwnerID != owner.ID || ch.Status != "active" {
-			lastErr = ErrBotChatBindingUnauthorized
-			continue
-		}
-		adapter, ok := s.adapters[imbot.ChannelType(ch.ChannelType)]
-		if !ok {
-			lastErr = ErrBotAutomationIMUnavailable
-			continue
-		}
-		cred, err := s.decryptCred(ch.ChannelType, ch.CredentialEnc)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		if err := adapter.Push(ctx, cred, imbot.OutboundMessage{
-			ChatExtID:   chatExtID,
-			ThreadExtID: b.ExternalThreadID,
-			Text:        text,
-			Buttons:     buttons,
-		}); err != nil {
 			lastErr = err
 			continue
 		}
@@ -559,6 +585,143 @@ func (s *IMBotService) sendToBotBindings(ctx context.Context, owner OwnerRef, bo
 		return 0, ErrBotChatBindingNoTarget
 	}
 	return sent, nil
+}
+
+// sendOriginOutbound sends one message to the exact chat/thread/binding an IM
+// origin came from. The target is re-verified against owner/bot/binding and
+// the channel re-fetched; mismatches fail closed.
+func (s *IMBotService) sendOriginOutbound(ctx context.Context, owner OwnerRef, bot store.Bot, origin BotIMOrigin, text string, buttons []imbot.Button, eventType, key string, preferReply bool) error {
+	binding, ch, err := s.resolveOriginTarget(ctx, owner, bot, origin)
+	if err != nil {
+		s.auditOriginSendDenied(ctx, bot, origin, eventType, key, err)
+		return err
+	}
+	chatExtID := strings.TrimSpace(origin.ChatID)
+	if chatExtID == "" {
+		chatExtID = strings.TrimSpace(binding.ExternalChatID)
+	}
+	threadExtID := strings.TrimSpace(origin.ThreadID)
+	if threadExtID == "" && strings.TrimSpace(binding.ExternalThreadID) != "" {
+		threadExtID = strings.TrimSpace(binding.ExternalThreadID)
+	}
+	req := IMOutboundRequest{
+		Owner:          owner,
+		Bot:            bot,
+		BindingID:      firstNonZero(origin.BindingID, binding.ID),
+		ChannelID:      ch.ID,
+		ChatExtID:      chatExtID,
+		ThreadExtID:    threadExtID,
+		ReplyToMessage: origin.ExternalMessageID,
+		PreferReply:    preferReply,
+		Text:           text,
+		Buttons:        buttons,
+		EventType:      eventType,
+		IdempotencyKey: key,
+	}
+	return s.outboundQueue().SendSync(ctx, req)
+}
+
+// enqueueOriginOutbound is the non-blocking variant used by the event
+// dispatcher so a slow IM platform never stalls the bus loop.
+func (s *IMBotService) enqueueOriginOutbound(ctx context.Context, owner OwnerRef, bot store.Bot, origin BotIMOrigin, text string, buttons []imbot.Button, eventType, key string, preferReply bool) error {
+	binding, ch, err := s.resolveOriginTarget(ctx, owner, bot, origin)
+	if err != nil {
+		s.auditOriginSendDenied(ctx, bot, origin, eventType, key, err)
+		return err
+	}
+	chatExtID := strings.TrimSpace(origin.ChatID)
+	if chatExtID == "" {
+		chatExtID = strings.TrimSpace(binding.ExternalChatID)
+	}
+	threadExtID := strings.TrimSpace(origin.ThreadID)
+	if threadExtID == "" && strings.TrimSpace(binding.ExternalThreadID) != "" {
+		threadExtID = strings.TrimSpace(binding.ExternalThreadID)
+	}
+	return s.outboundQueue().Enqueue(ctx, IMOutboundRequest{
+		Owner:          owner,
+		Bot:            bot,
+		BindingID:      firstNonZero(origin.BindingID, binding.ID),
+		ChannelID:      ch.ID,
+		ChatExtID:      chatExtID,
+		ThreadExtID:    threadExtID,
+		ReplyToMessage: origin.ExternalMessageID,
+		PreferReply:    preferReply,
+		Text:           text,
+		Buttons:        buttons,
+		EventType:      eventType,
+		IdempotencyKey: key,
+	})
+}
+
+func firstNonZero(a, b int64) int64 {
+	if a != 0 {
+		return a
+	}
+	return b
+}
+
+func (s *IMBotService) auditOriginSendDenied(ctx context.Context, bot store.Bot, origin BotIMOrigin, eventType, key string, cause error) {
+	if s == nil || s.q == nil || bot.ID <= 0 {
+		return
+	}
+	reason := "origin target rejected: " + cause.Error()
+	if len(reason) > 300 {
+		reason = reason[:300]
+	}
+	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventOutboundFailed, BotAssetActorSystem, "im",
+		fmt.Sprintf("im:%d:%s", origin.ChannelID, origin.ChatID), nil, "", "", 0, BotAuditOutcomeDenied,
+		sanitizeOutboundText(reason), map[string]any{
+			"binding_id": origin.BindingID, "channel_id": origin.ChannelID,
+			"chat_id": origin.ChatID, "thread_id": origin.ThreadID,
+			"event_type": eventType, "idempotency_key": key,
+		})
+}
+
+// botTaskChatKey identifies one concrete notification destination for
+// idempotency keying.
+func botTaskChatKey(bindingID, channelID int64, chatExtID, threadExtID string) string {
+	return fmt.Sprintf("%d:%d:%s:%s", bindingID, channelID, chatExtID, threadExtID)
+}
+
+// sendBotTaskOriginResult renders and delivers a task final result/failure to
+// the task's originating chat/thread according to reply_policy.
+func (s *IMBotService) sendBotTaskOriginResult(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, origin BotIMOrigin, eventKind, content, turnRef, eventType string, async bool) error {
+	policy := s.resolveTaskReplyPolicy(ctx, owner, bot, task, origin)
+	if policy == BotReplyPolicyNone {
+		return nil
+	}
+	text, buttons := renderOutbound(event.OutputEvent{Type: resultEventType(eventKind), Content: content}, task.ID, task.Title)
+	if text == "" {
+		return nil
+	}
+	key := botTaskResultKey(task, eventKind, turnRef, content, origin)
+	if async {
+		return s.enqueueOriginOutbound(ctx, owner, bot, origin, text, buttons, eventType, key, true)
+	}
+	return s.sendOriginOutbound(ctx, owner, bot, origin, text, buttons, eventType, key, true)
+}
+
+func resultEventType(eventKind string) string {
+	switch botTaskResultPhase(eventKind) {
+	case "done":
+		return event.EventAgentDone
+	case "failed":
+		return event.EventAgentFailed
+	}
+	return event.EventAgentDone
+}
+
+// botTaskResultKey builds the idempotency key shared by the event dispatcher
+// and the task-outcome notifier so one terminal turn produces one IM message.
+func botTaskResultKey(task store.BotTask, eventKind, turnRef, content string, origin BotIMOrigin) string {
+	phase := botTaskResultPhase(eventKind)
+	if phase == "" {
+		phase = task.Status
+	}
+	if strings.TrimSpace(turnRef) == "" {
+		turnRef = shortContentHash(content)
+	}
+	return fmt.Sprintf("task-result:%d:%s:%s:%s", task.ID, phase, turnRef, origin.targetKey())
 }
 
 // SendBotBindingMessage pushes a plain notification to every enabled notify
@@ -664,10 +827,47 @@ func (s *IMBotService) SendBotBindingApprovalCard(ctx context.Context, owner Own
 }
 
 // NotifyBotTaskProgress satisfies BotTaskNotifier: it pushes task progress and
-// result updates to the Bot's notify bindings (plus the originating binding
-// recorded in task metadata, if any).
+// result updates. Tasks created from IM use their snapshotted reply_policy and
+// originating chat/thread/binding; tasks without an IM origin keep the legacy
+// notify-binding fan-out.
 func (s *IMBotService) NotifyBotTaskProgress(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, eventKind string) {
 	if s == nil || s.bots == nil {
+		return
+	}
+	if bot.OwnerType != task.OwnerType || bot.OwnerID != task.OwnerID {
+		return
+	}
+	if origin, ok := taskIMOrigin(task); ok {
+		policy := s.resolveTaskReplyPolicy(ctx, owner, bot, task, origin)
+		if policy == BotReplyPolicyNone {
+			return
+		}
+		final := task.Status == BotTaskStatusDone || task.Status == BotTaskStatusFailed ||
+			botTaskResultPhase(eventKind) != ""
+		if !final {
+			if policy != BotReplyPolicyProgressAndFinal {
+				return
+			}
+			text := botTaskProgressText(task, eventKind)
+			key := fmt.Sprintf("task-progress:%d:%s:%s:%s", task.ID, task.Status, shortContentHash(text), origin.targetKey())
+			if err := s.sendOriginOutbound(ctx, owner, bot, origin, text, nil, "task_progress", key, true); err != nil {
+				slog.Warn("imbot: bot task progress notification failed", "bot", bot.ID, "task", task.ID, "error", err)
+			}
+			return
+		}
+		phaseKind := eventKind
+		if botTaskResultPhase(phaseKind) == "" {
+			if task.Status == BotTaskStatusFailed {
+				phaseKind = "result_failed"
+			} else {
+				phaseKind = "result_done"
+			}
+		}
+		content := s.latestTaskRunOutcome(ctx, task)
+		turnRef := fmt.Sprintf("status:%s:%d", task.Status, task.UpdatedAt.UnixNano())
+		if err := s.sendBotTaskOriginResult(ctx, owner, bot, task, origin, phaseKind, content, turnRef, "task_result", false); err != nil {
+			slog.Warn("imbot: bot task result notification failed", "bot", bot.ID, "task", task.ID, "error", err)
+		}
 		return
 	}
 	bindings := s.botTaskNotificationBindings(ctx, owner, bot, &task)
@@ -678,6 +878,57 @@ func (s *IMBotService) NotifyBotTaskProgress(ctx context.Context, owner OwnerRef
 	if _, err := s.sendToBotBindings(ctx, owner, bot, bindings, text, nil); err != nil {
 		slog.Warn("imbot: bot task progress notification failed", "bot", bot.ID, "task", task.ID, "error", err)
 	}
+}
+
+// NotifyBotTaskOutcome is the content-aware terminal notification used by the
+// task outcome manager (agent_done/agent_failed). It shares the idempotency
+// key with the event dispatcher so both subscribers produce a single IM
+// message carrying the real result summary or failure reason.
+func (s *IMBotService) NotifyBotTaskOutcome(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, eventKind, content, turnRef string) {
+	if s == nil || s.bots == nil {
+		return
+	}
+	if bot.OwnerType != task.OwnerType || bot.OwnerID != task.OwnerID {
+		return
+	}
+	if origin, ok := taskIMOrigin(task); ok {
+		if err := s.sendBotTaskOriginResult(ctx, owner, bot, task, origin, eventKind, content, turnRef, "task_result", false); err != nil {
+			slog.Warn("imbot: bot task outcome notification failed", "bot", bot.ID, "task", task.ID, "error", err)
+		}
+		return
+	}
+	s.NotifyBotTaskProgress(ctx, owner, bot, task, eventKind)
+}
+
+// latestTaskRunOutcome returns the latest finished run's output or error for a
+// task, used when a status change is the only signal available (e.g. a manual
+// status update) and no event content accompanies it.
+func (s *IMBotService) latestTaskRunOutcome(ctx context.Context, task store.BotTask) string {
+	if s == nil || s.q == nil {
+		return ""
+	}
+	var run *store.BotRun
+	if task.BotRunID.Valid {
+		if r, err := s.q.GetBotRun(ctx, task.BotRunID.Int64); err == nil {
+			run = &r
+		}
+	}
+	if run == nil {
+		runs, err := s.q.ListBotRunsByBotAndTask(ctx, store.ListBotRunsByBotAndTaskParams{
+			BotID:  task.BotID,
+			TaskID: sql.NullInt64{Int64: task.ID, Valid: true},
+		})
+		if err == nil && len(runs) > 0 {
+			run = &runs[0]
+		}
+	}
+	if run == nil {
+		return ""
+	}
+	if task.Status == BotTaskStatusFailed {
+		return strings.TrimSpace(run.Error)
+	}
+	return strings.TrimSpace(run.OutputSummary)
 }
 
 func botTaskProgressText(task store.BotTask, eventKind string) string {
