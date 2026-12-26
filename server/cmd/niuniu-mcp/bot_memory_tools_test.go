@@ -72,8 +72,8 @@ func TestBotMemoryTools_RegisteredAndForwarded(t *testing.T) {
 	registerBotMemoryTools(s, api, "77")
 
 	for _, name := range []string{
-		"bot_memory_search", "bot_memory_write", "bot_memory_update",
-		"bot_memory_supersede", "bot_memory_forget",
+		"bot_memory_search", "bot_memory_list", "bot_memory_write", "bot_memory_update",
+		"bot_memory_supersede", "bot_memory_forget", "bot_memory_delete", "bot_memory_restore",
 	} {
 		if s.GetTool(name) == nil {
 			t.Fatalf("tool %q is not registered", name)
@@ -123,9 +123,33 @@ func TestBotMemoryTools_RegisteredAndForwarded(t *testing.T) {
 		t.Fatalf("unexpected forget error: %s", toolResultText(t, res))
 	}
 
+	// List -> GET .../list including deleted rows.
+	res = callBotMemoryTool(t, s, "bot_memory_list", map[string]any{
+		"scope": "all", "include_deleted": true, "limit": float64(10),
+	})
+	if res.IsError {
+		t.Fatalf("unexpected list error: %s", toolResultText(t, res))
+	}
+
+	// Delete -> POST .../delete with optional reason.
+	res = callBotMemoryTool(t, s, "bot_memory_delete", map[string]any{
+		"memory_id": float64(7), "reason": "cleanup",
+	})
+	if res.IsError {
+		t.Fatalf("unexpected delete error: %s", toolResultText(t, res))
+	}
+
+	// Restore -> POST .../restore.
+	res = callBotMemoryTool(t, s, "bot_memory_restore", map[string]any{
+		"memory_id": float64(7),
+	})
+	if res.IsError {
+		t.Fatalf("unexpected restore error: %s", toolResultText(t, res))
+	}
+
 	reqs := *captured
-	if len(reqs) != 5 {
-		t.Fatalf("expected 5 forwarded requests, got %d", len(reqs))
+	if len(reqs) != 8 {
+		t.Fatalf("expected 8 forwarded requests, got %d", len(reqs))
 	}
 	for _, r := range reqs {
 		if r.auth != "Bearer test-token" {
@@ -158,6 +182,18 @@ func TestBotMemoryTools_RegisteredAndForwarded(t *testing.T) {
 	if reqs[4].method != http.MethodPost || reqs[4].path != "/mcp/workspaces/77/bot/memories/6/forget" ||
 		reqs[4].body["reason"] != "obsolete" {
 		t.Fatalf("unexpected forget request: %+v", reqs[4])
+	}
+	if reqs[5].method != http.MethodGet || reqs[5].path != "/mcp/workspaces/77/bot/memories/list" ||
+		!strings.Contains(reqs[5].query, "include_deleted=true") || !strings.Contains(reqs[5].query, "scope=all") ||
+		!strings.Contains(reqs[5].query, "limit=10") {
+		t.Fatalf("unexpected list request: %+v", reqs[5])
+	}
+	if reqs[6].method != http.MethodPost || reqs[6].path != "/mcp/workspaces/77/bot/memories/7/delete" ||
+		reqs[6].body["reason"] != "cleanup" {
+		t.Fatalf("unexpected delete request: %+v", reqs[6])
+	}
+	if reqs[7].method != http.MethodPost || reqs[7].path != "/mcp/workspaces/77/bot/memories/7/restore" {
+		t.Fatalf("unexpected restore request: %+v", reqs[7])
 	}
 
 	// Server errors surface as tool errors, not silent successes.

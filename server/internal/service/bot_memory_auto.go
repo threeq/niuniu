@@ -615,6 +615,13 @@ func (c *BotMemoryAutoCapture) CaptureWorkspaceAgentOutcome(ctx context.Context,
 			slog.Debug("bot memory auto: main reflection capture failed",
 				"workspace_id", workspaceID, "error", rerr)
 		}
+		// Compatibility net: if the main-conversation agent still wrote Claude
+		// auto-memory files (~/.claude/projects/.../memory) during this turn,
+		// import them into bot_memories so the sidebar sees them immediately.
+		if _, serr := c.SyncClaudeAutoMemoryForWorkspace(ctx, workspaceID); serr != nil {
+			slog.Debug("bot memory auto: Claude auto-memory sync failed",
+				"workspace_id", workspaceID, "error", serr)
+		}
 		return
 	}
 	if task.ID == 0 || task.Status == BotTaskStatusArchived {

@@ -27,6 +27,7 @@ const (
 	BotMemorySourceTaskResult         = "task_result"
 	BotMemorySourceAutomationFeedback = "automation_feedback"
 	BotMemorySourceBotReflection      = "bot_reflection"
+	BotMemorySourceClaudeAutoMemory   = "claude_auto_memory"
 	BotMemorySourceManual             = "manual"
 	BotMemorySourceSystem             = "system"
 
@@ -164,7 +165,7 @@ func IsValidBotMemorySourceType(source string) bool {
 	switch source {
 	case BotMemorySourceUserCorrection, BotMemorySourceTaskResult,
 		BotMemorySourceAutomationFeedback, BotMemorySourceBotReflection,
-		BotMemorySourceManual, BotMemorySourceSystem:
+		BotMemorySourceClaudeAutoMemory, BotMemorySourceManual, BotMemorySourceSystem:
 		return true
 	}
 	return false
@@ -800,9 +801,20 @@ func (s *BotMemoryService) Delete(ctx context.Context, owner OwnerRef, botID, me
 // ownership and Bot isolation are still enforced. Only the deleted flag is
 // cleared, leaving expiry/supersession state intact for auditability.
 func (s *BotMemoryService) Restore(ctx context.Context, owner OwnerRef, botID, memoryID int64) (store.BotMemory, error) {
+	return s.RestoreByActor(ctx, owner, botID, memoryID, BotMemoryActorOwner)
+}
+
+// RestoreByActor is the actor-aware restore path used by the Bot MCP surface
+// (actor=bot) and the owner API (actor=owner).
+func (s *BotMemoryService) RestoreByActor(ctx context.Context, owner OwnerRef, botID, memoryID int64, actor string) (store.BotMemory, error) {
 	bot, err := s.getBotForOwner(ctx, owner, botID)
 	if err != nil {
 		return store.BotMemory{}, err
+	}
+	switch actor {
+	case BotMemoryActorBot, BotMemoryActorOwner, BotAssetActorSystem:
+	default:
+		return store.BotMemory{}, ErrBotMemoryActorInvalid
 	}
 	cur, err := s.getMemoryForBot(ctx, owner, botID, memoryID)
 	if err != nil {
@@ -815,7 +827,7 @@ func (s *BotMemoryService) Restore(ctx context.Context, owner OwnerRef, botID, m
 	if err != nil {
 		return store.BotMemory{}, err
 	}
-	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventMemoryRestore, BotMemoryActorOwner, "memory", "",
+	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventMemoryRestore, actor, "memory", "",
 		nil, cur.Kind, "", cur.Version, BotAuditOutcomeAllowed, "", map[string]any{
 			"memory_id": cur.ID, "scope": cur.Scope, "scope_id": cur.ScopeID,
 		})

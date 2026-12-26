@@ -34,6 +34,7 @@ import type {
   BotMemoryUpkeepResult,
   BotMemoryVersion,
   BotMemoryVersionDiff,
+  UpdateBotMemoryInput,
   BotMemoryWriteResponse,
   BotMainOpenResponse,
   BotMainResetResponse,
@@ -176,6 +177,12 @@ export const botMemoryApi = {
       body: JSON.stringify(input),
       suppressError: true,
     }),
+  update: (
+    botId: number | string,
+    memoryId: number,
+    input: UpdateBotMemoryInput,
+  ) =>
+    api.patch<BotMemory>(`/bots/${botId}/memories/${memoryId}`, input),
   remove: (botId: number | string, memoryId: number, confirm = false) =>
     api.delete<void>(`/bots/${botId}/memories/${memoryId}${confirm ? '?confirm=1' : ''}`),
   restore: (botId: number | string, memoryId: number) =>

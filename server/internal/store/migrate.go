@@ -914,6 +914,41 @@ func Migrate(db *sql.DB) {
 	// by schema.sql / schema_postgres.sql on every startup; ensure their indexes
 	// on existing DBs too.
 	migrateBots(db)
+
+	// Bot memory source_type gains 'claude_auto_memory' for the import of
+	// legacy Claude Code auto-memory files into bot_memories (task #18).
+	migrateBotMemorySourceType(db)
+}
+
+// migrateBotMemorySourceType widens the bot_memories.source_type CHECK so
+// legacy Claude auto-memory files can be imported with a traceable source.
+func migrateBotMemorySourceType(db *sql.DB) {
+	const (
+		oldEnum = "('user_correction','task_result','automation_feedback','bot_reflection','manual','system')"
+		newEnum = "('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system')"
+	)
+	w := Wrap(db)
+	if migrationApplied(w, "bot_memory_source_claude_auto_v1") {
+		return
+	}
+	if Driver == "postgres" {
+		stmts := []string{
+			`ALTER TABLE bot_memories DROP CONSTRAINT IF EXISTS bot_memories_source_type_check`,
+			`ALTER TABLE bot_memories ADD CONSTRAINT bot_memories_source_type_check
+				CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system'))`,
+		}
+		for _, s := range stmts {
+			if _, err := db.Exec(s); err != nil {
+				slog.Warn("migrateBotMemorySourceType (pg): step failed", "error", err)
+				return
+			}
+		}
+	} else if err := rebuildSQLiteWidenCheck(db, "bot_memories", oldEnum, newEnum); err != nil {
+		slog.Warn("migrateBotMemorySourceType (sqlite): rebuild failed", "error", err)
+		return
+	}
+	markMigration(w, "bot_memory_source_claude_auto_v1")
+	slog.Info("migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'")
 }
 
 // migrateBots ensures the Bot tables' indexes exist on upgraded databases. The

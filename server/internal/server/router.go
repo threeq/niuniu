@@ -305,10 +305,13 @@ func (s *Server) setupRoutes() {
 		// from the authenticated workspace token; scope ids are validated against
 		// the Bot's linked projects/runs.
 		mcpGroup.GET("/workspaces/:id/bot/memories", s.botHandler.MCPBotMemorySearch)
+		mcpGroup.GET("/workspaces/:id/bot/memories/list", s.botHandler.MCPBotMemoryList)
 		mcpGroup.POST("/workspaces/:id/bot/memories", s.botHandler.MCPBotMemoryWrite)
 		mcpGroup.PATCH("/workspaces/:id/bot/memories/:memoryId", s.botHandler.MCPBotMemoryUpdate)
 		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/supersede", s.botHandler.MCPBotMemorySupersede)
 		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/forget", s.botHandler.MCPBotMemoryForget)
+		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/delete", s.botHandler.MCPBotMemoryForget)
+		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/restore", s.botHandler.MCPBotMemoryRestore)
 		mcpGroup.GET("/workspaces/:id/team/blackboard", s.teamHandler.ListBlackboard)
 		mcpGroup.POST("/workspaces/:id/team/blackboard", s.teamHandler.WriteBlackboard)
 		mcpGroup.GET("/workspaces/:id/project-id", s.memoryHandler.GetWorkspaceProjectID)
@@ -788,6 +791,7 @@ func (s *Server) setupRoutes() {
 		// Four-scope Bot memories (design 2026-12-23 section 6).
 		bots.GET("/:id/memories", s.botHandler.ListMemories)
 		bots.POST("/:id/memories", s.botHandler.CreateMemory)
+		bots.POST("/:id/memories/sync-claude-auto", s.botHandler.SyncClaudeAutoMemories)
 		bots.GET("/:id/memories/:memoryId", s.botHandler.GetMemory)
 		bots.PATCH("/:id/memories/:memoryId", s.botHandler.UpdateMemory)
 		bots.DELETE("/:id/memories/:memoryId", s.botHandler.DeleteMemory)

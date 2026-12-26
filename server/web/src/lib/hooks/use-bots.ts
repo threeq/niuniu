@@ -306,6 +306,9 @@ export function useBotMemories(
     queryFn: () => botMemoryApi.list(botId!, params),
     enabled: botId !== undefined && botId !== '',
     retry: 1,
+    // Main-chat agent writes land in bot_memories via MCP while the panel is
+    // open; poll so they appear without a restart.
+    refetchInterval: 5_000,
   });
 }
 
@@ -315,6 +318,7 @@ export function useBotMemoryVersions(botId: number | string | undefined) {
     queryFn: () => botMemoryApi.listVersions(botId!),
     enabled: botId !== undefined && botId !== '',
     retry: 1,
+    refetchInterval: 15_000,
   });
 }
 
@@ -386,6 +390,18 @@ export function useCreateBotMemory(botId: number | string) {
   return useMutation({
     mutationFn: (input: Parameters<typeof botMemoryApi.create>[1]) =>
       botMemoryApi.create(botId, input),
+    onSuccess: () => invalidateBotMemoryQueries(qc, botId),
+  });
+}
+
+export function useUpdateBotMemory(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      memoryId,
+      input,
+    }: { memoryId: number; input: Parameters<typeof botMemoryApi.update>[2] }) =>
+      botMemoryApi.update(botId, memoryId, input),
     onSuccess: () => invalidateBotMemoryQueries(qc, botId),
   });
 }
