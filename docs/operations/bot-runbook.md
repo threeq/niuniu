@@ -58,6 +58,14 @@ Ops Bot 相关表与入口已硬删除（`ops_bots` 等五张表与 `im_bot_chat
 - Bot memory MCP 工具（仅 Bot-owned workspace，服务端由 MCP workspace token 解析 Owner/Bot 并校验作用域）：`bot_memory_search`、`bot_memory_write`、`bot_memory_update`、`bot_memory_supersede`、`bot_memory_forget`，对应 `/mcp/workspaces/:id/bot/memories*`。主对话默认检索 `bot` + `user`；任务 workspace 默认 `bot` + 任务 `project`（及当前 `run`）。非 Bot workspace 调用返回 `403 BOT_WORKSPACE_NOT_OWNED`；跨 Bot 记忆返回 `404 BOT_MEMORY_NOT_FOUND`。
 - 自动记忆写入管线（无需手工 API 调用）：用户纠正（`user_correction`）、任务/运行完成或失败（`task_result`）、自动化执行反馈（`automation_feedback`）、主对话反思（`bot_reflection`）自动抽取写入 `bot_memories`，记录 `source_type` / `source_ref` / 置信度 / 作用域 / 版本。按 `source_ref` 幂等去重；命中敏感内容（`BOT_MEMORY_SENSITIVE`）或发现疑似 Prompt Injection 时跳过；跳过 `paused` / `archived` Bot 与 Kill switch 生效的 Owner。写入、更新、覆盖、删除与自动写入均记入 `bot_audit_events`（`memory_write` / `memory_update` / `memory_supersede` / `memory_delete` / `memory_auto_write`）。
 - 边界：旧 `memory_*` 工具与 `/api/bots/:id/memories` 不同——旧 `memory_*` 属于项目记忆，仅适用于关联项目的 workspace；Bot 主对话 workspace 无项目，调用旧 `memory_*` 返回 `422 BOT_WORKSPACE_USE_BOT_MEMORY` 并提示改用 `bot_memory_*`；`GET /mcp/workspaces/:id/project-id` 对 Bot 主对话返回 `project_id=null` + `bot_owned=true`（不再返回 `NO_PROJECT`）；主对话 `extract-learnings` 返回 `skipped=true, reason=bot_workspace`。
+- 统一记忆层（Bot `bot_memories` / 项目统一 `memories`（`.learnings.generated.md`）/ niuniu-agent 原生 markdown 三套协同）：
+  - 真相归属：Bot 写入（bot/user/run 及 Bot 的 project 笔记）→ `bot_memories`（source=`bot_store`）；任务/工作区产出的项目知识 → `memories`（source=`project_store`）；agent 原生 `<workspace>/.niuniu-agent/memory/*.md` 为本地真相，workspace 启动时与 `memory-sync-native` 按 `source_path=.niuniu-agent/memory/<id>.md` 幂等同步进 `memories`（关闭/删除的原生条目会归档镜像，source=`agent_native`）。不镜像复制，跨源重复在检索时按规范化内容去重。
+  - 统一写入入口：`UnifiedMemoryService.Write`（HTTP `POST /api/bots/:id/memories`、MCP workspace `memory/generate|extract` 均经由它路由）；统一校验敏感内容（`BOT_MEMORY_SENSITIVE`）、同标题 upsert、去重/冲突事件。
+  - 统一检索：`POST /api/bots/:id/memory-search`；MCP `memory_search` 增加 `scope`/`scope_id`（`bot|project|user|run`）；project 作用域合并 Bot project 笔记 + `memories` 项目记忆 + （可选）agent 原生层。相同内容跨源去重（`also_in` 保留来源），同标题不同内容标记 `conflict=true` 并在 `conflicts` 返回两侧（`resolution=returned_both`）。
+  - 主对话按作用域共享：默认仍只加载 `bot`+`user`；`context/assemble` 传 `extra_scopes:[{scope:"project",scope_id:<已关联项目>}]` 可按作用域检索任务产出的项目记忆（未关联项目返回 `BAD_REQUEST`）。任务上下文合并 `bot`+`project`，同时可见 Bot 长期记忆与项目记忆库；Bot 长期记忆可通过晋升进入主对话默认上下文。
+  - 晋升 / 降级：`POST /api/bots/:id/memory-promote`（`run→project`、`run/project/user→bot`；默认置信度门槛 0.6，`source_ref=promoted_from:<store>:<id>`，目标已有等价内容则 `deduplicated=true`）；`POST /api/bots/:id/memory-demote`（`bot→project` 窄化并软删除原记忆；`bot/project→archive` 软删除；`core` 受保护；用户作用域归档需 `owner_confirmed=true`）。
+  - 观测：`GET /api/bots/:id/memory-events?source=&event_type=&scope=&limit=` 与 `GET /api/bots/:id/memory-observability`（`memory_events` 表：`write`/`hit`/`conflict`/`dedup`/`promote`/`demote`/`sync`，按 source 与 event_type 聚合）。
+  - 兼容 / 迁移：既有 `bot_memories` 与 `memories` 行不改写，直接进入统一检索；`memory_events` 为新表（`schema.sql`/`schema_postgres.sql` 同步，启动自动创建）；原生记忆在下次 workspace 启动自动增量同步（幂等，可重复执行），无需破坏性迁移。
 
 ### 2.5 自进化资产与策略门禁
 
@@ -129,6 +137,7 @@ cd server/web && pnpm lint && pnpm build
 - 全链路：`server/internal/api/bot_full_chain_e2e_test.go`（Bot → 主对话 → 多项目 → Agent/Terminal 任务 → 记忆 → 自进化与回滚 → 自动化 → IM → Connector/Skill → 审计与 Kill switch）。
 - 安全回归：`server/internal/api/bot_security_regression_e2e_test.go`、`server/internal/service/bot_security_logging_test.go`。
 - Phase 1–4 专项：`bot_e2e_test.go`、`bot_memory_e2e_test.go`、`bot_memory_upkeep_e2e_test.go`、`bot_asset_e2e_test.go`、`bot_automation_e2e_test.go`、`bot_binding_e2e_test.go`、`bot_connector_skill_e2e_test.go`、`bot_observability_e2e_test.go`。
+- 统一记忆层（三套记忆协同）：`server/internal/service/memory_unified_test.go`、`server/internal/api/unified_memory_e2e_test.go`、`agent/internal/prompt/learned_test.go`。
 
 ## 7. 常见错误码与处理
 

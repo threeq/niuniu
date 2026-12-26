@@ -1025,6 +1025,23 @@ CREATE TABLE IF NOT EXISTS memory_sweep_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_memory_sweep_runs_project ON memory_sweep_runs(project_id, created_at DESC);
 
+-- Unified memory observability (see schema.sql for rationale).
+CREATE TABLE IF NOT EXISTS memory_events (
+    id         BIGSERIAL PRIMARY KEY,
+    owner_type TEXT    NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id   BIGINT  NOT NULL DEFAULT 0,
+    source     TEXT    NOT NULL DEFAULT '',
+    event_type TEXT    NOT NULL,
+    scope      TEXT    NOT NULL DEFAULT '',
+    scope_id   BIGINT  NOT NULL DEFAULT 0,
+    memory_ref TEXT    NOT NULL DEFAULT '',
+    query      TEXT    NOT NULL DEFAULT '',
+    detail     TEXT    NOT NULL DEFAULT '{}',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_memory_events_owner ON memory_events(owner_type, owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_memory_events_type ON memory_events(owner_type, owner_id, event_type, created_at DESC);
+
 -- ============================================================
 -- Deferred foreign keys (forward references resolved after all tables exist)
 -- ============================================================

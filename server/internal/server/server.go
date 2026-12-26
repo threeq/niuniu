@@ -119,6 +119,7 @@ type Server struct {
 	workspaceMessageSvc     *service.WorkspaceMessageService
 	workspaceMessageHandler *api.WorkspaceMessageHandler
 	memorySvc               *service.MemoryService
+	unifiedMemorySvc        *service.UnifiedMemoryService
 	memoryHandler           *api.MemoryHandler
 	spillSvc                *service.SpillService
 	spillHandler            *api.SpillHandler
@@ -1021,6 +1022,13 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// otherwise a bare `claude -p` fails with "exit status 1" when credentials
 	// live in a niuniu-managed config dir rather than ~/.claude.
 	s.memoryHandler = api.NewMemoryHandler(s.memorySvc, authz, db, s.notifyHub)
+	// Unified memory layer: one write entry, cross-store scope retrieval,
+	// promotion/demotion, native sync and observability.
+	s.unifiedMemorySvc = service.NewUnifiedMemoryService(s.queries, db, s.botMemorySvc, s.memorySvc)
+	s.botContextSvc.SetUnifiedMemoryService(s.unifiedMemorySvc)
+	s.botHandler.Unified = s.unifiedMemorySvc
+	s.memoryHandler.WithUnifiedMemory(s.unifiedMemorySvc)
+	s.agentProxy.SetNativeMemorySyncer(s.unifiedMemorySvc)
 	// Spill cache for oversized MCP tool results (context-window protection).
 	s.spillSvc = service.NewSpillService(s.cfg.DataDir)
 	s.spillHandler = api.NewSpillHandler(s.spillSvc)

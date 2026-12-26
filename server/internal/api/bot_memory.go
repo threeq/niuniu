@@ -82,6 +82,7 @@ type writeBotMemoryRequest struct {
 	Scope         string     `json:"scope"`
 	ScopeID       int64      `json:"scope_id"`
 	Kind          string     `json:"kind"`
+	Title         string     `json:"title"`
 	Content       string     `json:"content" binding:"required"`
 	Confidence    *float64   `json:"confidence"`
 	SourceType    string     `json:"source_type"`
@@ -108,6 +109,46 @@ func (h *BotHandler) CreateMemory(c *gin.Context) {
 	var req writeBotMemoryRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		BadRequest(c, err.Error())
+		return
+	}
+	if h.Unified != nil {
+		uRes, uerr := h.Unified.Write(c.Request.Context(), service.UnifiedWriteInput{
+			Owner:         owner,
+			BotID:         botID,
+			Origin:        service.UnifiedOriginBot,
+			Scope:         req.Scope,
+			ScopeID:       req.ScopeID,
+			Kind:          req.Kind,
+			Title:         req.Title,
+			Content:       req.Content,
+			Confidence:    req.Confidence,
+			SourceType:    req.SourceType,
+			SourceRef:     req.SourceRef,
+			CredentialRef: req.CredentialRef,
+			ExpiresAt:     req.ExpiresAt,
+			SupersedesID:  req.SupersedesID,
+		})
+		if uerr != nil {
+			writeBotError(c, uerr)
+			return
+		}
+		if uRes.BotMemory == nil {
+			InternalError(c, service.ErrBotMemoryInvalidState)
+			return
+		}
+		resp := BotMemoryWriteResponse{
+			Memory:       toBotMemoryResponse(*uRes.BotMemory),
+			Deduplicated: uRes.Deduplicated,
+		}
+		if uRes.SupersededID > 0 {
+			id := uRes.SupersededID
+			resp.SupersededID = &id
+		}
+		status := http.StatusCreated
+		if uRes.Deduplicated {
+			status = http.StatusOK
+		}
+		c.JSON(status, resp)
 		return
 	}
 	res, err := svc.Write(c.Request.Context(), service.WriteBotMemoryInput{
@@ -432,20 +473,23 @@ func (h *BotHandler) RetrieveMemories(c *gin.Context) {
 }
 
 type assembleBotContextRequest struct {
-	Surface           string   `json:"surface"`
-	TaskID            *int64   `json:"task_id"`
-	ProjectID         *int64   `json:"project_id"`
-	RunID             *int64   `json:"run_id"`
-	OwnerInteraction  bool     `json:"owner_interaction"`
-	Query             string   `json:"query"`
-	TaskDescription   string   `json:"task_description"`
-	WorkingPolicy     string   `json:"working_policy"`
-	SoulCore          string   `json:"soul_core"`
-	SoulLearned       string   `json:"soul_learned"`
-	AllowedTools      []string `json:"allowed_tools"`
-	AllowedConnectors []string `json:"allowed_connectors"`
-	BudgetTokens      int      `json:"budget_tokens"`
-	MaxMemories       int      `json:"max_memories"`
+	Surface           string                   `json:"surface"`
+	TaskID            *int64                   `json:"task_id"`
+	ProjectID         *int64                   `json:"project_id"`
+	RunID             *int64                   `json:"run_id"`
+	OwnerInteraction  bool                     `json:"owner_interaction"`
+	Query             string                   `json:"query"`
+	TaskDescription   string                   `json:"task_description"`
+	WorkingPolicy     string                   `json:"working_policy"`
+	SoulCore          string                   `json:"soul_core"`
+	SoulLearned       string                   `json:"soul_learned"`
+	AllowedTools      []string                 `json:"allowed_tools"`
+	AllowedConnectors []string                 `json:"allowed_connectors"`
+	BudgetTokens      int                      `json:"budget_tokens"`
+	MaxMemories       int                      `json:"max_memories"`
+	ExtraScopes       []service.MemoryScopeRef `json:"extra_scopes"`
+	WorkspaceID       *int64                   `json:"workspace_id"`
+	IncludeNative     bool                     `json:"include_native"`
 }
 
 // AssembleContext POST /api/bots/:id/context/assemble
@@ -484,6 +528,9 @@ func (h *BotHandler) AssembleContext(c *gin.Context) {
 		AllowedConnectors: req.AllowedConnectors,
 		BudgetTokens:      req.BudgetTokens,
 		MaxMemories:       req.MaxMemories,
+		ExtraScopes:       req.ExtraScopes,
+		WorkspaceID:       req.WorkspaceID,
+		IncludeNative:     req.IncludeNative,
 	})
 	if err != nil {
 		writeBotError(c, err)
@@ -693,4 +740,247 @@ func (h *BotHandler) UndoMemoryVersion(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, toBotMemoryUpkeepResponse(res))
+}
+
+// --- Unified memory layer endpoints (unification of Bot / project / native) ---
+
+func (h *BotHandler) unifiedSvc(c *gin.Context) (*service.UnifiedMemoryService, bool) {
+	if h.Unified == nil {
+		InternalError(c, service.ErrUnifiedMemoryUnavailable)
+		return nil, false
+	}
+	return h.Unified, true
+}
+
+type unifiedSearchRequest struct {
+	Scopes        []service.MemoryScopeRef `json:"scopes"`
+	Query         string                   `json:"query"`
+	Limit         int                      `json:"limit"`
+	WorkspaceID   *int64                   `json:"workspace_id"`
+	NativeDir     string                   `json:"native_dir"`
+	IncludeNative bool                     `json:"include_native"`
+}
+
+// SearchMemories POST /api/bots/:id/memory-search
+// Unified cross-store retrieval (bot_memories + project memories + native
+// agent markdown) with dedup, conflict detection and hit observability.
+func (h *BotHandler) SearchMemories(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	svc, ok := h.unifiedSvc(c)
+	if !ok {
+		return
+	}
+	var req unifiedSearchRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	if len(req.Scopes) == 0 {
+		BadRequest(c, "scopes is required")
+		return
+	}
+	res, err := svc.Search(c.Request.Context(), service.UnifiedSearchInput{
+		Owner:         owner,
+		BotID:         botID,
+		Scopes:        req.Scopes,
+		Query:         req.Query,
+		Limit:         req.Limit,
+		WorkspaceID:   req.WorkspaceID,
+		NativeDir:     req.NativeDir,
+		IncludeNative: req.IncludeNative,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+type promoteMemoryRequest struct {
+	Source        string  `json:"source"`
+	MemoryID      int64   `json:"memory_id"`
+	TargetScope   string  `json:"target_scope"`
+	TargetScopeID int64   `json:"target_scope_id"`
+	MinConfidence float64 `json:"min_confidence"`
+	Reason        string  `json:"reason"`
+}
+
+// PromoteMemory POST /api/bots/:id/memory-promote
+func (h *BotHandler) PromoteMemory(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	svc, ok := h.unifiedSvc(c)
+	if !ok {
+		return
+	}
+	var req promoteMemoryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	res, err := svc.Promote(c.Request.Context(), service.PromoteMemoryInput{
+		Owner: owner, BotID: botID, Source: req.Source, MemoryID: req.MemoryID,
+		TargetScope: req.TargetScope, TargetScopeID: req.TargetScopeID,
+		MinConfidence: req.MinConfidence, Reason: req.Reason,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+type demoteMemoryRequest struct {
+	Source         string `json:"source"`
+	MemoryID       int64  `json:"memory_id"`
+	TargetScope    string `json:"target_scope"`
+	TargetScopeID  int64  `json:"target_scope_id"`
+	Reason         string `json:"reason"`
+	OwnerConfirmed bool   `json:"owner_confirmed"`
+}
+
+// DemoteMemory POST /api/bots/:id/memory-demote
+func (h *BotHandler) DemoteMemory(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	svc, ok := h.unifiedSvc(c)
+	if !ok {
+		return
+	}
+	var req demoteMemoryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	res, err := svc.Demote(c.Request.Context(), service.DemoteMemoryInput{
+		Owner: owner, BotID: botID, Source: req.Source, MemoryID: req.MemoryID,
+		TargetScope: req.TargetScope, TargetScopeID: req.TargetScopeID,
+		Reason: req.Reason, OwnerConfirmed: req.OwnerConfirmed,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+type syncNativeMemoryRequest struct {
+	ProjectID   int64  `json:"project_id"`
+	WorkspaceID *int64 `json:"workspace_id"`
+	NativeDir   string `json:"native_dir"`
+}
+
+// SyncNativeMemories POST /api/bots/:id/memory-sync-native
+// Imports niuniu-agent workspace markdown memory into the project store with
+// traceable source_path anchors (idempotent, reversible).
+func (h *BotHandler) SyncNativeMemories(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	svc, ok := h.unifiedSvc(c)
+	if !ok {
+		return
+	}
+	if _, err := h.svc.GetBot(c.Request.Context(), owner, botID); err != nil {
+		writeBotError(c, err)
+		return
+	}
+	var req syncNativeMemoryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	res, err := svc.SyncNative(c.Request.Context(), service.SyncNativeMemoryInput{
+		Owner: owner, ProjectID: req.ProjectID, WorkspaceID: req.WorkspaceID, NativeDir: req.NativeDir,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+// ListMemoryEvents GET /api/bots/:id/memory-events
+func (h *BotHandler) ListMemoryEvents(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	if _, ok := parseBotIDParam(c, "id"); !ok {
+		return
+	}
+	svc, ok := h.unifiedSvc(c)
+	if !ok {
+		return
+	}
+	limit := 50
+	if v := strings.TrimSpace(c.Query("limit")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	events, err := svc.ListEvents(c.Request.Context(), owner, service.MemoryEventFilter{
+		Source:    c.Query("source"),
+		EventType: c.Query("event_type"),
+		Scope:     c.Query("scope"),
+		Limit:     limit,
+	})
+	if err != nil {
+		InternalError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, events)
+}
+
+// MemoryObservability GET /api/bots/:id/memory-observability
+func (h *BotHandler) MemoryObservability(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	if _, ok := parseBotIDParam(c, "id"); !ok {
+		return
+	}
+	svc, ok := h.unifiedSvc(c)
+	if !ok {
+		return
+	}
+	stats, err := svc.EventStats(c.Request.Context(), owner)
+	if err != nil {
+		InternalError(c, err)
+		return
+	}
+	events, err := svc.ListEvents(c.Request.Context(), owner, service.MemoryEventFilter{Limit: 50})
+	if err != nil {
+		InternalError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"stats": stats, "recent_events": events})
 }
