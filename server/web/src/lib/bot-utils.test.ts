@@ -66,6 +66,17 @@ describe('bot-utils', () => {
       'agent-run',
     ]);
     expect(filterBotTasks(tasks, 'terminal', 'done')).toEqual([]);
+    // Multi-select status combination: running OR done.
+    expect(filterBotTasks(tasks, 'all', ['running', 'done']).map((t) => t.title)).toEqual([
+      'terminal-run',
+      'agent-run',
+      'agent-done',
+    ]);
+    expect(filterBotTasks(tasks, 'all', []).map((t) => t.title)).toEqual([
+      'terminal-run',
+      'agent-run',
+      'agent-done',
+    ]);
   });
 
   it('extracts task instructions from metadata', () => {

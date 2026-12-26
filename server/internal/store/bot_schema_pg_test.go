@@ -21,6 +21,7 @@ var botSchemaTables = []string{
 	"bot_workflow_steps",
 	"bot_memories",
 	"bot_chat_bindings",
+	"bot_chat_requests",
 	"bot_connectors",
 	"bot_assets",
 	"bot_asset_versions",

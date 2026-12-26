@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"testing"
@@ -67,11 +68,12 @@ func TestOnboarding_ExpiredTokenRejected(t *testing.T) {
 	q := env.Queries()
 	_, err := q.CreateOnboardingToken(ctx, store.CreateOnboardingTokenParams{
 		TokenHash:      "deadbeef1234567890abcdef1234567890abcdef1234567890abcdef12345678",
-		ProjectID:      proj.ID,
+		ProjectID:      sql.NullInt64{Int64: proj.ID, Valid: true},
 		Platform:       "lark",
 		ChannelName:    "expired-bot",
 		ConnectionMode: "stream",
 		ExpiresAt:      pastTime,
+		Scope:          service.OnboardingTokenScopeProject,
 	})
 	if err != nil {
 		t.Fatalf("CreateOnboardingToken (expired): %v", err)

@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // fkType returns "BIGINT" for PostgreSQL (to match BIGSERIAL PKs) or "INTEGER" for SQLite.
@@ -918,6 +920,366 @@ func Migrate(db *sql.DB) {
 	// Bot memory source_type gains 'claude_auto_memory' for the import of
 	// legacy Claude Code auto-memory files into bot_memories (task #18).
 	migrateBotMemorySourceType(db)
+
+	// Bot-first IM convergence (task #22): extend bot_chat_bindings, add
+	// bot_chat_requests, scope onboarding tokens to owner/bot, and migrate legacy
+	// project-level im_bot_chats into Bot bindings / pending requests.
+	migrateIMBotBotFirst(db)
+}
+
+// migrateIMBotBotFirst implements the Bot-first IM data model foundation
+// (task #22):
+//   - im_bot_channels.owner_actor_id records the Owner's own IM actor identity;
+//   - bot_chat_bindings gains status/trigger_mode/reply_policy/chat metadata/
+//     pairing/owner-actor columns, and purpose admits 'observe';
+//   - bot_chat_requests is created by the schema files (indexes ensured here);
+//   - im_bot_onboarding_tokens becomes owner/bot scoped (project_id nullable,
+//     legacy project-scoped rows backfilled);
+//   - legacy im_bot_chats rows are migrated into Bot bindings (single-Bot
+//     Owner) or pending chat requests (multi-Bot Owner) without deleting the
+//     legacy table.
+func migrateIMBotBotFirst(db *sql.DB) {
+	fk := fkType()
+	w := Wrap(db)
+
+	addColumnIfNotExists(db, "im_bot_channels", "owner_actor_id", "TEXT NOT NULL DEFAULT ''")
+
+	// Widen bot_chat_bindings.purpose to include 'observe' before adding the
+	// remaining columns (SQLite rebuild copies all columns with SELECT *).
+	migrateBotChatBindingPurposeObserve(db)
+
+	addColumnIfNotExists(db, "bot_chat_bindings", "status", "TEXT NOT NULL DEFAULT 'active'")
+	addColumnIfNotExists(db, "bot_chat_bindings", "trigger_mode", "TEXT NOT NULL DEFAULT 'mention'")
+	addColumnIfNotExists(db, "bot_chat_bindings", "reply_policy", "TEXT NOT NULL DEFAULT 'final_only'")
+	addColumnIfNotExists(db, "bot_chat_bindings", "external_chat_name", "TEXT NOT NULL DEFAULT ''")
+	addColumnIfNotExists(db, "bot_chat_bindings", "external_chat_type", "TEXT NOT NULL DEFAULT 'group'")
+	addColumnIfNotExists(db, "bot_chat_bindings", "last_message_at", "TIMESTAMP DEFAULT NULL")
+	addColumnIfNotExists(db, "bot_chat_bindings", "paired_by", fk+" DEFAULT NULL")
+	addColumnIfNotExists(db, "bot_chat_bindings", "paired_at", "TIMESTAMP DEFAULT NULL")
+	addColumnIfNotExists(db, "bot_chat_bindings", "owner_actor_id", "TEXT NOT NULL DEFAULT ''")
+
+	// Backfill status from the legacy enabled flag once (active -> enabled=1,
+	// pending/disabled -> enabled=0).
+	if !migrationApplied(w, "bot_chat_bindings_status_backfill_v1") {
+		if _, err := w.ExecContext(context.Background(),
+			`UPDATE bot_chat_bindings SET status = 'disabled' WHERE enabled = 0 AND status = 'active'`); err != nil {
+			slog.Warn("migrateIMBotBotFirst: binding status backfill failed", "error", err)
+		} else {
+			markMigration(w, "bot_chat_bindings_status_backfill_v1")
+		}
+	}
+
+	idxStmts := []string{
+		`CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_status ON bot_chat_bindings(channel_id, external_chat_id, external_thread_id, status)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_chat_requests_owner ON bot_chat_requests(owner_type, owner_id, status)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_chat_requests_channel ON bot_chat_requests(channel_id, external_chat_id)`,
+	}
+	for _, stmt := range idxStmts {
+		if _, err := execMigration(db, stmt); err != nil {
+			slog.Warn("migrateIMBotBotFirst: index creation failed",
+				"first_line", strings.SplitN(stmt, "\n", 2)[0], "error", err)
+		}
+	}
+
+	migrateIMBotOnboardingTokenScopes(db)
+
+	if err := MigrateIMBotLegacyChats(db); err != nil {
+		slog.Warn("migrateIMBotBotFirst: legacy chat migration failed", "error", err)
+	}
+}
+
+// migrateBotChatBindingPurposeObserve widens bot_chat_bindings.purpose CHECK to
+// admit 'observe'. Dual-driver; idempotent via the schema DDL check on SQLite
+// and marker on both.
+func migrateBotChatBindingPurposeObserve(db *sql.DB) {
+	const (
+		oldEnum = "('main','task','notify')"
+		newEnum = "('main','task','observe','notify')"
+	)
+	w := Wrap(db)
+	if migrationApplied(w, "bot_chat_bindings_purpose_observe_v1") {
+		return
+	}
+	if Driver == "postgres" {
+		stmts := []string{
+			`ALTER TABLE bot_chat_bindings DROP CONSTRAINT IF EXISTS bot_chat_bindings_purpose_check`,
+			`ALTER TABLE bot_chat_bindings ADD CONSTRAINT bot_chat_bindings_purpose_check CHECK (purpose IN ('main','task','observe','notify'))`,
+		}
+		for _, s := range stmts {
+			if _, err := db.Exec(s); err != nil {
+				slog.Warn("migrateBotChatBindingPurposeObserve (pg): step failed", "error", err)
+				return
+			}
+		}
+	} else if err := rebuildSQLiteWidenCheck(db, "bot_chat_bindings", oldEnum, newEnum); err != nil {
+		slog.Warn("migrateBotChatBindingPurposeObserve (sqlite): rebuild failed", "error", err)
+		return
+	}
+	markMigration(w, "bot_chat_bindings_purpose_observe_v1")
+}
+
+// migrateIMBotOnboardingTokenScopes makes im_bot_onboarding_tokens owner/bot
+// scoped: project_id becomes nullable and scope/owner_type/owner_id/bot_id are
+// added. Legacy project-scoped rows are backfilled with their project's owner.
+func migrateIMBotOnboardingTokenScopes(db *sql.DB) {
+	fk := fkType()
+	w := Wrap(db)
+
+	if Driver == "postgres" {
+		if _, err := db.Exec(`ALTER TABLE im_bot_onboarding_tokens ALTER COLUMN project_id DROP NOT NULL`); err != nil {
+			slog.Warn("migrateIMBotOnboardingTokenScopes (pg): drop project_id NOT NULL failed", "error", err)
+			return
+		}
+	} else {
+		var notnull int
+		err := db.QueryRow(`SELECT "notnull" FROM pragma_table_info('im_bot_onboarding_tokens') WHERE name = 'project_id'`).Scan(&notnull)
+		if err != nil {
+			slog.Warn("migrateIMBotOnboardingTokenScopes (sqlite): inspect project_id failed", "error", err)
+			return
+		}
+		if notnull == 1 {
+			if err := rebuildSQLiteOnboardingTokensNullable(db); err != nil {
+				slog.Warn("migrateIMBotOnboardingTokenScopes (sqlite): rebuild failed", "error", err)
+				return
+			}
+		}
+	}
+
+	addColumnIfNotExists(db, "im_bot_onboarding_tokens", "scope", "TEXT NOT NULL DEFAULT 'project'")
+	addColumnIfNotExists(db, "im_bot_onboarding_tokens", "owner_type", "TEXT NOT NULL DEFAULT ''")
+	addColumnIfNotExists(db, "im_bot_onboarding_tokens", "owner_id", fk+" NOT NULL DEFAULT 0")
+	addColumnIfNotExists(db, "im_bot_onboarding_tokens", "bot_id", fk+" DEFAULT NULL")
+
+	if !migrationApplied(w, "im_bot_onboarding_tokens_scope_backfill_v1") {
+		_, err := w.ExecContext(context.Background(), `UPDATE im_bot_onboarding_tokens
+			SET owner_type = COALESCE((SELECT p.owner_type FROM projects p WHERE p.id = im_bot_onboarding_tokens.project_id), ''),
+			    owner_id = COALESCE((SELECT p.owner_id FROM projects p WHERE p.id = im_bot_onboarding_tokens.project_id), 0),
+			    scope = 'project'
+			WHERE project_id IS NOT NULL AND owner_type = '' AND scope = 'project'`)
+		if err != nil {
+			slog.Warn("migrateIMBotOnboardingTokenScopes: backfill failed", "error", err)
+		} else {
+			markMigration(w, "im_bot_onboarding_tokens_scope_backfill_v1")
+		}
+	}
+
+	for _, stmt := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_im_bot_onboarding_tokens_owner ON im_bot_onboarding_tokens(owner_type, owner_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_im_bot_onboarding_tokens_bot ON im_bot_onboarding_tokens(bot_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_im_bot_channels_owner_actor ON im_bot_channels(owner_actor_id)`,
+	} {
+		if _, err := execMigration(db, stmt); err != nil {
+			slog.Warn("migrateIMBotOnboardingTokenScopes: index failed",
+				"first_line", strings.SplitN(stmt, "\n", 2)[0], "error", err)
+		}
+	}
+}
+
+// rebuildSQLiteOnboardingTokensNullable rebuilds im_bot_onboarding_tokens with
+// a nullable project_id and the new scope columns, preserving row ids.
+func rebuildSQLiteOnboardingTokensNullable(db *sql.DB) error {
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return err
+	}
+	defer conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`) //nolint:errcheck
+
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	stmts := []string{
+		`DROP TABLE IF EXISTS im_bot_onboarding_tokens_scope_new`,
+		`CREATE TABLE im_bot_onboarding_tokens_scope_new (
+			id              INTEGER PRIMARY KEY AUTOINCREMENT,
+			token_hash      TEXT NOT NULL UNIQUE,
+			project_id      INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+			platform        TEXT NOT NULL CHECK (platform IN ('lark','dingtalk','telegram','wework','wechat')),
+			channel_name    TEXT NOT NULL DEFAULT '',
+			connection_mode TEXT NOT NULL DEFAULT 'stream' CHECK (connection_mode IN ('stream','webhook')),
+			issued_by_user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+			expires_at      TIMESTAMP NOT NULL,
+			used_at         TIMESTAMP,
+			created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			scope           TEXT NOT NULL DEFAULT 'project',
+			owner_type      TEXT NOT NULL DEFAULT '',
+			owner_id        INTEGER NOT NULL DEFAULT 0,
+			bot_id          INTEGER DEFAULT NULL
+		)`,
+		`INSERT INTO im_bot_onboarding_tokens_scope_new
+			(id, token_hash, project_id, platform, channel_name, connection_mode,
+			 issued_by_user_id, expires_at, used_at, created_at)
+			SELECT id, token_hash, project_id, platform, channel_name, connection_mode,
+			       issued_by_user_id, expires_at, used_at, created_at
+			FROM im_bot_onboarding_tokens`,
+		`DROP TABLE im_bot_onboarding_tokens`,
+		`ALTER TABLE im_bot_onboarding_tokens_scope_new RENAME TO im_bot_onboarding_tokens`,
+	}
+	for _, s := range stmts {
+		if _, err := tx.Exec(s); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// MigrateIMBotLegacyChats migrates legacy project-level im_bot_chats rows into
+// Bot-first bindings:
+//   - For an Owner with exactly one Bot, each active/pending chat becomes a
+//     bot_chat_bindings row (purpose task or observe derived from agent_mode;
+//     default_project_id = the legacy project_id; active chats map to status
+//     active, pending chats to status pending).
+//   - For an Owner with zero or multiple Bots, the chat is recorded as a pending
+//     bot_chat_requests row awaiting manual Bot assignment.
+//
+// The legacy im_bot_chats table is never modified or dropped. The function is
+// idempotent: existing bindings/requests are detected and skipped on re-run.
+func MigrateIMBotLegacyChats(db *sql.DB) error {
+	w := Wrap(db)
+	ctx := context.Background()
+
+	rows, err := w.QueryContext(ctx, `SELECT id, channel_id, project_id, chat_ext_id, chat_name,
+		agent_mode, status, paired_by, updated_at
+		FROM im_bot_chats
+		WHERE status IN ('active','pending')
+		ORDER BY id`)
+	if err != nil {
+		return fmt.Errorf("query legacy im_bot_chats: %w", err)
+	}
+	type legacyChat struct {
+		ID        int64
+		ChannelID int64
+		ProjectID sql.NullInt64
+		ChatExtID string
+		ChatName  string
+		AgentMode string
+		Status    string
+		PairedBy  sql.NullInt64
+		UpdatedAt time.Time
+	}
+	var chats []legacyChat
+	for rows.Next() {
+		var c legacyChat
+		if err := rows.Scan(&c.ID, &c.ChannelID, &c.ProjectID, &c.ChatExtID, &c.ChatName,
+			&c.AgentMode, &c.Status, &c.PairedBy, &c.UpdatedAt); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan legacy im_bot_chats: %w", err)
+		}
+		chats = append(chats, c)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for _, c := range chats {
+		var ownerType string
+		var ownerID int64
+		err := w.QueryRowContext(ctx, `SELECT owner_type, owner_id FROM im_bot_channels WHERE id = ?`, c.ChannelID).
+			Scan(&ownerType, &ownerID)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("load channel %d for legacy chat %d: %w", c.ChannelID, c.ID, err)
+		}
+
+		botRows, err := w.QueryContext(ctx, `SELECT id FROM bots WHERE owner_type = ? AND owner_id = ? ORDER BY id LIMIT 2`,
+			ownerType, ownerID)
+		if err != nil {
+			return fmt.Errorf("list bots for legacy chat %d: %w", c.ID, err)
+		}
+		var botIDs []int64
+		for botRows.Next() {
+			var id int64
+			if err := botRows.Scan(&id); err != nil {
+				botRows.Close()
+				return err
+			}
+			botIDs = append(botIDs, id)
+		}
+		botRows.Close()
+		if err := botRows.Err(); err != nil {
+			return err
+		}
+
+		if len(botIDs) == 1 {
+			botID := botIDs[0]
+			var existing int64
+			err := w.QueryRowContext(ctx, `SELECT id FROM bot_chat_bindings
+				WHERE bot_id = ? AND channel_id = ? AND external_chat_id = ? AND external_thread_id = ''
+				LIMIT 1`, botID, c.ChannelID, c.ChatExtID).Scan(&existing)
+			if err == nil {
+				continue // already migrated
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("check existing binding for legacy chat %d: %w", c.ID, err)
+			}
+
+			purpose := "task"
+			triggerMode := "mention"
+			if c.AgentMode == "observe" {
+				purpose = "observe"
+				triggerMode = "observe"
+			}
+			status := "pending"
+			enabled := int64(0)
+			if c.Status == "active" {
+				status = "active"
+				enabled = 1
+			}
+			var pairedAt sql.NullTime
+			if c.Status == "active" && !c.UpdatedAt.IsZero() {
+				pairedAt = sql.NullTime{Time: c.UpdatedAt, Valid: true}
+			}
+			if _, err := w.ExecContext(ctx, `INSERT INTO bot_chat_bindings (
+				bot_id, channel_id, external_chat_id, external_thread_id, purpose,
+				default_project_id, allowlist, enabled, status, trigger_mode, reply_policy,
+				external_chat_name, external_chat_type, paired_by, paired_at, owner_actor_id
+			) VALUES (?, ?, ?, '', ?, ?, '[]', ?, ?, ?, 'final_only', ?, 'group', ?, ?, '')`,
+				botID, c.ChannelID, c.ChatExtID, purpose, c.ProjectID, enabled, status, triggerMode,
+				c.ChatName, c.PairedBy, pairedAt); err != nil {
+				return fmt.Errorf("insert binding for legacy chat %d: %w", c.ID, err)
+			}
+			continue
+		}
+
+		// Zero or multiple Bots: leave for manual assignment via pending request.
+		var existing int64
+		err = w.QueryRowContext(ctx, `SELECT id FROM bot_chat_requests
+			WHERE channel_id = ? AND external_chat_id = ? AND external_thread_id = ''
+			LIMIT 1`, c.ChannelID, c.ChatExtID).Scan(&existing)
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("check existing chat request for legacy chat %d: %w", c.ID, err)
+		}
+		note := "legacy im_bot_chats migration: multiple bots owned; manual assignment required"
+		if len(botIDs) == 0 {
+			note = "legacy im_bot_chats migration: no bot owned; manual assignment required"
+		}
+		if _, err := w.ExecContext(ctx, `INSERT INTO bot_chat_requests (
+			owner_type, owner_id, channel_id, external_chat_id, external_thread_id,
+			chat_name, chat_type, actor_ext_id, sample_message, status
+		) VALUES (?, ?, ?, ?, '', ?, 'group', '', ?, 'pending')`,
+			ownerType, ownerID, c.ChannelID, c.ChatExtID, c.ChatName, note); err != nil {
+			return fmt.Errorf("insert pending request for legacy chat %d: %w", c.ID, err)
+		}
+	}
+
+	if !migrationApplied(w, "im_bot_legacy_chats_migrated_v1") {
+		markMigration(w, "im_bot_legacy_chats_migrated_v1")
+	}
+	return nil
 }
 
 // migrateBotMemorySourceType widens the bot_memories.source_type CHECK so

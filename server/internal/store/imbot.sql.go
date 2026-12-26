@@ -101,14 +101,15 @@ func (q *Queries) CountPendingIMBotChatMessages(ctx context.Context) (int64, err
 
 const createIMBotChannel = `-- name: CreateIMBotChannel :one
 
-INSERT INTO im_bot_channels (owner_type, owner_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, owner_type, owner_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at
+INSERT INTO im_bot_channels (owner_type, owner_id, owner_actor_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, owner_type, owner_id, owner_actor_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at
 `
 
 type CreateIMBotChannelParams struct {
 	OwnerType             string `json:"owner_type"`
 	OwnerID               int64  `json:"owner_id"`
+	OwnerActorID          string `json:"owner_actor_id"`
 	CredentialFingerprint string `json:"credential_fingerprint"`
 	ChannelType           string `json:"channel_type"`
 	Name                  string `json:"name"`
@@ -125,6 +126,7 @@ func (q *Queries) CreateIMBotChannel(ctx context.Context, arg CreateIMBotChannel
 	row := q.db.QueryRowContext(ctx, createIMBotChannel,
 		arg.OwnerType,
 		arg.OwnerID,
+		arg.OwnerActorID,
 		arg.CredentialFingerprint,
 		arg.ChannelType,
 		arg.Name,
@@ -138,6 +140,7 @@ func (q *Queries) CreateIMBotChannel(ctx context.Context, arg CreateIMBotChannel
 		&i.ID,
 		&i.OwnerType,
 		&i.OwnerID,
+		&i.OwnerActorID,
 		&i.CredentialFingerprint,
 		&i.ChannelType,
 		&i.Name,
@@ -280,19 +283,25 @@ func (q *Queries) CreateIMBotThread(ctx context.Context, arg CreateIMBotThreadPa
 }
 
 const createOnboardingToken = `-- name: CreateOnboardingToken :one
-INSERT INTO im_bot_onboarding_tokens (token_hash, project_id, platform, channel_name, connection_mode, issued_by_user_id, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
-RETURNING id, token_hash, project_id, platform, channel_name, connection_mode, issued_by_user_id, expires_at, used_at, created_at
+INSERT INTO im_bot_onboarding_tokens (
+    token_hash, project_id, platform, channel_name, connection_mode,
+    issued_by_user_id, expires_at, scope, owner_type, owner_id, bot_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, token_hash, project_id, platform, channel_name, connection_mode, issued_by_user_id, expires_at, used_at, created_at, scope, owner_type, owner_id, bot_id
 `
 
 type CreateOnboardingTokenParams struct {
 	TokenHash      string        `json:"token_hash"`
-	ProjectID      int64         `json:"project_id"`
+	ProjectID      sql.NullInt64 `json:"project_id"`
 	Platform       string        `json:"platform"`
 	ChannelName    string        `json:"channel_name"`
 	ConnectionMode string        `json:"connection_mode"`
 	IssuedByUserID sql.NullInt64 `json:"issued_by_user_id"`
 	ExpiresAt      time.Time     `json:"expires_at"`
+	Scope          string        `json:"scope"`
+	OwnerType      string        `json:"owner_type"`
+	OwnerID        int64         `json:"owner_id"`
+	BotID          sql.NullInt64 `json:"bot_id"`
 }
 
 func (q *Queries) CreateOnboardingToken(ctx context.Context, arg CreateOnboardingTokenParams) (ImBotOnboardingToken, error) {
@@ -304,6 +313,10 @@ func (q *Queries) CreateOnboardingToken(ctx context.Context, arg CreateOnboardin
 		arg.ConnectionMode,
 		arg.IssuedByUserID,
 		arg.ExpiresAt,
+		arg.Scope,
+		arg.OwnerType,
+		arg.OwnerID,
+		arg.BotID,
 	)
 	var i ImBotOnboardingToken
 	err := row.Scan(
@@ -317,6 +330,10 @@ func (q *Queries) CreateOnboardingToken(ctx context.Context, arg CreateOnboardin
 		&i.ExpiresAt,
 		&i.UsedAt,
 		&i.CreatedAt,
+		&i.Scope,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.BotID,
 	)
 	return i, err
 }
@@ -362,7 +379,7 @@ func (q *Queries) DeleteIMBotThreadsByIssue(ctx context.Context, issueID int64) 
 const deleteUnusedOnboardingTokensByIssuerInOrg = `-- name: DeleteUnusedOnboardingTokensByIssuerInOrg :execrows
 DELETE FROM im_bot_onboarding_tokens
 WHERE issued_by_user_id = ? AND used_at IS NULL
-  AND project_id IN (SELECT id FROM projects WHERE owner_type = 'org' AND owner_id = ?)
+  AND project_id IN (SELECT id FROM projects WHERE projects.owner_type = 'org' AND projects.owner_id = ?)
 `
 
 type DeleteUnusedOnboardingTokensByIssuerInOrgParams struct {
@@ -378,8 +395,27 @@ func (q *Queries) DeleteUnusedOnboardingTokensByIssuerInOrg(ctx context.Context,
 	return result.RowsAffected()
 }
 
+const deleteUnusedOnboardingTokensByIssuerInOrgScoped = `-- name: DeleteUnusedOnboardingTokensByIssuerInOrgScoped :execrows
+DELETE FROM im_bot_onboarding_tokens
+WHERE issued_by_user_id = ? AND used_at IS NULL
+  AND im_bot_onboarding_tokens.owner_type = 'org' AND im_bot_onboarding_tokens.owner_id = ?
+`
+
+type DeleteUnusedOnboardingTokensByIssuerInOrgScopedParams struct {
+	IssuedByUserID sql.NullInt64 `json:"issued_by_user_id"`
+	OwnerID        int64         `json:"owner_id"`
+}
+
+func (q *Queries) DeleteUnusedOnboardingTokensByIssuerInOrgScoped(ctx context.Context, arg DeleteUnusedOnboardingTokensByIssuerInOrgScopedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteUnusedOnboardingTokensByIssuerInOrgScoped, arg.IssuedByUserID, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getIMBotChannel = `-- name: GetIMBotChannel :one
-SELECT id, owner_type, owner_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at FROM im_bot_channels WHERE id = ?
+SELECT id, owner_type, owner_id, owner_actor_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at FROM im_bot_channels WHERE id = ?
 `
 
 func (q *Queries) GetIMBotChannel(ctx context.Context, id int64) (ImBotChannel, error) {
@@ -389,6 +425,7 @@ func (q *Queries) GetIMBotChannel(ctx context.Context, id int64) (ImBotChannel, 
 		&i.ID,
 		&i.OwnerType,
 		&i.OwnerID,
+		&i.OwnerActorID,
 		&i.CredentialFingerprint,
 		&i.ChannelType,
 		&i.Name,
@@ -403,7 +440,7 @@ func (q *Queries) GetIMBotChannel(ctx context.Context, id int64) (ImBotChannel, 
 }
 
 const getIMBotChannelByFingerprint = `-- name: GetIMBotChannelByFingerprint :one
-SELECT id, owner_type, owner_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at FROM im_bot_channels
+SELECT id, owner_type, owner_id, owner_actor_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at FROM im_bot_channels
 WHERE owner_type = ? AND owner_id = ? AND channel_type = ? AND credential_fingerprint = ?
 `
 
@@ -426,6 +463,7 @@ func (q *Queries) GetIMBotChannelByFingerprint(ctx context.Context, arg GetIMBot
 		&i.ID,
 		&i.OwnerType,
 		&i.OwnerID,
+		&i.OwnerActorID,
 		&i.CredentialFingerprint,
 		&i.ChannelType,
 		&i.Name,
@@ -541,7 +579,7 @@ func (q *Queries) GetIMBotThreadByExt(ctx context.Context, arg GetIMBotThreadByE
 }
 
 const getOnboardingTokenByHash = `-- name: GetOnboardingTokenByHash :one
-SELECT id, token_hash, project_id, platform, channel_name, connection_mode, issued_by_user_id, expires_at, used_at, created_at FROM im_bot_onboarding_tokens WHERE token_hash = ?
+SELECT id, token_hash, project_id, platform, channel_name, connection_mode, issued_by_user_id, expires_at, used_at, created_at, scope, owner_type, owner_id, bot_id FROM im_bot_onboarding_tokens WHERE token_hash = ?
 `
 
 func (q *Queries) GetOnboardingTokenByHash(ctx context.Context, tokenHash string) (ImBotOnboardingToken, error) {
@@ -558,6 +596,36 @@ func (q *Queries) GetOnboardingTokenByHash(ctx context.Context, tokenHash string
 		&i.ExpiresAt,
 		&i.UsedAt,
 		&i.CreatedAt,
+		&i.Scope,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.BotID,
+	)
+	return i, err
+}
+
+const getOnboardingTokenByID = `-- name: GetOnboardingTokenByID :one
+SELECT id, token_hash, project_id, platform, channel_name, connection_mode, issued_by_user_id, expires_at, used_at, created_at, scope, owner_type, owner_id, bot_id FROM im_bot_onboarding_tokens WHERE id = ?
+`
+
+func (q *Queries) GetOnboardingTokenByID(ctx context.Context, id int64) (ImBotOnboardingToken, error) {
+	row := q.db.QueryRowContext(ctx, getOnboardingTokenByID, id)
+	var i ImBotOnboardingToken
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.ProjectID,
+		&i.Platform,
+		&i.ChannelName,
+		&i.ConnectionMode,
+		&i.IssuedByUserID,
+		&i.ExpiresAt,
+		&i.UsedAt,
+		&i.CreatedAt,
+		&i.Scope,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.BotID,
 	)
 	return i, err
 }
@@ -726,7 +794,7 @@ func (q *Queries) ListActiveIMBotChatsByProject(ctx context.Context, projectID s
 }
 
 const listActiveStreamChannels = `-- name: ListActiveStreamChannels :many
-SELECT id, owner_type, owner_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at FROM im_bot_channels WHERE status = 'active' AND connection_mode = 'stream' ORDER BY id
+SELECT id, owner_type, owner_id, owner_actor_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at FROM im_bot_channels WHERE status = 'active' AND connection_mode = 'stream' ORDER BY id
 `
 
 func (q *Queries) ListActiveStreamChannels(ctx context.Context) ([]ImBotChannel, error) {
@@ -742,6 +810,7 @@ func (q *Queries) ListActiveStreamChannels(ctx context.Context) ([]ImBotChannel,
 			&i.ID,
 			&i.OwnerType,
 			&i.OwnerID,
+			&i.OwnerActorID,
 			&i.CredentialFingerprint,
 			&i.ChannelType,
 			&i.Name,
@@ -811,7 +880,7 @@ func (q *Queries) ListAllActiveIMBotChats(ctx context.Context) ([]ImBotChat, err
 }
 
 const listAllIMBotChannels = `-- name: ListAllIMBotChannels :many
-SELECT id, owner_type, owner_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at FROM im_bot_channels ORDER BY created_at, id
+SELECT id, owner_type, owner_id, owner_actor_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at FROM im_bot_channels ORDER BY created_at, id
 `
 
 // Global-admin scope: every bot regardless of owner (settings page aggregation).
@@ -828,6 +897,7 @@ func (q *Queries) ListAllIMBotChannels(ctx context.Context) ([]ImBotChannel, err
 			&i.ID,
 			&i.OwnerType,
 			&i.OwnerID,
+			&i.OwnerActorID,
 			&i.CredentialFingerprint,
 			&i.ChannelType,
 			&i.Name,
@@ -897,7 +967,7 @@ func (q *Queries) ListAllPendingIMBotChats(ctx context.Context) ([]ImBotChat, er
 }
 
 const listIMBotChannelsByOwner = `-- name: ListIMBotChannelsByOwner :many
-SELECT id, owner_type, owner_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at FROM im_bot_channels WHERE owner_type = ? AND owner_id = ? ORDER BY created_at, id
+SELECT id, owner_type, owner_id, owner_actor_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at FROM im_bot_channels WHERE owner_type = ? AND owner_id = ? ORDER BY created_at, id
 `
 
 type ListIMBotChannelsByOwnerParams struct {
@@ -918,6 +988,7 @@ func (q *Queries) ListIMBotChannelsByOwner(ctx context.Context, arg ListIMBotCha
 			&i.ID,
 			&i.OwnerType,
 			&i.OwnerID,
+			&i.OwnerActorID,
 			&i.CredentialFingerprint,
 			&i.ChannelType,
 			&i.Name,
@@ -942,7 +1013,7 @@ func (q *Queries) ListIMBotChannelsByOwner(ctx context.Context, arg ListIMBotCha
 }
 
 const listIMBotChannelsByProject = `-- name: ListIMBotChannelsByProject :many
-SELECT DISTINCT ch.id, ch.owner_type, ch.owner_id, ch.credential_fingerprint, ch.channel_type, ch.name, ch.connection_mode, ch.credential_enc, ch.webhook_secret, ch.status, ch.created_at, ch.updated_at FROM im_bot_channels ch
+SELECT DISTINCT ch.id, ch.owner_type, ch.owner_id, ch.owner_actor_id, ch.credential_fingerprint, ch.channel_type, ch.name, ch.connection_mode, ch.credential_enc, ch.webhook_secret, ch.status, ch.created_at, ch.updated_at FROM im_bot_channels ch
 WHERE ch.id IN (SELECT c.channel_id FROM im_bot_chats c WHERE c.project_id = ?1)
 ORDER BY ch.created_at, ch.id
 `
@@ -964,6 +1035,7 @@ func (q *Queries) ListIMBotChannelsByProject(ctx context.Context, projectID sql.
 			&i.ID,
 			&i.OwnerType,
 			&i.OwnerID,
+			&i.OwnerActorID,
 			&i.CredentialFingerprint,
 			&i.ChannelType,
 			&i.Name,
@@ -988,7 +1060,7 @@ func (q *Queries) ListIMBotChannelsByProject(ctx context.Context, projectID sql.
 }
 
 const listIMBotChannelsMissingFingerprint = `-- name: ListIMBotChannelsMissingFingerprint :many
-SELECT id, owner_type, owner_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at FROM im_bot_channels WHERE credential_fingerprint = '' AND credential_enc != ''
+SELECT id, owner_type, owner_id, owner_actor_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at FROM im_bot_channels WHERE credential_fingerprint = '' AND credential_enc != ''
 `
 
 // Channels created before the credential fingerprint existed. Startup backfills
@@ -1006,6 +1078,7 @@ func (q *Queries) ListIMBotChannelsMissingFingerprint(ctx context.Context) ([]Im
 			&i.ID,
 			&i.OwnerType,
 			&i.OwnerID,
+			&i.OwnerActorID,
 			&i.CredentialFingerprint,
 			&i.ChannelType,
 			&i.Name,
@@ -1199,6 +1272,105 @@ func (q *Queries) ListObserveIMBotChats(ctx context.Context) ([]ImBotChat, error
 	return items, nil
 }
 
+const listOnboardingTokensByOwner = `-- name: ListOnboardingTokensByOwner :many
+SELECT id, token_hash, project_id, platform, channel_name, connection_mode, issued_by_user_id, expires_at, used_at, created_at, scope, owner_type, owner_id, bot_id FROM im_bot_onboarding_tokens
+WHERE owner_type = ? AND owner_id = ?
+ORDER BY created_at DESC, id DESC
+`
+
+type ListOnboardingTokensByOwnerParams struct {
+	OwnerType string `json:"owner_type"`
+	OwnerID   int64  `json:"owner_id"`
+}
+
+func (q *Queries) ListOnboardingTokensByOwner(ctx context.Context, arg ListOnboardingTokensByOwnerParams) ([]ImBotOnboardingToken, error) {
+	rows, err := q.db.QueryContext(ctx, listOnboardingTokensByOwner, arg.OwnerType, arg.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ImBotOnboardingToken{}
+	for rows.Next() {
+		var i ImBotOnboardingToken
+		if err := rows.Scan(
+			&i.ID,
+			&i.TokenHash,
+			&i.ProjectID,
+			&i.Platform,
+			&i.ChannelName,
+			&i.ConnectionMode,
+			&i.IssuedByUserID,
+			&i.ExpiresAt,
+			&i.UsedAt,
+			&i.CreatedAt,
+			&i.Scope,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.BotID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOnboardingTokensByOwnerAndBot = `-- name: ListOnboardingTokensByOwnerAndBot :many
+SELECT id, token_hash, project_id, platform, channel_name, connection_mode, issued_by_user_id, expires_at, used_at, created_at, scope, owner_type, owner_id, bot_id FROM im_bot_onboarding_tokens
+WHERE owner_type = ? AND owner_id = ? AND bot_id = ?
+ORDER BY created_at DESC, id DESC
+`
+
+type ListOnboardingTokensByOwnerAndBotParams struct {
+	OwnerType string        `json:"owner_type"`
+	OwnerID   int64         `json:"owner_id"`
+	BotID     sql.NullInt64 `json:"bot_id"`
+}
+
+func (q *Queries) ListOnboardingTokensByOwnerAndBot(ctx context.Context, arg ListOnboardingTokensByOwnerAndBotParams) ([]ImBotOnboardingToken, error) {
+	rows, err := q.db.QueryContext(ctx, listOnboardingTokensByOwnerAndBot, arg.OwnerType, arg.OwnerID, arg.BotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ImBotOnboardingToken{}
+	for rows.Next() {
+		var i ImBotOnboardingToken
+		if err := rows.Scan(
+			&i.ID,
+			&i.TokenHash,
+			&i.ProjectID,
+			&i.Platform,
+			&i.ChannelName,
+			&i.ConnectionMode,
+			&i.IssuedByUserID,
+			&i.ExpiresAt,
+			&i.UsedAt,
+			&i.CreatedAt,
+			&i.Scope,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.BotID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingIMBotChatsByOwner = `-- name: ListPendingIMBotChatsByOwner :many
 SELECT c.id, c.channel_id, c.project_id, c.chat_ext_id, c.chat_name, c.bind_mode, c.agent_mode, c.intake_mode, c.pinned_issue_id, c.active_issue_id, c.status, c.paired_by, c.created_at, c.updated_at FROM im_bot_chats c
 JOIN im_bot_channels ch ON ch.id = c.channel_id
@@ -1358,6 +1530,50 @@ func (q *Queries) ReassignIMBotChat(ctx context.Context, arg ReassignIMBotChatPa
 	return i, err
 }
 
+const revokeOnboardingTokenForBot = `-- name: RevokeOnboardingTokenForBot :execrows
+DELETE FROM im_bot_onboarding_tokens
+WHERE id = ? AND owner_type = ? AND owner_id = ? AND bot_id = ? AND used_at IS NULL
+`
+
+type RevokeOnboardingTokenForBotParams struct {
+	ID        int64         `json:"id"`
+	OwnerType string        `json:"owner_type"`
+	OwnerID   int64         `json:"owner_id"`
+	BotID     sql.NullInt64 `json:"bot_id"`
+}
+
+func (q *Queries) RevokeOnboardingTokenForBot(ctx context.Context, arg RevokeOnboardingTokenForBotParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, revokeOnboardingTokenForBot,
+		arg.ID,
+		arg.OwnerType,
+		arg.OwnerID,
+		arg.BotID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const revokeOnboardingTokenForOwner = `-- name: RevokeOnboardingTokenForOwner :execrows
+DELETE FROM im_bot_onboarding_tokens
+WHERE id = ? AND owner_type = ? AND owner_id = ? AND used_at IS NULL
+`
+
+type RevokeOnboardingTokenForOwnerParams struct {
+	ID        int64  `json:"id"`
+	OwnerType string `json:"owner_type"`
+	OwnerID   int64  `json:"owner_id"`
+}
+
+func (q *Queries) RevokeOnboardingTokenForOwner(ctx context.Context, arg RevokeOnboardingTokenForOwnerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, revokeOnboardingTokenForOwner, arg.ID, arg.OwnerType, arg.OwnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setIMBotChannelFingerprint = `-- name: SetIMBotChannelFingerprint :exec
 UPDATE im_bot_channels
 SET credential_fingerprint = ?, updated_at = CURRENT_TIMESTAMP
@@ -1372,6 +1588,55 @@ type SetIMBotChannelFingerprintParams struct {
 func (q *Queries) SetIMBotChannelFingerprint(ctx context.Context, arg SetIMBotChannelFingerprintParams) error {
 	_, err := q.db.ExecContext(ctx, setIMBotChannelFingerprint, arg.CredentialFingerprint, arg.ID)
 	return err
+}
+
+const setIMBotChannelOwnerActor = `-- name: SetIMBotChannelOwnerActor :exec
+UPDATE im_bot_channels
+SET owner_actor_id = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ? AND owner_actor_id = ''
+`
+
+type SetIMBotChannelOwnerActorParams struct {
+	OwnerActorID string `json:"owner_actor_id"`
+	ID           int64  `json:"id"`
+}
+
+func (q *Queries) SetIMBotChannelOwnerActor(ctx context.Context, arg SetIMBotChannelOwnerActorParams) error {
+	_, err := q.db.ExecContext(ctx, setIMBotChannelOwnerActor, arg.OwnerActorID, arg.ID)
+	return err
+}
+
+const setIMBotChannelStatus = `-- name: SetIMBotChannelStatus :one
+UPDATE im_bot_channels
+SET status = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING id, owner_type, owner_id, owner_actor_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at
+`
+
+type SetIMBotChannelStatusParams struct {
+	Status string `json:"status"`
+	ID     int64  `json:"id"`
+}
+
+func (q *Queries) SetIMBotChannelStatus(ctx context.Context, arg SetIMBotChannelStatusParams) (ImBotChannel, error) {
+	row := q.db.QueryRowContext(ctx, setIMBotChannelStatus, arg.Status, arg.ID)
+	var i ImBotChannel
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.OwnerActorID,
+		&i.CredentialFingerprint,
+		&i.ChannelType,
+		&i.Name,
+		&i.ConnectionMode,
+		&i.CredentialEnc,
+		&i.WebhookSecret,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const trimIMBotChatMessages = `-- name: TrimIMBotChatMessages :exec
@@ -1406,7 +1671,7 @@ const updateIMBotChannel = `-- name: UpdateIMBotChannel :one
 UPDATE im_bot_channels
 SET name = ?, connection_mode = ?, webhook_secret = ?, status = ?, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, owner_type, owner_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at
+RETURNING id, owner_type, owner_id, owner_actor_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at
 `
 
 type UpdateIMBotChannelParams struct {
@@ -1430,6 +1695,7 @@ func (q *Queries) UpdateIMBotChannel(ctx context.Context, arg UpdateIMBotChannel
 		&i.ID,
 		&i.OwnerType,
 		&i.OwnerID,
+		&i.OwnerActorID,
 		&i.CredentialFingerprint,
 		&i.ChannelType,
 		&i.Name,
