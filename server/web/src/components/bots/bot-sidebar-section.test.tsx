@@ -128,6 +128,7 @@ function renderSection(ui: React.ReactElement) {
 describe('BotSidebarSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     routerMock.pathname = '/workspaces';
     dataMock.bots = [
       makeBot(1, '运营助手'),
@@ -230,6 +231,23 @@ describe('BotSidebarSection', () => {
     // A clean task shows no change indicator.
     const cleanLink = within(bot1).getByRole('link', { name: /clean-task/ });
     expect(within(cleanLink).queryByTestId('bot-task-changes')).not.toBeInTheDocument();
+  });
+
+  it('persists the selected type/status/archived filters per Bot', async () => {
+    const BotSidebarSection = await importSection();
+    const first = renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+    fireEvent.click(within(bot1).getByRole('button', { name: 'Terminal' }));
+    fireEvent.click(within(bot1).getByRole('button', { name: /^显示已归档任务/ }));
+    first.unmount();
+
+    renderSection(<BotSidebarSection />);
+    const remounted = screen.getByTestId('bot-item-1');
+    expect(within(remounted).getByRole('button', { name: 'Terminal' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(remounted).getByRole('button', { name: /^隐藏已归档任务/ })).toBeInTheDocument();
   });
 
   it('shows the empty state with a create action when there are no bots', async () => {
