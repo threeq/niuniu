@@ -99,6 +99,7 @@
     "providerDisabled": " (disabled)",
     "providerLimited": " (rate-limited)",
     "providerHint": "Pick a Provider or Provider group just like a session: its base_url / model / API key are expanded into env vars when the agent starts.",
+    "modelHintLabel": "About provider binding",
     "cliType": "Runtime engine",
     "soul": "Initial SOUL",
     "soulPlaceholder": "Describe the bot's identity, responsibilities and boundaries…",
