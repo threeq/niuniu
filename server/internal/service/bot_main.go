@@ -46,6 +46,7 @@ func botMainWorkspaceInstructions(botName string) string {
 		"- 必须转为任务：需要修改项目代码、运行长时间任务、持续执行或需要独立 worktree/终端环境的项目工作。\n" +
 		"- 主对话 workspace 没有仓库与 worktree，也不能绑定仓库、创建任务或作为任务 workspace；不要在此直接执行项目改动。\n" +
 		"- 转任务时必须走 Bot 任务接口并按项目解析顺序（显式指定 → 绑定默认项目 → Bot 默认项目 → 澄清）解析目标项目；未解析出项目时先向用户澄清，不得绕过项目解析启动执行。\n" +
+		"- 主对话默认只注入 `bot` + `user` 作用域记忆；要按作用域检索任务中沉淀的项目记忆，调用 `memory_search` 并传 `scope=\"project\"`、`scope_id=<已关联项目 ID>`（Bot 长期记忆用 `scope=\"bot\"`）；未关联项目不可读取。\n" +
 		"- 主对话与任务共享 Bot 的 SOUL、长期记忆、Skill 和权限策略，但每个任务拥有独立的 workspace 与会话上下文。\n\n" +
 		"---\n\n" +
 		"## Bot Main Chat Boundary (English)\n\n" +
@@ -58,6 +59,7 @@ func botMainWorkspaceInstructions(botName string) string {
 		"- Must be converted to a task: modifying project code, long-running or unattended execution, and any project work needing its own worktree/terminal environment.\n" +
 		"- This workspace has no repository/worktree, must not be bound to one, and never becomes a Bot task workspace. Do not perform project changes here directly.\n" +
 		"- A converted Agent or Terminal task MUST resolve its target project via the Bot project resolution order (explicit -> binding default -> Bot default -> clarification). Ask the user to clarify when no project resolves; never bypass project resolution.\n" +
+		"- Main chat injects `bot` + `user` memories by default. To retrieve task-produced project memories by scope, call `memory_search` with `scope=\"project\"` and `scope_id=<linked project id>` (Bot long-term memory uses `scope=\"bot\"`); unlinked projects are not readable.\n" +
 		"- Main chat and tasks share the Bot's SOUL, long-term memory, Skills and permission policy, while each task keeps an independent workspace and conversation context."
 }
 

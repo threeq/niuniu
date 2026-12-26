@@ -796,6 +796,13 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/memories/:memoryId/chain", s.botHandler.MemoryChain)
 		bots.POST("/:id/memory-expire", s.botHandler.ExpireMemories)
 		bots.POST("/:id/memory-retrieve", s.botHandler.RetrieveMemories)
+		// Unified memory layer (Bot + project store + native agent memory).
+		bots.POST("/:id/memory-search", s.botHandler.SearchMemories)
+		bots.POST("/:id/memory-promote", s.botHandler.PromoteMemory)
+		bots.POST("/:id/memory-demote", s.botHandler.DemoteMemory)
+		bots.POST("/:id/memory-sync-native", s.botHandler.SyncNativeMemories)
+		bots.GET("/:id/memory-events", s.botHandler.ListMemoryEvents)
+		bots.GET("/:id/memory-observability", s.botHandler.MemoryObservability)
 		// Tool-less Memory Upkeep, versioned snapshots, diff and Undo (Phase 2).
 		bots.POST("/:id/memory-upkeep/run", s.botHandler.RunMemoryUpkeep)
 		bots.GET("/:id/memory-versions", s.botHandler.ListMemoryVersions)
