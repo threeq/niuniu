@@ -14,9 +14,11 @@ const createBotChatBinding = `-- name: CreateBotChatBinding :one
 
 INSERT INTO bot_chat_bindings (
     bot_id, channel_id, external_chat_id, external_thread_id, purpose,
-    default_project_id, allowlist, enabled
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, bot_id, channel_id, external_chat_id, external_thread_id, purpose, default_project_id, allowlist, enabled, created_at, updated_at
+    default_project_id, allowlist, enabled, status, trigger_mode, reply_policy,
+    external_chat_name, external_chat_type, last_message_at, paired_by,
+    paired_at, owner_actor_id
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, bot_id, channel_id, external_chat_id, external_thread_id, purpose, default_project_id, allowlist, enabled, status, trigger_mode, reply_policy, external_chat_name, external_chat_type, last_message_at, paired_by, paired_at, owner_actor_id, created_at, updated_at
 `
 
 type CreateBotChatBindingParams struct {
@@ -28,6 +30,15 @@ type CreateBotChatBindingParams struct {
 	DefaultProjectID sql.NullInt64 `json:"default_project_id"`
 	Allowlist        string        `json:"allowlist"`
 	Enabled          int64         `json:"enabled"`
+	Status           string        `json:"status"`
+	TriggerMode      string        `json:"trigger_mode"`
+	ReplyPolicy      string        `json:"reply_policy"`
+	ExternalChatName string        `json:"external_chat_name"`
+	ExternalChatType string        `json:"external_chat_type"`
+	LastMessageAt    sql.NullTime  `json:"last_message_at"`
+	PairedBy         sql.NullInt64 `json:"paired_by"`
+	PairedAt         sql.NullTime  `json:"paired_at"`
+	OwnerActorID     string        `json:"owner_actor_id"`
 }
 
 // Bot IM chat bindings (design 2026-12-23 section 9 and 10.1).
@@ -42,6 +53,15 @@ func (q *Queries) CreateBotChatBinding(ctx context.Context, arg CreateBotChatBin
 		arg.DefaultProjectID,
 		arg.Allowlist,
 		arg.Enabled,
+		arg.Status,
+		arg.TriggerMode,
+		arg.ReplyPolicy,
+		arg.ExternalChatName,
+		arg.ExternalChatType,
+		arg.LastMessageAt,
+		arg.PairedBy,
+		arg.PairedAt,
+		arg.OwnerActorID,
 	)
 	var i BotChatBinding
 	err := row.Scan(
@@ -54,6 +74,15 @@ func (q *Queries) CreateBotChatBinding(ctx context.Context, arg CreateBotChatBin
 		&i.DefaultProjectID,
 		&i.Allowlist,
 		&i.Enabled,
+		&i.Status,
+		&i.TriggerMode,
+		&i.ReplyPolicy,
+		&i.ExternalChatName,
+		&i.ExternalChatType,
+		&i.LastMessageAt,
+		&i.PairedBy,
+		&i.PairedAt,
+		&i.OwnerActorID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -75,7 +104,7 @@ func (q *Queries) DeleteBotChatBinding(ctx context.Context, arg DeleteBotChatBin
 }
 
 const findBotChatBindingDuplicate = `-- name: FindBotChatBindingDuplicate :one
-SELECT id, bot_id, channel_id, external_chat_id, external_thread_id, purpose, default_project_id, allowlist, enabled, created_at, updated_at FROM bot_chat_bindings
+SELECT id, bot_id, channel_id, external_chat_id, external_thread_id, purpose, default_project_id, allowlist, enabled, status, trigger_mode, reply_policy, external_chat_name, external_chat_type, last_message_at, paired_by, paired_at, owner_actor_id, created_at, updated_at FROM bot_chat_bindings
 WHERE bot_id = ? AND channel_id = ? AND external_chat_id = ?
   AND external_thread_id = ? AND purpose = ?
 LIMIT 1
@@ -108,6 +137,15 @@ func (q *Queries) FindBotChatBindingDuplicate(ctx context.Context, arg FindBotCh
 		&i.DefaultProjectID,
 		&i.Allowlist,
 		&i.Enabled,
+		&i.Status,
+		&i.TriggerMode,
+		&i.ReplyPolicy,
+		&i.ExternalChatName,
+		&i.ExternalChatType,
+		&i.LastMessageAt,
+		&i.PairedBy,
+		&i.PairedAt,
+		&i.OwnerActorID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -115,7 +153,7 @@ func (q *Queries) FindBotChatBindingDuplicate(ctx context.Context, arg FindBotCh
 }
 
 const getBotChatBinding = `-- name: GetBotChatBinding :one
-SELECT id, bot_id, channel_id, external_chat_id, external_thread_id, purpose, default_project_id, allowlist, enabled, created_at, updated_at FROM bot_chat_bindings WHERE id = ?
+SELECT id, bot_id, channel_id, external_chat_id, external_thread_id, purpose, default_project_id, allowlist, enabled, status, trigger_mode, reply_policy, external_chat_name, external_chat_type, last_message_at, paired_by, paired_at, owner_actor_id, created_at, updated_at FROM bot_chat_bindings WHERE id = ?
 `
 
 func (q *Queries) GetBotChatBinding(ctx context.Context, id int64) (BotChatBinding, error) {
@@ -131,6 +169,15 @@ func (q *Queries) GetBotChatBinding(ctx context.Context, id int64) (BotChatBindi
 		&i.DefaultProjectID,
 		&i.Allowlist,
 		&i.Enabled,
+		&i.Status,
+		&i.TriggerMode,
+		&i.ReplyPolicy,
+		&i.ExternalChatName,
+		&i.ExternalChatType,
+		&i.LastMessageAt,
+		&i.PairedBy,
+		&i.PairedAt,
+		&i.OwnerActorID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -138,7 +185,7 @@ func (q *Queries) GetBotChatBinding(ctx context.Context, id int64) (BotChatBindi
 }
 
 const getBotChatBindingForOwner = `-- name: GetBotChatBindingForOwner :one
-SELECT bcb.id, bcb.bot_id, bcb.channel_id, bcb.external_chat_id, bcb.external_thread_id, bcb.purpose, bcb.default_project_id, bcb.allowlist, bcb.enabled, bcb.created_at, bcb.updated_at FROM bot_chat_bindings bcb
+SELECT bcb.id, bcb.bot_id, bcb.channel_id, bcb.external_chat_id, bcb.external_thread_id, bcb.purpose, bcb.default_project_id, bcb.allowlist, bcb.enabled, bcb.status, bcb.trigger_mode, bcb.reply_policy, bcb.external_chat_name, bcb.external_chat_type, bcb.last_message_at, bcb.paired_by, bcb.paired_at, bcb.owner_actor_id, bcb.created_at, bcb.updated_at FROM bot_chat_bindings bcb
 JOIN bots b ON b.id = bcb.bot_id
 WHERE bcb.id = ? AND bcb.bot_id = ? AND b.owner_type = ? AND b.owner_id = ?
 `
@@ -168,14 +215,82 @@ func (q *Queries) GetBotChatBindingForOwner(ctx context.Context, arg GetBotChatB
 		&i.DefaultProjectID,
 		&i.Allowlist,
 		&i.Enabled,
+		&i.Status,
+		&i.TriggerMode,
+		&i.ReplyPolicy,
+		&i.ExternalChatName,
+		&i.ExternalChatType,
+		&i.LastMessageAt,
+		&i.PairedBy,
+		&i.PairedAt,
+		&i.OwnerActorID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
+const listActiveBotChatBindingsByChat = `-- name: ListActiveBotChatBindingsByChat :many
+SELECT id, bot_id, channel_id, external_chat_id, external_thread_id, purpose, default_project_id, allowlist, enabled, status, trigger_mode, reply_policy, external_chat_name, external_chat_type, last_message_at, paired_by, paired_at, owner_actor_id, created_at, updated_at FROM bot_chat_bindings
+WHERE channel_id = ? AND external_chat_id = ? AND external_thread_id = ?
+  AND status = 'active'
+ORDER BY id ASC
+`
+
+type ListActiveBotChatBindingsByChatParams struct {
+	ChannelID        int64  `json:"channel_id"`
+	ExternalChatID   string `json:"external_chat_id"`
+	ExternalThreadID string `json:"external_thread_id"`
+}
+
+// All active bindings targeting an exact channel/chat/thread, across every Bot.
+// Used to enforce the same-bot active uniqueness and multi-Bot trigger rules.
+func (q *Queries) ListActiveBotChatBindingsByChat(ctx context.Context, arg ListActiveBotChatBindingsByChatParams) ([]BotChatBinding, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveBotChatBindingsByChat, arg.ChannelID, arg.ExternalChatID, arg.ExternalThreadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BotChatBinding{}
+	for rows.Next() {
+		var i BotChatBinding
+		if err := rows.Scan(
+			&i.ID,
+			&i.BotID,
+			&i.ChannelID,
+			&i.ExternalChatID,
+			&i.ExternalThreadID,
+			&i.Purpose,
+			&i.DefaultProjectID,
+			&i.Allowlist,
+			&i.Enabled,
+			&i.Status,
+			&i.TriggerMode,
+			&i.ReplyPolicy,
+			&i.ExternalChatName,
+			&i.ExternalChatType,
+			&i.LastMessageAt,
+			&i.PairedBy,
+			&i.PairedAt,
+			&i.OwnerActorID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBotChatBindingsByBotForOwner = `-- name: ListBotChatBindingsByBotForOwner :many
-SELECT bcb.id, bcb.bot_id, bcb.channel_id, bcb.external_chat_id, bcb.external_thread_id, bcb.purpose, bcb.default_project_id, bcb.allowlist, bcb.enabled, bcb.created_at, bcb.updated_at FROM bot_chat_bindings bcb
+SELECT bcb.id, bcb.bot_id, bcb.channel_id, bcb.external_chat_id, bcb.external_thread_id, bcb.purpose, bcb.default_project_id, bcb.allowlist, bcb.enabled, bcb.status, bcb.trigger_mode, bcb.reply_policy, bcb.external_chat_name, bcb.external_chat_type, bcb.last_message_at, bcb.paired_by, bcb.paired_at, bcb.owner_actor_id, bcb.created_at, bcb.updated_at FROM bot_chat_bindings bcb
 JOIN bots b ON b.id = bcb.bot_id
 WHERE bcb.bot_id = ? AND b.owner_type = ? AND b.owner_id = ?
 ORDER BY bcb.created_at ASC, bcb.id ASC
@@ -206,6 +321,15 @@ func (q *Queries) ListBotChatBindingsByBotForOwner(ctx context.Context, arg List
 			&i.DefaultProjectID,
 			&i.Allowlist,
 			&i.Enabled,
+			&i.Status,
+			&i.TriggerMode,
+			&i.ReplyPolicy,
+			&i.ExternalChatName,
+			&i.ExternalChatType,
+			&i.LastMessageAt,
+			&i.PairedBy,
+			&i.PairedAt,
+			&i.OwnerActorID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -223,7 +347,7 @@ func (q *Queries) ListBotChatBindingsByBotForOwner(ctx context.Context, arg List
 }
 
 const listEnabledBotChatBindingsByBotAndPurposeForOwner = `-- name: ListEnabledBotChatBindingsByBotAndPurposeForOwner :many
-SELECT bcb.id, bcb.bot_id, bcb.channel_id, bcb.external_chat_id, bcb.external_thread_id, bcb.purpose, bcb.default_project_id, bcb.allowlist, bcb.enabled, bcb.created_at, bcb.updated_at FROM bot_chat_bindings bcb
+SELECT bcb.id, bcb.bot_id, bcb.channel_id, bcb.external_chat_id, bcb.external_thread_id, bcb.purpose, bcb.default_project_id, bcb.allowlist, bcb.enabled, bcb.status, bcb.trigger_mode, bcb.reply_policy, bcb.external_chat_name, bcb.external_chat_type, bcb.last_message_at, bcb.paired_by, bcb.paired_at, bcb.owner_actor_id, bcb.created_at, bcb.updated_at FROM bot_chat_bindings bcb
 JOIN bots b ON b.id = bcb.bot_id
 WHERE bcb.bot_id = ? AND b.owner_type = ? AND b.owner_id = ?
   AND bcb.purpose = ? AND bcb.enabled = 1
@@ -261,6 +385,15 @@ func (q *Queries) ListEnabledBotChatBindingsByBotAndPurposeForOwner(ctx context.
 			&i.DefaultProjectID,
 			&i.Allowlist,
 			&i.Enabled,
+			&i.Status,
+			&i.TriggerMode,
+			&i.ReplyPolicy,
+			&i.ExternalChatName,
+			&i.ExternalChatType,
+			&i.LastMessageAt,
+			&i.PairedBy,
+			&i.PairedAt,
+			&i.OwnerActorID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -278,7 +411,7 @@ func (q *Queries) ListEnabledBotChatBindingsByBotAndPurposeForOwner(ctx context.
 }
 
 const listEnabledBotChatBindingsByBotForOwner = `-- name: ListEnabledBotChatBindingsByBotForOwner :many
-SELECT bcb.id, bcb.bot_id, bcb.channel_id, bcb.external_chat_id, bcb.external_thread_id, bcb.purpose, bcb.default_project_id, bcb.allowlist, bcb.enabled, bcb.created_at, bcb.updated_at FROM bot_chat_bindings bcb
+SELECT bcb.id, bcb.bot_id, bcb.channel_id, bcb.external_chat_id, bcb.external_thread_id, bcb.purpose, bcb.default_project_id, bcb.allowlist, bcb.enabled, bcb.status, bcb.trigger_mode, bcb.reply_policy, bcb.external_chat_name, bcb.external_chat_type, bcb.last_message_at, bcb.paired_by, bcb.paired_at, bcb.owner_actor_id, bcb.created_at, bcb.updated_at FROM bot_chat_bindings bcb
 JOIN bots b ON b.id = bcb.bot_id
 WHERE bcb.bot_id = ? AND b.owner_type = ? AND b.owner_id = ? AND bcb.enabled = 1
 ORDER BY bcb.created_at ASC, bcb.id ASC
@@ -309,6 +442,15 @@ func (q *Queries) ListEnabledBotChatBindingsByBotForOwner(ctx context.Context, a
 			&i.DefaultProjectID,
 			&i.Allowlist,
 			&i.Enabled,
+			&i.Status,
+			&i.TriggerMode,
+			&i.ReplyPolicy,
+			&i.ExternalChatName,
+			&i.ExternalChatType,
+			&i.LastMessageAt,
+			&i.PairedBy,
+			&i.PairedAt,
+			&i.OwnerActorID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -326,7 +468,7 @@ func (q *Queries) ListEnabledBotChatBindingsByBotForOwner(ctx context.Context, a
 }
 
 const listMatchingBotChatBindingsForInbound = `-- name: ListMatchingBotChatBindingsForInbound :many
-SELECT bcb.id, bcb.bot_id, bcb.channel_id, bcb.external_chat_id, bcb.external_thread_id, bcb.purpose, bcb.default_project_id, bcb.allowlist, bcb.enabled, bcb.created_at, bcb.updated_at FROM bot_chat_bindings bcb
+SELECT bcb.id, bcb.bot_id, bcb.channel_id, bcb.external_chat_id, bcb.external_thread_id, bcb.purpose, bcb.default_project_id, bcb.allowlist, bcb.enabled, bcb.status, bcb.trigger_mode, bcb.reply_policy, bcb.external_chat_name, bcb.external_chat_type, bcb.last_message_at, bcb.paired_by, bcb.paired_at, bcb.owner_actor_id, bcb.created_at, bcb.updated_at FROM bot_chat_bindings bcb
 JOIN bots b ON b.id = bcb.bot_id
 JOIN im_bot_channels c ON c.id = bcb.channel_id
 WHERE bcb.channel_id = ?1
@@ -368,6 +510,15 @@ func (q *Queries) ListMatchingBotChatBindingsForInbound(ctx context.Context, arg
 			&i.DefaultProjectID,
 			&i.Allowlist,
 			&i.Enabled,
+			&i.Status,
+			&i.TriggerMode,
+			&i.ReplyPolicy,
+			&i.ExternalChatName,
+			&i.ExternalChatType,
+			&i.LastMessageAt,
+			&i.PairedBy,
+			&i.PairedAt,
+			&i.OwnerActorID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -388,7 +539,7 @@ const setBotChatBindingEnabled = `-- name: SetBotChatBindingEnabled :one
 UPDATE bot_chat_bindings
 SET enabled = ?, updated_at = CURRENT_TIMESTAMP
 WHERE id = ? AND bot_id = ?
-RETURNING id, bot_id, channel_id, external_chat_id, external_thread_id, purpose, default_project_id, allowlist, enabled, created_at, updated_at
+RETURNING id, bot_id, channel_id, external_chat_id, external_thread_id, purpose, default_project_id, allowlist, enabled, status, trigger_mode, reply_policy, external_chat_name, external_chat_type, last_message_at, paired_by, paired_at, owner_actor_id, created_at, updated_at
 `
 
 type SetBotChatBindingEnabledParams struct {
@@ -410,39 +561,90 @@ func (q *Queries) SetBotChatBindingEnabled(ctx context.Context, arg SetBotChatBi
 		&i.DefaultProjectID,
 		&i.Allowlist,
 		&i.Enabled,
+		&i.Status,
+		&i.TriggerMode,
+		&i.ReplyPolicy,
+		&i.ExternalChatName,
+		&i.ExternalChatType,
+		&i.LastMessageAt,
+		&i.PairedBy,
+		&i.PairedAt,
+		&i.OwnerActorID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
-const updateBotChatBinding = `-- name: UpdateBotChatBinding :one
+const setBotChatBindingPaired = `-- name: SetBotChatBindingPaired :one
 UPDATE bot_chat_bindings
-SET external_chat_id = ?, external_thread_id = ?, purpose = ?,
-    default_project_id = ?, allowlist = ?, enabled = ?,
+SET owner_actor_id = CASE WHEN owner_actor_id = '' THEN ? ELSE owner_actor_id END,
+    paired_by = COALESCE(paired_by, ?),
+    paired_at = COALESCE(paired_at, CURRENT_TIMESTAMP),
     updated_at = CURRENT_TIMESTAMP
 WHERE id = ? AND bot_id = ?
-RETURNING id, bot_id, channel_id, external_chat_id, external_thread_id, purpose, default_project_id, allowlist, enabled, created_at, updated_at
+RETURNING id, bot_id, channel_id, external_chat_id, external_thread_id, purpose, default_project_id, allowlist, enabled, status, trigger_mode, reply_policy, external_chat_name, external_chat_type, last_message_at, paired_by, paired_at, owner_actor_id, created_at, updated_at
 `
 
-type UpdateBotChatBindingParams struct {
-	ExternalChatID   string        `json:"external_chat_id"`
-	ExternalThreadID string        `json:"external_thread_id"`
-	Purpose          string        `json:"purpose"`
-	DefaultProjectID sql.NullInt64 `json:"default_project_id"`
-	Allowlist        string        `json:"allowlist"`
-	Enabled          int64         `json:"enabled"`
-	ID               int64         `json:"id"`
-	BotID            int64         `json:"bot_id"`
+type SetBotChatBindingPairedParams struct {
+	OwnerActorID string        `json:"owner_actor_id"`
+	PairedBy     sql.NullInt64 `json:"paired_by"`
+	ID           int64         `json:"id"`
+	BotID        int64         `json:"bot_id"`
 }
 
-func (q *Queries) UpdateBotChatBinding(ctx context.Context, arg UpdateBotChatBindingParams) (BotChatBinding, error) {
-	row := q.db.QueryRowContext(ctx, updateBotChatBinding,
-		arg.ExternalChatID,
-		arg.ExternalThreadID,
-		arg.Purpose,
-		arg.DefaultProjectID,
-		arg.Allowlist,
+// Record the pairing actor identity (Owner's IM actor id) on first pairing
+// without overwriting an already-recorded value.
+func (q *Queries) SetBotChatBindingPaired(ctx context.Context, arg SetBotChatBindingPairedParams) (BotChatBinding, error) {
+	row := q.db.QueryRowContext(ctx, setBotChatBindingPaired,
+		arg.OwnerActorID,
+		arg.PairedBy,
+		arg.ID,
+		arg.BotID,
+	)
+	var i BotChatBinding
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.ChannelID,
+		&i.ExternalChatID,
+		&i.ExternalThreadID,
+		&i.Purpose,
+		&i.DefaultProjectID,
+		&i.Allowlist,
+		&i.Enabled,
+		&i.Status,
+		&i.TriggerMode,
+		&i.ReplyPolicy,
+		&i.ExternalChatName,
+		&i.ExternalChatType,
+		&i.LastMessageAt,
+		&i.PairedBy,
+		&i.PairedAt,
+		&i.OwnerActorID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const setBotChatBindingStatus = `-- name: SetBotChatBindingStatus :one
+UPDATE bot_chat_bindings
+SET status = ?, enabled = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ? AND bot_id = ?
+RETURNING id, bot_id, channel_id, external_chat_id, external_thread_id, purpose, default_project_id, allowlist, enabled, status, trigger_mode, reply_policy, external_chat_name, external_chat_type, last_message_at, paired_by, paired_at, owner_actor_id, created_at, updated_at
+`
+
+type SetBotChatBindingStatusParams struct {
+	Status  string `json:"status"`
+	Enabled int64  `json:"enabled"`
+	ID      int64  `json:"id"`
+	BotID   int64  `json:"bot_id"`
+}
+
+func (q *Queries) SetBotChatBindingStatus(ctx context.Context, arg SetBotChatBindingStatusParams) (BotChatBinding, error) {
+	row := q.db.QueryRowContext(ctx, setBotChatBindingStatus,
+		arg.Status,
 		arg.Enabled,
 		arg.ID,
 		arg.BotID,
@@ -458,6 +660,102 @@ func (q *Queries) UpdateBotChatBinding(ctx context.Context, arg UpdateBotChatBin
 		&i.DefaultProjectID,
 		&i.Allowlist,
 		&i.Enabled,
+		&i.Status,
+		&i.TriggerMode,
+		&i.ReplyPolicy,
+		&i.ExternalChatName,
+		&i.ExternalChatType,
+		&i.LastMessageAt,
+		&i.PairedBy,
+		&i.PairedAt,
+		&i.OwnerActorID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const touchBotChatBindingLastMessage = `-- name: TouchBotChatBindingLastMessage :exec
+UPDATE bot_chat_bindings
+SET last_message_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+`
+
+func (q *Queries) TouchBotChatBindingLastMessage(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, touchBotChatBindingLastMessage, id)
+	return err
+}
+
+const updateBotChatBinding = `-- name: UpdateBotChatBinding :one
+UPDATE bot_chat_bindings
+SET external_chat_id = ?, external_thread_id = ?, purpose = ?,
+    default_project_id = ?, allowlist = ?, enabled = ?,
+    status = ?, trigger_mode = ?, reply_policy = ?,
+    external_chat_name = ?, external_chat_type = ?,
+    paired_by = ?, paired_at = ?, owner_actor_id = ?,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = ? AND bot_id = ?
+RETURNING id, bot_id, channel_id, external_chat_id, external_thread_id, purpose, default_project_id, allowlist, enabled, status, trigger_mode, reply_policy, external_chat_name, external_chat_type, last_message_at, paired_by, paired_at, owner_actor_id, created_at, updated_at
+`
+
+type UpdateBotChatBindingParams struct {
+	ExternalChatID   string        `json:"external_chat_id"`
+	ExternalThreadID string        `json:"external_thread_id"`
+	Purpose          string        `json:"purpose"`
+	DefaultProjectID sql.NullInt64 `json:"default_project_id"`
+	Allowlist        string        `json:"allowlist"`
+	Enabled          int64         `json:"enabled"`
+	Status           string        `json:"status"`
+	TriggerMode      string        `json:"trigger_mode"`
+	ReplyPolicy      string        `json:"reply_policy"`
+	ExternalChatName string        `json:"external_chat_name"`
+	ExternalChatType string        `json:"external_chat_type"`
+	PairedBy         sql.NullInt64 `json:"paired_by"`
+	PairedAt         sql.NullTime  `json:"paired_at"`
+	OwnerActorID     string        `json:"owner_actor_id"`
+	ID               int64         `json:"id"`
+	BotID            int64         `json:"bot_id"`
+}
+
+func (q *Queries) UpdateBotChatBinding(ctx context.Context, arg UpdateBotChatBindingParams) (BotChatBinding, error) {
+	row := q.db.QueryRowContext(ctx, updateBotChatBinding,
+		arg.ExternalChatID,
+		arg.ExternalThreadID,
+		arg.Purpose,
+		arg.DefaultProjectID,
+		arg.Allowlist,
+		arg.Enabled,
+		arg.Status,
+		arg.TriggerMode,
+		arg.ReplyPolicy,
+		arg.ExternalChatName,
+		arg.ExternalChatType,
+		arg.PairedBy,
+		arg.PairedAt,
+		arg.OwnerActorID,
+		arg.ID,
+		arg.BotID,
+	)
+	var i BotChatBinding
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.ChannelID,
+		&i.ExternalChatID,
+		&i.ExternalThreadID,
+		&i.Purpose,
+		&i.DefaultProjectID,
+		&i.Allowlist,
+		&i.Enabled,
+		&i.Status,
+		&i.TriggerMode,
+		&i.ReplyPolicy,
+		&i.ExternalChatName,
+		&i.ExternalChatType,
+		&i.LastMessageAt,
+		&i.PairedBy,
+		&i.PairedAt,
+		&i.OwnerActorID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
