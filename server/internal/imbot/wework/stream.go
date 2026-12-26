@@ -329,6 +329,13 @@ func (a *Adapter) handleStreamFrame(ctx context.Context, botID string, ac *aibot
 	}
 }
 
+func weworkChatType(isGroup bool) string {
+	if isGroup {
+		return "group"
+	}
+	return "dm"
+}
+
 // normalizeAibotMsg turns an aibot_msg_callback body into a normalized inbound
 // event. ok=false skips non-text messages (media/events) — text-only first cut,
 // matching the self-built-app webhook path. ChatExtID is the group id for group
@@ -368,6 +375,7 @@ func normalizeAibotMsg(b aibotMsgBody) (imbot.InboundEvent, bool) {
 		// A 1:1 chat has no mention syntax; the service treats a non-group chat as
 		// addressed regardless, so only a stripped @bot prefix counts here.
 		Mentioned: mentioned,
+		ChatType:  weworkChatType(isGroup),
 		EventID:   strings.TrimSpace(b.Msgid),
 	}, true
 }

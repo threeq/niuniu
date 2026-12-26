@@ -52,3 +52,9 @@ SET status = 'rejected', rejected_by = ?, decided_at = CURRENT_TIMESTAMP,
     updated_at = CURRENT_TIMESTAMP
 WHERE id = ? AND status = 'pending'
 RETURNING *;
+
+-- name: UpdateBotChatRequestStatus :one
+UPDATE bot_chat_requests
+SET status = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING *;

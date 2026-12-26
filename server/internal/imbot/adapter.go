@@ -180,6 +180,22 @@ type InboundEvent struct {
 	// mention syntax, so adapters report false there and the service treats a
 	// non-group chat as addressed regardless (see service.addressedToBot).
 	Mentioned bool
+
+	// ChatName/ChatType carry the chat's display name and canonical type
+	// ("group" | "dm") when the platform provides them. Used for Bot-first
+	// admission requests and multi-Bot group rules; empty ChatType falls back to
+	// IsGroup ("group"/"dm").
+	ChatName string
+	ChatType string
+
+	// ActorIsBot reports whether the platform says the sender is a bot/app
+	// identity. Bot-authored messages never trigger any Bot (loop prevention).
+	ActorIsBot bool
+
+	// MentionedBotIDs optionally carries the external/bot identifiers explicitly
+	// @-mentioned in this message, for apps that can read all group messages and
+	// need to tell "@this bot" apart from "@another bot".
+	MentionedBotIDs []string
 }
 
 // InboundAttachment references a media/file resource carried by an inbound

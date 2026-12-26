@@ -71,6 +71,9 @@ type IMBotService struct {
 	// approvals creates pending ask-user/approval requests for Bot binding
 	// approval cards. Optional (nil leaves approval-card sending unavailable).
 	approvals BotApprovalCreator
+	// observeSvc is the observation pipeline (task #26) for observe-purpose and
+	// multi-Bot unmentioned messages. Optional; nil degrades to a placeholder.
+	observeSvc ObserveService
 
 	// intake is the platform-neutral task-intake pipeline (Epic #755). Every
 	// admitted, routable inbound message runs through it; the IM collaborators
@@ -484,6 +487,7 @@ type CreateChannelInput struct {
 	ConnectionMode string
 	WebhookSecret  string
 	Credential     map[string]any
+	OwnerActorID   string
 }
 
 // validateWebhookConfig enforces defense-in-depth at write time: a webhook-mode
@@ -554,6 +558,11 @@ func (s *IMBotService) CreateChannel(ctx context.Context, owner OwnerRef, in Cre
 	if err != nil {
 		return IMBotChannelDTO{}, err
 	}
+	if ownerActor := strings.TrimSpace(in.OwnerActorID); ownerActor != "" {
+		if serr := s.q.SetIMBotChannelOwnerActor(ctx, store.SetIMBotChannelOwnerActorParams{OwnerActorID: ownerActor, ID: row.ID}); serr != nil {
+			slog.Warn("imbot: set channel owner actor failed", "channel", row.ID, "error", serr)
+		}
+	}
 	s.reload(ctx, row.ID)
 	return channelDTO(row), nil
 }
@@ -564,6 +573,7 @@ type UpdateChannelInput struct {
 	WebhookSecret  string
 	Status         string
 	Credential     map[string]any // nil = keep existing
+	OwnerActorID   string         // empty = keep existing
 }
 
 func (s *IMBotService) UpdateChannel(ctx context.Context, owner OwnerRef, id int64, in UpdateChannelInput) (IMBotChannelDTO, error) {
@@ -644,6 +654,11 @@ func (s *IMBotService) UpdateChannel(ctx context.Context, owner OwnerRef, id int
 			row.CredentialFingerprint = fp
 		}
 		row.CredentialEnc = enc
+	}
+	if ownerActor := strings.TrimSpace(in.OwnerActorID); ownerActor != "" {
+		if serr := s.q.SetIMBotChannelOwnerActor(ctx, store.SetIMBotChannelOwnerActorParams{OwnerActorID: ownerActor, ID: id}); serr != nil {
+			slog.Warn("imbot: set channel owner actor failed", "channel", id, "error", serr)
+		}
 	}
 	s.reload(ctx, id)
 	return channelDTO(row), nil

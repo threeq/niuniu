@@ -1978,6 +1978,7 @@ CREATE TABLE IF NOT EXISTS im_bot_chats (
     active_issue_id BIGINT,
     status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','disabled')),
     paired_by       BIGINT,
+    allowlist       TEXT NOT NULL DEFAULT '[]',
     created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(channel_id, chat_ext_id)

@@ -250,6 +250,7 @@ type createChannelBody struct {
 	ConnectionMode string         `json:"connection_mode"`
 	WebhookSecret  string         `json:"webhook_secret"`
 	Credential     map[string]any `json:"credential"`
+	OwnerActorID   string         `json:"owner_actor_id"`
 }
 
 func (h *IMBotHandler) CreateChannel(c *gin.Context) {
@@ -268,6 +269,7 @@ func (h *IMBotHandler) CreateChannel(c *gin.Context) {
 		ConnectionMode: b.ConnectionMode,
 		WebhookSecret:  b.WebhookSecret,
 		Credential:     b.Credential,
+		OwnerActorID:   b.OwnerActorID,
 	})
 	if err != nil {
 		h.mapErr(c, err)
@@ -282,6 +284,7 @@ type updateChannelBody struct {
 	WebhookSecret  string         `json:"webhook_secret"`
 	Status         string         `json:"status"`
 	Credential     map[string]any `json:"credential"`
+	OwnerActorID   string         `json:"owner_actor_id"`
 }
 
 func (h *IMBotHandler) UpdateChannel(c *gin.Context) {
@@ -304,6 +307,7 @@ func (h *IMBotHandler) UpdateChannel(c *gin.Context) {
 		WebhookSecret:  b.WebhookSecret,
 		Status:         b.Status,
 		Credential:     b.Credential,
+		OwnerActorID:   b.OwnerActorID,
 	})
 	if err != nil {
 		h.mapErr(c, err)
@@ -530,6 +534,7 @@ type createBotBody struct {
 	ConnectionMode string         `json:"connection_mode"`
 	WebhookSecret  string         `json:"webhook_secret"`
 	Credential     map[string]any `json:"credential"`
+	OwnerActorID   string         `json:"owner_actor_id"`
 }
 
 // CreateBot handles POST /api/imbot/bots. The bot is created owner-level under
@@ -566,6 +571,7 @@ func (h *IMBotHandler) CreateBot(c *gin.Context) {
 		ConnectionMode: b.ConnectionMode,
 		WebhookSecret:  b.WebhookSecret,
 		Credential:     b.Credential,
+		OwnerActorID:   b.OwnerActorID,
 	})
 	if err != nil {
 		h.mapErr(c, err)
@@ -616,6 +622,7 @@ func (h *IMBotHandler) UpdateBot(c *gin.Context) {
 		WebhookSecret:  b.WebhookSecret,
 		Status:         b.Status,
 		Credential:     b.Credential,
+		OwnerActorID:   b.OwnerActorID,
 	})
 	if err != nil {
 		h.mapErr(c, err)

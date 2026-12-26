@@ -302,3 +302,18 @@ WHERE issued_by_user_id = ? AND used_at IS NULL
 DELETE FROM im_bot_onboarding_tokens
 WHERE issued_by_user_id = ? AND used_at IS NULL
   AND im_bot_onboarding_tokens.owner_type = 'org' AND im_bot_onboarding_tokens.owner_id = ?;
+
+-- name: GetIMBotChannelOwnerActor :one
+-- Owner actor identity configured for this channel (comma or whitespace separated
+-- external actor ids). Used by the fail-closed IM allowlist: the Owner is always
+-- allowed even when a binding allowlist is empty.
+SELECT owner_actor_id FROM im_bot_channels WHERE id = ?;
+
+-- name: GetIMBotChatAllowlist :one
+-- Legacy im_bot_chats admission allowlist (JSON array). Empty = Owner only.
+SELECT allowlist FROM im_bot_chats WHERE channel_id = ? AND chat_ext_id = ?;
+
+-- name: SetIMBotChatAllowlist :exec
+UPDATE im_bot_chats
+SET allowlist = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?;

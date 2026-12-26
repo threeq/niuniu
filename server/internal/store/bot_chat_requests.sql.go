@@ -417,3 +417,41 @@ func (q *Queries) UpdateBotChatRequestPending(ctx context.Context, arg UpdateBot
 	)
 	return i, err
 }
+
+const updateBotChatRequestStatus = `-- name: UpdateBotChatRequestStatus :one
+UPDATE bot_chat_requests
+SET status = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING id, owner_type, owner_id, channel_id, external_chat_id, external_thread_id, chat_name, chat_type, actor_ext_id, sample_message, status, approved_bot_id, approved_binding_id, approved_by, rejected_by, decided_at, created_at, updated_at
+`
+
+type UpdateBotChatRequestStatusParams struct {
+	Status string `json:"status"`
+	ID     int64  `json:"id"`
+}
+
+func (q *Queries) UpdateBotChatRequestStatus(ctx context.Context, arg UpdateBotChatRequestStatusParams) (BotChatRequest, error) {
+	row := q.db.QueryRowContext(ctx, updateBotChatRequestStatus, arg.Status, arg.ID)
+	var i BotChatRequest
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.ChannelID,
+		&i.ExternalChatID,
+		&i.ExternalThreadID,
+		&i.ChatName,
+		&i.ChatType,
+		&i.ActorExtID,
+		&i.SampleMessage,
+		&i.Status,
+		&i.ApprovedBotID,
+		&i.ApprovedBindingID,
+		&i.ApprovedBy,
+		&i.RejectedBy,
+		&i.DecidedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}

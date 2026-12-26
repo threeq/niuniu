@@ -341,6 +341,15 @@ func (s *BotService) validateActiveBindingRules(ctx context.Context, botID, chan
 		if len(otherBots) > 0 && (triggerMode == BotChatBindingTriggerAlways || otherAlways) {
 			return ErrBotChatBindingMultiBotAlways
 		}
+		// Multi-Bot group rule spans all of an owner's channels: another Bot may
+		// be bound to the same external chat/thread via a different connection.
+		if triggerMode == BotChatBindingTriggerAlways {
+			if ch, cerr := s.q.GetIMBotChannel(ctx, channelID); cerr == nil {
+				if n, cerr := s.q.CountOtherActiveBotsBoundToOwnerChat(ctx, ch.OwnerType, ch.OwnerID, chatID, threadID, botID); cerr == nil && n > 0 {
+					return ErrBotChatBindingMultiBotAlways
+				}
+			}
+		}
 	}
 	return nil
 }

@@ -999,6 +999,7 @@ type ImBotChat struct {
 	ActiveIssueID sql.NullInt64 `json:"active_issue_id"`
 	Status        string        `json:"status"`
 	PairedBy      sql.NullInt64 `json:"paired_by"`
+	Allowlist     string        `json:"allowlist"`
 	CreatedAt     time.Time     `json:"created_at"`
 	UpdatedAt     time.Time     `json:"updated_at"`
 }

@@ -1351,6 +1351,18 @@ func migrateBotMemoryTrust(db *sql.DB) {
 	markMigration(w, "bot_memory_source_trust_v1")
 }
 
+// migrateBotChatBindingsBotFirst retains the legacy im_bot_chats allowlist
+// column needed by the guarded legacy fallback. All bot_chat_bindings columns
+// and the purpose widening are owned by migrateIMBotBotFirst (task #22).
+func migrateBotChatBindingsBotFirst(db *sql.DB) {
+	w := Wrap(db)
+	if migrationApplied(w, "bot_chat_bindings_bot_first_v1") {
+		return
+	}
+	addColumnIfNotExists(db, "im_bot_chats", "allowlist", "TEXT NOT NULL DEFAULT '[]'")
+	markMigration(w, "bot_chat_bindings_bot_first_v1")
+}
+
 // migrateBots ensures the Bot tables' indexes exist on upgraded databases. The
 // bots / bot_projects / bot_tasks / bot_runs tables themselves are created by
 // the schema files (CREATE TABLE IF NOT EXISTS) before Migrate runs, so this
@@ -1362,6 +1374,7 @@ func migrateBots(db *sql.DB) {
 	addColumnIfNotExists(db, "bot_automation_runs", "resume_context", "TEXT NOT NULL DEFAULT '{}'")
 	migrateBotAutomationRunWaitingHuman(db)
 	migrateBotMemoryTrust(db)
+	migrateBotChatBindingsBotFirst(db)
 	// Real-usage accounting columns for automation runs (retrofit for DBs
 	// created before they existed). Fresh DBs get them from the schema files.
 	addColumnIfNotExists(db, "bot_automation_runs", "input_tokens", "INTEGER NOT NULL DEFAULT 0")
