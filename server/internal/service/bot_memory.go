@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -89,6 +90,12 @@ type WriteBotMemoryInput struct {
 	CredentialRef string
 	ExpiresAt     *time.Time
 	SupersedesID  *int64
+	// Actor records who initiated the write (bot / owner / system). Empty
+	// defaults to owner for backward compatibility with the REST path.
+	Actor string
+	// Auto marks a write produced by the automatic extraction pipeline so the
+	// audit trail can distinguish it from direct tool/API writes.
+	Auto bool
 }
 
 // WriteBotMemoryResult reports the persisted memory and whether dedup merged
@@ -110,6 +117,8 @@ type UpdateBotMemoryInput struct {
 	CredentialRef string
 	ExpiresAt     *time.Time
 	ClearExpiry   bool
+	Actor         string
+	Auto          bool
 }
 
 // MemoryScopeRef identifies one scope slice for retrieval.
@@ -359,6 +368,31 @@ func (s *BotMemoryService) getMemoryForBot(ctx context.Context, owner OwnerRef, 
 	return m, nil
 }
 
+func normalizeBotMemoryActor(actor string) (string, error) {
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		return BotMemoryActorOwner, nil
+	}
+	switch actor {
+	case BotMemoryActorBot, BotMemoryActorOwner, BotAssetActorSystem:
+		return actor, nil
+	}
+	return "", ErrBotMemoryActorInvalid
+}
+
+// recordMemoryAudit appends one immutable memory audit event. Audit failures
+// are logged but never roll back an already-committed memory mutation.
+func (s *BotMemoryService) recordMemoryAudit(ctx context.Context, bot store.Bot, eventType, actor, sourceType, sourceRef, kind string, version int64, outcome, reason string, details map[string]any) {
+	if details == nil {
+		details = map[string]any{}
+	}
+	if _, err := appendBotAuditEvent(ctx, s.q, bot, eventType, actor, sourceType, sourceRef,
+		nil, kind, "", version, outcome, reason, details); err != nil {
+		slog.Warn("bot memory: audit event write failed",
+			"bot_id", bot.ID, "event_type", eventType, "error", err)
+	}
+}
+
 // Write creates a memory, applying dedup, scope validation, secret filtering
 // and optional supersession in a single transaction.
 func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (WriteBotMemoryResult, error) {
@@ -366,12 +400,34 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 	if err != nil {
 		return WriteBotMemoryResult{}, err
 	}
+	actor, err := normalizeBotMemoryActor(in.Actor)
+	if err != nil {
+		return WriteBotMemoryResult{}, err
+	}
+	auditType := BotAuditEventMemoryWrite
+	if in.SupersedesID != nil {
+		auditType = BotAuditEventMemorySupersede
+	}
+	if in.Auto {
+		auditType = BotAuditEventMemoryAutoWrite
+	}
+	auditSourceType := strings.TrimSpace(in.SourceType)
+	auditSourceRef := strings.TrimSpace(in.SourceRef)
+	deny := func(reason string) {
+		s.recordMemoryAudit(ctx, bot, auditType, actor, auditSourceType, auditSourceRef, "", 0,
+			BotAuditOutcomeDenied, reason, map[string]any{
+				"scope": strings.TrimSpace(in.Scope), "scope_id": in.ScopeID, "auto": in.Auto,
+			})
+	}
 	scope, scopeID, err := s.resolveScope(ctx, in.Owner, bot, in.Scope, in.ScopeID)
 	if err != nil {
 		return WriteBotMemoryResult{}, err
 	}
 	content, err := normalizeBotMemoryContent(in.Content)
 	if err != nil {
+		if errors.Is(err, ErrBotMemorySensitive) {
+			deny(err.Error())
+		}
 		return WriteBotMemoryResult{}, err
 	}
 	kind, err := normalizeBotMemoryKind(in.Kind)
@@ -388,6 +444,9 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 	}
 	credentialRef, err := normalizeBotMemoryCredentialRef(in.CredentialRef)
 	if err != nil {
+		if errors.Is(err, ErrBotMemoryInvalidCredential) {
+			deny(err.Error())
+		}
 		return WriteBotMemoryResult{}, err
 	}
 	sourceRef := strings.TrimSpace(in.SourceRef)
@@ -412,18 +471,26 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 			OwnerID:   in.Owner.ID,
 		})
 		if errors.Is(err, sql.ErrNoRows) {
+			deny(ErrBotMemoryInvalidSupersede.Error())
 			return WriteBotMemoryResult{}, ErrBotMemoryInvalidSupersede
 		}
 		if err != nil {
 			return WriteBotMemoryResult{}, err
 		}
 		if target.BotID != bot.ID {
+			deny(ErrBotMemoryInvalidSupersede.Error())
 			return WriteBotMemoryResult{}, ErrBotMemoryInvalidSupersede
 		}
+		if target.Kind == BotMemoryKindCore {
+			deny(ErrBotMemoryProtected.Error())
+			return WriteBotMemoryResult{}, ErrBotMemoryProtected
+		}
 		if target.Scope != scope || target.ScopeID != scopeID {
+			deny(ErrBotMemorySupersedeMismatch.Error())
 			return WriteBotMemoryResult{}, ErrBotMemorySupersedeMismatch
 		}
 		if !botMemoryActive(target, now) {
+			deny(ErrBotMemorySupersedeInactive.Error())
 			return WriteBotMemoryResult{}, ErrBotMemorySupersedeInactive
 		}
 		old = &target
@@ -443,6 +510,7 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 				return WriteBotMemoryResult{}, err
 			}
 		} else {
+			changed := false
 			if old != nil && old.ID != existing.ID {
 				if err := qtx.SupersedeBotMemory(ctx, store.SupersedeBotMemoryParams{
 					SupersededBy: sql.NullInt64{Int64: existing.ID, Valid: true},
@@ -450,6 +518,7 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 				}); err != nil {
 					return WriteBotMemoryResult{}, err
 				}
+				changed = true
 			}
 			if confidence > existing.Confidence {
 				updated, uerr := qtx.UpdateBotMemoryConfidence(ctx, store.UpdateBotMemoryConfidenceParams{
@@ -460,9 +529,22 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 					return WriteBotMemoryResult{}, uerr
 				}
 				existing = updated
+				changed = true
 			}
 			if err := tx.Commit(); err != nil {
 				return WriteBotMemoryResult{}, err
+			}
+			if changed {
+				details := map[string]any{
+					"memory_id": existing.ID, "scope": existing.Scope, "scope_id": existing.ScopeID,
+					"kind": existing.Kind, "confidence": existing.Confidence, "deduplicated": true,
+					"auto": in.Auto,
+				}
+				if old != nil && old.ID != existing.ID {
+					details["superseded_id"] = old.ID
+				}
+				s.recordMemoryAudit(ctx, bot, auditType, actor, sourceType, sourceRef, existing.Kind,
+					existing.Version, BotAuditOutcomeAllowed, "", details)
 			}
 			return WriteBotMemoryResult{Memory: existing, Deduplicated: true}, nil
 		}
@@ -506,19 +588,45 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 	if err := tx.Commit(); err != nil {
 		return WriteBotMemoryResult{}, err
 	}
+	details := map[string]any{
+		"memory_id": created.ID, "scope": created.Scope, "scope_id": created.ScopeID,
+		"kind": created.Kind, "confidence": created.Confidence, "deduplicated": false,
+		"auto": in.Auto,
+	}
+	if result.SupersededID > 0 {
+		details["superseded_id"] = result.SupersededID
+	}
+	s.recordMemoryAudit(ctx, bot, auditType, actor, created.SourceType, created.SourceRef, created.Kind,
+		created.Version, BotAuditOutcomeAllowed, "", details)
 	return result, nil
 }
 
 // Update rewrites an active memory in place and bumps its version.
 func (s *BotMemoryService) Update(ctx context.Context, owner OwnerRef, botID, memoryID int64, in UpdateBotMemoryInput) (store.BotMemory, error) {
-	if _, err := s.getBotForOwner(ctx, owner, botID); err != nil {
+	bot, err := s.getBotForOwner(ctx, owner, botID)
+	if err != nil {
 		return store.BotMemory{}, err
+	}
+	actor, err := normalizeBotMemoryActor(in.Actor)
+	if err != nil {
+		return store.BotMemory{}, err
+	}
+	auditType := BotAuditEventMemoryUpdate
+	if in.Auto {
+		auditType = BotAuditEventMemoryAutoWrite
 	}
 	cur, err := s.getMemoryForBot(ctx, owner, botID, memoryID)
 	if err != nil {
 		return store.BotMemory{}, err
 	}
+	deny := func(reason string) {
+		s.recordMemoryAudit(ctx, bot, auditType, actor, cur.SourceType, cur.SourceRef, cur.Kind, cur.Version,
+			BotAuditOutcomeDenied, reason, map[string]any{
+				"memory_id": cur.ID, "scope": cur.Scope, "scope_id": cur.ScopeID, "auto": in.Auto,
+			})
+	}
 	if cur.Kind == BotMemoryKindCore {
+		deny(ErrBotMemoryProtected.Error())
 		return store.BotMemory{}, ErrBotMemoryProtected
 	}
 	now := time.Now()
@@ -530,6 +638,9 @@ func (s *BotMemoryService) Update(ctx context.Context, owner OwnerRef, botID, me
 	if strings.TrimSpace(in.Content) != "" {
 		content, err = normalizeBotMemoryContent(in.Content)
 		if err != nil {
+			if errors.Is(err, ErrBotMemorySensitive) {
+				deny(err.Error())
+			}
 			return store.BotMemory{}, err
 		}
 	}
@@ -558,6 +669,9 @@ func (s *BotMemoryService) Update(ctx context.Context, owner OwnerRef, botID, me
 	if in.CredentialRef != "" {
 		credentialRef, err = normalizeBotMemoryCredentialRef(in.CredentialRef)
 		if err != nil {
+			if errors.Is(err, ErrBotMemoryInvalidCredential) {
+				deny(err.Error())
+			}
 			return store.BotMemory{}, err
 		}
 	}
@@ -585,12 +699,13 @@ func (s *BotMemoryService) Update(ctx context.Context, owner OwnerRef, botID, me
 		DedupKey:  dedupKey,
 	})
 	if err == nil && dup.ID != cur.ID && !botMemoryExpired(dup, now) {
+		deny(ErrBotMemoryDuplicate.Error())
 		return store.BotMemory{}, ErrBotMemoryDuplicate
 	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return store.BotMemory{}, err
 	}
 
-	return s.q.UpdateBotMemoryContent(ctx, store.UpdateBotMemoryContentParams{
+	updated, err := s.q.UpdateBotMemoryContent(ctx, store.UpdateBotMemoryContentParams{
 		Kind:          kind,
 		Content:       content,
 		Confidence:    confidence,
@@ -601,6 +716,15 @@ func (s *BotMemoryService) Update(ctx context.Context, owner OwnerRef, botID, me
 		DedupKey:      dedupKey,
 		ID:            cur.ID,
 	})
+	if err != nil {
+		return store.BotMemory{}, err
+	}
+	s.recordMemoryAudit(ctx, bot, auditType, actor, updated.SourceType, updated.SourceRef, updated.Kind,
+		updated.Version, BotAuditOutcomeAllowed, "", map[string]any{
+			"memory_id": updated.ID, "scope": updated.Scope, "scope_id": updated.ScopeID,
+			"kind": updated.Kind, "confidence": updated.Confidence, "auto": in.Auto,
+		})
+	return updated, nil
 }
 
 // Get returns one memory owned by the caller's owner and Bot.
