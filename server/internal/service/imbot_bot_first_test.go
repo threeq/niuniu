@@ -125,7 +125,7 @@ func TestBotFirst_MainTaskObserveNotifyDispatch(t *testing.T) {
 	assert.Equal(t, float64(ch.ID), imOrigin["channel_id"])
 	assert.Equal(t, "oc_task", imOrigin["chat_id"])
 	assert.Equal(t, "th_task_1", imOrigin["thread_id"])
-	assert.Equal(t, "m_task_1", imOrigin["message_id"])
+	assert.Equal(t, "m_task_1", imOrigin["external_message_id"])
 	assert.Equal(t, float64(taskB.ID), imOrigin["binding_id"])
 	assert.Equal(t, "u_dev", imOrigin["sender_id"])
 	assert.Equal(t, "Dev", imOrigin["sender_name"])

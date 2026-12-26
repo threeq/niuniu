@@ -1337,6 +1337,21 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	if err != nil {
 		return store.BotTask{}, err
 	}
+	// A task created from a Bot main conversation that was started by an IM
+	// message inherits that turn's server-recorded origin (and reply policy
+	// snapshot) so its result is reported back to the originating chat/thread.
+	if _, hasOrigin := taskIMOrigin(store.BotTask{Metadata: metadata, SourceRef: in.SourceRef}); !hasOrigin && s.db != nil {
+		if wsID, ok := parseWorkspaceSourceRef(in.SourceRef); ok && bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == wsID {
+			if origin, ok := loadPendingIMOrigin(ctx, s.db, wsID); ok {
+				if origin.ReplyPolicy == "" {
+					origin.ReplyPolicy = defaultBotReplyPolicy
+				}
+				if withOrigin, oerr := attachIMOrigin(metadata, origin); oerr == nil {
+					metadata = withOrigin
+				}
+			}
+		}
+	}
 
 	sandboxRequested := taskType == BotTaskTypeTerminal && in.BoundDefaultProjectID == nil &&
 		(in.Sandbox || (in.ProjectID != nil && *in.ProjectID == 0))
@@ -1464,7 +1479,14 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	}
 	if task.WorkspaceID.Valid {
 		provenanceSource := BotAssetSourceFromTaskSource(task.Source, task.SourceRef, task.Metadata)
-		if rerr := recordBotWorkspaceProvenance(ctx, s.db, task.WorkspaceID.Int64, provenanceSource, task.SourceRef); rerr != nil {
+		provenanceRef := task.SourceRef
+		if origin, ok := taskIMOrigin(task); ok {
+			provenanceSource = BotAssetSourceExternalIM
+			if origin.SourceRef != "" {
+				provenanceRef = origin.SourceRef
+			}
+		}
+		if rerr := recordBotWorkspaceProvenance(ctx, s.db, task.WorkspaceID.Int64, provenanceSource, provenanceRef); rerr != nil {
 			slog.Warn("bot task: record workspace provenance failed",
 				"workspace_id", task.WorkspaceID.Int64, "error", rerr)
 		}

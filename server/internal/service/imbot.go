@@ -124,6 +124,14 @@ type IMBotService struct {
 	// sync.Map is ready to use); a lost session just makes the user restart the
 	// QR flow. See imbot_wechat_login.go.
 	wechatSessions sync.Map
+
+	// originMu guards originQueues: pending IM origins for each Bot main
+	// workspace, in delivery order, so a reply goes back to the chat/thread that
+	// triggered its turn (and never broadcasts to every main binding).
+	originMu     sync.Mutex
+	originQueues map[int64][]BotIMOrigin
+	outboundMu   sync.Mutex
+	outbound     *IMBotOutboundQueue
 }
 
 // TaskRouter decides continue-vs-new in a project and provisions the
