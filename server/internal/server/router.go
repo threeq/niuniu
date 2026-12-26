@@ -890,6 +890,9 @@ func (s *Server) setupRoutes() {
 		bots.POST("/:id/asset-versions/:versionId/reject", s.botHandler.RejectPendingAssetVersion)
 		bots.GET("/:id/audit-events", s.botHandler.ListAuditEvents)
 		bots.GET("/:id/audit-events/:eventId", s.botHandler.GetAuditEvent)
+		// Unified schedule overview: Bot automations + workspaces + managed
+		// tasks + Agent-native files + project/system schedules.
+		bots.GET("/:id/schedules/overview", s.scheduleOverviewHandler.BotOverview)
 		// Automations: schedule/event/manual triggers, limits and run history (Phase 3).
 		bots.GET("/:id/automations", s.botHandler.ListAutomations)
 		bots.POST("/:id/automations", s.botHandler.CreateAutomation)
@@ -1331,6 +1334,7 @@ func (s *Server) setupRoutes() {
 		workspaces.DELETE("/:id/queue/:queueId", s.queueHandler.Delete)
 
 		// Schedule routes
+		workspaces.GET("/:id/schedules/overview", s.scheduleOverviewHandler.WorkspaceOverview)
 		workspaces.GET("/:id/schedules", s.scheduleHandler.List)
 		workspaces.POST("/:id/schedules", s.scheduleHandler.Create)
 		workspaces.PUT("/:id/schedules/:scheduleId", s.scheduleHandler.Update)

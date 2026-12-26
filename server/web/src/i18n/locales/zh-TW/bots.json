@@ -219,6 +219,8 @@
     "overview": "Bot 概覽",
     "tasks": "任務",
     "memory": "記憶",
+    "schedules": "定時任務",
+    "schedulesDesc": "統一檢視 Bot 自動化、工作區排程、託管任務、Agent 原生定時任務與專案/系統計劃。",
     "automation": "自動化",
     "connections": "連線",
     "runs": "執行記錄",

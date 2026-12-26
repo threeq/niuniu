@@ -56,5 +56,101 @@
     "statusTriggered": "已触发",
     "statusSkipped": "跳过",
     "statusFailed": "失败"
+  },
+  "overview": {
+    "stats": {
+      "total": "总数",
+      "enabled": "启用",
+      "upcoming": "即将运行",
+      "failed": "失败项"
+    },
+    "refresh": "刷新",
+    "loading": "正在加载定时任务…",
+    "loadFailed": "加载定时任务失败",
+    "retry": "重试",
+    "empty": "暂无定时任务",
+    "emptyHint": "Bot 自动化、工作区日程、托管任务、Agent 原生定时任务与项目/系统计划会统一显示在这里。",
+    "readOnly": "只读",
+    "sources": {
+      "bot_automation": "Bot 自动化",
+      "workspace_schedule": "当前工作区日程",
+      "managed_task": "托管任务",
+      "agent_native": "Agent 原生",
+      "project_system": "项目与系统"
+    },
+    "kinds": {
+      "hourly": "每小时",
+      "daily": "每天",
+      "weekdays": "工作日",
+      "weekly": "每周",
+      "monthly": "每月",
+      "cron": "Cron",
+      "once": "单次执行",
+      "rrule": "重复规则",
+      "event": "事件触发",
+      "manual": "手动触发",
+      "webhook": "Webhook",
+      "interval": "周期执行",
+      "native": "引擎原生"
+    },
+    "triggers": {
+      "schedule": "定时",
+      "event": "事件",
+      "webhook": "Webhook",
+      "manual": "手动",
+      "native": "引擎调度"
+    },
+    "status": {
+      "active": "运行中",
+      "running": "执行中",
+      "paused": "已暂停",
+      "completed": "已完成",
+      "failed": "失败"
+    },
+    "systemKinds": {
+      "memory_maintenance": "项目 Memory 维护",
+      "workspace_cleanup": "工作区自动清理",
+      "integration_health_sweep": "集成健康检查",
+      "github_poll": "GitHub 来源轮询",
+      "email_poll": "邮箱来源轮询",
+      "bot_memory_upkeep": "Bot Memory 维护"
+    },
+    "readOnlyReason": {
+      "engine_managed": "由所属 Agent 引擎管理，当前仅可查看与定位来源",
+      "managed_in_project_settings": "在项目设置中管理，当前仅可查看",
+      "configured_in_settings": "由系统配置管理，当前仅可查看"
+    },
+    "fields": {
+      "nextRun": "下次运行",
+      "lastRun": "上次运行",
+      "lastStatus": "上次状态",
+      "action": "动作",
+      "workspace": "工作区",
+      "project": "项目",
+      "engine": "引擎",
+      "session": "会话",
+      "storagePath": "存储位置"
+    },
+    "never": "暂无",
+    "actions": {
+      "enable": "启用",
+      "disable": "停用",
+      "trigger": "立即触发",
+      "edit": "编辑",
+      "history": "运行历史",
+      "delete": "删除",
+      "locate": "定位来源"
+    },
+    "confirmDeleteTitle": "删除这个定时任务？",
+    "confirmDeleteDesc": "删除后调度器将不再执行它，此操作不可撤销。",
+    "toasts": {
+      "enabled": "已启用",
+      "disabled": "已停用",
+      "triggered": "已触发",
+      "deleted": "已删除",
+      "toggleFailed": "切换启用状态失败",
+      "triggerFailed": "触发失败",
+      "deleteFailed": "删除失败"
+    }
   }
 }

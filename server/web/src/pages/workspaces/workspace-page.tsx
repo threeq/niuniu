@@ -26,6 +26,7 @@ import { ArtifactPanelContainer } from './panels/artifact-panel-container';
 import { WorkspaceKBsPanel } from './panels/workspace-kbs-panel';
 import { VideoProductPanel } from './panels/video-product-panel';
 import { ContentViewerPanel } from './panels/content-viewer-panel';
+import { ScheduleOverviewPanel } from '@/components/schedules/schedule-overview-panel';
 import { WorkspaceSearchDialog } from './panels/workspace-search-dialog';
 import { useWorkspaceSearchShortcut } from '@/lib/hooks/use-workspace-search-shortcut';
 import { ArchivedPlaceholder } from './panels/archived-placeholder';
@@ -51,6 +52,7 @@ interface WorkspacePageProps {
 const FILESYSTEM_PANELS = new Set<PanelId>(['files', 'changes', 'terminal', 'artifact', 'video']);
 
 function PanelContent({ panelId, workspaceId, workspace, isArchived }: { panelId: PanelId; workspaceId: string; workspace: Workspace; isArchived: boolean }) {
+  const openContentViewer = useWorkspacePanelStore((s) => s.openContentViewer);
   if (isArchived && FILESYSTEM_PANELS.has(panelId)) {
     return <ArchivedPlaceholder />;
   }
@@ -71,6 +73,24 @@ function PanelContent({ panelId, workspaceId, workspace, isArchived }: { panelId
       return <WorkspaceKBsPanel workspaceId={workspaceId} />;
     case 'video':
       return <VideoProductPanel workspaceId={workspaceId} />;
+    case 'schedules':
+      return (
+        <div className="h-full overflow-y-auto p-3">
+          <ScheduleOverviewPanel
+            scope="workspace"
+            workspaceId={workspaceId}
+            onLocateItem={(item) => {
+              if (item.source === 'agent_native' && item.storage_path && item.workspace_id != null) {
+                openContentViewer(String(item.workspace_id), {
+                  kind: 'file',
+                  path: item.storage_path,
+                  title: item.storage_path,
+                });
+              }
+            }}
+          />
+        </div>
+      );
     default:
       return null;
   }

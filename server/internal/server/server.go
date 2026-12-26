@@ -109,6 +109,8 @@ type Server struct {
 	agentRegistry           *registry.AgentRegistry
 	agentRegistryHandler    *api.AgentRegistryHandler
 	scheduler               *scheduler.Scheduler
+	scheduleOverviewSvc     *service.ScheduleOverviewService
+	scheduleOverviewHandler *api.ScheduleOverviewHandler
 	notifyHub               *notify.NotificationHub
 	notifyHandler           *api.NotifyHandler
 	harnessSvc              *service.HarnessService
@@ -1581,6 +1583,18 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 		s.scheduler.OnScheduleChanged(context.Background(), scheduleID, deleted)
 	})
 	s.scheduleHandler.SetTriggerNow(s.scheduler.TriggerNow)
+	// Unified schedule overview (sidebar 定时任务 panel): aggregates every
+	// scheduling source and consults the live scheduler to drop zombie rows.
+	s.scheduleOverviewSvc = service.NewScheduleOverviewService(s.queries, db, s.cfg.DataDir)
+	s.scheduleOverviewSvc.SetRuntime(s.scheduler)
+	s.scheduleOverviewSvc.SetSystemConfig(service.ScheduleOverviewSystemConfig{
+		IntegrationHealthEnabled:   s.cfg.IntegrationHealth.Enabled,
+		IntegrationHealthSweepCron: s.cfg.IntegrationHealth.SweepCron,
+		GitHubPollCron:             s.cfg.Intake.GitHubPollCron,
+		EmailPollCron:              s.cfg.Intake.EmailPollCron,
+		BotMemoryUpkeepInterval:    service.DefaultBotMemoryUpkeepInterval,
+	})
+	s.scheduleOverviewHandler = api.NewScheduleOverviewHandler(s.scheduleOverviewSvc, s.queries, authz, db)
 	// The managed-task path creates schedules directly (via
 	// create_managed_task); wire it to the same scheduler registration path so
 	// new tasks fire without a server restart.

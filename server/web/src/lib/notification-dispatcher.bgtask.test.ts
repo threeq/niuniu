@@ -22,6 +22,28 @@ describe('workspace_bg_task topic', () => {
     expect(found).toBe(true);
   });
 
+  it('invalidates schedule-overview when fired', () => {
+    const qc = makeQueryClient();
+    dispatchNotification(qc, { topic: 'workspace_bg_task', action: 'changed', id: 42 });
+    const calls = (qc.invalidateQueries as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    const found = calls.some(([arg]) => {
+      const a = arg as { queryKey: unknown[] };
+      return Array.isArray(a.queryKey) && a.queryKey[0] === 'schedule-overview';
+    });
+    expect(found).toBe(true);
+  });
+
+  it('invalidates schedule-overview when a schedule event lands', () => {
+    const qc = makeQueryClient();
+    dispatchNotification(qc, { topic: 'schedule', action: 'triggered', id: 7 });
+    const calls = (qc.invalidateQueries as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    const found = calls.some(([arg]) => {
+      const a = arg as { queryKey: unknown[] };
+      return Array.isArray(a.queryKey) && a.queryKey[0] === 'schedule-overview';
+    });
+    expect(found).toBe(true);
+  });
+
   it('does not toast or cancel queries', () => {
     const qc = makeQueryClient();
     dispatchNotification(qc, { topic: 'workspace_bg_task', action: 'changed', id: 1 });
