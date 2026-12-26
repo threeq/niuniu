@@ -364,6 +364,9 @@
     "rejected": "變更已拒絕",
     "rejectedReason": "Owner 拒絕",
     "rejectFailed": "拒絕失敗",
+    "promoteAutomation": "轉為正式自動化",
+    "promoted": "已轉為正式自動化 #{{id}}（{{name}}）",
+    "promoteFailed": "轉為正式自動化失敗",
     "auditTitle": "自修改日誌",
     "auditEmpty": "暫無審計記錄。",
     "eventType": {
@@ -379,7 +382,8 @@
       "memory_upkeep_undo": "撤銷記憶整理",
       "memory_delete": "刪除記憶",
       "memory_restore": "恢復記憶",
-      "capability_denied": "能力策略拒絕"
+      "capability_denied": "能力策略拒絕",
+      "automation_promote_draft": "草稿轉為自動化"
     },
     "outcome": {
       "allowed": "允許",

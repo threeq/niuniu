@@ -289,6 +289,7 @@ func (s *Server) setupRoutes() {
 		// and owner are derived from the authenticated workspace; the server-
 		// side policy gate still enforces every lock and capability rule.
 		mcpGroup.POST("/workspaces/:id/bot/assets/modify", s.botHandler.MCPBotAssetSelfModify)
+		mcpGroup.POST("/workspaces/:id/bot/assets/:assetId/promote-automation", s.botHandler.MCPBotPromoteAutomationDraft)
 		// Policy-gated Bot connector call from a Bot conversation workspace.
 		mcpGroup.POST("/workspaces/:id/bot/connectors/call", s.botHandler.MCPBotConnectorCall)
 		// Formal Bot task creation/listing from the Bot main conversation.
@@ -801,6 +802,7 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/assets/:assetId/versions", s.botHandler.ListAssetVersions)
 		bots.GET("/:id/assets/:assetId/diff", s.botHandler.DiffAssetVersions)
 		bots.POST("/:id/assets/:assetId/rollback", s.botHandler.RollbackAsset)
+		bots.POST("/:id/assets/:assetId/promote-automation", s.botHandler.PromoteAutomationDraft)
 		bots.GET("/:id/asset-versions/pending", s.botHandler.ListPendingAssetVersions)
 		bots.GET("/:id/asset-versions/:versionId", s.botHandler.GetAssetVersion)
 		bots.POST("/:id/asset-versions/:versionId/approve", s.botHandler.ApprovePendingAssetVersion)

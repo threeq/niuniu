@@ -591,6 +591,148 @@ func (s *BotAutomationService) Update(ctx context.Context, owner OwnerRef, botID
 	return updated, nil
 }
 
+// BotAutomationDraftPromotion is the result of promoting an automation_draft
+// asset into a formal Bot automation.
+type BotAutomationDraftPromotion struct {
+	Automation   store.BotAutomation
+	Draft        store.BotAsset
+	Created      bool
+	DraftVersion int64
+}
+
+// PromoteAutomationDraft turns an active automation_draft asset (JSON containing
+// name / project_id / schedule_spec / trigger_spec / action_spec / enabled)
+// into a formal Bot automation. The draft version is recorded in the asset
+// metadata so re-promoting the same draft is idempotent and an edited draft
+// updates the previously promoted automation.
+func (s *BotAutomationService) PromoteAutomationDraft(ctx context.Context, owner OwnerRef, botID, assetID int64) (BotAutomationDraftPromotion, error) {
+	if err := normalizeOwner(owner); err != nil {
+		return BotAutomationDraftPromotion{}, err
+	}
+	bot, err := s.bots.getBotForOwner(ctx, owner, botID)
+	if err != nil {
+		return BotAutomationDraftPromotion{}, err
+	}
+	asset, err := s.q.GetBotAssetForOwner(ctx, store.GetBotAssetForOwnerParams{
+		ID: assetID, OwnerType: owner.Type, OwnerID: owner.ID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return BotAutomationDraftPromotion{}, ErrBotAssetNotFound
+	}
+	if err != nil {
+		return BotAutomationDraftPromotion{}, err
+	}
+	if asset.BotID != bot.ID {
+		return BotAutomationDraftPromotion{}, ErrBotAssetNotFound
+	}
+	if asset.Kind != BotAssetKindAutomationDraft {
+		return BotAutomationDraftPromotion{}, ErrBotAutomationDraftKind
+	}
+	if asset.Status != "active" {
+		return BotAutomationDraftPromotion{}, ErrBotAutomationDraftInactive
+	}
+	draft, err := parseBotAutomationDraft(asset.Content)
+	if err != nil {
+		return BotAutomationDraftPromotion{}, err
+	}
+	name := draft.Name
+	if name == "" {
+		name = strings.TrimSpace(asset.Name)
+	}
+	if name == "" {
+		name = asset.Key
+	}
+	scheduleRaw := rawJSONSpecString(draft.ScheduleSpec)
+	triggerRaw := rawJSONSpecString(draft.TriggerSpec)
+	actionRaw := rawJSONSpecString(draft.ActionSpec)
+	if _, err := parseAndMarshalBotAutomationSpecs(scheduleRaw, triggerRaw, actionRaw); err != nil {
+		return BotAutomationDraftPromotion{}, err
+	}
+	meta := map[string]any{}
+	if strings.TrimSpace(asset.Metadata) != "" {
+		_ = json.Unmarshal([]byte(asset.Metadata), &meta)
+		if meta == nil {
+			meta = map[string]any{}
+		}
+	}
+	var existingID int64
+	if v, ok := meta["promoted_automation_id"].(float64); ok && v > 0 {
+		existingID = int64(v)
+	}
+	var promotedVersion int64
+	if v, ok := meta["promoted_asset_version"].(float64); ok {
+		promotedVersion = int64(v)
+	}
+	var auto store.BotAutomation
+	created := false
+	if existingID > 0 {
+		cur, gerr := s.getForOwner(ctx, owner, botID, existingID)
+		if gerr == nil {
+			if promotedVersion == asset.CurrentVersion {
+				return BotAutomationDraftPromotion{
+					Automation: cur, Draft: asset, Created: false, DraftVersion: asset.CurrentVersion,
+				}, nil
+			}
+			namePtr := name
+			upd := UpdateBotAutomationInput{
+				Name:         &namePtr,
+				ScheduleSpec: &scheduleRaw,
+				TriggerSpec:  &triggerRaw,
+				ActionSpec:   &actionRaw,
+				Enabled:      draft.Enabled,
+			}
+			if draft.ProjectID != nil {
+				upd.ProjectID = draft.ProjectID
+			} else {
+				upd.ClearProject = true
+			}
+			auto, err = s.Update(ctx, owner, botID, existingID, upd)
+			if err != nil {
+				return BotAutomationDraftPromotion{}, err
+			}
+		}
+	}
+	if auto.ID == 0 {
+		auto, err = s.Create(ctx, CreateBotAutomationInput{
+			Owner:        owner,
+			BotID:        botID,
+			ProjectID:    draft.ProjectID,
+			Name:         name,
+			ScheduleSpec: scheduleRaw,
+			TriggerSpec:  triggerRaw,
+			ActionSpec:   actionRaw,
+			Enabled:      draft.Enabled,
+		})
+		if err != nil {
+			return BotAutomationDraftPromotion{}, err
+		}
+		created = true
+	}
+	meta["promoted_automation_id"] = auto.ID
+	meta["promoted_asset_version"] = asset.CurrentVersion
+	meta["promoted_at"] = s.now().UTC().Format(time.RFC3339)
+	metaBytes, merr := json.Marshal(meta)
+	if merr != nil {
+		return BotAutomationDraftPromotion{}, merr
+	}
+	updatedAsset, err := s.q.UpdateBotAssetMetadata(ctx, store.UpdateBotAssetMetadataParams{
+		Metadata: string(metaBytes), ID: asset.ID,
+	})
+	if err != nil {
+		return BotAutomationDraftPromotion{}, err
+	}
+	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventAutomationPromote, BotAssetActorOwner,
+		BotAssetSourceOwnerEdit, fmt.Sprintf("asset:%d@v%d", asset.ID, asset.CurrentVersion),
+		&asset.ID, BotAssetKindAutomationDraft, asset.Key, asset.CurrentVersion, BotAuditOutcomeAllowed, "",
+		map[string]any{
+			"automation_id": auto.ID, "created": created, "draft_version": asset.CurrentVersion,
+			"automation_name": auto.Name, "enabled": auto.Enabled != 0,
+		})
+	return BotAutomationDraftPromotion{
+		Automation: auto, Draft: updatedAsset, Created: created, DraftVersion: asset.CurrentVersion,
+	}, nil
+}
+
 func (s *BotAutomationService) SetEnabled(ctx context.Context, owner OwnerRef, botID, automationID int64, enabled bool) (store.BotAutomation, error) {
 	cur, err := s.getForOwner(ctx, owner, botID, automationID)
 	if err != nil {
@@ -780,6 +922,10 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 	if err != nil {
 		return BotAutomationTriggerResult{}, err
 	}
+	opsConfig := loadBotOpsConfig(ctx, s.q, bot)
+	if actionSpec.PromptTemplateKey == "" && opsConfig.AutomationDefaultPromptTemplateKey != "" {
+		actionSpec.PromptTemplateKey = opsConfig.AutomationDefaultPromptTemplateKey
+	}
 
 	if bot.Status != BotStatusActive {
 		hint := fmt.Sprintf("bot is %s; automation did not execute", bot.Status)
@@ -826,8 +972,8 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 	projectID := *resolution.ProjectID
 	projectNull := sql.NullInt64{Int64: projectID, Valid: true}
 
-	// Frequency / concurrency / budget constraints.
-	limits := actionSpec.Limits
+	// Frequency / concurrency / budget constraints, tightened by ops_config.
+	limits := mergeBotAutomationLimits(actionSpec.Limits, opsConfig)
 	if active, cerr := s.q.CountActiveBotAutomationRuns(ctx, auto.ID); cerr != nil {
 		return BotAutomationTriggerResult{}, cerr
 	} else if active >= int64(limits.EffectiveMaxConcurrency()) {
@@ -1112,6 +1258,7 @@ func (s *BotAutomationService) executeCreateTaskAction(
 	ctx context.Context,
 	auto store.BotAutomation,
 	owner OwnerRef,
+	bot store.Bot,
 	projectID int64,
 	run store.BotAutomationRun,
 	spec BotActionSpec,
@@ -1125,6 +1272,13 @@ func (s *BotAutomationService) executeCreateTaskAction(
 		title = auto.Name
 	}
 	title = renderBotAutomationTitle(title, auto, in)
+	templateText, tmplAsset, terr := s.renderAutomationPromptTemplate(ctx, auto, bot, projectID, spec, in, map[string]string{
+		"task.title": title,
+	})
+	if terr != nil {
+		return nil, terr
+	}
+	title = applyAutomationTemplateField(title, templateText)
 	meta := map[string]any{}
 	for k, v := range spec.Metadata {
 		meta[k] = v
@@ -1144,11 +1298,21 @@ func (s *BotAutomationService) executeCreateTaskAction(
 	if in.IdempotencyKey != "" {
 		meta["idempotency_key"] = in.IdempotencyKey
 	}
-	if spec.Description != "" {
-		meta["description"] = spec.Description
+	descVars := s.renderAutomationVars(ctx, auto, bot, projectID, in, spec.Input, map[string]string{"task.title": title})
+	description := applyAutomationTemplateField(renderBotRuntimeTemplate(spec.Description, descVars), templateText)
+	prompt := applyAutomationTemplateField(renderBotRuntimeTemplate(spec.Prompt, descVars), templateText)
+	if description != "" {
+		meta["description"] = description
 	}
-	if spec.Prompt != "" {
-		meta["prompt"] = spec.Prompt
+	if prompt != "" {
+		meta["prompt"] = prompt
+	}
+	if tmplAsset != nil {
+		// Keep automation-level template keys distinct from a task's own
+		// prompt_template_key so CreateBotTask does not re-render it.
+		meta["automation_prompt_template_key"] = tmplAsset.Key
+		meta["automation_prompt_template_version"] = tmplAsset.CurrentVersion
+		meta["automation_prompt_template_rendered"] = templateText
 	}
 	metaJSON, err := json.Marshal(meta)
 	if err != nil {

@@ -28,6 +28,8 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			mcp.WithNumber("issue_id", mcp.Description("Optional issue id in the target project")),
 			mcp.WithString("description", mcp.Description("Task description / goal")),
 			mcp.WithString("instructions", mcp.Description("Detailed instructions for the task")),
+			mcp.WithString("prompt_template_key", mcp.Description("Optional prompt_template asset key used to render the task instructions")),
+			mcp.WithObject("template_input", mcp.Description("Template variables available as {{input.<key>}} when rendering prompt_template_key")),
 			mcp.WithBoolean("sandbox", mcp.Description("Terminal tasks only: use the Bot isolated sandbox when no project resolves")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -53,6 +55,12 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			}
 			if v, ok := args["instructions"].(string); ok && v != "" {
 				payload["instructions"] = v
+			}
+			if v, ok := args["prompt_template_key"].(string); ok && v != "" {
+				payload["prompt_template_key"] = v
+			}
+			if v, ok := args["template_input"].(map[string]any); ok && len(v) > 0 {
+				payload["template_input"] = v
 			}
 			if v, ok := args["sandbox"].(bool); ok && v {
 				payload["sandbox"] = true

@@ -346,8 +346,16 @@ func walkBotAssetJSONKeys(v any) error {
 // prompt-injection patterns. This is deterministic server-side enforcement;
 // it does not rely on the model's cooperation.
 func checkBotAssetContentCapability(kind, content string) error {
-	if err := checkBotAssetJSONKeys(content); err != nil {
-		return err
+	// automation_draft content is a declarative JSON spec (name, project_id,
+	// schedule_spec, trigger_spec, action_spec). Those field names overlap the
+	// self-modification governance-key deny list, but promotion re-validates the
+	// spec through the automation layer and never grants tools/credentials/
+	// approvals, so the generic JSON-key walk is skipped for this kind while
+	// the escalation pattern scan still applies.
+	if kind != BotAssetKindAutomationDraft {
+		if err := checkBotAssetJSONKeys(content); err != nil {
+			return err
+		}
 	}
 	for _, re := range botAssetEscalationPatterns {
 		if re.MatchString(content) {

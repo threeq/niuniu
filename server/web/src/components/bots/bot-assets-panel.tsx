@@ -5,6 +5,7 @@ import {
   GitBranch,
   History,
   Lock,
+  Rocket,
   RotateCcw,
   Save,
   ShieldAlert,
@@ -27,6 +28,7 @@ import {
   useBotAuditEvents,
   useBotPendingAssetVersions,
   useCreateBotAsset,
+  usePromoteBotAutomationDraft,
   useRejectBotAssetVersion,
   useRollbackBotAsset,
   useUpdateBotAsset,
@@ -91,6 +93,7 @@ export function BotAssetsPanel({ botId }: { botId: number | string }) {
   const rollbackAsset = useRollbackBotAsset(botId);
   const approveVersion = useApproveBotAssetVersion(botId);
   const rejectVersion = useRejectBotAssetVersion(botId);
+  const promoteDraft = usePromoteBotAutomationDraft(botId);
   const versionsQuery = useBotAssetVersions(botId, selectedId ?? undefined);
 
   const selected = useMemo(
@@ -124,6 +127,17 @@ export function BotAssetsPanel({ botId }: { botId: number | string }) {
       setDiffById({});
     } catch (err) {
       toast.error(`${t('asset.rollbackFailed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handlePromoteDraft = async (asset: BotAsset) => {
+    try {
+      const res = await promoteDraft.mutateAsync(asset.id);
+      toast.success(
+        t('asset.promoted', { id: res.automation.id, name: res.automation.name }),
+      );
+    } catch (err) {
+      toast.error(`${t('asset.promoteFailed')}: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -343,6 +357,19 @@ export function BotAssetsPanel({ botId }: { botId: number | string }) {
               <Save className="h-3.5 w-3.5" aria-hidden="true" />
               {t('asset.save')}
             </Button>
+            {selected.kind === 'automation_draft' && selected.status === 'active' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 gap-1 text-xs"
+                disabled={promoteDraft.isPending}
+                onClick={() => void handlePromoteDraft(selected)}
+              >
+                <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('asset.promoteAutomation')}
+              </Button>
+            )}
           </div>
 
           <div className="flex flex-col gap-1.5">

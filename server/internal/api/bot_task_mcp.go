@@ -12,15 +12,17 @@ import (
 )
 
 type mcpBotCreateTaskRequest struct {
-	Title        string          `json:"title" binding:"required"`
-	TaskType     string          `json:"task_type"`
-	ProjectID    *int64          `json:"project_id"`
-	ProjectName  string          `json:"project_name"`
-	IssueID      *int64          `json:"issue_id"`
-	Description  string          `json:"description"`
-	Instructions string          `json:"instructions"`
-	Sandbox      bool            `json:"sandbox"`
-	Metadata     json.RawMessage `json:"metadata"`
+	Title             string          `json:"title" binding:"required"`
+	TaskType          string          `json:"task_type"`
+	ProjectID         *int64          `json:"project_id"`
+	ProjectName       string          `json:"project_name"`
+	IssueID           *int64          `json:"issue_id"`
+	Description       string          `json:"description"`
+	Instructions      string          `json:"instructions"`
+	PromptTemplateKey string          `json:"prompt_template_key"`
+	TemplateInput     map[string]any  `json:"template_input"`
+	Sandbox           bool            `json:"sandbox"`
+	Metadata          json.RawMessage `json:"metadata"`
 }
 
 func mcpWorkspaceMatchesToken(c *gin.Context, wsID int64) bool {
@@ -101,16 +103,18 @@ func (h *BotHandler) MCPBotCreateTask(c *gin.Context) {
 		return
 	}
 	task, err := h.svc.CreateBotTask(c.Request.Context(), service.CreateBotTaskInput{
-		Owner:     owner,
-		BotID:     bot.ID,
-		ProjectID: req.ProjectID,
-		IssueID:   req.IssueID,
-		TaskType:  req.TaskType,
-		Title:     req.Title,
-		Source:    service.BotTaskSourceBot,
-		SourceRef: fmt.Sprintf("workspace:%d", ws.ID),
-		Metadata:  metadata,
-		Sandbox:   req.Sandbox,
+		Owner:             owner,
+		BotID:             bot.ID,
+		ProjectID:         req.ProjectID,
+		IssueID:           req.IssueID,
+		TaskType:          req.TaskType,
+		Title:             req.Title,
+		Source:            service.BotTaskSourceBot,
+		SourceRef:         fmt.Sprintf("workspace:%d", ws.ID),
+		Metadata:          metadata,
+		PromptTemplateKey: req.PromptTemplateKey,
+		TemplateInput:     req.TemplateInput,
+		Sandbox:           req.Sandbox,
 	})
 	if err != nil {
 		writeBotError(c, err)

@@ -1822,6 +1822,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// SOUL / memory / task / policy / tools context into Bot-owned workspace
 	// instruction files at spawn, with scope loading timing enforced server-side.
 	s.agentProxy.SetBotContextResolver(service.NewAgentProxyBotContextResolver(s.botContextSvc))
+	// Push operational-layer asset changes into live Bot workspaces (instruction
+	// file refresh + in-session context update notification), not only at spawn.
+	s.botAssetSvc.SetContextRefresher(service.NewBotContextRefresher(s.agentProxy))
 
 	// Knowledge-base management UI (Epic #496 · #498): REST layer over #497's
 	// KBService + raw-SQL lifecycle/binding columns. Drives the settings panel.

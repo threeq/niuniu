@@ -1200,6 +1200,8 @@ type CreateBotTaskInput struct {
 	CreatedBy             *int64
 	BotRunID              *int64
 	Metadata              string
+	PromptTemplateKey     string
+	TemplateInput         map[string]any
 	// Sandbox forces an unbound Terminal task to use the owner-isolated Bot
 	// sandbox instead of resolving a default project.
 	Sandbox bool
@@ -1262,6 +1264,15 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		}
 	} else if resolution.ProjectID != nil {
 		projectID = sql.NullInt64{Int64: *resolution.ProjectID, Valid: true}
+	}
+
+	if projectID.Valid {
+		metadata, err = applyBotTaskPromptTemplate(ctx, s.q, bot, projectID.Int64, title, metadata, in.PromptTemplateKey, in.TemplateInput)
+	} else {
+		metadata, err = applyBotTaskPromptTemplate(ctx, s.q, bot, 0, title, metadata, in.PromptTemplateKey, in.TemplateInput)
+	}
+	if err != nil {
+		return store.BotTask{}, err
 	}
 
 	var issueID sql.NullInt64
