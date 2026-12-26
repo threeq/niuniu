@@ -588,6 +588,15 @@ type WorkspaceSession struct {
 	lastRateLimit    *event.RateLimitData // from rate_limit_event
 	modelName        string               // from NIUNIU_MODEL env or CLI
 
+	// Loop-scoped usage accumulators (reset at SendLoop start). Surfaced on the
+	// terminal agent_done/agent_failed bus event so downstream consumers such as
+	// bot automation runs can record real token usage and cost. Guarded by s.mu.
+	loopCostUsd             float64
+	loopInputTokens         int
+	loopOutputTokens        int
+	loopCacheCreationTokens int
+	loopCacheReadTokens     int
+
 	// activeProviderID is the env_providers row this session's process was
 	// spawned with (the bound provider, or a same-group fallback picked by
 	// sceneenv.ActiveProvider when the bound one is in cooldown). Set at spawn;
@@ -1960,6 +1969,11 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 	s.running = true
 	s.status = StatusRunning
 	s.stopRequested = false // fresh loop; clear any stop left by a prior loop
+	s.loopCostUsd = 0
+	s.loopInputTokens = 0
+	s.loopOutputTokens = 0
+	s.loopCacheCreationTokens = 0
+	s.loopCacheReadTokens = 0
 	s.mu.Unlock()
 	// A Bot asset change that landed while this session was idle is held on the
 	// session; prepend it to this turn so the model observes the new context
@@ -2312,10 +2326,19 @@ func (s *WorkspaceSession) finalizeSendLoopTurn(ctx context.Context, isError boo
 	// Publish to event bus for desktop SSE subscribers.
 	// Skipped for temporary workspaces to avoid spurious agent_done events.
 	if s.eventBus != nil && !s.isTemporary {
+		s.mu.Lock()
+		costUsd := s.loopCostUsd
+		inputTokens := s.loopInputTokens
+		outputTokens := s.loopOutputTokens
+		cacheCreationTokens := s.loopCacheCreationTokens
+		cacheReadTokens := s.loopCacheReadTokens
+		s.mu.Unlock()
 		if isError || attention != "" {
 			s.eventBus.Publish(event.OutputEvent{
 				Type: event.EventAgentFailed, Content: result,
 				WorkspaceId: s.workspaceID, Ts: time.Now().UnixMilli(),
+				CostUsd: costUsd, InputTokens: inputTokens, OutputTokens: outputTokens,
+				CacheCreationTokens: cacheCreationTokens, CacheReadTokens: cacheReadTokens,
 			})
 		} else {
 			// Carry the agent's actual final reply so IM / other bus consumers can
@@ -2329,6 +2352,8 @@ func (s *WorkspaceSession) finalizeSendLoopTurn(ctx context.Context, isError boo
 			s.eventBus.Publish(event.OutputEvent{
 				Type: event.EventAgentDone, Content: doneContent,
 				WorkspaceId: s.workspaceID, Ts: time.Now().UnixMilli(),
+				CostUsd: costUsd, InputTokens: inputTokens, OutputTokens: outputTokens,
+				CacheCreationTokens: cacheCreationTokens, CacheReadTokens: cacheReadTokens,
 			})
 		}
 	}
@@ -3262,6 +3287,13 @@ func (s *WorkspaceSession) handleEvent(ctx context.Context, ev ParsedEvent, msgI
 			s.autohostChainTokens += total
 			s.mu.Unlock()
 		}
+		s.mu.Lock()
+		s.loopCostUsd += ev.TotalCostUSD
+		s.loopInputTokens += ev.InputTokens
+		s.loopOutputTokens += ev.OutputTokens
+		s.loopCacheCreationTokens += ev.CacheCreationTokens
+		s.loopCacheReadTokens += ev.CacheReadTokens
+		s.mu.Unlock()
 		if ev.IsError {
 			s.persistAndBroadcast(ctx, NewOutputEvent(EventError, ev.Result, msgId, "assistant", s.workspaceID), agentID)
 			if staleTasks, err := s.q.ListInProgressTasks(ctx, s.workspaceID); err == nil && len(staleTasks) > 0 {

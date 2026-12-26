@@ -406,6 +406,7 @@ export interface BotActionSpec {
   title?: string;
   description?: string;
   prompt?: string;
+  instructions?: string;
   message?: string;
   channel_id?: number;
   chat_id?: number;

@@ -215,6 +215,10 @@ func TestBotAutomationRuntime_TemplateSOPAndOpsConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, res.Task)
 	assert.Contains(t, res.Task.Metadata, `"description":"周报 TaskTpl manual 华北"`)
+	// Agent task auto-start delivers the rendered task brief to the workspace.
+	require.Equal(t, 2, d.main.count())
+	assert.Contains(t, d.main.calls[1].Content, "模板任务")
+	assert.Contains(t, d.main.calls[1].Content, "周报 TaskTpl manual 华北")
 
 	// update_ops_draft uses prompt_template for draft content.
 	seed(service.BotAssetKindAutomationDraft, "seed", `{"action_spec":{"type":"send_main_message","message":"seed"}}`)
@@ -238,8 +242,8 @@ func TestBotAutomationRuntime_TemplateSOPAndOpsConfig(t *testing.T) {
 		EventKind: "manual",
 	})
 	require.NoError(t, err)
-	require.Equal(t, 2, d.main.count())
-	assert.Equal(t, "执行步骤: 备份数据库", d.main.calls[1].Content)
+	require.Equal(t, 3, d.main.count())
+	assert.Equal(t, "执行步骤: 备份数据库", d.main.calls[2].Content)
 	assert.Contains(t, res.Run.Details, `"sop_key":"runbook"`)
 
 	// Missing SOP is a failed run with a clear error.

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/niuniu-dev/niuniu/internal/event"
 	"github.com/niuniu-dev/niuniu/internal/imbot"
 	"github.com/niuniu-dev/niuniu/internal/service"
 	"github.com/niuniu-dev/niuniu/internal/store"
@@ -418,4 +419,165 @@ func TestBotAutomationAction_SpecValidationForNewActions(t *testing.T) {
 
 func jsonUnmarshal(raw string, out any) error {
 	return json.Unmarshal([]byte(raw), out)
+}
+
+func TestBotAutomationAction_CreateTaskStartsAgentWithRenderedInstructions(t *testing.T) {
+	e := newBotAutomationTestEnv(t)
+	d := wireAutomationActions(t, e)
+	bot := e.newBot(t, e.owner1, "task-agent-bot", func(in *service.CreateBotInput) {
+		in.DefaultProjectID = int64Ptr(e.p1.ID)
+	})
+	auto := e.createAuto(t, e.owner1, bot.ID, nil, "每日巡检", "", `{}`,
+		`{"type":"create_task","task_type":"agent","title":"处理 {{payload.title}} ({{automation.name}})",`+
+			`"description":"描述 {{automation.name}} / {{event.kind}}",`+
+			`"prompt":"修复 {{input.goal}}，触发={{trigger.type}}/{{trigger.ref}}",`+
+			`"instructions":"按 {{payload.meta.level}} 优先级执行（run={{automation.id}}）",`+
+			`"input":{"goal":"登录超时"}}`, nil)
+
+	res, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{
+		TriggerRef:   "cron:slot-1",
+		EventKind:    "issue.created",
+		EventPayload: map[string]any{"title": "登录失败", "meta": map[string]any{"level": "P0"}},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, res.Task)
+	assert.Equal(t, service.BotTaskSourceAutomation, res.Task.Source)
+	assert.Equal(t, service.BotTaskStatusRunning, res.Task.Status, "agent task must be auto-started, not left queued")
+	require.True(t, res.Task.WorkspaceID.Valid)
+	assert.Equal(t, service.BotAutomationRunSuccess, res.Run.Status)
+	assert.Contains(t, res.Run.Details, `"agent_started":true`)
+	assert.Contains(t, res.Run.Details, `"task_status":"running"`)
+
+	// Task metadata carries the rendered description, prompt and instructions.
+	meta, err := e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, res.Task.ID)
+	require.NoError(t, err)
+	assert.Contains(t, meta.Metadata, `"description":"描述 每日巡检 / issue.created"`)
+	assert.Contains(t, meta.Metadata, `"prompt":"修复 登录超时，触发=manual/cron:slot-1"`)
+	assert.Contains(t, meta.Metadata, `"instructions":"按 P0 优先级执行（run=`)
+	assert.Equal(t, "处理 登录失败 (每日巡检)", meta.Title)
+
+	// The agent session was actually kicked off in the task workspace with the
+	// full rendered task statement.
+	require.Equal(t, 1, d.main.count())
+	call := d.main.calls[0]
+	assert.Equal(t, res.Task.WorkspaceID.Int64, call.WorkspaceID)
+	assert.NotEmpty(t, call.WorkDir)
+	assert.Contains(t, call.Content, "处理 登录失败 (每日巡检)")
+	assert.Contains(t, call.Content, "描述 每日巡检 / issue.created")
+	assert.Contains(t, call.Content, "修复 登录超时，触发=manual/cron:slot-1")
+	assert.Contains(t, call.Content, "按 P0 优先级执行")
+
+	// The assembled task context includes description, prompt and instructions.
+	memSvc := service.NewBotMemoryService(e.q, e.db)
+	ctxSvc := service.NewBotContextService(e.q, memSvc)
+	assembled, err := ctxSvc.WorkspaceBotContext(e.ctx, res.Task.WorkspaceID.Int64)
+	require.NoError(t, err)
+	require.NotNil(t, assembled)
+	assert.Contains(t, assembled.Prompt, "处理 登录失败 (每日巡检)")
+	assert.Contains(t, assembled.Prompt, "描述 每日巡检 / issue.created")
+	assert.Contains(t, assembled.Prompt, "修复 登录超时，触发=manual/cron:slot-1")
+	assert.Contains(t, assembled.Prompt, "按 P0 优先级执行")
+}
+
+func TestBotAutomationAction_CreateTerminalTaskDoesNotStartAgent(t *testing.T) {
+	e := newBotAutomationTestEnv(t)
+	d := wireAutomationActions(t, e)
+	bot := e.newBot(t, e.owner1, "task-term-bot", func(in *service.CreateBotInput) {
+		in.DefaultProjectID = int64Ptr(e.p1.ID)
+	})
+	auto := e.createAuto(t, e.owner1, bot.ID, nil, "终端任务", "", `{}`,
+		`{"type":"create_task","task_type":"terminal","title":"手工执行","prompt":"不应发送","instructions":"仅展示"}`, nil)
+
+	res, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{})
+	require.NoError(t, err)
+	require.NotNil(t, res.Task)
+	assert.Equal(t, service.BotTaskTypeTerminal, res.Task.TaskType)
+	assert.Equal(t, service.BotTaskStatusQueued, res.Task.Status)
+	assert.Equal(t, 0, d.main.count(), "terminal tasks must never start an agent")
+	assert.Contains(t, res.Run.Details, `"agent_started":false`)
+	got, err := e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, res.Task.ID)
+	require.NoError(t, err)
+	assert.Contains(t, got.Metadata, `"prompt":"不应发送"`)
+	assert.Contains(t, got.Metadata, `"instructions":"仅展示"`)
+}
+
+func TestBotAutomationAction_CreateTaskBackflowsExecutionResult(t *testing.T) {
+	e := newBotAutomationTestEnv(t)
+	d := wireAutomationActions(t, e)
+	bot := e.newBot(t, e.owner1, "task-backflow-bot", func(in *service.CreateBotInput) {
+		in.DefaultProjectID = int64Ptr(e.p1.ID)
+	})
+	auto := e.createAuto(t, e.owner1, bot.ID, nil, "回传任务", "", `{}`,
+		`{"type":"create_task","task_type":"agent","title":"执行任务","prompt":"执行"}`, nil)
+
+	// Completion: real task status, tokens and actual cost flow back to the run.
+	res, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{
+		IdempotencyKey: "backflow-ok",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, res.Task)
+	require.True(t, res.Task.WorkspaceID.Valid)
+	e.autos.HandleEvent(e.ctx, event.OutputEvent{
+		Type:                event.EventAgentDone,
+		WorkspaceId:         res.Task.WorkspaceID.Int64,
+		Content:             "任务已完成",
+		CostUsd:             0.1234,
+		InputTokens:         1200,
+		OutputTokens:        300,
+		CacheCreationTokens: 10,
+		CacheReadTokens:     50,
+	})
+	run, err := e.autos.GetRun(e.ctx, e.owner1, bot.ID, auto.ID, res.Run.ID)
+	require.NoError(t, err)
+	assert.Equal(t, service.BotAutomationRunSuccess, run.Status)
+	assert.InDelta(t, 0.1234, run.CostUsd, 1e-9)
+	assert.Empty(t, run.Error)
+	assert.Contains(t, run.Details, `"task_status":"done"`)
+	assert.Contains(t, run.Details, `"input_tokens":1200`)
+	assert.Contains(t, run.Details, `"output_tokens":300`)
+	assert.Contains(t, run.Details, `"task_result_preview":"任务已完成"`)
+	task, err := e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, res.Task.ID)
+	require.NoError(t, err)
+	assert.Equal(t, service.BotTaskStatusDone, task.Status)
+
+	// Failure: status becomes failed and the real failure reason is recorded.
+	res2, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{
+		IdempotencyKey: "backflow-fail",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, res2.Task)
+	require.True(t, res2.Task.WorkspaceID.Valid)
+	e.autos.HandleEvent(e.ctx, event.OutputEvent{
+		Type:         event.EventAgentFailed,
+		WorkspaceId:  res2.Task.WorkspaceID.Int64,
+		Content:      "upstream 500: model unavailable",
+		CostUsd:      0.005,
+		InputTokens:  100,
+		OutputTokens: 5,
+	})
+	run2, err := e.autos.GetRun(e.ctx, e.owner1, bot.ID, auto.ID, res2.Run.ID)
+	require.NoError(t, err)
+	assert.Equal(t, service.BotAutomationRunFailed, run2.Status)
+	assert.Contains(t, run2.Error, "upstream 500: model unavailable")
+	assert.InDelta(t, 0.005, run2.CostUsd, 1e-9)
+	assert.Contains(t, run2.Details, `"task_status":"failed"`)
+	assert.Contains(t, run2.Details, `"task_error":"upstream 500: model unavailable"`)
+	task2, err := e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, res2.Task.ID)
+	require.NoError(t, err)
+	assert.Equal(t, service.BotTaskStatusFailed, task2.Status)
+
+	// Launch failure is recorded on the run with the task still linked.
+	d.main.err = errors.New("agent session unavailable")
+	_, err = e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{
+		IdempotencyKey: "backflow-launch-fail",
+	})
+	require.Error(t, err)
+	var execErr *service.BotAutomationExecutionError
+	require.True(t, errors.As(err, &execErr))
+	assert.Equal(t, service.BotAutomationRunFailed, execErr.Run.Status)
+	assert.Contains(t, execErr.Run.Error, "agent session unavailable")
+	require.True(t, execErr.Run.TaskID.Valid)
+	failedTask, err := e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, execErr.Run.TaskID.Int64)
+	require.NoError(t, err)
+	assert.Equal(t, service.BotTaskStatusFailed, failedTask.Status)
 }

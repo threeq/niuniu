@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/niuniu-dev/niuniu/internal/event"
@@ -26,6 +28,7 @@ var (
 	ErrBotAutomationConnectorUnavailable = errors.New("connector service unavailable for bot automation")
 	ErrBotAutomationAssetsUnavailable    = errors.New("bot asset service unavailable for automation")
 	ErrBotAutomationApprovalPending      = errors.New("bot automation action requires approval before it can run")
+	ErrBotAutomationDelivererUnavailable = errors.New("agent deliverer unavailable for bot automation task")
 )
 
 // BotAutomationIMTarget narrows an IM delivery to a channel and/or chat. Zero
@@ -139,18 +142,8 @@ func (s *BotAutomationService) executeAutomationAction(
 ) (botAutomationActionResult, error) {
 	switch spec.Type {
 	case BotAutomationActionCreateTask:
-		task, err := s.executeCreateTaskAction(ctx, auto, owner, bot, projectID, run, spec, in)
-		if err != nil {
-			return botAutomationActionResult{}, err
-		}
-		return botAutomationActionResult{
-			Task: task,
-			Details: map[string]any{
-				"task_id":   task.ID,
-				"task_type": task.TaskType,
-				"title":     task.Title,
-			},
-		}, nil
+		task, details, err := s.executeCreateTaskAction(ctx, auto, owner, bot, projectID, run, spec, in)
+		return botAutomationActionResult{Task: task, Details: details}, err
 	case BotAutomationActionSendMainMessage:
 		return s.executeSendMainMessageAction(ctx, auto, owner, bot, projectID, run, spec, in)
 	case BotAutomationActionSendIMNotification:
@@ -783,12 +776,68 @@ func skillContentFromDecision(decision BotSkillCallDecision) string {
 	return decision.Skill.Content
 }
 
+var botAutomationTemplateVarRe = regexp.MustCompile(`\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}`)
+
 func renderBotAutomationTemplate(tmpl string, auto store.BotAutomation, in TriggerBotAutomationInput, input map[string]any) string {
-	title := renderBotAutomationTitle(tmpl, auto, in)
-	for k, v := range input {
-		title = strings.ReplaceAll(title, "{{input."+k+"}}", stringifyAutomationInputValue(v))
+	return botAutomationTemplateVarRe.ReplaceAllStringFunc(tmpl, func(match string) string {
+		key := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(match, "{{"), "}}"))
+		if value, ok := resolveBotAutomationTemplateVar(key, auto, in, input); ok {
+			return value
+		}
+		return match
+	})
+}
+
+func resolveBotAutomationTemplateVar(key string, auto store.BotAutomation, in TriggerBotAutomationInput, input map[string]any) (string, bool) {
+	switch key {
+	case "automation.id":
+		return strconv.FormatInt(auto.ID, 10), true
+	case "automation.name":
+		return auto.Name, true
+	case "event.kind":
+		return in.EventKind, true
+	case "event.source_ref":
+		return in.EventSourceRef, true
+	case "trigger.type":
+		return in.TriggerType, true
+	case "trigger.ref":
+		return in.TriggerRef, true
 	}
-	return title
+	if rest, ok := strings.CutPrefix(key, "payload."); ok {
+		if value, found := lookupAutomationTemplateMap(in.EventPayload, rest); found {
+			return value, true
+		}
+		return "", false
+	}
+	if rest, ok := strings.CutPrefix(key, "input."); ok {
+		if value, found := lookupAutomationTemplateMap(input, rest); found {
+			return value, true
+		}
+		return "", false
+	}
+	return "", false
+}
+
+func lookupAutomationTemplateMap(values map[string]any, path string) (string, bool) {
+	if len(values) == 0 || path == "" {
+		return "", false
+	}
+	if v, ok := values[path]; ok {
+		return stringifyAutomationInputValue(v), true
+	}
+	var current any = values
+	for _, part := range strings.Split(path, ".") {
+		obj, ok := current.(map[string]any)
+		if !ok {
+			return "", false
+		}
+		v, ok := obj[part]
+		if !ok {
+			return "", false
+		}
+		current = v
+	}
+	return stringifyAutomationInputValue(current), true
 }
 
 func stringifyAutomationInputValue(v any) string {
