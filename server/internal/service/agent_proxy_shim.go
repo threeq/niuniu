@@ -160,6 +160,10 @@ func (p *proxyShim) Deliver(ctx context.Context, workspaceID int64, workDir, con
 	return p.inner.Deliver(ctx, workspaceID, workDir, content, attachments)
 }
 
+func (p *proxyShim) RecordWorkspaceProvenance(ctx context.Context, workspaceID int64, sourceType, sourceRef string) error {
+	return p.inner.RecordWorkspaceProvenance(ctx, workspaceID, sourceType, sourceRef)
+}
+
 // employeeAnalyzer is the production EmployeeAnalyzer (issue #664): it asks a
 // one-shot CLI subprocess to judge a chat transcript.
 //

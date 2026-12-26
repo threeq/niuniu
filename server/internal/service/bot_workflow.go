@@ -1112,8 +1112,9 @@ func (e *wfExec) executeNestedSkillStep(ctx *botWorkflowRenderContext, step *Bot
 	if stepInput == nil && len(step.Input) > 0 {
 		stepInput = renderBotWorkflowTemplateMap(step.Input, ctx)
 	}
+	sourceType, _ := e.provenance()
 	asset, version, auditID, err := e.s.authorizeAutomationSkillForRun(e.ctx, e.auto, e.owner, e.bot, e.projectID, e.run,
-		skillKey, stepInput, fmt.Sprintf("automation_run:%d:step:%s", e.run.ID, key))
+		skillKey, stepInput, fmt.Sprintf("automation_run:%d:step:%s", e.run.ID, key), sourceType)
 	if err != nil {
 		return res, err
 	}
@@ -1181,10 +1182,11 @@ func (e *wfExec) invokeTool(key, tool, operation string, input map[string]any, s
 	}
 	var auditID int64
 	if e.s.policy != nil {
+		sourceType, _ := e.provenance()
 		dec, err := e.s.policy.EvaluateToolCall(e.ctx, BotToolCallRequest{
 			Owner: e.owner, BotID: e.bot.ID, ProjectID: e.projectID,
 			Tool: tool, Operation: operation, Input: input,
-			SourceType: BotAssetSourceAutomationFeedback,
+			SourceType: sourceType,
 			TriggerRef: fmt.Sprintf("automation_run:%d:step:%s", e.run.ID, key),
 			RunID:      e.run.ID, Actor: BotAssetActorBot,
 		})
@@ -1337,6 +1339,7 @@ func (s *BotAutomationService) authorizeAutomationSkillForRun(
 	skillKey string,
 	input map[string]any,
 	triggerRef string,
+	sourceType string,
 ) (*store.BotAsset, int64, int64, error) {
 	if triggerRef == "" {
 		triggerRef = fmt.Sprintf("automation_run:%d", run.ID)
@@ -1344,7 +1347,7 @@ func (s *BotAutomationService) authorizeAutomationSkillForRun(
 	if s.policy != nil {
 		decision, perr := s.policy.EvaluateSkillCall(ctx, BotSkillCallRequest{
 			Owner: owner, BotID: bot.ID, ProjectID: projectID, SkillKey: skillKey,
-			Input: input, SourceType: BotAssetSourceAutomationFeedback,
+			Input: input, SourceType: sourceType,
 			TriggerRef: triggerRef, RunID: run.ID, Actor: BotAssetActorBot,
 		})
 		if perr != nil {
@@ -1600,8 +1603,13 @@ func lastSuccessfulStepKey(spec *BotWorkflowSpec, prefix string, states map[stri
 	return ""
 }
 
+func (e *wfExec) provenance() (string, string) {
+	return automationTriggerProvenance(e.run, e.trigger)
+}
+
 func (e *wfExec) deliverLegacySkill(rendered string) (map[string]any, error) {
-	wsID, queued, queueID, err := e.s.deliverToMainConversation(e.ctx, e.owner, e.bot.ID, rendered)
+	sourceType, sourceRef := e.provenance()
+	wsID, queued, queueID, err := e.s.deliverToMainConversation(e.ctx, e.owner, e.bot.ID, rendered, sourceType, sourceRef)
 	if err != nil {
 		return nil, err
 	}
@@ -1902,8 +1910,9 @@ func (s *BotAutomationService) executeCallSkillAction(
 	if input == nil {
 		input = map[string]any{}
 	}
+	sourceType, _ := automationTriggerProvenance(run, in)
 	asset, version, auditID, err := s.authorizeAutomationSkillForRun(ctx, auto, owner, bot, run.ProjectID.Int64, run,
-		spec.SkillKey, input, fmt.Sprintf("automation_run:%d", run.ID))
+		spec.SkillKey, input, fmt.Sprintf("automation_run:%d", run.ID), sourceType)
 	if err != nil {
 		return botAutomationActionResult{}, err
 	}

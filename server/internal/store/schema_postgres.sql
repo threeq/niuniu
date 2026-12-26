@@ -2901,6 +2901,15 @@ CREATE TABLE IF NOT EXISTS bot_safety_controls (
 );
 CREATE INDEX IF NOT EXISTS idx_bot_safety_controls_owner ON bot_safety_controls(owner_type, owner_id);
 
+-- Server-observed trigger provenance for a workspace. Mirrors the SQLite DDL
+-- in schema.sql; written by inbound delivery paths and never by agent fields.
+CREATE TABLE IF NOT EXISTS bot_workspace_provenance (
+    workspace_id BIGINT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+    source_type  TEXT NOT NULL DEFAULT '',
+    source_ref   TEXT NOT NULL DEFAULT '',
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Audit rows are append-only: UPDATE is always rejected and a direct DELETE is
 -- rejected while the owning Bot exists. Cascade cleanup on Bot deletion still
 -- succeeds because the parent row is already gone when the child rows go.

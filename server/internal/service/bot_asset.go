@@ -1357,7 +1357,9 @@ func (s *BotAssetService) BotAssetDigest(ctx context.Context, owner OwnerRef, bo
 
 // WorkspaceSelfModifyInput is the MCP/conversation entry to Bot
 // self-modification. The Bot and Owner are derived server-side from the
-// authenticated workspace (never from the request body).
+// authenticated workspace (never from the request body). SourceType is an
+// optional caller hint that can only add restriction (an untrusted value is
+// honoured); trust is decided from server-observed workspace provenance.
 type WorkspaceSelfModifyInput struct {
 	WorkspaceID int64
 	Kind        string
@@ -1396,14 +1398,20 @@ func (s *BotAssetService) SelfModifyFromWorkspace(ctx context.Context, in Worksp
 	if bot.OwnerType != ws.OwnerType || bot.OwnerID != ws.OwnerID {
 		return BotAssetModifyResult{}, ErrBotAssetInvalidContext
 	}
-	sourceType := strings.TrimSpace(in.SourceType)
-	if sourceType == "" {
-		sourceType = BotAssetSourceUserMessage
+	derivedSource, _ := s.DeriveWorkspaceSource(ctx, in.WorkspaceID)
+	sourceType, serr := resolveSelfModifySource(derivedSource, in.SourceType)
+	if serr != nil {
+		return BotAssetModifyResult{}, serr
+	}
+	var runID int64
+	if task, terr := s.q.GetBotTaskByWorkspace(ctx, wsRef); terr == nil && task.BotRunID.Valid {
+		runID = task.BotRunID.Int64
 	}
 	return s.SelfModify(ctx, SelfModifyBotAssetInput{
 		Context: BotAssetModifyContext{
 			Owner:       OwnerRef{Type: bot.OwnerType, ID: bot.OwnerID},
 			BotID:       bot.ID,
+			RunID:       runID,
 			TriggerType: "mcp_workspace",
 			TriggerRef:  fmt.Sprintf("workspace:%d", in.WorkspaceID),
 			SourceType:  sourceType,

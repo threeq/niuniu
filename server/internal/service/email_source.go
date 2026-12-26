@@ -768,6 +768,10 @@ func (s *EmailSourceService) deliver(ctx context.Context, workspaceID int64, t i
 	}
 	if _, _, err := d.Deliver(ctx, workspaceID, ws.Path, emailDeliveryText(t), ""); err != nil {
 		slog.Warn("email intake: deliver failed", "workspace", workspaceID, "error", err)
+		return
+	}
+	if rerr := recordBotWorkspaceProvenance(ctx, s.db, workspaceID, BotAssetSourceExternalEmail, t.SourceRef); rerr != nil {
+		slog.Warn("email intake: record workspace provenance failed", "workspace", workspaceID, "error", rerr)
 	}
 }
 

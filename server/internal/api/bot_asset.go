@@ -1,6 +1,7 @@
 package api
 
 import (
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -669,6 +670,12 @@ func (h *BotHandler) InternalSelfModify(c *gin.Context) {
 			"internal context is not bound to this bot")
 		return
 	}
+	// Trusted internal path: provenance comes from the signed context token and
+	// is recorded in the append-only asset audit trail by SelfModify.
+	slog.Info("bot asset: verified internal self-modify context",
+		"bot_id", botID, "owner_type", modCtx.Owner.Type, "owner_id", modCtx.Owner.ID,
+		"run_id", modCtx.RunID, "trigger_type", modCtx.TriggerType,
+		"trigger_ref", modCtx.TriggerRef, "source_type", modCtx.SourceType)
 	var req internalSelfModifyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		BadRequest(c, err.Error())
@@ -701,14 +708,15 @@ type mcpBotAssetModifyRequest struct {
 	Patch       map[string]any             `json:"patch" binding:"required"`
 	BaseVersion *int64                     `json:"base_version"`
 	EvalCases   []service.BotAssetEvalCase `json:"eval_cases"`
-	SourceType  string                     `json:"source_type"`
 }
 
 // MCPBotAssetSelfModify POST /mcp/workspaces/:id/bot/assets/modify
 // Conversation-facing entry: the MCP bearer token authenticates the workspace,
 // and Bot/Owner are derived server-side from that workspace. The request body
-// cannot choose the Bot, Owner or target path; policy gating, size/rate limits,
-// escalation checks, versioning, eval and audit all run in BotAssetService.
+// cannot choose the Bot, Owner, target path or provenance source; source trust
+// is derived from server-observed workspace provenance. Policy gating,
+// size/rate limits, escalation checks, versioning, eval and audit all run in
+// BotAssetService.
 func (h *BotHandler) MCPBotAssetSelfModify(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -735,7 +743,6 @@ func (h *BotHandler) MCPBotAssetSelfModify(c *gin.Context) {
 		Patch:       req.Patch,
 		BaseVersion: req.BaseVersion,
 		EvalCases:   req.EvalCases,
-		SourceType:  req.SourceType,
 	})
 	if err != nil {
 		writeBotError(c, err)

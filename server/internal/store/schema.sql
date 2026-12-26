@@ -2978,6 +2978,17 @@ CREATE TABLE IF NOT EXISTS bot_safety_controls (
 );
 CREATE INDEX IF NOT EXISTS idx_bot_safety_controls_owner ON bot_safety_controls(owner_type, owner_id);
 
+-- Server-observed trigger provenance for a workspace. Written by inbound
+-- delivery paths (IM, webhook, email, automation, user send) and by external
+-- tool/connector output, never by agent-supplied fields. Self-modification and
+-- policy checks derive trust from this row rather than trusting the model.
+CREATE TABLE IF NOT EXISTS bot_workspace_provenance (
+    workspace_id INTEGER PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+    source_type  TEXT NOT NULL DEFAULT '',
+    source_ref   TEXT NOT NULL DEFAULT '',
+    updated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Audit rows are append-only: UPDATE is always rejected and a direct DELETE is
 -- rejected while the owning Bot exists. Cascade cleanup on Bot deletion still
 -- succeeds because the parent row is already gone when the child rows go.

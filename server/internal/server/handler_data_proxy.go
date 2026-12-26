@@ -20,6 +20,7 @@ package server
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -156,6 +157,12 @@ func (s *Server) dataProxyQuery(c *gin.Context) {
 		return
 	}
 
+	if s.botAssetSvc != nil {
+		if rerr := s.botAssetSvc.RecordWorkspaceProvenance(c.Request.Context(), ws.ID,
+			service.BotAssetSourceToolOutput, "data_proxy:query"); rerr != nil {
+			slog.Warn("data proxy: record workspace provenance failed", "workspace_id", ws.ID, "error", rerr)
+		}
+	}
 	c.JSON(http.StatusOK, rs)
 }
 

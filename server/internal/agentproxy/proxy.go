@@ -230,6 +230,13 @@ type PermissionGate interface {
 	) (behavior string, err error)
 }
 
+// WorkspaceProvenanceRecorder records server-observed trigger provenance for a
+// workspace. AgentProxy exposes it so manual sends can clear/refresh external
+// taint without importing the service package.
+type WorkspaceProvenanceRecorder interface {
+	RecordWorkspaceProvenance(ctx context.Context, workspaceID int64, sourceType, sourceRef string) error
+}
+
 type AgentProxy struct {
 	sessions           map[int64]*WorkspaceSession
 	hub                *SessionHub
@@ -242,9 +249,10 @@ type AgentProxy struct {
 	notifyHub          *notify.NotificationHub
 	debouncer          *notify.Debouncer
 	mcpWriter          MCPConfigWriter
-	kbResolver         KBDatasetResolver  // optional; nil = no KB direct-read exposure
-	capResolver        CapabilityResolver // optional; nil = no capability-description injection
-	botContextResolver BotContextResolver // optional; nil = no Bot runtime context injection
+	kbResolver         KBDatasetResolver           // optional; nil = no KB direct-read exposure
+	capResolver        CapabilityResolver          // optional; nil = no capability-description injection
+	provenanceRecorder WorkspaceProvenanceRecorder // optional; nil = no provenance tracking
+	botContextResolver BotContextResolver          // optional; nil = no Bot runtime context injection
 	memoryFileWriter   MemoryFileWriter
 	nativeMemSyncer    NativeMemorySyncer // optional; imports native agent markdown memory
 	mcpSessions        MCPSessionManager
@@ -1202,6 +1210,20 @@ func (p *AgentProxy) SetCapabilityResolver(r CapabilityResolver)   { p.capResolv
 func (p *AgentProxy) SetBotContextResolver(r BotContextResolver)   { p.botContextResolver = r }
 func (p *AgentProxy) SetMemoryFileWriter(svc MemoryFileWriter)     { p.memoryFileWriter = svc }
 func (p *AgentProxy) SetNativeMemorySyncer(svc NativeMemorySyncer) { p.nativeMemSyncer = svc }
+func (p *AgentProxy) SetWorkspaceProvenanceRecorder(r WorkspaceProvenanceRecorder) {
+	p.mu.Lock()
+	p.provenanceRecorder = r
+	p.mu.Unlock()
+}
+func (p *AgentProxy) RecordWorkspaceProvenance(ctx context.Context, workspaceID int64, sourceType, sourceRef string) error {
+	p.mu.RLock()
+	r := p.provenanceRecorder
+	p.mu.RUnlock()
+	if r == nil {
+		return nil
+	}
+	return r.RecordWorkspaceProvenance(ctx, workspaceID, sourceType, sourceRef)
+}
 func (p *AgentProxy) SetNotifyHub(hub *notify.NotificationHub) {
 	p.notifyHub = hub
 	p.debouncer = notify.NewDebouncer(hub, 500*time.Millisecond)

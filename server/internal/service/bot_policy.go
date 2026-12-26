@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode"
@@ -990,27 +991,43 @@ func (s *BotPolicyService) resolveBotByWorkspace(ctx context.Context, workspaceI
 }
 
 // InvokeConnectorForWorkspace authorizes and invokes a connector call from an
-// authenticated Bot workspace. SourceType defaults to "mcp_workspace"; callers
-// must mark external content with an external source type so it stays data-only.
+// authenticated Bot workspace. Provenance is derived server-side from the
+// workspace's observed trigger source; a caller-supplied untrusted source is
+// honoured as additional restriction but a trusted report cannot downgrade it.
 func (s *BotPolicyService) InvokeConnectorForWorkspace(ctx context.Context, in WorkspaceBotConnectorCallInput) (BotConnectorCallResult, error) {
 	owner, bot, err := s.resolveBotByWorkspace(ctx, in.WorkspaceID)
 	if err != nil {
 		return BotConnectorCallResult{Status: BotPolicyStatusDenied}, err
 	}
-	sourceType := strings.TrimSpace(in.SourceType)
-	if sourceType == "" {
-		sourceType = "mcp_workspace"
+	derived, provenanceRef := deriveBotWorkspaceSource(ctx, s.q, s.db, in.WorkspaceID)
+	sourceType, serr := resolveSelfModifySource(derived, in.SourceType)
+	if serr != nil {
+		return BotConnectorCallResult{Status: BotPolicyStatusDenied}, serr
 	}
 	triggerRef := strings.TrimSpace(in.TriggerRef)
 	if triggerRef == "" {
 		triggerRef = fmt.Sprintf("workspace:%d", in.WorkspaceID)
+		if strings.TrimSpace(provenanceRef) != "" && provenanceRef != triggerRef {
+			triggerRef = fmt.Sprintf("workspace:%d:%s", in.WorkspaceID, provenanceRef)
+		}
 	}
-	return s.InvokeConnector(ctx, BotConnectorCallRequest{
+	res, err := s.InvokeConnector(ctx, BotConnectorCallRequest{
 		Owner: owner, BotID: bot.ID, ProjectID: in.ProjectID,
 		Connector: in.Connector, Operation: in.Operation, Input: in.Input,
 		SourceType: sourceType, TriggerRef: triggerRef, IdempotencyKey: in.IdempotencyKey,
 		ApprovalRequestID: in.ApprovalRequestID, Actor: BotAssetActorBot,
 	})
+	if err != nil {
+		return res, err
+	}
+	if res.Output != nil && res.Status == BotPolicyStatusAllowed {
+		if rerr := recordBotWorkspaceProvenance(ctx, s.db, in.WorkspaceID, BotAssetSourceToolOutput,
+			fmt.Sprintf("connector:%s:%s", in.Connector, in.Operation)); rerr != nil {
+			slog.Warn("bot policy: record connector output provenance failed",
+				"workspace_id", in.WorkspaceID, "error", rerr)
+		}
+	}
+	return res, nil
 }
 
 // WrapBotExternalContentAsData wraps arbitrary external content in the
