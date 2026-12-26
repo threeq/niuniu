@@ -144,16 +144,6 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
         )}
         data-testid="bot-right-rail"
       >
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="mb-1 flex h-8 w-8 items-center justify-center">
-              <BotAvatar bot={bot} />
-            </span>
-          </TooltipTrigger>
-          <TooltipContent side="left" className="text-xs">
-            {bot.name}
-          </TooltipContent>
-        </Tooltip>
         {navItems.map(({ id, icon: Icon, labelKey }) => (
           <Tooltip key={id}>
             <TooltipTrigger asChild>
