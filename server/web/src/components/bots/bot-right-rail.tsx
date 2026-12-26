@@ -58,6 +58,7 @@ import { BotStatsPanel } from './bot-stats-panel';
 import { BotEvaluationPanel } from './bot-evaluation-panel';
 import { BotSecurityPanel } from './bot-security-panel';
 import { CreateBotTaskDialog } from './create-bot-task-dialog';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 type RailPanel =
   | 'overview'
@@ -132,7 +133,8 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
   ];
 
   return (
-    <>
+    <TooltipProvider delayDuration={150}>
+      <>
       <div
         className={cn(
           embedded
@@ -142,23 +144,35 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
         )}
         data-testid="bot-right-rail"
       >
-        <span className="mb-1 flex h-8 w-8 items-center justify-center" title={bot.name}>
-          <BotAvatar bot={bot} />
-        </span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="mb-1 flex h-8 w-8 items-center justify-center">
+              <BotAvatar bot={bot} />
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="left" className="text-xs">
+            {bot.name}
+          </TooltipContent>
+        </Tooltip>
         {navItems.map(({ id, icon: Icon, labelKey }) => (
-          <Button
-            key={id}
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={t(labelKey)}
-            aria-pressed={panel === id}
-            title={t(labelKey)}
-            className={cn(railButtonClass, panel === id && 'bg-brand-soft text-brand')}
-            onClick={() => setPanel(id)}
-          >
-            <Icon className="h-4 w-4" aria-hidden="true" />
-          </Button>
+          <Tooltip key={id}>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t(labelKey)}
+                aria-pressed={panel === id}
+                className={cn(railButtonClass, panel === id && 'bg-brand-soft text-brand')}
+                onClick={() => setPanel(id)}
+              >
+                <Icon className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="left" className="text-xs">
+              {t(labelKey)}
+            </TooltipContent>
+          </Tooltip>
         ))}
       </div>
 
@@ -517,6 +531,7 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+      </>
+    </TooltipProvider>
   );
 }
