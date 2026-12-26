@@ -52,12 +52,16 @@ var allowedBotSkillJSONKeys = map[string]bool{
 	"steps":        true,
 	"inputs":       true,
 	"outputs":      true,
+	"output":       true,
 	"examples":     true,
 	"tags":         true,
 	"version":      true,
 	"metadata":     true,
 	"notes":        true,
 	"parameters":   true,
+	"retry":        true,
+	"max_steps":    true,
+	"key":          true,
 }
 
 // BotSkillValidationResult is the outcome of structural + policy validation of
@@ -139,10 +143,18 @@ func analyzeBotSkillContent(content string) BotSkillValidationResult {
 							addErr(fmt.Sprintf("steps[%d] must not be empty", i))
 						}
 					case map[string]any:
-						action, _ := step["action"].(string)
-						instr, _ := step["instruction"].(string)
-						desc, _ := step["description"].(string)
-						if strings.TrimSpace(action+instr+desc) == "" {
+						fields := []string{}
+						for _, key := range []string{"action", "instruction", "prompt", "content", "description",
+							"type", "kind", "tool", "connector", "operation", "skill_key", "skill", "wait",
+							"duration", "until", "event", "sub_workflow", "workflow", "steps", "output"} {
+							if v, ok := step[key].(string); ok && strings.TrimSpace(v) != "" {
+								fields = append(fields, v)
+							}
+							if _, ok := step[key]; ok && (key == "sub_workflow" || key == "workflow" || key == "steps") {
+								fields = append(fields, key)
+							}
+						}
+						if len(fields) == 0 {
 							addErr(fmt.Sprintf("steps[%d] must describe an action", i))
 						}
 					default:
@@ -501,11 +513,8 @@ func (s *BotSkillService) TestSkill(ctx context.Context, owner OwnerRef, botID, 
 }
 
 func renderBotSkillTemplate(content string, input map[string]any) string {
-	out := content
-	for k, v := range input {
-		out = strings.ReplaceAll(out, "{{input."+k+"}}", stringifyAutomationInputValue(v))
-	}
-	return out
+	ctx := &botWorkflowRenderContext{input: input}
+	return renderBotWorkflowTemplateString(content, ctx)
 }
 
 func (s *BotSkillService) SetSkillEnabled(ctx context.Context, owner OwnerRef, botID, skillID int64, enabled bool) (store.BotAsset, error) {

@@ -85,6 +85,11 @@ Ops Bot 相关表与入口已硬删除（`ops_bots` 等五张表与 `im_bot_chat
 - 动作：`create_task`（Agent/Terminal）、`send_main_message`、`send_im_notification`、`send_im_approval`、`call_skill`、`call_connector`、`update_ops_draft`。能力调用受 `allowed_tools` / `allowed_connectors` 与 Connector 授权约束，未授权返回 `403 BOT_AUTOMATION_CAPABILITY_DENIED` 并记 blocked run。
 - 约束：目标项目无法解析时阻断并给出 `hint`（`BOT_AUTOMATION_NO_PROJECT`）；频率 / 并发 / 预算限制对应 `rate_limited` / `concurrency_limited` / `budget_exceeded`；启用 / 停用 / 全部停止（`POST /api/bots/:id/automations/stop-all`）。
 - 自动化创建的任务进入 Bot 任务列表，`source=automation`，`source_ref=automation_run:<id>`。
+- 工作流动作：`action_spec: {"type":"workflow","steps":[...]}`（也接受 `multi_step` / `pipeline` / 仅 `steps`）。
+  - 步骤字段：`id`、`needs`（默认顺序依赖上一步，`needs: []` 表示根步骤）、`when`（条件表达式，支持 `steps.<id>.output` / `input.*` / `payload.*` / `== != > >= < <= contains in && || !`）、`action`（嵌套标准动作）或内联 `type`、`wait`（时长 / `seconds` / `until` / `event`）、`retry`（`max_attempts` / `max_retries`、`backoff: fixed|linear|exponential`、`initial_delay_ms` / `max_delay_ms`）、`on_success` / `on_failure`、`branches`（`when` + `next`）、`sub_workflow`（内联子工作流）、`outputs` / `output`、`continue_on_error`、`idempotency_key`。
+  - 持久化：`bot_workflow_runs` 保存规范化的 `spec`、`input`、`outputs`、`state`、`status`、`wake_at`、`resume_token`；`bot_workflow_steps` 保存每步 checkpoint（`status` / `attempt` / `output` / `error` / `next_attempt_at` / `wake_at`）。步骤状态为 `pending` / `running` / `waiting` / `waiting_retry` / `success` / `failed` / `skipped` / `blocked`。
+  - 查询 / 恢复：`GET /api/bots/:id/workflow-runs`、`GET /api/bots/:id/workflow-runs/:workflowRunId`、`POST /api/bots/:id/workflow-runs/:workflowRunId/resume`（body 可带 `force` / `event` / `resume_token` / `payload`）；便捷入口 `GET /api/bots/:id/automations/:automationId/runs/:runId/workflow` 与 `POST .../runs/:runId/resume`。等待/重试期间自动化 run 保持 `running`，到期后可由恢复接口或后台 `ResumeDueWorkflows` 推进。
+  - 幂等与安全：已成功 / 跳过的步骤在恢复时不会重复执行；步骤级 `idempotency_key` 原样传给 Connector / Tool 调用；恢复前重新校验 Bot 状态与 Owner Kill switch，暂停或命中 Kill switch 时阻断并记审计。
 
 ### 2.7 IM 绑定
 
@@ -100,6 +105,7 @@ Ops Bot 相关表与入口已硬删除（`ops_bots` 等五张表与 `im_bot_chat
 - 调用：`POST /api/bots/:id/connector-call`，敏感操作（写 / 删除 / 凭据 / 配置变更等，或 `approval_mode=always`）进入审批（`202 pending_approval`）；未授权操作 `403 BOT_POLICY_DENIED`；审批请求 ID 不合法或重复使用返回 `403 BOT_APPROVAL_INVALID`；外部内容不能触发治理类操作（`BOT_POLICY_DENIED`）。工具调用：`POST /api/bots/:id/tool-call`。
 - 外部内容与工具结果统一包装为 untrusted data，按 key 与值模式脱敏（`[REDACTED]`），不进入系统指令或权限判断。
 - Skill：`/api/bots/:id/skills` 生命周期：创建、校验（`/validate`）、测试（`/test`，支持输入渲染与 eval_cases）、更新（版本自增）、版本列表（`/versions`）、回滚（`/rollback`）、启停（`/enable` / `/disable`）；调用 `POST /api/bots/:id/skill-call` 需 `allowed_tools` 授予 `skill:<key>`，项目作用域 Skill 需匹配 `project_id`。Bot 自建 Skill 同样走内部上下文与策略门禁，外部来源仅生成 pending 提案。
+- `call_skill` 执行：结构化 Skill（JSON 含 `steps` / `instructions` / `inputs` / `outputs`）不再只向主对话投递渲染文本，而是在工作流执行上下文中逐步执行：`instruction` 步骤渲染模板，`tool` 步骤经 `EvaluateToolCall` 策略门禁后调用工具执行器（未注入执行器时返回策略允许的结果信封），`connector` 步骤经 Connector 策略与授权调用，嵌套 `call_skill` 递归执行并做环路/深度限制；输入按 `inputs` 声明做必填 / 类型 / 枚举校验并补默认值，`outputs` 模板基于步骤输出渲染并持久化。Legacy 纯文本 Skill 仍按单步骤执行并保留向主对话投递的兼容行为。
 
 ## 3. 可观测性与应急
 

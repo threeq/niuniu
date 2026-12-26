@@ -29,6 +29,7 @@ const (
 	BotAutomationActionCallSOP            = "call_sop"
 	BotAutomationActionCallConnector      = "call_connector"
 	BotAutomationActionUpdateOpsDraft     = "update_ops_draft"
+	BotAutomationActionWorkflow           = "workflow"
 )
 
 var (
@@ -256,6 +257,16 @@ type BotActionSpec struct {
 	CostUSD           float64             `json:"cost_usd,omitempty"`
 	Limits            BotAutomationLimits `json:"limits,omitempty"`
 
+	// Workflow action fields (type=workflow). Steps are canonicalized during
+	// parsing/validation; Workflow is an accepted input shorthand.
+	Workflow *BotWorkflowSpec  `json:"workflow,omitempty"`
+	Steps    []BotWorkflowStep `json:"steps,omitempty"`
+	Inputs   BotWorkflowInputs `json:"inputs,omitempty"`
+	Outputs  map[string]any    `json:"outputs,omitempty"`
+	Retry    *BotWorkflowRetry `json:"retry,omitempty"`
+	MaxSteps int               `json:"max_steps,omitempty"`
+	Key      string            `json:"key,omitempty"`
+
 	MaxRunsPerHour   int     `json:"max_runs_per_hour,omitempty"`
 	MaxRunsPerDay    int     `json:"max_runs_per_day,omitempty"`
 	MaxConcurrency   int     `json:"max_concurrency,omitempty"`
@@ -282,6 +293,14 @@ func ParseBotActionSpec(raw string) (BotActionSpec, error) {
 func (s *BotActionSpec) normalize() error {
 	s.Type = strings.ToLower(strings.TrimSpace(s.Type))
 	switch s.Type {
+	case "workflow", "multi_step", "multi_step_workflow", "pipeline", "sequence":
+		s.Type = BotAutomationActionWorkflow
+	case "":
+		if len(s.Steps) > 0 || s.Workflow != nil {
+			s.Type = BotAutomationActionWorkflow
+		} else {
+			return fmt.Errorf("%w: action type is required", ErrBotAutomationInvalidAction)
+		}
 	case "create_agent_task", "agent_task":
 		s.Type = BotAutomationActionCreateTask
 		s.TaskType = BotTaskTypeAgent
@@ -318,8 +337,6 @@ func (s *BotActionSpec) normalize() error {
 		BotAutomationActionCallConnector,
 		BotAutomationActionUpdateOpsDraft:
 		// canonical type, validated below
-	case "":
-		return fmt.Errorf("%w: action type is required", ErrBotAutomationInvalidAction)
 	default:
 		return fmt.Errorf("%w: unsupported action type %q", ErrBotAutomationInvalidAction, s.Type)
 	}
@@ -402,6 +419,38 @@ func (s *BotActionSpec) normalize() error {
 		if len(s.Connector) > 128 || len(s.Operation) > 128 {
 			return fmt.Errorf("%w: connector or operation is too long", ErrBotAutomationInvalidAction)
 		}
+	case BotAutomationActionWorkflow:
+		var wf BotWorkflowSpec
+		if s.Workflow != nil {
+			wf = *s.Workflow
+			if len(wf.Steps) == 0 && len(s.Steps) > 0 {
+				wf.Steps = s.Steps
+			}
+		} else {
+			wf = BotWorkflowSpec{Key: s.Key, Name: s.Title, Steps: s.Steps, Inputs: s.Inputs, Outputs: s.Outputs, Retry: s.Retry, MaxSteps: s.MaxSteps}
+		}
+		if wf.Key == "" {
+			wf.Key = s.Key
+		}
+		if wf.MaxSteps == 0 && s.MaxSteps > 0 {
+			wf.MaxSteps = s.MaxSteps
+		}
+		if len(wf.Outputs) == 0 && len(s.Outputs) > 0 {
+			wf.Outputs = s.Outputs
+		}
+		if err := normalizeBotWorkflowSpec(&wf, 0); err != nil {
+			return fmt.Errorf("%w: %v", ErrBotAutomationInvalidAction, err)
+		}
+		s.Steps = wf.Steps
+		s.Workflow = nil
+		s.Key = wf.Key
+		if s.Title == "" {
+			s.Title = wf.Name
+		}
+		s.Inputs = wf.Inputs
+		s.Outputs = wf.Outputs
+		s.Retry = wf.Retry
+		s.MaxSteps = wf.MaxSteps
 	case BotAutomationActionUpdateOpsDraft:
 		if s.AssetKind == "" {
 			s.AssetKind = BotAssetKindAutomationDraft

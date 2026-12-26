@@ -17,6 +17,8 @@ var botSchemaTables = []string{
 	"bot_runs",
 	"bot_automations",
 	"bot_automation_runs",
+	"bot_workflow_runs",
+	"bot_workflow_steps",
 	"bot_memories",
 	"bot_chat_bindings",
 	"bot_connectors",
@@ -297,6 +299,7 @@ func TestBotSchemas_PostgresConstraints(t *testing.T) {
 	mustExec(`DELETE FROM bots WHERE id = 1`)
 	for _, table := range []string{
 		"bot_projects", "bot_tasks", "bot_runs", "bot_automations", "bot_automation_runs",
+		"bot_workflow_runs", "bot_workflow_steps",
 		"bot_memories", "bot_chat_bindings", "bot_connectors", "bot_assets",
 		"bot_asset_versions", "bot_audit_events", "bot_memory_versions",
 	} {

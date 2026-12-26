@@ -2725,6 +2725,70 @@ CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_bot_created ON bot_automation
 CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_owner ON bot_automation_runs(owner_type, owner_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_automation_runs_idempotency ON bot_automation_runs(automation_id, idempotency_key) WHERE idempotency_key <> '';
 
+-- Bot multi-step workflow runs and durable per-step checkpoints. A workflow run
+-- belongs to one automation run (or stands alone) and persists the normalized
+-- workflow definition, input/output and state so it can be queried, audited
+-- and resumed after a wait or retry without re-executing completed steps.
+CREATE TABLE IF NOT EXISTS bot_workflow_runs (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    automation_id     INTEGER DEFAULT NULL REFERENCES bot_automations(id) ON DELETE CASCADE,
+    automation_run_id INTEGER DEFAULT NULL REFERENCES bot_automation_runs(id) ON DELETE CASCADE,
+    bot_id            INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type        TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id          INTEGER NOT NULL DEFAULT 0,
+    project_id        INTEGER DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    task_id           INTEGER DEFAULT NULL REFERENCES bot_tasks(id) ON DELETE SET NULL,
+    workflow_key      TEXT NOT NULL DEFAULT '',
+    trigger_type      TEXT NOT NULL DEFAULT 'manual',
+    trigger_ref       TEXT NOT NULL DEFAULT '',
+    idempotency_key   TEXT NOT NULL DEFAULT '',
+    status            TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','running','waiting','waiting_retry','success','failed','blocked','cancelled')),
+    current_step_id   TEXT NOT NULL DEFAULT '',
+    wake_at           TIMESTAMP DEFAULT NULL,
+    resume_token      TEXT NOT NULL DEFAULT '',
+    input             TEXT NOT NULL DEFAULT '{}',
+    outputs           TEXT NOT NULL DEFAULT '{}',
+    spec              TEXT NOT NULL DEFAULT '{}',
+    state             TEXT NOT NULL DEFAULT '{}',
+    error             TEXT NOT NULL DEFAULT '',
+    hint              TEXT NOT NULL DEFAULT '',
+    cost_usd          REAL NOT NULL DEFAULT 0,
+    started_at        TIMESTAMP DEFAULT NULL,
+    finished_at       TIMESTAMP DEFAULT NULL,
+    created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_workflow_runs_automation_run ON bot_workflow_runs(automation_run_id);
+CREATE INDEX IF NOT EXISTS idx_bot_workflow_runs_bot_created ON bot_workflow_runs(bot_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_workflow_runs_owner ON bot_workflow_runs(owner_type, owner_id);
+CREATE INDEX IF NOT EXISTS idx_bot_workflow_runs_status_wake ON bot_workflow_runs(status, wake_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_workflow_runs_idempotency ON bot_workflow_runs(automation_id, idempotency_key) WHERE idempotency_key <> '';
+
+CREATE TABLE IF NOT EXISTS bot_workflow_steps (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    workflow_run_id INTEGER NOT NULL REFERENCES bot_workflow_runs(id) ON DELETE CASCADE,
+    step_id         TEXT NOT NULL,
+    name            TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','running','waiting','waiting_retry','success','failed','skipped','blocked')),
+    attempt         INTEGER NOT NULL DEFAULT 0,
+    max_attempts    INTEGER NOT NULL DEFAULT 1,
+    next_attempt_at TIMESTAMP DEFAULT NULL,
+    wake_at         TIMESTAMP DEFAULT NULL,
+    resume_token    TEXT NOT NULL DEFAULT '',
+    input           TEXT NOT NULL DEFAULT '{}',
+    output          TEXT NOT NULL DEFAULT '{}',
+    error           TEXT NOT NULL DEFAULT '',
+    hint            TEXT NOT NULL DEFAULT '',
+    details         TEXT NOT NULL DEFAULT '{}',
+    idempotency_key TEXT NOT NULL DEFAULT '',
+    started_at      TIMESTAMP DEFAULT NULL,
+    finished_at     TIMESTAMP DEFAULT NULL,
+    created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(workflow_run_id, step_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_workflow_steps_run_status ON bot_workflow_steps(workflow_run_id, status);
+
 -- Bot four-scope memory (design 2026-12-23 section 6 and 10.1). scope is one
 -- of bot / project / user / run; scope_id is 0 for bot scope, otherwise the
 -- project id, user id, or run id. Active retrieval excludes deleted,

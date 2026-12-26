@@ -841,6 +841,12 @@ func (s *Server) setupRoutes() {
 		bots.POST("/:id/automations/:automationId/trigger", s.botHandler.TriggerAutomation)
 		bots.GET("/:id/automations/:automationId/runs", s.botHandler.ListAutomationRuns)
 		bots.GET("/:id/automations/:automationId/runs/:runId", s.botHandler.GetAutomationRun)
+		bots.GET("/:id/automations/:automationId/runs/:runId/workflow", s.botHandler.GetAutomationRunWorkflow)
+		bots.POST("/:id/automations/:automationId/runs/:runId/resume", s.botHandler.ResumeAutomationRunWorkflow)
+		// Multi-step workflow runs: query state/checkpoints and resume waits/retries.
+		bots.GET("/:id/workflow-runs", s.botHandler.ListWorkflowRuns)
+		bots.GET("/:id/workflow-runs/:workflowRunId", s.botHandler.GetWorkflowRun)
+		bots.POST("/:id/workflow-runs/:workflowRunId/resume", s.botHandler.ResumeWorkflowRun)
 		// Connector bindings: Integration / MCP / credential proxy (Phase 4).
 		bots.GET("/:id/connectors", s.botHandler.ListConnectors)
 		bots.POST("/:id/connectors", s.botHandler.CreateConnector)
