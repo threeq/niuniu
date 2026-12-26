@@ -1,0 +1,4 @@
+=== RUN   TestInstructionFileForCLI
+--- PASS: TestInstructionFileForCLI (0.00s)
+PASS
+ok  	github.com/niuniu-dev/niuniu/internal/harness	0.001s

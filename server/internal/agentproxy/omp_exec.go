@@ -55,16 +55,24 @@ func (s *WorkspaceSession) runOMPBackendTurn(ctx context.Context, workDir, conte
 	}
 
 	var lastErr string
+	var reply strings.Builder
 	for ev := range ch {
 		s.mu.Lock()
 		s.lastActivityAt = time.Now() // steady output resets the watchdog clock
 		s.mu.Unlock()
+		if ev.Type == agentbackend.EventText {
+			reply.WriteString(ev.Text)
+		}
 		s.handleOMPEvent(ctx, ev, msgId)
 		if ev.Type == agentbackend.EventError {
 			lastErr = ev.Error
 		}
 	}
-	s.signalOMPTurnDone(ctx, msgId, lastErr != "", lastErr)
+	result := strings.TrimSpace(reply.String())
+	if lastErr != "" {
+		result = lastErr
+	}
+	s.signalOMPTurnDone(ctx, msgId, lastErr != "", result)
 	return nil
 }
 

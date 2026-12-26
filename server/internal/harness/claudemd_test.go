@@ -94,3 +94,21 @@ func TestRemoveLegacyHarnessSection(t *testing.T) {
 		t.Fatalf("removing the harness section clobbered user content:\n%s", got)
 	}
 }
+
+func TestInstructionFileForCLI(t *testing.T) {
+	cases := map[string]string{
+		"claude": "CLAUDE.md",
+		"codex":  "AGENTS.md",
+		"qwen":   "QWEN.md",
+		"omp":    "OMP.md",
+		"goose":  "GOOSE.md",
+		"cursor": "AGENTS.md",
+		"niuniu": "AGENTS.md",
+		"dsh":    "AGENTS.md",
+	}
+	for cli, want := range cases {
+		if got := instructionFileForCLI(cli); got != want {
+			t.Errorf("instructionFileForCLI(%q) = %q, want %q", cli, got, want)
+		}
+	}
+}

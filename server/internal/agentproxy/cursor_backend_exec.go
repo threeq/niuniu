@@ -63,18 +63,26 @@ func (s *WorkspaceSession) runCursorBackendTurn(ctx context.Context, workDir, co
 	}
 
 	var lastErr string
+	var reply strings.Builder
 	for ev := range ch {
 		s.mu.Lock()
 		s.lastActivityAt = time.Now() // steady output resets the watchdog clock
 		s.mu.Unlock()
 		// cursor 也走 ACP chunk 级 delta（与 niuniu 同构）——同样需要聚合落库，
 		// 否则历史消息逐词碎片化。
+		if ev.Type == agentbackend.EventText {
+			reply.WriteString(ev.Text)
+		}
 		s.handleNiuniuEvent(ctx, ev, msgId)
 		if ev.Type == agentbackend.EventError {
 			lastErr = ev.Error
 		}
 	}
-	s.signalGooseTurnDone(ctx, msgId, lastErr != "", lastErr)
+	result := strings.TrimSpace(reply.String())
+	if lastErr != "" {
+		result = lastErr
+	}
+	s.signalGooseTurnDone(ctx, msgId, lastErr != "", result)
 	return nil
 }
 

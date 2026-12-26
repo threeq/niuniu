@@ -767,6 +767,10 @@ const maxTransientStreamRetries = 2
 // error. Kept conservative: only patterns we have seen from real gateways and
 // the watchdog. Rate-limit rejections (429) are deliberately excluded — they
 // carry reset times and already have the provider-fallback path.
+func isBotContextUpdateNotice(content string) bool {
+	return strings.HasPrefix(strings.TrimSpace(content), "<!-- niuniu:bot-context-update -->")
+}
+
 func isTransientStreamError(result string) bool {
 	if result == "" {
 		return false
@@ -2013,16 +2017,8 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 	s.loopCacheCreationTokens = 0
 	s.loopCacheReadTokens = 0
 	s.mu.Unlock()
-	// A Bot asset change that landed while this session was idle is held on the
-	// session; prepend it to this turn so the model observes the new context
-	// even when the long-lived process is resumed without re-reading CLAUDE.md.
-	if notice := s.takePendingBotContextNotice(); notice != "" {
-		if strings.TrimSpace(content) != "" {
-			content = notice + "\n\n" + content
-		} else {
-			content = notice
-		}
-	}
+	// A pending Bot context notice is consumed inside Send (after the user
+	// message is persisted) so the stored user turn keeps the original text.
 	// A revoked/expired MCP session token would 401 every /mcp call this loop
 	// makes, and the backend reads the token from its config at spawn. Rotate it
 	// BEFORE this turn's spawn and recycle any reused long-lived backend (codex
@@ -2370,12 +2366,14 @@ func (s *WorkspaceSession) finalizeSendLoopTurn(ctx context.Context, isError boo
 		outputTokens := s.loopOutputTokens
 		cacheCreationTokens := s.loopCacheCreationTokens
 		cacheReadTokens := s.loopCacheReadTokens
+		turnUserMsgID := s.turnUserMsgId
 		s.mu.Unlock()
 		if isError || attention != "" {
 			s.eventBus.Publish(event.OutputEvent{
 				Type: event.EventAgentFailed, Content: result,
 				WorkspaceId: s.workspaceID, Ts: time.Now().UnixMilli(),
-				CostUsd: costUsd, InputTokens: inputTokens, OutputTokens: outputTokens,
+				TurnUserMsgId: turnUserMsgID,
+				CostUsd:       costUsd, InputTokens: inputTokens, OutputTokens: outputTokens,
 				CacheCreationTokens: cacheCreationTokens, CacheReadTokens: cacheReadTokens,
 			})
 		} else {
@@ -2390,7 +2388,8 @@ func (s *WorkspaceSession) finalizeSendLoopTurn(ctx context.Context, isError boo
 			s.eventBus.Publish(event.OutputEvent{
 				Type: event.EventAgentDone, Content: doneContent,
 				WorkspaceId: s.workspaceID, Ts: time.Now().UnixMilli(),
-				CostUsd: costUsd, InputTokens: inputTokens, OutputTokens: outputTokens,
+				TurnUserMsgId: turnUserMsgID,
+				CostUsd:       costUsd, InputTokens: inputTokens, OutputTokens: outputTokens,
 				CacheCreationTokens: cacheCreationTokens, CacheReadTokens: cacheReadTokens,
 			})
 		}
@@ -3525,7 +3524,14 @@ func (s *WorkspaceSession) handleEvent(ctx context.Context, ev ParsedEvent, msgI
 		// per-turn result state + turnDone are updated.
 		s.mu.Lock()
 		s.lastTurnError = ev.IsError
-		s.lastTurnResult = ev.Result
+		turnResult := ev.Result
+		if !ev.IsError && strings.TrimSpace(turnResult) == "" {
+			// Some adapters (codex app-server turn/completed) end the turn with an
+			// empty result while the assistant text arrived in earlier item events;
+			// keep downstream consumers (IM reply / Bot auto-memory) on the real text.
+			turnResult = s.joinedAssistantContent()
+		}
+		s.lastTurnResult = turnResult
 		ch := s.turnDone
 		s.mu.Unlock()
 		s.onTurnResult(ctx, ev.IsError)
@@ -3919,8 +3925,13 @@ func (s *WorkspaceSession) Send(ctx context.Context, workDir, content, attachmen
 	// chat as a "system" message so the UI renders it as an autohost notice rather
 	// than a "You" bubble; it also doesn't count as a user message (stats) or
 	// update "last user message".
+	// A Bot context update notice is a server-generated turn pushed into the
+	// queue by RefreshBotContext while the loop was busy; it must be persisted as
+	// a system turn so it never masquerades as user input (history, pin,
+	// user-message stats, last-user-message analysis / auto-memory).
+	systemTurn := autohostInjected || isBotContextUpdateNotice(content)
 	msgRole := "user"
-	if autohostInjected {
+	if systemTurn {
 		msgRole = "system"
 	}
 	s.mu.Lock()
@@ -3996,7 +4007,7 @@ func (s *WorkspaceSession) Send(ctx context.Context, workDir, content, attachmen
 	// Count user messages per workspace (survives /clear). All REAL user sends —
 	// fresh, queue-dequeued, scheduler, harness — funnel through here; auto-injected
 	// autohost prompts are not user messages and are excluded.
-	if !s.isTemporary && !autohostInjected {
+	if !s.isTemporary && !systemTurn {
 		if err := s.q.IncrWorkspaceStatsUserMessage(ctx, store.IncrWorkspaceStatsUserMessageParams{
 			WorkspaceID: s.workspaceID,
 			OwnerType:   s.ownerType,
@@ -4044,11 +4055,22 @@ func (s *WorkspaceSession) Send(ctx context.Context, workDir, content, attachmen
 	checked := s.driftChecked
 	sid := s.sessionId
 	recorder := s.sessionStateSvc
-	if !autohostInjected {
+	if !systemTurn {
 		s.lastUserMsgContent = content
 	}
 	s.mu.Unlock()
 	contentToSend := content
+	// A Bot asset change that landed while this session was idle is held on the
+	// session; prepend it to the outgoing turn so the model observes the new
+	// context even when the long-lived process is resumed without re-reading
+	// CLAUDE.md. It must not be persisted as part of the user message row.
+	if notice := s.takePendingBotContextNotice(); notice != "" {
+		if strings.TrimSpace(contentToSend) != "" {
+			contentToSend = notice + "\n\n" + contentToSend
+		} else {
+			contentToSend = notice
+		}
+	}
 	if !checked && recorder != nil && sid != "" && !s.isTemporary {
 		driftCtx, driftCancel := context.WithTimeout(ctx, 5*time.Second)
 		drift, derr := recorder.DriftMessage(driftCtx, s.workspaceID, sid)
@@ -4059,7 +4081,7 @@ func (s *WorkspaceSession) Send(ctx context.Context, workDir, content, attachmen
 		if derr != nil {
 			slog.Warn("session drift detection failed", "workspaceID", s.workspaceID, "err", derr)
 		} else if drift != "" {
-			contentToSend = drift + "\n" + content
+			contentToSend = drift + "\n" + contentToSend
 			driftEv := NewOutputEvent(EventSystemInfo, drift, msgId, "system", s.workspaceID)
 			s.hub.Broadcast(s.workspaceID, driftEv)
 		}

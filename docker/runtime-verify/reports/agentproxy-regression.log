@@ -1,0 +1,73 @@
+=== RUN   TestRenderBotContextBlock
+--- PASS: TestRenderBotContextBlock (0.00s)
+=== RUN   TestRenderBotContextBlock_EscapesManagedMarkers
+--- PASS: TestRenderBotContextBlock_EscapesManagedMarkers (0.00s)
+=== RUN   TestWriteBotContextInstructionBlock_UpsertAndRemove
+--- PASS: TestWriteBotContextInstructionBlock_UpsertAndRemove (0.00s)
+=== RUN   TestRenderBotContextTurnBlock
+--- PASS: TestRenderBotContextTurnBlock (0.00s)
+=== RUN   TestRefreshBotContextForTurn_RewritesInstructionAndReturnsTurnBlock
+--- PASS: TestRefreshBotContextForTurn_RewritesInstructionAndReturnsTurnBlock (0.00s)
+=== RUN   TestWriteBotGeneratedFiles_WritesAndRepairsLocalEdits
+--- PASS: TestWriteBotGeneratedFiles_WritesAndRepairsLocalEdits (0.00s)
+=== RUN   TestWriteBotGeneratedFiles_CleansStaleManagedTopicFiles
+--- PASS: TestWriteBotGeneratedFiles_CleansStaleManagedTopicFiles (0.00s)
+=== RUN   TestWriteBotGeneratedFiles_RejectsUnsafePaths
+--- PASS: TestWriteBotGeneratedFiles_RejectsUnsafePaths (0.00s)
+=== RUN   TestWriteBotGeneratedFiles_RejectsSymlinkEscape
+--- PASS: TestWriteBotGeneratedFiles_RejectsSymlinkEscape (0.00s)
+=== RUN   TestWriteBotGeneratedFiles_EmptyContentAndNilData
+--- PASS: TestWriteBotGeneratedFiles_EmptyContentAndNilData (0.00s)
+=== RUN   TestRefreshBotContext_WritesInstructionFileAndNotifiesLiveSession
+2026/12/26 16:31:45 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/26 16:31:45 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/26 16:31:45 INFO cleanup_orphaned_data: completed
+2026/12/26 16:31:45 INFO drop_scene_imported_quick_actions: completed
+2026/12/26 16:31:45 INFO drop_scene_imported_agents: completed
+2026/12/26 16:31:45 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/26 16:31:45 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/26 16:31:45 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/26 16:31:45 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/26 16:31:45 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/26 16:31:45 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/26 16:31:45 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/26 16:31:45 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/26 16:31:45 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/26 16:31:45 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/26 16:31:45 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/26 16:31:45 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/26 16:31:45 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/26 16:31:45 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/26 16:31:45 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/26 16:31:45 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/26 16:31:45 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/26 16:31:45 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/26 16:31:45 INFO agent enqueue: message queued to DB workspaceID=1 queueId=1
+--- PASS: TestRefreshBotContext_WritesInstructionFileAndNotifiesLiveSession (0.06s)
+=== RUN   TestRefreshBotContext_WritesGeneratedConfigFiles
+2026/12/26 16:31:46 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/26 16:31:46 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/26 16:31:46 INFO cleanup_orphaned_data: completed
+2026/12/26 16:31:46 INFO drop_scene_imported_quick_actions: completed
+2026/12/26 16:31:46 INFO drop_scene_imported_agents: completed
+2026/12/26 16:31:46 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/26 16:31:46 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/26 16:31:46 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/26 16:31:46 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/26 16:31:46 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/26 16:31:46 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/26 16:31:46 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/26 16:31:46 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/26 16:31:46 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/26 16:31:46 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/26 16:31:46 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/26 16:31:46 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/26 16:31:46 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/26 16:31:46 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/26 16:31:46 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/26 16:31:46 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/26 16:31:46 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/26 16:31:46 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestRefreshBotContext_WritesGeneratedConfigFiles (0.06s)
+PASS
+ok  	github.com/niuniu-dev/niuniu/internal/agentproxy	0.122s

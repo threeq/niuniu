@@ -1555,6 +1555,7 @@ func (g *MCPConfigGenerator) buildNiuniuArgs(opts config.MCPGenerateOptions) []s
 // document tools directly. Returns an error when the niuniu-mcp binary is
 // missing (the agent then runs without the niuniu MCP surface).
 func (g *MCPConfigGenerator) NiuniuMcpServer(opts config.MCPGenerateOptions) (config.McpServerEntry, error) {
+	opts.DisableToolGroups = g.withLocalRunnerGate(opts.WorkspaceID, opts.DisableToolGroups)
 	mcpBin := g.FindMCPBinary()
 	if mcpBin == "" {
 		return config.McpServerEntry{}, fmt.Errorf("niuniu-mcp binary not found in any search path")

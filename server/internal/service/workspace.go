@@ -823,7 +823,7 @@ var ValidCliTypes = map[string]struct{}{
 // closed set in ValidCliTypes. API handlers should map this to HTTP 400
 // (BadRequest) rather than the generic 500, both so monitoring does not
 // page on user-input mistakes and so clients get an actionable response.
-var ErrInvalidCliType = errors.New("invalid cli_type: must be 'claude', 'codex', 'qwen', 'omp', 'goose' or 'cursor'")
+var ErrInvalidCliType = errors.New("invalid cli_type: must be 'claude', 'codex', 'qwen', 'omp', 'goose', 'cursor', 'niuniu' or 'dsh'")
 
 // ErrCodexSandboxNotCodexWorkspace is returned by UpdateCodexSandbox when the
 // target workspace is not cli_type='codex'. UI should not surface the option
@@ -1403,6 +1403,11 @@ func (s *WorkspaceService) generateWorkspaceAgentInstructions(ctx context.Contex
 	case "cursor":
 		// cursor-agent reads AGENTS.md, the open cross-tool convention it shares
 		// with Codex.
+		instructionFile = "AGENTS.md"
+		worktreeInstructionFiles = []string{"AGENTS.md", "CLAUDE.md"}
+	case "niuniu", "dsh":
+		// niuniu-agent and DSH read AGENTS.md (matching agentproxy's
+		// bot-context instruction-file selection).
 		instructionFile = "AGENTS.md"
 		worktreeInstructionFiles = []string{"AGENTS.md", "CLAUDE.md"}
 	}
