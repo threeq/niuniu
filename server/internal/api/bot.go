@@ -30,6 +30,9 @@ type BotHandler struct {
 	// Unified is the cross-store memory layer (scope mapping, promotion,
 	// demotion, native sync, observability).
 	Unified *service.UnifiedMemoryService
+	// Layers aggregates every memory layer for the Bot sidebar panel and owns
+	// confirmed reset of file-backed session/native memory.
+	Layers *service.BotMemoryLayersService
 	// Assets is the operational-layer asset, version, audit and policy-gate
 	// service (Phase 2).
 	Assets *service.BotAssetService

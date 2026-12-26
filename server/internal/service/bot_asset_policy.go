@@ -68,6 +68,7 @@ const (
 	BotAuditEventMemoryExpire        = "memory_expire"
 	BotAuditEventMemoryRecall        = "memory_recall"
 	BotAuditEventMemoryInject        = "memory_inject"
+	BotAuditEventMemoryReset         = "memory_reset"
 	BotAuditEventCapabilityDenied    = "capability_denied"
 
 	BotMemoryRecallSource = "memory_retrieve"

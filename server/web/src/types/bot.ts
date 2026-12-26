@@ -378,6 +378,301 @@ export interface BotMemoryUpkeepResult {
   audit_event?: BotAuditEvent;
 }
 
+export interface BotMemoryUpdateInput {
+  kind?: string;
+  content?: string;
+  confidence?: number;
+  source_type?: string;
+  source_ref?: string;
+  expires_at?: string;
+  clear_expiry?: boolean;
+}
+
+export type BotMemoryLayerKey =
+  | 'bot'
+  | 'project'
+  | 'run'
+  | 'session'
+  | 'agent_native'
+  | 'other_engine';
+
+export interface MemoryLayerSummary {
+  key: BotMemoryLayerKey;
+  scope: string;
+  count: number;
+  active_count: number;
+  status_counts: Record<string, number>;
+  updated_at?: string | null;
+  ownership: string;
+  writer: string;
+  load_timing: string;
+  injected: boolean;
+  editable: boolean;
+  clearable: boolean;
+}
+
+export interface ProjectMemoryEntry {
+  id: number;
+  owner_type: string;
+  owner_id: number;
+  project_id: number | null;
+  project_name: string;
+  workspace_id: number | null;
+  mem_type: string;
+  title: string;
+  content: string;
+  source: string;
+  source_path: string;
+  version: number;
+  superseded_by: number | null;
+  pending_review: boolean;
+  stale_reason: string;
+  status: string;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LearningsFile {
+  workspace_id: number;
+  workspace_name: string;
+  workspace_path: string;
+  project_id?: number;
+  path: string;
+  exists: boolean;
+  content: string;
+  size: number;
+  updated_at?: string | null;
+}
+
+export interface TodoStep {
+  content: string;
+  status: string;
+  active_form?: string;
+}
+
+export interface WorkspaceTaskStep {
+  agent_task_id: string;
+  subject: string;
+  description: string;
+  status: string;
+  active_form?: string;
+  updated_at?: string | null;
+}
+
+export interface RunMemoryContext {
+  run_id: number;
+  status: string;
+  trigger_type: string;
+  trigger_ref: string;
+  task_id?: number | null;
+  task_title?: string;
+  task_status?: string;
+  project_id: number;
+  project_name?: string;
+  workspace_id?: number | null;
+  workspace_name?: string;
+  input_summary: string;
+  output_summary: string;
+  error: string;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  started_at?: string | null;
+  finished_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  trace_id?: string;
+  memory_ids: number[];
+  memories: BotMemory[];
+  todos: TodoStep[];
+  steps: WorkspaceTaskStep[];
+}
+
+export interface DbSessionSnapshot {
+  session_id: string;
+  last_user_msg: string;
+  last_context_tokens: number;
+  snapshot_at?: string | null;
+  repo_states?: string;
+}
+
+export interface CompactStateFile {
+  path: string;
+  exists: boolean;
+  updated_at?: string | null;
+  goal?: string;
+  constraints?: string[];
+  key_decisions?: string[];
+  dead_ends?: string[];
+  files_touched?: string[];
+  open_items?: string[];
+  compactions: number;
+  raw?: string;
+}
+
+export interface HistoryEntry {
+  file: string;
+  at?: number;
+  role: string;
+  text: string;
+  updated_at?: string | null;
+}
+
+export interface SessionSnapshot {
+  id: string;
+  saved_at?: string | null;
+  updated_at?: string | null;
+  message_count: number;
+  preview?: string;
+  path: string;
+}
+
+export interface SessionMessage {
+  id: string;
+  role: string;
+  event_type: string;
+  content: string;
+  tool_name?: string;
+  created_at?: string | null;
+}
+
+export interface ImpressionFile {
+  path: string;
+  exists: boolean;
+  content: string;
+  updated_at?: string | null;
+}
+
+export interface SessionMemoryContext {
+  workspace_id: number;
+  workspace_name: string;
+  workspace_path: string;
+  is_main: boolean;
+  project_id?: number | null;
+  cli_type: string;
+  session_id?: string;
+  agent_status?: string;
+  session_status?: string;
+  state_dir: string;
+  session_state: CompactStateFile;
+  db_snapshots: DbSessionSnapshot[];
+  history: HistoryEntry[];
+  history_total: number;
+  snapshots: SessionSnapshot[];
+  snapshots_total: number;
+  messages: SessionMessage[];
+  messages_total: number;
+  impression: ImpressionFile;
+  todos: TodoStep[];
+}
+
+export interface NativeMemoryEntry {
+  id: string;
+  title: string;
+  type: string;
+  domain?: string;
+  tags?: string[];
+  content: string;
+  lifecycle: string;
+  status: string;
+  expires_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  layer: string;
+  path: string;
+  source: string;
+}
+
+export interface NativeMemoryLayer {
+  dir: string;
+  exists: boolean;
+  entries: NativeMemoryEntry[];
+  updated_at?: string | null;
+}
+
+export interface NativeProjectLayer {
+  workspace_id: number;
+  workspace_name: string;
+  workspace_path: string;
+  dir: string;
+  exists: boolean;
+  entries: NativeMemoryEntry[];
+  updated_at?: string | null;
+  impression: ImpressionFile;
+  todos: TodoStep[];
+}
+
+export interface AgentNativeContext {
+  user_layer: NativeMemoryLayer;
+  project_layers: NativeProjectLayer[];
+}
+
+export interface OtherEngineEntry {
+  name: string;
+  title: string;
+  description?: string;
+  type?: string;
+  content: string;
+  updated_at?: string | null;
+  path: string;
+}
+
+export interface OtherEngineMemory {
+  engine: string;
+  workspace_id: number;
+  workspace_name: string;
+  workspace_path: string;
+  path: string;
+  dirs: string[];
+  exists: boolean;
+  entries: OtherEngineEntry[];
+  updated_at?: string | null;
+}
+
+export interface BotMemoryLayersResponse {
+  bot_id: number;
+  generated_at: string;
+  layers: MemoryLayerSummary[];
+  bot_memories: BotMemory[];
+  project_memories: ProjectMemoryEntry[];
+  learnings_files: LearningsFile[];
+  runs: RunMemoryContext[];
+  sessions: SessionMemoryContext[];
+  agent_native: AgentNativeContext;
+  other_engines: OtherEngineMemory[];
+}
+
+export type MemoryResetLayer = 'session' | 'agent_native';
+
+export type MemoryResetTarget =
+  | 'all'
+  | 'state'
+  | 'history'
+  | 'snapshots'
+  | 'messages'
+  | 'todos'
+  | 'project'
+  | 'user'
+  | 'impression';
+
+export interface BotMemoryLayerResetInput {
+  layer: MemoryResetLayer;
+  target: MemoryResetTarget;
+  workspace_id?: number;
+  confirm: boolean;
+}
+
+export interface BotMemoryLayerResetResult {
+  layer: MemoryResetLayer;
+  target: MemoryResetTarget;
+  workspace_ids: number[];
+  removed_files: number;
+  removed_rows: number;
+  removed_entries: number;
+  audit_event_id?: number;
+}
+
 export type BotAutomationTriggerType = 'manual' | 'schedule' | 'event' | 'webhook';
 
 export type BotAutomationScheduleType =

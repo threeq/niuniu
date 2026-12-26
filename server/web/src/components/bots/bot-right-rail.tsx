@@ -386,7 +386,7 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
         open={panel === 'memory'}
         onOpenChange={(open) => setPanel(open ? 'memory' : null)}
       >
-        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-2xl">
           <SheetHeader>
             <SheetTitle>{t('rail.memory')}</SheetTitle>
             <SheetDescription>{t('memory.description')}</SheetDescription>

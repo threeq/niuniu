@@ -852,6 +852,10 @@ func (s *Server) setupRoutes() {
 		bots.POST("/:id/memory-sync-native", s.botHandler.SyncNativeMemories)
 		bots.GET("/:id/memory-events", s.botHandler.ListMemoryEvents)
 		bots.GET("/:id/memory-observability", s.botHandler.MemoryObservability)
+		// Unified layered memory view (Bot / Project / Run / Session / native) and
+		// confirmed reset for file-backed session/native layers.
+		bots.GET("/:id/memory-layers", s.botHandler.GetMemoryLayers)
+		bots.POST("/:id/memory-layers/reset", s.botHandler.ResetMemoryLayer)
 		// Tool-less Memory Upkeep, versioned snapshots, diff and Undo (Phase 2).
 		bots.POST("/:id/memory-upkeep/run", s.botHandler.RunMemoryUpkeep)
 		bots.GET("/:id/memory-versions", s.botHandler.ListMemoryVersions)
