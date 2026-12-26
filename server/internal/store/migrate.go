@@ -864,6 +864,12 @@ func Migrate(db *sql.DB) {
 	// so the old→new enum chain stays incremental.
 	migrateAllowDshCLIType(db)
 
+	// Repair pass: some upgraded DBs can be left on an older enum (e.g. the
+	// 4-value omp-only CHECK) when an earlier marker-gated widening skipped or
+	// failed, and marker state alone cannot heal them. Inspect the actual
+	// constraint DDL and widen directly to the full supported set.
+	migrateRepairCLITypeEnums(db)
+
 	// 2026-08-12 KB first-class citizen: admit 'mcp' to knowledge_bases.source_kind
 	// so an external knowledge-base MCP endpoint can be a KB source kind (managed
 	// in the unified KB list) instead of a hand-configured scene MCP server.
@@ -1737,11 +1743,18 @@ func migrateAllowMcpKBSource(db *sql.DB) {
 	slog.Info("migrateAllowMcpKBSource: knowledge_bases.source_kind CHECK widened for 'mcp'")
 }
 
-// rebuildSQLiteWidenCheck rebuilds a single SQLite table with oldEnum replaced by
-// newEnum inside its stored CREATE TABLE DDL, preserving all columns/constraints
-// (only the enum literal changes) and recreating its indexes. It is a marker-less
-// step; the caller owns the migration marker. Returns nil when the table is
-// missing or already widened (so the caller can proceed and mark applied).
+const allCliTypeEnum = "('claude','codex','qwen','omp','goose','cursor','niuniu','dsh')"
+
+// rebuildSQLiteWidenCheck rebuilds a single SQLite table with oldEnum replaced
+// by newEnum inside its stored CREATE TABLE DDL, preserving all columns and
+// constraints (only the enum literal changes) and recreating its indexes.
+// It is a marker-less step; the caller owns the migration marker. Returns nil
+// when the table is missing or already widened.
+//
+// SQLite rewrites the stored DDL after ALTER TABLE ... RENAME TO with the
+// table name quoted (CREATE TABLE "workspaces" ...), so the new-table rename
+// below must match optional quotes; a naive "CREATE TABLE workspaces" replace
+// silently leaves the old name and the CREATE then fails on every retry.
 func rebuildSQLiteWidenCheck(db *sql.DB, table, oldEnum, newEnum string) error {
 	var ddl string
 	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&ddl); err != nil {
@@ -1755,8 +1768,22 @@ func rebuildSQLiteWidenCheck(db *sql.DB, table, oldEnum, newEnum string) error {
 		return nil
 	}
 	newDDL := strings.Replace(ddl, oldEnum, newEnum, 1)
-	newName := table + "_omp_new"
-	newDDL = strings.Replace(newDDL, "CREATE TABLE "+table, "CREATE TABLE "+newName, 1)
+	return rebuildSQLiteTableDDL(db, table, newDDL)
+}
+
+// rebuildSQLiteTableDDL replaces a SQLite table using the supplied CREATE
+// TABLE statement (which must name the table exactly as `table`), copying all
+// rows and recreating indexes. FK enforcement is disabled on the same pinned
+// *sql.Conn that runs the transaction: PRAGMA foreign_keys is per connection,
+// so issuing it on the *sql.DB pool can land on a different connection and
+// make DROP TABLE fail with FK violations on populated DBs.
+func rebuildSQLiteTableDDL(db *sql.DB, table, newDDL string) error {
+	nameRe := regexp.MustCompile(`(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["` + "`" + `]?` + regexp.QuoteMeta(table) + `["` + "`" + `]?`)
+	if !nameRe.MatchString(newDDL) {
+		return fmt.Errorf("rebuild %s: CREATE TABLE statement for %s not found", table, table)
+	}
+	newName := table + "_cli_widen_new"
+	newDDL = nameRe.ReplaceAllString(newDDL, "CREATE TABLE "+newName)
 
 	// Preserve indexes.
 	type idx struct{ name, sql string }
@@ -1775,16 +1802,24 @@ func rebuildSQLiteWidenCheck(db *sql.DB, table, oldEnum, newEnum string) error {
 	}
 	rows.Close()
 
-	if _, err := db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
-		return err
-	}
-	defer db.Exec(`PRAGMA foreign_keys = ON`) //nolint:errcheck
-
-	tx, err := db.Begin()
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
 	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return err
+	}
+	defer conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`) //nolint:errcheck
+
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	// Drop any stale scratch table left by an interrupted manual attempt.
 	stmts := []string{
+		`DROP TABLE IF EXISTS ` + newName,
 		newDDL,
 		`INSERT INTO ` + newName + ` SELECT * FROM ` + table,
 		`DROP TABLE ` + table,
@@ -1802,10 +1837,83 @@ func rebuildSQLiteWidenCheck(db *sql.DB, table, oldEnum, newEnum string) error {
 			return err
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		return err
+	return tx.Commit()
+}
+
+// migrateRepairCLITypeEnums checks the live cli_type / default_cli_type CHECK
+// constraints and widens them to the full supported enum. Unlike the
+// incremental chain above it does not depend on old→new enum literals or
+// migration markers, so databases left on an older constraint (for example the
+// 4-value omp-only CHECK) are healed on the next startup.
+func migrateRepairCLITypeEnums(db *sql.DB) {
+	if Driver == "postgres" {
+		repairPostgresCLITypeConstraint(db, "workspaces", "workspaces_cli_type_check", "cli_type")
+		repairPostgresCLITypeConstraint(db, "projects", "projects_default_cli_type_check", "default_cli_type")
+		return
 	}
-	return nil
+	for _, table := range []string{"workspaces", "projects"} {
+		if err := widenSQLiteCLITypeCheck(db, table, allCliTypeEnum); err != nil {
+			slog.Warn("migrateRepairCLITypeEnums (sqlite): repair failed", "table", table, "error", err)
+		}
+	}
+}
+
+func repairPostgresCLITypeConstraint(db *sql.DB, table, constraint, column string) {
+	var def string
+	err := db.QueryRow(`SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2`, table, constraint).Scan(&def)
+	if err == nil && strings.Contains(def, "'claude'") && strings.Contains(def, "'codex'") &&
+		strings.Contains(def, "'qwen'") && strings.Contains(def, "'omp'") &&
+		strings.Contains(def, "'goose'") && strings.Contains(def, "'cursor'") &&
+		strings.Contains(def, "'niuniu'") && strings.Contains(def, "'dsh'") {
+		return // already admits every engine
+	}
+	if err != nil && !strings.Contains(err.Error(), "no rows") {
+		slog.Warn("migrateRepairCLITypeEnums (pg): read constraint failed", "table", table, "error", err)
+		return
+	}
+	stmts := []string{
+		fmt.Sprintf(`ALTER TABLE %s DROP CONSTRAINT IF EXISTS %s`, table, constraint),
+		fmt.Sprintf(`ALTER TABLE %s ADD CONSTRAINT %s CHECK (%s IN %s)`, table, constraint, column, allCliTypeEnum),
+	}
+	for _, s := range stmts {
+		if _, err := db.Exec(s); err != nil {
+			slog.Warn("migrateRepairCLITypeEnums (pg): step failed", "table", table, "error", err)
+			return
+		}
+	}
+	slog.Info("migrateRepairCLITypeEnums: widened cli_type CHECK", "table", table)
+}
+
+var cliTypeCheckRe = regexp.MustCompile(`(?i)\b((?:default_)?cli_type)\s+IN\s*\([^)]*\)`)
+
+// widenSQLiteCLITypeCheck rewrites every cli_type-style enum CHECK in a table's
+// stored DDL to fullEnum when it is narrower. Tables whose cli_type column was
+// added via ALTER (no CHECK) are left untouched.
+func widenSQLiteCLITypeCheck(db *sql.DB, table, fullEnum string) error {
+	var ddl string
+	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&ddl); err != nil {
+		return nil // table missing
+	}
+	matches := cliTypeCheckRe.FindAllStringSubmatch(ddl, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	changed := false
+	newDDL := cliTypeCheckRe.ReplaceAllStringFunc(ddl, func(m string) string {
+		sub := cliTypeCheckRe.FindStringSubmatch(m)
+		if len(sub) < 2 {
+			return m
+		}
+		repl := sub[1] + " IN " + fullEnum
+		if repl != m {
+			changed = true
+		}
+		return repl
+	})
+	if !changed {
+		return nil
+	}
+	return rebuildSQLiteTableDDL(db, table, newDDL)
 }
 
 // migrateIMBotOnboardingTokens creates the im_bot_onboarding_tokens table on

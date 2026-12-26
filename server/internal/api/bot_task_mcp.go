@@ -1,0 +1,228 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"github.com/niuniu-dev/niuniu/internal/service"
+)
+
+type mcpBotCreateTaskRequest struct {
+	Title        string          `json:"title" binding:"required"`
+	TaskType     string          `json:"task_type"`
+	ProjectID    *int64          `json:"project_id"`
+	ProjectName  string          `json:"project_name"`
+	IssueID      *int64          `json:"issue_id"`
+	Description  string          `json:"description"`
+	Instructions string          `json:"instructions"`
+	Sandbox      bool            `json:"sandbox"`
+	Metadata     json.RawMessage `json:"metadata"`
+}
+
+func mcpWorkspaceMatchesToken(c *gin.Context, wsID int64) bool {
+	tokWS := c.GetInt64("mcp_workspace_id")
+	if tokWS <= 0 || tokWS != wsID {
+		RespondError(c, http.StatusForbidden, "BOT_TASK_WORKSPACE_MISMATCH",
+			"workspace does not match the authenticated MCP session")
+		return false
+	}
+	return true
+}
+
+// buildMCPTaskMetadata merges the description/instructions fields with any raw
+// metadata object supplied by the caller.
+func buildMCPTaskMetadata(req mcpBotCreateTaskRequest) (string, error) {
+	obj := map[string]any{}
+	if raw := strings.TrimSpace(string(req.Metadata)); raw != "" && raw != "null" {
+		if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+			return "", service.ErrBotInvalidMetadata
+		}
+		if obj == nil {
+			obj = map[string]any{}
+		}
+	}
+	if d := strings.TrimSpace(req.Description); d != "" {
+		obj["description"] = d
+	}
+	if ins := strings.TrimSpace(req.Instructions); ins != "" {
+		obj["instructions"] = ins
+	}
+	b, err := json.Marshal(obj)
+	if err != nil {
+		return "", service.ErrBotInvalidMetadata
+	}
+	return string(b), nil
+}
+
+// MCPBotCreateTask POST /mcp/workspaces/:id/bot/tasks
+// Creates a formal Bot task from the Bot's main conversation. The Bot and its
+// Owner are derived server-side from the authenticated workspace; the agent
+// cannot impersonate another Bot or Owner. Agent tasks follow the Bot project
+// resolution order (explicit project -> Bot default -> clarification).
+func (h *BotHandler) MCPBotCreateTask(c *gin.Context) {
+	wsID, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if !mcpWorkspaceMatchesToken(c, wsID) {
+		return
+	}
+	owner, bot, ws, err := h.svc.ResolveBotForWorkspace(c.Request.Context(), wsID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	if !bot.MainWorkspaceID.Valid || bot.MainWorkspaceID.Int64 != ws.ID {
+		writeBotError(c, service.ErrBotTaskMainChatOnly)
+		return
+	}
+	var req mcpBotCreateTaskRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	if req.ProjectID == nil {
+		if name := strings.TrimSpace(req.ProjectName); name != "" {
+			projectID, err := h.resolveBotProjectByName(c.Request.Context(), owner, bot.ID, name)
+			if err != nil {
+				writeBotError(c, err)
+				return
+			}
+			req.ProjectID = &projectID
+		}
+	}
+	metadata, err := buildMCPTaskMetadata(req)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	task, err := h.svc.CreateBotTask(c.Request.Context(), service.CreateBotTaskInput{
+		Owner:     owner,
+		BotID:     bot.ID,
+		ProjectID: req.ProjectID,
+		IssueID:   req.IssueID,
+		TaskType:  req.TaskType,
+		Title:     req.Title,
+		Source:    service.BotTaskSourceBot,
+		SourceRef: fmt.Sprintf("workspace:%d", ws.ID),
+		Metadata:  metadata,
+		Sandbox:   req.Sandbox,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, toBotTaskResponse(task))
+}
+
+// resolveBotProjectByName maps a natural-language project name from the main
+// conversation to one of the Bot's associated projects.
+func (h *BotHandler) resolveBotProjectByName(ctx context.Context, owner service.OwnerRef, botID int64, name string) (int64, error) {
+	links, err := h.svc.ListBotProjects(ctx, owner, botID)
+	if err != nil {
+		return 0, err
+	}
+	var matches []int64
+	for _, l := range links {
+		if strings.EqualFold(strings.TrimSpace(l.ProjectName), name) {
+			matches = append(matches, l.ProjectID)
+		}
+	}
+	if len(matches) != 1 {
+		return 0, service.ErrBotInvalidProject
+	}
+	return matches[0], nil
+}
+
+// MCPBotListProjects GET /mcp/workspaces/:id/bot/projects
+// Exposes the Bot's associated projects so the main conversation can resolve
+// "create a task for project X" to a concrete project id/name.
+func (h *BotHandler) MCPBotListProjects(c *gin.Context) {
+	wsID, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if !mcpWorkspaceMatchesToken(c, wsID) {
+		return
+	}
+	owner, bot, _, err := h.svc.ResolveBotForWorkspace(c.Request.Context(), wsID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	links, err := h.svc.ListBotProjects(c.Request.Context(), owner, bot.ID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	resp := make([]BotProjectResponse, 0, len(links))
+	for _, l := range links {
+		resp = append(resp, toBotProjectRowResponse(l))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// MCPBotListTasks GET /mcp/workspaces/:id/bot/tasks
+// Lets the Bot query its formal tasks (status/progress) from a conversation.
+func (h *BotHandler) MCPBotListTasks(c *gin.Context) {
+	wsID, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if !mcpWorkspaceMatchesToken(c, wsID) {
+		return
+	}
+	owner, bot, _, err := h.svc.ResolveBotForWorkspace(c.Request.Context(), wsID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	includeArchived := false
+	if raw := strings.TrimSpace(c.Query("include_archived")); raw == "1" || strings.EqualFold(raw, "true") {
+		includeArchived = true
+	}
+	tasks, err := h.svc.ListBotTasks(c.Request.Context(), owner, bot.ID, service.BotTaskListFilter{
+		TaskType:        c.Query("task_type"),
+		Status:          c.Query("status"),
+		IncludeArchived: includeArchived,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	resp := make([]BotTaskResponse, 0, len(tasks))
+	for _, t := range tasks {
+		resp = append(resp, toBotTaskResponse(t))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// MCPBotGetTask GET /mcp/workspaces/:id/bot/tasks/:taskId
+func (h *BotHandler) MCPBotGetTask(c *gin.Context) {
+	wsID, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if !mcpWorkspaceMatchesToken(c, wsID) {
+		return
+	}
+	taskID, ok := parseBotIDParam(c, "taskId")
+	if !ok {
+		return
+	}
+	owner, bot, _, err := h.svc.ResolveBotForWorkspace(c.Request.Context(), wsID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	task, err := h.svc.GetBotTask(c.Request.Context(), owner, bot.ID, taskID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotTaskResponse(task))
+}

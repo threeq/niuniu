@@ -1,0 +1,130 @@
+// bot_task_tools.go registers the Bot task MCP tools available to workspaces
+// owned by a Bot. Creation is a formal server-side write (bot_tasks row +
+// provisioned task workspace), not an in-conversation todo: the server derives
+// the Bot and Owner from the authenticated workspace, applies the Bot project
+// resolution order, and records source=bot + audit.
+package main
+
+import (
+	"context"
+	"net/url"
+	"strconv"
+
+	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/mark3labs/mcp-go/server"
+)
+
+func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
+	s.AddTool(
+		mcp.NewTool("bot_task_create",
+			mcp.WithDescription("Create a formal Bot task (persisted in Bot task storage and visible in the Bot task list / project side). "+
+				"Use this whenever a user asks to create an Agent or Terminal task. "+
+				"Agent tasks must resolve a target project via the Bot project resolution order (explicit project_id, otherwise Bot default, otherwise the call returns PROJECT_CLARIFICATION_REQUIRED). "+
+				"Only use from the Bot main conversation. Never claim a task was created unless this tool returns a task id."),
+			mcp.WithString("title", mcp.Description("Task title"), mcp.Required()),
+			mcp.WithString("task_type", mcp.Description("Task type: agent (default) | terminal")),
+			mcp.WithNumber("project_id", mcp.Description("Explicit target project id; omit to use the Bot default project")),
+			mcp.WithString("project_name", mcp.Description("Explicit target project name (resolved among the Bot's associated projects, e.g. from bot_project_list)")),
+			mcp.WithNumber("issue_id", mcp.Description("Optional issue id in the target project")),
+			mcp.WithString("description", mcp.Description("Task description / goal")),
+			mcp.WithString("instructions", mcp.Description("Detailed instructions for the task")),
+			mcp.WithBoolean("sandbox", mcp.Description("Terminal tasks only: use the Bot isolated sandbox when no project resolves")),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			args := req.GetArguments()
+			title, errRes := requireString(args, "title")
+			if errRes != nil {
+				return errRes, nil
+			}
+			payload := map[string]any{"title": title}
+			if v, ok := args["task_type"].(string); ok && v != "" {
+				payload["task_type"] = v
+			}
+			if v, ok := args["project_name"].(string); ok && v != "" {
+				payload["project_name"] = v
+			}
+			for _, key := range []string{"project_id", "issue_id"} {
+				if v, ok := args[key].(float64); ok && v > 0 {
+					payload[key] = int64(v)
+				}
+			}
+			if v, ok := args["description"].(string); ok && v != "" {
+				payload["description"] = v
+			}
+			if v, ok := args["instructions"].(string); ok && v != "" {
+				payload["instructions"] = v
+			}
+			if v, ok := args["sandbox"].(bool); ok && v {
+				payload["sandbox"] = true
+			}
+			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/tasks", payload)
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			return mcp.NewToolResultText(string(data)), nil
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool("bot_project_list",
+			mcp.WithDescription("List the projects associated with this Bot (id, name, default flag) so the main conversation can map a project name to its project id before creating tasks."),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			data, err := api.get("/mcp/workspaces/" + wsid + "/bot/projects")
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			return mcp.NewToolResultText(string(data)), nil
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool("bot_task_list",
+			mcp.WithDescription("List this Bot's formal tasks (newest activity first) so the main conversation can report real task ids and statuses."),
+			mcp.WithString("task_type", mcp.Description("Filter by task type: agent | terminal")),
+			mcp.WithString("status", mcp.Description("Filter by status: queued | running | waiting_human | done | failed | archived")),
+			mcp.WithBoolean("include_archived", mcp.Description("Include archived tasks")),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			args := req.GetArguments()
+			q := url.Values{}
+			if v, ok := args["task_type"].(string); ok && v != "" {
+				q.Set("task_type", v)
+			}
+			if v, ok := args["status"].(string); ok && v != "" {
+				q.Set("status", v)
+			}
+			if v, ok := args["include_archived"].(bool); ok && v {
+				q.Set("include_archived", "true")
+			}
+			path := "/mcp/workspaces/" + wsid + "/bot/tasks"
+			if enc := q.Encode(); enc != "" {
+				path += "?" + enc
+			}
+			data, err := api.get(path)
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			return mcp.NewToolResultText(string(data)), nil
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool("bot_task_get",
+			mcp.WithDescription("Get one formal Bot task by id, including its project, workspace, status and metadata."),
+			mcp.WithNumber("task_id", mcp.Description("Bot task id"), mcp.Required()),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			args := req.GetArguments()
+			raw, ok := args["task_id"].(float64)
+			if !ok || raw <= 0 {
+				return mcp.NewToolResultError("task_id is required"), nil
+			}
+			data, err := api.get("/mcp/workspaces/" + wsid + "/bot/tasks/" + strconv.FormatInt(int64(raw), 10))
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			return mcp.NewToolResultText(string(data)), nil
+		},
+	)
+}

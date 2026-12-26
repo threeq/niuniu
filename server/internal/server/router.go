@@ -291,6 +291,12 @@ func (s *Server) setupRoutes() {
 		mcpGroup.POST("/workspaces/:id/bot/assets/modify", s.botHandler.MCPBotAssetSelfModify)
 		// Policy-gated Bot connector call from a Bot conversation workspace.
 		mcpGroup.POST("/workspaces/:id/bot/connectors/call", s.botHandler.MCPBotConnectorCall)
+		// Formal Bot task creation/listing from the Bot main conversation.
+		// Bot and owner are derived from the authenticated workspace.
+		mcpGroup.POST("/workspaces/:id/bot/tasks", s.botHandler.MCPBotCreateTask)
+		mcpGroup.GET("/workspaces/:id/bot/tasks", s.botHandler.MCPBotListTasks)
+		mcpGroup.GET("/workspaces/:id/bot/tasks/:taskId", s.botHandler.MCPBotGetTask)
+		mcpGroup.GET("/workspaces/:id/bot/projects", s.botHandler.MCPBotListProjects)
 		mcpGroup.GET("/workspaces/:id/team/blackboard", s.teamHandler.ListBlackboard)
 		mcpGroup.POST("/workspaces/:id/team/blackboard", s.teamHandler.WriteBlackboard)
 		mcpGroup.GET("/workspaces/:id/project-id", s.memoryHandler.GetWorkspaceProjectID)

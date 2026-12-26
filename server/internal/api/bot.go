@@ -404,6 +404,8 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusConflict, "WORKSPACE_IN_USE", err.Error())
 	case errors.Is(err, service.ErrBotMainWorkspaceUsed):
 		RespondError(c, http.StatusConflict, "MAIN_WORKSPACE_NOT_ALLOWED", err.Error())
+	case errors.Is(err, service.ErrBotTaskMainChatOnly):
+		RespondError(c, http.StatusForbidden, "BOT_TASK_MAIN_CHAT_ONLY", err.Error())
 	case errors.Is(err, service.ErrBotIssueMismatch):
 		RespondError(c, http.StatusBadRequest, "ISSUE_PROJECT_MISMATCH", err.Error())
 	case errors.Is(err, service.ErrBotWorkspacePathNotAllowed):

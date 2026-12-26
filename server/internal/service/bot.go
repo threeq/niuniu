@@ -85,6 +85,7 @@ var (
 
 	ErrBotMainWorkspaceUnavailable = errors.New("bot main workspace provisioning is unavailable")
 	ErrBotMainWorkspaceManaged     = errors.New("bot main workspace is managed automatically")
+	ErrBotTaskMainChatOnly         = errors.New("bot task creation is only available in the bot main conversation")
 )
 
 // ProjectResolution is the outcome of applying the Bot project resolution

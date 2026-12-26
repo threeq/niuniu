@@ -246,6 +246,8 @@ func main() {
 		registerMemoryTools(s, api, wsid)
 		// Bot operational-asset self-modification (policy-gated, versioned, audited).
 		registerBotAssetTools(s, api, wsid)
+		// Formal Bot task creation/listing from the Bot main conversation.
+		registerBotTaskTools(s, api, wsid)
 		// Local knowledge-base ingestion (ingest_directory): scan a local
 		// directory -> slice -> write memories via the memory extract endpoint +
 		// blackboard for idempotency. Retrieval reuses memory_search.
