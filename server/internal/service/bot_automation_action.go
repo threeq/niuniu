@@ -123,8 +123,10 @@ func (i *ExternalProxyConnectorInvoker) InvokeBotConnector(ctx context.Context, 
 }
 
 type botAutomationActionResult struct {
-	Task    *store.BotTask
-	Details map[string]any
+	Task        *store.BotTask
+	Details     map[string]any
+	Waiting     bool
+	WorkflowRun *store.BotWorkflowRun
 }
 
 func (s *BotAutomationService) executeAutomationAction(
@@ -163,6 +165,8 @@ func (s *BotAutomationService) executeAutomationAction(
 		return s.executeCallConnectorAction(ctx, auto, owner, bot, projectID, run, spec, in)
 	case BotAutomationActionUpdateOpsDraft:
 		return s.executeUpdateOpsDraftAction(ctx, auto, owner, run, spec, in)
+	case BotAutomationActionWorkflow:
+		return s.executeWorkflowAction(ctx, auto, owner, bot, projectID, run, spec, in)
 	default:
 		return botAutomationActionResult{}, fmt.Errorf("%w: unsupported action type %q", ErrBotAutomationInvalidAction, spec.Type)
 	}
@@ -308,109 +312,6 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 		"chat_id":             target.ChatID,
 		"sent":                sent,
 		"message_bytes":       len(message),
-	}
-	return botAutomationActionResult{Details: details}, nil
-}
-
-func (s *BotAutomationService) executeCallSkillAction(
-	ctx context.Context,
-	auto store.BotAutomation,
-	owner OwnerRef,
-	bot store.Bot,
-	run store.BotAutomationRun,
-	spec BotActionSpec,
-	in TriggerBotAutomationInput,
-) (botAutomationActionResult, error) {
-	if s.policy != nil {
-		projectID := run.ProjectID
-		if !projectID.Valid {
-			projectID = sql.NullInt64{}
-		}
-		decision, perr := s.policy.EvaluateSkillCall(ctx, BotSkillCallRequest{
-			Owner: owner, BotID: bot.ID, ProjectID: projectID.Int64, SkillKey: spec.SkillKey,
-			Input: spec.Input, SourceType: BotAssetSourceAutomationFeedback,
-			TriggerRef: fmt.Sprintf("automation_run:%d", run.ID), RunID: run.ID, Actor: BotAssetActorBot,
-		})
-		if perr != nil {
-			switch {
-			case errors.Is(perr, ErrBotSkillNotGranted), errors.Is(perr, ErrBotSkillScopeDenied):
-				s.recordAutomationCapabilityDenied(ctx, bot, run, "skill", spec.SkillKey, perr.Error())
-				return botAutomationActionResult{}, fmt.Errorf("%w: %s", ErrBotAutomationCapabilityDenied, perr.Error())
-			case errors.Is(perr, ErrBotSkillNotFound), errors.Is(perr, ErrBotSkillDisabled):
-				return botAutomationActionResult{}, fmt.Errorf("%w: %s", ErrBotAutomationSkillNotFound, perr.Error())
-			default:
-				return botAutomationActionResult{}, perr
-			}
-		}
-		if !decision.Allowed {
-			return botAutomationActionResult{}, fmt.Errorf("%w: %s", ErrBotAutomationCapabilityDenied, decision.Reason)
-		}
-		rendered := decision.Rendered
-		if strings.TrimSpace(rendered) == "" {
-			rendered = renderBotAutomationTemplate(skillContentFromDecision(decision), auto, in, spec.Input)
-		}
-		if strings.TrimSpace(rendered) == "" {
-			return botAutomationActionResult{}, fmt.Errorf("%w: skill %q has empty content", ErrBotAutomationInvalidAction, spec.SkillKey)
-		}
-		wsID, queued, queueID, derr := s.deliverToMainConversation(ctx, owner, bot.ID, rendered)
-		if derr != nil {
-			return botAutomationActionResult{}, derr
-		}
-		details := map[string]any{
-			"skill_key":         spec.SkillKey,
-			"skill_version":     decision.SkillVersion,
-			"main_workspace_id": wsID,
-			"queued":            queued,
-			"message_bytes":     len(rendered),
-			"audit_event_id":    decision.AuditEventID,
-		}
-		if decision.Skill != nil {
-			details["skill_asset_id"] = decision.Skill.ID
-		}
-		if queueID > 0 {
-			details["queue_id"] = queueID
-		}
-		return botAutomationActionResult{Details: details}, nil
-	}
-	if !botCapabilityAllowed(botAllowedCapabilities(bot.Settings, "allowed_tools"), "skill", spec.SkillKey, "") {
-		err := fmt.Errorf("%w: skill %q is not allowed for this bot (add skill:%s to allowed_tools)",
-			ErrBotAutomationCapabilityDenied, spec.SkillKey, spec.SkillKey)
-		s.recordAutomationCapabilityDenied(ctx, bot, run, "skill", spec.SkillKey, err.Error())
-		return botAutomationActionResult{}, err
-	}
-	asset, err := s.q.GetBotAssetByKindKey(ctx, store.GetBotAssetByKindKeyParams{
-		BotID: bot.ID, Kind: BotAssetKindSkill, Key: spec.SkillKey,
-	})
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return botAutomationActionResult{}, fmt.Errorf("%w: %s", ErrBotAutomationSkillNotFound, spec.SkillKey)
-		}
-		return botAutomationActionResult{}, err
-	}
-	if asset.OwnerType != owner.Type || asset.OwnerID != owner.ID {
-		return botAutomationActionResult{}, fmt.Errorf("%w: %s", ErrBotAutomationSkillNotFound, spec.SkillKey)
-	}
-	if asset.Status != "active" {
-		return botAutomationActionResult{}, fmt.Errorf("%w: %s is %s", ErrBotAutomationSkillNotFound, spec.SkillKey, asset.Status)
-	}
-	rendered := renderBotAutomationTemplate(asset.Content, auto, in, spec.Input)
-	if strings.TrimSpace(rendered) == "" {
-		return botAutomationActionResult{}, fmt.Errorf("%w: skill %q has empty content", ErrBotAutomationInvalidAction, spec.SkillKey)
-	}
-	wsID, queued, queueID, err := s.deliverToMainConversation(ctx, owner, bot.ID, rendered)
-	if err != nil {
-		return botAutomationActionResult{}, err
-	}
-	details := map[string]any{
-		"skill_key":         spec.SkillKey,
-		"skill_asset_id":    asset.ID,
-		"skill_version":     asset.CurrentVersion,
-		"main_workspace_id": wsID,
-		"queued":            queued,
-		"message_bytes":     len(rendered),
-	}
-	if queueID > 0 {
-		details["queue_id"] = queueID
 	}
 	return botAutomationActionResult{Details: details}, nil
 }
@@ -623,11 +524,8 @@ func skillContentFromDecision(decision BotSkillCallDecision) string {
 }
 
 func renderBotAutomationTemplate(tmpl string, auto store.BotAutomation, in TriggerBotAutomationInput, input map[string]any) string {
-	title := renderBotAutomationTitle(tmpl, auto, in)
-	for k, v := range input {
-		title = strings.ReplaceAll(title, "{{input."+k+"}}", stringifyAutomationInputValue(v))
-	}
-	return title
+	ctx := &botWorkflowRenderContext{auto: auto, in: in, input: input}
+	return renderBotWorkflowTemplateString(tmpl, ctx)
 }
 
 func stringifyAutomationInputValue(v any) string {

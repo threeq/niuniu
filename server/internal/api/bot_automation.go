@@ -518,6 +518,8 @@ func (h *BotHandler) TriggerAutomation(c *gin.Context) {
 	status := http.StatusOK
 	if !res.Deduplicated && res.Run.Status == service.BotAutomationRunSuccess {
 		status = http.StatusCreated
+	} else if !res.Deduplicated && res.Run.Status == service.BotAutomationRunRunning {
+		status = http.StatusCreated
 	}
 	c.JSON(status, resp)
 }

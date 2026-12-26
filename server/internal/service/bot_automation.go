@@ -84,17 +84,21 @@ type BotAutomationService struct {
 	scheduler BotAutomationScheduler
 	now       func() time.Time
 
-	assets     *BotAssetService
-	mainChat   MessageDeliverer
-	im         BotAutomationIMDeliverer
-	approvals  *AskUserService
-	connectors BotAutomationConnectorInvoker
-	policy     *BotPolicyService
+	assets      *BotAssetService
+	mainChat    MessageDeliverer
+	im          BotAutomationIMDeliverer
+	approvals   *AskUserService
+	connectors  BotAutomationConnectorInvoker
+	policy      *BotPolicyService
+	toolInvoker BotWorkflowToolInvoker
 
 	mu      sync.Mutex
 	ch      chan event.OutputEvent
 	stop    chan struct{}
 	done    chan struct{}
+	wfStop  chan struct{}
+	wfDone  chan struct{}
+	wfMu    sync.Mutex
 	started bool
 }
 
@@ -159,6 +163,9 @@ func (s *BotAutomationService) Start(ctx context.Context) error {
 		s.done = make(chan struct{})
 		go s.loop(s.ch, s.stop, s.done)
 	}
+	s.wfStop = make(chan struct{})
+	s.wfDone = make(chan struct{})
+	go s.workflowResumeLoop(s.wfStop, s.wfDone)
 	s.mu.Unlock()
 	if err := s.RegisterAll(ctx); err != nil {
 		return err
@@ -172,15 +179,36 @@ func (s *BotAutomationService) Start(ctx context.Context) error {
 func (s *BotAutomationService) Stop() {
 	s.mu.Lock()
 	ch, stop, done := s.ch, s.stop, s.done
+	wfStop, wfDone := s.wfStop, s.wfDone
 	s.ch, s.stop, s.done = nil, nil, nil
+	s.wfStop, s.wfDone = nil, nil
 	s.started = false
 	s.mu.Unlock()
-	if ch == nil {
-		return
+	if ch != nil {
+		close(stop)
+		s.bus.Unsubscribe(ch)
+		<-done
 	}
-	close(stop)
-	s.bus.Unsubscribe(ch)
-	<-done
+	if wfStop != nil {
+		close(wfStop)
+		<-wfDone
+	}
+}
+
+func (s *BotAutomationService) workflowResumeLoop(stop, done chan struct{}) {
+	defer close(done)
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+			if _, err := s.ResumeDueWorkflows(context.Background()); err != nil {
+				slog.Warn("bot workflow: auto resume failed", "error", err)
+			}
+		}
+	}
 }
 
 func (s *BotAutomationService) loop(ch chan event.OutputEvent, stop, done chan struct{}) {
@@ -927,6 +955,18 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 			details["hint"] = hint
 		}
 		details["error"] = execErr.Error()
+		// Surface workflow checkpoint details when the failure came from a workflow.
+		if wfRun, gerr := s.q.GetBotWorkflowRunByAutomationRun(ctx, run.ID); gerr == nil {
+			if steps, serr := s.q.ListBotWorkflowSteps(ctx, wfRun.ID); serr == nil {
+				stepMap := make(map[string]*wfStepRuntime, len(steps))
+				for _, st := range steps {
+					stepMap[st.StepID] = stepStateFromRecord(st)
+				}
+				for k, v := range workflowDetailsFromView(buildWorkflowView(wfRun, stepMap)) {
+					details[k] = v
+				}
+			}
+		}
 		finished, ferr := s.finishAutomationRun(ctx, run, status, projectNull,
 			sql.NullInt64{}, execErr.Error(), hint, 0, fmt.Sprintf("automation_run:%d", run.ID), details)
 		if ferr != nil {
@@ -953,6 +993,18 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 		details["title"] = task.Title
 		details["source_ref"] = task.SourceRef
 	}
+	if actionResult.Waiting {
+		// The workflow is paused for a wait/retry: keep the automation run
+		// active (running) with a durable checkpoint until resumed.
+		if actionResult.WorkflowRun != nil && actionResult.WorkflowRun.TaskID.Valid {
+			taskID = actionResult.WorkflowRun.TaskID
+		}
+		updated, uerr := s.updateRunningAutomationRun(ctx, run, projectNull, taskID, sourceRef, details)
+		if uerr != nil {
+			return BotAutomationTriggerResult{}, uerr
+		}
+		return BotAutomationTriggerResult{Run: updated, Task: task}, nil
+	}
 	finished, ferr := s.finishAutomationRun(ctx, run, BotAutomationRunSuccess, projectNull,
 		taskID, "", "", cost, sourceRef, details)
 	if ferr != nil {
@@ -960,6 +1012,39 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 	}
 	s.recordRunTimes(ctx, auto, in.TriggerType, s.now())
 	return BotAutomationTriggerResult{Run: finished, Task: task}, nil
+}
+
+func (s *BotAutomationService) updateRunningAutomationRun(
+	ctx context.Context,
+	run store.BotAutomationRun,
+	projectID, taskID sql.NullInt64,
+	sourceRef string,
+	details map[string]any,
+) (store.BotAutomationRun, error) {
+	detailsJSON := run.Details
+	if detailsJSON == "" {
+		detailsJSON = "{}"
+	}
+	if details != nil {
+		if b, err := json.Marshal(details); err == nil {
+			detailsJSON = string(b)
+		}
+	}
+	if sourceRef == "" {
+		sourceRef = run.SourceRef
+	}
+	return s.q.UpdateBotAutomationRun(ctx, store.UpdateBotAutomationRunParams{
+		Status:     BotAutomationRunRunning,
+		ProjectID:  projectID,
+		TaskID:     taskID,
+		Error:      "",
+		Hint:       "",
+		CostUsd:    run.CostUsd,
+		SourceRef:  sourceRef,
+		Details:    detailsJSON,
+		FinishedAt: sql.NullTime{},
+		ID:         run.ID,
+	})
 }
 
 func (s *BotAutomationService) blockAutomationRun(
