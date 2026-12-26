@@ -240,12 +240,7 @@ function BotSidebarItem({
 
   return (
     <div className="rounded-md" data-testid={`bot-item-${bot.id}`}>
-      <div
-        className={cn(
-          'group flex items-center gap-1 rounded-md px-1 py-1 transition-colors',
-          activeBotId === String(bot.id) ? 'bg-accent' : 'hover:bg-accent',
-        )}
-      >
+      <div className="group flex items-center gap-1 rounded-md px-1 py-1 transition-colors hover:bg-accent">
         <button
           type="button"
           onClick={onToggle}
@@ -263,18 +258,36 @@ function BotSidebarItem({
         <Link
           to="/bots/$id"
           params={{ id: String(bot.id) }}
-          className="min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+          className={cn(
+            'min-w-0 flex-1 truncate text-sm font-medium',
+            activeBotId === String(bot.id) ? 'text-brand' : 'text-foreground',
+          )}
           title={bot.name}
         >
           {bot.name}
         </Link>
         {bot.status !== 'active' && <BotStatusBadge status={bot.status} />}
+        {expanded && (
+          <Link
+            to="/bots/$id"
+            params={{ id: String(bot.id) }}
+            className={cn(
+              'flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium transition-colors',
+              isMainActive
+                ? 'bg-brand-soft text-brand'
+                : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+            )}
+          >
+            <MessagesSquare className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>{t('sidebar.mainConversation')}</span>
+          </Link>
+        )}
         <button
           type="button"
           onClick={onEdit}
           aria-label={t('sidebar.editBot')}
           title={t('sidebar.editBot')}
-          className="shrink-0 rounded p-0.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100"
+          className="shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
         >
           <Pencil className="h-3 w-3" aria-hidden="true" />
         </button>
@@ -282,22 +295,6 @@ function BotSidebarItem({
 
       {expanded && (
         <div className="mt-1 flex flex-col gap-1">
-          <Link
-            to="/bots/$id"
-            params={{ id: String(bot.id) }}
-            className={cn(
-              'mx-1 flex items-center gap-2 rounded-md px-2 py-1.5 text-sm font-semibold transition-colors',
-              isMainActive
-                ? 'bg-brand-soft text-brand'
-                : 'text-foreground hover:bg-accent',
-            )}
-          >
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-brand-soft text-brand">
-              <MessagesSquare className="h-3.5 w-3.5" aria-hidden="true" />
-            </span>
-            <span className="truncate">{t('sidebar.mainConversation')}</span>
-          </Link>
-
           <div className="ml-3 flex flex-col gap-1 border-l border-warm-border pl-2.5">
             <div className="flex items-center justify-between gap-1 px-1.5">
               <span className="text-[11px] font-medium text-muted-foreground">
