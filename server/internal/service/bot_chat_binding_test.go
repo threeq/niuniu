@@ -371,6 +371,7 @@ func TestBotChatBinding_TaskRoutingProjectResolutionAndAllowlist(t *testing.T) {
 		in.ProjectIDs = []int64{e.p1.ID, e.p2.ID}
 	})
 	plainCh := e.newChannel(t, e.owner1, "plain-ch")
+	require.NoError(t, e.imbot.SetChannelOwnerActorID(e.ctx, e.owner1, plainCh.ID, "u_any"))
 	e.createBinding(t, e.owner1, plain.ID, service.CreateBotChatBindingInput{
 		ChannelID: plainCh.ID, ExternalChatID: "oc_plain",
 		Purpose: service.BotChatBindingPurposeTask,
@@ -647,6 +648,7 @@ func TestBotChatBinding_ThreadSpecificBindingAndBotDefault(t *testing.T) {
 		in.DefaultProjectID = int64Ptr(e.p1.ID)
 	})
 	ch := e.newChannel(t, e.owner1, "thread-ch")
+	require.NoError(t, e.imbot.SetChannelOwnerActorID(e.ctx, e.owner1, ch.ID, "u_any"))
 	// Chat-wide main binding plus a thread-specific task binding.
 	e.createBinding(t, e.owner1, bot.ID, service.CreateBotChatBindingInput{
 		ChannelID: ch.ID, ExternalChatID: "oc_thread",

@@ -12,9 +12,26 @@ import (
 )
 
 const (
-	BotChatBindingPurposeMain   = "main"
-	BotChatBindingPurposeTask   = "task"
-	BotChatBindingPurposeNotify = "notify"
+	BotChatBindingPurposeMain    = "main"
+	BotChatBindingPurposeTask    = "task"
+	BotChatBindingPurposeObserve = "observe"
+	BotChatBindingPurposeNotify  = "notify"
+
+	BotChatBindingStatusActive   = "active"
+	BotChatBindingStatusDisabled = "disabled"
+
+	BotChatBindingTriggerAlways  = "always"
+	BotChatBindingTriggerMention = "mention"
+	BotChatBindingTriggerObserve = "observe"
+
+	BotChatBindingReplyPolicyReply  = "reply"
+	BotChatBindingReplyPolicyThread = "thread"
+	BotChatBindingReplyPolicySilent = "silent"
+
+	BotChatRequestStatusPending  = "pending"
+	BotChatRequestStatusApproved = "approved"
+	BotChatRequestStatusDenied   = "denied"
+	BotChatRequestStatusExpired  = "expired"
 
 	BotChatBindingMaxAllowlistEntries  = 1000
 	BotChatBindingMaxAllowlistValueLen = 256
@@ -38,13 +55,24 @@ var (
 	ErrBotChatBindingNoTarget       = errors.New("no enabled chat binding target")
 	ErrBotChatBindingDuplicate      = errors.New("chat binding already exists")
 	ErrBotChatBindingUnauthorized   = errors.New("actor is not allowed by chat binding allowlist")
+	ErrBotChatBindingStatusInvalid  = errors.New("invalid chat binding status")
+	ErrBotChatBindingTriggerInvalid = errors.New("invalid chat binding trigger mode")
+	ErrBotChatBindingPolicyInvalid  = errors.New("invalid chat binding reply policy")
+	ErrBotChatBindingMultiBotAlways = errors.New("multi-bot group bindings must use mention or observe trigger mode")
+	ErrBotChatRequestNotFound       = errors.New("bot chat request not found")
+	ErrBotChatRequestStatusInvalid  = errors.New("invalid bot chat request status")
 )
 
 type CreateBotChatBindingInput struct {
 	ChannelID        int64
 	ExternalChatID   string
 	ExternalThreadID string
+	ExternalChatName string
+	ExternalChatType string
 	Purpose          string
+	TriggerMode      string
+	ReplyPolicy      string
+	Status           string
 	DefaultProjectID *int64
 	Allowlist        json.RawMessage
 	Enabled          *bool
@@ -53,7 +81,12 @@ type CreateBotChatBindingInput struct {
 type UpdateBotChatBindingInput struct {
 	ExternalChatID      *string
 	ExternalThreadID    *string
+	ExternalChatName    *string
+	ExternalChatType    *string
 	Purpose             *string
+	TriggerMode         *string
+	ReplyPolicy         *string
+	Status              *string
 	DefaultProjectID    *int64
 	ClearDefaultProject bool
 	Allowlist           json.RawMessage
@@ -62,8 +95,119 @@ type UpdateBotChatBindingInput struct {
 
 func IsValidBotChatBindingPurpose(s string) bool {
 	switch s {
-	case BotChatBindingPurposeMain, BotChatBindingPurposeTask, BotChatBindingPurposeNotify:
+	case BotChatBindingPurposeMain, BotChatBindingPurposeTask, BotChatBindingPurposeObserve, BotChatBindingPurposeNotify:
 		return true
+	}
+	return false
+}
+
+func normalizeBotChatBindingTriggerMode(s string) (string, bool) {
+	switch strings.TrimSpace(s) {
+	case "":
+		return BotChatBindingTriggerAlways, true
+	case BotChatBindingTriggerAlways:
+		return BotChatBindingTriggerAlways, true
+	case BotChatBindingTriggerMention:
+		return BotChatBindingTriggerMention, true
+	case BotChatBindingTriggerObserve:
+		return BotChatBindingTriggerObserve, true
+	}
+	return "", false
+}
+
+func normalizeBotChatBindingReplyPolicy(s string) (string, bool) {
+	switch strings.TrimSpace(s) {
+	case "":
+		return BotChatBindingReplyPolicyReply, true
+	case BotChatBindingReplyPolicyReply:
+		return BotChatBindingReplyPolicyReply, true
+	case BotChatBindingReplyPolicyThread:
+		return BotChatBindingReplyPolicyThread, true
+	case BotChatBindingReplyPolicySilent:
+		return BotChatBindingReplyPolicySilent, true
+	}
+	return "", false
+}
+
+func normalizeBotChatBindingStatus(s string) (string, bool) {
+	switch strings.TrimSpace(s) {
+	case "":
+		return BotChatBindingStatusActive, true
+	case BotChatBindingStatusActive:
+		return BotChatBindingStatusActive, true
+	case BotChatBindingStatusDisabled:
+		return BotChatBindingStatusDisabled, true
+	}
+	return "", false
+}
+
+// normalizeBotChatBindingChatType maps platform chat-type spellings onto the
+// canonical group/dm pair. Unknown values are kept trimmed.
+func normalizeBotChatBindingChatType(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "":
+		return ""
+	case "group", "group_chat", "groupchat", "g":
+		return "group"
+	case "dm", "p2p", "private", "direct", "single":
+		return "dm"
+	default:
+		return strings.ToLower(strings.TrimSpace(s))
+	}
+}
+
+// BotChatBindingIsActive reports whether the binding is enabled and not
+// explicitly disabled via the status column.
+func BotChatBindingIsActive(b store.BotChatBinding) bool {
+	if b.Enabled == 0 {
+		return false
+	}
+	return b.Status == "" || b.Status == BotChatBindingStatusActive
+}
+
+// ParseIMOwnerActorIDs splits an im_bot_channels.owner_actor_id value into the
+// Owner's external actor ids. Accepts a JSON string array or a comma/whitespace
+// separated list.
+func ParseIMOwnerActorIDs(raw string) []string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return nil
+	}
+	if strings.HasPrefix(s, "[") {
+		var items []any
+		if err := json.Unmarshal([]byte(s), &items); err == nil {
+			out := make([]string, 0, len(items))
+			for _, it := range items {
+				if v, ok := it.(string); ok && strings.TrimSpace(v) != "" {
+					out = append(out, strings.TrimSpace(v))
+				}
+			}
+			return out
+		}
+	}
+	fields := strings.FieldsFunc(s, func(r rune) bool {
+		return r == ',' || r == ';' || r == '\n' || r == '\r' || r == '\t' || r == ' '
+	})
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// IMOwnerActorMatch reports whether actorExtID is one of the configured Owner
+// actor identities for a channel.
+func IMOwnerActorMatch(ownerActorRaw, actorExtID string) bool {
+	actor := strings.TrimSpace(actorExtID)
+	if actor == "" {
+		return false
+	}
+	for _, id := range ParseIMOwnerActorIDs(ownerActorRaw) {
+		if id == actor {
+			return true
+		}
 	}
 	return false
 }
@@ -129,16 +273,26 @@ func DecodeBotChatBindingAllowlist(raw string) []string {
 	return list
 }
 
-// BotChatBindingAllowsActor reports whether actorExtID may trigger the binding.
-// An empty allowlist means the binding imposes no actor restriction; once one
+// BotChatBindingAllowsActor reports whether actorExtID may trigger the binding
+// as a non-Owner actor. Fail-closed: an empty allowlist admits nobody; once one
 // or more actors are configured, only exact matches (or "*") are allowed.
 func BotChatBindingAllowsActor(binding store.BotChatBinding, actorExtID string) bool {
+	return BotChatBindingAuthorizesActor(binding, actorExtID, false)
+}
+
+// BotChatBindingAuthorizesActor applies the fail-closed allowlist policy: the
+// Owner is always allowed; any other actor must be explicitly listed. An empty
+// or malformed allowlist admits only the Owner.
+func BotChatBindingAuthorizesActor(binding store.BotChatBinding, actorExtID string, isOwner bool) bool {
+	if isOwner {
+		return true
+	}
 	_, entries, err := NormalizeBotChatBindingAllowlist(json.RawMessage(binding.Allowlist))
 	if err != nil {
 		return false // malformed stored allowlist fails closed
 	}
 	if len(entries) == 0 {
-		return true
+		return false // empty allowlist = Owner only
 	}
 	actor := strings.TrimSpace(actorExtID)
 	if actor == "" {
@@ -220,6 +374,19 @@ func (s *BotService) CreateBotChatBinding(ctx context.Context, owner OwnerRef, b
 	if threadID != "" && chatID == "" {
 		return store.BotChatBinding{}, ErrBotChatBindingInvalidTarget
 	}
+	chatName := strings.TrimSpace(in.ExternalChatName)
+	chatType := normalizeBotChatBindingChatType(in.ExternalChatType)
+	triggerMode, ok := normalizeBotChatBindingTriggerMode(in.TriggerMode)
+	if !ok {
+		return store.BotChatBinding{}, ErrBotChatBindingTriggerInvalid
+	}
+	if strings.TrimSpace(in.TriggerMode) == "" && purpose == BotChatBindingPurposeObserve {
+		triggerMode = BotChatBindingTriggerObserve
+	}
+	replyPolicy, ok := normalizeBotChatBindingReplyPolicy(in.ReplyPolicy)
+	if !ok {
+		return store.BotChatBinding{}, ErrBotChatBindingPolicyInvalid
+	}
 	var defaultProject sql.NullInt64
 	if in.DefaultProjectID != nil {
 		if _, err := s.getProjectForOwner(ctx, owner, *in.DefaultProjectID); err != nil {
@@ -239,6 +406,27 @@ func (s *BotService) CreateBotChatBinding(ctx context.Context, owner OwnerRef, b
 			enabled = 0
 		}
 	}
+	status := BotChatBindingStatusActive
+	if enabled == 0 {
+		status = BotChatBindingStatusDisabled
+	}
+	if strings.TrimSpace(in.Status) != "" {
+		st, ok := normalizeBotChatBindingStatus(in.Status)
+		if !ok {
+			return store.BotChatBinding{}, ErrBotChatBindingStatusInvalid
+		}
+		status = st
+		if st == BotChatBindingStatusActive {
+			enabled = 1
+		} else {
+			enabled = 0
+		}
+	}
+	if purpose != BotChatBindingPurposeNotify && triggerMode == BotChatBindingTriggerAlways && chatID != "" {
+		if err := s.validateBindingMultiBotGroup(ctx, owner, bot.ID, chatID, threadID); err != nil {
+			return store.BotChatBinding{}, err
+		}
+	}
 	if _, err := s.q.FindBotChatBindingDuplicate(ctx, store.FindBotChatBindingDuplicateParams{
 		BotID: bot.ID, ChannelID: in.ChannelID, ExternalChatID: chatID,
 		ExternalThreadID: threadID, Purpose: purpose,
@@ -256,6 +444,11 @@ func (s *BotService) CreateBotChatBinding(ctx context.Context, owner OwnerRef, b
 		DefaultProjectID: defaultProject,
 		Allowlist:        allowlist,
 		Enabled:          enabled,
+		Status:           status,
+		TriggerMode:      triggerMode,
+		ReplyPolicy:      replyPolicy,
+		ExternalChatName: chatName,
+		ExternalChatType: chatType,
 	})
 	if err != nil {
 		return store.BotChatBinding{}, err
@@ -267,8 +460,30 @@ func (s *BotService) CreateBotChatBinding(ctx context.Context, owner OwnerRef, b
 		"external_thread_id": row.ExternalThreadID,
 		"purpose":            row.Purpose,
 		"enabled":            row.Enabled != 0,
+		"status":             row.Status,
+		"trigger_mode":       row.TriggerMode,
+		"reply_policy":       row.ReplyPolicy,
+		"external_chat_type": row.ExternalChatType,
 	})
 	return row, nil
+}
+
+// validateBindingMultiBotGroup enforces the multi-Bot group rule: when another
+// Bot is already bound to the same external chat, a non-notify binding may not
+// use trigger_mode=always (only mention/observe).
+func (s *BotService) validateBindingMultiBotGroup(ctx context.Context, owner OwnerRef, botID int64, chatExtID, threadExtID string) error {
+	if strings.TrimSpace(chatExtID) == "" {
+		return nil
+	}
+	others, err := s.q.CountOtherActiveBotsBoundToOwnerChat(ctx, owner.Type, owner.ID,
+		strings.TrimSpace(chatExtID), strings.TrimSpace(threadExtID), botID)
+	if err != nil {
+		return err
+	}
+	if others > 0 {
+		return ErrBotChatBindingMultiBotAlways
+	}
+	return nil
 }
 
 func (s *BotService) UpdateBotChatBinding(ctx context.Context, owner OwnerRef, botID, bindingID int64, in UpdateBotChatBindingInput) (store.BotChatBinding, error) {
@@ -282,15 +497,26 @@ func (s *BotService) UpdateBotChatBinding(ctx context.Context, owner OwnerRef, b
 	}
 	chatID := cur.ExternalChatID
 	threadID := cur.ExternalThreadID
+	chatName := cur.ExternalChatName
+	chatType := normalizeBotChatBindingChatType(cur.ExternalChatType)
 	purpose := cur.Purpose
 	defaultProject := cur.DefaultProjectID
 	allowlist := cur.Allowlist
 	enabled := cur.Enabled
+	status := cur.Status
+	triggerMode := cur.TriggerMode
+	replyPolicy := cur.ReplyPolicy
 	if in.ExternalChatID != nil {
 		chatID = strings.TrimSpace(*in.ExternalChatID)
 	}
 	if in.ExternalThreadID != nil {
 		threadID = strings.TrimSpace(*in.ExternalThreadID)
+	}
+	if in.ExternalChatName != nil {
+		chatName = strings.TrimSpace(*in.ExternalChatName)
+	}
+	if in.ExternalChatType != nil {
+		chatType = normalizeBotChatBindingChatType(*in.ExternalChatType)
 	}
 	if threadID != "" && chatID == "" {
 		return store.BotChatBinding{}, ErrBotChatBindingInvalidTarget
@@ -300,6 +526,28 @@ func (s *BotService) UpdateBotChatBinding(ctx context.Context, owner OwnerRef, b
 	}
 	if !IsValidBotChatBindingPurpose(purpose) {
 		return store.BotChatBinding{}, ErrBotChatBindingPurposeInvalid
+	}
+	if in.TriggerMode != nil {
+		tm, ok := normalizeBotChatBindingTriggerMode(*in.TriggerMode)
+		if !ok {
+			return store.BotChatBinding{}, ErrBotChatBindingTriggerInvalid
+		}
+		triggerMode = tm
+	} else if tm, ok := normalizeBotChatBindingTriggerMode(triggerMode); ok {
+		triggerMode = tm
+	} else {
+		triggerMode = BotChatBindingTriggerAlways
+	}
+	if in.ReplyPolicy != nil {
+		rp, ok := normalizeBotChatBindingReplyPolicy(*in.ReplyPolicy)
+		if !ok {
+			return store.BotChatBinding{}, ErrBotChatBindingPolicyInvalid
+		}
+		replyPolicy = rp
+	} else if rp, ok := normalizeBotChatBindingReplyPolicy(replyPolicy); ok {
+		replyPolicy = rp
+	} else {
+		replyPolicy = BotChatBindingReplyPolicyReply
 	}
 	if in.ClearDefaultProject {
 		defaultProject = sql.NullInt64{}
@@ -316,11 +564,39 @@ func (s *BotService) UpdateBotChatBinding(ctx context.Context, owner OwnerRef, b
 		}
 		allowlist = normalized
 	}
-	if in.Enabled != nil {
-		if *in.Enabled {
+	if in.Status != nil {
+		st, ok := normalizeBotChatBindingStatus(*in.Status)
+		if !ok {
+			return store.BotChatBinding{}, ErrBotChatBindingStatusInvalid
+		}
+		status = st
+		if st == BotChatBindingStatusActive {
 			enabled = 1
 		} else {
 			enabled = 0
+		}
+	}
+	if in.Enabled != nil {
+		if *in.Enabled {
+			enabled = 1
+			if status == "" || status == BotChatBindingStatusDisabled {
+				status = BotChatBindingStatusActive
+			}
+		} else {
+			enabled = 0
+			status = BotChatBindingStatusDisabled
+		}
+	}
+	if status == "" {
+		if enabled == 0 {
+			status = BotChatBindingStatusDisabled
+		} else {
+			status = BotChatBindingStatusActive
+		}
+	}
+	if purpose != BotChatBindingPurposeNotify && triggerMode == BotChatBindingTriggerAlways && chatID != "" {
+		if err := s.validateBindingMultiBotGroup(ctx, owner, bot.ID, chatID, threadID); err != nil {
+			return store.BotChatBinding{}, err
 		}
 	}
 	if dup, derr := s.q.FindBotChatBindingDuplicate(ctx, store.FindBotChatBindingDuplicateParams{
@@ -338,6 +614,11 @@ func (s *BotService) UpdateBotChatBinding(ctx context.Context, owner OwnerRef, b
 		DefaultProjectID: defaultProject,
 		Allowlist:        allowlist,
 		Enabled:          enabled,
+		Status:           status,
+		TriggerMode:      triggerMode,
+		ReplyPolicy:      replyPolicy,
+		ExternalChatName: chatName,
+		ExternalChatType: chatType,
 		ID:               cur.ID,
 		BotID:            bot.ID,
 	})
@@ -351,6 +632,10 @@ func (s *BotService) UpdateBotChatBinding(ctx context.Context, owner OwnerRef, b
 		"external_thread_id": row.ExternalThreadID,
 		"purpose":            row.Purpose,
 		"enabled":            row.Enabled != 0,
+		"status":             row.Status,
+		"trigger_mode":       row.TriggerMode,
+		"reply_policy":       row.ReplyPolicy,
+		"external_chat_type": row.ExternalChatType,
 	})
 	return row, nil
 }
@@ -392,6 +677,19 @@ func (s *BotService) ListMatchingBotChatBindingsForInbound(ctx context.Context, 
 	return rows, nil
 }
 
+// ListAllMatchingBotChatBindingsForInbound returns every binding (enabled or
+// disabled) matching the channel/chat/thread for owner-qualified Bots.
+func (s *BotService) ListAllMatchingBotChatBindingsForInbound(ctx context.Context, channelID int64, chatExtID, threadExtID string) ([]store.BotChatBinding, error) {
+	if channelID <= 0 {
+		return nil, nil
+	}
+	return s.q.ListAllMatchingBotChatBindingsForInbound(ctx, store.ListMatchingBotChatBindingsForInboundParams{
+		ChannelID:   channelID,
+		ChatExtID:   strings.TrimSpace(chatExtID),
+		ThreadExtID: strings.TrimSpace(threadExtID),
+	})
+}
+
 func (s *BotService) recordChatBindingAudit(ctx context.Context, bot store.Bot, eventType, actor, sourceType string, binding store.BotChatBinding, outcome, reason string, details map[string]any) {
 	sourceRef := "channel:" + intToString(binding.ChannelID)
 	if binding.ExternalChatID != "" {
@@ -409,6 +707,142 @@ func (s *BotService) recordChatBindingAudit(ctx context.Context, bot store.Bot, 
 		// persisted/decided and the error is not actionable here.
 		_ = err
 	}
+}
+
+// CountBotsBoundToExternalChat returns the number of distinct Bots bound to the
+// same external chat/thread across an owner's channels (multi-Bot group signal).
+func (s *BotService) CountBotsBoundToExternalChat(ctx context.Context, owner OwnerRef, chatExtID, threadExtID string) (int64, error) {
+	chatExtID = strings.TrimSpace(chatExtID)
+	if chatExtID == "" {
+		return 0, nil
+	}
+	return s.q.CountDistinctBotsBoundToOwnerChat(ctx, store.CountDistinctBotsBoundToOwnerChatParams{
+		OwnerType:   owner.Type,
+		OwnerID:     owner.ID,
+		ChatExtID:   chatExtID,
+		ThreadExtID: strings.TrimSpace(threadExtID),
+	})
+}
+
+// --- Bot-first pending chat requests -----------------------------------------
+
+type EnsureBotChatRequestInput struct {
+	ChannelID     int64
+	ChatExtID     string
+	ThreadExtID   string
+	ChatName      string
+	ChatType      string
+	SenderExtID   string
+	SenderName    string
+	SampleMessage string
+}
+
+// EnsureBotChatRequest creates or reuses the pending admission request for one
+// chat/thread under a channel. The (channel, chat, thread) tuple is unique, so
+// repeated inbound messages reuse the same pending row. Returns created=true
+// only when a new row was inserted.
+func (s *BotService) EnsureBotChatRequest(ctx context.Context, owner OwnerRef, in EnsureBotChatRequestInput) (store.BotChatRequest, bool, error) {
+	if _, err := s.validateChatBindingChannel(ctx, owner, in.ChannelID); err != nil {
+		return store.BotChatRequest{}, false, err
+	}
+	chatID := strings.TrimSpace(in.ChatExtID)
+	threadID := strings.TrimSpace(in.ThreadExtID)
+	existing, err := s.q.GetBotChatRequestByChat(ctx, store.GetBotChatRequestByChatParams{
+		ChannelID: in.ChannelID, ExternalChatID: chatID, ExternalThreadID: threadID,
+	})
+	if err == nil {
+		if existing.Status == BotChatRequestStatusPending && existing.SampleMessage == "" && strings.TrimSpace(in.SampleMessage) != "" {
+			if updated, uerr := s.q.UpdateBotChatRequestSample(ctx, store.UpdateBotChatRequestSampleParams{
+				SampleMessage: strings.TrimSpace(in.SampleMessage),
+				SenderExtID:   strings.TrimSpace(in.SenderExtID),
+				SenderName:    strings.TrimSpace(in.SenderName),
+				ID:            existing.ID,
+			}); uerr == nil {
+				existing = updated
+			}
+		}
+		return existing, false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return store.BotChatRequest{}, false, err
+	}
+	row, err := s.q.CreateBotChatRequest(ctx, store.CreateBotChatRequestParams{
+		ChannelID:        in.ChannelID,
+		ExternalChatID:   chatID,
+		ExternalThreadID: threadID,
+		ExternalChatName: strings.TrimSpace(in.ChatName),
+		ExternalChatType: normalizeBotChatBindingChatType(in.ChatType),
+		SenderExtID:      strings.TrimSpace(in.SenderExtID),
+		SenderName:       strings.TrimSpace(in.SenderName),
+		SampleMessage:    strings.TrimSpace(in.SampleMessage),
+		Status:           BotChatRequestStatusPending,
+	})
+	if err != nil {
+		// A concurrent first message may have inserted the unique row.
+		if again, gerr := s.q.GetBotChatRequestByChat(ctx, store.GetBotChatRequestByChatParams{
+			ChannelID: in.ChannelID, ExternalChatID: chatID, ExternalThreadID: threadID,
+		}); gerr == nil {
+			return again, false, nil
+		}
+		return store.BotChatRequest{}, false, err
+	}
+	return row, true, nil
+}
+
+// ListBotChatRequests lists admission requests visible to owner. With a
+// non-zero channelID it lists that channel's requests filtered by status
+// (empty = all); otherwise it lists pending requests across the owner's channels.
+func (s *BotService) ListBotChatRequests(ctx context.Context, owner OwnerRef, channelID int64, status string) ([]store.BotChatRequest, error) {
+	status = strings.TrimSpace(status)
+	if status != "" {
+		switch status {
+		case BotChatRequestStatusPending, BotChatRequestStatusApproved, BotChatRequestStatusDenied, BotChatRequestStatusExpired:
+		default:
+			return nil, ErrBotChatRequestStatusInvalid
+		}
+	}
+	if channelID > 0 {
+		if _, err := s.validateChatBindingChannel(ctx, owner, channelID); err != nil {
+			return nil, err
+		}
+		rows, err := s.q.ListBotChatRequestsByChannel(ctx, channelID)
+		if err != nil {
+			return nil, err
+		}
+		if status == "" {
+			return rows, nil
+		}
+		out := make([]store.BotChatRequest, 0, len(rows))
+		for _, r := range rows {
+			if r.Status == status {
+				out = append(out, r)
+			}
+		}
+		return out, nil
+	}
+	return s.q.ListPendingBotChatRequestsByOwner(ctx, store.ListPendingBotChatRequestsByOwnerParams{
+		OwnerType: owner.Type, OwnerID: owner.ID,
+	})
+}
+
+// SetBotChatRequestStatus transitions an admission request (pending ->
+// approved/denied/expired) after verifying owner-scoped visibility.
+func (s *BotService) SetBotChatRequestStatus(ctx context.Context, owner OwnerRef, id int64, status string) (store.BotChatRequest, error) {
+	status = strings.TrimSpace(status)
+	switch status {
+	case BotChatRequestStatusPending, BotChatRequestStatusApproved, BotChatRequestStatusDenied, BotChatRequestStatusExpired:
+	default:
+		return store.BotChatRequest{}, ErrBotChatRequestStatusInvalid
+	}
+	if _, err := s.q.GetBotChatRequestForOwner(ctx, store.GetBotChatRequestForOwnerParams{
+		ID: id, OwnerType: owner.Type, OwnerID: owner.ID,
+	}); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return store.BotChatRequest{}, ErrBotChatRequestNotFound
+		}
+		return store.BotChatRequest{}, err
+	}
+	return s.q.SetBotChatRequestStatus(ctx, store.SetBotChatRequestStatusParams{Status: status, ID: id})
 }
 
 func intToString(v int64) string {

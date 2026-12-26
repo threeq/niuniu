@@ -16,7 +16,12 @@ type BotChatBindingResponse struct {
 	ChannelID        int64     `json:"channel_id"`
 	ExternalChatID   string    `json:"external_chat_id"`
 	ExternalThreadID string    `json:"external_thread_id"`
+	ExternalChatName string    `json:"external_chat_name"`
+	ExternalChatType string    `json:"external_chat_type"`
 	Purpose          string    `json:"purpose"`
+	TriggerMode      string    `json:"trigger_mode"`
+	ReplyPolicy      string    `json:"reply_policy"`
+	Status           string    `json:"status"`
 	DefaultProjectID *int64    `json:"default_project_id"`
 	Allowlist        []string  `json:"allowlist"`
 	Enabled          bool      `json:"enabled"`
@@ -25,13 +30,33 @@ type BotChatBindingResponse struct {
 }
 
 func toBotChatBindingResponse(b store.BotChatBinding) BotChatBindingResponse {
+	status := b.Status
+	if status == "" {
+		status = service.BotChatBindingStatusActive
+		if b.Enabled == 0 {
+			status = service.BotChatBindingStatusDisabled
+		}
+	}
+	triggerMode := b.TriggerMode
+	if triggerMode == "" {
+		triggerMode = service.BotChatBindingTriggerAlways
+	}
+	replyPolicy := b.ReplyPolicy
+	if replyPolicy == "" {
+		replyPolicy = service.BotChatBindingReplyPolicyReply
+	}
 	return BotChatBindingResponse{
 		ID:               b.ID,
 		BotID:            b.BotID,
 		ChannelID:        b.ChannelID,
 		ExternalChatID:   b.ExternalChatID,
 		ExternalThreadID: b.ExternalThreadID,
+		ExternalChatName: b.ExternalChatName,
+		ExternalChatType: b.ExternalChatType,
 		Purpose:          b.Purpose,
+		TriggerMode:      triggerMode,
+		ReplyPolicy:      replyPolicy,
+		Status:           status,
 		DefaultProjectID: nullableInt64(b.DefaultProjectID),
 		Allowlist:        service.DecodeBotChatBindingAllowlist(b.Allowlist),
 		Enabled:          b.Enabled != 0,
@@ -44,7 +69,12 @@ type createBotChatBindingRequest struct {
 	ChannelID        int64           `json:"channel_id" binding:"required"`
 	ExternalChatID   string          `json:"external_chat_id"`
 	ExternalThreadID string          `json:"external_thread_id"`
+	ExternalChatName string          `json:"external_chat_name"`
+	ExternalChatType string          `json:"external_chat_type"`
 	Purpose          string          `json:"purpose"`
+	TriggerMode      string          `json:"trigger_mode"`
+	ReplyPolicy      string          `json:"reply_policy"`
+	Status           string          `json:"status"`
 	DefaultProjectID *int64          `json:"default_project_id"`
 	Allowlist        json.RawMessage `json:"allowlist"`
 	Enabled          *bool           `json:"enabled"`
@@ -89,7 +119,12 @@ func (h *BotHandler) CreateBinding(c *gin.Context) {
 		ChannelID:        req.ChannelID,
 		ExternalChatID:   req.ExternalChatID,
 		ExternalThreadID: req.ExternalThreadID,
+		ExternalChatName: req.ExternalChatName,
+		ExternalChatType: req.ExternalChatType,
 		Purpose:          req.Purpose,
+		TriggerMode:      req.TriggerMode,
+		ReplyPolicy:      req.ReplyPolicy,
+		Status:           req.Status,
 		DefaultProjectID: req.DefaultProjectID,
 		Allowlist:        req.Allowlist,
 		Enabled:          req.Enabled,
@@ -125,7 +160,12 @@ func (h *BotHandler) GetBinding(c *gin.Context) {
 type updateBotChatBindingRequest struct {
 	ExternalChatID   *string         `json:"external_chat_id"`
 	ExternalThreadID *string         `json:"external_thread_id"`
+	ExternalChatName *string         `json:"external_chat_name"`
+	ExternalChatType *string         `json:"external_chat_type"`
 	Purpose          *string         `json:"purpose"`
+	TriggerMode      *string         `json:"trigger_mode"`
+	ReplyPolicy      *string         `json:"reply_policy"`
+	Status           *string         `json:"status"`
 	DefaultProjectID json.RawMessage `json:"default_project_id"`
 	Allowlist        json.RawMessage `json:"allowlist"`
 	Enabled          *bool           `json:"enabled"`
@@ -152,7 +192,12 @@ func (h *BotHandler) UpdateBinding(c *gin.Context) {
 	in := service.UpdateBotChatBindingInput{
 		ExternalChatID:   req.ExternalChatID,
 		ExternalThreadID: req.ExternalThreadID,
+		ExternalChatName: req.ExternalChatName,
+		ExternalChatType: req.ExternalChatType,
 		Purpose:          req.Purpose,
+		TriggerMode:      req.TriggerMode,
+		ReplyPolicy:      req.ReplyPolicy,
+		Status:           req.Status,
 		Allowlist:        req.Allowlist,
 		Enabled:          req.Enabled,
 	}

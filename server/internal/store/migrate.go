@@ -989,6 +989,55 @@ func migrateBotMemoryTrust(db *sql.DB) {
 	markMigration(w, "bot_memory_source_trust_v1")
 }
 
+// migrateBotChatBindingsBotFirst retrofits the Bot-first inbound routing model
+// (unified chat bindings + admission requests) onto databases created before it:
+//   - bot_chat_bindings gains status/trigger_mode/reply_policy/external_chat_name/
+//     external_chat_type and widens purpose to admit 'observe';
+//   - im_bot_channels gains owner_actor_id (the Owner's IM actor identity used by
+//     the fail-closed allowlist) and im_bot_chats gains allowlist (legacy fallback
+//     admission parity).
+func migrateBotChatBindingsBotFirst(db *sql.DB) {
+	addColumnIfNotExists(db, "bot_chat_bindings", "status", "TEXT NOT NULL DEFAULT 'active'")
+	addColumnIfNotExists(db, "bot_chat_bindings", "trigger_mode", "TEXT NOT NULL DEFAULT 'always'")
+	addColumnIfNotExists(db, "bot_chat_bindings", "reply_policy", "TEXT NOT NULL DEFAULT 'reply'")
+	addColumnIfNotExists(db, "bot_chat_bindings", "external_chat_name", "TEXT NOT NULL DEFAULT ''")
+	addColumnIfNotExists(db, "bot_chat_bindings", "external_chat_type", "TEXT NOT NULL DEFAULT ''")
+	addColumnIfNotExists(db, "im_bot_channels", "owner_actor_id", "TEXT NOT NULL DEFAULT ''")
+	addColumnIfNotExists(db, "im_bot_chats", "allowlist", "TEXT NOT NULL DEFAULT '[]'")
+
+	const (
+		oldEnum = "('main','task','notify')"
+		newEnum = "('main','task','observe','notify')"
+	)
+	w := Wrap(db)
+	if migrationApplied(w, "bot_chat_bindings_bot_first_v1") {
+		return
+	}
+	if Driver == "postgres" {
+		stmts := []string{
+			`ALTER TABLE bot_chat_bindings DROP CONSTRAINT IF EXISTS bot_chat_bindings_purpose_check`,
+			`ALTER TABLE bot_chat_bindings ADD CONSTRAINT bot_chat_bindings_purpose_check
+				CHECK (purpose IN ('main','task','observe','notify'))`,
+		}
+		for _, s := range stmts {
+			if _, err := db.Exec(s); err != nil {
+				slog.Warn("migrateBotChatBindingsBotFirst (pg): step failed", "error", err)
+				return
+			}
+		}
+	} else if err := rebuildSQLiteWidenCheck(db, "bot_chat_bindings", oldEnum, newEnum); err != nil {
+		slog.Warn("migrateBotChatBindingsBotFirst (sqlite): rebuild failed", "error", err)
+		return
+	}
+	// Keep the legacy enabled flag and the new status column aligned for rows
+	// that predate status: enabled=0 -> disabled, enabled=1 -> active.
+	if _, err := db.Exec(`UPDATE bot_chat_bindings SET status = CASE WHEN enabled = 0 THEN 'disabled' ELSE 'active' END`); err != nil {
+		slog.Warn("migrateBotChatBindingsBotFirst: sync status failed", "error", err)
+		return
+	}
+	markMigration(w, "bot_chat_bindings_bot_first_v1")
+}
+
 // migrateBots ensures the Bot tables' indexes exist on upgraded databases. The
 // bots / bot_projects / bot_tasks / bot_runs tables themselves are created by
 // the schema files (CREATE TABLE IF NOT EXISTS) before Migrate runs, so this
@@ -1000,6 +1049,7 @@ func migrateBots(db *sql.DB) {
 	addColumnIfNotExists(db, "bot_automation_runs", "resume_context", "TEXT NOT NULL DEFAULT '{}'")
 	migrateBotAutomationRunWaitingHuman(db)
 	migrateBotMemoryTrust(db)
+	migrateBotChatBindingsBotFirst(db)
 	// Real-usage accounting columns for automation runs (retrofit for DBs
 	// created before they existed). Fresh DBs get them from the schema files.
 	addColumnIfNotExists(db, "bot_automation_runs", "input_tokens", "INTEGER NOT NULL DEFAULT 0")
@@ -1033,6 +1083,7 @@ func migrateBots(db *sql.DB) {
 		`CREATE INDEX IF NOT EXISTS idx_bot_memory_versions_bot ON bot_memory_versions(bot_id, created_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_bot ON bot_chat_bindings(bot_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_channel ON bot_chat_bindings(channel_id, external_chat_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_chat_requests_channel ON bot_chat_requests(channel_id, status)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_connectors_bot ON bot_connectors(bot_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_approval ON bot_automation_runs(approval_request_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_automation ON bot_automation_dead_letters(automation_id, created_at DESC)`,

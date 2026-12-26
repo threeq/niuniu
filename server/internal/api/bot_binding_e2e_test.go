@@ -113,3 +113,64 @@ func TestBotChatBindingE2E(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 	assert.Equal(t, "BOT_CHAT_BINDING_NOT_FOUND", decodeErrorCode(t, w))
 }
+
+func TestBotChatBindingE2EBotFirstFields(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	srv, db := testutil.SetupTestServer(t)
+	q := store.New(db)
+	ctx := context.Background()
+
+	p, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "botfirst-proj", OwnerType: "user", OwnerID: 0})
+	require.NoError(t, err)
+	ch, err := q.CreateIMBotChannel(ctx, store.CreateIMBotChannelParams{
+		OwnerType: "user", OwnerID: 0, ChannelType: "lark", Name: "botfirst-ch",
+		ConnectionMode: "stream", CredentialEnc: "", WebhookSecret: "", Status: "active",
+	})
+	require.NoError(t, err)
+	h := srv.Engine()
+
+	w := botReq(t, h, http.MethodPost, "/api/bots", `{"name":"收敛助手","default_project_id":`+itoa(p.ID)+`}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var bot api.BotResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
+
+	// Observe purpose + new Bot-first config fields round-trip.
+	body := `{"channel_id":` + itoa(ch.ID) + `,"external_chat_id":"oc_obs","external_chat_name":"研发群",` +
+		`"external_chat_type":"group","purpose":"observe","trigger_mode":"mention",` +
+		`"reply_policy":"thread","status":"active","allowlist":["u1"]}`
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/bindings", body)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var created api.BotChatBindingResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+	assert.Equal(t, "observe", created.Purpose)
+	assert.Equal(t, "mention", created.TriggerMode)
+	assert.Equal(t, "thread", created.ReplyPolicy)
+	assert.Equal(t, "active", created.Status)
+	assert.Equal(t, "研发群", created.ExternalChatName)
+	assert.Equal(t, "group", created.ExternalChatType)
+
+	// Invalid trigger mode / reply policy / status are rejected.
+	for _, bad := range []string{
+		`{"channel_id":` + itoa(ch.ID) + `,"external_chat_id":"oc_bad1","trigger_mode":"sometimes"}`,
+		`{"channel_id":` + itoa(ch.ID) + `,"external_chat_id":"oc_bad2","reply_policy":"shout"}`,
+		`{"channel_id":` + itoa(ch.ID) + `,"external_chat_id":"oc_bad3","status":"sleeping"}`,
+	} {
+		w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/bindings", bad)
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	}
+
+	// Patch fields.
+	w = botReq(t, h, http.MethodPatch, "/api/bots/"+itoa(bot.ID)+"/bindings/"+itoa(created.ID),
+		`{"trigger_mode":"observe","reply_policy":"silent","status":"disabled","external_chat_name":"新群名"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var patched api.BotChatBindingResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &patched))
+	assert.Equal(t, "observe", patched.TriggerMode)
+	assert.Equal(t, "silent", patched.ReplyPolicy)
+	assert.Equal(t, "disabled", patched.Status)
+	assert.False(t, patched.Enabled)
+	assert.Equal(t, "新群名", patched.ExternalChatName)
+
+	// Cross-owner/pending-request listing is not exposed here; service tests cover it.
+	_ = ctx
+}

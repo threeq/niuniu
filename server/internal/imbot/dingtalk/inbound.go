@@ -160,6 +160,7 @@ func parseDingTalkBotMessage(raw []byte) (imbot.InboundEvent, bool) {
 		// A 1:1 DM has no mention syntax; the service treats a non-group chat as
 		// addressed regardless, so only a real stripped @bot prefix counts here.
 		Mentioned: mentioned,
+		ChatType:  dingtalkChatType(isGroup),
 		EventID:   m.MsgID, // msgId is stable for idempotent dedupe
 		// Stash the reply hints so Push can target the same conversation/robot.
 		Raw: map[string]any{
@@ -169,6 +170,13 @@ func parseDingTalkBotMessage(raw []byte) (imbot.InboundEvent, bool) {
 		},
 	}
 	return ev, true
+}
+
+func dingtalkChatType(isGroup bool) string {
+	if isGroup {
+		return "group"
+	}
+	return "dm"
 }
 
 // truncDing returns the first 60 runes of s (with an ellipsis if clipped) for

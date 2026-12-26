@@ -77,10 +77,18 @@ func parseInbound(m *weixinMessage) (ev imbot.InboundEvent, contextToken string,
 		// stays false and an observe-mode group is driven by the leading "@name"
 		// convention / slash commands (see service.addressedToBot) — the same
 		// fallback used for platforms without a mention API.
-		IsGroup: strings.TrimSpace(m.GroupID) != "",
-		EventID: eventID(m),
+		IsGroup:  strings.TrimSpace(m.GroupID) != "",
+		ChatType: wechatChatType(strings.TrimSpace(m.GroupID) != ""),
+		EventID:  eventID(m),
 	}
 	return ev, m.ContextToken, true
+}
+
+func wechatChatType(isGroup bool) string {
+	if isGroup {
+		return "group"
+	}
+	return "dm"
 }
 
 // eventID is the stable idempotency key for a message (im_bot_inbox dedupe).

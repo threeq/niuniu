@@ -273,6 +273,26 @@ type BotChatBinding struct {
 	Enabled          int64         `json:"enabled"`
 	CreatedAt        time.Time     `json:"created_at"`
 	UpdatedAt        time.Time     `json:"updated_at"`
+	Status           string        `json:"status"`
+	TriggerMode      string        `json:"trigger_mode"`
+	ReplyPolicy      string        `json:"reply_policy"`
+	ExternalChatName string        `json:"external_chat_name"`
+	ExternalChatType string        `json:"external_chat_type"`
+}
+
+type BotChatRequest struct {
+	ID               int64     `json:"id"`
+	ChannelID        int64     `json:"channel_id"`
+	ExternalChatID   string    `json:"external_chat_id"`
+	ExternalThreadID string    `json:"external_thread_id"`
+	ExternalChatName string    `json:"external_chat_name"`
+	ExternalChatType string    `json:"external_chat_type"`
+	SenderExtID      string    `json:"sender_ext_id"`
+	SenderName       string    `json:"sender_name"`
+	SampleMessage    string    `json:"sample_message"`
+	Status           string    `json:"status"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 type BotConnector struct {

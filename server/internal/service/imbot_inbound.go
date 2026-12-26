@@ -63,11 +63,17 @@ func (s *IMBotService) HandleInbound(ctx context.Context, ev imbot.InboundEvent)
 		}
 	}
 
-	// Bot chat bindings (Phase 4) take precedence when an enabled binding
-	// matches this channel/chat/thread. Bindings carry their own admission
-	// (owner-qualified bot, purpose, allowlist) and do not require a legacy
-	// im_bot_chats pairing row.
-	if s.handleBotChatBindingInbound(ctx, channel, ev) {
+	// Bot-authored messages never trigger any Bot (loop prevention).
+	if isBotAuthoredEvent(ev) {
+		slog.Info("imbot: ignored bot-authored event", "channel_id", channel.ID, "chat", ev.ChatExtID, "actor", ev.ActorExtID)
+		return
+	}
+
+	// Bot-first routing (task #23): resolve active Bot chat bindings for this
+	// channel/chat/thread (main/task/observe/notify), enforce fail-closed
+	// admission, queue pending admission requests, and fall back to the legacy
+	// project-level im_bot_chats path only when no Bot binding/request applies.
+	if s.routeBotFirstInbound(ctx, channel, ev) {
 		return
 	}
 

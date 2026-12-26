@@ -1575,3 +1575,62 @@ func (q *Queries) UpdateIMBotChatIntakeMode(ctx context.Context, arg UpdateIMBot
 	)
 	return i, err
 }
+
+const getIMBotChannelOwnerActor = `-- name: GetIMBotChannelOwnerActor :one
+SELECT owner_actor_id FROM im_bot_channels WHERE id = ?
+`
+
+func (q *Queries) GetIMBotChannelOwnerActor(ctx context.Context, id int64) (string, error) {
+	row := q.db.QueryRowContext(ctx, getIMBotChannelOwnerActor, id)
+	var ownerActorID string
+	err := row.Scan(&ownerActorID)
+	return ownerActorID, err
+}
+
+const setIMBotChannelOwnerActor = `-- name: SetIMBotChannelOwnerActor :exec
+UPDATE im_bot_channels
+SET owner_actor_id = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+`
+
+type SetIMBotChannelOwnerActorParams struct {
+	OwnerActorID string `json:"owner_actor_id"`
+	ID           int64  `json:"id"`
+}
+
+func (q *Queries) SetIMBotChannelOwnerActor(ctx context.Context, arg SetIMBotChannelOwnerActorParams) error {
+	_, err := q.db.ExecContext(ctx, setIMBotChannelOwnerActor, arg.OwnerActorID, arg.ID)
+	return err
+}
+
+const getIMBotChatAllowlist = `-- name: GetIMBotChatAllowlist :one
+SELECT allowlist FROM im_bot_chats WHERE channel_id = ? AND chat_ext_id = ?
+`
+
+type GetIMBotChatAllowlistParams struct {
+	ChannelID int64  `json:"channel_id"`
+	ChatExtID string `json:"chat_ext_id"`
+}
+
+func (q *Queries) GetIMBotChatAllowlist(ctx context.Context, arg GetIMBotChatAllowlistParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getIMBotChatAllowlist, arg.ChannelID, arg.ChatExtID)
+	var allowlist string
+	err := row.Scan(&allowlist)
+	return allowlist, err
+}
+
+const setIMBotChatAllowlist = `-- name: SetIMBotChatAllowlist :exec
+UPDATE im_bot_chats
+SET allowlist = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+`
+
+type SetIMBotChatAllowlistParams struct {
+	Allowlist string `json:"allowlist"`
+	ID        int64  `json:"id"`
+}
+
+func (q *Queries) SetIMBotChatAllowlist(ctx context.Context, arg SetIMBotChatAllowlistParams) error {
+	_, err := q.db.ExecContext(ctx, setIMBotChatAllowlist, arg.Allowlist, arg.ID)
+	return err
+}

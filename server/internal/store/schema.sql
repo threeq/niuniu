@@ -1981,6 +1981,7 @@ CREATE TABLE IF NOT EXISTS im_bot_channels (
     credential_enc  TEXT NOT NULL DEFAULT '',
     webhook_secret  TEXT NOT NULL DEFAULT '',
     status          TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
+    owner_actor_id  TEXT NOT NULL DEFAULT '',
     created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(owner_type, owner_id, channel_type, name)
@@ -2028,6 +2029,7 @@ CREATE TABLE IF NOT EXISTS im_bot_chats (
     active_issue_id INTEGER,
     status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','disabled')),
     paired_by       INTEGER,
+    allowlist       TEXT NOT NULL DEFAULT '[]',
     created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(channel_id, chat_ext_id)
@@ -2870,16 +2872,42 @@ CREATE TABLE IF NOT EXISTS bot_chat_bindings (
     channel_id         INTEGER NOT NULL REFERENCES im_bot_channels(id) ON DELETE CASCADE,
     external_chat_id   TEXT NOT NULL DEFAULT '',
     external_thread_id TEXT NOT NULL DEFAULT '',
-    purpose            TEXT NOT NULL DEFAULT 'main' CHECK (purpose IN ('main','task','notify')),
+    purpose            TEXT NOT NULL DEFAULT 'main' CHECK (purpose IN ('main','task','observe','notify')),
     default_project_id INTEGER DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
     allowlist          TEXT NOT NULL DEFAULT '[]',
     enabled            INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
     created_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    status             TEXT NOT NULL DEFAULT 'active',
+    trigger_mode       TEXT NOT NULL DEFAULT 'always',
+    reply_policy       TEXT NOT NULL DEFAULT 'reply',
+    external_chat_name TEXT NOT NULL DEFAULT '',
+    external_chat_type TEXT NOT NULL DEFAULT '',
     UNIQUE(bot_id, channel_id, external_chat_id, external_thread_id, purpose)
 );
 CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_bot ON bot_chat_bindings(bot_id);
 CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_channel ON bot_chat_bindings(channel_id, external_chat_id);
+
+-- bot_chat_requests: Bot-first inbound admission requests. A chat/thread with no
+-- active Bot chat binding (and no pending request) lands here awaiting human
+-- approval. Deduplicated per (channel, chat, thread); never auto-executes Bot
+-- logic. Purpose/status columns are validated in the service layer.
+CREATE TABLE IF NOT EXISTS bot_chat_requests (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    channel_id         INTEGER NOT NULL REFERENCES im_bot_channels(id) ON DELETE CASCADE,
+    external_chat_id   TEXT NOT NULL,
+    external_thread_id TEXT NOT NULL DEFAULT '',
+    external_chat_name TEXT NOT NULL DEFAULT '',
+    external_chat_type TEXT NOT NULL DEFAULT '',
+    sender_ext_id      TEXT NOT NULL DEFAULT '',
+    sender_name        TEXT NOT NULL DEFAULT '',
+    sample_message     TEXT NOT NULL DEFAULT '',
+    status             TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','denied','expired')),
+    created_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(channel_id, external_chat_id, external_thread_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_chat_requests_channel ON bot_chat_requests(channel_id, status);
 
 -- Bot connector bindings (design 2026-12-23 sections 3.3, 7.1 and Phase 4).
 -- A connector binding is an explicit, owner-controlled grant that lets a Bot
