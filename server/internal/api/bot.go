@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,13 @@ type BotHandler struct {
 	// Unified is the cross-store memory layer (scope mapping, promotion,
 	// demotion, native sync, observability).
 	Unified *service.UnifiedMemoryService
+	// Layers aggregates every memory layer for the Bot sidebar panel and owns
+	// confirmed reset of file-backed session/native memory.
+	Layers *service.BotMemoryLayersService
+	// Hub backs the layered memory center (issue #20): aggregate overview,
+	// workspace session memory, niuniu-agent native memory and other local
+	// sources.
+	Hub *service.BotMemoryHubService
 	// Assets is the operational-layer asset, version, audit and policy-gate
 	// service (Phase 2).
 	Assets *service.BotAssetService
@@ -101,8 +109,12 @@ type BotTaskResponse struct {
 	LastActivityAt time.Time       `json:"last_activity_at"`
 	ArchivedAt     *time.Time      `json:"archived_at"`
 	Metadata       json.RawMessage `json:"metadata"`
-	CreatedAt      time.Time       `json:"created_at"`
-	UpdatedAt      time.Time       `json:"updated_at"`
+	// Aggregated across all worktrees of the task workspace (one task-level
+	// code-change indicator instead of per-project/per-repo breakdowns).
+	ChangesCount int       `json:"changes_count"`
+	AheadCount   int       `json:"ahead_count"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 type BotRunResponse struct {
@@ -216,6 +228,46 @@ func toBotTaskResponse(t store.BotTask) BotTaskResponse {
 	}
 }
 
+// taskResponse enriches a single task response with the aggregated git
+// change/ahead counts of its workspace.
+func (h *BotHandler) taskResponse(ctx context.Context, t store.BotTask) BotTaskResponse {
+	responses := h.taskResponses(ctx, []store.BotTask{t})
+	if len(responses) == 0 {
+		return toBotTaskResponse(t)
+	}
+	return responses[0]
+}
+
+// taskResponses converts tasks to responses and batch-computes the aggregated
+// workspace git counts once for the whole list.
+func (h *BotHandler) taskResponses(ctx context.Context, tasks []store.BotTask) []BotTaskResponse {
+	resp := make([]BotTaskResponse, 0, len(tasks))
+	if len(tasks) == 0 {
+		return resp
+	}
+	var git map[int64]service.BotTaskWorkspaceGit
+	if h.svc != nil {
+		ids := make([]int64, 0, len(tasks))
+		for _, t := range tasks {
+			if t.WorkspaceID.Valid && t.WorkspaceID.Int64 > 0 {
+				ids = append(ids, t.WorkspaceID.Int64)
+			}
+		}
+		git = h.svc.WorkspaceGitSummaries(ctx, ids)
+	}
+	for _, t := range tasks {
+		row := toBotTaskResponse(t)
+		if t.WorkspaceID.Valid {
+			if g, ok := git[t.WorkspaceID.Int64]; ok {
+				row.ChangesCount = g.ChangesCount
+				row.AheadCount = g.AheadCount
+			}
+		}
+		resp = append(resp, row)
+	}
+	return resp
+}
+
 func toBotRunResponse(r store.BotRun) BotRunResponse {
 	return BotRunResponse{
 		ID:                  r.ID,
@@ -314,6 +366,8 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusNotFound, "BOT_MEMORY_VERSION_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotMemoryVersionConflict):
 		RespondError(c, http.StatusConflict, "BOT_MEMORY_VERSION_CONFLICT", err.Error())
+	case errors.Is(err, service.ErrBotMemoryUpkeepLocked):
+		RespondError(c, http.StatusConflict, "BOT_MEMORY_UPKEEP_LOCKED", err.Error())
 	case errors.Is(err, service.ErrBotMemoryActorInvalid):
 		RespondError(c, http.StatusBadRequest, "BOT_MEMORY_INVALID_ACTOR", err.Error())
 	case errors.Is(err, service.ErrBotAssetNotFound):
@@ -420,6 +474,10 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusConflict, "BOT_TASK_ARCHIVED", err.Error())
 	case errors.Is(err, service.ErrBotTaskStartUnavailable):
 		RespondError(c, http.StatusServiceUnavailable, "BOT_TASK_START_UNAVAILABLE", err.Error())
+	case errors.Is(err, service.ErrBotManagementMainChatOnly):
+		RespondError(c, http.StatusForbidden, "BOT_MANAGEMENT_MAIN_CHAT_ONLY", err.Error())
+	case errors.Is(err, service.ErrBotManagementUntrustedDenied), errors.Is(err, service.ErrBotManagementApprovalDenied):
+		RespondError(c, http.StatusForbidden, "BOT_MANAGEMENT_APPROVAL_DENIED", err.Error())
 	case errors.Is(err, service.ErrBotIssueMismatch):
 		RespondError(c, http.StatusBadRequest, "ISSUE_PROJECT_MISMATCH", err.Error())
 	case errors.Is(err, service.ErrBotWorkspacePathNotAllowed):
@@ -432,12 +490,19 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusBadRequest, "SENSITIVE_SETTING_NOT_ALLOWED", err.Error())
 	case errors.Is(err, service.ErrBotMemoryProtected):
 		RespondError(c, http.StatusForbidden, "BOT_MEMORY_PROTECTED", err.Error())
-	case errors.Is(err, service.ErrBotMemoryDeleteConfirm):
+	case errors.Is(err, service.ErrBotMemoryDeleteConfirm),
+		errors.Is(err, service.ErrBotMemoryHubConfirmRequired):
 		RespondError(c, http.StatusConflict, "BOT_MEMORY_CONFIRM_REQUIRED", err.Error())
+	case errors.Is(err, service.ErrBotMemoryHubEntryNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_MEMORY_ENTRY_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotMemoryHubInvalidTarget):
+		RespondError(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 	case errors.Is(err, service.ErrBotMemorySensitive):
 		RespondError(c, http.StatusBadRequest, "BOT_MEMORY_SENSITIVE", err.Error())
 	case errors.Is(err, service.ErrBotMemoryInjection):
 		RespondError(c, http.StatusBadRequest, "BOT_MEMORY_REJECTED", err.Error())
+	case errors.Is(err, service.ErrBotMemoryPrivilegeEscalation):
+		RespondError(c, http.StatusForbidden, "BOT_MEMORY_PRIVILEGE_ESCALATION", err.Error())
 	case errors.Is(err, service.ErrBotMemoryDuplicate):
 		RespondError(c, http.StatusConflict, "BOT_MEMORY_DUPLICATE", err.Error())
 	case errors.Is(err, service.ErrBotPromptTemplateNotFound):
@@ -847,11 +912,7 @@ func (h *BotHandler) ListTasks(c *gin.Context) {
 		writeBotError(c, err)
 		return
 	}
-	resp := make([]BotTaskResponse, 0, len(tasks))
-	for _, t := range tasks {
-		resp = append(resp, toBotTaskResponse(t))
-	}
-	c.JSON(http.StatusOK, resp)
+	c.JSON(http.StatusOK, h.taskResponses(c.Request.Context(), tasks))
 }
 
 func (h *BotHandler) CreateTask(c *gin.Context) {
@@ -899,7 +960,7 @@ func (h *BotHandler) CreateTask(c *gin.Context) {
 		writeBotError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, toBotTaskResponse(task))
+	c.JSON(http.StatusCreated, h.taskResponse(c.Request.Context(), task))
 }
 
 func (h *BotHandler) GetTask(c *gin.Context) {
@@ -920,7 +981,7 @@ func (h *BotHandler) GetTask(c *gin.Context) {
 		writeBotError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, toBotTaskResponse(task))
+	c.JSON(http.StatusOK, h.taskResponse(c.Request.Context(), task))
 }
 
 type updateBotTaskRequest struct {
@@ -964,7 +1025,7 @@ func (h *BotHandler) UpdateTask(c *gin.Context) {
 		writeBotError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, toBotTaskResponse(task))
+	c.JSON(http.StatusOK, h.taskResponse(c.Request.Context(), task))
 }
 
 func (h *BotHandler) DeleteTask(c *gin.Context) {
@@ -1005,7 +1066,7 @@ func (h *BotHandler) setTaskStatus(c *gin.Context, status string) {
 		writeBotError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, toBotTaskResponse(task))
+	c.JSON(http.StatusOK, h.taskResponse(c.Request.Context(), task))
 }
 
 // ArchiveTask archives a task on behalf of the user, preserving its runs.
@@ -1036,14 +1097,14 @@ func (h *BotHandler) ListProjectTasks(c *gin.Context) {
 	if raw := strings.TrimSpace(c.Query("include_archived")); raw == "1" || strings.EqualFold(raw, "true") {
 		includeArchived = true
 	}
-	resp := make([]BotTaskResponse, 0, len(tasks))
+	filtered := make([]store.BotTask, 0, len(tasks))
 	for _, t := range tasks {
 		if !includeArchived && t.Status == service.BotTaskStatusArchived {
 			continue
 		}
-		resp = append(resp, toBotTaskResponse(t))
+		filtered = append(filtered, t)
 	}
-	c.JSON(http.StatusOK, resp)
+	c.JSON(http.StatusOK, h.taskResponses(c.Request.Context(), filtered))
 }
 
 func (h *BotHandler) ListTaskRuns(c *gin.Context) {
@@ -1143,7 +1204,7 @@ func (h *BotHandler) SetTaskWorkspace(c *gin.Context) {
 		writeBotError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, toBotTaskResponse(task))
+	c.JSON(http.StatusOK, h.taskResponse(c.Request.Context(), task))
 }
 
 func (h *BotHandler) ListRuns(c *gin.Context) {

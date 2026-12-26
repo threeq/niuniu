@@ -128,6 +128,7 @@ function renderSection(ui: React.ReactElement) {
 describe('BotSidebarSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
     routerMock.pathname = '/workspaces';
     dataMock.bots = [
       makeBot(1, '运营助手'),
@@ -208,6 +209,45 @@ describe('BotSidebarSection', () => {
     expect(within(bot1).getByRole('link', { name: /主对话/ })).toBeInTheDocument();
     fireEvent.click(within(bot1).getByRole('button', { name: '收起 Bot' }));
     expect(within(bot1).queryByRole('link', { name: /主对话/ })).not.toBeInTheDocument();
+  });
+
+  it('shows one aggregated code-change badge per task when the workspace has changes', async () => {
+    dataMock.tasksByBot = {
+      '1': [
+        makeTask(21, 'dirty-task', { task_type: 'agent', status: 'running', changes_count: 4, ahead_count: 2 }),
+        makeTask(22, 'clean-task', { task_type: 'agent', status: 'queued', changes_count: 0 }),
+      ],
+      '2': [],
+    };
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+
+    const bot1 = screen.getByTestId('bot-item-1');
+    const dirtyLink = within(bot1).getByRole('link', { name: /dirty-task/ });
+    const badge = within(dirtyLink).getByTestId('bot-task-changes');
+    expect(badge).toHaveAttribute('title', '4 个未提交代码变更');
+    expect(badge).toHaveTextContent('4 变更');
+    expect(within(dirtyLink).getByText('运行中')).toBeInTheDocument();
+    // A clean task shows no change indicator.
+    const cleanLink = within(bot1).getByRole('link', { name: /clean-task/ });
+    expect(within(cleanLink).queryByTestId('bot-task-changes')).not.toBeInTheDocument();
+  });
+
+  it('persists the selected type/status/archived filters per Bot', async () => {
+    const BotSidebarSection = await importSection();
+    const first = renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+    fireEvent.click(within(bot1).getByRole('button', { name: 'Terminal' }));
+    fireEvent.click(within(bot1).getByRole('button', { name: /^显示已归档任务/ }));
+    first.unmount();
+
+    renderSection(<BotSidebarSection />);
+    const remounted = screen.getByTestId('bot-item-1');
+    expect(within(remounted).getByRole('button', { name: 'Terminal' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(remounted).getByRole('button', { name: /^隐藏已归档任务/ })).toBeInTheDocument();
   });
 
   it('shows the empty state with a create action when there are no bots', async () => {

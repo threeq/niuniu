@@ -270,7 +270,8 @@
       "video": "视频",
       "kbs": "知识库",
       "canvas": "画布",
-      "drawio": "图表"
+      "drawio": "图表",
+      "schedules": "定时任务"
     }
   },
   "dataDrawer": {

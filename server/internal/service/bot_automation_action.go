@@ -6,8 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
-	"strconv"
+	"log/slog"
 	"strings"
 
 	"github.com/niuniu-dev/niuniu/internal/event"
@@ -69,10 +68,12 @@ type BotAutomationConnectorInvocation struct {
 }
 
 // BotAutomationConnectorResult carries the connector result surfaced in the
-// automation run details.
+// automation run details. Usage (when reported by the connector, or embedded
+// in Details/Output) is billed to the automation run.
 type BotAutomationConnectorResult struct {
-	Output  any            `json:"output,omitempty"`
-	Details map[string]any `json:"details,omitempty"`
+	Output  any                 `json:"output,omitempty"`
+	Details map[string]any      `json:"details,omitempty"`
+	Usage   *BotAutomationUsage `json:"usage,omitempty"`
 }
 
 // BotAutomationConnectorInvoker executes an allowed Connector operation.
@@ -122,12 +123,109 @@ func (i *ExternalProxyConnectorInvoker) InvokeBotConnector(ctx context.Context, 
 	if output != "" {
 		details["output"] = output
 	}
-	return BotAutomationConnectorResult{Output: json.RawMessage(out.Body), Details: details}, nil
+	usage := usageFromAny(out.Body)
+	if usage.CostUSD == 0 {
+		for _, k := range []string{"cost_usd", "actual_cost_usd", "total_cost_usd", "input_tokens", "output_tokens", "cache_creation_tokens", "cache_read_tokens", "usage", "tokens"} {
+			if v, ok := details[k]; ok {
+				usage = mergeUsage(usage, usageFromAny(map[string]any{k: v}))
+			}
+		}
+	}
+	var usagePtr *BotAutomationUsage
+	if !usage.isZero() {
+		u := usage
+		usagePtr = &u
+	}
+	return BotAutomationConnectorResult{Output: json.RawMessage(out.Body), Details: details, Usage: usagePtr}, nil
+}
+
+const (
+	botAutomationApprovalKindIM        = "im_approval"
+	botAutomationApprovalKindConnector = "connector"
+
+	BotApprovalKindAutomation = "bot_automation_approval"
+)
+
+// botAutomationSuspension means the workflow node must pause until an approval
+// request is resolved. ActionSpec is the suspending node (including its
+// on_approve / on_reject branches) snapshotted into resume_context.
+type botAutomationSuspension struct {
+	ApprovalRequestID int64
+	ApprovalKind      string
+	Details           map[string]any
+	ActionSpec        *BotActionSpec
 }
 
 type botAutomationActionResult struct {
-	Task    *store.BotTask
-	Details map[string]any
+	Task        *store.BotTask
+	Details     map[string]any
+	Waiting     bool
+	WorkflowRun *store.BotWorkflowRun
+	Suspension  *botAutomationSuspension
+	Usage       BotAutomationUsage
+}
+
+func mergeAutomationDetails(base, extra map[string]any) map[string]any {
+	out := make(map[string]any, len(base)+len(extra))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return out
+}
+
+// executeActionWithChain runs one action, following on_approve after a
+// successful node, until the workflow finishes or suspends on an approval.
+func (s *BotAutomationService) executeActionWithChain(
+	ctx context.Context,
+	auto store.BotAutomation,
+	owner OwnerRef,
+	bot store.Bot,
+	projectID int64,
+	run store.BotAutomationRun,
+	spec BotActionSpec,
+	in TriggerBotAutomationInput,
+	approvalRequestID int64,
+) (botAutomationActionResult, error) {
+	aggregated := botAutomationActionResult{}
+	current := &spec
+	currentApprovalID := approvalRequestID
+	for current != nil {
+		res, err := s.executeAutomationAction(ctx, auto, owner, bot, projectID, run, *current, in, currentApprovalID)
+		if err != nil {
+			if aggregated.Task == nil {
+				aggregated.Task = res.Task
+			}
+			aggregated.Details = mergeAutomationDetails(aggregated.Details, res.Details)
+			return aggregated, err
+		}
+		if res.Task != nil {
+			aggregated.Task = res.Task
+		}
+		if res.Waiting {
+			aggregated.Waiting = true
+		}
+		if res.WorkflowRun != nil {
+			aggregated.WorkflowRun = res.WorkflowRun
+		}
+		if res.Usage.CostUSD != 0 || res.Usage.totalTokens() > 0 {
+			aggregated.Usage = res.Usage
+		}
+		aggregated.Details = mergeAutomationDetails(aggregated.Details, res.Details)
+		if res.Suspension != nil {
+			cp := *current
+			res.Suspension.ActionSpec = &cp
+			res.Details = mergeAutomationDetails(aggregated.Details, res.Suspension.Details)
+			res.Suspension.Details = res.Details
+			res.Task = aggregated.Task
+			return res, nil
+		}
+		current = current.OnApprove
+		currentApprovalID = 0
+	}
+	return aggregated, nil
 }
 
 func (s *BotAutomationService) executeAutomationAction(
@@ -139,6 +237,7 @@ func (s *BotAutomationService) executeAutomationAction(
 	run store.BotAutomationRun,
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
+	approvalRequestID int64,
 ) (botAutomationActionResult, error) {
 	switch spec.Type {
 	case BotAutomationActionCreateTask:
@@ -155,9 +254,11 @@ func (s *BotAutomationService) executeAutomationAction(
 	case BotAutomationActionCallSOP:
 		return s.executeCallSOPAction(ctx, auto, owner, bot, projectID, run, spec, in)
 	case BotAutomationActionCallConnector:
-		return s.executeCallConnectorAction(ctx, auto, owner, bot, projectID, run, spec, in)
+		return s.executeCallConnectorAction(ctx, auto, owner, bot, projectID, run, spec, in, approvalRequestID)
 	case BotAutomationActionUpdateOpsDraft:
 		return s.executeUpdateOpsDraftAction(ctx, auto, owner, bot, projectID, run, spec, in)
+	case BotAutomationActionWorkflow:
+		return s.executeWorkflowAction(ctx, auto, owner, bot, projectID, run, spec, in)
 	default:
 		return botAutomationActionResult{}, fmt.Errorf("%w: unsupported action type %q", ErrBotAutomationInvalidAction, spec.Type)
 	}
@@ -242,7 +343,19 @@ func templateDetailFields(tmpl *store.BotAsset) map[string]any {
 	}
 }
 
-func (s *BotAutomationService) deliverToMainConversation(ctx context.Context, owner OwnerRef, botID int64, message string) (int64, bool, int64, error) {
+func automationTriggerProvenance(run store.BotAutomationRun, in TriggerBotAutomationInput) (string, string) {
+	sourceType := BotAssetSourceFromAutomationTrigger(in.TriggerType, in.EventKind)
+	ref := strings.TrimSpace(in.EventSourceRef)
+	if ref == "" {
+		ref = strings.TrimSpace(in.TriggerRef)
+	}
+	if ref == "" {
+		ref = fmt.Sprintf("automation_run:%d", run.ID)
+	}
+	return sourceType, ref
+}
+
+func (s *BotAutomationService) deliverToMainConversation(ctx context.Context, owner OwnerRef, botID int64, message, sourceType, sourceRef string) (int64, bool, int64, error) {
 	if s.bots == nil || s.mainChat == nil {
 		return 0, false, 0, ErrBotAutomationMainChatUnavailable
 	}
@@ -254,6 +367,10 @@ func (s *BotAutomationService) deliverToMainConversation(ctx context.Context, ow
 	if err != nil {
 		return 0, false, 0, err
 	}
+	if rerr := recordBotWorkspaceProvenance(ctx, s.db, ws.ID, sourceType, sourceRef); rerr != nil {
+		slog.Warn("bot automation: record main workspace provenance failed", "workspace_id", ws.ID, "error", rerr)
+	}
+	MarkWorkspaceInputSource(ws.ID, WorkspaceInputSourceAutomation)
 	return ws.ID, queued, queueID, nil
 }
 
@@ -276,7 +393,8 @@ func (s *BotAutomationService) executeSendMainMessageAction(
 	if strings.TrimSpace(message) == "" {
 		return botAutomationActionResult{}, fmt.Errorf("%w: rendered message is empty", ErrBotAutomationInvalidAction)
 	}
-	wsID, queued, queueID, err := s.deliverToMainConversation(ctx, owner, bot.ID, message)
+	sourceType, sourceRef := automationTriggerProvenance(run, in)
+	wsID, queued, queueID, err := s.deliverToMainConversation(ctx, owner, bot.ID, message, sourceType, sourceRef)
 	if err != nil {
 		return botAutomationActionResult{}, err
 	}
@@ -383,7 +501,7 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 		"bot_id":            bot.ID,
 	}
 	reqID, err := s.approvals.CreatePendingRequest(ctx, mainWS.ID, owner.Type, owner.ID,
-		fmt.Sprintf("automation_run:%d", run.ID), "bot_automation_approval", metadata, questions)
+		fmt.Sprintf("automation_run:%d", run.ID), BotApprovalKindAutomation, metadata, questions)
 	if err != nil {
 		return botAutomationActionResult{}, err
 	}
@@ -398,10 +516,14 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 			ID:             reqID,
 			DecisionSource: sql.NullString{String: "automation_send_failed", Valid: true},
 		})
+		s.auditRunApproval(ctx, run, bot, BotAuditEventAutomationApprovalCancelled, BotAssetActorSystem,
+			"im_delivery", BotAuditOutcomeDenied, "approval card delivery failed",
+			map[string]any{"automation_id": auto.ID, "run_id": run.ID, "approval_request_id": reqID})
 		return botAutomationActionResult{}, sendErr
 	}
 	details := map[string]any{
 		"approval_request_id": reqID,
+		"approval_kind":       botAutomationApprovalKindIM,
 		"main_workspace_id":   mainWS.ID,
 		"channel_id":          target.ChannelID,
 		"chat_id":             target.ChatID,
@@ -411,110 +533,14 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 	for k, v := range templateDetailFields(tmplAsset) {
 		details[k] = v
 	}
-	return botAutomationActionResult{Details: details}, nil
-}
-
-func (s *BotAutomationService) executeCallSkillAction(
-	ctx context.Context,
-	auto store.BotAutomation,
-	owner OwnerRef,
-	bot store.Bot,
-	run store.BotAutomationRun,
-	spec BotActionSpec,
-	in TriggerBotAutomationInput,
-) (botAutomationActionResult, error) {
-	if s.policy != nil {
-		projectID := run.ProjectID
-		if !projectID.Valid {
-			projectID = sql.NullInt64{}
-		}
-		decision, perr := s.policy.EvaluateSkillCall(ctx, BotSkillCallRequest{
-			Owner: owner, BotID: bot.ID, ProjectID: projectID.Int64, SkillKey: spec.SkillKey,
-			Input: spec.Input, SourceType: BotAssetSourceAutomationFeedback,
-			TriggerRef: fmt.Sprintf("automation_run:%d", run.ID), RunID: run.ID, Actor: BotAssetActorBot,
-		})
-		if perr != nil {
-			switch {
-			case errors.Is(perr, ErrBotSkillNotGranted), errors.Is(perr, ErrBotSkillScopeDenied):
-				s.recordAutomationCapabilityDenied(ctx, bot, run, "skill", spec.SkillKey, perr.Error())
-				return botAutomationActionResult{}, fmt.Errorf("%w: %s", ErrBotAutomationCapabilityDenied, perr.Error())
-			case errors.Is(perr, ErrBotSkillNotFound), errors.Is(perr, ErrBotSkillDisabled):
-				return botAutomationActionResult{}, fmt.Errorf("%w: %s", ErrBotAutomationSkillNotFound, perr.Error())
-			default:
-				return botAutomationActionResult{}, perr
-			}
-		}
-		if !decision.Allowed {
-			return botAutomationActionResult{}, fmt.Errorf("%w: %s", ErrBotAutomationCapabilityDenied, decision.Reason)
-		}
-		rendered := decision.Rendered
-		if strings.TrimSpace(rendered) == "" {
-			rendered = renderBotAutomationTemplate(skillContentFromDecision(decision), auto, in, spec.Input)
-		}
-		if strings.TrimSpace(rendered) == "" {
-			return botAutomationActionResult{}, fmt.Errorf("%w: skill %q has empty content", ErrBotAutomationInvalidAction, spec.SkillKey)
-		}
-		wsID, queued, queueID, derr := s.deliverToMainConversation(ctx, owner, bot.ID, rendered)
-		if derr != nil {
-			return botAutomationActionResult{}, derr
-		}
-		details := map[string]any{
-			"skill_key":         spec.SkillKey,
-			"skill_version":     decision.SkillVersion,
-			"main_workspace_id": wsID,
-			"queued":            queued,
-			"message_bytes":     len(rendered),
-			"audit_event_id":    decision.AuditEventID,
-		}
-		if decision.Skill != nil {
-			details["skill_asset_id"] = decision.Skill.ID
-		}
-		if queueID > 0 {
-			details["queue_id"] = queueID
-		}
-		return botAutomationActionResult{Details: details}, nil
-	}
-	if !botCapabilityAllowed(botAllowedCapabilities(bot.Settings, "allowed_tools"), "skill", spec.SkillKey, "") {
-		err := fmt.Errorf("%w: skill %q is not allowed for this bot (add skill:%s to allowed_tools)",
-			ErrBotAutomationCapabilityDenied, spec.SkillKey, spec.SkillKey)
-		s.recordAutomationCapabilityDenied(ctx, bot, run, "skill", spec.SkillKey, err.Error())
-		return botAutomationActionResult{}, err
-	}
-	asset, err := s.q.GetBotAssetByKindKey(ctx, store.GetBotAssetByKindKeyParams{
-		BotID: bot.ID, Kind: BotAssetKindSkill, Key: spec.SkillKey,
-	})
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return botAutomationActionResult{}, fmt.Errorf("%w: %s", ErrBotAutomationSkillNotFound, spec.SkillKey)
-		}
-		return botAutomationActionResult{}, err
-	}
-	if asset.OwnerType != owner.Type || asset.OwnerID != owner.ID {
-		return botAutomationActionResult{}, fmt.Errorf("%w: %s", ErrBotAutomationSkillNotFound, spec.SkillKey)
-	}
-	if asset.Status != "active" {
-		return botAutomationActionResult{}, fmt.Errorf("%w: %s is %s", ErrBotAutomationSkillNotFound, spec.SkillKey, asset.Status)
-	}
-	rendered := renderBotAutomationTemplate(asset.Content, auto, in, spec.Input)
-	if strings.TrimSpace(rendered) == "" {
-		return botAutomationActionResult{}, fmt.Errorf("%w: skill %q has empty content", ErrBotAutomationInvalidAction, spec.SkillKey)
-	}
-	wsID, queued, queueID, err := s.deliverToMainConversation(ctx, owner, bot.ID, rendered)
-	if err != nil {
-		return botAutomationActionResult{}, err
-	}
-	details := map[string]any{
-		"skill_key":         spec.SkillKey,
-		"skill_asset_id":    asset.ID,
-		"skill_version":     asset.CurrentVersion,
-		"main_workspace_id": wsID,
-		"queued":            queued,
-		"message_bytes":     len(rendered),
-	}
-	if queueID > 0 {
-		details["queue_id"] = queueID
-	}
-	return botAutomationActionResult{Details: details}, nil
+	return botAutomationActionResult{
+		Details: details,
+		Suspension: &botAutomationSuspension{
+			ApprovalRequestID: reqID,
+			ApprovalKind:      botAutomationApprovalKindIM,
+			Details:           details,
+		},
+	}, nil
 }
 
 // executeCallSOPAction resolves an active SOP asset (bot-scoped or matching
@@ -530,6 +556,7 @@ func (s *BotAutomationService) executeCallSOPAction(
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
 ) (botAutomationActionResult, error) {
+	sourceType, sourceRef := automationTriggerProvenance(run, in)
 	sop, err := resolveBotSOP(ctx, s.q, bot, spec.SOPKey, projectID)
 	if err != nil {
 		return botAutomationActionResult{}, err
@@ -538,7 +565,7 @@ func (s *BotAutomationService) executeCallSOPAction(
 	if strings.TrimSpace(rendered) == "" {
 		return botAutomationActionResult{}, fmt.Errorf("%w: SOP %q has empty content", ErrBotAutomationInvalidAction, spec.SOPKey)
 	}
-	wsID, queued, queueID, err := s.deliverToMainConversation(ctx, owner, bot.ID, rendered)
+	wsID, queued, queueID, err := s.deliverToMainConversation(ctx, owner, bot.ID, rendered, sourceType, sourceRef)
 	if err != nil {
 		return botAutomationActionResult{}, err
 	}
@@ -565,13 +592,16 @@ func (s *BotAutomationService) executeCallConnectorAction(
 	run store.BotAutomationRun,
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
+	approvalRequestID int64,
 ) (botAutomationActionResult, error) {
+	sourceType, _ := automationTriggerProvenance(run, in)
 	if s.policy != nil {
 		res, perr := s.policy.InvokeConnector(ctx, BotConnectorCallRequest{
 			Owner: owner, BotID: bot.ID, ProjectID: projectID, Connector: spec.Connector,
-			Operation: spec.Operation, Input: spec.Input, SourceType: BotAssetSourceAutomationFeedback,
+			Operation: spec.Operation, Input: spec.Input, SourceType: sourceType,
 			TriggerRef: fmt.Sprintf("automation_run:%d", run.ID), RunID: run.ID,
 			IdempotencyKey: in.IdempotencyKey, Actor: BotAssetActorBot,
+			ApprovalRequestID: approvalRequestID,
 		})
 		if perr != nil {
 			if errors.Is(perr, ErrBotConnectorNotGranted) || errors.Is(perr, ErrBotConnectorOperationDenied) ||
@@ -583,7 +613,28 @@ func (s *BotAutomationService) executeCallConnectorAction(
 			return botAutomationActionResult{}, perr
 		}
 		if res.Status == BotPolicyStatusPendingApproval || res.Decision.RequiresApproval {
-			return botAutomationActionResult{}, fmt.Errorf("%w: approval request %d", ErrBotAutomationApprovalPending, res.Decision.ApprovalRequestID)
+			reqID := res.Decision.ApprovalRequestID
+			if reqID <= 0 {
+				return botAutomationActionResult{}, fmt.Errorf("%w: missing approval request id", ErrBotAutomationApprovalPending)
+			}
+			details := map[string]any{
+				"connector":           spec.Connector,
+				"operation":           spec.Operation,
+				"connector_kind":      res.Decision.binding.Kind,
+				"audit_event_id":      res.Decision.AuditEventID,
+				"approval_request_id": reqID,
+				"approval_kind":       botAutomationApprovalKindConnector,
+				"approval_state":      BotPolicyStatusPendingApproval,
+			}
+			s.notifyConnectorApprovalCard(ctx, auto, owner, bot, spec, reqID)
+			return botAutomationActionResult{
+				Details: details,
+				Suspension: &botAutomationSuspension{
+					ApprovalRequestID: reqID,
+					ApprovalKind:      botAutomationApprovalKindConnector,
+					Details:           details,
+				},
+			}, nil
 		}
 		details := map[string]any{
 			"connector":           spec.Connector,
@@ -600,7 +651,8 @@ func (s *BotAutomationService) executeCallConnectorAction(
 				details["result_redacted"] = true
 			}
 		}
-		return botAutomationActionResult{Details: details}, nil
+		usage := connectorResultUsage(nil, details, res.Output)
+		return botAutomationActionResult{Details: details, Usage: usage}, nil
 	}
 	if !botCapabilityAllowed(botAllowedCapabilities(bot.Settings, "allowed_connectors"), "connector", spec.Connector, spec.Operation) {
 		err := fmt.Errorf("%w: connector %q operation %q is not allowed for this bot (add %s:%s to allowed_connectors)",
@@ -635,7 +687,27 @@ func (s *BotAutomationService) executeCallConnectorAction(
 	if res.Output != nil {
 		details["output"] = truncateAutomationValue(res.Output, maxAutomationConnectorOutputBytes)
 	}
-	return botAutomationActionResult{Details: details}, nil
+	usage := connectorResultUsage(&res, details, nil)
+	return botAutomationActionResult{Details: details, Usage: usage}, nil
+}
+
+// connectorResultUsage resolves real usage reported by a connector through an
+// explicit Usage field, its Details map, or its Output payload.
+func connectorResultUsage(res *BotAutomationConnectorResult, details map[string]any, output any) BotAutomationUsage {
+	var usage BotAutomationUsage
+	if res != nil && res.Usage != nil {
+		usage = mergeUsage(usage, *res.Usage)
+	}
+	if len(details) > 0 {
+		usage = mergeUsage(usage, usageFromMap(details))
+	}
+	if res != nil {
+		usage = mergeUsage(usage, usageFromAny(res.Output))
+	}
+	if output != nil {
+		usage = mergeUsage(usage, usageFromAny(output))
+	}
+	return usage
 }
 
 func (s *BotAutomationService) executeUpdateOpsDraftAction(
@@ -675,6 +747,7 @@ func (s *BotAutomationService) executeUpdateOpsDraftAction(
 	if summary != "" {
 		patch["summary"] = summary
 	}
+	sourceType := BotAssetSourceFromAutomationTrigger(in.TriggerType, in.EventKind)
 	res, err := s.assets.SelfModify(ctx, SelfModifyBotAssetInput{
 		Context: BotAssetModifyContext{
 			Owner:       owner,
@@ -682,7 +755,7 @@ func (s *BotAutomationService) executeUpdateOpsDraftAction(
 			RunID:       run.ID,
 			TriggerType: in.TriggerType,
 			TriggerRef:  triggerRef,
-			SourceType:  BotAssetSourceAutomationFeedback,
+			SourceType:  sourceType,
 			Verified:    true,
 		},
 		Kind:        spec.AssetKind,
@@ -776,68 +849,9 @@ func skillContentFromDecision(decision BotSkillCallDecision) string {
 	return decision.Skill.Content
 }
 
-var botAutomationTemplateVarRe = regexp.MustCompile(`\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}`)
-
 func renderBotAutomationTemplate(tmpl string, auto store.BotAutomation, in TriggerBotAutomationInput, input map[string]any) string {
-	return botAutomationTemplateVarRe.ReplaceAllStringFunc(tmpl, func(match string) string {
-		key := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(match, "{{"), "}}"))
-		if value, ok := resolveBotAutomationTemplateVar(key, auto, in, input); ok {
-			return value
-		}
-		return match
-	})
-}
-
-func resolveBotAutomationTemplateVar(key string, auto store.BotAutomation, in TriggerBotAutomationInput, input map[string]any) (string, bool) {
-	switch key {
-	case "automation.id":
-		return strconv.FormatInt(auto.ID, 10), true
-	case "automation.name":
-		return auto.Name, true
-	case "event.kind":
-		return in.EventKind, true
-	case "event.source_ref":
-		return in.EventSourceRef, true
-	case "trigger.type":
-		return in.TriggerType, true
-	case "trigger.ref":
-		return in.TriggerRef, true
-	}
-	if rest, ok := strings.CutPrefix(key, "payload."); ok {
-		if value, found := lookupAutomationTemplateMap(in.EventPayload, rest); found {
-			return value, true
-		}
-		return "", false
-	}
-	if rest, ok := strings.CutPrefix(key, "input."); ok {
-		if value, found := lookupAutomationTemplateMap(input, rest); found {
-			return value, true
-		}
-		return "", false
-	}
-	return "", false
-}
-
-func lookupAutomationTemplateMap(values map[string]any, path string) (string, bool) {
-	if len(values) == 0 || path == "" {
-		return "", false
-	}
-	if v, ok := values[path]; ok {
-		return stringifyAutomationInputValue(v), true
-	}
-	var current any = values
-	for _, part := range strings.Split(path, ".") {
-		obj, ok := current.(map[string]any)
-		if !ok {
-			return "", false
-		}
-		v, ok := obj[part]
-		if !ok {
-			return "", false
-		}
-		current = v
-	}
-	return stringifyAutomationInputValue(current), true
+	ctx := &botWorkflowRenderContext{auto: auto, in: in, input: input}
+	return renderBotWorkflowTemplateString(tmpl, ctx)
 }
 
 func stringifyAutomationInputValue(v any) string {

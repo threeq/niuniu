@@ -139,6 +139,13 @@ func (s *Server) proxyCall(c *gin.Context) {
 		return
 	}
 
+	if wsID := c.GetInt64("mcp_workspace_id"); wsID > 0 && s.botAssetSvc != nil {
+		if rerr := s.botAssetSvc.RecordWorkspaceProvenance(c.Request.Context(), wsID,
+			service.BotAssetSourceToolOutput, "external_proxy:"+req.Provider+":"+req.Operation); rerr != nil {
+			slog.Warn("external proxy: record workspace provenance failed",
+				"workspace_id", wsID, "error", rerr)
+		}
+	}
 	c.JSON(http.StatusOK, gin.H{"data": output})
 }
 

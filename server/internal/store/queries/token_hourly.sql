@@ -33,3 +33,12 @@ ORDER BY h.bucket_hour;
 
 -- name: PruneWorkspaceTokenHourly :exec
 DELETE FROM workspace_token_hourly WHERE bucket_hour < ?;
+
+-- name: SumWorkspaceTokensByWorkspace :one
+SELECT
+    CAST(COALESCE(SUM(input_tokens), 0) AS INTEGER) AS input_tokens,
+    CAST(COALESCE(SUM(output_tokens), 0) AS INTEGER) AS output_tokens,
+    CAST(COALESCE(SUM(cache_creation_tokens), 0) AS INTEGER) AS cache_creation_tokens,
+    CAST(COALESCE(SUM(cache_read_tokens), 0) AS INTEGER) AS cache_read_tokens
+FROM workspace_token_hourly
+WHERE workspace_id = ?;

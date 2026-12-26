@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import {
   Activity,
+  AlarmClock,
   BarChart3,
   Bot as BotIcon,
   Brain,
@@ -46,6 +47,7 @@ import { parseBotSettings, type Bot, type BotTask, type BotTaskType } from '@/ty
 import {
   BotAvatar,
   BotStatusBadge,
+  BotTaskChangesBadge,
   BotTaskStatusBadge,
   BotTaskTypeBadge,
 } from './bot-badge';
@@ -54,6 +56,7 @@ import { BotAssetsPanel } from './bot-assets-panel';
 import { BotConnectionsPanel } from './bot-connections-panel';
 import { BotMemoryPanel } from './bot-memory-panel';
 import { BotAutomationsPanel } from './bot-automations-panel';
+import { ScheduleOverviewPanel } from '@/components/schedules/schedule-overview-panel';
 import { BotStatsPanel } from './bot-stats-panel';
 import { BotEvaluationPanel } from './bot-evaluation-panel';
 import { BotSecurityPanel } from './bot-security-panel';
@@ -64,6 +67,7 @@ type RailPanel =
   | 'overview'
   | 'tasks'
   | 'memory'
+  | 'schedules'
   | 'automation'
   | 'connections'
   | 'runs'
@@ -123,6 +127,7 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
     { id: 'overview', icon: BotIcon, labelKey: 'rail.overview' },
     { id: 'tasks', icon: ListTodo, labelKey: 'rail.tasks' },
     { id: 'memory', icon: Brain, labelKey: 'rail.memory' },
+    { id: 'schedules', icon: AlarmClock, labelKey: 'rail.schedules' },
     { id: 'automation', icon: CalendarClock, labelKey: 'rail.automation' },
     { id: 'connections', icon: Plug, labelKey: 'rail.connections' },
     { id: 'runs', icon: Activity, labelKey: 'rail.runs' },
@@ -284,6 +289,7 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
                   >
                     <BotTaskTypeBadge type={task.task_type} />
                     <span className="min-w-0 flex-1 truncate text-foreground">{task.title}</span>
+                    <BotTaskChangesBadge count={task.changes_count} />
                     <BotTaskStatusBadge status={task.status} />
                   </button>
                 ))
@@ -338,6 +344,7 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
                     <span className="min-w-0 flex-1 truncate text-sm text-foreground">
                       {task.title}
                     </span>
+                    <BotTaskChangesBadge count={task.changes_count} />
                     <BotTaskStatusBadge status={task.status} />
                   </span>
                   <span className="text-[11px] text-muted-foreground">
@@ -383,10 +390,10 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
         open={panel === 'memory'}
         onOpenChange={(open) => setPanel(open ? 'memory' : null)}
       >
-        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-2xl">
           <SheetHeader>
             <SheetTitle>{t('rail.memory')}</SheetTitle>
-            <SheetDescription>{t('memory.description')}</SheetDescription>
+            <SheetDescription>{t('memoryCenter.description')}</SheetDescription>
           </SheetHeader>
           <BotMemoryPanel botId={bot.id} />
         </SheetContent>
@@ -402,6 +409,38 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
             <SheetDescription>{t('asset.description')}</SheetDescription>
           </SheetHeader>
           <BotAssetsPanel botId={bot.id} />
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={panel === 'schedules'}
+        onOpenChange={(open) => setPanel(open ? 'schedules' : null)}
+      >
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-lg">
+          <SheetHeader>
+            <SheetTitle>{t('rail.schedules')}</SheetTitle>
+            <SheetDescription>{t('rail.schedulesDesc')}</SheetDescription>
+          </SheetHeader>
+          <div className="mt-4">
+            <ScheduleOverviewPanel
+              scope="bot"
+              botId={bot.id}
+              onLocateItem={(item) => {
+                setPanel(null);
+                if (item.source === 'project_system' && item.project_id != null) {
+                  navigate({
+                    to: '/projects/$id',
+                    params: { id: String(item.project_id) },
+                  });
+                } else if (item.workspace_id != null) {
+                  navigate({
+                    to: '/workspaces/$id',
+                    params: { id: String(item.workspace_id) },
+                  });
+                }
+              }}
+            />
+          </div>
         </SheetContent>
       </Sheet>
 

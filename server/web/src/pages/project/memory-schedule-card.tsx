@@ -85,6 +85,7 @@ export function ProjectMemoryScheduleCard({ projectId }: Props) {
     mutationFn: async (cron: string) => memoryApi.setSchedule(projectId, cron),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['memory-schedule', projectId] })
+      qc.invalidateQueries({ queryKey: ['schedule-overview'] })
       setSavedTick(true)
       setTimeout(() => setSavedTick(false), 2000)
     },

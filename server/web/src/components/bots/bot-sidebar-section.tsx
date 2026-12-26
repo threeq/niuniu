@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import {
@@ -27,10 +27,56 @@ import {
   type BotTaskStatusFilter,
   type BotTaskTypeFilter,
 } from '@/lib/bot-utils';
-import { BotAvatar, BotStatusBadge, BotTaskStatusBadge, BotTaskTypeBadge } from './bot-badge';
+import { BotAvatar, BotStatusBadge, BotTaskChangesBadge, BotTaskStatusBadge, BotTaskTypeBadge } from './bot-badge';
 import { BotFormDialog } from './bot-form-dialog';
 import { CreateBotTaskDialog } from './create-bot-task-dialog';
 import type { Bot, BotTaskType } from '@/types/bot';
+
+interface BotTaskFilterState {
+  typeFilter: BotTaskTypeFilter;
+  statusFilter: BotTaskStatusFilter;
+  includeArchived: boolean;
+}
+
+function botTaskFilterStorageKey(botId: number): string {
+  return `niuniu.botSidebarTaskFilters.v1:${botId}`;
+}
+
+function loadBotTaskFilters(botId: number): BotTaskFilterState {
+  const fallback: BotTaskFilterState = {
+    typeFilter: 'all',
+    statusFilter: 'all',
+    includeArchived: false,
+  };
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(botTaskFilterStorageKey(botId));
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<BotTaskFilterState> | null;
+    if (!parsed || typeof parsed !== 'object') return fallback;
+    const typeFilter = (BOT_TASK_TYPE_FILTERS as readonly string[]).includes(parsed.typeFilter ?? '')
+      ? (parsed.typeFilter as BotTaskTypeFilter)
+      : 'all';
+    const rawStatus = typeof parsed.statusFilter === 'string' ? parsed.statusFilter : 'all';
+    const statusValid =
+      (BOT_TASK_STATUS_FILTERS as readonly string[]).includes(rawStatus) || rawStatus === 'archived';
+    let statusFilter: BotTaskStatusFilter = statusValid ? (rawStatus as BotTaskStatusFilter) : 'all';
+    let includeArchived = parsed.includeArchived === true;
+    if (statusFilter === 'archived') includeArchived = true;
+    return { typeFilter, statusFilter, includeArchived };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveBotTaskFilters(botId: number, state: BotTaskFilterState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(botTaskFilterStorageKey(botId), JSON.stringify(state));
+  } catch {
+    // ignore storage quota / privacy-mode failures
+  }
+}
 
 interface BotSidebarSectionProps {
   search?: string;
@@ -210,9 +256,13 @@ function BotSidebarItem({
   onNewTask,
 }: BotSidebarItemProps) {
   const { t } = useTranslation('bots');
-  const [typeFilter, setTypeFilter] = useState<BotTaskTypeFilter>('all');
-  const [statusFilter, setStatusFilter] = useState<BotTaskStatusFilter>('all');
-  const [includeArchived, setIncludeArchived] = useState(false);
+  const initialFilters = useMemo(() => loadBotTaskFilters(bot.id), [bot.id]);
+  const [typeFilter, setTypeFilter] = useState<BotTaskTypeFilter>(initialFilters.typeFilter);
+  const [statusFilter, setStatusFilter] = useState<BotTaskStatusFilter>(initialFilters.statusFilter);
+  const [includeArchived, setIncludeArchived] = useState(initialFilters.includeArchived);
+  useEffect(() => {
+    saveBotTaskFilters(bot.id, { typeFilter, statusFilter, includeArchived });
+  }, [bot.id, typeFilter, statusFilter, includeArchived]);
   const { data: tasks } = useBotTasks(bot.id, { includeArchived });
 
   const query = search.trim().toLowerCase();
@@ -397,6 +447,7 @@ function BotSidebarItem({
                     </span>
                     <span className="flex items-center gap-1 pl-0.5">
                       <BotTaskStatusBadge status={task.status} />
+                      <BotTaskChangesBadge count={task.changes_count} />
                       <span className="truncate text-[10px] text-muted-foreground">
                         {new Date(task.last_activity_at).toLocaleDateString()}
                       </span>

@@ -925,7 +925,7 @@ func Migrate(db *sql.DB) {
 func migrateBotMemorySourceType(db *sql.DB) {
 	const (
 		oldEnum = "('user_correction','task_result','automation_feedback','bot_reflection','manual','system')"
-		newEnum = "('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system')"
+		newEnum = "('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system','external_web','external_im','external_email','tool_output')"
 	)
 	w := Wrap(db)
 	if migrationApplied(w, "bot_memory_source_claude_auto_v1") {
@@ -935,7 +935,7 @@ func migrateBotMemorySourceType(db *sql.DB) {
 		stmts := []string{
 			`ALTER TABLE bot_memories DROP CONSTRAINT IF EXISTS bot_memories_source_type_check`,
 			`ALTER TABLE bot_memories ADD CONSTRAINT bot_memories_source_type_check
-				CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system'))`,
+				CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system','external_web','external_im','external_email','tool_output'))`,
 		}
 		for _, s := range stmts {
 			if _, err := db.Exec(s); err != nil {
@@ -951,11 +951,63 @@ func migrateBotMemorySourceType(db *sql.DB) {
 	slog.Info("migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'")
 }
 
+// migrateBotMemoryTrust retrofits the memory safety gate columns/constraints:
+// a persisted trust_level marker and the widened source_type check admitting
+// untrusted external origins (web / IM / email / tool output).
+func migrateBotMemoryTrust(db *sql.DB) {
+	addColumnIfNotExists(db, "bot_memories", "trust_level", "TEXT NOT NULL DEFAULT 'trusted'")
+	const (
+		oldEnum           = "('user_correction','task_result','automation_feedback','bot_reflection','manual','system')"
+		oldEnumWithClaude = "('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system')"
+		newEnum           = "('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system','external_web','external_im','external_email','tool_output')"
+	)
+	w := Wrap(db)
+	if migrationApplied(w, "bot_memory_source_trust_v1") {
+		return
+	}
+	if Driver == "postgres" {
+		stmts := []string{
+			`ALTER TABLE bot_memories DROP CONSTRAINT IF EXISTS bot_memories_source_type_check`,
+			`ALTER TABLE bot_memories ADD CONSTRAINT bot_memories_source_type_check CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system','external_web','external_im','external_email','tool_output'))`,
+		}
+		for _, s := range stmts {
+			if _, err := db.Exec(s); err != nil {
+				slog.Warn("migrateBotMemoryTrust (pg): step failed", "error", err)
+				return
+			}
+		}
+	} else {
+		if err := rebuildSQLiteWidenCheck(db, "bot_memories", oldEnum, newEnum); err != nil {
+			slog.Warn("migrateBotMemoryTrust (sqlite): rebuild failed", "error", err)
+			return
+		}
+		if err := rebuildSQLiteWidenCheck(db, "bot_memories", oldEnumWithClaude, newEnum); err != nil {
+			slog.Warn("migrateBotMemoryTrust (sqlite): rebuild failed", "error", err)
+			return
+		}
+	}
+	markMigration(w, "bot_memory_source_trust_v1")
+}
+
 // migrateBots ensures the Bot tables' indexes exist on upgraded databases. The
 // bots / bot_projects / bot_tasks / bot_runs tables themselves are created by
 // the schema files (CREATE TABLE IF NOT EXISTS) before Migrate runs, so this
 // pass is idempotent on fresh installs and upgrades alike.
 func migrateBots(db *sql.DB) {
+	// Automation approval state machine (waiting_human): persist the pending
+	// approval request id and the resumable workflow context on the run row.
+	addColumnIfNotExists(db, "bot_automation_runs", "approval_request_id", fkType()+" DEFAULT NULL")
+	addColumnIfNotExists(db, "bot_automation_runs", "resume_context", "TEXT NOT NULL DEFAULT '{}'")
+	migrateBotAutomationRunWaitingHuman(db)
+	migrateBotMemoryTrust(db)
+	// Real-usage accounting columns for automation runs (retrofit for DBs
+	// created before they existed). Fresh DBs get them from the schema files.
+	addColumnIfNotExists(db, "bot_automation_runs", "input_tokens", "INTEGER NOT NULL DEFAULT 0")
+	addColumnIfNotExists(db, "bot_automation_runs", "output_tokens", "INTEGER NOT NULL DEFAULT 0")
+	addColumnIfNotExists(db, "bot_automation_runs", "cache_creation_tokens", "INTEGER NOT NULL DEFAULT 0")
+	addColumnIfNotExists(db, "bot_automation_runs", "cache_read_tokens", "INTEGER NOT NULL DEFAULT 0")
+	addColumnIfNotExists(db, "bot_automation_runs", "attempts", "INTEGER NOT NULL DEFAULT 0")
+
 	indexes := []string{
 		`CREATE INDEX IF NOT EXISTS idx_bots_owner ON bots(owner_type, owner_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_projects_project ON bot_projects(project_id)`,
@@ -970,6 +1022,7 @@ func migrateBots(db *sql.DB) {
 		`CREATE INDEX IF NOT EXISTS idx_bot_memories_dedup ON bot_memories(bot_id, scope, scope_id, dedup_key)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_memories_superseded ON bot_memories(superseded_by)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_memories_owner ON bot_memories(owner_type, owner_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_memories_active_scope ON bot_memories(bot_id, owner_type, owner_id, scope, scope_id) WHERE deleted_at IS NULL AND superseded_by IS NULL AND expired_at IS NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_assets_bot_kind ON bot_assets(bot_id, kind)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_assets_owner ON bot_assets(owner_type, owner_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_asset_versions_asset ON bot_asset_versions(asset_id, version DESC)`,
@@ -981,6 +1034,11 @@ func migrateBots(db *sql.DB) {
 		`CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_bot ON bot_chat_bindings(bot_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_channel ON bot_chat_bindings(channel_id, external_chat_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_connectors_bot ON bot_connectors(bot_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_approval ON bot_automation_runs(approval_request_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_automation ON bot_automation_dead_letters(automation_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_bot ON bot_automation_dead_letters(bot_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_owner ON bot_automation_dead_letters(owner_type, owner_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_idempotency ON bot_automation_dead_letters(automation_id, idempotency_key) WHERE idempotency_key <> ''`,
 	}
 	for _, stmt := range indexes {
 		if _, err := execMigration(db, stmt); err != nil {
@@ -1073,6 +1131,140 @@ END`,
 			slog.Warn("bot audit trigger creation failed", "error", err)
 		}
 	}
+	migrateBotMemoryVersionKinds(db)
+}
+
+// migrateBotMemoryVersionKinds widens the bot_memory_versions.kind CHECK to
+// admit per-operation versions (write/update/supersede/delete/restore/expire)
+// in addition to upkeep and undo. Dual-driver: Postgres swaps the named CHECK
+// constraint in place; SQLite has no ALTER-CHECK so the table is rebuilt.
+func migrateBotMemoryVersionKinds(db *sql.DB) {
+	if Driver == "postgres" {
+		w := Wrap(db)
+		if migrationApplied(w, "bot_memory_version_kinds_v2") {
+			return
+		}
+		stmts := []string{
+			`ALTER TABLE bot_memory_versions DROP CONSTRAINT IF EXISTS bot_memory_versions_kind_check`,
+			`ALTER TABLE bot_memory_versions ADD CONSTRAINT bot_memory_versions_kind_check
+				CHECK (kind IN ('upkeep','undo','write','update','supersede','delete','restore','expire'))`,
+		}
+		for _, s := range stmts {
+			if _, err := db.Exec(s); err != nil {
+				slog.Warn("migrateBotMemoryVersionKinds (pg): step failed", "error", err)
+				return
+			}
+		}
+		markMigration(w, "bot_memory_version_kinds_v2")
+		return
+	}
+	migrateBotMemoryVersionKindsSQLite(db, Wrap(db))
+}
+
+func migrateBotMemoryVersionKindsSQLite(db *sql.DB, w *DB) {
+	if migrationApplied(w, "bot_memory_version_kinds_v2") {
+		return
+	}
+	var ddl string
+	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='bot_memory_versions'`).Scan(&ddl); err != nil {
+		// Table is created by schema.sql; nothing to retrofit.
+		markMigration(w, "bot_memory_version_kinds_v2")
+		return
+	}
+	if strings.Contains(ddl, "'write'") {
+		markMigration(w, "bot_memory_version_kinds_v2")
+		return
+	}
+	if _, err := db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
+		slog.Warn("migrateBotMemoryVersionKinds (sqlite): disable FK failed", "error", err)
+		return
+	}
+	defer db.Exec(`PRAGMA foreign_keys = ON`) //nolint:errcheck
+
+	tx, err := db.Begin()
+	if err != nil {
+		slog.Warn("migrateBotMemoryVersionKinds (sqlite): begin tx failed", "error", err)
+		return
+	}
+	stmts := []string{
+		`CREATE TABLE bot_memory_versions_v2_new (
+			id              INTEGER PRIMARY KEY AUTOINCREMENT,
+			bot_id          INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+			owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+			owner_id        INTEGER NOT NULL DEFAULT 0,
+			version         INTEGER NOT NULL DEFAULT 1,
+			kind            TEXT NOT NULL DEFAULT 'upkeep' CHECK (kind IN ('upkeep','undo','write','update','supersede','delete','restore','expire')),
+			summary         TEXT NOT NULL DEFAULT '',
+			diff            TEXT NOT NULL DEFAULT '',
+			before_snapshot TEXT NOT NULL DEFAULT '[]',
+			after_snapshot  TEXT NOT NULL DEFAULT '[]',
+			author          TEXT NOT NULL DEFAULT 'system' CHECK (author IN ('bot','owner','system')),
+			source_type     TEXT NOT NULL DEFAULT 'memory_upkeep',
+			source_ref      TEXT NOT NULL DEFAULT '',
+			base_version    INTEGER NOT NULL DEFAULT 0,
+			status          TEXT NOT NULL DEFAULT 'applied' CHECK (status IN ('applied','failed')),
+			created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE(bot_id, version)
+		)`,
+		`INSERT INTO bot_memory_versions_v2_new
+			(id, bot_id, owner_type, owner_id, version, kind, summary, diff,
+			 before_snapshot, after_snapshot, author, source_type, source_ref,
+			 base_version, status, created_at)
+			SELECT id, bot_id, owner_type, owner_id, version, kind, summary, diff,
+			       before_snapshot, after_snapshot, author, source_type, source_ref,
+			       base_version, status, created_at
+			FROM bot_memory_versions`,
+		`DROP TABLE bot_memory_versions`,
+		`ALTER TABLE bot_memory_versions_v2_new RENAME TO bot_memory_versions`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_memory_versions_bot ON bot_memory_versions(bot_id, created_at DESC)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(stmt); err != nil {
+			_ = tx.Rollback()
+			slog.Warn("migrateBotMemoryVersionKinds (sqlite): step failed", "error", err)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		slog.Warn("migrateBotMemoryVersionKinds (sqlite): commit failed", "error", err)
+		return
+	}
+	markMigration(w, "bot_memory_version_kinds_v2")
+	slog.Info("migrateBotMemoryVersionKinds: bot_memory_versions.kind CHECK widened")
+}
+
+// migrateBotAutomationRunWaitingHuman admits 'waiting_human' to
+// bot_automation_runs.status so an automation run can suspend on an approval
+// node and be resumed by the IM / ask-user callback. Fresh DBs get the widened
+// CHECK from the schema files; SQLite rebuilds the table from its stored DDL
+// and Postgres swaps the named constraint in place.
+func migrateBotAutomationRunWaitingHuman(db *sql.DB) {
+	const (
+		oldEnum = "('queued','running','success','failed','blocked','skipped','rate_limited','concurrency_limited','budget_exceeded')"
+		newEnum = "('queued','running','waiting_human','success','failed','blocked','skipped','rate_limited','concurrency_limited','budget_exceeded')"
+	)
+	w := Wrap(db)
+	if migrationApplied(w, "allow_bot_automation_run_waiting_human_v1") {
+		return
+	}
+	if Driver == "postgres" {
+		stmts := []string{
+			`ALTER TABLE bot_automation_runs DROP CONSTRAINT IF EXISTS bot_automation_runs_status_check`,
+			`ALTER TABLE bot_automation_runs ADD CONSTRAINT bot_automation_runs_status_check
+				CHECK (status IN ('queued','running','waiting_human','success','failed','blocked','skipped','rate_limited','concurrency_limited','budget_exceeded'))`,
+		}
+		for _, s := range stmts {
+			if _, err := db.Exec(s); err != nil {
+				slog.Warn("migrateBotAutomationRunWaitingHuman (pg): step failed", "error", err)
+				return
+			}
+		}
+	} else if err := rebuildSQLiteWidenCheck(db, "bot_automation_runs", oldEnum, newEnum); err != nil {
+		slog.Warn("migrateBotAutomationRunWaitingHuman (sqlite): rebuild failed", "error", err)
+		return
+	}
+	markMigration(w, "allow_bot_automation_run_waiting_human_v1")
+	slog.Info("migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'")
 }
 
 // migrateModels retrofits the DSH model-window columns onto existing models

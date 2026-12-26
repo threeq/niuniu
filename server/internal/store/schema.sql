@@ -2709,12 +2709,19 @@ CREATE TABLE IF NOT EXISTS bot_automation_runs (
     trigger_type    TEXT NOT NULL DEFAULT 'manual' CHECK (trigger_type IN ('manual','schedule','event','webhook')),
     trigger_ref     TEXT NOT NULL DEFAULT '',
     idempotency_key TEXT NOT NULL DEFAULT '',
-    status          TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('queued','running','success','failed','blocked','skipped','rate_limited','concurrency_limited','budget_exceeded')),
+    status          TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('queued','running','waiting_human','success','failed','blocked','skipped','rate_limited','concurrency_limited','budget_exceeded')),
     error           TEXT NOT NULL DEFAULT '',
     hint            TEXT NOT NULL DEFAULT '',
     cost_usd        REAL NOT NULL DEFAULT 0,
+    input_tokens            INTEGER NOT NULL DEFAULT 0,
+    output_tokens           INTEGER NOT NULL DEFAULT 0,
+    cache_creation_tokens   INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens       INTEGER NOT NULL DEFAULT 0,
+    attempts                INTEGER NOT NULL DEFAULT 0,
     source_ref      TEXT NOT NULL DEFAULT '',
     details         TEXT NOT NULL DEFAULT '{}',
+    approval_request_id INTEGER DEFAULT NULL,
+    resume_context  TEXT NOT NULL DEFAULT '{}',
     started_at      TIMESTAMP DEFAULT NULL,
     finished_at     TIMESTAMP DEFAULT NULL,
     created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -2724,6 +2731,97 @@ CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_automation_created ON bot_aut
 CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_bot_created ON bot_automation_runs(bot_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_owner ON bot_automation_runs(owner_type, owner_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_automation_runs_idempotency ON bot_automation_runs(automation_id, idempotency_key) WHERE idempotency_key <> '';
+
+-- Bot multi-step workflow runs and durable per-step checkpoints. A workflow run
+-- belongs to one automation run (or stands alone) and persists the normalized
+-- workflow definition, input/output and state so it can be queried, audited
+-- and resumed after a wait or retry without re-executing completed steps.
+CREATE TABLE IF NOT EXISTS bot_workflow_runs (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    automation_id     INTEGER DEFAULT NULL REFERENCES bot_automations(id) ON DELETE CASCADE,
+    automation_run_id INTEGER DEFAULT NULL REFERENCES bot_automation_runs(id) ON DELETE CASCADE,
+    bot_id            INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type        TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id          INTEGER NOT NULL DEFAULT 0,
+    project_id        INTEGER DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    task_id           INTEGER DEFAULT NULL REFERENCES bot_tasks(id) ON DELETE SET NULL,
+    workflow_key      TEXT NOT NULL DEFAULT '',
+    trigger_type      TEXT NOT NULL DEFAULT 'manual',
+    trigger_ref       TEXT NOT NULL DEFAULT '',
+    idempotency_key   TEXT NOT NULL DEFAULT '',
+    status            TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','running','waiting','waiting_retry','success','failed','blocked','cancelled')),
+    current_step_id   TEXT NOT NULL DEFAULT '',
+    wake_at           TIMESTAMP DEFAULT NULL,
+    resume_token      TEXT NOT NULL DEFAULT '',
+    input             TEXT NOT NULL DEFAULT '{}',
+    outputs           TEXT NOT NULL DEFAULT '{}',
+    spec              TEXT NOT NULL DEFAULT '{}',
+    state             TEXT NOT NULL DEFAULT '{}',
+    error             TEXT NOT NULL DEFAULT '',
+    hint              TEXT NOT NULL DEFAULT '',
+    cost_usd          REAL NOT NULL DEFAULT 0,
+    started_at        TIMESTAMP DEFAULT NULL,
+    finished_at       TIMESTAMP DEFAULT NULL,
+    created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_workflow_runs_automation_run ON bot_workflow_runs(automation_run_id);
+CREATE INDEX IF NOT EXISTS idx_bot_workflow_runs_bot_created ON bot_workflow_runs(bot_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_workflow_runs_owner ON bot_workflow_runs(owner_type, owner_id);
+CREATE INDEX IF NOT EXISTS idx_bot_workflow_runs_status_wake ON bot_workflow_runs(status, wake_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_workflow_runs_idempotency ON bot_workflow_runs(automation_id, idempotency_key) WHERE idempotency_key <> '';
+
+CREATE TABLE IF NOT EXISTS bot_workflow_steps (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    workflow_run_id INTEGER NOT NULL REFERENCES bot_workflow_runs(id) ON DELETE CASCADE,
+    step_id         TEXT NOT NULL,
+    name            TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','running','waiting','waiting_retry','success','failed','skipped','blocked')),
+    attempt         INTEGER NOT NULL DEFAULT 0,
+    max_attempts    INTEGER NOT NULL DEFAULT 1,
+    next_attempt_at TIMESTAMP DEFAULT NULL,
+    wake_at         TIMESTAMP DEFAULT NULL,
+    resume_token    TEXT NOT NULL DEFAULT '',
+    input           TEXT NOT NULL DEFAULT '{}',
+    output          TEXT NOT NULL DEFAULT '{}',
+    error           TEXT NOT NULL DEFAULT '',
+    hint            TEXT NOT NULL DEFAULT '',
+    details         TEXT NOT NULL DEFAULT '{}',
+    idempotency_key TEXT NOT NULL DEFAULT '',
+    started_at      TIMESTAMP DEFAULT NULL,
+    finished_at     TIMESTAMP DEFAULT NULL,
+    created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(workflow_run_id, step_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_workflow_steps_run_status ON bot_workflow_steps(workflow_run_id, status);
+-- Failed event deliveries after retries are exhausted. Retained for operator
+-- inspection and explicit replay. One row per (automation, idempotency_key):
+-- redelivery of the same event bumps attempts instead of duplicating the row.
+CREATE TABLE IF NOT EXISTS bot_automation_dead_letters (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    automation_id    INTEGER NOT NULL REFERENCES bot_automations(id) ON DELETE CASCADE,
+    bot_id           INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type       TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id         INTEGER NOT NULL DEFAULT 0,
+    trigger_type     TEXT NOT NULL DEFAULT 'event',
+    trigger_ref      TEXT NOT NULL DEFAULT '',
+    event_kind       TEXT NOT NULL DEFAULT '',
+    event_source_ref TEXT NOT NULL DEFAULT '',
+    idempotency_key  TEXT NOT NULL DEFAULT '',
+    payload          TEXT NOT NULL DEFAULT '{}',
+    error            TEXT NOT NULL DEFAULT '',
+    attempts         INTEGER NOT NULL DEFAULT 0,
+    status           TEXT NOT NULL DEFAULT 'dead' CHECK (status IN ('dead','replayed','discarded')),
+    replayed_run_id  INTEGER DEFAULT NULL,
+    last_attempt_at  TIMESTAMP DEFAULT NULL,
+    created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_automation ON bot_automation_dead_letters(automation_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_bot ON bot_automation_dead_letters(bot_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_owner ON bot_automation_dead_letters(owner_type, owner_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_idempotency ON bot_automation_dead_letters(automation_id, idempotency_key) WHERE idempotency_key <> '';
 
 -- Bot four-scope memory (design 2026-12-23 section 6 and 10.1). scope is one
 -- of bot / project / user / run; scope_id is 0 for bot scope, otherwise the
@@ -2739,9 +2837,10 @@ CREATE TABLE IF NOT EXISTS bot_memories (
     kind           TEXT NOT NULL DEFAULT 'note',
     content        TEXT NOT NULL,
     confidence     REAL NOT NULL DEFAULT 0.5 CHECK (confidence >= 0 AND confidence <= 1),
-    source_type    TEXT NOT NULL DEFAULT 'manual' CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system')),
+    source_type    TEXT NOT NULL DEFAULT 'manual' CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system','external_web','external_im','external_email','tool_output')),
     source_ref     TEXT NOT NULL DEFAULT '',
     credential_ref TEXT NOT NULL DEFAULT '',
+    trust_level    TEXT NOT NULL DEFAULT 'trusted',
     version        INTEGER NOT NULL DEFAULT 1,
     dedup_key      TEXT NOT NULL DEFAULT '',
     superseded_by  INTEGER DEFAULT NULL REFERENCES bot_memories(id) ON DELETE SET NULL,
@@ -2756,6 +2855,9 @@ CREATE INDEX IF NOT EXISTS idx_bot_memories_scope ON bot_memories(bot_id, scope,
 CREATE INDEX IF NOT EXISTS idx_bot_memories_dedup ON bot_memories(bot_id, scope, scope_id, dedup_key);
 CREATE INDEX IF NOT EXISTS idx_bot_memories_superseded ON bot_memories(superseded_by);
 CREATE INDEX IF NOT EXISTS idx_bot_memories_owner ON bot_memories(owner_type, owner_id);
+-- Covering index for the retrieval hot path: active rows in one scope slice.
+CREATE INDEX IF NOT EXISTS idx_bot_memories_active_scope ON bot_memories(bot_id, owner_type, owner_id, scope, scope_id)
+    WHERE deleted_at IS NULL AND superseded_by IS NULL AND expired_at IS NULL;
 
 -- Bot IM chat bindings (design 2026-12-23 section 9 and 10.1). A binding
 -- attaches a Bot to an existing imbot channel/chat/thread with a purpose
@@ -2883,7 +2985,7 @@ CREATE TABLE IF NOT EXISTS bot_memory_versions (
     owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
     owner_id        INTEGER NOT NULL DEFAULT 0,
     version         INTEGER NOT NULL DEFAULT 1,
-    kind            TEXT NOT NULL DEFAULT 'upkeep' CHECK (kind IN ('upkeep','undo')),
+    kind            TEXT NOT NULL DEFAULT 'upkeep' CHECK (kind IN ('upkeep','undo','write','update','supersede','delete','restore','expire')),
     summary         TEXT NOT NULL DEFAULT '',
     diff            TEXT NOT NULL DEFAULT '',
     before_snapshot TEXT NOT NULL DEFAULT '[]',
@@ -2897,6 +2999,20 @@ CREATE TABLE IF NOT EXISTS bot_memory_versions (
     UNIQUE(bot_id, version)
 );
 CREATE INDEX IF NOT EXISTS idx_bot_memory_versions_bot ON bot_memory_versions(bot_id, created_at DESC);
+
+-- Per-bot lease guarding Memory Upkeep / Undo against concurrent execution
+-- across multiple server instances. Expiry is stored as epoch milliseconds so
+-- stale-lease reclaim works identically on SQLite and PostgreSQL without
+-- timestamp-format drift.
+CREATE TABLE IF NOT EXISTS bot_memory_upkeep_leases (
+    bot_id              INTEGER PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type          TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id            INTEGER NOT NULL DEFAULT 0,
+    holder              TEXT NOT NULL DEFAULT '',
+    lease_expires_at_ms INTEGER NOT NULL DEFAULT 0,
+    acquired_at_ms      INTEGER NOT NULL DEFAULT 0,
+    updated_at_ms       INTEGER NOT NULL DEFAULT 0
+);
 
 -- Owner-level Bot safety controls (design 2026-12-23 sections 7.1, 8 and 15).
 -- The kill switch is a hard stop enforced server-side by the policy engine,
@@ -2913,6 +3029,17 @@ CREATE TABLE IF NOT EXISTS bot_safety_controls (
     UNIQUE(owner_type, owner_id)
 );
 CREATE INDEX IF NOT EXISTS idx_bot_safety_controls_owner ON bot_safety_controls(owner_type, owner_id);
+
+-- Server-observed trigger provenance for a workspace. Written by inbound
+-- delivery paths (IM, webhook, email, automation, user send) and by external
+-- tool/connector output, never by agent-supplied fields. Self-modification and
+-- policy checks derive trust from this row rather than trusting the model.
+CREATE TABLE IF NOT EXISTS bot_workspace_provenance (
+    workspace_id INTEGER PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+    source_type  TEXT NOT NULL DEFAULT '',
+    source_ref   TEXT NOT NULL DEFAULT '',
+    updated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 
 -- Audit rows are append-only: UPDATE is always rejected and a direct DELETE is
 -- rejected while the owning Bot exists. Cascade cleanup on Bot deletion still

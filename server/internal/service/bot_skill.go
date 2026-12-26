@@ -52,12 +52,16 @@ var allowedBotSkillJSONKeys = map[string]bool{
 	"steps":        true,
 	"inputs":       true,
 	"outputs":      true,
+	"output":       true,
 	"examples":     true,
 	"tags":         true,
 	"version":      true,
 	"metadata":     true,
 	"notes":        true,
 	"parameters":   true,
+	"retry":        true,
+	"max_steps":    true,
+	"key":          true,
 }
 
 // BotSkillValidationResult is the outcome of structural + policy validation of
@@ -139,10 +143,18 @@ func analyzeBotSkillContent(content string) BotSkillValidationResult {
 							addErr(fmt.Sprintf("steps[%d] must not be empty", i))
 						}
 					case map[string]any:
-						action, _ := step["action"].(string)
-						instr, _ := step["instruction"].(string)
-						desc, _ := step["description"].(string)
-						if strings.TrimSpace(action+instr+desc) == "" {
+						fields := []string{}
+						for _, key := range []string{"action", "instruction", "prompt", "content", "description",
+							"type", "kind", "tool", "connector", "operation", "skill_key", "skill", "wait",
+							"duration", "until", "event", "sub_workflow", "workflow", "steps", "output"} {
+							if v, ok := step[key].(string); ok && strings.TrimSpace(v) != "" {
+								fields = append(fields, v)
+							}
+							if _, ok := step[key]; ok && (key == "sub_workflow" || key == "workflow" || key == "steps") {
+								fields = append(fields, key)
+							}
+						}
+						if len(fields) == 0 {
 							addErr(fmt.Sprintf("steps[%d] must describe an action", i))
 						}
 					default:
@@ -201,8 +213,10 @@ type CreateBotSkillInput struct {
 	Scope       string
 	ProjectID   *int64
 	EvalCases   []BotAssetEvalCase
+	SourceType  string
 	SourceRef   string
 	Enabled     *bool
+	Meta        BotManagementMeta
 }
 
 type BotSkillFilter struct {
@@ -218,7 +232,9 @@ type UpdateBotSkillInput struct {
 	Summary     string
 	BaseVersion *int64
 	EvalCases   *[]BotAssetEvalCase
+	SourceType  string
 	SourceRef   string
+	Meta        BotManagementMeta
 }
 
 type BotSkillTestInput struct {
@@ -232,6 +248,7 @@ type BotSkillTestResult struct {
 	Validation   BotSkillValidationResult `json:"validation"`
 	EvalStatus   string                   `json:"eval_status"`
 	EvalResult   string                   `json:"eval_result"`
+	EvalReport   *BotAssetEvalReport      `json:"eval_report,omitempty"`
 	CaseCount    int                      `json:"case_count"`
 	Rendered     string                   `json:"rendered,omitempty"`
 	SkillID      int64                    `json:"skill_id"`
@@ -348,13 +365,15 @@ func (s *BotSkillService) CreateSkill(ctx context.Context, owner OwnerRef, botID
 		Scope:       scope,
 		ProjectID:   nullableProjectPtr(projectID),
 		EvalCases:   in.EvalCases,
+		SourceType:  in.SourceType,
 		SourceRef:   in.SourceRef,
+		Meta:        in.Meta,
 	})
 	if err != nil {
 		return BotAssetModifyResult{}, err
 	}
 	if in.Enabled != nil && !*in.Enabled && res.Asset != nil {
-		updated, err := s.SetSkillEnabled(ctx, owner, botID, res.Asset.ID, false)
+		updated, err := s.SetSkillEnabledWithMeta(ctx, owner, botID, res.Asset.ID, false, in.Meta)
 		if err != nil {
 			return res, err
 		}
@@ -388,7 +407,9 @@ func (s *BotSkillService) UpdateSkill(ctx context.Context, owner OwnerRef, botID
 		Summary:     in.Summary,
 		BaseVersion: in.BaseVersion,
 		EvalCases:   in.EvalCases,
+		SourceType:  in.SourceType,
 		SourceRef:   in.SourceRef,
+		Meta:        in.Meta,
 	})
 }
 
@@ -466,16 +487,26 @@ func (s *BotSkillService) TestSkill(ctx context.Context, owner OwnerRef, botID, 
 		}
 		cases = parsed
 	}
+	if err := validateBotAssetEvalCases(cases); err != nil {
+		return BotSkillTestResult{}, err
+	}
 	res.CaseCount = len(cases)
 	if !res.Validation.Valid {
 		res.Passed = false
 		res.EvalStatus = BotAssetEvalStatusFailed
 		res.EvalResult = strings.Join(res.Validation.Errors, "; ")
+		res.EvalReport = newBotAssetEvalReport(skill.ID, skill.CurrentVersion, BotAssetKindSkill, skill.Key, BotAssetEvalResult{
+			Passed: false, Detail: res.EvalResult, CaseCount: len(cases), FailedCount: len(cases), Evaluator: "validation",
+		}, s.assets.now())
 	} else {
-		evalStatus, evalResult := s.assets.runAssetEval(ctx, bot, BotAssetKindSkill, skill.Key, content, skill.Content, cases)
+		evalStatus, evalResult, evalReport := s.assets.runAssetEvalReport(ctx, bot, BotAssetKindSkill, skill.Key, content, skill.Content, cases)
 		res.EvalStatus = evalStatus
 		res.EvalResult = evalResult
 		res.Passed = evalStatus != BotAssetEvalStatusFailed
+		if evalReport != nil {
+			evalReport.AssetID, evalReport.AssetKind, evalReport.AssetKey, evalReport.Version = skill.ID, BotAssetKindSkill, skill.Key, skill.CurrentVersion
+		}
+		res.EvalReport = evalReport
 	}
 	if in.Input != nil {
 		res.Rendered = renderBotSkillTemplate(content, in.Input)
@@ -489,10 +520,9 @@ func (s *BotSkillService) TestSkill(ctx context.Context, owner OwnerRef, botID, 
 	assetID := skill.ID
 	ev, err := appendBotAuditEvent(ctx, s.assets.q, bot, BotAuditEventSkillTest, BotAssetActorOwner,
 		BotAssetSourceOwnerEdit, "", &assetID, BotAssetKindSkill, skill.Key, skill.CurrentVersion,
-		outcome, reason, map[string]any{
-			"passed": res.Passed, "eval_status": res.EvalStatus, "case_count": res.CaseCount,
-			"content_bytes": len(content),
-		})
+		outcome, reason, botAssetEvalAuditDetails(map[string]any{
+			"passed": res.Passed, "case_count": res.CaseCount, "content_bytes": len(content),
+		}, res.EvalStatus, res.EvalResult, res.EvalReport))
 	if err != nil {
 		return BotSkillTestResult{}, err
 	}
@@ -501,14 +531,16 @@ func (s *BotSkillService) TestSkill(ctx context.Context, owner OwnerRef, botID, 
 }
 
 func renderBotSkillTemplate(content string, input map[string]any) string {
-	out := content
-	for k, v := range input {
-		out = strings.ReplaceAll(out, "{{input."+k+"}}", stringifyAutomationInputValue(v))
-	}
-	return out
+	ctx := &botWorkflowRenderContext{input: input}
+	return renderBotWorkflowTemplateString(content, ctx)
 }
 
 func (s *BotSkillService) SetSkillEnabled(ctx context.Context, owner OwnerRef, botID, skillID int64, enabled bool) (store.BotAsset, error) {
+	return s.SetSkillEnabledWithMeta(ctx, owner, botID, skillID, enabled, BotManagementMeta{})
+}
+
+// SetSkillEnabledWithMeta toggles a skill and records the supplied actor/source.
+func (s *BotSkillService) SetSkillEnabledWithMeta(ctx context.Context, owner OwnerRef, botID, skillID int64, enabled bool, meta BotManagementMeta) (store.BotAsset, error) {
 	skill, err := s.getSkillForOwner(ctx, owner, botID, skillID)
 	if err != nil {
 		return store.BotAsset{}, err
@@ -537,8 +569,9 @@ func (s *BotSkillService) SetSkillEnabled(ctx context.Context, owner OwnerRef, b
 		return store.BotAsset{}, err
 	}
 	assetID := skill.ID
-	_, _ = appendBotAuditEvent(ctx, s.assets.q, bot, eventType, BotAssetActorOwner, BotAssetSourceOwnerEdit, "",
-		&assetID, BotAssetKindSkill, skill.Key, skill.CurrentVersion, BotAuditOutcomeAllowed, "",
+	_, _ = appendBotAuditEvent(ctx, s.assets.q, bot, eventType,
+		meta.actor(BotAssetActorOwner), meta.sourceType(BotAssetSourceOwnerEdit),
+		meta.sourceRef(""), &assetID, BotAssetKindSkill, skill.Key, skill.CurrentVersion, BotAuditOutcomeAllowed, "",
 		map[string]any{"enabled": enabled, "status": target})
 	return updated, nil
 }

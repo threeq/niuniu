@@ -56,5 +56,101 @@
     "statusTriggered": "Triggered",
     "statusSkipped": "Skipped",
     "statusFailed": "Failed"
+  },
+  "overview": {
+    "stats": {
+      "total": "Total",
+      "enabled": "Enabled",
+      "upcoming": "Upcoming",
+      "failed": "Failed"
+    },
+    "refresh": "Refresh",
+    "loading": "Loading scheduled tasks…",
+    "loadFailed": "Failed to load scheduled tasks",
+    "retry": "Retry",
+    "empty": "No scheduled tasks",
+    "emptyHint": "Bot automations, workspace schedules, managed tasks, Agent-native schedules and project/system jobs appear here together.",
+    "readOnly": "Read-only",
+    "sources": {
+      "bot_automation": "Bot automations",
+      "workspace_schedule": "Workspace schedules",
+      "managed_task": "Managed tasks",
+      "agent_native": "Agent native",
+      "project_system": "Project & system"
+    },
+    "kinds": {
+      "hourly": "Hourly",
+      "daily": "Daily",
+      "weekdays": "Weekdays",
+      "weekly": "Weekly",
+      "monthly": "Monthly",
+      "cron": "Cron",
+      "once": "One-time",
+      "rrule": "Recurring rule",
+      "event": "Event-triggered",
+      "manual": "Manual",
+      "webhook": "Webhook",
+      "interval": "Interval",
+      "native": "Engine native"
+    },
+    "triggers": {
+      "schedule": "Schedule",
+      "event": "Event",
+      "webhook": "Webhook",
+      "manual": "Manual",
+      "native": "Engine scheduler"
+    },
+    "status": {
+      "active": "Active",
+      "running": "Running",
+      "paused": "Paused",
+      "completed": "Completed",
+      "failed": "Failed"
+    },
+    "systemKinds": {
+      "memory_maintenance": "Project memory maintenance",
+      "workspace_cleanup": "Workspace auto-cleanup",
+      "integration_health_sweep": "Integration health sweep",
+      "github_poll": "GitHub source polling",
+      "email_poll": "Email source polling",
+      "bot_memory_upkeep": "Bot memory upkeep"
+    },
+    "readOnlyReason": {
+      "engine_managed": "Managed by the owning Agent engine; view and locate the source only",
+      "managed_in_project_settings": "Managed in project settings; view only",
+      "configured_in_settings": "Managed by system configuration; view only"
+    },
+    "fields": {
+      "nextRun": "Next run",
+      "lastRun": "Last run",
+      "lastStatus": "Last status",
+      "action": "Action",
+      "workspace": "Workspace",
+      "project": "Project",
+      "engine": "Engine",
+      "session": "Session",
+      "storagePath": "Storage path"
+    },
+    "never": "Never",
+    "actions": {
+      "enable": "Enable",
+      "disable": "Disable",
+      "trigger": "Run now",
+      "edit": "Edit",
+      "history": "Run history",
+      "delete": "Delete",
+      "locate": "Locate source"
+    },
+    "confirmDeleteTitle": "Delete this scheduled task?",
+    "confirmDeleteDesc": "The scheduler will stop running it. This cannot be undone.",
+    "toasts": {
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "triggered": "Triggered",
+      "deleted": "Deleted",
+      "toggleFailed": "Failed to toggle",
+      "triggerFailed": "Failed to trigger",
+      "deleteFailed": "Failed to delete"
+    }
   }
 }

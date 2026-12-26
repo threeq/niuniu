@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -22,6 +23,12 @@ import (
 type ShareChatSender interface {
 	PrepareUserSend(ctx context.Context, workspaceID int64)
 	Deliver(ctx context.Context, workspaceID int64, workDir, content, attachments string) (queued bool, queueID int64, err error)
+}
+
+// workspaceProvenanceRecorder is an optional capability of a chat sender that
+// can persist the server-observed origin of a delivered message.
+type workspaceProvenanceRecorder interface {
+	RecordWorkspaceProvenance(ctx context.Context, workspaceID int64, sourceType, sourceRef string) error
 }
 
 // ShareEventHub 是公开观看者实时更新的依赖切缝（*agentproxy.SessionHub 天然
@@ -76,12 +83,12 @@ func (h *SharePublicHandler) resolveForPublic(c *gin.Context) (service.ResolvedS
 // 探测工作空间名的口子）。allowChat 是分享的静态标记（与是否解锁无关——
 // 前端只在解锁后用它渲染输入框）。
 type shareMetaResponse struct {
-	ExpiresAt    string `json:"expiresAt"`
-	PasswordRequired bool  `json:"passwordRequired"`
-	Unlocked     bool   `json:"unlocked"`
-	AllowChat    bool   `json:"allowChat"`
-	Name         string `json:"name,omitempty"`
-	IssueTitle   string `json:"issueTitle,omitempty"`
+	ExpiresAt        string `json:"expiresAt"`
+	PasswordRequired bool   `json:"passwordRequired"`
+	Unlocked         bool   `json:"unlocked"`
+	AllowChat        bool   `json:"allowChat"`
+	Name             string `json:"name,omitempty"`
+	IssueTitle       string `json:"issueTitle,omitempty"`
 }
 
 func (h *SharePublicHandler) metaResponse(c *gin.Context, resolved service.ResolvedShare) shareMetaResponse {
@@ -309,6 +316,12 @@ func (h *SharePublicHandler) Chat(c *gin.Context) {
 		InternalError(c, err)
 		return
 	}
+	if rec, ok := h.sender.(workspaceProvenanceRecorder); ok {
+		if rerr := rec.RecordWorkspaceProvenance(ctx, resolved.WorkspaceID, service.BotAssetSourceExternalWeb, "share_chat"); rerr != nil {
+			slog.Warn("share chat: record workspace provenance failed", "workspace_id", resolved.WorkspaceID, "error", rerr)
+		}
+	}
+	service.MarkWorkspaceInputSource(resolved.WorkspaceID, service.WorkspaceInputSourceShare)
 	if queued {
 		c.JSON(http.StatusAccepted, gin.H{"status": "queued", "queueId": queueID})
 		return

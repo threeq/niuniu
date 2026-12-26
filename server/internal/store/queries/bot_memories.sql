@@ -5,8 +5,8 @@
 -- name: CreateBotMemory :one
 INSERT INTO bot_memories (
     bot_id, owner_type, owner_id, scope, scope_id, kind, content, confidence,
-    source_type, source_ref, credential_ref, version, dedup_key, expires_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    source_type, source_ref, credential_ref, trust_level, version, dedup_key, expires_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetBotMemory :one
@@ -43,10 +43,15 @@ LIMIT 1;
 -- name: UpdateBotMemoryContent :one
 UPDATE bot_memories
 SET kind = ?, content = ?, confidence = ?, source_type = ?, source_ref = ?,
-    credential_ref = ?, expires_at = ?, dedup_key = ?,
+    credential_ref = ?, trust_level = ?, expires_at = ?, dedup_key = ?,
     version = version + 1, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
 RETURNING *;
+
+-- name: UpdateBotMemoryTrustLevel :exec
+UPDATE bot_memories
+SET trust_level = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?;
 
 -- name: UpdateBotMemoryConfidence :one
 UPDATE bot_memories
@@ -75,6 +80,13 @@ UPDATE bot_memories
 SET last_used_at = CURRENT_TIMESTAMP
 WHERE id = ?;
 
+-- name: TouchBotMemoriesLastUsed :exec
+-- Batched form of TouchBotMemoryLastUsed so retrieval updates every selected
+-- memory in a single statement instead of one write per row.
+UPDATE bot_memories
+SET last_used_at = CURRENT_TIMESTAMP
+WHERE id IN (sqlc.slice('ids'));
+
 -- name: ExpireBotMemory :exec
 UPDATE bot_memories
 SET expired_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
@@ -92,6 +104,15 @@ WHERE bot_id = ? AND owner_type = ? AND owner_id = ?
 -- name: RestoreBotMemoryMaintenanceState :one
 UPDATE bot_memories
 SET superseded_by = ?, expired_at = ?, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING *;
+
+-- name: RestoreBotMemorySnapshot :one
+UPDATE bot_memories
+SET kind = ?, content = ?, confidence = ?, source_type = ?, source_ref = ?,
+    credential_ref = ?, dedup_key = ?, expires_at = ?, expired_at = ?,
+    superseded_by = ?, deleted_at = ?,
+    version = version + 1, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
 RETURNING *;
 

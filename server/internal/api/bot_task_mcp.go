@@ -120,7 +120,16 @@ func (h *BotHandler) MCPBotCreateTask(c *gin.Context) {
 		writeBotError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, toBotTaskResponse(task))
+	if task.WorkspaceID.Valid && h.Assets != nil {
+		src, ref := h.Assets.DeriveWorkspaceSource(c.Request.Context(), ws.ID)
+		if src != "" {
+			if rerr := h.Assets.RecordWorkspaceProvenance(c.Request.Context(), task.WorkspaceID.Int64, src, ref); rerr != nil {
+				writeBotError(c, rerr)
+				return
+			}
+		}
+	}
+	c.JSON(http.StatusCreated, h.taskResponse(c.Request.Context(), task))
 }
 
 // resolveBotProjectByName maps a natural-language project name from the main
@@ -198,11 +207,7 @@ func (h *BotHandler) MCPBotListTasks(c *gin.Context) {
 		writeBotError(c, err)
 		return
 	}
-	resp := make([]BotTaskResponse, 0, len(tasks))
-	for _, t := range tasks {
-		resp = append(resp, toBotTaskResponse(t))
-	}
-	c.JSON(http.StatusOK, resp)
+	c.JSON(http.StatusOK, h.taskResponses(c.Request.Context(), tasks))
 }
 
 // MCPBotGetTask GET /mcp/workspaces/:id/bot/tasks/:taskId
@@ -228,7 +233,7 @@ func (h *BotHandler) MCPBotGetTask(c *gin.Context) {
 		writeBotError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, toBotTaskResponse(task))
+	c.JSON(http.StatusOK, h.taskResponse(c.Request.Context(), task))
 }
 
 // BotTaskStartResponse is returned by task-start endpoints: the updated task

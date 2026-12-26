@@ -297,6 +297,7 @@ type CreateBotConnectorInput struct {
 	ApprovalMode      string
 	Enabled           *bool
 	Metadata          map[string]any
+	Meta              BotManagementMeta
 }
 
 type UpdateBotConnectorInput struct {
@@ -308,6 +309,7 @@ type UpdateBotConnectorInput struct {
 	AllowedOperations *[]string
 	ApprovalMode      *string
 	Metadata          *map[string]any
+	Meta              BotManagementMeta
 }
 
 // BotConnectorService owns owner-scoped Connector bindings for Bots: integration
@@ -369,8 +371,13 @@ func (s *BotConnectorService) GetConnector(ctx context.Context, owner OwnerRef, 
 }
 
 func (s *BotConnectorService) appendConnectorAudit(ctx context.Context, bot store.Bot, eventType, sourceRef string, outcome, reason string, details map[string]any) (store.BotAuditEvent, error) {
-	return appendBotAuditEvent(ctx, s.q, bot, eventType, BotAssetActorOwner, BotAssetSourceOwnerEdit, sourceRef,
-		nil, "connector", "", 0, outcome, reason, details)
+	return s.appendConnectorAuditWithMeta(ctx, bot, eventType, sourceRef, BotManagementMeta{}, outcome, reason, details)
+}
+
+func (s *BotConnectorService) appendConnectorAuditWithMeta(ctx context.Context, bot store.Bot, eventType, sourceRef string, meta BotManagementMeta, outcome, reason string, details map[string]any) (store.BotAuditEvent, error) {
+	return appendBotAuditEvent(ctx, s.q, bot, eventType,
+		meta.actor(BotAssetActorOwner), meta.sourceType(BotAssetSourceOwnerEdit),
+		meta.sourceRef(sourceRef), nil, "connector", "", 0, outcome, reason, details)
 }
 
 func (s *BotConnectorService) CreateConnector(ctx context.Context, owner OwnerRef, botID int64, in CreateBotConnectorInput) (store.BotConnector, error) {
@@ -438,7 +445,7 @@ func (s *BotConnectorService) CreateConnector(ctx context.Context, owner OwnerRe
 	if err != nil {
 		return store.BotConnector{}, err
 	}
-	_, _ = s.appendConnectorAudit(ctx, bot, BotAuditEventConnectorCreate, fmt.Sprintf("connector:%d", created.ID),
+	_, _ = s.appendConnectorAuditWithMeta(ctx, bot, BotAuditEventConnectorCreate, fmt.Sprintf("connector:%d", created.ID), in.Meta,
 		BotAuditOutcomeAllowed, "", map[string]any{
 			"connector_id": created.ID, "kind": kind, "key": key, "target_ref": target,
 			"allowed_operations": ops, "approval_mode": approvalMode, "enabled": enabled == 1,
@@ -531,7 +538,7 @@ func (s *BotConnectorService) UpdateConnector(ctx context.Context, owner OwnerRe
 	if err != nil {
 		return store.BotConnector{}, err
 	}
-	_, _ = s.appendConnectorAudit(ctx, bot, BotAuditEventConnectorUpdate, fmt.Sprintf("connector:%d", existing.ID),
+	_, _ = s.appendConnectorAuditWithMeta(ctx, bot, BotAuditEventConnectorUpdate, fmt.Sprintf("connector:%d", existing.ID), in.Meta,
 		BotAuditOutcomeAllowed, "", map[string]any{
 			"connector_id": existing.ID, "kind": kind, "key": existing.Key, "target_ref": target,
 			"allowed_operations": ops, "approval_mode": approvalMode,
@@ -541,6 +548,11 @@ func (s *BotConnectorService) UpdateConnector(ctx context.Context, owner OwnerRe
 }
 
 func (s *BotConnectorService) SetConnectorEnabled(ctx context.Context, owner OwnerRef, botID, connectorID int64, enabled bool) (store.BotConnector, error) {
+	return s.SetConnectorEnabledWithMeta(ctx, owner, botID, connectorID, enabled, BotManagementMeta{})
+}
+
+// SetConnectorEnabledWithMeta toggles a connector and records the supplied actor/source.
+func (s *BotConnectorService) SetConnectorEnabledWithMeta(ctx context.Context, owner OwnerRef, botID, connectorID int64, enabled bool, meta BotManagementMeta) (store.BotConnector, error) {
 	bot, err := s.getBotForOwner(ctx, owner, botID)
 	if err != nil {
 		return store.BotConnector{}, err
@@ -563,7 +575,7 @@ func (s *BotConnectorService) SetConnectorEnabled(ctx context.Context, owner Own
 	if enabled {
 		eventType = BotAuditEventConnectorEnable
 	}
-	_, _ = s.appendConnectorAudit(ctx, bot, eventType, fmt.Sprintf("connector:%d", existing.ID),
+	_, _ = s.appendConnectorAuditWithMeta(ctx, bot, eventType, fmt.Sprintf("connector:%d", existing.ID), meta,
 		BotAuditOutcomeAllowed, "", map[string]any{
 			"connector_id": existing.ID, "kind": existing.Kind, "key": existing.Key, "enabled": enabled,
 		})
@@ -571,6 +583,11 @@ func (s *BotConnectorService) SetConnectorEnabled(ctx context.Context, owner Own
 }
 
 func (s *BotConnectorService) DeleteConnector(ctx context.Context, owner OwnerRef, botID, connectorID int64) error {
+	return s.DeleteConnectorWithMeta(ctx, owner, botID, connectorID, BotManagementMeta{})
+}
+
+// DeleteConnectorWithMeta deletes a connector and records the supplied actor/source.
+func (s *BotConnectorService) DeleteConnectorWithMeta(ctx context.Context, owner OwnerRef, botID, connectorID int64, meta BotManagementMeta) error {
 	bot, err := s.getBotForOwner(ctx, owner, botID)
 	if err != nil {
 		return err
@@ -582,7 +599,7 @@ func (s *BotConnectorService) DeleteConnector(ctx context.Context, owner OwnerRe
 	if err := s.q.DeleteBotConnector(ctx, store.DeleteBotConnectorParams{ID: existing.ID, BotID: bot.ID}); err != nil {
 		return err
 	}
-	_, _ = s.appendConnectorAudit(ctx, bot, BotAuditEventConnectorDelete, fmt.Sprintf("connector:%d", existing.ID),
+	_, _ = s.appendConnectorAuditWithMeta(ctx, bot, BotAuditEventConnectorDelete, fmt.Sprintf("connector:%d", existing.ID), meta,
 		BotAuditOutcomeAllowed, "", map[string]any{
 			"connector_id": existing.ID, "kind": existing.Kind, "key": existing.Key,
 		})

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -75,10 +76,11 @@ type BotAuditEventResponse struct {
 }
 
 type BotAssetModifyResponse struct {
-	Asset      *BotAssetResponse       `json:"asset,omitempty"`
-	Version    BotAssetVersionResponse `json:"version"`
-	Pending    bool                    `json:"pending"`
-	AuditEvent BotAuditEventResponse   `json:"audit_event"`
+	Asset      *BotAssetResponse           `json:"asset,omitempty"`
+	Version    BotAssetVersionResponse     `json:"version"`
+	Pending    bool                        `json:"pending"`
+	AuditEvent BotAuditEventResponse       `json:"audit_event"`
+	EvalReport *service.BotAssetEvalReport `json:"eval_report,omitempty"`
 }
 
 type BotAssetDiffResponse struct {
@@ -163,6 +165,7 @@ func toBotAssetModifyResponse(res service.BotAssetModifyResult) BotAssetModifyRe
 		Version:    toBotAssetVersionResponse(res.Version),
 		Pending:    res.Pending,
 		AuditEvent: toBotAuditEventResponse(res.AuditEvent),
+		EvalReport: res.EvalReport,
 	}
 	if res.Asset != nil {
 		a := toBotAssetResponse(*res.Asset)
@@ -397,6 +400,47 @@ func (h *BotHandler) GetAssetVersion(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, toBotAssetVersionResponse(v))
+}
+
+type evaluateBotAssetRequest struct {
+	Content   *string                     `json:"content"`
+	EvalCases *[]service.BotAssetEvalCase `json:"eval_cases"`
+}
+
+// EvaluateAsset POST /api/bots/:id/assets/:assetId/evaluate
+// Runs the configured regression cases (or an override) against the active or
+// provided candidate content and returns the structured eval report without
+// changing the active version.
+func (h *BotHandler) EvaluateAsset(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	assetID, ok := parsePositiveIDParam(c, "assetId")
+	if !ok {
+		return
+	}
+	svc, ok := h.assetSvc(c)
+	if !ok {
+		return
+	}
+	var req evaluateBotAssetRequest
+	if c.Request.ContentLength > 0 {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			BadRequest(c, err.Error())
+			return
+		}
+	}
+	report, err := svc.EvaluateAsset(c.Request.Context(), owner, botID, assetID, req.Content, req.EvalCases)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, report)
 }
 
 // DiffAssetVersions GET /api/bots/:id/assets/:assetId/diff?from=&to=
@@ -669,6 +713,12 @@ func (h *BotHandler) InternalSelfModify(c *gin.Context) {
 			"internal context is not bound to this bot")
 		return
 	}
+	// Trusted internal path: provenance comes from the signed context token and
+	// is recorded in the append-only asset audit trail by SelfModify.
+	slog.Info("bot asset: verified internal self-modify context",
+		"bot_id", botID, "owner_type", modCtx.Owner.Type, "owner_id", modCtx.Owner.ID,
+		"run_id", modCtx.RunID, "trigger_type", modCtx.TriggerType,
+		"trigger_ref", modCtx.TriggerRef, "source_type", modCtx.SourceType)
 	var req internalSelfModifyRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		BadRequest(c, err.Error())
@@ -701,14 +751,15 @@ type mcpBotAssetModifyRequest struct {
 	Patch       map[string]any             `json:"patch" binding:"required"`
 	BaseVersion *int64                     `json:"base_version"`
 	EvalCases   []service.BotAssetEvalCase `json:"eval_cases"`
-	SourceType  string                     `json:"source_type"`
 }
 
 // MCPBotAssetSelfModify POST /mcp/workspaces/:id/bot/assets/modify
 // Conversation-facing entry: the MCP bearer token authenticates the workspace,
 // and Bot/Owner are derived server-side from that workspace. The request body
-// cannot choose the Bot, Owner or target path; policy gating, size/rate limits,
-// escalation checks, versioning, eval and audit all run in BotAssetService.
+// cannot choose the Bot, Owner, target path or provenance source; source trust
+// is derived from server-observed workspace provenance. Policy gating,
+// size/rate limits, escalation checks, versioning, eval and audit all run in
+// BotAssetService.
 func (h *BotHandler) MCPBotAssetSelfModify(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -735,7 +786,6 @@ func (h *BotHandler) MCPBotAssetSelfModify(c *gin.Context) {
 		Patch:       req.Patch,
 		BaseVersion: req.BaseVersion,
 		EvalCases:   req.EvalCases,
-		SourceType:  req.SourceType,
 	})
 	if err != nil {
 		writeBotError(c, err)

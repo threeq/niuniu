@@ -66,7 +66,8 @@ func TestBotMemoryUpkeep_ExpireDedupDiffUndo(t *testing.T) {
 	assert.Equal(t, 1, res.Expired)
 	assert.Equal(t, 2, res.Merged)
 	require.NotNil(t, res.Version)
-	assert.Equal(t, int64(1), res.Version.Version)
+	// v1 was the expired memory's write version; upkeep adds v2.
+	assert.Equal(t, int64(2), res.Version.Version)
 	assert.Equal(t, service.BotMemoryVersionKindUpkeep, res.Version.Kind)
 	assert.Equal(t, service.BotAssetActorSystem, res.Version.Author)
 	assert.Equal(t, service.BotMemoryUpkeepSource, res.Version.SourceType)
@@ -110,10 +111,10 @@ func TestBotMemoryUpkeep_ExpireDedupDiffUndo(t *testing.T) {
 		assert.False(t, m.DeletedAt.Valid)
 	}
 
-	// Version list, get and diff.
+	// Version list, get and diff (write version + upkeep version).
 	versions, err := svc.ListMemoryVersions(env.ctx, env.owner1, bot.ID)
 	require.NoError(t, err)
-	require.Len(t, versions, 1)
+	require.Len(t, versions, 2)
 	diff, err := svc.DiffMemoryVersion(env.ctx, env.owner1, bot.ID, res.Version.ID)
 	require.NoError(t, err)
 	assert.Equal(t, res.Version.Diff, diff.Diff)
@@ -135,7 +136,7 @@ func TestBotMemoryUpkeep_ExpireDedupDiffUndo(t *testing.T) {
 	require.True(t, undo.Changed)
 	assert.Equal(t, 3, undo.Restored)
 	require.NotNil(t, undo.Version)
-	assert.Equal(t, int64(2), undo.Version.Version)
+	assert.Equal(t, int64(3), undo.Version.Version)
 	assert.Equal(t, service.BotMemoryVersionKindUndo, undo.Version.Kind)
 	assert.Equal(t, service.BotAssetActorOwner, undo.Version.Author)
 	assert.Equal(t, service.BotMemoryUpkeepUndoSource, undo.Version.SourceType)
@@ -152,10 +153,10 @@ func TestBotMemoryUpkeep_ExpireDedupDiffUndo(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, projLow.SupersededBy.Valid)
 
-	// History is preserved: both versions remain.
+	// History is preserved: write, upkeep and undo versions remain.
 	versions, err = svc.ListMemoryVersions(env.ctx, env.owner1, bot.ID)
 	require.NoError(t, err)
-	assert.Len(t, versions, 2)
+	assert.Len(t, versions, 3)
 
 	// The older version can no longer be undone while a newer one exists.
 	_, err = svc.UndoMemoryVersion(env.ctx, env.owner1, bot.ID, res.Version.ID)
@@ -169,6 +170,9 @@ func TestBotMemoryUpkeep_NoChangeCreatesNoVersion(t *testing.T) {
 		Owner: env.owner1, BotID: bot.ID, Scope: service.BotMemoryScopeBot, Content: "single active fact",
 	})
 	require.NoError(t, err)
+	before, err := svc.ListMemoryVersions(env.ctx, env.owner1, bot.ID)
+	require.NoError(t, err)
+	require.Len(t, before, 1) // the write itself is versioned
 
 	res, err := svc.RunMemoryUpkeep(env.ctx, env.owner1, bot.ID)
 	require.NoError(t, err)
@@ -177,7 +181,7 @@ func TestBotMemoryUpkeep_NoChangeCreatesNoVersion(t *testing.T) {
 	assert.Nil(t, res.AuditEvent)
 	versions, err := svc.ListMemoryVersions(env.ctx, env.owner1, bot.ID)
 	require.NoError(t, err)
-	assert.Empty(t, versions)
+	assert.Len(t, versions, len(before), "no-op upkeep must not create a version")
 }
 
 func TestBotMemoryDeleteProtection_ActorAware(t *testing.T) {

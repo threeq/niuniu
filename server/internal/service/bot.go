@@ -137,6 +137,7 @@ type BotService struct {
 	notifier   BotTaskNotifier
 	deliverer  MessageDeliverer
 	memoryAuto *BotMemoryAutoCapture
+	usageHook  func(ctx context.Context, taskID int64)
 
 	taskStartMu  sync.Mutex
 	taskAutoOnce sync.Once
@@ -151,6 +152,19 @@ func (s *BotService) SetMessageDeliverer(d MessageDeliverer) { s.deliverer = d }
 // SetMemoryAuto wires the Bot automatic memory extraction pipeline so task and
 // run terminal outcomes feed bot_memories without a manual API call.
 func (s *BotService) SetMemoryAuto(m *BotMemoryAutoCapture) { s.memoryAuto = m }
+
+// SetTaskUsageHook wires a callback invoked whenever a task-linked bot run is
+// updated, so automation runs can settle real token/cost usage.
+func (s *BotService) SetTaskUsageHook(fn func(ctx context.Context, taskID int64)) {
+	s.usageHook = fn
+}
+
+func (s *BotService) notifyTaskUsage(ctx context.Context, taskID int64) {
+	if s.usageHook == nil || taskID <= 0 {
+		return
+	}
+	s.usageHook(ctx, taskID)
+}
 
 func NewBotService(q *store.Queries, db *sql.DB, authz *Authz) *BotService {
 	return &BotService{q: q, db: store.Wrap(db), authz: authz}
@@ -1448,6 +1462,13 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	if source == BotTaskSourceBot || source == BotTaskSourceAutomation {
 		actor = BotAssetActorBot
 	}
+	if task.WorkspaceID.Valid {
+		provenanceSource := BotAssetSourceFromTaskSource(task.Source, task.SourceRef, task.Metadata)
+		if rerr := recordBotWorkspaceProvenance(ctx, s.db, task.WorkspaceID.Int64, provenanceSource, task.SourceRef); rerr != nil {
+			slog.Warn("bot task: record workspace provenance failed",
+				"workspace_id", task.WorkspaceID.Int64, "error", rerr)
+		}
+	}
 	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventTaskCreate, actor, source, in.SourceRef, nil,
 		"task", "", 0, BotAuditOutcomeAllowed, "", map[string]any{
 			"task_id": task.ID, "task_type": task.TaskType, "title": task.Title,
@@ -1533,6 +1554,57 @@ func (s *BotService) ListBotTasks(ctx context.Context, owner OwnerRef, botID int
 		out = append(out, t)
 	}
 	return out, nil
+}
+
+// BotTaskWorkspaceGit is the aggregated git badge summary for one Bot task
+// workspace across all of its worktrees. A Bot task may cover multiple
+// projects/repositories, so the task surface shows one consolidated indicator
+// instead of a per-project/per-repository breakdown.
+type BotTaskWorkspaceGit struct {
+	ChangesCount int
+	AheadCount   int
+}
+
+// WorkspaceGitSummaries returns aggregated uncommitted-change and ahead counts
+// for the given workspaces. It reuses the sidebar git cache (60s TTL) so the
+// Bot task list stays cheap even with 15s polling.
+func (s *BotService) WorkspaceGitSummaries(ctx context.Context, workspaceIDs []int64) map[int64]BotTaskWorkspaceGit {
+	out := make(map[int64]BotTaskWorkspaceGit)
+	if len(workspaceIDs) == 0 {
+		return out
+	}
+	seen := make(map[int64]bool, len(workspaceIDs))
+	ids := make([]int64, 0, len(workspaceIDs))
+	for _, id := range workspaceIDs {
+		if id <= 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return out
+	}
+	rows, err := s.q.ListWorktreesWithRepositoryForWorkspaces(ctx, ids)
+	if err != nil {
+		slog.Warn("WorkspaceGitSummaries: list worktrees failed", "error", err)
+		return out
+	}
+	for _, row := range rows {
+		if ctx.Err() != nil {
+			break
+		}
+		baseBranch := row.BaseBranch
+		if baseBranch == "" && row.RDefaultBranch.Valid {
+			baseBranch = row.RDefaultBranch.String
+		}
+		gi := worktreeGitInfoCached(row.WorktreePath, baseBranch)
+		agg := out[row.WorkspaceID]
+		agg.ChangesCount += gi.changesCount
+		agg.AheadCount += gi.aheadCount
+		out[row.WorkspaceID] = agg
+	}
+	return out
 }
 
 func (s *BotService) ListBotTasksByProject(ctx context.Context, owner OwnerRef, projectID int64) ([]store.BotTask, error) {
@@ -1697,11 +1769,14 @@ func (s *BotService) UpdateBotTask(ctx context.Context, owner OwnerRef, botID, t
 	if in.Status != nil && updated.Status != cur.Status && s.notifier != nil && berr == nil {
 		s.notifier.NotifyBotTaskProgress(ctx, owner, bot, updated, "status_changed")
 	}
-	if s.memoryAuto != nil && berr == nil && updated.Status != cur.Status {
-		if _, merr := s.memoryAuto.CaptureTaskStatusChange(ctx, owner, bot, updated, cur.Status); merr != nil {
-			slog.Warn("bot memory auto: task outcome capture failed",
-				"bot_id", bot.ID, "task_id", updated.ID, "error", merr)
+	if in.Status != nil && updated.Status != cur.Status && berr == nil {
+		if s.memoryAuto != nil {
+			if _, merr := s.memoryAuto.CaptureTaskStatusChange(ctx, owner, bot, updated, cur.Status); merr != nil {
+				slog.Warn("bot memory auto: task outcome capture failed",
+					"bot_id", bot.ID, "task_id", updated.ID, "error", merr)
+			}
 		}
+		s.notifyTaskUsage(ctx, updated.ID)
 	}
 	return updated, nil
 }
@@ -2015,6 +2090,7 @@ func (s *BotService) UpdateBotRunStatus(ctx context.Context, owner OwnerRef, bot
 	}
 	if run.TaskID.Valid {
 		_ = s.q.TouchBotTask(ctx, run.TaskID.Int64)
+		s.notifyTaskUsage(ctx, run.TaskID.Int64)
 	}
 	if s.memoryAuto != nil && updated.Status != run.Status {
 		if _, merr := s.memoryAuto.CaptureRunStatusChange(ctx, owner, bot, updated, run.Status); merr != nil {

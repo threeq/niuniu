@@ -760,7 +760,16 @@ func (s *WebhookSourceService) deliver(ctx context.Context, workspaceID int64, t
 	}
 	if _, _, err := d.Deliver(ctx, workspaceID, ws.Path, githubDeliveryText(t), ""); err != nil {
 		slog.Warn("webhook intake: deliver failed", "workspace", workspaceID, "error", err)
+		return
 	}
+	sourceType := BotAssetSourceExternalWeb
+	if strings.EqualFold(strings.TrimSpace(t.SourceKind), intake.SourceKindEmail) {
+		sourceType = BotAssetSourceExternalEmail
+	}
+	if rerr := recordBotWorkspaceProvenance(ctx, s.db, workspaceID, sourceType, t.SourceRef); rerr != nil {
+		slog.Warn("webhook intake: record workspace provenance failed", "workspace", workspaceID, "error", rerr)
+	}
+	MarkWorkspaceInputSource(workspaceID, WorkspaceInputSourceWebhook)
 }
 
 func (s *WebhookSourceService) recordProvenance(ctx context.Context, issueID int64, t intake.Trigger) {

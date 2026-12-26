@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
 	"sync"
@@ -209,6 +210,14 @@ func (s *WorkspaceMessageService) Send(ctx context.Context, senderWorkspaceID in
 	if err != nil {
 		return WorkspaceMessageResult{}, fmt.Errorf("deliver to workspace %d: %w", target.WorkspaceID, err)
 	}
+	if rec, ok := s.deliverer.(interface {
+		RecordWorkspaceProvenance(ctx context.Context, workspaceID int64, sourceType, sourceRef string) error
+	}); ok {
+		if rerr := rec.RecordWorkspaceProvenance(ctx, target.WorkspaceID, BotAssetSourceToolOutput, fmt.Sprintf("workspace_message:%d", senderWorkspaceID)); rerr != nil {
+			slog.Warn("workspace message: record provenance failed", "workspace_id", target.WorkspaceID, "error", rerr)
+		}
+	}
+	MarkWorkspaceInputSource(target.WorkspaceID, WorkspaceInputSourceAgentMessage)
 	return WorkspaceMessageResult{MessageID: messageID, WorkspaceID: target.WorkspaceID, Queued: queued}, nil
 }
 

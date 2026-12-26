@@ -63,6 +63,7 @@ type Server struct {
 	botSvc                  *service.BotService
 	botMemorySvc            *service.BotMemoryService
 	botMemoryAutoSvc        *service.BotMemoryAutoCapture
+	botMemoryLayersSvc      *service.BotMemoryLayersService
 	botUpkeepCancel         context.CancelFunc
 	botContextSvc           *service.BotContextService
 	botAssetSvc             *service.BotAssetService
@@ -108,6 +109,8 @@ type Server struct {
 	agentRegistry           *registry.AgentRegistry
 	agentRegistryHandler    *api.AgentRegistryHandler
 	scheduler               *scheduler.Scheduler
+	scheduleOverviewSvc     *service.ScheduleOverviewService
+	scheduleOverviewHandler *api.ScheduleOverviewHandler
 	notifyHub               *notify.NotificationHub
 	notifyHandler           *api.NotifyHandler
 	harnessSvc              *service.HarnessService
@@ -533,6 +536,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botMemorySvc = service.NewBotMemoryService(s.queries, db)
 	s.botMemoryAutoSvc = service.NewBotMemoryAutoCapture(s.botMemorySvc)
 	s.botSvc.SetMemoryAuto(s.botMemoryAutoSvc)
+	if s.cfg.AI.AnthropicAPIKey != "" || os.Getenv("ANTHROPIC_API_KEY") != "" || os.Getenv("NIUNIU_BOT_MEMORY_LLM_ENDPOINT") != "" {
+		s.botMemorySvc.SetUpkeepLLM(service.NewAnthropicBotMemoryUpkeepLLM(s.cfg.AI.AnthropicAPIKey, "", ""))
+	}
 	s.botAssetSvc = service.NewBotAssetService(s.queries, db)
 	s.botConnectorSvc = service.NewBotConnectorService(s.queries, db)
 	s.botSkillSvc = service.NewBotSkillService(s.botAssetSvc)
@@ -540,6 +546,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botPolicySvc.SetApprovalService(s.askUserService)
 	s.botAutomationSvc = service.NewBotAutomationService(s.queries, db, s.botSvc)
 	s.botAutomationSvc.SetMemoryAuto(s.botMemoryAutoSvc)
+	s.botSvc.SetTaskUsageHook(func(ctx context.Context, taskID int64) {
+		_ = s.botAutomationSvc.SyncTaskUsage(ctx, taskID)
+	})
 	s.botAutomationSvc.SetPolicyService(s.botPolicySvc)
 	s.botAutomationSvc.SetEventBus(s.eventBus)
 	s.botAutomationSvc.SetAssetService(s.botAssetSvc)
@@ -568,6 +577,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 			cancel()
 		}
 	}()
+	s.botMemoryLayersSvc = service.NewBotMemoryLayersService(s.queries, db, s.botMemorySvc)
 	s.repositorySvc = service.NewRepositoryService(s.queries, db, authz, s.cfg.DataDir)
 	s.issueActivitySvc = service.NewIssueActivityService(s.queries)
 	s.issueChecklistSvc = service.NewIssueChecklistService(s.queries)
@@ -742,6 +752,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.agentProxy = agentproxy.NewAgentProxy(s.queries, s.cfg)
 	s.botAutomationSvc.SetMainChatDeliverer(s.agentProxy)
 	s.botSvc.SetMessageDeliverer(s.agentProxy)
+	s.agentProxy.SetWorkspaceProvenanceRecorder(s.botAssetSvc)
 	s.agentProxy.SetServerSettings(s.serverSettingsSvc)
 	// Probe claude CLI availability in a goroutine so a slow / hanging CLI never
 	// blocks server startup; the result feeds ClaudeCLIAvailable(), which gates
@@ -826,6 +837,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botHandler.Memories = s.botMemorySvc
 	s.botHandler.Context = s.botContextSvc
 	s.botHandler.MemoryAuto = s.botMemoryAutoSvc
+	s.botHandler.Layers = s.botMemoryLayersSvc
+	s.botHandler.Hub = service.NewBotMemoryHubService(s.queries, db, s.botMemorySvc, s.cfg.DataDir)
 	s.botHandler.Assets = s.botAssetSvc
 	s.botHandler.Automations = s.botAutomationSvc
 	s.botHandler.Connectors = s.botConnectorSvc
@@ -1251,6 +1264,10 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// AgentProxy (new sessions/turns); project caps only emit a warning.
 	s.modelBudgetSvc = service.NewModelBudgetService(s.queries, s.notifyHub)
 	s.agentProxy.SetModelBudgetChecker(s.modelBudgetSvc)
+	// Bot asset self-evolution eval uses the real one-shot model path and the
+	// same monthly model budget gate; static/skill/workflow cases stay local.
+	s.botAssetSvc.SetEvalModelRunner(service.NewOneShotBotAssetModelRunner(s.queries))
+	s.botAssetSvc.SetEvalBudgetGate(service.NewModelBudgetBotAssetEvalGate(s.modelBudgetSvc))
 
 	// Shared model library + usage/budget API (design §11.1).
 	modelLibrarySvc := service.NewModelLibraryService(s.queries)
@@ -1566,6 +1583,18 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 		s.scheduler.OnScheduleChanged(context.Background(), scheduleID, deleted)
 	})
 	s.scheduleHandler.SetTriggerNow(s.scheduler.TriggerNow)
+	// Unified schedule overview (sidebar 定时任务 panel): aggregates every
+	// scheduling source and consults the live scheduler to drop zombie rows.
+	s.scheduleOverviewSvc = service.NewScheduleOverviewService(s.queries, db, s.cfg.DataDir)
+	s.scheduleOverviewSvc.SetRuntime(s.scheduler)
+	s.scheduleOverviewSvc.SetSystemConfig(service.ScheduleOverviewSystemConfig{
+		IntegrationHealthEnabled:   s.cfg.IntegrationHealth.Enabled,
+		IntegrationHealthSweepCron: s.cfg.IntegrationHealth.SweepCron,
+		GitHubPollCron:             s.cfg.Intake.GitHubPollCron,
+		EmailPollCron:              s.cfg.Intake.EmailPollCron,
+		BotMemoryUpkeepInterval:    service.DefaultBotMemoryUpkeepInterval,
+	})
+	s.scheduleOverviewHandler = api.NewScheduleOverviewHandler(s.scheduleOverviewSvc, s.queries, authz, db)
 	// The managed-task path creates schedules directly (via
 	// create_managed_task); wire it to the same scheduler registration path so
 	// new tasks fire without a server restart.

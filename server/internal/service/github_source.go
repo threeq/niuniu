@@ -600,7 +600,12 @@ func (s *GithubSourceService) deliver(ctx context.Context, workspaceID int64, t 
 	}
 	if _, _, err := d.Deliver(ctx, workspaceID, ws.Path, githubDeliveryText(t), ""); err != nil {
 		slog.Warn("github intake: deliver failed", "workspace", workspaceID, "error", err)
+		return
 	}
+	if rerr := recordBotWorkspaceProvenance(ctx, s.db, workspaceID, BotAssetSourceExternalWeb, t.SourceRef); rerr != nil {
+		slog.Warn("github intake: record workspace provenance failed", "workspace", workspaceID, "error", rerr)
+	}
+	MarkWorkspaceInputSource(workspaceID, WorkspaceInputSourceGitHub)
 }
 
 func githubDeliveryText(t intake.Trigger) string {

@@ -402,7 +402,6 @@ func (h *BotHandler) MCPBotConnectorCall(c *gin.Context) {
 		Connector         string         `json:"connector" binding:"required"`
 		Operation         string         `json:"operation" binding:"required"`
 		Input             map[string]any `json:"input"`
-		SourceType        string         `json:"source_type"`
 		TriggerRef        string         `json:"trigger_ref"`
 		ProjectID         int64          `json:"project_id"`
 		IdempotencyKey    string         `json:"idempotency_key"`
@@ -412,9 +411,11 @@ func (h *BotHandler) MCPBotConnectorCall(c *gin.Context) {
 		BadRequest(c, err.Error())
 		return
 	}
+	// SourceType is deliberately not read from the request: the service derives
+	// provenance from server-observed workspace state.
 	res, err := svc.InvokeConnectorForWorkspace(c.Request.Context(), service.WorkspaceBotConnectorCallInput{
 		WorkspaceID: wsID, ProjectID: req.ProjectID, Connector: req.Connector,
-		Operation: req.Operation, Input: req.Input, SourceType: req.SourceType,
+		Operation: req.Operation, Input: req.Input,
 		TriggerRef: req.TriggerRef, IdempotencyKey: req.IdempotencyKey,
 		ApprovalRequestID: req.ApprovalRequestID,
 	})

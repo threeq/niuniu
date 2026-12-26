@@ -25,6 +25,8 @@ type BotMemoryResponse struct {
 	SourceType    string     `json:"source_type"`
 	SourceRef     string     `json:"source_ref"`
 	CredentialRef string     `json:"credential_ref"`
+	TrustLevel    string     `json:"trust_level"`
+	Untrusted     bool       `json:"untrusted"`
 	Version       int64      `json:"version"`
 	SupersededBy  *int64     `json:"superseded_by"`
 	ExpiresAt     *time.Time `json:"expires_at"`
@@ -36,9 +38,11 @@ type BotMemoryResponse struct {
 }
 
 type BotMemoryWriteResponse struct {
-	Memory       BotMemoryResponse `json:"memory"`
-	Deduplicated bool              `json:"deduplicated"`
-	SupersededID *int64            `json:"superseded_id,omitempty"`
+	Memory       BotMemoryResponse         `json:"memory"`
+	Deduplicated bool                      `json:"deduplicated"`
+	SupersededID *int64                    `json:"superseded_id,omitempty"`
+	Version      *BotMemoryVersionResponse `json:"version,omitempty"`
+	AuditEvent   *BotAuditEventResponse    `json:"audit_event,omitempty"`
 }
 
 type BotMemoryScoredResponse struct {
@@ -47,6 +51,7 @@ type BotMemoryScoredResponse struct {
 }
 
 func toBotMemoryResponse(m store.BotMemory) BotMemoryResponse {
+	trust := service.EffectiveBotMemoryTrust(m)
 	return BotMemoryResponse{
 		ID:            m.ID,
 		BotID:         m.BotID,
@@ -60,6 +65,8 @@ func toBotMemoryResponse(m store.BotMemory) BotMemoryResponse {
 		SourceType:    m.SourceType,
 		SourceRef:     m.SourceRef,
 		CredentialRef: m.CredentialRef,
+		TrustLevel:    trust,
+		Untrusted:     trust == service.BotMemoryTrustUntrusted,
 		Version:       m.Version,
 		SupersededBy:  nullableInt64(m.SupersededBy),
 		ExpiresAt:     nullableTime(m.ExpiresAt),
@@ -80,17 +87,19 @@ func (h *BotHandler) memorySvc(c *gin.Context) (*service.BotMemoryService, bool)
 }
 
 type writeBotMemoryRequest struct {
-	Scope         string     `json:"scope"`
-	ScopeID       int64      `json:"scope_id"`
-	Kind          string     `json:"kind"`
-	Title         string     `json:"title"`
-	Content       string     `json:"content" binding:"required"`
-	Confidence    *float64   `json:"confidence"`
-	SourceType    string     `json:"source_type"`
-	SourceRef     string     `json:"source_ref"`
-	CredentialRef string     `json:"credential_ref"`
-	ExpiresAt     *time.Time `json:"expires_at"`
-	SupersedesID  *int64     `json:"supersedes_id"`
+	Scope          string     `json:"scope"`
+	ScopeID        int64      `json:"scope_id"`
+	Kind           string     `json:"kind"`
+	Title          string     `json:"title"`
+	Content        string     `json:"content" binding:"required"`
+	Confidence     *float64   `json:"confidence"`
+	SourceType     string     `json:"source_type"`
+	SourceRef      string     `json:"source_ref"`
+	CredentialRef  string     `json:"credential_ref"`
+	ExpiresAt      *time.Time `json:"expires_at"`
+	SupersedesID   *int64     `json:"supersedes_id"`
+	OwnerConfirmed bool       `json:"owner_confirmed"`
+	Confirm        bool       `json:"confirm"`
 }
 
 // CreateMemory POST /api/bots/:id/memories
@@ -153,18 +162,19 @@ func (h *BotHandler) CreateMemory(c *gin.Context) {
 		return
 	}
 	res, err := svc.Write(c.Request.Context(), service.WriteBotMemoryInput{
-		Owner:         owner,
-		BotID:         botID,
-		Scope:         req.Scope,
-		ScopeID:       req.ScopeID,
-		Kind:          req.Kind,
-		Content:       req.Content,
-		Confidence:    req.Confidence,
-		SourceType:    req.SourceType,
-		SourceRef:     req.SourceRef,
-		CredentialRef: req.CredentialRef,
-		ExpiresAt:     req.ExpiresAt,
-		SupersedesID:  req.SupersedesID,
+		Owner:          owner,
+		BotID:          botID,
+		Scope:          req.Scope,
+		ScopeID:        req.ScopeID,
+		Kind:           req.Kind,
+		Content:        req.Content,
+		Confidence:     req.Confidence,
+		SourceType:     req.SourceType,
+		SourceRef:      req.SourceRef,
+		CredentialRef:  req.CredentialRef,
+		ExpiresAt:      req.ExpiresAt,
+		SupersedesID:   req.SupersedesID,
+		OwnerConfirmed: req.OwnerConfirmed || req.Confirm,
 	})
 	if err != nil {
 		writeBotError(c, err)
@@ -177,6 +187,14 @@ func (h *BotHandler) CreateMemory(c *gin.Context) {
 	if res.SupersededID > 0 {
 		id := res.SupersededID
 		resp.SupersededID = &id
+	}
+	if res.Version != nil {
+		v := toBotMemoryVersionResponse(*res.Version)
+		resp.Version = &v
+	}
+	if res.AuditEvent != nil {
+		ev := toBotAuditEventResponse(*res.AuditEvent)
+		resp.AuditEvent = &ev
 	}
 	status := http.StatusCreated
 	if res.Deduplicated {
@@ -598,15 +616,26 @@ type BotMemoryVersionResponse struct {
 }
 
 type BotMemoryUpkeepResponse struct {
-	Changed    bool                      `json:"changed"`
-	Scanned    int                       `json:"scanned"`
-	Expired    int                       `json:"expired"`
-	Merged     int                       `json:"merged"`
-	Restored   int                       `json:"restored"`
-	Active     int                       `json:"active"`
-	Summary    string                    `json:"summary"`
-	Version    *BotMemoryVersionResponse `json:"version,omitempty"`
-	AuditEvent *BotAuditEventResponse    `json:"audit_event,omitempty"`
+	Changed        bool                      `json:"changed"`
+	Scanned        int                       `json:"scanned"`
+	Expired        int                       `json:"expired"`
+	RunExpired     int                       `json:"run_expired"`
+	Merged         int                       `json:"merged"`
+	SemanticMerged int                       `json:"semantic_merged"`
+	Summarized     int                       `json:"summarized"`
+	Conflicts      int                       `json:"conflicts"`
+	Decayed        int                       `json:"decayed"`
+	Cleaned        int                       `json:"cleaned"`
+	Restored       int                       `json:"restored"`
+	Skipped        int                       `json:"skipped"`
+	LeaseSkipped   bool                      `json:"lease_skipped,omitempty"`
+	Active         int                       `json:"active"`
+	LLMUsed        bool                      `json:"llm_used"`
+	Fallback       bool                      `json:"fallback"`
+	LLMSummary     string                    `json:"llm_summary,omitempty"`
+	Summary        string                    `json:"summary"`
+	Version        *BotMemoryVersionResponse `json:"version,omitempty"`
+	AuditEvent     *BotAuditEventResponse    `json:"audit_event,omitempty"`
 }
 
 func toBotMemoryVersionResponse(v store.BotMemoryVersion) BotMemoryVersionResponse {
@@ -630,14 +659,24 @@ func toBotMemoryVersionResponse(v store.BotMemoryVersion) BotMemoryVersionRespon
 
 func toBotMemoryUpkeepResponse(res service.BotMemoryUpkeepResult) BotMemoryUpkeepResponse {
 	out := BotMemoryUpkeepResponse{
-		Changed:  res.Changed,
-		Scanned:  res.Scanned,
-		Expired:  res.Expired,
-		Merged:   res.Merged,
-		Restored: res.Restored,
-		Active:   res.Active,
-		Summary:  res.Summary,
-	}
+		Changed:        res.Changed,
+		Scanned:        res.Scanned,
+		Expired:        res.Expired,
+		RunExpired:     res.RunExpired,
+		Merged:         res.Merged,
+		SemanticMerged: res.SemanticMerged,
+		Summarized:     res.Summarized,
+		Conflicts:      res.Conflicts,
+		Decayed:        res.Decayed,
+		Cleaned:        res.Cleaned,
+		Restored:       res.Restored,
+		Skipped:        res.Skipped,
+		LeaseSkipped:   res.LeaseSkipped,
+		Active:         res.Active,
+		LLMUsed:        res.LLMUsed,
+		Fallback:       res.Fallback,
+		LLMSummary:     res.LLMSummary,
+		Summary:        res.Summary}
 	if res.Version != nil {
 		v := toBotMemoryVersionResponse(*res.Version)
 		out.Version = &v
@@ -767,7 +806,16 @@ func (h *BotHandler) UndoMemoryVersion(c *gin.Context) {
 	if !ok {
 		return
 	}
-	res, err := svc.UndoMemoryVersion(c.Request.Context(), owner, botID, versionID)
+	confirmed := c.Query("confirm") == "1" || c.Query("confirm") == "true"
+	if !confirmed && c.Request.Body != nil {
+		var req struct {
+			Confirm bool `json:"confirm"`
+		}
+		if err := c.ShouldBindJSON(&req); err == nil {
+			confirmed = req.Confirm
+		}
+	}
+	res, err := svc.UndoMemoryVersionWithConfirmation(c.Request.Context(), owner, botID, versionID, confirmed)
 	if err != nil {
 		writeBotError(c, err)
 		return

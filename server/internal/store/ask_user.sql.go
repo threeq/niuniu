@@ -17,6 +17,7 @@ UPDATE agent_ask_user_requests
        decision_source = 'session_end',
        decided_at = CURRENT_TIMESTAMP
  WHERE status = 'pending'
+   AND kind NOT IN ('bot_automation_approval','bot_connector_approval','bot_tool_approval')
  RETURNING id, workspace_id
 `
 
@@ -152,6 +153,51 @@ func (q *Queries) InsertAskUserRequest(ctx context.Context, arg InsertAskUserReq
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const listPendingAskUserRequests = `-- name: ListPendingAskUserRequests :many
+SELECT id, workspace_id, owner_type, owner_id, session_id, questions_json, kind, metadata_json, status, decision_source, decided_by, answers_json, requested_at, decided_at, expires_at FROM agent_ask_user_requests
+ WHERE status = 'pending'
+ ORDER BY requested_at ASC
+`
+
+func (q *Queries) ListPendingAskUserRequests(ctx context.Context) ([]AgentAskUserRequest, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingAskUserRequests)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentAskUserRequest{}
+	for rows.Next() {
+		var i AgentAskUserRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.SessionID,
+			&i.QuestionsJson,
+			&i.Kind,
+			&i.MetadataJson,
+			&i.Status,
+			&i.DecisionSource,
+			&i.DecidedBy,
+			&i.AnswersJson,
+			&i.RequestedAt,
+			&i.DecidedAt,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPendingAskUserRequestsByWorkspace = `-- name: ListPendingAskUserRequestsByWorkspace :many

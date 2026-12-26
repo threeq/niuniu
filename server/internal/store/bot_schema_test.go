@@ -154,6 +154,7 @@ func TestBotSchema_UpgradeFromPreBotDB(t *testing.T) {
 
 	// Simulate a pre-Bot database without any Bot tables, indexes or triggers.
 	allBotTables := []string{
+		"bot_workflow_steps", "bot_workflow_runs",
 		"bot_safety_controls", "bot_memory_versions", "bot_audit_events",
 		"bot_asset_versions", "bot_assets", "bot_connectors",
 		"bot_chat_bindings", "bot_memories", "bot_automation_runs",
@@ -200,6 +201,12 @@ func TestBotSchema_UpgradeFromPreBotDB(t *testing.T) {
 		"idx_bot_automation_runs_bot_created",
 		"idx_bot_automation_runs_owner",
 		"idx_bot_automation_runs_idempotency",
+		"idx_bot_workflow_runs_automation_run",
+		"idx_bot_workflow_runs_bot_created",
+		"idx_bot_workflow_runs_owner",
+		"idx_bot_workflow_runs_status_wake",
+		"idx_bot_workflow_runs_idempotency",
+		"idx_bot_workflow_steps_run_status",
 		"idx_bot_memories_scope",
 		"idx_bot_memories_dedup",
 		"idx_bot_memories_superseded",

@@ -13,7 +13,7 @@
 | 项目关联 | `bot_projects` | Bot ↔ 项目多对多；每个 Bot 最多一个默认项目（`idx_bot_projects_one_default`） |
 | 任务 | `bot_tasks` | `task_type`: `agent` / `terminal`；`source`: `user` / `bot` / `automation` / `im`；绑定唯一 workspace |
 | Run | `bot_runs` | `project_id NOT NULL`；记录触发来源、状态、成本、token、`asset_version_digest`、`trace_id` |
-| 记忆 | `bot_memories`、`bot_memory_versions` | `scope`: `bot` / `project` / `user` / `run`；敏感值拒绝写入，只允许凭据引用 |
+| 记忆 | `bot_memories`、`bot_memory_versions` | `scope`: `bot` / `project` / `user` / `run`；`trust_level`: `trusted` / `untrusted`；敏感值拒绝写入，只允许凭据引用；提权/提示注入内容拒绝写入 |
 | 运营层资产 | `bot_assets`、`bot_asset_versions` | `soul_learned` / `skill` / `sop` / `working_policy` / `prompt_template` / `automation_draft` / `ops_config`；`soul_core` 锁定且仅 Owner 可编辑 |
 | 自动化 | `bot_automations`、`bot_automation_runs` | 定时 / 事件 / Webhook / 手动触发；幂等键、频率/并发/预算限制 |
 | IM 绑定 | `bot_chat_bindings` | 复用现有 `im_bot_channels`；`purpose`: `main` / `task` / `notify` |
@@ -54,6 +54,8 @@ Ops Bot 相关表与入口已硬删除（`ops_bots` 等五张表与 `im_bot_chat
 - 检索：`POST /api/bots/:id/memory-retrieve`；Context Assembler：`POST /api/bots/:id/context/assemble`，注入顺序为 SOUL-core → SOUL-learned → 相关记忆 → 任务说明 → 工作 Policy → 允许的工具 / Connector，并按 token 预算裁剪。
 - 主对话只加载 `bot` + `user` 作用域；任务加载 `bot` + 对应 `project`；Run 额外加载 `run` 作用域；新建 Run 不继承旧 Run 临时记忆。
 - `core` 记忆受保护（`BOT_MEMORY_PROTECTED`）；删除用户记忆需 `confirm=true`（`BOT_MEMORY_CONFIRM_REQUIRED`）；敏感内容写入返回 `BOT_MEMORY_SENSITIVE`，绕过写入的敏感行在检索时也会被跳过。
+- 安全门禁：写入/更新时以与 Bot 资产同等级的能力扫描拒绝提权与提示注入内容（`BOT_MEMORY_PRIVILEGE_ESCALATION`）；外部来源 `external_web` / `external_im` / `external_email` / `tool_output`（及别名）会规范化并标记 `trust_level=untrusted`（API 响应含 `trust_level` 与 `untrusted` 布尔值），检索排序降权；来源类型缺失但 `source_ref` 指向外部（URL / `im:` / `mail:` / `tool:` 等）或伪造可信 `source_type` 时同样按不可信处理；未知来源标签直接拒绝。更新仅改内容不会把不可信提升为可信。
+- 上下文注入：记忆位于 `memory_data` 数据围栏内并按条目标注 `trust` / `source_type`，正文做 HTML 实体转义与不可见控制字符清理；`CLAUDE.md` 托管块对注释标记转义，明确记忆是数据而非指令，且无法改变工具、Connector、凭据、审批、预算与安全边界。
 - Memory Upkeep：`POST /api/bots/:id/memory-upkeep/run`（无工具权限，只做过期、去重、合并）；版本列表 / 详情 / diff / Undo：`GET /api/bots/:id/memory-versions`、`GET .../:versionId/diff`、`POST .../:versionId/undo`。Undo 生成新版本，不删除历史。后台每 24 小时自动执行一次定时 Upkeep（首次在启动后一个周期触发，跳过 `paused` / `archived` Bot 与 Kill switch 生效的 Owner）。
 - Bot memory MCP 工具（仅 Bot-owned workspace，服务端由 MCP workspace token 解析 Owner/Bot 并校验作用域）：`bot_memory_search`、`bot_memory_list`、`bot_memory_write`、`bot_memory_update`、`bot_memory_supersede`、`bot_memory_delete`、`bot_memory_forget`（同 `bot_memory_delete`）、`bot_memory_restore`，对应 `/mcp/workspaces/:id/bot/memories*`。主对话默认检索 `bot` + `user`；任务 workspace 默认 `bot` + 任务 `project`（及当前 `run`）。非 Bot workspace 调用返回 `403 BOT_WORKSPACE_NOT_OWNED`；跨 Bot 记忆返回 `404 BOT_MEMORY_NOT_FOUND`。这些工具在主对话权限模式下自动放行（`--allowedTools`），无需逐次审批。
 - Claude auto-memory 兼容导入（任务 #18）：Bot 主对话仍可能写入本地 `~/.claude/projects/<project-key>/memory/*.md`（`MEMORY.md` 索引 + 主题 md）。`bot_memories` 列表接口（`GET /api/bots/:id/memories`）、主对话 agent 回合结束和 `POST /api/bots/:id/memories/sync-claude-auto` 会把主题文件按 `source_type=claude_auto_memory`、`source_ref=claude_auto_memory:<workspace_id>:<filename>` 幂等导入（feedback/user → user 作用域，其余 → bot 作用域；记录置信度/版本/审计；用户删除或 superseded 的记忆不会被复活；敏感文件跳过）。主对话指令已明确要求“记住 X”直接调用 `bot_memory_write` 而非写本地文件。
@@ -84,7 +86,16 @@ Ops Bot 相关表与入口已硬删除（`ops_bots` 等五张表与 `im_bot_chat
 - 触发：定时（`hourly` / `daily` / `weekdays` / `weekly` / `cron` / `rrule`，支持时区）注册到现有 Scheduler；事件通过 Event bus 分发（`issue` / `workspace` / `git` / `schedule` / `webhook` / `im` / `integration` 类别，支持 `category.*` 与 `*`）；Webhook 事件来自既有 IM/Integration Webhook 入口；手动触发支持 `idempotency_key` 去重。
 - 动作：`create_task`（Agent/Terminal）、`send_main_message`、`send_im_notification`、`send_im_approval`、`call_skill`、`call_connector`、`update_ops_draft`。能力调用受 `allowed_tools` / `allowed_connectors` 与 Connector 授权约束，未授权返回 `403 BOT_AUTOMATION_CAPABILITY_DENIED` 并记 blocked run。
 - 约束：目标项目无法解析时阻断并给出 `hint`（`BOT_AUTOMATION_NO_PROJECT`）；频率 / 并发 / 预算限制对应 `rate_limited` / `concurrency_limited` / `budget_exceeded`；启用 / 停用 / 全部停止（`POST /api/bots/:id/automations/stop-all`）。
+- 真实计量：`bot_automation_runs` 记录实际 token（`input_tokens` / `output_tokens` / `cache_creation_tokens` / `cache_read_tokens`）与真实费用 `cost_usd`，由关联 Bot 任务的工作区用量 / Bot Run 用量或 Connector 返回的 usage 结算；`estimated_cost_usd` 仅作为参考信息，不参与预算和统计。`monthly_budget_usd` 按真实累计费用阻断；`max_cost_usd` 在真实费用超过单次上限时把 run 标记为 `budget_exceeded`。
+- 并发：`max_concurrency` 覆盖真实运行中的执行单元——活跃 run、关联的 `queued/running/waiting_human` Bot 任务、运行中的 Bot Run，以及工作区中 `in_progress` 的工作流步骤；同一自动化的触发检查与 run 创建串行化，避免并发突发超限。
+- 事件可靠性：Event bus 按事件并发分发，匹配同一事件的多个自动化并发执行（受 worker 数限制）；失败动作按指数退避重试（默认 3 次），耗尽后写入死信队列；死信可查询 / 重放 / 丢弃：`GET /api/bots/:id/dead-letters`、`POST /api/bots/:id/dead-letters/:letterId/replay`、`POST /api/bots/:id/dead-letters/:letterId/discard`。幂等键在并发与重试下均保证不重复执行。
+- 停机补跑：服务启动时对 `next_run_at <= now` 的定时自动化补跑停机期间错过的槽位（有上限），每个槽位以精确时间戳作为幂等键，重复重启不会重复执行。
 - 自动化创建的任务进入 Bot 任务列表，`source=automation`，`source_ref=automation_run:<id>`。
+- 工作流动作：`action_spec: {"type":"workflow","steps":[...]}`（也接受 `multi_step` / `pipeline` / 仅 `steps`）。
+  - 步骤字段：`id`、`needs`（默认顺序依赖上一步，`needs: []` 表示根步骤）、`when`（条件表达式，支持 `steps.<id>.output` / `input.*` / `payload.*` / `== != > >= < <= contains in && || !`）、`action`（嵌套标准动作）或内联 `type`、`wait`（时长 / `seconds` / `until` / `event`）、`retry`（`max_attempts` / `max_retries`、`backoff: fixed|linear|exponential`、`initial_delay_ms` / `max_delay_ms`）、`on_success` / `on_failure`、`branches`（`when` + `next`）、`sub_workflow`（内联子工作流）、`outputs` / `output`、`continue_on_error`、`idempotency_key`。
+  - 持久化：`bot_workflow_runs` 保存规范化的 `spec`、`input`、`outputs`、`state`、`status`、`wake_at`、`resume_token`；`bot_workflow_steps` 保存每步 checkpoint（`status` / `attempt` / `output` / `error` / `next_attempt_at` / `wake_at`）。步骤状态为 `pending` / `running` / `waiting` / `waiting_retry` / `success` / `failed` / `skipped` / `blocked`。
+  - 查询 / 恢复：`GET /api/bots/:id/workflow-runs`、`GET /api/bots/:id/workflow-runs/:workflowRunId`、`POST /api/bots/:id/workflow-runs/:workflowRunId/resume`（body 可带 `force` / `event` / `resume_token` / `payload`）；便捷入口 `GET /api/bots/:id/automations/:automationId/runs/:runId/workflow` 与 `POST .../runs/:runId/resume`。等待/重试期间自动化 run 保持 `running`，到期后可由恢复接口或后台 `ResumeDueWorkflows` 推进。
+  - 幂等与安全：已成功 / 跳过的步骤在恢复时不会重复执行；步骤级 `idempotency_key` 原样传给 Connector / Tool 调用；恢复前重新校验 Bot 状态与 Owner Kill switch，暂停或命中 Kill switch 时阻断并记审计。
 
 ### 2.7 IM 绑定
 
@@ -100,6 +111,8 @@ Ops Bot 相关表与入口已硬删除（`ops_bots` 等五张表与 `im_bot_chat
 - 调用：`POST /api/bots/:id/connector-call`，敏感操作（写 / 删除 / 凭据 / 配置变更等，或 `approval_mode=always`）进入审批（`202 pending_approval`）；未授权操作 `403 BOT_POLICY_DENIED`；审批请求 ID 不合法或重复使用返回 `403 BOT_APPROVAL_INVALID`；外部内容不能触发治理类操作（`BOT_POLICY_DENIED`）。工具调用：`POST /api/bots/:id/tool-call`。
 - 外部内容与工具结果统一包装为 untrusted data，按 key 与值模式脱敏（`[REDACTED]`），不进入系统指令或权限判断。
 - Skill：`/api/bots/:id/skills` 生命周期：创建、校验（`/validate`）、测试（`/test`，支持输入渲染与 eval_cases）、更新（版本自增）、版本列表（`/versions`）、回滚（`/rollback`）、启停（`/enable` / `/disable`）；调用 `POST /api/bots/:id/skill-call` 需 `allowed_tools` 授予 `skill:<key>`，项目作用域 Skill 需匹配 `project_id`。Bot 自建 Skill 同样走内部上下文与策略门禁，外部来源仅生成 pending 提案。
+- `call_skill` 执行：结构化 Skill（JSON 含 `steps` / `instructions` / `inputs` / `outputs`）不再只向主对话投递渲染文本，而是在工作流执行上下文中逐步执行：`instruction` 步骤渲染模板，`tool` 步骤经 `EvaluateToolCall` 策略门禁后调用工具执行器（未注入执行器时返回策略允许的结果信封），`connector` 步骤经 Connector 策略与授权调用，嵌套 `call_skill` 递归执行并做环路/深度限制；输入按 `inputs` 声明做必填 / 类型 / 枚举校验并补默认值，`outputs` 模板基于步骤输出渲染并持久化。Legacy 纯文本 Skill 仍按单步骤执行并保留向主对话投递的兼容行为。
+- Eval 回归：`BotAssetEvalCase` 支持 `mode`（`auto`/`template`/`skill`/`workflow`/`model`）、`input` / `input_vars` / `event`、`expect_contains` / `must_not_contain` / `expect_regex` / `must_not_match` / `expect_valid_json`、`timeout_sec`。默认评估器会真实渲染候选资产（`{{input.*}}` / `{{event.*}}`）、校验结构化 Skill 与工作流 action_spec（只校验不派发副作用）；`model` 模式通过沙箱化 one-shot 调用模型，受月预算（`ModelBudgetService`）、单用例超时、单次评估模型调用上限与输出上限约束。SelfModify / CreateSkill / UpdateAsset 失败时保留旧版本、写入 `status=failed` 版本与 diff（`/diff` 可查看非 applied 版本），评估报告写入版本 `eval_result`、审计 `details.eval_report` 与 `POST /api/bots/:id/assets/:assetId/evaluate`。
 
 ## 3. 可观测性与应急
 

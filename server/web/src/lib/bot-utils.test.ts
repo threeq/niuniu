@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
+  botTaskStatusBadgeClass,
+  botTaskTypeBadgeClass,
   botTemplateById,
   filterBotTasks,
   sortTasksByRecentActivity,
@@ -76,5 +78,17 @@ describe('bot-utils', () => {
     expect(botTemplateById('ops').id).toBe('ops');
     expect(botTemplateById('unknown').id).toBe('general');
     expect(botTemplateById(undefined).id).toBe('general');
+  });
+
+  it('keeps task type badges neutral and distinct from the running status color', () => {
+    const agentType = botTaskTypeBadgeClass('agent');
+    const terminalType = botTaskTypeBadgeClass('terminal');
+    const runningStatus = botTaskStatusBadgeClass('running');
+    expect(agentType).not.toBe(runningStatus);
+    expect(agentType).not.toContain('text-brand');
+    expect(agentType).not.toContain('text-info');
+    expect(terminalType).not.toContain('text-info');
+    // Queued is neutral as well so blue is reserved for the running state.
+    expect(botTaskStatusBadgeClass('queued')).not.toContain('text-brand');
   });
 });

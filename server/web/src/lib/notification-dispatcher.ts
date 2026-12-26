@@ -31,7 +31,7 @@ type QueryKeyMapper = (n: Notification) => (string | number | undefined)[][];
 
 const INVALIDATION_MAP: Record<string, QueryKeyMapper> = {
   workspace: (n) => {
-    const base = [['workspaces'], ['workspace', String(n.id)]];
+    const base = [['workspaces'], ['workspace', String(n.id)], ['schedule-overview']];
     if (n.action === 'created' || n.action === 'deleted') {
       base.push(['workspace-tree-groups']);
       // A new/removed workspace changes the set the lazy git badges cover, so
@@ -60,10 +60,10 @@ const INVALIDATION_MAP: Record<string, QueryKeyMapper> = {
     return [['projects']]
   },
   kanban: () => [['issues'], ['all-issues']],
-  schedule: (n) => [['schedules'], ['workspace-schedules', String(n.id)]],
+  schedule: (n) => [['schedules'], ['workspace-schedules', String(n.id)], ['schedule-overview']],
   queue: (n) => [['workspace', String(n.id), 'queue']],
   pinned: (n) => [['pinned-messages', String(n.id)]],
-  workspace_bg_task: () => [['workspaces']],
+  workspace_bg_task: () => [['workspaces'], ['schedule-overview']],
   // Integration-source health (#744): refresh both source lists so the health
   // light reflects the auto-disable / drift / recovery.
   integration_health: () => [['external-providers'], ['data-sources']],

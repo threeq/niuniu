@@ -59,13 +59,20 @@ const (
 	BotAuditEventEvalRun             = "asset_eval"
 	BotAuditEventMemoryUpkeep        = "memory_upkeep"
 	BotAuditEventMemoryUpkeepUndo    = "memory_upkeep_undo"
-	BotAuditEventMemoryDelete        = "memory_delete"
-	BotAuditEventMemoryRestore       = "memory_restore"
 	BotAuditEventMemoryWrite         = "memory_write"
 	BotAuditEventMemoryUpdate        = "memory_update"
 	BotAuditEventMemorySupersede     = "memory_supersede"
+	BotAuditEventMemoryDelete        = "memory_delete"
+	BotAuditEventMemoryRestore       = "memory_restore"
 	BotAuditEventMemoryAutoWrite     = "memory_auto_write"
+	BotAuditEventMemoryExpire        = "memory_expire"
+	BotAuditEventMemoryRecall        = "memory_recall"
+	BotAuditEventMemoryInject        = "memory_inject"
+	BotAuditEventMemoryReset         = "memory_reset"
 	BotAuditEventCapabilityDenied    = "capability_denied"
+
+	BotMemoryRecallSource = "memory_retrieve"
+	BotMemoryInjectSource = "context_assemble"
 
 	defaultBotAssetMaxModificationsPerHour = 60
 	maxBotAssetKeyLen                      = 64
@@ -90,6 +97,7 @@ var (
 	ErrBotAssetVersionConflict     = errors.New("bot asset was modified concurrently; rebase on the current version")
 	ErrBotAssetRateLimited         = errors.New("bot asset modification rate limit exceeded")
 	ErrBotAssetEvalFailed          = errors.New("bot asset failed regression evaluation; previous version kept")
+	ErrBotAssetEvalBudgetExceeded  = errors.New("bot asset evaluation model budget exceeded")
 	ErrBotAssetUnverifiedContext   = errors.New("bot asset modification requires a verified internal context")
 	ErrBotAssetInvalidContext      = errors.New("invalid bot asset modification context")
 	ErrBotAssetInvalidSource       = errors.New("invalid bot asset source type")

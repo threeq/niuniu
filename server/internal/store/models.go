@@ -210,27 +210,55 @@ type BotAutomation struct {
 	UpdatedAt    time.Time     `json:"updated_at"`
 }
 
-type BotAutomationRun struct {
+type BotAutomationDeadLetter struct {
 	ID             int64         `json:"id"`
 	AutomationID   int64         `json:"automation_id"`
 	BotID          int64         `json:"bot_id"`
 	OwnerType      string        `json:"owner_type"`
 	OwnerID        int64         `json:"owner_id"`
-	ProjectID      sql.NullInt64 `json:"project_id"`
-	TaskID         sql.NullInt64 `json:"task_id"`
 	TriggerType    string        `json:"trigger_type"`
 	TriggerRef     string        `json:"trigger_ref"`
+	EventKind      string        `json:"event_kind"`
+	EventSourceRef string        `json:"event_source_ref"`
 	IdempotencyKey string        `json:"idempotency_key"`
-	Status         string        `json:"status"`
+	Payload        string        `json:"payload"`
 	Error          string        `json:"error"`
-	Hint           string        `json:"hint"`
-	CostUsd        float64       `json:"cost_usd"`
-	SourceRef      string        `json:"source_ref"`
-	Details        string        `json:"details"`
-	StartedAt      sql.NullTime  `json:"started_at"`
-	FinishedAt     sql.NullTime  `json:"finished_at"`
+	Attempts       int64         `json:"attempts"`
+	Status         string        `json:"status"`
+	ReplayedRunID  sql.NullInt64 `json:"replayed_run_id"`
+	LastAttemptAt  sql.NullTime  `json:"last_attempt_at"`
 	CreatedAt      time.Time     `json:"created_at"`
 	UpdatedAt      time.Time     `json:"updated_at"`
+}
+
+type BotAutomationRun struct {
+	ID                  int64         `json:"id"`
+	AutomationID        int64         `json:"automation_id"`
+	BotID               int64         `json:"bot_id"`
+	OwnerType           string        `json:"owner_type"`
+	OwnerID             int64         `json:"owner_id"`
+	ProjectID           sql.NullInt64 `json:"project_id"`
+	TaskID              sql.NullInt64 `json:"task_id"`
+	TriggerType         string        `json:"trigger_type"`
+	TriggerRef          string        `json:"trigger_ref"`
+	IdempotencyKey      string        `json:"idempotency_key"`
+	Status              string        `json:"status"`
+	Error               string        `json:"error"`
+	Hint                string        `json:"hint"`
+	CostUsd             float64       `json:"cost_usd"`
+	InputTokens         int64         `json:"input_tokens"`
+	OutputTokens        int64         `json:"output_tokens"`
+	CacheCreationTokens int64         `json:"cache_creation_tokens"`
+	CacheReadTokens     int64         `json:"cache_read_tokens"`
+	Attempts            int64         `json:"attempts"`
+	SourceRef           string        `json:"source_ref"`
+	Details             string        `json:"details"`
+	ApprovalRequestID   sql.NullInt64 `json:"approval_request_id"`
+	ResumeContext       string        `json:"resume_context"`
+	StartedAt           sql.NullTime  `json:"started_at"`
+	FinishedAt          sql.NullTime  `json:"finished_at"`
+	CreatedAt           time.Time     `json:"created_at"`
+	UpdatedAt           time.Time     `json:"updated_at"`
 }
 
 type BotChatBinding struct {
@@ -277,6 +305,7 @@ type BotMemory struct {
 	SourceType    string        `json:"source_type"`
 	SourceRef     string        `json:"source_ref"`
 	CredentialRef string        `json:"credential_ref"`
+	TrustLevel    string        `json:"trust_level"`
 	Version       int64         `json:"version"`
 	DedupKey      string        `json:"dedup_key"`
 	SupersededBy  sql.NullInt64 `json:"superseded_by"`
@@ -339,6 +368,16 @@ type BotRun struct {
 	UpdatedAt           time.Time     `json:"updated_at"`
 }
 
+type BotSafetyControl struct {
+	ID                int64     `json:"id"`
+	OwnerType         string    `json:"owner_type"`
+	OwnerID           int64     `json:"owner_id"`
+	KillSwitchEnabled int64     `json:"kill_switch_enabled"`
+	Reason            string    `json:"reason"`
+	UpdatedBy         string    `json:"updated_by"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
 type BotTask struct {
 	ID             int64         `json:"id"`
 	BotID          int64         `json:"bot_id"`
@@ -359,6 +398,66 @@ type BotTask struct {
 	Metadata       string        `json:"metadata"`
 	CreatedAt      time.Time     `json:"created_at"`
 	UpdatedAt      time.Time     `json:"updated_at"`
+}
+
+type BotWorkflowRun struct {
+	ID              int64         `json:"id"`
+	AutomationID    sql.NullInt64 `json:"automation_id"`
+	AutomationRunID sql.NullInt64 `json:"automation_run_id"`
+	BotID           int64         `json:"bot_id"`
+	OwnerType       string        `json:"owner_type"`
+	OwnerID         int64         `json:"owner_id"`
+	ProjectID       sql.NullInt64 `json:"project_id"`
+	TaskID          sql.NullInt64 `json:"task_id"`
+	WorkflowKey     string        `json:"workflow_key"`
+	TriggerType     string        `json:"trigger_type"`
+	TriggerRef      string        `json:"trigger_ref"`
+	IdempotencyKey  string        `json:"idempotency_key"`
+	Status          string        `json:"status"`
+	CurrentStepID   string        `json:"current_step_id"`
+	WakeAt          sql.NullTime  `json:"wake_at"`
+	ResumeToken     string        `json:"resume_token"`
+	Input           string        `json:"input"`
+	Outputs         string        `json:"outputs"`
+	Spec            string        `json:"spec"`
+	State           string        `json:"state"`
+	Error           string        `json:"error"`
+	Hint            string        `json:"hint"`
+	CostUsd         float64       `json:"cost_usd"`
+	StartedAt       sql.NullTime  `json:"started_at"`
+	FinishedAt      sql.NullTime  `json:"finished_at"`
+	CreatedAt       time.Time     `json:"created_at"`
+	UpdatedAt       time.Time     `json:"updated_at"`
+}
+
+type BotWorkflowStep struct {
+	ID             int64        `json:"id"`
+	WorkflowRunID  int64        `json:"workflow_run_id"`
+	StepID         string       `json:"step_id"`
+	Name           string       `json:"name"`
+	Status         string       `json:"status"`
+	Attempt        int64        `json:"attempt"`
+	MaxAttempts    int64        `json:"max_attempts"`
+	NextAttemptAt  sql.NullTime `json:"next_attempt_at"`
+	WakeAt         sql.NullTime `json:"wake_at"`
+	ResumeToken    string       `json:"resume_token"`
+	Input          string       `json:"input"`
+	Output         string       `json:"output"`
+	Error          string       `json:"error"`
+	Hint           string       `json:"hint"`
+	Details        string       `json:"details"`
+	IdempotencyKey string       `json:"idempotency_key"`
+	StartedAt      sql.NullTime `json:"started_at"`
+	FinishedAt     sql.NullTime `json:"finished_at"`
+	CreatedAt      time.Time    `json:"created_at"`
+	UpdatedAt      time.Time    `json:"updated_at"`
+}
+
+type BotWorkspaceProvenance struct {
+	WorkspaceID int64     `json:"workspace_id"`
+	SourceType  string    `json:"source_type"`
+	SourceRef   string    `json:"source_ref"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 type CapabilityBackend struct {
@@ -1304,6 +1403,20 @@ type Memory struct {
 	DeletedAt        sql.NullTime  `json:"deleted_at"`
 	CreatedAt        time.Time     `json:"created_at"`
 	UpdatedAt        time.Time     `json:"updated_at"`
+}
+
+type MemoryEvent struct {
+	ID        int64     `json:"id"`
+	OwnerType string    `json:"owner_type"`
+	OwnerID   int64     `json:"owner_id"`
+	Source    string    `json:"source"`
+	EventType string    `json:"event_type"`
+	Scope     string    `json:"scope"`
+	ScopeID   int64     `json:"scope_id"`
+	MemoryRef string    `json:"memory_ref"`
+	Query     string    `json:"query"`
+	Detail    string    `json:"detail"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type MemorySweepRun struct {

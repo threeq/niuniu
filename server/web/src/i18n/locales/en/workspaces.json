@@ -270,7 +270,8 @@
       "video": "Video",
       "kbs": "Knowledge bases",
       "canvas": "Canvas",
-      "drawio": "Diagram"
+      "drawio": "Diagram",
+      "schedules": "Schedules"
     }
   },
   "dataDrawer": {

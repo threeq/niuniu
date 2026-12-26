@@ -147,7 +147,17 @@ func TestBotMemoryAutoPipeline_NoManualMemoryAPICalls(t *testing.T) {
 	assert.Contains(t, reflection.SourceRef, "turn-e2e-1")
 	assert.Contains(t, reflection.Content, "主对话结论")
 
-	// Event replay is idempotent: counts stay stable.
+	// Event replay is idempotent: counts stay stable. Wait for any in-flight
+	// background task-result capture to settle before measuring.
+	stableCount := -1
+	for i := 0; i < 40; i++ {
+		cur := len(fetchBotMemories(t, h, bot.ID, ""))
+		if cur == stableCount {
+			break
+		}
+		stableCount = cur
+		time.Sleep(25 * time.Millisecond)
+	}
 	before := len(fetchBotMemories(t, h, bot.ID, ""))
 	srv.EventBus().Publish(event.OutputEvent{
 		Type:        event.EventAgentDone,

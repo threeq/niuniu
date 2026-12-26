@@ -313,6 +313,51 @@ func (s *Server) setupRoutes() {
 		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/forget", s.botHandler.MCPBotMemoryForget)
 		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/delete", s.botHandler.MCPBotMemoryForget)
 		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/restore", s.botHandler.MCPBotMemoryRestore)
+		// Bot management tools from the main conversation: automation CRUD /
+		// trigger / run records, Skill lifecycle, Connector CRUD and Bot memory
+		// management. Every call resolves Bot+Owner from the MCP workspace token
+		// and runs through the server-side management policy gate (main-chat only,
+		// bot-active/kill-switch, external-content owner approval, audit).
+		mcpGroup.GET("/workspaces/:id/bot/automations", s.botHandler.MCPBotListAutomations)
+		mcpGroup.POST("/workspaces/:id/bot/automations", s.botHandler.MCPBotCreateAutomation)
+		mcpGroup.GET("/workspaces/:id/bot/automations/:automationId", s.botHandler.MCPBotGetAutomation)
+		mcpGroup.PATCH("/workspaces/:id/bot/automations/:automationId", s.botHandler.MCPBotUpdateAutomation)
+		mcpGroup.DELETE("/workspaces/:id/bot/automations/:automationId", s.botHandler.MCPBotDeleteAutomation)
+		mcpGroup.POST("/workspaces/:id/bot/automations/:automationId/enable", s.botHandler.MCPBotEnableAutomation)
+		mcpGroup.POST("/workspaces/:id/bot/automations/:automationId/disable", s.botHandler.MCPBotDisableAutomation)
+		mcpGroup.POST("/workspaces/:id/bot/automations/:automationId/trigger", s.botHandler.MCPBotTriggerAutomation)
+		mcpGroup.GET("/workspaces/:id/bot/automations/:automationId/runs", s.botHandler.MCPBotListAutomationRuns)
+		mcpGroup.GET("/workspaces/:id/bot/automations/:automationId/runs/:runId", s.botHandler.MCPBotGetAutomationRun)
+
+		mcpGroup.GET("/workspaces/:id/bot/skills", s.botHandler.MCPBotListSkills)
+		mcpGroup.POST("/workspaces/:id/bot/skills", s.botHandler.MCPBotCreateSkill)
+		mcpGroup.GET("/workspaces/:id/bot/skills/:skillId", s.botHandler.MCPBotGetSkill)
+		mcpGroup.PATCH("/workspaces/:id/bot/skills/:skillId", s.botHandler.MCPBotUpdateSkill)
+		mcpGroup.POST("/workspaces/:id/bot/skills/:skillId/validate", s.botHandler.MCPBotValidateSkill)
+		mcpGroup.POST("/workspaces/:id/bot/skills/:skillId/test", s.botHandler.MCPBotTestSkill)
+		mcpGroup.POST("/workspaces/:id/bot/skills/:skillId/enable", s.botHandler.MCPBotEnableSkill)
+		mcpGroup.POST("/workspaces/:id/bot/skills/:skillId/disable", s.botHandler.MCPBotDisableSkill)
+		mcpGroup.GET("/workspaces/:id/bot/skills/:skillId/versions", s.botHandler.MCPBotListSkillVersions)
+		mcpGroup.POST("/workspaces/:id/bot/skills/:skillId/rollback", s.botHandler.MCPBotRollbackSkill)
+
+		mcpGroup.GET("/workspaces/:id/bot/connectors", s.botHandler.MCPBotListConnectors)
+		mcpGroup.POST("/workspaces/:id/bot/connectors", s.botHandler.MCPBotCreateConnector)
+		mcpGroup.GET("/workspaces/:id/bot/connectors/:connectorId", s.botHandler.MCPBotGetConnector)
+		mcpGroup.PATCH("/workspaces/:id/bot/connectors/:connectorId", s.botHandler.MCPBotUpdateConnector)
+		mcpGroup.DELETE("/workspaces/:id/bot/connectors/:connectorId", s.botHandler.MCPBotDeleteConnector)
+		mcpGroup.POST("/workspaces/:id/bot/connectors/:connectorId/enable", s.botHandler.MCPBotEnableConnector)
+		mcpGroup.POST("/workspaces/:id/bot/connectors/:connectorId/disable", s.botHandler.MCPBotDisableConnector)
+
+		mcpGroup.GET("/workspaces/:id/bot/memories/:memoryId", s.botHandler.MCPBotGetMemory)
+		mcpGroup.DELETE("/workspaces/:id/bot/memories/:memoryId", s.botHandler.MCPBotDeleteMemory)
+		mcpGroup.GET("/workspaces/:id/bot/memories/:memoryId/chain", s.botHandler.MCPBotMemoryChain)
+		mcpGroup.POST("/workspaces/:id/bot/memory-retrieve", s.botHandler.MCPBotRetrieveMemories)
+		mcpGroup.POST("/workspaces/:id/bot/memory-expire", s.botHandler.MCPBotExpireMemories)
+		mcpGroup.POST("/workspaces/:id/bot/memory-upkeep/run", s.botHandler.MCPBotRunMemoryUpkeep)
+		mcpGroup.GET("/workspaces/:id/bot/memory-versions", s.botHandler.MCPBotListMemoryVersions)
+		mcpGroup.GET("/workspaces/:id/bot/memory-versions/:versionId", s.botHandler.MCPBotGetMemoryVersion)
+		mcpGroup.GET("/workspaces/:id/bot/memory-versions/:versionId/diff", s.botHandler.MCPBotDiffMemoryVersion)
+		mcpGroup.POST("/workspaces/:id/bot/memory-versions/:versionId/undo", s.botHandler.MCPBotUndoMemoryVersion)
 		mcpGroup.GET("/workspaces/:id/team/blackboard", s.teamHandler.ListBlackboard)
 		mcpGroup.POST("/workspaces/:id/team/blackboard", s.teamHandler.WriteBlackboard)
 		mcpGroup.GET("/workspaces/:id/project-id", s.memoryHandler.GetWorkspaceProjectID)
@@ -807,12 +852,26 @@ func (s *Server) setupRoutes() {
 		bots.POST("/:id/memory-sync-native", s.botHandler.SyncNativeMemories)
 		bots.GET("/:id/memory-events", s.botHandler.ListMemoryEvents)
 		bots.GET("/:id/memory-observability", s.botHandler.MemoryObservability)
+		// Unified layered memory view (Bot / Project / Run / Session / native) and
+		// confirmed reset for file-backed session/native layers.
+		bots.GET("/:id/memory-layers", s.botHandler.GetMemoryLayers)
+		bots.POST("/:id/memory-layers/reset", s.botHandler.ResetMemoryLayer)
 		// Tool-less Memory Upkeep, versioned snapshots, diff and Undo (Phase 2).
 		bots.POST("/:id/memory-upkeep/run", s.botHandler.RunMemoryUpkeep)
 		bots.GET("/:id/memory-versions", s.botHandler.ListMemoryVersions)
 		bots.GET("/:id/memory-versions/:versionId", s.botHandler.GetMemoryVersion)
 		bots.GET("/:id/memory-versions/:versionId/diff", s.botHandler.DiffMemoryVersion)
 		bots.POST("/:id/memory-versions/:versionId/undo", s.botHandler.UndoMemoryVersion)
+		// Layered memory center (issue #20): aggregate overview + read-only
+		// local layers (workspace session, niuniu-agent native, other local
+		// sources) with audited controlled reset/cleanup.
+		bots.GET("/:id/memory/overview", s.botHandler.GetMemoryOverview)
+		bots.GET("/:id/memory/session", s.botHandler.GetSessionMemory)
+		bots.POST("/:id/memory/session/reset", s.botHandler.ResetSessionMemory)
+		bots.GET("/:id/memory/agent-native", s.botHandler.GetAgentNativeMemory)
+		bots.POST("/:id/memory/agent-native/delete", s.botHandler.DeleteAgentNativeMemory)
+		bots.GET("/:id/memory/local", s.botHandler.GetLocalMemory)
+		bots.GET("/:id/memory/project", s.botHandler.GetProjectMemoryContext)
 		// Context Assembler preview / inspection.
 		bots.POST("/:id/context/assemble", s.botHandler.AssembleContext)
 		// Operational-layer assets, versions, audit and rollback (Phase 2).
@@ -822,6 +881,7 @@ func (s *Server) setupRoutes() {
 		bots.PATCH("/:id/assets/:assetId", s.botHandler.UpdateAsset)
 		bots.GET("/:id/assets/:assetId/versions", s.botHandler.ListAssetVersions)
 		bots.GET("/:id/assets/:assetId/diff", s.botHandler.DiffAssetVersions)
+		bots.POST("/:id/assets/:assetId/evaluate", s.botHandler.EvaluateAsset)
 		bots.POST("/:id/assets/:assetId/rollback", s.botHandler.RollbackAsset)
 		bots.POST("/:id/assets/:assetId/promote-automation", s.botHandler.PromoteAutomationDraft)
 		bots.GET("/:id/asset-versions/pending", s.botHandler.ListPendingAssetVersions)
@@ -830,6 +890,9 @@ func (s *Server) setupRoutes() {
 		bots.POST("/:id/asset-versions/:versionId/reject", s.botHandler.RejectPendingAssetVersion)
 		bots.GET("/:id/audit-events", s.botHandler.ListAuditEvents)
 		bots.GET("/:id/audit-events/:eventId", s.botHandler.GetAuditEvent)
+		// Unified schedule overview: Bot automations + workspaces + managed
+		// tasks + Agent-native files + project/system schedules.
+		bots.GET("/:id/schedules/overview", s.scheduleOverviewHandler.BotOverview)
 		// Automations: schedule/event/manual triggers, limits and run history (Phase 3).
 		bots.GET("/:id/automations", s.botHandler.ListAutomations)
 		bots.POST("/:id/automations", s.botHandler.CreateAutomation)
@@ -841,6 +904,16 @@ func (s *Server) setupRoutes() {
 		bots.POST("/:id/automations/:automationId/trigger", s.botHandler.TriggerAutomation)
 		bots.GET("/:id/automations/:automationId/runs", s.botHandler.ListAutomationRuns)
 		bots.GET("/:id/automations/:automationId/runs/:runId", s.botHandler.GetAutomationRun)
+		bots.GET("/:id/automations/:automationId/runs/:runId/workflow", s.botHandler.GetAutomationRunWorkflow)
+		bots.POST("/:id/automations/:automationId/runs/:runId/resume", s.botHandler.ResumeAutomationRunWorkflow)
+		// Multi-step workflow runs: query state/checkpoints and resume waits/retries.
+		bots.GET("/:id/workflow-runs", s.botHandler.ListWorkflowRuns)
+		bots.GET("/:id/workflow-runs/:workflowRunId", s.botHandler.GetWorkflowRun)
+		bots.POST("/:id/workflow-runs/:workflowRunId/resume", s.botHandler.ResumeWorkflowRun)
+		// Dead-letter queue for failed event deliveries (retry exhausted).
+		bots.GET("/:id/dead-letters", s.botHandler.ListAutomationDeadLetters)
+		bots.POST("/:id/dead-letters/:letterId/replay", s.botHandler.ReplayAutomationDeadLetter)
+		bots.POST("/:id/dead-letters/:letterId/discard", s.botHandler.DiscardAutomationDeadLetter)
 		// Connector bindings: Integration / MCP / credential proxy (Phase 4).
 		bots.GET("/:id/connectors", s.botHandler.ListConnectors)
 		bots.POST("/:id/connectors", s.botHandler.CreateConnector)
@@ -1261,6 +1334,7 @@ func (s *Server) setupRoutes() {
 		workspaces.DELETE("/:id/queue/:queueId", s.queueHandler.Delete)
 
 		// Schedule routes
+		workspaces.GET("/:id/schedules/overview", s.scheduleOverviewHandler.WorkspaceOverview)
 		workspaces.GET("/:id/schedules", s.scheduleHandler.List)
 		workspaces.POST("/:id/schedules", s.scheduleHandler.Create)
 		workspaces.PUT("/:id/schedules/:scheduleId", s.scheduleHandler.Update)
