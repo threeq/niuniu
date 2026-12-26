@@ -2739,7 +2739,7 @@ CREATE TABLE IF NOT EXISTS bot_memories (
     kind           TEXT NOT NULL DEFAULT 'note',
     content        TEXT NOT NULL,
     confidence     REAL NOT NULL DEFAULT 0.5 CHECK (confidence >= 0 AND confidence <= 1),
-    source_type    TEXT NOT NULL DEFAULT 'manual' CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','manual','system')),
+    source_type    TEXT NOT NULL DEFAULT 'manual' CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system')),
     source_ref     TEXT NOT NULL DEFAULT '',
     credential_ref TEXT NOT NULL DEFAULT '',
     version        INTEGER NOT NULL DEFAULT 1,

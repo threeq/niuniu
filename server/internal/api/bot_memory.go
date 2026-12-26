@@ -1,6 +1,7 @@
 package api
 
 import (
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -198,6 +199,14 @@ func (h *BotHandler) ListMemories(c *gin.Context) {
 	if !ok {
 		return
 	}
+	// Import any Claude auto-memory files for the Bot main workspace before
+	// listing so memories written by the agent are visible without a restart.
+	if h.MemoryAuto != nil {
+		if _, serr := h.MemoryAuto.SyncClaudeAutoMemoryForBot(c.Request.Context(), owner, botID); serr != nil {
+			slog.Debug("bot memory: Claude auto-memory sync before list failed",
+				"bot_id", botID, "error", serr)
+		}
+	}
 	filter := service.BotMemoryListFilter{
 		Scope: strings.TrimSpace(c.Query("scope")),
 		Query: strings.TrimSpace(c.Query("q")),
@@ -231,6 +240,30 @@ func (h *BotHandler) ListMemories(c *gin.Context) {
 		resp = append(resp, toBotMemoryResponse(m))
 	}
 	c.JSON(http.StatusOK, resp)
+}
+
+// SyncClaudeAutoMemories POST /api/bots/:id/memories/sync-claude-auto
+// Imports Claude Code auto-memory files from the Bot main workspace's
+// ~/.claude/projects/<key>/memory directory into bot_memories (idempotent).
+func (h *BotHandler) SyncClaudeAutoMemories(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if h.MemoryAuto == nil {
+		InternalError(c, service.ErrBotMemoryInvalidState)
+		return
+	}
+	res, err := h.MemoryAuto.SyncClaudeAutoMemoryForBot(c.Request.Context(), owner, botID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
 }
 
 // GetMemory GET /api/bots/:id/memories/:memoryId

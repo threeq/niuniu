@@ -288,6 +288,17 @@ export interface BotMemoryWriteResponse {
   superseded_id?: number;
 }
 
+export interface UpdateBotMemoryInput {
+  kind?: string;
+  content?: string;
+  confidence?: number;
+  source_type?: string;
+  source_ref?: string;
+  credential_ref?: string;
+  expires_at?: string | null;
+  clear_expiry?: boolean;
+}
+
 export interface BotMemoryListParams {
   scope?: BotMemoryScope;
   scope_id?: number;

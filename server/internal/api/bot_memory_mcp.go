@@ -565,3 +565,138 @@ func (h *BotHandler) MCPBotMemoryForget(c *gin.Context) {
 		"version":   target.Version,
 	})
 }
+
+type mcpBotMemoryListResponse struct {
+	Count    int                 `json:"count"`
+	Memories []BotMemoryResponse `json:"memories"`
+}
+
+// MCPBotMemoryList GET /mcp/workspaces/:id/bot/memories/list
+// Lists this Bot's memories including inactive/deleted/superseded rows for
+// management. Query params: scope (all|bot|project|user|run), scope_id, q,
+// kind, include_inactive, include_deleted, include_superseded, limit.
+func (h *BotHandler) MCPBotMemoryList(c *gin.Context) {
+	mc, ok := h.resolveBotMemoryMCPContext(c)
+	if !ok {
+		return
+	}
+	if h.Memories == nil {
+		InternalError(c, service.ErrBotMemoryInvalidState)
+		return
+	}
+	filter := service.BotMemoryListFilter{
+		Query: strings.TrimSpace(c.Query("q")),
+	}
+	if filter.Query == "" {
+		filter.Query = strings.TrimSpace(c.Query("query"))
+	}
+	scopeParam := strings.ToLower(strings.TrimSpace(c.Query("scope")))
+	var reqScopeID int64
+	if raw := strings.TrimSpace(c.Query("scope_id")); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id < 0 {
+			BadRequest(c, "invalid scope_id")
+			return
+		}
+		reqScopeID = id
+	}
+	switch scopeParam {
+	case "", "all":
+		// all scopes of this Bot
+	case service.BotMemoryScopeBot:
+		if reqScopeID != 0 {
+			writeBotError(c, service.ErrBotMemoryInvalidScopeID)
+			return
+		}
+		filter.Scope = service.BotMemoryScopeBot
+		filter.ScopeID = nil
+	case service.BotMemoryScopeUser:
+		uid, err := resolveUserScopeID(mc.owner, reqScopeID)
+		if err != nil {
+			writeBotError(c, err)
+			return
+		}
+		filter.Scope = service.BotMemoryScopeUser
+		filter.ScopeID = &uid
+	case service.BotMemoryScopeProject:
+		pid, err := h.validateBotMCPProjectScope(c, mc, reqScopeID)
+		if err != nil {
+			writeBotError(c, err)
+			return
+		}
+		filter.Scope = service.BotMemoryScopeProject
+		filter.ScopeID = &pid
+	case service.BotMemoryScopeRun:
+		rid := reqScopeID
+		if rid == 0 && !mc.isMain && mc.task.BotRunID.Valid {
+			rid = mc.task.BotRunID.Int64
+		}
+		if err := h.validateBotMCPRunScope(c, mc, rid); err != nil {
+			writeBotError(c, err)
+			return
+		}
+		filter.Scope = service.BotMemoryScopeRun
+		filter.ScopeID = &rid
+	default:
+		writeBotError(c, service.ErrBotMemoryInvalidScope)
+		return
+	}
+	filter.IncludeInactive = parseQueryBool(c.Query("include_inactive"))
+	filter.IncludeDeleted = parseQueryBool(c.Query("include_deleted"))
+	filter.IncludeSuperseded = parseQueryBool(c.Query("include_superseded"))
+	limit := 50
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	kindFilter := strings.ToLower(strings.TrimSpace(c.Query("kind")))
+	rows, err := h.Memories.List(c.Request.Context(), mc.owner, mc.bot.ID, filter)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	resp := mcpBotMemoryListResponse{Memories: make([]BotMemoryResponse, 0, limit)}
+	for _, m := range rows {
+		if kindFilter != "" && strings.ToLower(m.Kind) != kindFilter {
+			continue
+		}
+		resp.Memories = append(resp.Memories, toBotMemoryResponse(m))
+		if len(resp.Memories) >= limit {
+			break
+		}
+	}
+	resp.Count = len(resp.Memories)
+	c.JSON(http.StatusOK, resp)
+}
+
+// MCPBotMemoryRestore POST /mcp/workspaces/:id/bot/memories/:memoryId/restore
+// Restores a soft-deleted Bot memory. Restoring is non-destructive and does
+// not require owner confirmation; ownership and Bot isolation are enforced.
+func (h *BotHandler) MCPBotMemoryRestore(c *gin.Context) {
+	mc, ok := h.resolveBotMemoryMCPContext(c)
+	if !ok {
+		return
+	}
+	if h.Memories == nil {
+		InternalError(c, service.ErrBotMemoryInvalidState)
+		return
+	}
+	memoryID, ok := parseBotIDParam(c, "memoryId")
+	if !ok {
+		return
+	}
+	if _, err := h.Memories.Get(c.Request.Context(), mc.owner, mc.bot.ID, memoryID); err != nil {
+		writeBotError(c, err)
+		return
+	}
+	restored, err := h.Memories.RestoreByActor(c.Request.Context(), mc.owner, mc.bot.ID, memoryID, service.BotMemoryActorBot)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toBotMemoryResponse(restored))
+}

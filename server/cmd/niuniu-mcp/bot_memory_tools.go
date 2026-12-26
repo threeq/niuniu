@@ -22,7 +22,7 @@ import (
 const botMemoryScopeDesc = "Memory scope: bot (default; shared across all this Bot's conversations), " +
 	"project (requires scope_id or the task workspace's project), user (owner preferences), " +
 	"run (requires scope_id or the task workspace's current run)"
-const botMemorySourceDesc = "Source: user_correction | task_result | automation_feedback | bot_reflection | manual | system"
+const botMemorySourceDesc = "Source: user_correction | task_result | automation_feedback | bot_reflection | claude_auto_memory | manual | system"
 
 func registerBotMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 	s.AddTool(
@@ -56,6 +56,56 @@ func registerBotMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 				q.Set("limit", strconv.Itoa(int(v)))
 			}
 			path := "/mcp/workspaces/" + wsid + "/bot/memories"
+			if enc := q.Encode(); enc != "" {
+				path += "?" + enc
+			}
+			data, err := api.get(path)
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			return mcp.NewToolResultText(spillToolResult(api, string(data))), nil
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool("bot_memory_list",
+			mcp.WithDescription("List this Bot's memories for management, including deleted/inactive/superseded rows when requested. "+
+				"Unlike bot_memory_search (ranked active-only retrieval), this returns exact storage rows ordered by update time "+
+				"with scope, source_type, source_ref, confidence, version and lifecycle timestamps. "+
+				"Owner and Bot are derived server-side from this workspace."),
+			mcp.WithString("scope", mcp.Description("Scope filter: all (default) | bot | project | user | run")),
+			mcp.WithNumber("scope_id", mcp.Description("Scope id for project/user/run; defaults to the task workspace's project/run")),
+			mcp.WithString("query", mcp.Description("Optional keyword filter over content/kind")),
+			mcp.WithString("kind", mcp.Description("Optional kind filter (e.g. preference, note, correction)")),
+			mcp.WithBoolean("include_deleted", mcp.Description("Include soft-deleted memories")),
+			mcp.WithBoolean("include_inactive", mcp.Description("Include expired/superseded memories")),
+			mcp.WithBoolean("include_superseded", mcp.Description("Include superseded memories")),
+			mcp.WithNumber("limit", mcp.Description("Max memories to return (default 50, max 200)")),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			args := req.GetArguments()
+			q := url.Values{}
+			for _, key := range []string{"scope", "query", "kind"} {
+				if v, ok := args[key].(string); ok && strings.TrimSpace(v) != "" {
+					if key == "query" {
+						q.Set("q", v)
+					} else {
+						q.Set(key, v)
+					}
+				}
+			}
+			if v, ok := args["scope_id"].(float64); ok && v > 0 {
+				q.Set("scope_id", strconv.FormatInt(int64(v), 10))
+			}
+			for _, key := range []string{"include_deleted", "include_inactive", "include_superseded"} {
+				if v, ok := args[key].(bool); ok && v {
+					q.Set(key, "true")
+				}
+			}
+			if v, ok := args["limit"].(float64); ok && v > 0 {
+				q.Set("limit", strconv.Itoa(int(v)))
+			}
+			path := "/mcp/workspaces/" + wsid + "/bot/memories/list"
 			if enc := q.Encode(); enc != "" {
 				path += "?" + enc
 			}
@@ -217,6 +267,51 @@ func registerBotMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 				payload["reason"] = strings.TrimSpace(v)
 			}
 			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/memories/"+strconv.FormatInt(id, 10)+"/forget", payload)
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			return mcp.NewToolResultText(string(data)), nil
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool("bot_memory_delete",
+			mcp.WithDescription("Delete (soft-delete) a Bot memory by id. Same permission rules as bot_memory_forget: "+
+				"core memories are protected and user-scope memories cannot be deleted by the Bot without Owner confirmation. "+
+				"Reversible with bot_memory_restore; audited."),
+			mcp.WithNumber("memory_id", mcp.Description("Memory id (from bot_memory_search / bot_memory_list)"), mcp.Required()),
+			mcp.WithString("reason", mcp.Description("Optional reason for deletion (audit context)")),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			args := req.GetArguments()
+			id, errRes := requireBotMemoryID(args, "memory_id")
+			if errRes != nil {
+				return errRes, nil
+			}
+			payload := map[string]any{}
+			if v, ok := args["reason"].(string); ok && strings.TrimSpace(v) != "" {
+				payload["reason"] = strings.TrimSpace(v)
+			}
+			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/memories/"+strconv.FormatInt(id, 10)+"/delete", payload)
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			return mcp.NewToolResultText(string(data)), nil
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool("bot_memory_restore",
+			mcp.WithDescription("Restore a previously deleted (soft-deleted) Bot memory by id. "+
+				"Non-destructive; ownership and Bot isolation are enforced and the restore is audited."),
+			mcp.WithNumber("memory_id", mcp.Description("Memory id (from bot_memory_list with include_deleted=true)"), mcp.Required()),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			id, errRes := requireBotMemoryID(req.GetArguments(), "memory_id")
+			if errRes != nil {
+				return errRes, nil
+			}
+			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/memories/"+strconv.FormatInt(id, 10)+"/restore", map[string]any{})
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}

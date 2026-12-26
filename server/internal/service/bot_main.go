@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/niuniu-dev/niuniu/internal/store"
@@ -42,11 +44,11 @@ func botMainWorkspaceInstructions(botName string) string {
 		"- 创建正式任务必须调用 `bot_task_create` 工具（查询用 `bot_task_list` / `bot_task_get`）：它会写入正式 Bot 任务记录、按项目解析顺序绑定项目并生成任务 workspace。禁止用会话内 Todo 或口头回复假装已创建；只有工具返回任务 ID 后才能告知用户创建成功，工具不可用或报错时必须如实说明并引导用户在任务界面手动创建。\n" +
 		"- 创建后需要执行 Agent 任务时，调用 `bot_task_start`（传入 task_id）：它会创建 BotRun、启动任务 workspace 的 Agent 会话并投递任务标题/描述/要求，把任务与 Run 置为 running；Terminal 任务只允许用户手工执行，不能自动启动。不要用 send_workspace_message / list_workspaces 去启动 Bot 任务（主对话没有项目绑定）。\n" +
 		"- 查询 Bot 信息、关联项目开发进度、任务/Run/自动化状态时，优先调用一次 `bot_overview` 获取汇总；需要单个项目更详细进度时再调用 `bot_project_progress`。不要逐个枚举项目/列/Issue/任务/工作区等 MCP 工具，避免大量重复调用与 token 浪费。\n" +
-		"- Bot 长期记忆使用 `bot_memory_search` / `bot_memory_write` / `bot_memory_update` / `bot_memory_supersede` / `bot_memory_forget` 工具（作用域 bot/project/user/run，按 owner/bot 隔离）。旧 `memory_*` 工具属于项目记忆，只适用于关联了项目的 workspace；主对话没有项目，不要调用旧 `memory_*` 工具。\n" +
+		"- Bot 长期记忆统一使用 `bot_memory_search` / `bot_memory_list` / `bot_memory_write` / `bot_memory_update` / `bot_memory_supersede` / `bot_memory_delete` / `bot_memory_restore` 工具（作用域 bot/project/user/run，按 owner/bot 隔离）。当用户说“记住 X”、明确偏好、纠正或要求记住约定时，必须调用 `bot_memory_write` 写入 Bot 记忆（自动出现在侧边栏“记忆”面板）；不要写入本地 `~/.claude/projects/.../memory` 或 `MEMORY.md` 文件。旧 `memory_generate` 等属于项目记忆，只适用于关联了项目的 workspace；主对话没有项目，不要调用它们。\n" +
 		"- 必须转为任务：需要修改项目代码、运行长时间任务、持续执行或需要独立 worktree/终端环境的项目工作。\n" +
 		"- 主对话 workspace 没有仓库与 worktree，也不能绑定仓库、创建任务或作为任务 workspace；不要在此直接执行项目改动。\n" +
 		"- 转任务时必须走 Bot 任务接口并按项目解析顺序（显式指定 → 绑定默认项目 → Bot 默认项目 → 澄清）解析目标项目；未解析出项目时先向用户澄清，不得绕过项目解析启动执行。\n" +
-		"- 主对话默认只注入 `bot` + `user` 作用域记忆；要按作用域检索任务中沉淀的项目记忆，调用 `memory_search` 并传 `scope=\"project\"`、`scope_id=<已关联项目 ID>`（Bot 长期记忆用 `scope=\"bot\"`）；未关联项目不可读取。\n" +
+		"- 主对话默认只注入 `bot` + `user` 作用域记忆；要按作用域只读检索任务中沉淀的项目记忆，可调用 `memory_search` 并传 `scope=\"project\"`、`scope_id=<已关联项目 ID>`（Bot 长期记忆用 `scope=\"bot\"`）；未关联项目不可读取。\n" +
 		"- 主对话与任务共享 Bot 的 SOUL、长期记忆、Skill 和权限策略，但每个任务拥有独立的 workspace 与会话上下文。\n\n" +
 		"---\n\n" +
 		"## Bot Main Chat Boundary (English)\n\n" +
@@ -55,11 +57,11 @@ func botMainWorkspaceInstructions(botName string) string {
 		"- Creating a formal task MUST call the `bot_task_create` tool (list/get with `bot_task_list` / `bot_task_get`): it persists a real Bot task row, resolves the project in order and provisions the task workspace. Never use an in-conversation todo or claim success without a tool-returned task id; if the tool is unavailable or errors, say so plainly and direct the user to create the task in the UI.\n" +
 		"- To actually execute an Agent task after creation, call `bot_task_start` with its task_id: it creates a BotRun, starts the task workspace agent session with the task title/description/instructions, and sets task + run to running. Terminal tasks are manual-only and cannot be auto-started. Do not use send_workspace_message / list_workspaces to start Bot tasks (the main conversation has no project binding).\n" +
 		"- For Bot status, linked-project development progress, tasks/runs/automations, call `bot_overview` once first; use `bot_project_progress` for deeper single-project detail. Do not enumerate projects/columns/issues/tasks/workspaces through many separate MCP calls.\n" +
-		"- Bot long-term memory uses the `bot_memory_search` / `bot_memory_write` / `bot_memory_update` / `bot_memory_supersede` / `bot_memory_forget` tools (scopes bot/project/user/run, isolated by owner/bot). The legacy `memory_*` tools are project memory and only apply to project-linked workspaces; this main chat has no project, so do not call them.\n" +
+		"- Bot long-term memory uses the `bot_memory_search` / `bot_memory_list` / `bot_memory_write` / `bot_memory_update` / `bot_memory_supersede` / `bot_memory_delete` / `bot_memory_restore` tools (scopes bot/project/user/run, isolated by owner/bot). Whenever the user says \"remember X\", states a preference, corrects you, or confirms a durable convention, call `bot_memory_write` so it lands in Bot memory and appears in the sidebar Memory panel; do NOT write local `~/.claude/projects/.../memory` or `MEMORY.md` files. Legacy `memory_generate` and related tools are project memory for project-linked workspaces; this main chat has no project, so do not call them.\n" +
 		"- Must be converted to a task: modifying project code, long-running or unattended execution, and any project work needing its own worktree/terminal environment.\n" +
 		"- This workspace has no repository/worktree, must not be bound to one, and never becomes a Bot task workspace. Do not perform project changes here directly.\n" +
 		"- A converted Agent or Terminal task MUST resolve its target project via the Bot project resolution order (explicit -> binding default -> Bot default -> clarification). Ask the user to clarify when no project resolves; never bypass project resolution.\n" +
-		"- Main chat injects `bot` + `user` memories by default. To retrieve task-produced project memories by scope, call `memory_search` with `scope=\"project\"` and `scope_id=<linked project id>` (Bot long-term memory uses `scope=\"bot\"`); unlinked projects are not readable.\n" +
+		"- Main chat injects `bot` + `user` memories by default. To retrieve task-produced project memories by scope (read-only), call `memory_search` with `scope=\"project\"` and `scope_id=<linked project id>` (Bot long-term memory uses `scope=\"bot\"`); unlinked projects are not readable.\n" +
 		"- Main chat and tasks share the Bot's SOUL, long-term memory, Skills and permission policy, while each task keeps an independent workspace and conversation context."
 }
 
@@ -164,6 +166,7 @@ func (s *BotService) ensureMainWorkspace(ctx context.Context, owner OwnerRef, bo
 			if ws.IssueID.Valid {
 				return store.Bot{}, store.Workspace{}, ErrBotInvalidWorkspace
 			}
+			refreshBotMainWorkspaceInstructions(ws, bot.Name)
 			return bot, ws, nil
 		}
 		if !errors.Is(werr, sql.ErrNoRows) {
@@ -185,16 +188,59 @@ func (s *BotService) ensureMainWorkspace(ctx context.Context, owner OwnerRef, bo
 		// Lost a provisioning race: another caller already attached one.
 		if again, gerr := s.getBotForOwner(ctx, owner, botID); gerr == nil && again.MainWorkspaceID.Valid {
 			if w2, werr := s.q.GetWorkspace(ctx, again.MainWorkspaceID.Int64); werr == nil {
+				refreshBotMainWorkspaceInstructions(w2, again.Name)
 				return again, w2, nil
 			}
 		}
 		return store.Bot{}, store.Workspace{}, err
 	}
+	refreshBotMainWorkspaceInstructions(ws, updated.Name)
 	return updated, ws, nil
 }
 
+// refreshBotMainWorkspaceInstructions keeps an existing main workspace's root
+// instruction file in sync with the current boundary/memory policy. The old
+// Bot main workspaces were provisioned with an earlier instruction block, so
+// refreshing on open ensures the agent learns to write bot_memories instead of
+// local Claude auto-memory files without recreating the workspace.
+func refreshBotMainWorkspaceInstructions(ws store.Workspace, botName string) {
+	if strings.TrimSpace(ws.Path) == "" {
+		return
+	}
+	fileName := "CLAUDE.md"
+	switch strings.ToLower(strings.TrimSpace(ws.CliType)) {
+	case "codex", "cursor":
+		fileName = "AGENTS.md"
+	case "qwen":
+		fileName = "QWEN.md"
+	case "omp":
+		fileName = "OMP.md"
+	case "goose":
+		fileName = "GOOSE.md"
+	}
+	path := filepath.Join(ws.Path, fileName)
+	existing, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	text := string(existing)
+	const heading = "## Bot 主对话边界 / Bot Main Chat Boundary"
+	idx := strings.Index(text, heading)
+	if idx < 0 {
+		return
+	}
+	updated := strings.TrimRight(text[:idx], "\n") + "\n\n" + botMainWorkspaceInstructions(botName) + "\n"
+	if updated == text {
+		return
+	}
+	if err := os.WriteFile(path, []byte(updated), 0o644); err != nil {
+		slog.Warn("bot main workspace: refresh instructions failed", "workspace_id", ws.ID, "error", err)
+	}
+}
+
 // OpenMainWorkspace resolves the Bot's fixed main-conversation workspace for
-// opening the default Bot chat entry. Provisioning is idempotent.
+// opening the default Bot chat entry. Provisioning is idempotent. Existing
+// main workspaces get their boundary instructions refreshed on open.
 func (s *BotService) OpenMainWorkspace(ctx context.Context, owner OwnerRef, botID int64) (store.Bot, store.Workspace, error) {
 	return s.ensureMainWorkspace(ctx, owner, botID)
 }
