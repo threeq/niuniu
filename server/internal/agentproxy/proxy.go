@@ -375,8 +375,14 @@ type WorkspaceSession struct {
 	kbResolver         KBDatasetResolver  // resolves bound KB read-only dataset dirs (KB base4)
 	capResolver        CapabilityResolver // resolves bound integration capability sections (#738)
 	botContextResolver BotContextResolver // resolves assembled Bot runtime context at spawn
-	memoryFileWriter   MemoryFileWriter   // generates .learnings.generated.md
-	sessionToken       string             // raw MCP session token written into .mcp.json env
+	// lastBotContextDigest is the runtime-context digest last injected into this
+	// session; a mismatch on RefreshBotContext triggers a live update notice.
+	// pendingBotContextNotice is held for an idle live session and prepended to
+	// its next turn. Both guarded by mu.
+	lastBotContextDigest    string
+	pendingBotContextNotice string
+	memoryFileWriter        MemoryFileWriter // generates .learnings.generated.md
+	sessionToken            string           // raw MCP session token written into .mcp.json env
 	// tokenMu guards sessionToken: ensureMCPToken may rotate it at a loop start
 	// while backend spawns read it.
 	tokenMu sync.Mutex
@@ -1955,6 +1961,16 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 	s.status = StatusRunning
 	s.stopRequested = false // fresh loop; clear any stop left by a prior loop
 	s.mu.Unlock()
+	// A Bot asset change that landed while this session was idle is held on the
+	// session; prepend it to this turn so the model observes the new context
+	// even when the long-lived process is resumed without re-reading CLAUDE.md.
+	if notice := s.takePendingBotContextNotice(); notice != "" {
+		if strings.TrimSpace(content) != "" {
+			content = notice + "\n\n" + content
+		} else {
+			content = notice
+		}
+	}
 	// A revoked/expired MCP session token would 401 every /mcp call this loop
 	// makes, and the backend reads the token from its config at spawn. Rotate it
 	// BEFORE this turn's spawn and recycle any reused long-lived backend (codex
@@ -2616,6 +2632,7 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 			slog.Warn("agent: write bot context instruction block failed",
 				"workspaceID", s.workspaceID, "error", err)
 		} else if botCtx != nil && strings.TrimSpace(botCtx.Prompt) != "" {
+			s.markBotContextNotified(botContextDigest(botCtx))
 			slog.Info("agent: injected bot runtime context", "workspaceID", s.workspaceID)
 		}
 	}

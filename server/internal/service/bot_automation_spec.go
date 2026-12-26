@@ -26,6 +26,7 @@ const (
 	BotAutomationActionSendIMNotification = "send_im_notification"
 	BotAutomationActionSendIMApproval     = "send_im_approval"
 	BotAutomationActionCallSkill          = "call_skill"
+	BotAutomationActionCallSOP            = "call_sop"
 	BotAutomationActionCallConnector      = "call_connector"
 	BotAutomationActionUpdateOpsDraft     = "update_ops_draft"
 )
@@ -229,28 +230,30 @@ func (l BotAutomationLimits) EffectiveMaxConcurrency() int {
 // create_task (Agent/Terminal task), send_main_message, send_im_notification,
 // send_im_approval, call_skill, call_connector and update_ops_draft.
 type BotActionSpec struct {
-	Type             string              `json:"type"`
-	TaskType         string              `json:"task_type,omitempty"`
-	Title            string              `json:"title,omitempty"`
-	Description      string              `json:"description,omitempty"`
-	Prompt           string              `json:"prompt,omitempty"`
-	Message          string              `json:"message,omitempty"`
-	Text             string              `json:"text,omitempty"`
-	ChannelID        int64               `json:"channel_id,omitempty"`
-	ChatID           int64               `json:"chat_id,omitempty"`
-	SkillKey         string              `json:"skill_key,omitempty"`
-	Connector        string              `json:"connector,omitempty"`
-	Operation        string              `json:"operation,omitempty"`
-	Input            map[string]any      `json:"input,omitempty"`
-	AssetKind        string              `json:"asset_kind,omitempty"`
-	AssetKey         string              `json:"asset_key,omitempty"`
-	Content          string              `json:"content,omitempty"`
-	Summary          string              `json:"summary,omitempty"`
-	BaseVersion      *int64              `json:"base_version,omitempty"`
-	Metadata         map[string]any      `json:"metadata,omitempty"`
-	EstimatedCostUSD float64             `json:"estimated_cost_usd,omitempty"`
-	CostUSD          float64             `json:"cost_usd,omitempty"`
-	Limits           BotAutomationLimits `json:"limits,omitempty"`
+	Type              string              `json:"type"`
+	TaskType          string              `json:"task_type,omitempty"`
+	Title             string              `json:"title,omitempty"`
+	Description       string              `json:"description,omitempty"`
+	Prompt            string              `json:"prompt,omitempty"`
+	Message           string              `json:"message,omitempty"`
+	Text              string              `json:"text,omitempty"`
+	ChannelID         int64               `json:"channel_id,omitempty"`
+	ChatID            int64               `json:"chat_id,omitempty"`
+	SkillKey          string              `json:"skill_key,omitempty"`
+	SOPKey            string              `json:"sop_key,omitempty"`
+	PromptTemplateKey string              `json:"prompt_template_key,omitempty"`
+	Connector         string              `json:"connector,omitempty"`
+	Operation         string              `json:"operation,omitempty"`
+	Input             map[string]any      `json:"input,omitempty"`
+	AssetKind         string              `json:"asset_kind,omitempty"`
+	AssetKey          string              `json:"asset_key,omitempty"`
+	Content           string              `json:"content,omitempty"`
+	Summary           string              `json:"summary,omitempty"`
+	BaseVersion       *int64              `json:"base_version,omitempty"`
+	Metadata          map[string]any      `json:"metadata,omitempty"`
+	EstimatedCostUSD  float64             `json:"estimated_cost_usd,omitempty"`
+	CostUSD           float64             `json:"cost_usd,omitempty"`
+	Limits            BotAutomationLimits `json:"limits,omitempty"`
 
 	MaxRunsPerHour   int     `json:"max_runs_per_hour,omitempty"`
 	MaxRunsPerDay    int     `json:"max_runs_per_day,omitempty"`
@@ -300,6 +303,8 @@ func (s *BotActionSpec) normalize() error {
 		s.Type = BotAutomationActionSendIMApproval
 	case "invoke_skill", "skill", "skill_call":
 		s.Type = BotAutomationActionCallSkill
+	case "run_sop", "execute_sop", "sop", "sop_call":
+		s.Type = BotAutomationActionCallSOP
 	case "invoke_connector", "connector", "connector_call":
 		s.Type = BotAutomationActionCallConnector
 	case "update_ops_config", "update_ops_asset", "ops_draft", "update_ops":
@@ -308,6 +313,7 @@ func (s *BotActionSpec) normalize() error {
 		BotAutomationActionSendIMNotification,
 		BotAutomationActionSendIMApproval,
 		BotAutomationActionCallSkill,
+		BotAutomationActionCallSOP,
 		BotAutomationActionCallConnector,
 		BotAutomationActionUpdateOpsDraft:
 		// canonical type, validated below
@@ -326,6 +332,8 @@ func (s *BotActionSpec) normalize() error {
 	}
 	s.Text = ""
 	s.SkillKey = strings.TrimSpace(s.SkillKey)
+	s.SOPKey = strings.TrimSpace(s.SOPKey)
+	s.PromptTemplateKey = strings.TrimSpace(s.PromptTemplateKey)
 	s.Connector = strings.TrimSpace(s.Connector)
 	s.Operation = strings.TrimSpace(s.Operation)
 	s.AssetKind = strings.ToLower(strings.TrimSpace(s.AssetKind))
@@ -347,19 +355,25 @@ func (s *BotActionSpec) normalize() error {
 	if s.BaseVersion != nil && *s.BaseVersion < 0 {
 		return fmt.Errorf("%w: base_version must not be negative", ErrBotAutomationInvalidAction)
 	}
+	if s.PromptTemplateKey != "" && !validBotAssetKey(s.PromptTemplateKey) {
+		return fmt.Errorf("%w: invalid prompt_template_key %q", ErrBotAutomationInvalidAction, s.PromptTemplateKey)
+	}
+	if s.PromptTemplateKey != "" && s.Type == BotAutomationActionCallConnector {
+		return fmt.Errorf("%w: prompt_template_key is not supported for %s", ErrBotAutomationInvalidAction, s.Type)
+	}
 	switch s.Type {
 	case BotAutomationActionCreateTask:
 		// task_type validation happened above.
 	case BotAutomationActionSendMainMessage:
-		if s.Message == "" {
+		if s.Message == "" && s.PromptTemplateKey == "" {
 			return fmt.Errorf("%w: message is required for %s", ErrBotAutomationInvalidAction, s.Type)
 		}
 	case BotAutomationActionSendIMNotification:
-		if s.Message == "" {
+		if s.Message == "" && s.PromptTemplateKey == "" {
 			return fmt.Errorf("%w: message is required for %s", ErrBotAutomationInvalidAction, s.Type)
 		}
 	case BotAutomationActionSendIMApproval:
-		if s.Message == "" {
+		if s.Message == "" && s.PromptTemplateKey == "" {
 			return fmt.Errorf("%w: message is required for %s", ErrBotAutomationInvalidAction, s.Type)
 		}
 	case BotAutomationActionCallSkill:
@@ -368,6 +382,13 @@ func (s *BotActionSpec) normalize() error {
 		}
 		if !validBotAssetKey(s.SkillKey) {
 			return fmt.Errorf("%w: invalid skill_key %q", ErrBotAutomationInvalidAction, s.SkillKey)
+		}
+	case BotAutomationActionCallSOP:
+		if s.SOPKey == "" {
+			return fmt.Errorf("%w: sop_key is required for %s", ErrBotAutomationInvalidAction, s.Type)
+		}
+		if !validBotAssetKey(s.SOPKey) {
+			return fmt.Errorf("%w: invalid sop_key %q", ErrBotAutomationInvalidAction, s.SOPKey)
 		}
 	case BotAutomationActionCallConnector:
 		if s.Connector == "" {
@@ -392,7 +413,7 @@ func (s *BotActionSpec) normalize() error {
 		if !validBotAssetKey(s.AssetKey) {
 			return fmt.Errorf("%w: invalid asset_key %q", ErrBotAutomationInvalidAction, s.AssetKey)
 		}
-		if s.Content == "" {
+		if s.Content == "" && s.PromptTemplateKey == "" {
 			return fmt.Errorf("%w: content is required for %s", ErrBotAutomationInvalidAction, s.Type)
 		}
 	}

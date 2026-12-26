@@ -18,6 +18,59 @@ fn conn_hotkey_label(pos: u32) -> String {
     format!("{prefix}{pos}")
 }
 
+/// 托盘菜单项动作。动态项（连接/发现节点）的 id 带参数后缀，按前缀拆分。
+#[derive(Debug, PartialEq, Eq)]
+enum TrayAction {
+    Show,
+    Restart,
+    Picker,
+    Runners,
+    Mobile,
+    FocusConnection(String),
+    ConnectSaved(String),
+    ConnectDiscovered { host: String, port: u16 },
+    CloseConnection(String),
+    Quit,
+    Unknown,
+}
+
+/// 解析菜单项 id。动态前缀必须先于精确匹配处理：
+/// `conn-focus:<key>`、`saved-conn:<id>`、`discovered-conn:<host>|<port>`、
+/// `conn-close:<key>`。
+fn parse_menu_action(id: &str) -> TrayAction {
+    if let Some(key) = id.strip_prefix("conn-focus:").filter(|s| !s.is_empty()) {
+        return TrayAction::FocusConnection(key.to_string());
+    }
+    if let Some(id) = id.strip_prefix("saved-conn:").filter(|s| !s.is_empty()) {
+        return TrayAction::ConnectSaved(id.to_string());
+    }
+    if let Some(rest) = id.strip_prefix("discovered-conn:").filter(|s| !s.is_empty()) {
+        if let Some((host, port)) = rest.rsplit_once('|') {
+            if !host.is_empty() {
+                if let Ok(port) = port.parse::<u16>() {
+                    return TrayAction::ConnectDiscovered {
+                        host: host.to_string(),
+                        port,
+                    };
+                }
+            }
+        }
+        return TrayAction::Unknown;
+    }
+    if let Some(key) = id.strip_prefix("conn-close:").filter(|s| !s.is_empty()) {
+        return TrayAction::CloseConnection(key.to_string());
+    }
+    match id {
+        "show" => TrayAction::Show,
+        "restart" => TrayAction::Restart,
+        "picker" => TrayAction::Picker,
+        "runners" => TrayAction::Runners,
+        "mobile" => TrayAction::Mobile,
+        "quit" => TrayAction::Quit,
+        _ => TrayAction::Unknown,
+    }
+}
+
 /// 构建托盘（首次）或重建菜单。id "main-tray" 复用。
 pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
     let menu = build_menu(app)?;
@@ -29,47 +82,39 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
         .tooltip(i18n::app_name(&app.state::<AppMeta>().lang))
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "show" => show_main_closure(app.clone())(),
-            "restart" => {
-                let _ = crate::commands::restart_server(app);
-            }
-            "picker" => {
-                crate::commands::open_picker(app);
-            }
-            "runners" => {
-                crate::commands::open_runners(app);
-            }
-            "mobile" => {
-                crate::commands::open_mobile_access(app);
-            }
-            "conn-focus" => {
-                if let Some(key) = event.id().as_ref().strip_prefix("conn-focus:") {
-                    crate::commands::focus_connection(app, key);
+        .on_menu_event(|app, event| {
+            // 带参数的菜单项 id 是 "<前缀>:<参数>"（如 saved-conn:conn-123），
+            // 必须先按前缀解析；早期 match 精确匹配 "saved-conn" 永远命中不了，
+            // 导致点击其它节点/聚焦/关闭全部静默无效。
+            match parse_menu_action(event.id().as_ref()) {
+                TrayAction::Show => show_main_closure(app.clone())(),
+                TrayAction::Restart => {
+                    let _ = crate::commands::restart_server(app);
                 }
-            }
-            "saved-conn" => {
-                if let Some(id) = event.id().as_ref().strip_prefix("saved-conn:") {
-                    let _ = crate::commands::connect_by_id_internal(app, id);
+                TrayAction::Picker => crate::commands::open_picker(app),
+                TrayAction::Runners => crate::commands::open_runners(app),
+                TrayAction::Mobile => crate::commands::open_mobile_access(app),
+                TrayAction::FocusConnection(key) => {
+                    crate::commands::focus_connection(app, &key);
                 }
-            }
-            "discovered-conn" => {
-                if let Some(rest) = event.id().as_ref().strip_prefix("discovered-conn:") {
-                    // rest = "host|port"
-                    if let Some((host, port)) = rest.rsplit_once('|') {
-                        if let Ok(p) = port.parse::<u16>() {
-                            let _ = crate::commands::connect_to_address_internal(app, host, p);
-                        }
+                TrayAction::ConnectSaved(id) => {
+                    if let Err(e) = crate::commands::connect_by_id_internal(app, &id) {
+                        crate::boot_log(format!("tray connect saved-conn {id} failed: {e}"));
                     }
                 }
-            }
-            "conn-close" => {
-                if let Some(key) = event.id().as_ref().strip_prefix("conn-close:") {
-                    crate::commands::close_connection(app, key);
+                TrayAction::ConnectDiscovered { host, port } => {
+                    if let Err(e) = crate::commands::connect_to_address_internal(app, &host, port) {
+                        crate::boot_log(format!(
+                            "tray connect discovered-conn {host}:{port} failed: {e}"
+                        ));
+                    }
                 }
+                TrayAction::CloseConnection(key) => {
+                    crate::commands::close_connection(app, &key);
+                }
+                TrayAction::Quit => app.exit(0),
+                TrayAction::Unknown => {}
             }
-            "quit" => app.exit(0),
-            _ => {}
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -256,5 +301,52 @@ pub fn rebuild_tray(app: &AppHandle) {
             i18n::app_name(&lang).to_string()
         };
         let _ = tray.set_tooltip(Some(&tip));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TrayAction::*;
+    use super::*;
+
+    #[test]
+    fn parses_static_menu_items() {
+        assert_eq!(parse_menu_action("show"), Show);
+        assert_eq!(parse_menu_action("restart"), Restart);
+        assert_eq!(parse_menu_action("picker"), Picker);
+        assert_eq!(parse_menu_action("runners"), Runners);
+        assert_eq!(parse_menu_action("mobile"), Mobile);
+        assert_eq!(parse_menu_action("quit"), Quit);
+        assert_eq!(parse_menu_action("unknown"), Unknown);
+    }
+
+    #[test]
+    fn parses_prefixed_menu_items_with_arguments() {
+        assert_eq!(
+            parse_menu_action("saved-conn:conn-12345"),
+            ConnectSaved("conn-12345".into())
+        );
+        assert_eq!(
+            parse_menu_action("conn-focus:example.com:8080"),
+            FocusConnection("example.com:8080".into())
+        );
+        assert_eq!(
+            parse_menu_action("conn-close:example.com:8080"),
+            CloseConnection("example.com:8080".into())
+        );
+        assert_eq!(
+            parse_menu_action("discovered-conn:192.168.1.8|8080"),
+            ConnectDiscovered {
+                host: "192.168.1.8".into(),
+                port: 8080
+            }
+        );
+        // 裸前缀没有参数 → 忽略，绝不能把空 id 当成连接。
+        assert_eq!(parse_menu_action("saved-conn:"), Unknown);
+        assert_eq!(parse_menu_action("conn-focus:"), Unknown);
+        assert_eq!(parse_menu_action("conn-close:"), Unknown);
+        assert_eq!(parse_menu_action("saved-conn"), Unknown);
+        assert_eq!(parse_menu_action("discovered-conn:bad"), Unknown);
+        assert_eq!(parse_menu_action("discovered-conn:host|notaport"), Unknown);
     }
 }

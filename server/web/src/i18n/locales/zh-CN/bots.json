@@ -367,6 +367,9 @@
     "rejected": "变更已拒绝",
     "rejectedReason": "Owner 拒绝",
     "rejectFailed": "拒绝失败",
+    "promoteAutomation": "转为正式自动化",
+    "promoted": "已转为正式自动化 #{{id}}（{{name}}）",
+    "promoteFailed": "转为正式自动化失败",
     "auditTitle": "自修改日志",
     "auditEmpty": "暂无审计记录。",
     "eventType": {
@@ -382,7 +385,8 @@
       "memory_upkeep_undo": "撤销记忆整理",
       "memory_delete": "删除记忆",
       "memory_restore": "恢复记忆",
-      "capability_denied": "能力策略拒绝"
+      "capability_denied": "能力策略拒绝",
+      "automation_promote_draft": "草稿转为自动化"
     },
     "outcome": {
       "allowed": "允许",

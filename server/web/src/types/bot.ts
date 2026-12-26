@@ -482,6 +482,13 @@ export interface BotAutomationTriggerResponse {
   deduplicated: boolean;
 }
 
+export interface BotAutomationDraftPromotion {
+  automation: BotAutomation;
+  draft: BotAsset;
+  created: boolean;
+  draft_version: number;
+}
+
 export interface CreateBotAutomationInput {
   name: string;
   project_id?: number | null;

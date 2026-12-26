@@ -172,6 +172,21 @@ func writeBotAutomationError(c *gin.Context, err error) {
 		case errors.Is(execErr.Err, service.ErrBotAutomationSkillNotFound):
 			code = "BOT_AUTOMATION_SKILL_NOT_FOUND"
 			status = http.StatusNotFound
+		case errors.Is(execErr.Err, service.ErrBotAutomationSOPNotFound):
+			code = "BOT_AUTOMATION_SOP_NOT_FOUND"
+			status = http.StatusNotFound
+		case errors.Is(execErr.Err, service.ErrBotAutomationSOPScopeDenied):
+			code = "BOT_AUTOMATION_SOP_SCOPE_DENIED"
+			status = http.StatusForbidden
+		case errors.Is(execErr.Err, service.ErrBotPromptTemplateNotFound):
+			code = "BOT_PROMPT_TEMPLATE_NOT_FOUND"
+			status = http.StatusNotFound
+		case errors.Is(execErr.Err, service.ErrBotPromptTemplateScopeDenied):
+			code = "BOT_PROMPT_TEMPLATE_SCOPE_DENIED"
+			status = http.StatusForbidden
+		case errors.Is(execErr.Err, service.ErrBotPromptTemplateInvalid):
+			code = "BOT_PROMPT_TEMPLATE_INVALID"
+			status = http.StatusBadRequest
 		case errors.Is(execErr.Err, service.ErrBotAutomationIMUnavailable),
 			errors.Is(execErr.Err, service.ErrBotAutomationMainChatUnavailable),
 			errors.Is(execErr.Err, service.ErrBotAutomationApprovalUnavailable),
@@ -211,6 +226,89 @@ func writeBotAutomationError(c *gin.Context, err error) {
 	default:
 		writeBotError(c, err)
 	}
+}
+
+type promoteBotAutomationDraftResponse struct {
+	Automation   BotAutomationResponse `json:"automation"`
+	Draft        BotAssetResponse      `json:"draft"`
+	Created      bool                  `json:"created"`
+	DraftVersion int64                 `json:"draft_version"`
+}
+
+func toPromoteBotAutomationDraftResponse(res service.BotAutomationDraftPromotion) promoteBotAutomationDraftResponse {
+	return promoteBotAutomationDraftResponse{
+		Automation:   toBotAutomationResponse(res.Automation),
+		Draft:        toBotAssetResponse(res.Draft),
+		Created:      res.Created,
+		DraftVersion: res.DraftVersion,
+	}
+}
+
+// PromoteAutomationDraft POST /api/bots/:id/assets/:assetId/promote-automation
+// Turns an automation_draft asset into a formal Bot automation.
+func (h *BotHandler) PromoteAutomationDraft(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	assetID, ok := parsePositiveIDParam(c, "assetId")
+	if !ok {
+		return
+	}
+	svc, ok := h.automationSvc(c)
+	if !ok {
+		return
+	}
+	res, err := svc.PromoteAutomationDraft(c.Request.Context(), owner, botID, assetID)
+	if err != nil {
+		writeBotAutomationError(c, err)
+		return
+	}
+	status := http.StatusOK
+	if res.Created {
+		status = http.StatusCreated
+	}
+	c.JSON(status, toPromoteBotAutomationDraftResponse(res))
+}
+
+// MCPBotPromoteAutomationDraft POST /mcp/workspaces/:id/bot/assets/:assetId/promote-automation
+// Conversation-facing entry: the Bot/Owner are derived from the authenticated
+// workspace, so the main chat can promote its own automation drafts.
+func (h *BotHandler) MCPBotPromoteAutomationDraft(c *gin.Context) {
+	wsID, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if !mcpWorkspaceMatchesToken(c, wsID) {
+		return
+	}
+	owner, bot, _, err := h.svc.ResolveBotForWorkspace(c.Request.Context(), wsID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	assetID, ok := parsePositiveIDParam(c, "assetId")
+	if !ok {
+		return
+	}
+	svc, ok := h.automationSvc(c)
+	if !ok {
+		return
+	}
+	res, err := svc.PromoteAutomationDraft(c.Request.Context(), owner, bot.ID, assetID)
+	if err != nil {
+		writeBotAutomationError(c, err)
+		return
+	}
+	status := http.StatusOK
+	if res.Created {
+		status = http.StatusCreated
+	}
+	c.JSON(status, toPromoteBotAutomationDraftResponse(res))
 }
 
 type createBotAutomationRequest struct {

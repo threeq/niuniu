@@ -367,6 +367,9 @@
     "rejected": "Change rejected",
     "rejectedReason": "Rejected by owner",
     "rejectFailed": "Rejection failed",
+    "promoteAutomation": "Promote to automation",
+    "promoted": "Promoted to automation #{{id}} ({{name}})",
+    "promoteFailed": "Failed to promote draft",
     "auditTitle": "Self-modification log",
     "auditEmpty": "No audit events yet.",
     "eventType": {
@@ -382,7 +385,8 @@
       "memory_upkeep_undo": "Memory upkeep undone",
       "memory_delete": "Memory deleted",
       "memory_restore": "Memory restored",
-      "capability_denied": "Capability denied"
+      "capability_denied": "Capability denied",
+      "automation_promote_draft": "Draft promoted to automation"
     },
     "outcome": {
       "allowed": "Allowed",
