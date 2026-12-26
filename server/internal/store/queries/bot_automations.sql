@@ -108,14 +108,40 @@ RETURNING *;
 SELECT COUNT(*) FROM bot_automation_runs
 WHERE automation_id = ?
   AND created_at >= ?
-  AND status IN ('queued','running','success','failed');
+  AND status IN ('queued','running','waiting_human','success','failed');
 
 -- name: CountActiveBotAutomationRuns :one
 SELECT COUNT(*) FROM bot_automation_runs
-WHERE automation_id = ? AND status IN ('queued','running');
+WHERE automation_id = ? AND status IN ('queued','running','waiting_human');
 
 -- name: ListBotAutomationRunsSince :many
 SELECT * FROM bot_automation_runs
 WHERE automation_id = ?
   AND created_at >= ?
 ORDER BY created_at ASC, id ASC;
+
+-- name: UpdateBotAutomationRunWaiting :one
+UPDATE bot_automation_runs
+SET status = ?, task_id = ?, approval_request_id = ?, resume_context = ?,
+    details = ?, error = '', hint = '', finished_at = NULL,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING *;
+
+-- name: ClaimBotAutomationRunResume :one
+UPDATE bot_automation_runs
+SET status = 'running', updated_at = CURRENT_TIMESTAMP
+WHERE id = ? AND status = 'waiting_human'
+RETURNING *;
+
+-- name: GetBotAutomationRunByApprovalRequestID :one
+SELECT * FROM bot_automation_runs
+WHERE approval_request_id = ?
+ORDER BY id DESC
+LIMIT 1;
+
+-- name: ListBotAutomationRunsByStatus :many
+SELECT * FROM bot_automation_runs
+WHERE status = ?
+ORDER BY id ASC
+LIMIT ?;

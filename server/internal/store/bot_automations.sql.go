@@ -13,7 +13,7 @@ import (
 
 const countActiveBotAutomationRuns = `-- name: CountActiveBotAutomationRuns :one
 SELECT COUNT(*) FROM bot_automation_runs
-WHERE automation_id = ? AND status IN ('queued','running')
+WHERE automation_id = ? AND status IN ('queued','running','waiting_human')
 `
 
 func (q *Queries) CountActiveBotAutomationRuns(ctx context.Context, automationID int64) (int64, error) {
@@ -27,7 +27,7 @@ const countBotAutomationRunsSince = `-- name: CountBotAutomationRunsSince :one
 SELECT COUNT(*) FROM bot_automation_runs
 WHERE automation_id = ?
   AND created_at >= ?
-  AND status IN ('queued','running','success','failed')
+  AND status IN ('queued','running','waiting_human','success','failed')
 `
 
 type CountBotAutomationRunsSinceParams struct {
@@ -107,7 +107,7 @@ INSERT INTO bot_automation_runs (
     automation_id, bot_id, owner_type, owner_id, project_id, trigger_type,
     trigger_ref, idempotency_key, status, source_ref, details, started_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, started_at, finished_at, created_at, updated_at
+RETURNING id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, approval_request_id, resume_context, started_at, finished_at, created_at, updated_at
 `
 
 type CreateBotAutomationRunParams struct {
@@ -158,6 +158,8 @@ func (q *Queries) CreateBotAutomationRun(ctx context.Context, arg CreateBotAutom
 		&i.CostUsd,
 		&i.SourceRef,
 		&i.Details,
+		&i.ApprovalRequestID,
+		&i.ResumeContext,
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.CreatedAt,
@@ -237,7 +239,7 @@ func (q *Queries) GetBotAutomationForOwner(ctx context.Context, arg GetBotAutoma
 }
 
 const getBotAutomationRun = `-- name: GetBotAutomationRun :one
-SELECT id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, started_at, finished_at, created_at, updated_at FROM bot_automation_runs WHERE id = ?
+SELECT id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, approval_request_id, resume_context, started_at, finished_at, created_at, updated_at FROM bot_automation_runs WHERE id = ?
 `
 
 func (q *Queries) GetBotAutomationRun(ctx context.Context, id int64) (BotAutomationRun, error) {
@@ -260,6 +262,8 @@ func (q *Queries) GetBotAutomationRun(ctx context.Context, id int64) (BotAutomat
 		&i.CostUsd,
 		&i.SourceRef,
 		&i.Details,
+		&i.ApprovalRequestID,
+		&i.ResumeContext,
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.CreatedAt,
@@ -269,7 +273,7 @@ func (q *Queries) GetBotAutomationRun(ctx context.Context, id int64) (BotAutomat
 }
 
 const getBotAutomationRunByIdempotencyKey = `-- name: GetBotAutomationRunByIdempotencyKey :one
-SELECT id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, started_at, finished_at, created_at, updated_at FROM bot_automation_runs
+SELECT id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, approval_request_id, resume_context, started_at, finished_at, created_at, updated_at FROM bot_automation_runs
 WHERE automation_id = ? AND idempotency_key = ? AND idempotency_key <> ''
 ORDER BY id DESC
 LIMIT 1
@@ -300,6 +304,8 @@ func (q *Queries) GetBotAutomationRunByIdempotencyKey(ctx context.Context, arg G
 		&i.CostUsd,
 		&i.SourceRef,
 		&i.Details,
+		&i.ApprovalRequestID,
+		&i.ResumeContext,
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.CreatedAt,
@@ -309,7 +315,7 @@ func (q *Queries) GetBotAutomationRunByIdempotencyKey(ctx context.Context, arg G
 }
 
 const getBotAutomationRunForOwner = `-- name: GetBotAutomationRunForOwner :one
-SELECT id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, started_at, finished_at, created_at, updated_at FROM bot_automation_runs
+SELECT id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, approval_request_id, resume_context, started_at, finished_at, created_at, updated_at FROM bot_automation_runs
 WHERE id = ? AND owner_type = ? AND owner_id = ?
 `
 
@@ -339,6 +345,8 @@ func (q *Queries) GetBotAutomationRunForOwner(ctx context.Context, arg GetBotAut
 		&i.CostUsd,
 		&i.SourceRef,
 		&i.Details,
+		&i.ApprovalRequestID,
+		&i.ResumeContext,
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.CreatedAt,
@@ -348,7 +356,7 @@ func (q *Queries) GetBotAutomationRunForOwner(ctx context.Context, arg GetBotAut
 }
 
 const listBotAutomationRunsByAutomationForOwner = `-- name: ListBotAutomationRunsByAutomationForOwner :many
-SELECT id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, started_at, finished_at, created_at, updated_at FROM bot_automation_runs
+SELECT id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, approval_request_id, resume_context, started_at, finished_at, created_at, updated_at FROM bot_automation_runs
 WHERE automation_id = ? AND bot_id = ? AND owner_type = ? AND owner_id = ?
 ORDER BY created_at DESC, id DESC
 LIMIT ?
@@ -394,6 +402,8 @@ func (q *Queries) ListBotAutomationRunsByAutomationForOwner(ctx context.Context,
 			&i.CostUsd,
 			&i.SourceRef,
 			&i.Details,
+			&i.ApprovalRequestID,
+			&i.ResumeContext,
 			&i.StartedAt,
 			&i.FinishedAt,
 			&i.CreatedAt,
@@ -413,7 +423,7 @@ func (q *Queries) ListBotAutomationRunsByAutomationForOwner(ctx context.Context,
 }
 
 const listBotAutomationRunsSince = `-- name: ListBotAutomationRunsSince :many
-SELECT id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, started_at, finished_at, created_at, updated_at FROM bot_automation_runs
+SELECT id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, approval_request_id, resume_context, started_at, finished_at, created_at, updated_at FROM bot_automation_runs
 WHERE automation_id = ?
   AND created_at >= ?
 ORDER BY created_at ASC, id ASC
@@ -450,6 +460,8 @@ func (q *Queries) ListBotAutomationRunsSince(ctx context.Context, arg ListBotAut
 			&i.CostUsd,
 			&i.SourceRef,
 			&i.Details,
+			&i.ApprovalRequestID,
+			&i.ResumeContext,
 			&i.StartedAt,
 			&i.FinishedAt,
 			&i.CreatedAt,
@@ -835,7 +847,7 @@ SET status = ?, project_id = ?, task_id = ?, error = ?, hint = ?,
     cost_usd = ?, source_ref = ?, details = ?, finished_at = ?,
     updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, started_at, finished_at, created_at, updated_at
+RETURNING id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, approval_request_id, resume_context, started_at, finished_at, created_at, updated_at
 `
 
 type UpdateBotAutomationRunParams struct {
@@ -882,6 +894,8 @@ func (q *Queries) UpdateBotAutomationRun(ctx context.Context, arg UpdateBotAutom
 		&i.CostUsd,
 		&i.SourceRef,
 		&i.Details,
+		&i.ApprovalRequestID,
+		&i.ResumeContext,
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.CreatedAt,
@@ -924,4 +938,191 @@ func (q *Queries) UpdateBotAutomationRunTimes(ctx context.Context, arg UpdateBot
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const updateBotAutomationRunWaiting = `-- name: UpdateBotAutomationRunWaiting :one
+UPDATE bot_automation_runs
+SET status = ?, task_id = ?, approval_request_id = ?, resume_context = ?,
+    details = ?, error = '', hint = '', finished_at = NULL,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, approval_request_id, resume_context, started_at, finished_at, created_at, updated_at
+`
+
+type UpdateBotAutomationRunWaitingParams struct {
+	Status            string        `json:"status"`
+	TaskID            sql.NullInt64 `json:"task_id"`
+	ApprovalRequestID sql.NullInt64 `json:"approval_request_id"`
+	ResumeContext     string        `json:"resume_context"`
+	Details           string        `json:"details"`
+	ID                int64         `json:"id"`
+}
+
+func (q *Queries) UpdateBotAutomationRunWaiting(ctx context.Context, arg UpdateBotAutomationRunWaitingParams) (BotAutomationRun, error) {
+	row := q.db.QueryRowContext(ctx, updateBotAutomationRunWaiting,
+		arg.Status,
+		arg.TaskID,
+		arg.ApprovalRequestID,
+		arg.ResumeContext,
+		arg.Details,
+		arg.ID,
+	)
+	var i BotAutomationRun
+	err := row.Scan(
+		&i.ID,
+		&i.AutomationID,
+		&i.BotID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.ProjectID,
+		&i.TaskID,
+		&i.TriggerType,
+		&i.TriggerRef,
+		&i.IdempotencyKey,
+		&i.Status,
+		&i.Error,
+		&i.Hint,
+		&i.CostUsd,
+		&i.SourceRef,
+		&i.Details,
+		&i.ApprovalRequestID,
+		&i.ResumeContext,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const claimBotAutomationRunResume = `-- name: ClaimBotAutomationRunResume :one
+UPDATE bot_automation_runs
+SET status = 'running', updated_at = CURRENT_TIMESTAMP
+WHERE id = ? AND status = 'waiting_human'
+RETURNING id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, approval_request_id, resume_context, started_at, finished_at, created_at, updated_at
+`
+
+func (q *Queries) ClaimBotAutomationRunResume(ctx context.Context, id int64) (BotAutomationRun, error) {
+	row := q.db.QueryRowContext(ctx, claimBotAutomationRunResume, id)
+	var i BotAutomationRun
+	err := row.Scan(
+		&i.ID,
+		&i.AutomationID,
+		&i.BotID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.ProjectID,
+		&i.TaskID,
+		&i.TriggerType,
+		&i.TriggerRef,
+		&i.IdempotencyKey,
+		&i.Status,
+		&i.Error,
+		&i.Hint,
+		&i.CostUsd,
+		&i.SourceRef,
+		&i.Details,
+		&i.ApprovalRequestID,
+		&i.ResumeContext,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getBotAutomationRunByApprovalRequestID = `-- name: GetBotAutomationRunByApprovalRequestID :one
+SELECT id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, approval_request_id, resume_context, started_at, finished_at, created_at, updated_at FROM bot_automation_runs
+WHERE approval_request_id = ?
+ORDER BY id DESC
+LIMIT 1
+`
+
+func (q *Queries) GetBotAutomationRunByApprovalRequestID(ctx context.Context, approvalRequestID sql.NullInt64) (BotAutomationRun, error) {
+	row := q.db.QueryRowContext(ctx, getBotAutomationRunByApprovalRequestID, approvalRequestID)
+	var i BotAutomationRun
+	err := row.Scan(
+		&i.ID,
+		&i.AutomationID,
+		&i.BotID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.ProjectID,
+		&i.TaskID,
+		&i.TriggerType,
+		&i.TriggerRef,
+		&i.IdempotencyKey,
+		&i.Status,
+		&i.Error,
+		&i.Hint,
+		&i.CostUsd,
+		&i.SourceRef,
+		&i.Details,
+		&i.ApprovalRequestID,
+		&i.ResumeContext,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const listBotAutomationRunsByStatus = `-- name: ListBotAutomationRunsByStatus :many
+SELECT id, automation_id, bot_id, owner_type, owner_id, project_id, task_id, trigger_type, trigger_ref, idempotency_key, status, error, hint, cost_usd, source_ref, details, approval_request_id, resume_context, started_at, finished_at, created_at, updated_at FROM bot_automation_runs
+WHERE status = ?
+ORDER BY id ASC
+LIMIT ?
+`
+
+type ListBotAutomationRunsByStatusParams struct {
+	Status string `json:"status"`
+	Limit  int64  `json:"limit"`
+}
+
+func (q *Queries) ListBotAutomationRunsByStatus(ctx context.Context, arg ListBotAutomationRunsByStatusParams) ([]BotAutomationRun, error) {
+	rows, err := q.db.QueryContext(ctx, listBotAutomationRunsByStatus, arg.Status, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BotAutomationRun{}
+	for rows.Next() {
+		var i BotAutomationRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.AutomationID,
+			&i.BotID,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.ProjectID,
+			&i.TaskID,
+			&i.TriggerType,
+			&i.TriggerRef,
+			&i.IdempotencyKey,
+			&i.Status,
+			&i.Error,
+			&i.Hint,
+			&i.CostUsd,
+			&i.SourceRef,
+			&i.Details,
+			&i.ApprovalRequestID,
+			&i.ResumeContext,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

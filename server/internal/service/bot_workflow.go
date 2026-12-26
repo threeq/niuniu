@@ -1043,7 +1043,7 @@ func (e *wfExec) executeStepBody(step *BotWorkflowStep, key, prefix string, spec
 			idem = fmt.Sprintf("workflow:%d:%s", e.wfRun.ID, key)
 		}
 		stepIn.IdempotencyKey = idem
-		actionRes, aerr := e.s.executeAutomationAction(e.ctx, e.auto, e.owner, e.bot, e.projectID, e.run, renderedSpec, stepIn)
+		actionRes, aerr := e.s.executeAutomationAction(e.ctx, e.auto, e.owner, e.bot, e.projectID, e.run, renderedSpec, stepIn, 0)
 		if aerr != nil {
 			return res, aerr
 		}

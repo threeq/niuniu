@@ -14,6 +14,11 @@ SELECT * FROM agent_ask_user_requests
  WHERE workspace_id = ? AND status = 'pending'
  ORDER BY requested_at ASC;
 
+-- name: ListPendingAskUserRequests :many
+SELECT * FROM agent_ask_user_requests
+ WHERE status = 'pending'
+ ORDER BY requested_at ASC;
+
 -- name: MarkAskUserRequestAnswered :execrows
 UPDATE agent_ask_user_requests
    SET status = 'answered',
@@ -51,4 +56,5 @@ UPDATE agent_ask_user_requests
        decision_source = 'session_end',
        decided_at = CURRENT_TIMESTAMP
  WHERE status = 'pending'
+   AND kind NOT IN ('bot_automation_approval','bot_connector_approval','bot_tool_approval')
  RETURNING id, workspace_id;

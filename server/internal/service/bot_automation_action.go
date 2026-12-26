@@ -124,11 +124,89 @@ func (i *ExternalProxyConnectorInvoker) InvokeBotConnector(ctx context.Context, 
 	return BotAutomationConnectorResult{Output: json.RawMessage(out.Body), Details: details}, nil
 }
 
+const (
+	botAutomationApprovalKindIM        = "im_approval"
+	botAutomationApprovalKindConnector = "connector"
+
+	BotApprovalKindAutomation = "bot_automation_approval"
+)
+
+// botAutomationSuspension means the workflow node must pause until an approval
+// request is resolved. ActionSpec is the suspending node (including its
+// on_approve / on_reject branches) snapshotted into resume_context.
+type botAutomationSuspension struct {
+	ApprovalRequestID int64
+	ApprovalKind      string
+	Details           map[string]any
+	ActionSpec        *BotActionSpec
+}
+
 type botAutomationActionResult struct {
 	Task        *store.BotTask
 	Details     map[string]any
 	Waiting     bool
 	WorkflowRun *store.BotWorkflowRun
+	Suspension  *botAutomationSuspension
+}
+
+func mergeAutomationDetails(base, extra map[string]any) map[string]any {
+	out := make(map[string]any, len(base)+len(extra))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return out
+}
+
+// executeActionWithChain runs one action, following on_approve after a
+// successful node, until the workflow finishes or suspends on an approval.
+func (s *BotAutomationService) executeActionWithChain(
+	ctx context.Context,
+	auto store.BotAutomation,
+	owner OwnerRef,
+	bot store.Bot,
+	projectID int64,
+	run store.BotAutomationRun,
+	spec BotActionSpec,
+	in TriggerBotAutomationInput,
+	approvalRequestID int64,
+) (botAutomationActionResult, error) {
+	aggregated := botAutomationActionResult{}
+	current := &spec
+	currentApprovalID := approvalRequestID
+	for current != nil {
+		res, err := s.executeAutomationAction(ctx, auto, owner, bot, projectID, run, *current, in, currentApprovalID)
+		if err != nil {
+			if aggregated.Task == nil {
+				aggregated.Task = res.Task
+			}
+			aggregated.Details = mergeAutomationDetails(aggregated.Details, res.Details)
+			return aggregated, err
+		}
+		if res.Task != nil {
+			aggregated.Task = res.Task
+		}
+		if res.Waiting {
+			aggregated.Waiting = true
+		}
+		if res.WorkflowRun != nil {
+			aggregated.WorkflowRun = res.WorkflowRun
+		}
+		aggregated.Details = mergeAutomationDetails(aggregated.Details, res.Details)
+		if res.Suspension != nil {
+			cp := *current
+			res.Suspension.ActionSpec = &cp
+			res.Details = mergeAutomationDetails(aggregated.Details, res.Suspension.Details)
+			res.Suspension.Details = res.Details
+			res.Task = aggregated.Task
+			return res, nil
+		}
+		current = current.OnApprove
+		currentApprovalID = 0
+	}
+	return aggregated, nil
 }
 
 func (s *BotAutomationService) executeAutomationAction(
@@ -140,6 +218,7 @@ func (s *BotAutomationService) executeAutomationAction(
 	run store.BotAutomationRun,
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
+	approvalRequestID int64,
 ) (botAutomationActionResult, error) {
 	switch spec.Type {
 	case BotAutomationActionCreateTask:
@@ -156,7 +235,7 @@ func (s *BotAutomationService) executeAutomationAction(
 	case BotAutomationActionCallSOP:
 		return s.executeCallSOPAction(ctx, auto, owner, bot, projectID, run, spec, in)
 	case BotAutomationActionCallConnector:
-		return s.executeCallConnectorAction(ctx, auto, owner, bot, projectID, run, spec, in)
+		return s.executeCallConnectorAction(ctx, auto, owner, bot, projectID, run, spec, in, approvalRequestID)
 	case BotAutomationActionUpdateOpsDraft:
 		return s.executeUpdateOpsDraftAction(ctx, auto, owner, bot, projectID, run, spec, in)
 	case BotAutomationActionWorkflow:
@@ -402,7 +481,7 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 		"bot_id":            bot.ID,
 	}
 	reqID, err := s.approvals.CreatePendingRequest(ctx, mainWS.ID, owner.Type, owner.ID,
-		fmt.Sprintf("automation_run:%d", run.ID), "bot_automation_approval", metadata, questions)
+		fmt.Sprintf("automation_run:%d", run.ID), BotApprovalKindAutomation, metadata, questions)
 	if err != nil {
 		return botAutomationActionResult{}, err
 	}
@@ -417,10 +496,14 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 			ID:             reqID,
 			DecisionSource: sql.NullString{String: "automation_send_failed", Valid: true},
 		})
+		s.auditRunApproval(ctx, run, bot, BotAuditEventAutomationApprovalCancelled, BotAssetActorSystem,
+			"im_delivery", BotAuditOutcomeDenied, "approval card delivery failed",
+			map[string]any{"automation_id": auto.ID, "run_id": run.ID, "approval_request_id": reqID})
 		return botAutomationActionResult{}, sendErr
 	}
 	details := map[string]any{
 		"approval_request_id": reqID,
+		"approval_kind":       botAutomationApprovalKindIM,
 		"main_workspace_id":   mainWS.ID,
 		"channel_id":          target.ChannelID,
 		"chat_id":             target.ChatID,
@@ -430,7 +513,14 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 	for k, v := range templateDetailFields(tmplAsset) {
 		details[k] = v
 	}
-	return botAutomationActionResult{Details: details}, nil
+	return botAutomationActionResult{
+		Details: details,
+		Suspension: &botAutomationSuspension{
+			ApprovalRequestID: reqID,
+			ApprovalKind:      botAutomationApprovalKindIM,
+			Details:           details,
+		},
+	}, nil
 }
 
 // executeCallSOPAction resolves an active SOP asset (bot-scoped or matching
@@ -482,6 +572,7 @@ func (s *BotAutomationService) executeCallConnectorAction(
 	run store.BotAutomationRun,
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
+	approvalRequestID int64,
 ) (botAutomationActionResult, error) {
 	sourceType, _ := automationTriggerProvenance(run, in)
 	if s.policy != nil {
@@ -490,6 +581,7 @@ func (s *BotAutomationService) executeCallConnectorAction(
 			Operation: spec.Operation, Input: spec.Input, SourceType: sourceType,
 			TriggerRef: fmt.Sprintf("automation_run:%d", run.ID), RunID: run.ID,
 			IdempotencyKey: in.IdempotencyKey, Actor: BotAssetActorBot,
+			ApprovalRequestID: approvalRequestID,
 		})
 		if perr != nil {
 			if errors.Is(perr, ErrBotConnectorNotGranted) || errors.Is(perr, ErrBotConnectorOperationDenied) ||
@@ -501,7 +593,28 @@ func (s *BotAutomationService) executeCallConnectorAction(
 			return botAutomationActionResult{}, perr
 		}
 		if res.Status == BotPolicyStatusPendingApproval || res.Decision.RequiresApproval {
-			return botAutomationActionResult{}, fmt.Errorf("%w: approval request %d", ErrBotAutomationApprovalPending, res.Decision.ApprovalRequestID)
+			reqID := res.Decision.ApprovalRequestID
+			if reqID <= 0 {
+				return botAutomationActionResult{}, fmt.Errorf("%w: missing approval request id", ErrBotAutomationApprovalPending)
+			}
+			details := map[string]any{
+				"connector":           spec.Connector,
+				"operation":           spec.Operation,
+				"connector_kind":      res.Decision.binding.Kind,
+				"audit_event_id":      res.Decision.AuditEventID,
+				"approval_request_id": reqID,
+				"approval_kind":       botAutomationApprovalKindConnector,
+				"approval_state":      BotPolicyStatusPendingApproval,
+			}
+			s.notifyConnectorApprovalCard(ctx, auto, owner, bot, spec, reqID)
+			return botAutomationActionResult{
+				Details: details,
+				Suspension: &botAutomationSuspension{
+					ApprovalRequestID: reqID,
+					ApprovalKind:      botAutomationApprovalKindConnector,
+					Details:           details,
+				},
+			}, nil
 		}
 		details := map[string]any{
 			"connector":           spec.Connector,

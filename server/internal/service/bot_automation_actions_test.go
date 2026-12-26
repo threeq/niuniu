@@ -191,7 +191,8 @@ func TestBotAutomationAction_SendIMApprovalCard(t *testing.T) {
 
 	res, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{})
 	require.NoError(t, err)
-	assert.Equal(t, service.BotAutomationRunSuccess, res.Run.Status)
+	assert.Equal(t, service.BotAutomationRunWaitingHuman, res.Run.Status)
+	assert.True(t, res.Run.ApprovalRequestID.Valid)
 	require.Len(t, d.im.calls, 1)
 	require.Len(t, d.im.calls[0].Buttons, 2)
 	assert.Equal(t, "批准", d.im.calls[0].Buttons[0].Label)
@@ -219,13 +220,29 @@ func TestBotAutomationAction_SendIMApprovalCard(t *testing.T) {
 	assert.Contains(t, req.MetadataJson, `"automation_id"`)
 	assert.Contains(t, req.QuestionsJson, "是否发布 v1.2？")
 
-	// The existing ask-user decision path records approve/deny.
+	// The existing ask-user decision path records approve/deny and resumes the
+	// suspended run.
 	require.NoError(t, d.ask.Decide(e.ctx, reqID, service.AskUserDecision{
 		Answers: []service.AskUserAnswer{{Question: "是否发布 v1.2？", Labels: []string{"批准"}}},
 	}))
 	req, err = e.q.GetAskUserRequest(e.ctx, reqID)
 	require.NoError(t, err)
 	assert.Equal(t, "answered", req.Status)
+	runs, err = e.autos.ListRuns(e.ctx, e.owner1, bot.ID, auto.ID, service.BotAutomationRunListFilter{})
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	assert.Equal(t, service.BotAutomationRunSuccess, runs[0].Status)
+	assert.Contains(t, runs[0].Details, `"approval_decision":"approved"`)
+
+	// A second decision is rejected and does not re-run the workflow.
+	err = d.ask.Decide(e.ctx, reqID, service.AskUserDecision{
+		Answers: []service.AskUserAnswer{{Question: "是否发布 v1.2？", Labels: []string{"批准"}}},
+	})
+	assert.ErrorIs(t, err, service.ErrAskUserAlreadyDecided)
+	runs, err = e.autos.ListRuns(e.ctx, e.owner1, bot.ID, auto.ID, service.BotAutomationRunListFilter{})
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	assert.Equal(t, service.BotAutomationRunSuccess, runs[0].Status)
 
 	// Failed IM delivery cancels the pending approval request.
 	d.im.err = errors.New("push failed")
