@@ -91,7 +91,12 @@ export function BotFormDialog({
   const [defaultProjectId, setDefaultProjectId] = useState<number | null>(null);
   const [soulTouched, setSoulTouched] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteConfirmName, setDeleteConfirmName] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!deleteOpen) setDeleteConfirmName('');
+  }, [deleteOpen]);
 
   useEffect(() => {
     if (!open) return;
@@ -161,6 +166,8 @@ export function BotFormDialog({
 
   const projectOptions = useMemo(() => projects ?? [], [projects]);
   const busy = saving || createBot.isPending || updateBot.isPending || deleteBot.isPending;
+  const deleteConfirmMatches =
+    !!bot && deleteConfirmName.trim() !== '' && deleteConfirmName.trim() === bot.name.trim();
 
   const handleTemplateChange = (value: string) => {
     const next = botTemplateById(value);
@@ -265,7 +272,11 @@ export function BotFormDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-w-xl">
           <DialogHeader>
-            <DialogTitle>{t(isEdit ? 'form.editTitle' : 'form.createTitle')}</DialogTitle>
+            <DialogTitle>
+              {isEdit && bot
+                ? t('form.editTitleNamed', { name: bot.name })
+                : t('form.createTitle')}
+            </DialogTitle>
             <DialogDescription>{t('form.description')}</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -496,15 +507,28 @@ export function BotFormDialog({
             <AlertDialogTitle>{t('form.deleteConfirmTitle')}</AlertDialogTitle>
             <AlertDialogDescription>{t('form.deleteConfirmDesc')}</AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="bot-delete-confirm">
+              {t('form.deleteConfirmInputLabel', { name: bot?.name ?? '' })}
+            </Label>
+            <Input
+              id="bot-delete-confirm"
+              value={deleteConfirmName}
+              onChange={(e) => setDeleteConfirmName(e.target.value)}
+              placeholder={t('form.deleteConfirmInputPlaceholder', { name: bot?.name ?? '' })}
+              autoComplete="off"
+            />
+          </div>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleteBot.isPending}>
               {t('common:actions.cancel')}
             </AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={deleteBot.isPending}
+              disabled={deleteBot.isPending || !deleteConfirmMatches}
               onClick={(e) => {
                 e.preventDefault();
+                if (!deleteConfirmMatches) return;
                 void handleDelete();
               }}
             >
