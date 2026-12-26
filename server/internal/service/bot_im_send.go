@@ -293,6 +293,15 @@ func recordBotWorkspaceOriginBinding(ctx context.Context, db *store.DB, workspac
 	if workspaceID <= 0 || bindingID <= 0 {
 		return nil
 	}
+	// The main-conversation path stores a richer pending-origin payload in the
+	// same provenance column (task #24). Do not clobber it: the payload already
+	// carries the binding id, and losing it would break reply anchoring and task
+	// origin inheritance.
+	if _, ref, found, err := getBotWorkspaceProvenance(ctx, db, workspaceID); err == nil && found {
+		if _, ok := decodeIMOriginRef(strings.TrimSpace(ref)); ok {
+			return nil
+		}
+	}
 	return recordBotWorkspaceProvenance(ctx, db, workspaceID, BotAssetSourceExternalIM,
 		fmt.Sprintf("%s%d", botIMOriginBindingRefPrefix, bindingID))
 }
@@ -325,9 +334,14 @@ func (s *IMBotService) resolveBotIMOriginBinding(ctx context.Context, owner Owne
 	}
 	if bindingID <= 0 {
 		source, ref, found, perr := getBotWorkspaceProvenance(ctx, s.db, workspaceID)
-		if perr == nil && found && IsUntrustedBotAssetSource(source) && strings.HasPrefix(ref, botIMOriginBindingRefPrefix) {
-			if id, err := strconv.ParseInt(strings.TrimPrefix(ref, botIMOriginBindingRefPrefix), 10, 64); err == nil && id > 0 {
-				bindingID = id
+		if perr == nil && found && IsUntrustedBotAssetSource(source) {
+			ref = strings.TrimSpace(ref)
+			if strings.HasPrefix(ref, botIMOriginBindingRefPrefix) {
+				if id, err := strconv.ParseInt(strings.TrimPrefix(ref, botIMOriginBindingRefPrefix), 10, 64); err == nil && id > 0 {
+					bindingID = id
+				}
+			} else if origin, ok := decodeIMOriginRef(ref); ok && origin.BindingID > 0 {
+				bindingID = origin.BindingID
 			}
 		}
 	}

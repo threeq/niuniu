@@ -20,6 +20,15 @@
 | 停止自动化 | `POST /api/bots/:id/automations/stop-all` | 停用该 Bot 的全部自动化并从调度器注销，记录 `automation_stop_all` |
 | 紧急回滚 | `POST /api/bots/:id/emergency-rollback` `{"reason":"..."}`（可选 `asset_id` / `version`） | 未指定资产时回滚该 Bot 所有 Bot 作者的最新自修改版本到上一非 Bot 版本；同时暂停 Bot、停止自动化；历史版本保留 |
 
+## IM 收敛后的安全边界（#22–#28）
+
+- IM 内容一律视为不可信外部数据：observe 上下文写入 `bot_observe_messages`（`trust_level=untrusted`），注入时使用 `<observe_context trust="untrusted">` 围栏并转义；`source_type` 由服务端根据真实来源判定，模型自报的 `source_type` 不能降级外部来源，外部内容触发的配置修改/主动发送进入 pending 审批。
+- 入站准入 fail-closed：Owner 身份永远允许；非 Owner 必须在绑定 allowlist；空名单=仅 Owner，不支持通配符；未授权消息不进入 Bot 逻辑并记 `im_inbound` denied 审计。
+- 多 Bot 群禁止非 notify 绑定的 `trigger_mode=always`；Bot 消息默认不触发其他 Bot（防互回循环）。
+- 主动发送只能发到本 Bot 的 active 绑定；跨 Bot / 跨 Owner / 未绑定 / 禁用目标拒绝并审计（`im_send_denied` / `im_send_failed` / `im_send_rate_limited`）；发送前对凭据形态内容脱敏。凭据只存 `im_bot_channels` 密文，任何响应/审计/日志不回显。
+- 可审计事件：`im_inbound`（allowed/denied，含 binding/purpose/trigger/allowlist_result）、`outbox` `outbound_send` / `outbound_failed`、`observe_observed` / `observe_ignored` / `observe_responded`、`approval_callback`、`im_send_*`、`chat_binding_create/update/delete`。
+- 相关测试：`server/internal/service/imbot_convergence_e2e_test.go`、`imbot_bot_first_test.go`、`bot_observe_test.go`、`bot_im_send_test.go`、`bot_automation_im_test.go`、`server/internal/api/bot_im_convergence_e2e_test.go`、`bot_im_send_e2e_test.go`、`bot_first_im_e2e_test.go`。
+
 ## 排查与处置建议
 
 1. 先看 `evaluation.health` 与 `alerts`：`kill_switch_active`、`approval_bypass_attempts`、`sensitive_target_attempt` 为 `critical`。

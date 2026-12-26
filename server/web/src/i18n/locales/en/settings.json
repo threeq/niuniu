@@ -668,7 +668,7 @@
     "noBots": "No bots yet. Create one to connect an IM.",
     "loading": "Loading…",
     "addBot": "New connection",
-    "addBotDesc": "Channel credentials are submitted through a secure entry link — never in this dialog. Pick a project to run the guided setup in, then start it.",
+    "addBotDesc": "Credentials are entered on a secure one-time link page — never in this dialog. Pick a platform and name to generate the link, then submit credentials there (WeChat uses QR scan).",
     "addBotProjectHint": "This only chooses where the setup wizard runs. The connection is owner-level and belongs to no project; bind chats to Bots in each Bot's Connections / IM page.",
     "onboardingProject": "Run wizard in project",
     "startOnboarding": "Start setup",
@@ -753,7 +753,12 @@
       "auto": "Automatic"
     },
     "intakeModeAutoHint": "Unmatched group messages and background findings go to the review queue; matched ones run within the daily cap.",
-    "intakeModeTitle": "Response mode"
+    "intakeModeTitle": "Response mode",
+    "addBotChannelHint": "Channel connections belong to the Owner and can be shared by multiple Bots. After creating one, approve chats and bind Bots in each Bot detail → Connections / IM.",
+    "onboardingPlatform": "Platform",
+    "onboardingChannelName": "Connection name",
+    "onboardingChannelNamePlaceholder": "e.g. Engineering Lark bot",
+    "onboardingMode": "Connection mode"
   },
   "orchestration": {
     "title": "Orchestration Cost Guardrails",

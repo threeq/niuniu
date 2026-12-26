@@ -1,85 +1,31 @@
-import { api, apiFetch, ApiError } from '@/lib/api';
+import { api, apiFetch } from '@/lib/api';
 import type {
   ImBotChannel,
   ImBotChat,
-  ImBotBot,
   ImBotPendingChat,
   ImBotChannelType,
   ImBotConnectionMode,
   ImBotChannelStatus,
-  CreateImBotChannelBody,
-  UpdateImBotChannelBody,
 } from '@/types/imbot';
 import { normalizeImBotPendingChat } from '@/types/imbot';
 
-// REST wrapper for the project-scoped IM Bot endpoints. Every path is prefixed
-// with /projects/${pid}/imbot/... (api.ts already prepends /api).
+// REST wrapper for the Bot-first IM surface. Legacy project-scoped IM
+// configuration is retired: only the two read-only project compatibility reads
+// (`listChannels`, `listChats`) remain for the project settings migration hint.
+// Owner-level channel connections live under /api/imbot/channels and per-chat
+// bindings under /api/bots/:id/im/bindings.
 export const imbotApi = {
+  // Read-only compatibility (GET /api/projects/:id/imbot/channels).
   listChannels: (pid: number): Promise<ImBotChannel[]> =>
     api
       .get<{ items: ImBotChannel[] }>(`/projects/${pid}/imbot/channels`)
       .then((r) => r.items ?? []),
 
-  createChannel: (pid: number, body: CreateImBotChannelBody): Promise<ImBotChannel> =>
-    api.post<ImBotChannel>(`/projects/${pid}/imbot/channels`, body),
-
-  updateChannel: (pid: number, id: number, body: UpdateImBotChannelBody): Promise<ImBotChannel> =>
-    api.patch<ImBotChannel>(`/projects/${pid}/imbot/channels/${id}`, body),
-
-  deleteChannel: (pid: number, id: number): Promise<void> =>
-    api.delete<void>(`/projects/${pid}/imbot/channels/${id}`),
-
-  testChannel: (pid: number, id: number): Promise<{ ok: boolean }> =>
-    api.post<{ ok: boolean }>(`/projects/${pid}/imbot/channels/${id}/test`),
-
-  addChat: (pid: number, channelId: number, chatExtId: string, chatName: string): Promise<ImBotChat> =>
-    api.post<ImBotChat>(`/projects/${pid}/imbot/channels/${channelId}/chats`, {
-      chat_ext_id: chatExtId,
-      chat_name: chatName,
-    }),
-
+  // Read-only compatibility (GET /api/projects/:id/imbot/chats).
   listChats: (pid: number): Promise<ImBotChat[]> =>
     api
       .get<{ items: ImBotChat[] }>(`/projects/${pid}/imbot/chats`)
       .then((r) => r.items ?? []),
-
-  approveChat: (pid: number, chatId: number): Promise<ImBotChat> =>
-    api.post<ImBotChat>(`/projects/${pid}/imbot/chats/${chatId}/approve`),
-
-  patchChat: (
-    pid: number,
-    chatId: number,
-    body: {
-      bind_mode?: string;
-      agent_mode?: string;
-      intake_mode?: string;
-      pinned_issue_id?: number | null;
-      active_issue_id?: number | null;
-      status?: string;
-    },
-  ): Promise<ImBotChat> => api.patch<ImBotChat>(`/projects/${pid}/imbot/chats/${chatId}`, body),
-
-  deleteChat: (pid: number, chatId: number): Promise<void> =>
-    api.delete<void>(`/projects/${pid}/imbot/chats/${chatId}`),
-
-  // Minimal issue list for the third-layer "pin a chat to a task" picker
-  // (GET /api/projects/:id/issues returns the full issue objects; we only use
-  // id + title). Kept here so the imbot UI has a single import surface.
-  listProjectIssues: (pid: number): Promise<{ id: number; title: string }[]> =>
-    api.get<{ id: number; title: string }[]>(`/projects/${pid}/issues`),
-
-  // Onboarding: start an AI-guided channel setup conversation. Returns the
-  // issue and workspace IDs for the guidance session.
-  // POST /api/projects/:pid/imbot/onboarding → 201 { issue_id, workspace_id }
-  startOnboarding: (pid: number): Promise<{ issue_id: number; workspace_id: number }> =>
-    api.post<{ issue_id: number; workspace_id: number }>(`/projects/${pid}/imbot/onboarding`),
-
-  // WeChat direct connect: mint a one-time QR-onboarding link for a project and
-  // return its root-relative path, so the settings UI can jump straight to the
-  // scan page (same secure token flow the assistant uses, without the chat step).
-  // POST /api/projects/:pid/imbot/wechat-link → { url }
-  issueWechatLink: (pid: number, name?: string): Promise<{ url: string }> =>
-    api.post<{ url: string }>(`/projects/${pid}/imbot/wechat-link`, name ? { name } : {}),
 
   // Onboarding info — public, token-authed (not project-scoped).
   // GET /api/imbot/onboarding/:token/info → 200 { platform, channel_name, connection_mode }
@@ -118,23 +64,8 @@ export const imbotApi = {
 };
 
 // ---------------------------------------------------------------------------
-// Owner-level channel connections + chat requests.
-//
-// The Bot-first contract introduced /api/imbot/channels and
-// /api/imbot/chat-requests; older servers only expose the equivalent
-// /api/imbot/bots and /api/imbot/pending-chats routes. Each group detects once
-// which route answers and keeps using it, so the UI works against both.
+// Owner-level channel connections + chat requests (Bot-first contract).
 // ---------------------------------------------------------------------------
-type OwnerChannelRouteStyle = 'channels' | 'bots';
-type ChatRequestRouteStyle = 'requests' | 'legacy';
-
-let ownerChannelRouteStyle: OwnerChannelRouteStyle | null = null;
-let chatRequestRouteStyle: ChatRequestRouteStyle | null = null;
-
-function isMissingRouteError(err: unknown): boolean {
-  return err instanceof ApiError && (err.status === 404 || err.status === 405);
-}
-
 function ownerParams(owner?: string): Record<string, string> | undefined {
   return owner ? { owner } : undefined;
 }
@@ -201,31 +132,11 @@ async function ownerChannelRequest<T>(
   init: Omit<RequestInit, 'method'> & { method: string },
   owner?: string,
 ): Promise<T> {
-  const attempt = (style: OwnerChannelRouteStyle) =>
-    apiFetch<T>(`/imbot/${style === 'channels' ? 'channels' : 'bots'}${suffix}`, {
-      ...init,
-      params: ownerParams(owner),
-      suppressError: true,
-    });
-
-  if (ownerChannelRouteStyle) {
-    try {
-      return await attempt(ownerChannelRouteStyle);
-    } catch (err) {
-      if (ownerChannelRouteStyle !== 'channels' || !isMissingRouteError(err)) throw err;
-      ownerChannelRouteStyle = 'bots';
-      return attempt('bots');
-    }
-  }
-  try {
-    const result = await attempt('channels');
-    ownerChannelRouteStyle = 'channels';
-    return result;
-  } catch (err) {
-    if (!isMissingRouteError(err)) throw err;
-    ownerChannelRouteStyle = 'bots';
-    return attempt('bots');
-  }
+  return apiFetch<T>(`/imbot/channels${suffix}`, {
+    ...init,
+    params: ownerParams(owner),
+    suppressError: true,
+  });
 }
 
 async function chatRequestRequest<T>(
@@ -233,67 +144,11 @@ async function chatRequestRequest<T>(
   init: Omit<RequestInit, 'method'> & { method: string },
   owner?: string,
 ): Promise<T> {
-  const attempt = (style: ChatRequestRouteStyle) =>
-    style === 'requests'
-      ? apiFetch<T>(`/imbot/chat-requests${suffix}`, {
-          ...init,
-          params: ownerParams(owner),
-          suppressError: true,
-        })
-      : legacyChatRequestRequest<T>(suffix, init, owner);
-
-  if (chatRequestRouteStyle) {
-    try {
-      return await attempt(chatRequestRouteStyle);
-    } catch (err) {
-      if (chatRequestRouteStyle !== 'requests' || !isMissingRouteError(err)) throw err;
-      chatRequestRouteStyle = 'legacy';
-      return attempt('legacy');
-    }
-  }
-  try {
-    const result = await attempt('requests');
-    chatRequestRouteStyle = 'requests';
-    return result;
-  } catch (err) {
-    if (!isMissingRouteError(err)) throw err;
-    chatRequestRouteStyle = 'legacy';
-    return attempt('legacy');
-  }
-}
-
-// Legacy fallback adapts the new chat-request paths onto the old pending-chat
-// / chats endpoints so the same UI still works against the older backend.
-function legacyChatRequestRequest<T>(
-  suffix: string,
-  init: Omit<RequestInit, 'method'> & { method: string },
-  owner?: string,
-): Promise<T> {
-  const isList = suffix === '' && init.method === 'GET';
-  if (isList) {
-    return apiFetch<T>(`/imbot/pending-chats`, {
-      ...init,
-      params: ownerParams(owner),
-      suppressError: true,
-    });
-  }
-  const approveMatch = /^\/(\d+)\/approve$/.exec(suffix);
-  if (approveMatch) {
-    const body = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
-    return apiFetch<T>(`/imbot/chats/${approveMatch[1]}/approve`, {
-      method: 'POST',
-      body: JSON.stringify({ project_id: body.default_project_id ?? body.project_id }),
-      suppressError: true,
-    });
-  }
-  const rejectMatch = /^\/(\d+)\/reject$/.exec(suffix);
-  if (rejectMatch) {
-    return apiFetch<T>(`/imbot/chats/${rejectMatch[1]}`, {
-      method: 'DELETE',
-      suppressError: true,
-    });
-  }
-  return apiFetch<T>(`/imbot/chat-requests${suffix}`, { ...init, suppressError: true });
+  return apiFetch<T>(`/imbot/chat-requests${suffix}`, {
+    ...init,
+    params: ownerParams(owner),
+    suppressError: true,
+  });
 }
 
 export interface OwnerChannelCreateInput {
@@ -302,7 +157,6 @@ export interface OwnerChannelCreateInput {
   connection_mode?: ImBotConnectionMode;
   webhook_secret?: string;
   credential?: Record<string, unknown>;
-  project_id?: number;
   owner?: string;
 }
 
@@ -335,14 +189,20 @@ export interface ChatRequestApproveResult {
   legacyFallback: boolean;
 }
 
-// ---------------------------------------------------------------------------
-// Owner-level "shared bot" REST wrapper (design 2026-07-08). These endpoints are
-// NOT project-scoped: they list/route across every bot the current owner owns.
-// (api.ts already prepends /api.)
-// ---------------------------------------------------------------------------
+export interface OwnerOnboardingTokenResponse {
+  id: number;
+  token: string;
+  url: string;
+  scope: string;
+  platform: string;
+  channel_name: string;
+  connection_mode: string;
+  expires_at: string;
+}
+
 export const imbotOwnerApi = {
-  // GET /api/imbot/channels (new) → legacy GET /api/imbot/bots. Owner-level
-  // channel connections; supports multiple connections of the same type.
+  // GET /api/imbot/channels — Owner-level channel connections; multiple
+  // connections of the same type are allowed.
   listChannels: async (owner?: string): Promise<ImBotChannel[]> => {
     const raw = await ownerChannelRequest<unknown>('', { method: 'GET' }, owner);
     return itemsFromPayload<Record<string, unknown>>(
@@ -351,13 +211,10 @@ export const imbotOwnerApi = {
   },
 
   createChannel: async (input: OwnerChannelCreateInput): Promise<ImBotChannel> => {
-    const { owner, project_id, ...rest } = input;
+    const { owner, ...rest } = input;
     const raw = await ownerChannelRequest<Record<string, unknown>>(
       '',
-      {
-        method: 'POST',
-        body: JSON.stringify(project_id != null ? { ...rest, project_id } : rest),
-      },
+      { method: 'POST', body: JSON.stringify(rest) },
       owner,
     );
     return normalizeOwnerChannel(raw as Partial<ImBotChannel> & Record<string, unknown>);
@@ -368,37 +225,11 @@ export const imbotOwnerApi = {
     input: OwnerChannelUpdateInput,
   ): Promise<ImBotChannel> => {
     const { owner, ...rest } = input;
-    const attempt = (style: OwnerChannelRouteStyle) =>
-      apiFetch<Record<string, unknown>>(
-        `/imbot/${style === 'channels' ? 'channels' : 'bots'}/${id}`,
-        {
-          method: style === 'channels' ? 'PATCH' : 'PUT',
-          body: JSON.stringify(rest),
-          params: ownerParams(owner),
-          suppressError: true,
-        },
-      );
-    let raw: Record<string, unknown>;
-    if (ownerChannelRouteStyle === 'channels') {
-      try {
-        raw = await attempt('channels');
-      } catch (err) {
-        if (!isMissingRouteError(err)) throw err;
-        ownerChannelRouteStyle = 'bots';
-        raw = await attempt('bots');
-      }
-    } else if (ownerChannelRouteStyle === 'bots') {
-      raw = await attempt('bots');
-    } else {
-      try {
-        raw = await attempt('channels');
-        ownerChannelRouteStyle = 'channels';
-      } catch (err) {
-        if (!isMissingRouteError(err)) throw err;
-        ownerChannelRouteStyle = 'bots';
-        raw = await attempt('bots');
-      }
-    }
+    const raw = await ownerChannelRequest<Record<string, unknown>>(
+      `/${id}`,
+      { method: 'PATCH', body: JSON.stringify(rest) },
+      owner,
+    );
     return normalizeOwnerChannel(raw as Partial<ImBotChannel> & Record<string, unknown>);
   },
 
@@ -409,7 +240,25 @@ export const imbotOwnerApi = {
   testChannel: async (id: number, owner?: string): Promise<{ ok: boolean }> =>
     ownerChannelRequest<{ ok: boolean }>(`/${id}/test`, { method: 'POST' }, owner),
 
-  // GET /api/imbot/chat-requests (new) → legacy GET /api/imbot/pending-chats.
+  // POST /api/imbot/onboarding-tokens — Owner-scoped one-time credential entry
+  // link (no project required). Returns the raw token/URL exactly once.
+  createOnboardingToken: async (input: {
+    platform: ImBotChannelType;
+    channel_name: string;
+    connection_mode?: ImBotConnectionMode;
+    bot_id?: number;
+    owner?: string;
+  }): Promise<OwnerOnboardingTokenResponse> => {
+    const { owner, ...body } = input;
+    return apiFetch<OwnerOnboardingTokenResponse>(`/imbot/onboarding-tokens`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      params: ownerParams(owner),
+      suppressError: true,
+    });
+  },
+
+  // GET /api/imbot/chat-requests
   listChatRequests: async (owner?: string): Promise<ImBotPendingChat[]> => {
     const raw = await chatRequestRequest<unknown>('', { method: 'GET' }, owner);
     return itemsFromPayload<ImBotPendingChat>(
@@ -417,121 +266,24 @@ export const imbotOwnerApi = {
     ).map(normalizeImBotPendingChat);
   },
 
-  // POST /api/imbot/chat-requests/:id/approve (new) → legacy
-  // POST /api/imbot/chats/:id/approve { project_id }.
+  // POST /api/imbot/chat-requests/:id/approve — approves the request and creates
+  // a Bot binding.
   approveChatRequest: async (
     id: number,
     input: ChatRequestApproveInput,
   ): Promise<ChatRequestApproveResult> => {
     const { owner, ...body } = input;
-    const beforeStyle = chatRequestRouteStyle;
-    const attemptNew = () =>
-      apiFetch<ImBotChat>(`/imbot/chat-requests/${id}/approve`, {
-        method: 'POST',
-        body: JSON.stringify(body),
-        params: ownerParams(owner),
-        suppressError: true,
-      });
-    const attemptLegacy = () =>
-      apiFetch<ImBotChat>(`/imbot/chats/${id}/approve`, {
-        method: 'POST',
-        body: JSON.stringify({ project_id: body.default_project_id }),
-        suppressError: true,
-      });
-
-    let usedLegacy = chatRequestRouteStyle === 'legacy';
-    let chat: ImBotChat | undefined;
-    if (chatRequestRouteStyle === 'requests') {
-      try {
-        chat = await attemptNew();
-      } catch (err) {
-        if (!isMissingRouteError(err)) throw err;
-        chatRequestRouteStyle = 'legacy';
-        usedLegacy = true;
-        chat = await attemptLegacy();
-      }
-    } else if (chatRequestRouteStyle === 'legacy') {
-      chat = await attemptLegacy();
-    } else {
-      try {
-        chat = await attemptNew();
-        chatRequestRouteStyle = 'requests';
-      } catch (err) {
-        if (!isMissingRouteError(err)) throw err;
-        chatRequestRouteStyle = 'legacy';
-        usedLegacy = true;
-        chat = await attemptLegacy();
-      }
-    }
-    // Any fallback into legacy (including a style already detected) must be
-    // reported so callers can create the Bot binding that the old endpoint does
-    // not know about.
-    if (beforeStyle === 'legacy') usedLegacy = true;
-    return { chat, legacyFallback: usedLegacy };
+    const raw = await apiFetch<Record<string, unknown>>(`/imbot/chat-requests/${id}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      params: ownerParams(owner),
+      suppressError: true,
+    });
+    return { chat: raw as unknown as ImBotChat, legacyFallback: false };
   },
 
-  // POST /api/imbot/chat-requests/:id/reject (new) → legacy DELETE
-  // /api/imbot/chats/:id.
+  // POST /api/imbot/chat-requests/:id/reject
   rejectChatRequest: async (id: number, owner?: string): Promise<void> => {
     await chatRequestRequest<void>(`/${id}/reject`, { method: 'POST', body: JSON.stringify({}) }, owner);
   },
-
-  // GET /api/imbot/bots → the bots visible to the caller. With no ?owner= the
-  // backend aggregates by role (global admin: every owner; org admin: personal +
-  // administered orgs; member: personal only) and stamps each bot with its owner,
-  // so the settings page can group them. Pass owner ("user:<id>" / "org:<slug|id>")
-  // only to scope to exactly one owner, e.g. from an org detail view.
-  listBots: (owner?: string): Promise<ImBotBot[]> =>
-    api
-      .get<{ items: ImBotBot[] }>(`/imbot/bots`, owner ? { params: { owner } } : undefined)
-      .then((r) => r.items ?? []),
-
-  // PUT /api/imbot/bots/:id → update a bot; here used to rename it. Only the
-  // name is sent; the backend preserves every other field (incl. the webhook
-  // secret) on empty (see service.UpdateChannel preserve-on-empty contract).
-  updateBot: (id: number, name: string): Promise<ImBotBot> =>
-    api.put<ImBotBot>(`/imbot/bots/${id}`, { name }),
-
-  // POST /api/imbot/bots/:id/test → probe connectivity for one bot.
-  testBot: (id: number): Promise<{ ok: boolean }> =>
-    api.post<{ ok: boolean }>(`/imbot/bots/${id}/test`),
-
-  // GET /api/imbot/pending-chats → chats awaiting approval + routing, same
-  // role-based scope as listBots.
-  listPendingChats: (owner?: string): Promise<ImBotPendingChat[]> =>
-    api
-      .get<{ items: ImBotPendingChat[] }>(
-        `/imbot/pending-chats`,
-        owner ? { params: { owner } } : undefined,
-      )
-      .then((r) => (r.items ?? []).map(normalizeImBotPendingChat)),
-
-  // POST /api/imbot/chats/:chatid/approve { project_id } → approve + route to a project.
-  approveChat: (chatId: number, projectId: number): Promise<ImBotChat> =>
-    api.post<ImBotChat>(`/imbot/chats/${chatId}/approve`, { project_id: projectId }),
-
-  // POST /api/imbot/chats/:chatid/reassign { project_id } → move an active chat to another project.
-  reassignChat: (chatId: number, projectId: number): Promise<ImBotChat> =>
-    api.post<ImBotChat>(`/imbot/chats/${chatId}/reassign`, { project_id: projectId }),
-
-  // GET /api/imbot/chats → active chat->project bindings, same scope as listBots.
-  listChats: (owner?: string): Promise<ImBotPendingChat[]> =>
-    api
-      .get<{ items: ImBotPendingChat[] }>(
-        `/imbot/chats`,
-        owner ? { params: { owner } } : undefined,
-      )
-      .then((r) => (r.items ?? []).map(normalizeImBotPendingChat)),
-
-  // PATCH /api/imbot/chats/:chatid → owner-level routing edit (bind mode / pinned
-  // issue / agent mode). The project-scoped imbotApi.patchChat needs a project in
-  // the path; this one derives authorization from the chat's own bot instead, so it
-  // works from the cross-owner settings page.
-  patchChatOwner: (
-    chatId: number,
-    body: { bind_mode?: string; agent_mode?: string; pinned_issue_id?: number | null },
-  ): Promise<ImBotChat> => api.patch<ImBotChat>(`/imbot/chats/${chatId}`, body),
-
-  // DELETE /api/imbot/chats/:chatid → remove a chat->project binding (unpair).
-  deleteChat: (chatId: number): Promise<void> => api.delete<void>(`/imbot/chats/${chatId}`),
 };

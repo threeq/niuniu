@@ -1,9 +1,10 @@
-// IM Bot management REST endpoints (Epic #555). All routes live under
-// /api/projects/:id/imbot/... and are project-scoped + authz-gated: List/read
-// requires CanAccessProject; every mutation additionally requires
-// EnsureOwnerWritable (the project is the natural ownership boundary, so no
-// separate owner filter is needed). Credentials are write-only over the API —
-// they go in on create/update and are never echoed back in a DTO.
+// IM Bot management REST endpoints (Epic #555). Bot-first convergence (task
+// #28) retired the project-scoped configuration/routing surface: only the two
+// read-only project compatibility endpoints (ListChannels/ListChats) remain
+// registered there; mutations return PROJECT_IM_API_DEPRECATED with migration
+// guidance. Owner-level channels, chat requests, Bot bindings and Owner/Bot
+// onboarding tokens live in bot_im.go / bot_binding.go. Credentials are
+// write-only over the API and are never echoed back in a DTO.
 package api
 
 import (

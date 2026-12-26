@@ -108,6 +108,13 @@ func (e *transferEnv) channel(t *testing.T, owner service.OwnerRef, name string)
 		ConnectionMode: "stream", CredentialEnc: "", WebhookSecret: "", Status: "active",
 	})
 	require.NoError(t, err)
+	// Bot-first admission is fail-closed: an empty allowlist admits only the
+	// Owner's own IM identity. Mark the fixture actors as Owner identities so
+	// these transfer tests keep exercising routing/reply behaviour.
+	err = e.q.SetIMBotChannelOwnerActor(e.ctx, store.SetIMBotChannelOwnerActorParams{
+		OwnerActorID: "u1,u_alice,u_a,u_b,u_inh", ID: ch.ID,
+	})
+	require.NoError(t, err)
 	return ch
 }
 

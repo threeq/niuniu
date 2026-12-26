@@ -16,7 +16,7 @@
 | 记忆 | `bot_memories`、`bot_memory_versions` | `scope`: `bot` / `project` / `user` / `run`；`trust_level`: `trusted` / `untrusted`；敏感值拒绝写入，只允许凭据引用；提权/提示注入内容拒绝写入 |
 | 运营层资产 | `bot_assets`、`bot_asset_versions` | `soul_learned` / `skill` / `sop` / `working_policy` / `prompt_template` / `automation_draft` / `ops_config`；`soul_core` 锁定且仅 Owner 可编辑 |
 | 自动化 | `bot_automations`、`bot_automation_runs` | 定时 / 事件 / Webhook / 手动触发；幂等键、频率/并发/预算限制 |
-| IM 绑定 | `bot_chat_bindings` | 复用现有 `im_bot_channels`；`purpose`: `main` / `task` / `notify` |
+| IM 绑定 | `bot_chat_bindings`、`bot_chat_requests`、`bot_observe_configs`、`bot_observe_messages`、`im_bot_channel_capabilities` | 渠道连接归 Owner（`im_bot_channels`），绑定归 Bot；`purpose`: `main` / `task` / `observe` / `notify`；`reply_policy`: `final_only` / `progress_and_final` / `none` |
 | Connector | `bot_connectors` | `kind`: `integration` / `mcp` / `credential_proxy`；仅存 `credential_ref` 引用与最小权限操作白名单 |
 | 安全控制 | `bot_safety_controls` | Owner 级 Kill switch（覆盖该 Owner 全部 Bot / 自动化） |
 | 审计 | `bot_audit_events` | 只追加（UPDATE 恒定拒绝；Bot 存在时 DELETE 拒绝），所有变更与拒绝尝试均记录 |
@@ -97,13 +97,68 @@ Ops Bot 相关表与入口已硬删除（`ops_bots` 等五张表与 `im_bot_chat
   - 查询 / 恢复：`GET /api/bots/:id/workflow-runs`、`GET /api/bots/:id/workflow-runs/:workflowRunId`、`POST /api/bots/:id/workflow-runs/:workflowRunId/resume`（body 可带 `force` / `event` / `resume_token` / `payload`）；便捷入口 `GET /api/bots/:id/automations/:automationId/runs/:runId/workflow` 与 `POST .../runs/:runId/resume`。等待/重试期间自动化 run 保持 `running`，到期后可由恢复接口或后台 `ResumeDueWorkflows` 推进。
   - 幂等与安全：已成功 / 跳过的步骤在恢复时不会重复执行；步骤级 `idempotency_key` 原样传给 Connector / Tool 调用；恢复前重新校验 Bot 状态与 Owner Kill switch，暂停或命中 Kill switch 时阻断并记审计。
 
-### 2.7 IM 绑定
+### 2.7 IM 绑定（Bot-first 模型）
 
-- 绑定管理：`/api/bots/:id/bindings`。用途：`main`（消息进入主对话）、`task`（按规则创建任务）、`notify`（只推送进展 / 审批 / 结果）。
-- 绑定可配置默认项目、allowlist（未授权 actor 消息被拒绝并推送权限提示 + 审计）、启停；重复绑定返回 `409 BOT_CHAT_BINDING_DUPLICATE`；不能绑定到其他 Owner 的渠道（`403 FORBIDDEN`）。
-- 入站项目解析顺序：显式指定（事件 metadata 或 `/project` 命令）→ 绑定默认项目 → Bot 默认项目 → 澄清；未通过 allowlist 的审批回调不会改变请求状态。
-- 审批卡片复用现有 ask-user 回调；跨 Owner 或其他 Bot 的审批 / 权限请求不可被本 Bot 绑定决定。
-- 凭据只存在 `im_bot_channels`，绑定接口与响应不回显渠道密钥。
+IM 接入已收敛为 Bot 第一公民：**渠道连接归 Owner，会话绑定归 Bot，项目只是默认上下文**。旧项目级 IM 的写入口已下线（见 §2.7.7 迁移与下线）。
+
+#### 2.7.1 Owner 级渠道连接
+
+- 接口：`GET/POST /api/imbot/channels`、`GET/PATCH/PUT/DELETE /api/imbot/channels/:cid`、`POST /api/imbot/channels/:cid/test|enable|disable`。
+- 同一 Owner 可创建多条同类型连接（例如两个飞书自建应用），可作为不同 Bot 的入口；一条连接可被多个 Bot 绑定到不同 chat/thread。
+- 凭据只以密文存于 `im_bot_channels.credential_enc`，所有 DTO / 列表 / 审计 / 日志都不回显明文；绑定接口也不能回显。
+- `owner_actor_id` 记录 Owner 本人在各平台的 IM actor 身份（审批/配对时写入），用于白名单 fail-closed 下 Owner 永远放行。
+- 安全录入：`POST /api/imbot/onboarding-tokens`（Owner 作用域，必填 `platform`/`channel_name`，可选 `connection_mode`）或 `POST /api/bots/:id/im/onboarding-tokens`（Bot 作用域）生成 15 分钟一次性链接（原始 token 仅返回一次，列表不返回）；用户在 `/imbot/onboarding/:token` 提交凭据（微信为扫码），提交成功自动创建 Owner 级渠道，不回显任何凭据值。`GET /api/imbot/onboarding/:token/info` 只读 token 元数据；`DELETE /api/imbot/onboarding-tokens/:tokenId` 撤销未使用 token。
+
+#### 2.7.2 Bot 会话绑定
+
+- 接口：`GET/POST/PATCH/DELETE /api/bots/:id/im/bindings`（兼容别名 `/api/bots/:id/bindings`）。
+- 字段：`channel_id`、`external_chat_id`、`external_thread_id`、`purpose`、`trigger_mode`、`reply_policy`、`default_project_id`、`allowlist`、`status`（`pending|active|disabled`，与 `enabled` 同步）、`external_chat_name`、`external_chat_type`（`p2p|group`）、`last_message_at`、`paired_by`、`paired_at`、`owner_actor_id`。
+- `purpose`：`main`（进入 Bot 主对话，回复只回来源 chat/thread，不再广播）、`task`（创建 Bot 任务，`metadata.im_origin` 记录来源与 reply_policy 快照）、`observe`（群观察者，见 §2.7.4）、`notify`（只接收主动推送/审批/结果通知，可多个，忽略普通入站消息）。
+- 约束：同一 `bot+channel+chat+thread` 仅一条 active 非 notify 绑定，重复返回 `409 BOT_CHAT_BINDING_DUPLICATE`；不能绑定其他 Owner 的渠道（`403 FORBIDDEN`）。
+- 入站项目解析顺序：显式指定（事件 metadata 或 `/project` 命令）→ 绑定 `default_project_id` → Bot 默认项目 → 澄清卡片。
+
+#### 2.7.3 多 Bot 群规则、白名单 fail-closed 与 pending 审批
+
+- **多 Bot 同群**（同一外部 chat 上存在多个 Bot 的绑定，可经同一连接的不同 chat 或多个连接/应用）：所有非 notify 绑定只允许 `trigger_mode=mention|observe`，`always` 被拒绝（`409 BOT_CHAT_BINDING_MULTI_BOT_ALWAYS`）；单 Bot 私聊/群可用 `always|mention`。只有被 @ 的（该连接对应的）Bot 立即响应；未 @ 消息交给 observe 管线（平台支持时）或静默；@ 其他 Bot 不触发本 Bot；微信等无结构化 mention 的渠道使用文本 `@名称` 降级匹配。
+- **防循环**：Bot 身份消息（`ActorIsBot`/`bot:`/平台 bot 标记）默认不触发任何 Bot；事件按 channel + event id 幂等去重；observe 仅在 Bot 显式配置 `allow_bot_messages` 且有跳数/冷却上限时受限接收。
+- **白名单 fail-closed**：Owner 身份（`owner_actor_id`）永远允许；非 Owner 必须在 `allowlist` 精确匹配；空名单/非法名单 = 仅 Owner；不支持 `*`；未授权消息不触发任何 Bot，写 `im_inbound` denied 审计并推送权限提示。跨 Owner 的渠道/Bot/绑定/审批请求不可见也不可操作。
+- **Pending 请求**：未知 chat/thread 入站不执行任何 Bot 逻辑，只创建/复用一条 `bot_chat_requests`（含 channel/chat/thread/名称/类型/actor/样例消息；重复消息去重）。`GET /api/imbot/chat-requests?status=pending` 查询；`POST /api/imbot/chat-requests/:id/approve` 传 `bot_id`、`purpose`、`trigger_mode`、`default_project_id`、`allowlist`、`reply_policy` 等创建 active 绑定（请求 actor 记为绑定 Owner actor）；`POST .../reject` 拒绝。重复决策返回 `409 BOT_CHAT_REQUEST_ALREADY_DECIDED`。
+
+#### 2.7.4 observe 群观察者模式
+
+- 绑定配置：`GET/PUT /api/bots/:id/bindings/:bindingId/observe-config`（仅 `purpose=observe` 绑定可设）；观察记录查询 `GET /api/bots/:id/observe/messages`；旧 observe 手工迁移 `POST /api/bots/:id/observe/migrate-legacy`。
+- 默认安全：`proactive_enabled=false`、`respond_mode=task`、主动发言默认静默；被 @/DM/显式命令按 `respond_mode` 创建 Bot 任务或回复主对话。
+- 未 @ 群消息仅在平台 + 渠道允许接收全量群消息时写入 `bot_observe_messages`（有界条数/保留时长、去重、`trust_level=untrusted`、上下文注入使用 `<observe_context trust="untrusted">` 数据围栏并转义）；否则降级为仅 @ 触发，不伪装支持。渠道能力：`GET/PUT /api/imbot/bots/:cid/group-message-capability`（每渠道 `receive_all_group_messages` 开关）；平台不支持（如微信个人号 iLink）返回 `400 CHANNEL_CAPABILITY_UNSUPPORTED`。
+- 主动发言必须由 Bot 自己的规则/关键词/SOP/自动化显式开启，受限频（每小时）、冷却、每小时 token、日预算、Bot 跳数与审计（`observe_observed` / `observe_ignored` / `observe_responded`）；实质工作创建 `source=im` 的 Bot 任务并记默认项目。可选的 Bot 记忆写入以 `source_type=external_im`、`trust_level=untrusted` 保存。
+- 旧的旧 Agent 员工循环对已存在 observe 绑定的聊天自动离线跳过，避免双管线重复处理。
+
+#### 2.7.5 结果回传 reply_policy 与出站队列
+
+- IM 触发的任务/运行在元数据中保留 `im_origin`（channel_id、chat_id、thread_id、external_message_id、binding_id、sender_id、sender_name、reply_policy 快照）。
+- 任务完成/失败自动回传原 chat/thread（平台支持时优先回复原消息或用原 thread，否则回落原 chat）；`reply_policy`：`final_only`（默认，仅最终结果/失败）、`progress_and_final`（创建回执 + 关键进展 + 最终结果）、`none`（不回传）；绑定后续修改不影响已创建任务。
+- 主对话回复按来源定点发送（`bot_workspace_provenance.source_ref` 的 `im:origin:<b64>`），多 chat 绑定同一 Bot 不串台；WebUI 发起回合不回传 IM；重启后待回复来源仍可恢复。
+- 出站队列（`IMBotOutboundQueue`）提供幂等键、按 chat 串行、可重试错误指数退避（默认 3 次）、永久 4xx 不重试、目标每次重校验归属、发送前凭据脱敏（`[已脱敏]`）、成功/失败审计（`outbound_send` / `outbound_failed`）。
+
+#### 2.7.6 主动发消息与审批
+
+- MCP 工具（Bot-owned workspace）：`bot_send_im_message` / `send_im_message`、`bot_im_bindings_list`；REST：`POST /api/bots/:id/im/messages`、MCP `/mcp/workspaces/:id/bot/im/messages` 与 `/mcp/workspaces/:id/bot/im/bindings`。
+- 目标：`origin`（默认，当前会话来源）、`binding_id`（来自 `bot_im_bindings_list`）或按 `purpose`（如 `notify`）选择；**只能发到本 Bot 的 active 绑定**；跨 Bot / 跨 Owner / 未绑定 / 禁用目标一律拒绝并审计（`BOT_IM_SEND_DENIED`）；Bot/Owner 由服务端根据 workspace 解析，不信任模型自报参数。
+- 限制与审计：内容长度上限、每小时限频（`429 BOT_IM_SEND_RATE_LIMITED`）、幂等键（冲突 `409 BOT_IM_SEND_IDEMPOTENCY_CONFLICT`）、重试、审计。外部不可信来源（IM/webhook/email/tool output）触发的发送必须经策略门禁进入 pending 审批，伪造可信 `source_type` 不能降级来源。
+- 自动化动作：`send_im_message`（模板渲染、notify/binding/origin 目标、结果回流 automations run）；`send_im_approval`（审批卡片路由到绑定/origin，IM 回调 approve/reject 幂等驱动 `waiting_human` 工作流继续/终止；发送失败保留等待上下文，不直接判 failed）。
+- 审批卡片复用现有 ask-user 回调；跨 Owner 或其他 Bot 的审批/权限请求不可被本 Bot 绑定决定；未通过 allowlist 的回调不改变请求状态。
+
+#### 2.7.7 旧数据迁移与旧 API 下线
+
+- **自动迁移**（服务启动 `store.Migrate` → `MigrateIMBotLegacyChats`，幂等可重跑，旧表保留不删）：
+  - `im_bot_chats`：Owner 只有 1 个非归档 Bot 时自动映射为 Bot 绑定（旧 `agent_mode=observe` 或 `intake_mode=observe|auto` → `purpose/trigger_mode=observe`，否则 `task/mention`；`project_id → default_project_id`；复制旧 allowlist；active/pending 保留）；Owner 无 Bot 或多 Bot 时生成 pending `bot_chat_requests`（提示手工指定 Bot）。
+  - `im_bot_threads`：映射为 thread 级绑定（单 Bot）或 pending 请求（多 Bot，附旧 issue 提示）。
+  - `im_bot_employee` / `im_bot_intake` 配置：写入 `bot_observe_configs`（仅旧 `agent_mode=observe && intake_mode=auto` 时 `proactive_enabled=true`）；旧观察日志 `im_bot_chat_messages` 复制为不可信 `bot_observe_messages`（`event_key=legacy:<id>` 去重、文本上限 4000 字符）。
+  - 旧 onboarding token：补齐 Owner 归属；无项目且有 Bot 的归一化为 `scope=bot`，无项目有 Owner 的归一化为 `scope=owner`；`project_id` 可为空。
+  - 手工迁移入口：多 Bot pending 请求在 Owner 设置「IM 接入」或 Bot「连接 / IM」页审批指定 Bot；旧 observe 聊天可调用 `POST /api/bots/:id/observe/migrate-legacy`。
+- **旧项目级 IM API 下线**：`/api/projects/:id/imbot/*` 仅保留 `GET .../channels`、`GET .../chats` 只读兼容（项目设置迁移提示展示旧数据，不回显凭据）；其余写/引导/配对路由及 `/mcp/projects/:id/imbot/*` 全部返回 `410 PROJECT_IM_API_DEPRECATED` 与迁移指引（指向 `/api/imbot/channels`、`/api/imbot/chat-requests`、`/api/bots/:id/im/bindings`）。
+- 旧 Owner 级路由：`GET /api/imbot/bots`、`GET /api/imbot/pending-chats`、`GET /api/imbot/chats` 保留只读兼容；`POST/PATCH/PUT/DELETE /api/imbot/bots*` 与 `POST /api/imbot/chats/:id/approve|reassign`、`PATCH/DELETE /api/imbot/chats/:id` 返回 410 迁移指引。
+- 旧入站 fallback 仍受 Owner / 白名单准入门禁保护，不得绕过 Bot-first 安全边界。
+- **限制**：历史 intake decisions/events/业务 issue 等旧项目级数据不自动转成 Bot 任务（原表保留供追溯）；迁移不会删除旧表，可安全回滚；如平台不支持结构化 mention，微信降级为文本 `@名称` 匹配。
 
 ### 2.8 Connector 与 Skill
 
@@ -151,6 +206,14 @@ cd server/web && pnpm lint && pnpm build
 
 - 全链路：`server/internal/api/bot_full_chain_e2e_test.go`（Bot → 主对话 → 多项目 → Agent/Terminal 任务 → 记忆 → 自进化与回滚 → 自动化 → IM → Connector/Skill → 审计与 Kill switch）。
 - 安全回归：`server/internal/api/bot_security_regression_e2e_test.go`、`server/internal/service/bot_security_logging_test.go`。
+- IM 收敛验收（#22–#28）：
+  - 数据模型/迁移：`server/internal/store/bot_first_migration_test.go`、`server/internal/store/imbot_convergence_migration_test.go`、`server/internal/store/bot_first_schema_test.go`、`server/internal/store/bot_observe_schema_test.go`（双库 `make schema-diff`）。
+  - 入站路由/多 Bot 群/白名单/pending：`server/internal/service/imbot_convergence_e2e_test.go`、`server/internal/service/imbot_bot_first_test.go`、`server/internal/api/bot_first_im_e2e_test.go`。
+  - observe 模式/平台降级/旧能力收拢：`server/internal/service/bot_observe_test.go`、`server/internal/api/bot_observe_e2e_test.go`。
+  - 结果回传/reply_policy/主对话定点/出站队列：`server/internal/service/imbot_transfer_test.go`。
+  - 主动发消息/审批回调/自动化动作：`server/internal/service/bot_im_send_test.go`、`server/internal/service/bot_automation_im_test.go`、`server/internal/api/bot_im_send_e2e_test.go`、`server/cmd/niuniu-mcp/bot_im_tools_test.go`。
+  - 旧项目级 IM API 下线与 Owner 接入：`server/internal/api/bot_im_convergence_e2e_test.go`。
+  - 前端：`server/web/src/pages/settings/imbot-settings/*.test.tsx`、`server/web/src/components/bots/bot-connections-panel.test.tsx`、`server/web/src/components/projects/ProjectImBotPanel.test.tsx`。
 - Phase 1–4 专项：`bot_e2e_test.go`、`bot_memory_e2e_test.go`、`bot_memory_upkeep_e2e_test.go`、`bot_asset_e2e_test.go`、`bot_automation_e2e_test.go`、`bot_binding_e2e_test.go`、`bot_connector_skill_e2e_test.go`、`bot_observability_e2e_test.go`。
 - 统一记忆层（三套记忆协同）：`server/internal/service/memory_unified_test.go`、`server/internal/api/unified_memory_e2e_test.go`、`agent/internal/prompt/learned_test.go`。
 
@@ -172,3 +235,11 @@ cd server/web && pnpm lint && pnpm build
 | `BOT_MEMORY_PROTECTED` / `BOT_MEMORY_CONFIRM_REQUIRED` | 核心记忆受保护 / 删除用户记忆需确认 | 由 Owner 操作并传入 `confirm=true` |
 | `BOT_AUTOMATION_NO_PROJECT` / `BOT_AUTOMATION_CAPABILITY_DENIED` | 自动化无目标项目 / 能力未授权 | 设置项目或补授权后重新启用 |
 | `BOT_AUTOMATION_RATE_LIMITED` / `CONCURRENCY_LIMITED` / `BUDGET_EXCEEDED` | 自动化触发受限 | 调整 `limits` 或等待窗口结束 |
+| `BOT_CHAT_BINDING_DUPLICATE` | 同 Bot 同 chat/thread 已有 active 非 notify 绑定 | 修改或删除现有绑定 |
+| `BOT_CHAT_BINDING_MULTI_BOT_ALWAYS` | 多 Bot 群中非 notify 绑定设置 `trigger_mode=always` | 改为 `mention` 或 `observe` |
+| `BOT_CHAT_REQUEST_ALREADY_DECIDED` | 待审批会话请求已批准/拒绝 | 读取最新状态，不要重复审批 |
+| `BOT_IM_SEND_DENIED` / `BOT_IM_SEND_NO_TARGET` / `BOT_IM_SEND_RATE_LIMITED` | 主动发送越权/无目标/限频 | 只能发本 Bot active 绑定；检查绑定/额度/审批 |
+| `BOT_OBSERVE_CONFIG_INVALID` / `BOT_OBSERVE_CONFIG_REQUIRES_OBSERVE_BINDING` | observe 配置非法或绑定不是 observe | 使用 `purpose=observe` 绑定并修正配置 |
+| `CHANNEL_CAPABILITY_UNSUPPORTED` | 平台不支持接收全量群消息 | 接受降级为仅 @ 触发，或改用支持平台 |
+| `IMBOT_ONBOARDING_TOKEN_INVALID` / `IMBOT_ONBOARDING_TOKEN_NOT_FOUND` | 一次性接入 token 过期/已用/不存在 | 重新生成接入链接 |
+| `PROJECT_IM_API_DEPRECATED` | 项目级 IM 写/路由 API 已下线（410） | 按响应中的 migration 指引迁移到 Owner 渠道 / Bot 绑定 / chat-requests |
