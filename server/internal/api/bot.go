@@ -422,6 +422,8 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusConflict, "BOT_MEMORY_CONFIRM_REQUIRED", err.Error())
 	case errors.Is(err, service.ErrBotMemorySensitive):
 		RespondError(c, http.StatusBadRequest, "BOT_MEMORY_SENSITIVE", err.Error())
+	case errors.Is(err, service.ErrBotMemoryInjection):
+		RespondError(c, http.StatusBadRequest, "BOT_MEMORY_REJECTED", err.Error())
 	case errors.Is(err, service.ErrBotMemoryDuplicate):
 		RespondError(c, http.StatusConflict, "BOT_MEMORY_DUPLICATE", err.Error())
 	case errors.Is(err, service.ErrBotAssetVersionConflict):
