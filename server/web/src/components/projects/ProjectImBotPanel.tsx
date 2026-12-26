@@ -1,119 +1,160 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery, useMutation } from '@tanstack/react-query';
-import { Link, useNavigate } from '@tanstack/react-router';
-import { toast } from 'sonner';
-import { Bot, ExternalLink, Plus, Sparkles } from 'lucide-react';
-import { api } from '@/lib/api';
-import { Button } from '@/components/ui/button';
-import { useIsProjectAdmin } from '@/lib/use-is-project-admin';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { Bot, ExternalLink, History, Info } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { botApi } from '@/lib/bot-api';
 import { imbotApi } from '@/lib/imbot-api';
-import type { Project } from '@/types/api';
 import type { OwnerRef } from '@/types/org';
-import { ChannelCard } from './imbot/channel-card';
-import { AddChannelDialog } from './imbot/add-channel-dialog';
-import { PendingChats } from './imbot/pending-chats';
 
 interface Props {
   projectId: number;
   projectOwner?: OwnerRef;
 }
 
+const TYPE_KEY: Record<string, string> = {
+  lark: 'imbot.typeLark',
+  dingtalk: 'imbot.typeDingtalk',
+  telegram: 'imbot.typeTelegram',
+  wework: 'imbot.typeWework',
+  wechat: 'imbot.typeWechat',
+};
+
+// Project settings no longer configures IM: channel connections belong to the
+// Owner (Settings -> IM connections) and chat bindings belong to each Bot's
+// Connections / IM page. This panel is a read-only pointer plus a legacy data
+// view for projects that still have old project-scoped channels/chats.
 export function ProjectImBotPanel({ projectId }: Props) {
   const { t } = useTranslation('projects');
-  const navigate = useNavigate();
-  const [addOpen, setAddOpen] = useState(false);
 
-  const onboarding = useMutation({
-    mutationFn: () => imbotApi.startOnboarding(projectId),
-    onSuccess: (data) => {
-      void navigate({ to: '/workspaces/$id', params: { id: String(data.workspace_id) } });
-    },
-    onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
+  const botsQ = useQuery({
+    queryKey: ['bots'],
+    queryFn: () => botApi.list(),
+    retry: false,
   });
 
-  const { data: project } = useQuery({
-    queryKey: ['project', String(projectId)],
-    queryFn: () => api.get<Project>(`/projects/${projectId}`),
-  });
-  const isAdmin = useIsProjectAdmin(project ?? null);
-
-  const { data: channels = [], isLoading } = useQuery({
-    queryKey: ['imbot-channels', projectId],
+  // Legacy project-scoped data is shown read-only for migration reference.
+  const legacyChannelsQ = useQuery({
+    queryKey: ['imbot-legacy-channels', projectId],
     queryFn: () => imbotApi.listChannels(projectId),
+    retry: false,
   });
-  const { data: chats = [] } = useQuery({
-    queryKey: ['imbot-chats', projectId],
+  const legacyChatsQ = useQuery({
+    queryKey: ['imbot-legacy-chats', projectId],
     queryFn: () => imbotApi.listChats(projectId),
+    retry: false,
   });
 
-  const pending = chats.filter((c) => c.status === 'pending');
+  const bots = botsQ.data ?? [];
+  const legacyChannels = legacyChannelsQ.data ?? [];
+  const legacyChats = legacyChatsQ.data ?? [];
+  const legacyLoading = legacyChannelsQ.isLoading || legacyChatsQ.isLoading;
 
   return (
-    <div className="border rounded-lg p-4 space-y-4">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex-1 min-w-0">
-          <h3 className="text-sm font-semibold text-warm-text flex items-center gap-2">
-            <Bot className="h-4 w-4 text-warm-text-muted" />
-            {t('imbot.title')}
-          </h3>
-          <p className="text-xs text-warm-text-muted mt-1">{t('imbot.description')}</p>
+    <div className="border rounded-lg p-4 space-y-4" data-testid="project-im-migrated">
+      <div className="flex flex-col gap-2">
+        <h3 className="text-sm font-semibold text-warm-text flex items-center gap-2">
+          <Bot className="h-4 w-4 text-warm-text-muted" aria-hidden="true" />
+          {t('imbot.deprecatedTitle')}
+        </h3>
+        <p className="text-xs text-warm-text-muted">{t('imbot.deprecatedDescription')}</p>
+        <div className="flex flex-wrap items-center gap-3">
           <Link
             to="/settings"
             search={{ tab: 'imbot' }}
-            className="mt-1.5 inline-flex items-center gap-1 text-xs text-brand hover:underline"
+            className="inline-flex items-center gap-1 text-xs text-brand hover:underline"
+          >
+            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            {t('imbot.manageConnectionsLink')}
+          </Link>
+          <Link
+            to="/settings"
+            search={{ tab: 'bots' }}
+            className="inline-flex items-center gap-1 text-xs text-brand hover:underline"
           >
             <ExternalLink className="h-3 w-3" aria-hidden="true" />
             {t('imbot.manageBotsLink')}
           </Link>
         </div>
-        {isAdmin && (
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="default"
-              size="sm"
-              onClick={() => onboarding.mutate()}
-              disabled={onboarding.isPending}
-            >
-              <Sparkles className="h-4 w-4 mr-1" />
-              {t('imbot.onboarding.startButton')}
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => setAddOpen(true)}>
-              <Plus className="h-4 w-4 mr-1" />
-              {t('imbot.addChannel')}
-            </Button>
+      </div>
+
+      <div className="rounded-md border border-warm-border bg-warm-muted/50 p-3 space-y-2">
+        <p className="text-xs font-medium text-warm-text flex items-center gap-1.5">
+          <Info className="h-3.5 w-3.5 text-info" aria-hidden="true" />
+          {t('imbot.openBotConnection')}
+        </p>
+        {bots.length === 0 ? (
+          <p className="text-xs text-warm-text-muted">{t('imbot.noBotsHint')}</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {bots.map((bot) => (
+              <Link
+                key={bot.id}
+                to="/bots/$id"
+                params={{ id: String(bot.id) }}
+                className="inline-flex items-center gap-1.5 rounded-md border border-warm-border bg-warm-surface px-2 py-1 text-xs text-warm-text hover:bg-warm-muted"
+              >
+                <Bot className="h-3.5 w-3.5 text-warm-text-muted" aria-hidden="true" />
+                <span className="max-w-48 truncate">{bot.name}</span>
+              </Link>
+            ))}
           </div>
         )}
       </div>
 
-      {pending.length > 0 && (
-        <PendingChats projectId={projectId} pending={pending} canManage={isAdmin} />
-      )}
-
-      {isLoading ? (
-        <p className="text-xs text-warm-text-muted text-center py-4">{t('imbot.loading')}</p>
-      ) : channels.length === 0 ? (
-        <p className="text-xs text-warm-text-muted text-center py-6">{t('imbot.noChannels')}</p>
-      ) : (
-        <div className="space-y-3">
-          {channels.map((ch) => (
-            <ChannelCard
-              key={ch.id}
-              projectId={projectId}
-              channel={ch}
-              chats={chats.filter((c) => c.channel_id === ch.id && c.status !== 'pending')}
-              // Shared bots have no home/default project: every project sees the
-              // same read-only bot (management is in account settings) and can act
-              // on its own routed chats equally. So chat-level actions are gated
-              // only by project-admin, identically across projects.
-              canManage={isAdmin}
-            />
-          ))}
-        </div>
-      )}
-
-      <AddChannelDialog projectId={projectId} open={addOpen} onOpenChange={setAddOpen} />
+      <div className="space-y-2">
+        <p className="text-xs font-medium text-warm-text flex items-center gap-1.5">
+          <History className="h-3.5 w-3.5 text-warm-text-muted" aria-hidden="true" />
+          {t('imbot.legacyTitle')}
+        </p>
+        <p className="text-xs text-warm-text-muted">{t('imbot.legacyHint')}</p>
+        {legacyLoading ? (
+          <p className="text-xs text-warm-text-muted">{t('imbot.loading')}</p>
+        ) : legacyChannels.length === 0 && legacyChats.length === 0 ? (
+          <p className="text-xs text-warm-text-muted">{t('imbot.legacyEmpty')}</p>
+        ) : (
+          <div className="space-y-2">
+            {legacyChannels.map((channel) => (
+              <div
+                key={`channel-${channel.id}`}
+                className="flex items-center justify-between gap-2 rounded-md border border-warm-border px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm text-warm-text">{channel.name}</p>
+                  <p className="text-xs text-warm-text-muted">
+                    {TYPE_KEY[channel.channel_type]
+                      ? t(TYPE_KEY[channel.channel_type])
+                      : channel.channel_type}
+                  </p>
+                </div>
+                <Badge variant={channel.status === 'active' ? 'default' : 'outline'}>
+                  {channel.status === 'active' ? t('imbot.statusActive') : t('imbot.statusDisabled')}
+                </Badge>
+              </div>
+            ))}
+            {legacyChats.map((chat) => (
+              <div
+                key={`chat-${chat.id}`}
+                className="flex items-center justify-between gap-2 rounded-md border border-warm-border px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm text-warm-text">
+                    {chat.chat_name || chat.chat_ext_id}
+                  </p>
+                  <p className="truncate text-xs text-warm-text-muted">{chat.chat_ext_id}</p>
+                </div>
+                <Badge variant={chat.status === 'active' ? 'default' : 'outline'}>
+                  {chat.status === 'pending'
+                    ? t('imbot.legacyPending')
+                    : chat.status === 'active'
+                      ? t('imbot.statusActive')
+                      : t('imbot.statusDisabled')}
+                </Badge>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

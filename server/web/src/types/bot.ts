@@ -559,7 +559,10 @@ export interface BotConnector {
   updated_at: string;
 }
 
-export type BotChatBindingPurpose = 'main' | 'task' | 'notify';
+export type BotChatBindingPurpose = 'main' | 'task' | 'observe' | 'notify';
+export type BotChatBindingTriggerMode = 'mention' | 'always' | 'observe';
+export type BotChatBindingReplyPolicy = 'final_only' | 'progress_and_final' | 'none';
+export type BotChatBindingStatus = 'pending' | 'active' | 'disabled';
 
 export interface BotChatBinding {
   id: number;
@@ -567,12 +570,33 @@ export interface BotChatBinding {
   channel_id: number;
   external_chat_id: string;
   external_thread_id: string;
+  external_chat_name?: string;
+  external_chat_type?: string;
   purpose: BotChatBindingPurpose;
+  trigger_mode?: BotChatBindingTriggerMode;
+  reply_policy?: BotChatBindingReplyPolicy;
+  status?: BotChatBindingStatus;
+  last_message_at?: string | null;
   default_project_id: number | null;
   allowlist: string[];
   enabled: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface BotChatBindingInput {
+  channel_id: number;
+  external_chat_id?: string;
+  external_thread_id?: string;
+  external_chat_name?: string;
+  external_chat_type?: string;
+  purpose?: BotChatBindingPurpose;
+  trigger_mode?: BotChatBindingTriggerMode;
+  reply_policy?: BotChatBindingReplyPolicy;
+  default_project_id?: number | null;
+  allowlist?: string[];
+  enabled?: boolean;
+  status?: BotChatBindingStatus;
 }
 
 export interface BotSkillValidationResult {

@@ -68,6 +68,12 @@ export function botConnectionErrorMessage(t: ConnectionTranslate, err: unknown):
       case 'BOT_CHAT_BINDING_DUPLICATE':
       case 'BOT_CONNECTOR_DUPLICATE':
         return t('connection.error.duplicate');
+      case 'BOT_CHAT_BINDING_TRIGGER_MODE_INVALID':
+      case 'BOT_CHAT_BINDING_TRIGGER_MODE_CONFLICT':
+      case 'BOT_CHAT_BINDING_MULTI_BOT_TRIGGER_MODE':
+        return t('connection.error.multiBotTrigger');
+      case 'BOT_CHAT_BINDING_PURPOSE_INVALID':
+        return t('connection.error.purposeInvalid');
       case 'BOT_APPROVAL_REQUIRED':
         return t('connection.error.approvalRequired');
       case 'BOT_SKILL_INVALID':
@@ -79,8 +85,54 @@ export function botConnectionErrorMessage(t: ConnectionTranslate, err: unknown):
     }
     if (err.status === 403) return t('connection.error.forbidden');
     if (err.status === 404) return t('connection.error.notFound');
+    if (isMultiBotTriggerErrorText(err.message)) {
+      return t('connection.error.multiBotTrigger');
+    }
     return err.message || t('connection.error.generic');
   }
-  if (err instanceof Error && err.message) return err.message;
+  if (err instanceof Error && err.message) {
+    if (isMultiBotTriggerErrorText(err.message)) return t('connection.error.multiBotTrigger');
+    return err.message;
+  }
   return t('connection.error.generic');
+}
+
+// Server-side multi-Bot group guard: at most one Bot in a group may use the
+// `always` trigger, so a second Bot using it must be rejected (mention/observe
+// remain valid). Surface a clear localized prompt instead of raw server text.
+function isMultiBotTriggerErrorText(message: string): boolean {
+  const lower = message.toLowerCase();
+  if (!lower) return false;
+  if (lower.includes('trigger_mode') || lower.includes('trigger mode')) {
+    if (lower.includes('always') && (lower.includes('multiple') || lower.includes('multi') || lower.includes('another bot') || lower.includes('already'))) {
+      return true;
+    }
+  }
+  return (
+    lower.includes('multiple bot') && lower.includes('always')
+  ) || (lower.includes('multi-bot') && lower.includes('always'));
+}
+
+export function isForbiddenError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    return (
+      err.status === 403 ||
+      err.status === 401 ||
+      err.code === 'FORBIDDEN' ||
+      err.code === 'UNAUTHORIZED' ||
+      err.code === 'BOT_OWNER_MISMATCH'
+    );
+  }
+  return false;
+}
+
+export function formatRelativeTime(value: string | null | undefined, locale: string): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  try {
+    return date.toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
+  } catch {
+    return date.toLocaleString();
+  }
 }

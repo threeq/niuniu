@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Pencil, Plug, Plus, Trash2 } from 'lucide-react';
+import { ExternalLink, Pencil, Plug, Plus, Trash2, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import {
   Select,
@@ -13,51 +13,159 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { botBindingApi } from '@/lib/bot-api';
-import type { BotChatBinding, BotChatBindingPurpose } from '@/types/bot';
-import { ConnectionErrorAlert, ConnectionStatusBadge } from './bot-connection-shared';
+import { botApi, botBindingApi } from '@/lib/bot-api';
+import { imbotOwnerApi } from '@/lib/imbot-api';
+import type {
+  BotChatBinding,
+  BotChatBindingPurpose,
+  BotChatBindingReplyPolicy,
+  BotChatBindingStatus,
+  BotChatBindingTriggerMode,
+} from '@/types/bot';
+import type { ImBotChannel, ImBotPendingChat } from '@/types/imbot';
+import { ConnectionErrorAlert } from './bot-connection-shared';
 import {
   botConnectionErrorMessage,
-  parseListInput,
+  formatRelativeTime,
+  isForbiddenError,
   parseOptionalPositiveId,
   type ConnectionTranslate,
 } from './bot-connection-utils';
+import { ImAllowlistEditor } from './im-allowlist-editor';
 
-const PURPOSES: BotChatBindingPurpose[] = ['main', 'task', 'notify'];
+const PURPOSES: BotChatBindingPurpose[] = ['main', 'task', 'observe', 'notify'];
+const TRIGGER_MODES: BotChatBindingTriggerMode[] = ['mention', 'always', 'observe'];
+const REPLY_POLICIES: BotChatBindingReplyPolicy[] = ['final_only', 'progress_and_final', 'none'];
+const NO_PROJECT = '__none__';
+const ALL_CHATS = '__all__';
 
-function defaultProjectText(t: ConnectionTranslate, projectId: number | null): string {
-  return projectId ? `#${projectId}` : t('connection.defaultProjectNone');
+function bindingStatusOf(binding: BotChatBinding): BotChatBindingStatus {
+  if (binding.status) return binding.status;
+  return binding.enabled ? 'active' : 'disabled';
+}
+
+function channelOnline(channel: ImBotChannel): boolean {
+  return channel.online ?? channel.online_status === 'online';
+}
+
+function parseProjectSelection(raw: string): { ok: boolean; value: number | null } {
+  if (!raw || raw === NO_PROJECT) return { ok: true, value: null };
+  return parseOptionalPositiveId(raw);
 }
 
 export function BotImBindingsSection({ botId }: { botId: number | string }) {
-  const { t } = useTranslation('bots');
+  const { t, i18n } = useTranslation('bots');
   const translate = t as unknown as ConnectionTranslate;
   const qc = useQueryClient();
-  const queryKey = ['bot-bindings', String(botId)];
+  const botIdStr = String(botId);
+  const numericBotId = Number(botId);
 
+  const botQ = useQuery({
+    queryKey: ['bots', botIdStr],
+    queryFn: () => botApi.get(botId),
+    retry: false,
+  });
+  const ownerParam =
+    botQ.data?.owner_type && botQ.data.owner_id != null
+      ? `${botQ.data.owner_type}:${botQ.data.owner_id}`
+      : undefined;
+
+  const channelsQ = useQuery({
+    queryKey: ['imbot-owner-channels', ownerParam ?? 'all'],
+    queryFn: () => imbotOwnerApi.listChannels(ownerParam),
+  });
   const bindingsQ = useQuery({
-    queryKey,
+    queryKey: ['bot-bindings', botIdStr],
     queryFn: () => botBindingApi.list(botId),
   });
+  const projectsQ = useQuery({
+    queryKey: ['bot-projects', botIdStr],
+    queryFn: () => botApi.listProjects(botId),
+    retry: false,
+  });
+  const requestsQ = useQuery({
+    queryKey: ['imbot-owner-chat-requests', ownerParam ?? 'all'],
+    queryFn: () => imbotOwnerApi.listChatRequests(ownerParam),
+  });
+
+  const channels = useMemo(() => {
+    const list = channelsQ.data ?? [];
+    if (!ownerParam) return list;
+    const [ownerType, ownerIdRaw] = ownerParam.split(':');
+    const ownerId = Number(ownerIdRaw);
+    return list.filter((channel) => {
+      const type = channel.owner?.type ?? channel.owner_type;
+      const id = channel.owner?.id ?? channel.owner_id;
+      if (type && type !== ownerType) return false;
+      if (type && type === ownerType && id != null && Number.isSafeInteger(ownerId) && ownerId > 0) {
+        return id === ownerId;
+      }
+      return true;
+    });
+  }, [channelsQ.data, ownerParam]);
+  const bindings = useMemo(() => bindingsQ.data ?? [], [bindingsQ.data]);
+  const requests = useMemo(() => requestsQ.data ?? [], [requestsQ.data]);
+
+  const projectOptions = useMemo(() => {
+    const fromBot = (projectsQ.data ?? []).map((p) => ({
+      id: p.project_id,
+      name: p.project_name || `#${p.project_id}`,
+    }));
+    if (fromBot.length > 0) return fromBot;
+    const fallback = botQ.data?.default_project_id;
+    return fallback ? [{ id: fallback, name: `#${fallback}` }] : [];
+  }, [projectsQ.data, botQ.data]);
+
+  const channelIds = useMemo(() => new Set(channels.map((c) => c.id)), [channels]);
+  const pendingRequests = useMemo(
+    () =>
+      requests.filter((r) => {
+        if (r.status && r.status !== 'pending') return false;
+        if (r.bot_id != null) return r.bot_id === numericBotId;
+        if (r.channel_id != null && channelIds.size > 0) return channelIds.has(r.channel_id);
+        return true;
+      }),
+    [requests, channelIds, numericBotId],
+  );
 
   const [channelId, setChannelId] = useState('');
-  const [chatId, setChatId] = useState('');
+  const [chatTarget, setChatTarget] = useState(ALL_CHATS);
   const [purpose, setPurpose] = useState<BotChatBindingPurpose>('main');
-  const [defaultProjectId, setDefaultProjectId] = useState('');
-  const [allowlist, setAllowlist] = useState('');
+  const [triggerMode, setTriggerMode] = useState<BotChatBindingTriggerMode>('mention');
+  const [replyPolicy, setReplyPolicy] = useState<BotChatBindingReplyPolicy>('final_only');
+  const [defaultProjectId, setDefaultProjectId] = useState(NO_PROJECT);
+  const [allowlist, setAllowlist] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [sectionError, setSectionError] = useState<string | null>(null);
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editPurpose, setEditPurpose] = useState<BotChatBindingPurpose>('main');
-  const [editDefaultProject, setEditDefaultProject] = useState('');
-  const [editAllowlist, setEditAllowlist] = useState('');
+  const [editTriggerMode, setEditTriggerMode] = useState<BotChatBindingTriggerMode>('mention');
+  const [editReplyPolicy, setEditReplyPolicy] = useState<BotChatBindingReplyPolicy>('final_only');
+  const [editDefaultProject, setEditDefaultProject] = useState(NO_PROJECT);
+  const [editAllowlist, setEditAllowlist] = useState<string[]>([]);
   const [editError, setEditError] = useState<string | null>(null);
+
+  const [approvingId, setApprovingId] = useState<number | null>(null);
+  const [approvePurpose, setApprovePurpose] = useState<BotChatBindingPurpose>('main');
+  const [approveTriggerMode, setApproveTriggerMode] = useState<BotChatBindingTriggerMode>('mention');
+  const [approveReplyPolicy, setApproveReplyPolicy] =
+    useState<BotChatBindingReplyPolicy>('final_only');
+  const [approveDefaultProject, setApproveDefaultProject] = useState(NO_PROJECT);
+  const [approveAllowlist, setApproveAllowlist] = useState<string[]>([]);
+  const [approveError, setApproveError] = useState<string | null>(null);
 
   const fail = (err: unknown, setter: (message: string) => void) => {
     const message = botConnectionErrorMessage(translate, err);
     setter(message);
     toast.error(message);
+  };
+
+  const invalidateAll = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['bot-bindings', botIdStr] }),
+      qc.invalidateQueries({ queryKey: ['imbot-owner-chat-requests'] }),
+    ]);
   };
 
   const createBinding = useMutation({
@@ -66,33 +174,41 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
     onSuccess: async () => {
       toast.success(t('connection.bindingCreated'));
       setChannelId('');
-      setChatId('');
-      setDefaultProjectId('');
-      setAllowlist('');
+      setChatTarget(ALL_CHATS);
+      setPurpose('main');
+      setTriggerMode('mention');
+      setReplyPolicy('final_only');
+      setDefaultProjectId(NO_PROJECT);
+      setAllowlist([]);
       setFormError(null);
-      await qc.invalidateQueries({ queryKey });
+      await invalidateAll();
     },
     onError: (err) => fail(err, setFormError),
   });
 
   const updateBinding = useMutation({
-    mutationFn: ({ id, input }: { id: number; input: Partial<BotChatBinding> }) =>
+    mutationFn: ({ id, input }: { id: number; input: Parameters<typeof botBindingApi.update>[2] }) =>
       botBindingApi.update(botId, id, input),
     onSuccess: async () => {
       toast.success(t('connection.bindingUpdated'));
       setEditingId(null);
       setEditError(null);
-      await qc.invalidateQueries({ queryKey });
+      await invalidateAll();
     },
     onError: (err) => fail(err, setEditError),
   });
 
   const toggleBinding = useMutation({
-    mutationFn: (binding: BotChatBinding) =>
-      botBindingApi.update(botId, binding.id, { enabled: !binding.enabled }),
+    mutationFn: (binding: BotChatBinding) => {
+      const nextEnabled = bindingStatusOf(binding) !== 'active';
+      return botBindingApi.update(botId, binding.id, {
+        status: nextEnabled ? 'active' : 'disabled',
+        enabled: nextEnabled,
+      });
+    },
     onSuccess: async () => {
       setSectionError(null);
-      await qc.invalidateQueries({ queryKey });
+      await invalidateAll();
     },
     onError: (err) => fail(err, setSectionError),
   });
@@ -102,16 +218,123 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
     onSuccess: async () => {
       toast.success(t('connection.bindingDeleted'));
       setSectionError(null);
-      await qc.invalidateQueries({ queryKey });
+      await invalidateAll();
     },
     onError: (err) => fail(err, setSectionError),
   });
 
+  const approveRequest = useMutation({
+    mutationFn: async (vars: {
+      req: ImBotPendingChat;
+      projectId: number | null;
+      purpose: BotChatBindingPurpose;
+      triggerMode: BotChatBindingTriggerMode;
+      replyPolicy: BotChatBindingReplyPolicy;
+      allowlist: string[];
+    }) => {
+      const externalChatId = vars.req.chat_ext_id || vars.req.external_chat_id || '';
+      const externalChatName = vars.req.chat_name || vars.req.external_chat_name || '';
+      const result = await imbotOwnerApi.approveChatRequest(vars.req.id, {
+        bot_id: numericBotId,
+        purpose: vars.purpose,
+        trigger_mode: vars.triggerMode,
+        reply_policy: vars.replyPolicy,
+        default_project_id: vars.projectId,
+        allowlist: vars.allowlist,
+        channel_id: vars.req.channel_id,
+        external_chat_id: externalChatId,
+        external_chat_name: externalChatName,
+        external_chat_type: vars.req.external_chat_type,
+        external_thread_id: vars.req.external_thread_id,
+      });
+      // Older servers only approve the chat -> project route. Add the Bot chat
+      // binding in a second step so the Bot-first state matches the new API.
+      if (result && (result as { legacyFallback?: boolean }).legacyFallback) {
+        await botBindingApi.create(botId, {
+          channel_id: vars.req.channel_id,
+          external_chat_id: externalChatId,
+          external_chat_name: externalChatName,
+          external_chat_type: vars.req.external_chat_type,
+          external_thread_id: vars.req.external_thread_id,
+          purpose: vars.purpose,
+          trigger_mode: vars.triggerMode,
+          reply_policy: vars.replyPolicy,
+          default_project_id: vars.projectId,
+          allowlist: vars.allowlist,
+          status: 'active',
+          enabled: true,
+        });
+      }
+      return result;
+    },
+    onSuccess: async () => {
+      toast.success(t('connection.approveOk'));
+      setApprovingId(null);
+      setApproveError(null);
+      await invalidateAll();
+    },
+    onError: (err) => fail(err, setApproveError),
+  });
+
+  const rejectRequest = useMutation({
+    mutationFn: (id: number) => imbotOwnerApi.rejectChatRequest(id),
+    onSuccess: async () => {
+      toast.success(t('connection.rejectOk'));
+      setSectionError(null);
+      await invalidateAll();
+    },
+    onError: (err) => fail(err, setSectionError),
+  });
+
+  const knownChats = useMemo(() => {
+    if (!channelId) return [];
+    const map = new Map<string, { id: string; name: string }>();
+    for (const binding of bindings) {
+      if (String(binding.channel_id) !== channelId) continue;
+      if (!binding.external_chat_id) continue;
+      map.set(binding.external_chat_id, {
+        id: binding.external_chat_id,
+        name: binding.external_chat_name || binding.external_chat_id,
+      });
+    }
+    for (const req of pendingRequests) {
+      if (String(req.channel_id) !== channelId) continue;
+      const ext = req.chat_ext_id || req.external_chat_id || '';
+      if (!ext) continue;
+      map.set(ext, {
+        id: ext,
+        name: req.chat_name || req.external_chat_name || ext,
+      });
+    }
+    return Array.from(map.values());
+  }, [bindings, pendingRequests, channelId]);
+
+  const channelById = useMemo(() => {
+    const map = new Map<number, ImBotChannel>();
+    for (const channel of channels) map.set(channel.id, channel);
+    return map;
+  }, [channels]);
+
+  const projectName = (id: number | null | undefined) => {
+    if (id == null) return t('connection.defaultProjectNone');
+    return projectOptions.find((p) => p.id === id)?.name ?? `#${id}`;
+  };
+
+  const channelName = (id: number) => {
+    const channel = channelById.get(id);
+    if (!channel) return `#${id}`;
+    return `${channel.name} · ${t(`connection.channelType.${channel.channel_type}`)}`;
+  };
+
   const startEdit = (binding: BotChatBinding) => {
     setEditingId(binding.id);
     setEditPurpose(binding.purpose);
-    setEditDefaultProject(binding.default_project_id ? String(binding.default_project_id) : '');
-    setEditAllowlist(binding.allowlist.join(', '));
+    setEditTriggerMode(binding.trigger_mode ?? 'mention');
+    setEditReplyPolicy(binding.reply_policy ?? 'final_only');
+    setEditDefaultProject(
+      binding.default_project_id ? String(binding.default_project_id) : NO_PROJECT,
+    );
+    setEditAllowlist(binding.allowlist);
     setEditError(null);
   };
 
@@ -121,23 +344,30 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
       setFormError(t('connection.error.channelRequired'));
       return;
     }
-    const project = parseOptionalPositiveId(defaultProjectId);
+    const project = parseProjectSelection(defaultProjectId);
     if (!project.ok) {
       setFormError(t('connection.error.invalidProject'));
       return;
     }
+    const selectedChat =
+      chatTarget !== ALL_CHATS ? knownChats.find((c) => c.id === chatTarget) : undefined;
     setFormError(null);
     createBinding.mutate({
       channel_id: channel.value,
-      external_chat_id: chatId.trim(),
+      external_chat_id: selectedChat?.id ?? '',
+      external_chat_name: selectedChat?.name ?? '',
       purpose,
+      trigger_mode: triggerMode,
+      reply_policy: replyPolicy,
       default_project_id: project.value,
-      allowlist: parseListInput(allowlist),
+      allowlist,
+      status: 'active',
+      enabled: true,
     });
   };
 
   const submitEdit = (binding: BotChatBinding) => {
-    const project = parseOptionalPositiveId(editDefaultProject);
+    const project = parseProjectSelection(editDefaultProject);
     if (!project.ok) {
       setEditError(t('connection.error.invalidProject'));
       return;
@@ -147,71 +377,499 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
       id: binding.id,
       input: {
         purpose: editPurpose,
+        trigger_mode: editTriggerMode,
+        reply_policy: editReplyPolicy,
         default_project_id: project.value,
-        allowlist: parseListInput(editAllowlist),
+        allowlist: editAllowlist,
       },
     });
   };
 
-  const bindings = bindingsQ.data ?? [];
+  const startApprove = (req: ImBotPendingChat) => {
+    setApprovingId(req.id);
+    setApprovePurpose('main');
+    setApproveTriggerMode('mention');
+    setApproveReplyPolicy('final_only');
+    const fallbackProject =
+      botQ.data?.default_project_id ?? projectOptions[0]?.id ?? null;
+    setApproveDefaultProject(fallbackProject != null ? String(fallbackProject) : NO_PROJECT);
+    setApproveAllowlist([]);
+    setApproveError(null);
+  };
+
+  const submitApprove = (req: ImBotPendingChat) => {
+    const project = parseProjectSelection(approveDefaultProject);
+    if (!project.ok) {
+      setApproveError(t('connection.error.invalidProject'));
+      return;
+    }
+    setApproveError(null);
+    approveRequest.mutate({
+      req,
+      projectId: project.value,
+      purpose: approvePurpose,
+      triggerMode: approveTriggerMode,
+      replyPolicy: approveReplyPolicy,
+      allowlist: approveAllowlist,
+    });
+  };
+
+  const forbidden = isForbiddenError(bindingsQ.error) || isForbiddenError(channelsQ.error);
+  const triggerHint =
+    triggerMode === 'always' || editTriggerMode === 'always' || approveTriggerMode === 'always';
 
   return (
     <section className="flex flex-col gap-2" data-testid="bot-im-bindings">
-      <h4 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-        <Plug className="h-3.5 w-3.5" aria-hidden="true" />
-        {t('connection.imTitle')}
-      </h4>
-      <p className="text-xs text-muted-foreground">{t('connection.imDescription')}</p>
-      {bindingsQ.isError && (
-        <ConnectionErrorAlert message={botConnectionErrorMessage(translate, bindingsQ.error)} />
-      )}
-      {sectionError && <ConnectionErrorAlert message={sectionError} />}
-      {bindings.length === 0 ? (
-        <p className="text-xs text-muted-foreground">{t('connection.noBindings')}</p>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h4 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+            <Plug className="h-3.5 w-3.5" aria-hidden="true" />
+            {t('connection.imTitle')}
+          </h4>
+          <p className="text-xs text-muted-foreground">{t('connection.imDescription')}</p>
+        </div>
+        <a
+          href="/settings?tab=imbot"
+          className="inline-flex shrink-0 items-center gap-1 text-xs text-brand hover:underline"
+        >
+          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+          {t('connection.manageChannels')}
+        </a>
+      </div>
+
+      {forbidden ? (
+        <ConnectionErrorAlert message={t('connection.noPermission')} />
       ) : (
-        bindings.map((b) => (
-          <div
-            key={b.id}
-            className="flex flex-col gap-1.5 rounded-md border p-2 text-xs"
-            data-testid={`binding-${b.id}`}
-          >
-            <div className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate font-mono text-foreground">
-                #{b.channel_id} · {b.external_chat_id || t('connection.wildcard')}
-              </span>
-              <ConnectionStatusBadge enabled={b.enabled} />
-              <Switch
-                checked={b.enabled}
-                onCheckedChange={() => toggleBinding.mutate(b)}
-                aria-label={t('connection.toggle')}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                aria-label={t('connection.edit')}
-                onClick={() => startEdit(b)}
-              >
-                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                aria-label={t('connection.delete')}
-                onClick={() => deleteBinding.mutate(b.id)}
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
+        <>
+          {bindingsQ.isError && (
+            <ConnectionErrorAlert
+              message={botConnectionErrorMessage(translate, bindingsQ.error)}
+            />
+          )}
+          {channelsQ.isError && (
+            <ConnectionErrorAlert
+              message={botConnectionErrorMessage(translate, channelsQ.error)}
+            />
+          )}
+          {sectionError && <ConnectionErrorAlert message={sectionError} />}
+
+          {pendingRequests.length > 0 && (
+            <div className="flex flex-col gap-2 rounded-md border border-warning/40 bg-warning/5 p-2">
+              <p className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                <UserCheck className="h-3.5 w-3.5 text-warning" aria-hidden="true" />
+                {t('connection.pendingTitle', { count: pendingRequests.length })}
+              </p>
+              <p className="text-xs text-muted-foreground">{t('connection.pendingHint')}</p>
+              {pendingRequests.map((req) => {
+                const chatLabel = req.chat_name || req.external_chat_name || req.chat_ext_id;
+                const chatExt = req.chat_ext_id || req.external_chat_id || '';
+                const open = approvingId === req.id;
+                return (
+                  <div
+                    key={req.id}
+                    className="flex flex-col gap-1.5 rounded border bg-card p-2 text-xs"
+                    data-testid={`pending-request-${req.id}`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm text-foreground">{chatLabel}</p>
+                        <p className="truncate text-muted-foreground">
+                          {chatExt}
+                          {req.channel_id ? ` · ${channelName(req.channel_id)}` : ''}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-7 text-xs"
+                        onClick={() => (open ? setApprovingId(null) : startApprove(req))}
+                      >
+                        {open ? t('connection.cancel') : t('connection.approve')}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 text-xs"
+                        disabled={rejectRequest.isPending}
+                        onClick={() => rejectRequest.mutate(req.id)}
+                      >
+                        {t('connection.reject')}
+                      </Button>
+                    </div>
+                    {open && (
+                      <div className="flex flex-col gap-1.5 border-t pt-1.5">
+                        <div className="flex flex-wrap gap-1.5">
+                          <Select
+                            value={approvePurpose}
+                            onValueChange={(v) => setApprovePurpose(v as BotChatBindingPurpose)}
+                          >
+                            <SelectTrigger
+                              className="h-8 w-28 text-xs"
+                              aria-label={t('connection.purposeLabel')}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {PURPOSES.map((p) => (
+                                <SelectItem key={p} value={p}>
+                                  {t(`connection.purpose.${p}`)}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <Select
+                            value={approveTriggerMode}
+                            onValueChange={(v) =>
+                              setApproveTriggerMode(v as BotChatBindingTriggerMode)
+                            }
+                          >
+                            <SelectTrigger
+                              className="h-8 w-28 text-xs"
+                              aria-label={t('connection.triggerModeLabel')}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {TRIGGER_MODES.map((m) => (
+                                <SelectItem key={m} value={m}>
+                                  {t(`connection.triggerMode.${m}`)}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <Select
+                            value={approveReplyPolicy}
+                            onValueChange={(v) =>
+                              setApproveReplyPolicy(v as BotChatBindingReplyPolicy)
+                            }
+                          >
+                            <SelectTrigger
+                              className="h-8 w-32 text-xs"
+                              aria-label={t('connection.replyPolicyLabel')}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {REPLY_POLICIES.map((p) => (
+                                <SelectItem key={p} value={p}>
+                                  {t(`connection.replyPolicy.${p}`)}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <Select
+                            value={approveDefaultProject}
+                            onValueChange={setApproveDefaultProject}
+                          >
+                            <SelectTrigger
+                              className="h-8 w-36 text-xs"
+                              aria-label={t('connection.defaultProject')}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={NO_PROJECT}>
+                                {t('connection.defaultProjectNone')}
+                              </SelectItem>
+                              {projectOptions.map((p) => (
+                                <SelectItem key={p.id} value={String(p.id)}>
+                                  {p.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <ImAllowlistEditor
+                          value={approveAllowlist}
+                          onChange={setApproveAllowlist}
+                          disabled={approveRequest.isPending}
+                        />
+                        {approveError && <ConnectionErrorAlert message={approveError} />}
+                        <div className="flex gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-7 text-xs"
+                            disabled={approveRequest.isPending}
+                            onClick={() => submitApprove(req)}
+                          >
+                            {t('connection.approveConfirm')}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            className="h-7 text-xs"
+                            onClick={() => setApprovingId(null)}
+                          >
+                            {t('connection.cancel')}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-            {editingId === b.id ? (
-              <div className="flex flex-col gap-1.5">
+          )}
+
+          {bindingsQ.isLoading ? (
+            <p className="text-xs text-muted-foreground">{t('connection.loading')}</p>
+          ) : bindings.length === 0 ? (
+            <p className="text-xs text-muted-foreground">{t('connection.noBindings')}</p>
+          ) : (
+            bindings.map((b) => {
+              const status = bindingStatusOf(b);
+              const chatLabel =
+                b.external_chat_name || b.external_chat_id || t('connection.wildcard');
+              const threadLabel = b.external_thread_id
+                ? ` · ${t('connection.threadSuffix', { id: b.external_thread_id })}`
+                : '';
+              const lastActive = b.last_message_at
+                ? formatRelativeTime(b.last_message_at, i18n.language)
+                : t('connection.never');
+              return (
+                <div
+                  key={b.id}
+                  className="flex flex-col gap-1.5 rounded-md border p-2 text-xs"
+                  data-testid={`binding-${b.id}`}
+                >
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-foreground">
+                        {chatLabel}
+                        {threadLabel}
+                      </span>
+                      <span className="block truncate text-muted-foreground">
+                        {channelName(b.channel_id)}
+                      </span>
+                    </div>
+                    <Badge variant={status === 'active' ? 'default' : status === 'pending' ? 'secondary' : 'outline'}>
+                      {t(`connection.bindingStatus.${status}`)}
+                    </Badge>
+                    <Switch
+                      checked={status === 'active'}
+                      onCheckedChange={() => toggleBinding.mutate(b)}
+                      aria-label={t('connection.toggle')}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7"
+                      aria-label={t('connection.edit')}
+                      onClick={() => startEdit(b)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7"
+                      aria-label={t('connection.delete')}
+                      onClick={() => deleteBinding.mutate(b.id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                  </div>
+
+                  {editingId === b.id ? (
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        <Select
+                          value={editPurpose}
+                          onValueChange={(v) => setEditPurpose(v as BotChatBindingPurpose)}
+                        >
+                          <SelectTrigger
+                            className="h-8 w-28 text-xs"
+                            aria-label={t('connection.purposeLabel')}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {PURPOSES.map((p) => (
+                              <SelectItem key={p} value={p}>
+                                {t(`connection.purpose.${p}`)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Select
+                          value={editTriggerMode}
+                          onValueChange={(v) =>
+                            setEditTriggerMode(v as BotChatBindingTriggerMode)
+                          }
+                        >
+                          <SelectTrigger
+                            className="h-8 w-28 text-xs"
+                            aria-label={t('connection.triggerModeLabel')}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {TRIGGER_MODES.map((m) => (
+                              <SelectItem key={m} value={m}>
+                                {t(`connection.triggerMode.${m}`)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Select
+                          value={editReplyPolicy}
+                          onValueChange={(v) =>
+                            setEditReplyPolicy(v as BotChatBindingReplyPolicy)
+                          }
+                        >
+                          <SelectTrigger
+                            className="h-8 w-32 text-xs"
+                            aria-label={t('connection.replyPolicyLabel')}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {REPLY_POLICIES.map((p) => (
+                              <SelectItem key={p} value={p}>
+                                {t(`connection.replyPolicy.${p}`)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Select
+                          value={editDefaultProject}
+                          onValueChange={setEditDefaultProject}
+                        >
+                          <SelectTrigger
+                            className="h-8 w-36 text-xs"
+                            aria-label={t('connection.defaultProject')}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={NO_PROJECT}>
+                              {t('connection.defaultProjectNone')}
+                            </SelectItem>
+                            {projectOptions.map((p) => (
+                              <SelectItem key={p.id} value={String(p.id)}>
+                                {p.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <ImAllowlistEditor
+                        value={editAllowlist}
+                        onChange={setEditAllowlist}
+                        disabled={updateBinding.isPending}
+                      />
+                      {editError && <ConnectionErrorAlert message={editError} />}
+                      <div className="flex gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-7 text-xs"
+                          disabled={updateBinding.isPending}
+                          onClick={() => submitEdit(b)}
+                        >
+                          {t('connection.save')}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          className="h-7 text-xs"
+                          onClick={() => setEditingId(null)}
+                        >
+                          {t('connection.cancel')}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-muted-foreground">
+                      <span>{t(`connection.purpose.${b.purpose}`)}</span>
+                      <span>
+                        {t('connection.triggerModeLabel')}:{' '}
+                        {t(`connection.triggerMode.${b.trigger_mode ?? 'mention'}`)}
+                      </span>
+                      <span>
+                        {t('connection.replyPolicyLabel')}:{' '}
+                        {t(`connection.replyPolicy.${b.reply_policy ?? 'final_only'}`)}
+                      </span>
+                      <span>
+                        {t('connection.defaultProject')}: {projectName(b.default_project_id)}
+                      </span>
+                      <span>
+                        {t('connection.allowlist')}:{' '}
+                        {b.allowlist.length > 0
+                          ? `${b.allowlist.join(', ')} (${t('connection.allowlistCount', { count: b.allowlist.length })})`
+                          : t('connection.allowlistEmpty')}
+                      </span>
+                      <span>
+                        {t('connection.lastActive')}: {lastActive}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+
+          <div className="flex flex-col gap-1.5 rounded-md border border-dashed p-2">
+            <p className="text-xs font-medium text-foreground">{t('connection.newBinding')}</p>
+            {channelsQ.isLoading ? (
+              <p className="text-xs text-muted-foreground">{t('connection.loading')}</p>
+            ) : channels.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{t('connection.noChannels')}</p>
+            ) : (
+              <>
                 <div className="flex flex-wrap gap-1.5">
                   <Select
-                    value={editPurpose}
-                    onValueChange={(v) => setEditPurpose(v as BotChatBindingPurpose)}
+                    value={channelId || undefined}
+                    onValueChange={(v) => {
+                      setChannelId(v);
+                      setChatTarget(ALL_CHATS);
+                    }}
+                  >
+                    <SelectTrigger
+                      className="h-8 min-w-40 flex-1 text-xs"
+                      aria-label={t('connection.channelLabel')}
+                    >
+                      <SelectValue placeholder={t('connection.channelPlaceholder')} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {channels.map((channel) => (
+                        <SelectItem key={channel.id} value={String(channel.id)}>
+                          {channel.name} · {t(`connection.channelType.${channel.channel_type}`)} ·{' '}
+                          {channelOnline(channel) ? t('connection.online') : t('connection.offline')}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select value={chatTarget} onValueChange={setChatTarget}>
+                    <SelectTrigger
+                      className="h-8 min-w-36 flex-1 text-xs"
+                      aria-label={t('connection.chatLabel')}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL_CHATS}>{t('connection.wildcard')}</SelectItem>
+                      {knownChats.map((chat) => (
+                        <SelectItem key={chat.id} value={chat.id}>
+                          {chat.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {channelId && knownChats.length === 0 && (
+                  <p className="text-xs text-muted-foreground">{t('connection.noKnownChats')}</p>
+                )}
+                <div className="flex flex-wrap gap-1.5">
+                  <Select
+                    value={purpose}
+                    onValueChange={(v) => setPurpose(v as BotChatBindingPurpose)}
                   >
                     <SelectTrigger
                       className="h-8 w-28 text-xs"
@@ -227,119 +885,90 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
                       ))}
                     </SelectContent>
                   </Select>
-                  <Input
-                    className="h-8 w-28 text-xs"
-                    placeholder={t('connection.defaultProjectPlaceholder')}
-                    value={editDefaultProject}
-                    onChange={(e) => setEditDefaultProject(e.target.value)}
-                    aria-label={t('connection.defaultProject')}
-                  />
-                </div>
-                <Input
-                  className="h-8 text-xs"
-                  placeholder={t('connection.allowlistPlaceholder')}
-                  value={editAllowlist}
-                  onChange={(e) => setEditAllowlist(e.target.value)}
-                  aria-label={t('connection.allowlist')}
-                />
-                {editError && <ConnectionErrorAlert message={editError} />}
-                <div className="flex gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    className="h-7 text-xs"
-                    disabled={updateBinding.isPending}
-                    onClick={() => submitEdit(b)}
+                  <Select
+                    value={triggerMode}
+                    onValueChange={(v) => setTriggerMode(v as BotChatBindingTriggerMode)}
                   >
-                    {t('connection.save')}
-                  </Button>
+                    <SelectTrigger
+                      className="h-8 w-28 text-xs"
+                      aria-label={t('connection.triggerModeLabel')}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TRIGGER_MODES.map((m) => (
+                        <SelectItem key={m} value={m}>
+                          {t(`connection.triggerMode.${m}`)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={replyPolicy}
+                    onValueChange={(v) => setReplyPolicy(v as BotChatBindingReplyPolicy)}
+                  >
+                    <SelectTrigger
+                      className="h-8 w-32 text-xs"
+                      aria-label={t('connection.replyPolicyLabel')}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {REPLY_POLICIES.map((p) => (
+                        <SelectItem key={p} value={p}>
+                          {t(`connection.replyPolicy.${p}`)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select value={defaultProjectId} onValueChange={setDefaultProjectId}>
+                    <SelectTrigger
+                      className="h-8 w-36 text-xs"
+                      aria-label={t('connection.defaultProject')}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_PROJECT}>
+                        {t('connection.defaultProjectNone')}
+                      </SelectItem>
+                      {projectOptions.map((p) => (
+                        <SelectItem key={p.id} value={String(p.id)}>
+                          {p.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {triggerHint && (
+                  <p className="text-xs text-warning" role="note">
+                    {t('connection.multiBotTriggerHint')}
+                  </p>
+                )}
+                <ImAllowlistEditor
+                  value={allowlist}
+                  onChange={setAllowlist}
+                  disabled={createBinding.isPending}
+                />
+                {formError && <ConnectionErrorAlert message={formError} />}
+                <div className="flex justify-end">
                   <Button
                     type="button"
                     size="sm"
                     variant="secondary"
-                    className="h-7 text-xs"
-                    onClick={() => setEditingId(null)}
+                    className="h-8 gap-1 text-xs"
+                    disabled={!channelId || createBinding.isPending}
+                    onClick={submitCreate}
                   >
-                    {t('connection.cancel')}
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t('connection.add')}
                   </Button>
                 </div>
-              </div>
-            ) : (
-              <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-muted-foreground">
-                <span>{t(`connection.purpose.${b.purpose}`)}</span>
-                <span>
-                  {t('connection.defaultProject')}: {defaultProjectText(translate, b.default_project_id)}
-                </span>
-                <span>
-                  {t('connection.allowlist')}:{' '}
-                  {b.allowlist.length > 0
-                    ? b.allowlist.join(', ')
-                    : t('connection.allowlistAnyone')}
-                </span>
-              </div>
+              </>
             )}
           </div>
-        ))
+        </>
       )}
-
-      <div className="flex flex-col gap-1.5 rounded-md border border-dashed p-2">
-        <div className="flex flex-wrap gap-1.5">
-          <Input
-            className="h-8 w-20 text-xs"
-            placeholder={t('connection.channelId')}
-            value={channelId}
-            onChange={(e) => setChannelId(e.target.value)}
-            aria-label={t('connection.channelId')}
-          />
-          <Input
-            className="h-8 flex-1 text-xs"
-            placeholder={t('connection.chatId')}
-            value={chatId}
-            onChange={(e) => setChatId(e.target.value)}
-            aria-label={t('connection.chatId')}
-          />
-          <Select value={purpose} onValueChange={(v) => setPurpose(v as BotChatBindingPurpose)}>
-            <SelectTrigger className="h-8 w-24 text-xs" aria-label={t('connection.purposeLabel')}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {PURPOSES.map((p) => (
-                <SelectItem key={p} value={p}>
-                  {t(`connection.purpose.${p}`)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          <Input
-            className="h-8 w-28 text-xs"
-            placeholder={t('connection.defaultProjectPlaceholder')}
-            value={defaultProjectId}
-            onChange={(e) => setDefaultProjectId(e.target.value)}
-            aria-label={t('connection.defaultProject')}
-          />
-          <Input
-            className="h-8 flex-1 text-xs"
-            placeholder={t('connection.allowlistPlaceholder')}
-            value={allowlist}
-            onChange={(e) => setAllowlist(e.target.value)}
-            aria-label={t('connection.allowlist')}
-          />
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            className="h-8 gap-1 text-xs"
-            disabled={!channelId || createBinding.isPending}
-            onClick={submitCreate}
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            {t('connection.add')}
-          </Button>
-        </div>
-        {formError && <ConnectionErrorAlert message={formError} />}
-      </div>
     </section>
   );
 }
