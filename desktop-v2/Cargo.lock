@@ -2257,6 +2257,8 @@ dependencies = [
  "dirs 5.0.1",
  "libc",
  "mdns-sd",
+ "objc2",
+ "objc2-app-kit",
  "serde",
  "serde_json",
  "sys-locale",

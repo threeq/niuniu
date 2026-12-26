@@ -380,6 +380,13 @@ fn register_conn_close_cleanup(window: &WebviewWindow, app: &tauri::AppHandle, k
 
 /// 为窗口注册「关闭 → 隐藏到托盘」行为。rebuilding 状态为 true 时放行真正关闭
 /// （重建窗口流程用 destroy()，不受此 hook 影响）。
+///
+/// macOS 原生全屏窗口不能直接 hide()：窗口虽然不可见，但它所在的独立全屏
+/// Space 不会退出，屏幕上会留下一个黑屏全屏页面（「没关干净」）。必须先退出
+/// 全屏（toggleFullScreen），等退场动画真正结束（NSWindow styleMask 去掉
+/// FullScreen 位）后再 hide。tao 的 set_fullscreen(false) 会立刻把内部状态置为
+/// 非全屏，不能靠 is_fullscreen() 判断动画是否结束，所以这里直接查原生
+/// styleMask；过渡期间在后台线程轮询，避免阻塞主线程动画。
 pub fn register_close_to_tray(window: &WebviewWindow, app: &tauri::AppHandle) {
     let w = window.clone();
     let app = app.clone();
@@ -389,8 +396,66 @@ pub fn register_close_to_tray(window: &WebviewWindow, app: &tauri::AppHandle) {
                 return; // 重建流程：放行
             }
             api.prevent_close();
-            let _ = w.hide();
+            hide_to_tray(&app, &w);
         }
+    });
+}
+
+fn hide_to_tray(app: &tauri::AppHandle, w: &WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    if mac_fullscreen_pending(w) {
+        let _ = w.set_fullscreen(false);
+        // 初始等待放在后台线程，确保不阻塞主线程上的全屏退场动画。
+        schedule_hide_after_fullscreen_exit(app.clone(), w.clone(), 50);
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    let _ = w.hide();
+}
+
+/// macOS：窗口是否处于（或正在进入）原生全屏。除了 tao 的 is_fullscreen
+/// （进入过渡期间仍为 true），还要查 NSWindow styleMask 的 FullScreen 位——
+/// tao 在退出过渡一开始就把 is_fullscreen 置 false，但全屏 Space 要到动画结束
+/// 才真正释放。必须在主线程调用。
+#[cfg(target_os = "macos")]
+fn mac_fullscreen_pending(w: &WebviewWindow) -> bool {
+    use objc2_app_kit::{NSWindow, NSWindowStyleMask};
+    if w.is_fullscreen().unwrap_or(false) {
+        return true;
+    }
+    let Ok(ptr) = w.ns_window() else {
+        return false;
+    };
+    if ptr.is_null() {
+        return false;
+    }
+    // SAFETY: 窗口在回调期间存活，且此函数只在主线程调用。
+    let ns_window: &NSWindow = unsafe { &*(ptr as *const NSWindow) };
+    ns_window
+        .styleMask()
+        .contains(NSWindowStyleMask::FullScreen)
+}
+
+/// 后台等待约 80ms 后回到主线程检查；原生全屏退场完成再 hide，最多重试
+/// `remaining` 次（50*80ms≈4s，超过则兜底 hide，避免永久不隐藏）。
+#[cfg(target_os = "macos")]
+fn schedule_hide_after_fullscreen_exit(
+    app: tauri::AppHandle,
+    w: WebviewWindow,
+    remaining: u32,
+) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        let app2 = app.clone();
+        let w2 = w.clone();
+        let _ = app.run_on_main_thread(move || {
+            if remaining > 0 && mac_fullscreen_pending(&w2) {
+                schedule_hide_after_fullscreen_exit(app2, w2, remaining - 1);
+            } else {
+                let _ = w2.hide();
+            }
+        });
     });
 }
 
