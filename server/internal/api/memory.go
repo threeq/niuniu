@@ -469,11 +469,11 @@ func botOwnedWorkspace(ctx context.Context, q *store.Queries, wsID int64) (bool,
 	return false, 0
 }
 
-// mcpWorkspaceContext resolves the owner and (optional) project for a workspace.
-// Bot workspaces without a linked project (notably the Bot main conversation)
-// have no project memory scope: return an actionable boundary error pointing
-// at bot_memory_* instead of the confusing NO_PROJECT failure.
-func (h *MemoryHandler) mcpWorkspaceContext(c *gin.Context) (service.OwnerRef, *int64, int64, bool) {
+// mcpWorkspaceOwner resolves the owner and optional project for a workspace
+// without applying the Bot-vs-project boundary check. Callers that only touch
+// project memories must go through mcpWorkspaceContext so Bot main workspaces
+// get the actionable BOT_WORKSPACE_USE_BOT_MEMORY error.
+func (h *MemoryHandler) mcpWorkspaceOwner(c *gin.Context) (service.OwnerRef, *int64, int64, bool) {
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		BadRequest(c, "invalid workspace ID")
@@ -490,7 +490,20 @@ func (h *MemoryHandler) mcpWorkspaceContext(c *gin.Context) (service.OwnerRef, *
 	if pid, err := q.GetProjectIDForWorkspace(c.Request.Context(), wsID); err == nil && pid > 0 {
 		projectID = &pid
 	}
+	return owner, projectID, wsID, true
+}
+
+// mcpWorkspaceContext resolves the owner and (optional) project for a workspace.
+// Bot workspaces without a linked project (notably the Bot main conversation)
+// have no project memory scope: return an actionable boundary error pointing
+// at bot_memory_* instead of the confusing NO_PROJECT failure.
+func (h *MemoryHandler) mcpWorkspaceContext(c *gin.Context) (service.OwnerRef, *int64, int64, bool) {
+	owner, projectID, wsID, ok := h.mcpWorkspaceOwner(c)
+	if !ok {
+		return owner, projectID, wsID, false
+	}
 	if projectID == nil && h.db != nil {
+		q := store.Wrap(h.db).Queries()
 		if owned, _ := botOwnedWorkspace(c.Request.Context(), q, wsID); owned {
 			RespondError(c, http.StatusUnprocessableEntity, "BOT_WORKSPACE_USE_BOT_MEMORY",
 				"this Bot workspace has no linked project; use bot_memory_search/bot_memory_write/bot_memory_update/bot_memory_supersede/bot_memory_forget for Bot memory (project memory_* tools only apply to project-linked workspaces)")
@@ -504,7 +517,7 @@ func (h *MemoryHandler) mcpWorkspaceContext(c *gin.Context) (service.OwnerRef, *
 // ?scope=&scope_id= selects unified cross-store retrieval (bot/project/user/run)
 // instead of the owner-wide project-memory listing.
 func (h *MemoryHandler) MCPList(c *gin.Context) {
-	owner, projectID, wsID, ok := h.mcpWorkspaceContext(c)
+	owner, projectID, wsID, ok := h.mcpWorkspaceOwner(c)
 	if !ok {
 		return
 	}
@@ -523,6 +536,14 @@ func (h *MemoryHandler) MCPList(c *gin.Context) {
 	if scope := strings.TrimSpace(c.Query("scope")); scope != "" && h.unified != nil {
 		h.mcpUnifiedList(c, owner, projectID, wsID, scope, limit)
 		return
+	}
+	if projectID == nil && h.db != nil {
+		q := store.Wrap(h.db).Queries()
+		if owned, _ := botOwnedWorkspace(c.Request.Context(), q, wsID); owned {
+			RespondError(c, http.StatusUnprocessableEntity, "BOT_WORKSPACE_USE_BOT_MEMORY",
+				"this Bot workspace has no linked project; use bot_memory_search/bot_memory_write/bot_memory_update/bot_memory_supersede/bot_memory_forget for Bot memory (project memory_* tools only apply to project-linked workspaces)")
+			return
+		}
 	}
 	if q := c.Query("q"); q != "" {
 		rows, err := h.svc.SearchLimit(c.Request.Context(), owner, q, limit)

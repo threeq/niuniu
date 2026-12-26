@@ -825,6 +825,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botHandler.Proxy = s.agentProxy
 	s.botHandler.Memories = s.botMemorySvc
 	s.botHandler.Context = s.botContextSvc
+	s.botHandler.MemoryAuto = s.botMemoryAutoSvc
 	s.botHandler.Assets = s.botAssetSvc
 	s.botHandler.Automations = s.botAutomationSvc
 	s.botHandler.Connectors = s.botConnectorSvc
@@ -2014,6 +2015,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	if err := s.botAutomationSvc.Start(context.Background()); err != nil {
 		slog.Warn("bot automation start failed", "error", err)
 	}
+	s.botSvc.StartTaskAutomation(context.Background(), s.eventBus)
 
 	s.setupRoutes()
 	return s

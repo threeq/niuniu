@@ -23,6 +23,9 @@ type BotHandler struct {
 	// the Context Assembler REST surface.
 	Memories *service.BotMemoryService
 	Context  *service.BotContextService
+	// MemoryAuto imports Claude auto-memory files for Bot main conversations
+	// and captures session outcomes. Optional.
+	MemoryAuto *service.BotMemoryAutoCapture
 	// Unified is the cross-store memory layer (scope mapping, promotion,
 	// demotion, native sync, observability).
 	Unified *service.UnifiedMemoryService

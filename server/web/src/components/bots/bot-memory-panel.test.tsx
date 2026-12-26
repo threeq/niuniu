@@ -8,7 +8,10 @@ const state = vi.hoisted(() => ({
   memories: [] as BotMemory[],
   versions: [] as BotMemoryVersion[],
   listParams: [] as Array<BotMemoryListParams | undefined>,
+  refetchMemories: vi.fn(),
+  refetchVersions: vi.fn(),
   create: vi.fn(),
+  update: vi.fn(),
   remove: vi.fn(),
   restore: vi.fn(),
   upkeep: vi.fn(),
@@ -19,12 +22,18 @@ const state = vi.hoisted(() => ({
 vi.mock('@/lib/hooks/use-bots', () => ({
   useBotMemories: (_botId: unknown, params?: BotMemoryListParams) => {
     state.listParams.push(params);
-    return { data: state.memories, isLoading: false };
+    return {
+      data: state.memories,
+      isLoading: false,
+      isFetching: false,
+      refetch: state.refetchMemories,
+    };
   },
-  useBotMemoryVersions: () => ({ data: state.versions }),
+  useBotMemoryVersions: () => ({ data: state.versions, refetch: state.refetchVersions }),
   useBotProjects: () => ({ data: [{ project_id: 3, project_name: '项目 A' }] }),
   useBotRuns: () => ({ data: [{ id: 11, input_summary: '运行一', trigger_type: 'manual' }] }),
   useCreateBotMemory: () => ({ mutateAsync: state.create, isPending: false }),
+  useUpdateBotMemory: () => ({ mutateAsync: state.update, isPending: false }),
   useDeleteBotMemory: () => ({ mutateAsync: state.remove, isPending: false }),
   useRestoreBotMemory: () => ({ mutateAsync: state.restore, isPending: false }),
   useRunBotMemoryUpkeep: () => ({ mutateAsync: state.upkeep, isPending: false }),
@@ -77,6 +86,9 @@ describe('BotMemoryPanel', () => {
     state.versions = [];
     state.listParams = [];
     state.create.mockReset().mockResolvedValue({ memory: makeMemory({}), deduplicated: false });
+    state.update.mockReset().mockResolvedValue(makeMemory({ version: 2 }));
+    state.refetchMemories.mockReset().mockResolvedValue(undefined);
+    state.refetchVersions.mockReset().mockResolvedValue(undefined);
     state.remove.mockReset().mockResolvedValue(undefined);
     state.restore.mockReset().mockResolvedValue(makeMemory({}));
     state.upkeep.mockReset().mockResolvedValue({
@@ -188,6 +200,28 @@ describe('BotMemoryPanel', () => {
         kind: 'core',
       }),
     );
+  });
+
+  it('edits an active memory and refreshes the list on demand', async () => {
+    state.memories = [
+      makeMemory({ id: 8, content: '旧内容', kind: 'note', source_type: 'claude_auto_memory' }),
+    ];
+    await renderMemoryPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑记忆' }));
+    fireEvent.change(screen.getByLabelText('编辑记忆内容'), { target: { value: '修正后的内容' } });
+    fireEvent.change(screen.getByLabelText('编辑记忆类型'), { target: { value: 'preference' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect(state.update).toHaveBeenCalledWith({
+        memoryId: 8,
+        input: { content: '修正后的内容', kind: 'preference' },
+      }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '刷新记忆' }));
+    await waitFor(() => expect(state.refetchMemories).toHaveBeenCalled());
+    expect(state.refetchVersions).toHaveBeenCalled();
   });
 });
 

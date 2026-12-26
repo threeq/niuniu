@@ -2,12 +2,15 @@ import { useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Brain,
+  Check,
   History,
   Lock,
+  Pencil,
   RefreshCw,
   RotateCcw,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -41,6 +44,7 @@ import {
   useRestoreBotMemory,
   useRunBotMemoryUpkeep,
   useUndoBotMemoryVersion,
+  useUpdateBotMemory,
 } from '@/lib/hooks/use-bots';
 import { botMemoryApi } from '@/lib/bot-api';
 import type {
@@ -82,7 +86,7 @@ export function BotMemoryPanel({ botId }: { botId: number | string }) {
   const { t } = useTranslation('bots');
   const { data: projects } = useBotProjects(botId);
   const { data: runs } = useBotRuns(botId);
-  const { data: versions } = useBotMemoryVersions(botId);
+  const { data: versions, refetch: refetchVersions } = useBotMemoryVersions(botId);
 
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('all');
   const [search, setSearch] = useState('');
@@ -102,8 +106,14 @@ export function BotMemoryPanel({ botId }: { botId: number | string }) {
     return params;
   }, [scopeFilter, deferredSearch, showInactive]);
 
-  const { data: memories, isLoading } = useBotMemories(botId, listParams);
+  const {
+    data: memories,
+    isLoading,
+    isFetching,
+    refetch: refetchMemories,
+  } = useBotMemories(botId, listParams);
   const createMemory = useCreateBotMemory(botId);
+  const updateMemory = useUpdateBotMemory(botId);
   const deleteMemory = useDeleteBotMemory(botId);
   const restoreMemory = useRestoreBotMemory(botId);
   const runUpkeep = useRunBotMemoryUpkeep(botId);
@@ -116,6 +126,9 @@ export function BotMemoryPanel({ botId }: { botId: number | string }) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [lastUpkeep, setLastUpkeep] = useState<BotMemoryUpkeepResult | null>(null);
   const [diffById, setDiffById] = useState<Record<number, string>>({});
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editContent, setEditContent] = useState('');
+  const [editKind, setEditKind] = useState('');
 
   const [now] = useState(() => Date.now());
   const visible = memories ?? [];
@@ -160,6 +173,38 @@ export function BotMemoryPanel({ botId }: { botId: number | string }) {
     } catch (err) {
       toast.error(`${t('memory.createFailed')}: ${err instanceof Error ? err.message : String(err)}`);
     }
+  };
+
+  const startEdit = (m: BotMemory) => {
+    setEditingId(m.id);
+    setEditContent(m.content);
+    setEditKind(m.kind);
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setEditContent('');
+    setEditKind('');
+  };
+
+  const handleSaveEdit = async (memoryId: number) => {
+    const content = editContent.trim();
+    if (!content) return;
+    try {
+      await updateMemory.mutateAsync({
+        memoryId,
+        input: { content, kind: editKind.trim() || undefined },
+      });
+      toast.success(t('memory.updated'));
+      cancelEdit();
+    } catch (err) {
+      toast.error(`${t('memory.updateFailed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleRefresh = () => {
+    void refetchMemories();
+    void refetchVersions();
   };
 
   const handleDelete = async (memoryId: number, confirm = false) => {
@@ -346,6 +391,18 @@ export function BotMemoryPanel({ botId }: { botId: number | string }) {
               ))}
             </SelectContent>
           </Select>
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            className="h-8 w-8 shrink-0"
+            disabled={isFetching}
+            aria-label={t('memory.refresh')}
+            title={t('memory.refresh')}
+            onClick={handleRefresh}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? 'animate-spin' : ''}`} aria-hidden="true" />
+          </Button>
         </div>
         <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Checkbox
@@ -412,19 +469,73 @@ export function BotMemoryPanel({ botId }: { botId: number | string }) {
                       <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                     </Button>
                   ) : (
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="ghost"
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive-text"
-                      aria-label={t('memory.delete')}
-                      onClick={() => requestDelete(m.id, m.scope)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Button>
+                    <>
+                      {status === 'active' && editingId !== m.id && (
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7 text-muted-foreground"
+                          aria-label={t('memory.edit')}
+                          onClick={() => startEdit(m)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-muted-foreground hover:text-destructive-text"
+                        aria-label={t('memory.delete')}
+                        onClick={() => requestDelete(m.id, m.scope)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    </>
                   )}
                 </div>
-                <p className="whitespace-pre-wrap text-foreground">{m.content}</p>
+                {editingId === m.id ? (
+                  <div className="flex flex-col gap-1.5">
+                    <Textarea
+                      value={editContent}
+                      onChange={(e) => setEditContent(e.target.value)}
+                      className="min-h-16 text-xs"
+                      aria-label={t('memory.editContent')}
+                    />
+                    <Input
+                      value={editKind}
+                      onChange={(e) => setEditKind(e.target.value)}
+                      placeholder={t('memory.kindPlaceholder')}
+                      aria-label={t('memory.editKind')}
+                      className="h-8 text-xs"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-7 gap-1 px-2 text-xs"
+                        disabled={!editContent.trim() || updateMemory.isPending}
+                        onClick={() => void handleSaveEdit(m.id)}
+                      >
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        {t('memory.save')}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 gap-1 px-2 text-xs"
+                        onClick={cancelEdit}
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        {t('memory.cancel')}
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="whitespace-pre-wrap text-foreground">{m.content}</p>
+                )}
                 <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-muted-foreground">
                   <span>
                     {t('memory.confidenceLabel')}{' '}

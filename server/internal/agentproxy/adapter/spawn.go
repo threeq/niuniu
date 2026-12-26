@@ -29,6 +29,14 @@ var botMcpSafeTools = []string{
 	"mcp__niuniu__bot_task_get",
 	"mcp__niuniu__bot_task_create",
 	"mcp__niuniu__bot_task_start",
+	"mcp__niuniu__bot_memory_search",
+	"mcp__niuniu__bot_memory_list",
+	"mcp__niuniu__bot_memory_write",
+	"mcp__niuniu__bot_memory_update",
+	"mcp__niuniu__bot_memory_supersede",
+	"mcp__niuniu__bot_memory_delete",
+	"mcp__niuniu__bot_memory_forget",
+	"mcp__niuniu__bot_memory_restore",
 }
 
 func (ClaudeAdapter) ProcessMode() ProcessMode { return ProcessLongRunning }

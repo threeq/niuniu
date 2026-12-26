@@ -38,6 +38,7 @@ vi.mock('@/lib/hooks/use-bots', () => ({
   useApproveBotAssetVersion: () => noopMutation(),
   useRejectBotAssetVersion: () => noopMutation(),
   useCreateBotMemory: () => noopMutation(),
+  useUpdateBotMemory: () => noopMutation(),
   useDeleteBotMemory: () => noopMutation(),
   useRestoreBotMemory: () => noopMutation(),
   useRunBotMemoryUpkeep: () => noopMutation(),
