@@ -8,6 +8,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 const createBotMemory = `-- name: CreateBotMemory :one
@@ -753,6 +754,29 @@ WHERE id = ?
 
 func (q *Queries) TouchBotMemoryLastUsed(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, touchBotMemoryLastUsed, id)
+	return err
+}
+
+const touchBotMemoriesLastUsed = `-- name: TouchBotMemoriesLastUsed :exec
+UPDATE bot_memories
+SET last_used_at = CURRENT_TIMESTAMP
+WHERE id IN (/*SLICE:ids*/?)
+`
+
+// Batched form of TouchBotMemoryLastUsed so retrieval updates every selected
+// memory in a single statement instead of one write per row.
+func (q *Queries) TouchBotMemoriesLastUsed(ctx context.Context, ids []int64) error {
+	query := touchBotMemoriesLastUsed
+	var queryParams []interface{}
+	if len(ids) > 0 {
+		for _, v := range ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	_, err := q.db.ExecContext(ctx, query, queryParams...)
 	return err
 }
 

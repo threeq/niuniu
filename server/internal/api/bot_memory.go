@@ -628,6 +628,7 @@ type BotMemoryUpkeepResponse struct {
 	Cleaned        int                       `json:"cleaned"`
 	Restored       int                       `json:"restored"`
 	Skipped        int                       `json:"skipped"`
+	LeaseSkipped   bool                      `json:"lease_skipped,omitempty"`
 	Active         int                       `json:"active"`
 	LLMUsed        bool                      `json:"llm_used"`
 	Fallback       bool                      `json:"fallback"`
@@ -670,12 +671,12 @@ func toBotMemoryUpkeepResponse(res service.BotMemoryUpkeepResult) BotMemoryUpkee
 		Cleaned:        res.Cleaned,
 		Restored:       res.Restored,
 		Skipped:        res.Skipped,
+		LeaseSkipped:   res.LeaseSkipped,
 		Active:         res.Active,
 		LLMUsed:        res.LLMUsed,
 		Fallback:       res.Fallback,
 		LLMSummary:     res.LLMSummary,
-		Summary:        res.Summary,
-	}
+		Summary:        res.Summary}
 	if res.Version != nil {
 		v := toBotMemoryVersionResponse(*res.Version)
 		out.Version = &v

@@ -80,6 +80,13 @@ UPDATE bot_memories
 SET last_used_at = CURRENT_TIMESTAMP
 WHERE id = ?;
 
+-- name: TouchBotMemoriesLastUsed :exec
+-- Batched form of TouchBotMemoryLastUsed so retrieval updates every selected
+-- memory in a single statement instead of one write per row.
+UPDATE bot_memories
+SET last_used_at = CURRENT_TIMESTAMP
+WHERE id IN (sqlc.slice('ids'));
+
 -- name: ExpireBotMemory :exec
 UPDATE bot_memories
 SET expired_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP

@@ -66,7 +66,12 @@ const (
 	BotAuditEventMemoryRestore       = "memory_restore"
 	BotAuditEventMemoryAutoWrite     = "memory_auto_write"
 	BotAuditEventMemoryExpire        = "memory_expire"
+	BotAuditEventMemoryRecall        = "memory_recall"
+	BotAuditEventMemoryInject        = "memory_inject"
 	BotAuditEventCapabilityDenied    = "capability_denied"
+
+	BotMemoryRecallSource = "memory_retrieve"
+	BotMemoryInjectSource = "context_assemble"
 
 	defaultBotAssetMaxModificationsPerHour = 60
 	maxBotAssetKeyLen                      = 64

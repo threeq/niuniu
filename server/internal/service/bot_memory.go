@@ -12,6 +12,8 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -40,7 +42,35 @@ const (
 	maxBotMemorySourceRefLen   = 512
 	maxBotMemoryCredentialRef  = 256
 	maxBotMemoryQueryLimit     = 200
+
+	// botMemoryTouchBatchSize bounds one IN (...) update so very large id lists
+	// stay below both SQLite and PostgreSQL parameter limits.
+	botMemoryTouchBatchSize = 400
+
+	// BotMemoryScaleBaselineMemories is the active-memory scale the retrieval
+	// latency/capacity baseline and regression tests are defined against.
+	BotMemoryScaleBaselineMemories = 5000
+	// BotMemoryRecallLatencyBudgetMs is the slow-recall monitoring threshold.
+	// Recalls exceeding it are flagged in audit details and surfaced by the
+	// evaluation endpoint as a memory_recall_slow alert.
+	BotMemoryRecallLatencyBudgetMs = 250
+
+	botMemoryScopeCacheTTL        = 5 * time.Second
+	botMemoryScopeCacheMaxEntries = 512
 )
+
+// BotMemoryRecallLatencyBudget is the duration form of the recall threshold.
+var BotMemoryRecallLatencyBudget = time.Duration(BotMemoryRecallLatencyBudgetMs) * time.Millisecond
+
+var botMemoryInstanceSeq atomic.Uint64
+
+func newBotMemoryHolderID() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "unknown"
+	}
+	return fmt.Sprintf("%s:%d:%d:%d", host, os.Getpid(), time.Now().UnixNano(), botMemoryInstanceSeq.Add(1))
+}
 
 var (
 	ErrBotMemoryNotFound          = errors.New("bot memory not found")
@@ -76,6 +106,26 @@ type BotMemoryService struct {
 	upkeepConfig BotMemoryUpkeepConfig
 	relevance    BotMemoryRelevanceProvider
 	embedding    BotMemoryEmbeddingProvider
+
+	holderID string
+
+	cacheMu    sync.Mutex
+	scopeCache map[botMemoryScopeCacheKey]botMemoryScopeCacheEntry
+}
+
+type botMemoryScopeCacheKey struct {
+	ownerType string
+	ownerID   int64
+	botID     int64
+	scope     string
+	scopeID   int64
+}
+
+type botMemoryScopeCacheEntry struct {
+	rows         []store.BotMemory
+	lowerContent []string
+	lowerKind    []string
+	expiresAt    time.Time
 }
 
 func NewBotMemoryService(q *store.Queries, db *sql.DB) *BotMemoryService {
@@ -84,6 +134,8 @@ func NewBotMemoryService(q *store.Queries, db *sql.DB) *BotMemoryService {
 		db:           store.Wrap(db),
 		upkeepConfig: DefaultBotMemoryUpkeepConfig(),
 		relevance:    lexicalBotMemoryRelevanceProvider{},
+		holderID:     newBotMemoryHolderID(),
+		scopeCache:   make(map[botMemoryScopeCacheKey]botMemoryScopeCacheEntry),
 	}
 	// An explicit memory-upkeep endpoint (used by tests / local proxies) opts
 	// into the model-backed path automatically. Plain ANTHROPIC_API_KEY alone
@@ -107,6 +159,107 @@ func (s *BotMemoryService) SetRelevanceProvider(p BotMemoryRelevanceProvider) {
 // the lexical relevance provider. Passing nil disables semantic fusion.
 func (s *BotMemoryService) SetEmbeddingProvider(p BotMemoryEmbeddingProvider) {
 	s.embedding = p
+}
+
+func (s *BotMemoryService) cachedActiveScope(owner OwnerRef, botID int64, ref MemoryScopeRef, now time.Time) ([]store.BotMemory, []string, []string, bool) {
+	key := botMemoryScopeCacheKey{
+		ownerType: owner.Type, ownerID: owner.ID, botID: botID,
+		scope: ref.Scope, scopeID: ref.ScopeID,
+	}
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	entry, ok := s.scopeCache[key]
+	if !ok {
+		return nil, nil, nil, false
+	}
+	if !now.Before(entry.expiresAt) {
+		delete(s.scopeCache, key)
+		return nil, nil, nil, false
+	}
+	return entry.rows, entry.lowerContent, entry.lowerKind, true
+}
+
+func (s *BotMemoryService) storeActiveScope(owner OwnerRef, botID int64, ref MemoryScopeRef, rows []store.BotMemory, lowerContent, lowerKind []string, now time.Time) {
+	key := botMemoryScopeCacheKey{
+		ownerType: owner.Type, ownerID: owner.ID, botID: botID,
+		scope: ref.Scope, scopeID: ref.ScopeID,
+	}
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if s.scopeCache == nil {
+		s.scopeCache = make(map[botMemoryScopeCacheKey]botMemoryScopeCacheEntry)
+	}
+	if len(s.scopeCache) >= botMemoryScopeCacheMaxEntries {
+		for k, e := range s.scopeCache {
+			if !now.Before(e.expiresAt) {
+				delete(s.scopeCache, k)
+			}
+		}
+		if len(s.scopeCache) >= botMemoryScopeCacheMaxEntries {
+			for k := range s.scopeCache {
+				delete(s.scopeCache, k)
+				break
+			}
+		}
+	}
+	copied := append([]store.BotMemory(nil), rows...)
+	s.scopeCache[key] = botMemoryScopeCacheEntry{
+		rows:         copied,
+		lowerContent: lowerContent,
+		lowerKind:    lowerKind,
+		expiresAt:    now.Add(botMemoryScopeCacheTTL),
+	}
+}
+
+// invalidateMemoryCache drops every cached scope slice of a Bot. It is called
+// after any service-side mutation so a write is visible to the next retrieval
+// immediately instead of waiting for the short TTL.
+func (s *BotMemoryService) invalidateMemoryCache(owner OwnerRef, botID int64) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	for key := range s.scopeCache {
+		if key.ownerType == owner.Type && key.ownerID == owner.ID && key.botID == botID {
+			delete(s.scopeCache, key)
+		}
+	}
+}
+
+// markCachedLastUsed copy-on-writes cached slices containing touched ids so
+// concurrent retrievals keep reading an immutable snapshot while score()
+// observes the fresh last_used_at without a database round-trip.
+func (s *BotMemoryService) markCachedLastUsed(owner OwnerRef, botID int64, ids []int64, at time.Time) {
+	if len(ids) == 0 {
+		return
+	}
+	want := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		want[id] = struct{}{}
+	}
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	for key, entry := range s.scopeCache {
+		if key.ownerType != owner.Type || key.ownerID != owner.ID || key.botID != botID {
+			continue
+		}
+		hit := false
+		for i := range entry.rows {
+			if _, ok := want[entry.rows[i].ID]; ok {
+				hit = true
+				break
+			}
+		}
+		if !hit {
+			continue
+		}
+		rows := append([]store.BotMemory(nil), entry.rows...)
+		for i := range rows {
+			if _, ok := want[rows[i].ID]; ok {
+				rows[i].LastUsedAt = sql.NullTime{Time: at, Valid: true}
+			}
+		}
+		entry.rows = rows
+		s.scopeCache[key] = entry
+	}
 }
 
 // WriteBotMemoryInput is the payload for writing a memory. ScopeID is 0 for
@@ -671,6 +824,7 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 			if err := tx.Commit(); err != nil {
 				return WriteBotMemoryResult{}, err
 			}
+			s.invalidateMemoryCache(in.Owner, bot.ID)
 			res := WriteBotMemoryResult{Memory: existing, Deduplicated: true, Version: &ver, AuditEvent: &ev}
 			if supersededOld {
 				res.SupersededID = old.ID
@@ -760,6 +914,7 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 	}
 	result.Version = &ver
 	result.AuditEvent = &ev
+	s.invalidateMemoryCache(in.Owner, bot.ID)
 	return result, nil
 }
 
@@ -909,8 +1064,7 @@ func (s *BotMemoryService) Update(ctx context.Context, owner OwnerRef, botID, me
 	if err != nil {
 		return store.BotMemory{}, err
 	}
-	updated, err := qtx.UpdateBotMemoryContent(ctx, store.UpdateBotMemoryContentParams{
-		Kind:          kind,
+	updated, err := qtx.UpdateBotMemoryContent(ctx, store.UpdateBotMemoryContentParams{Kind: kind,
 		Content:       content,
 		Confidence:    confidence,
 		SourceType:    sourceType,
@@ -957,6 +1111,7 @@ func (s *BotMemoryService) Update(ctx context.Context, owner OwnerRef, botID, me
 	if err := tx.Commit(); err != nil {
 		return store.BotMemory{}, err
 	}
+	s.invalidateMemoryCache(owner, botID)
 	return updated, nil
 }
 
@@ -1036,6 +1191,7 @@ func (s *BotMemoryService) DeleteByActor(ctx context.Context, owner OwnerRef, bo
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	s.invalidateMemoryCache(owner, botID)
 	return nil
 }
 
@@ -1122,6 +1278,7 @@ func (s *BotMemoryService) RestoreByActor(ctx context.Context, owner OwnerRef, b
 	if err := tx.Commit(); err != nil {
 		return store.BotMemory{}, err
 	}
+	s.invalidateMemoryCache(owner, botID)
 	return restored, nil
 }
 
@@ -1180,12 +1337,19 @@ func (s *BotMemoryService) List(ctx context.Context, owner OwnerRef, botID int64
 // at most Limit results. Scope slices outside the supplied list are never read,
 // so unrelated project/run/user memories cannot leak in.
 func (s *BotMemoryService) Retrieve(ctx context.Context, in RetrieveBotMemoriesInput) ([]ScoredBotMemory, error) {
-	if _, err := s.getBotForOwner(ctx, in.Owner, in.BotID); err != nil {
+	started := time.Now()
+	bot, err := s.getBotForOwner(ctx, in.Owner, in.BotID)
+	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
 	seen := map[int64]bool{}
-	var candidates []store.BotMemory
+	type botMemoryCandidate struct {
+		memory       store.BotMemory
+		lowerContent string
+		lowerKind    string
+	}
+	var candidates []botMemoryCandidate
 	for _, ref := range in.Scopes {
 		if !IsValidBotMemoryScope(ref.Scope) {
 			return nil, ErrBotMemoryInvalidScope
@@ -1196,17 +1360,39 @@ func (s *BotMemoryService) Retrieve(ctx context.Context, in RetrieveBotMemoriesI
 		if ref.Scope != BotMemoryScopeBot && ref.Scope != BotMemoryScopeUser && ref.ScopeID <= 0 {
 			return nil, ErrBotMemoryInvalidScopeID
 		}
-		rows, err := s.q.ListActiveBotMemoriesByScope(ctx, store.ListActiveBotMemoriesByScopeParams{
-			BotID:     in.BotID,
-			OwnerType: in.Owner.Type,
-			OwnerID:   in.Owner.ID,
-			Scope:     ref.Scope,
-			ScopeID:   ref.ScopeID,
-		})
-		if err != nil {
-			return nil, err
+		rows, lowerContent, lowerKind, cached := s.cachedActiveScope(in.Owner, in.BotID, ref, now)
+		if !cached {
+			rows, err = s.q.ListActiveBotMemoriesByScope(ctx, store.ListActiveBotMemoriesByScopeParams{
+				BotID:     in.BotID,
+				OwnerType: in.Owner.Type,
+				OwnerID:   in.Owner.ID,
+				Scope:     ref.Scope,
+				ScopeID:   ref.ScopeID,
+			})
+			if err != nil {
+				return nil, err
+			}
+			// Defensive: never surface a row whose content carries a secret,
+			// even if it was inserted outside the service. Filtering happens
+			// once per cache fill instead of re-running every secret pattern on
+			// every retrieval.
+			filtered := make([]store.BotMemory, 0, len(rows))
+			for _, m := range rows {
+				if containsSensitiveMemoryValue(m.Content) || containsSensitiveMemoryValue(m.CredentialRef) {
+					continue
+				}
+				filtered = append(filtered, m)
+			}
+			rows = filtered
+			lowerContent = make([]string, len(rows))
+			lowerKind = make([]string, len(rows))
+			for i := range rows {
+				lowerContent[i] = strings.ToLower(rows[i].Content)
+				lowerKind[i] = strings.ToLower(rows[i].Kind)
+			}
+			s.storeActiveScope(in.Owner, in.BotID, ref, rows, lowerContent, lowerKind, now)
 		}
-		for _, m := range rows {
+		for i, m := range rows {
 			if seen[m.ID] || !botMemoryActive(m, now) {
 				continue
 			}
@@ -1220,15 +1406,23 @@ func (s *BotMemoryService) Retrieve(ctx context.Context, in RetrieveBotMemoriesI
 				continue
 			}
 			seen[m.ID] = true
-			candidates = append(candidates, m)
+			candidates = append(candidates, botMemoryCandidate{
+				memory:       m,
+				lowerContent: lowerContent[i],
+				lowerKind:    lowerKind[i],
+			})
 		}
 	}
 
 	query := strings.TrimSpace(in.Query)
 	relevance := map[int64]float64{}
 	if len(candidates) > 0 && query != "" {
+		candidateRows := make([]store.BotMemory, len(candidates))
+		for i := range candidates {
+			candidateRows[i] = candidates[i].memory
+		}
 		if s.relevance != nil {
-			scores, err := s.relevance.ScoreBotMemories(ctx, query, candidates)
+			scores, err := s.relevance.ScoreBotMemories(ctx, query, candidateRows)
 			if err != nil {
 				slog.Warn("bot memory: relevance provider failed; falling back to neutral relevance",
 					"error", err)
@@ -1236,11 +1430,12 @@ func (s *BotMemoryService) Retrieve(ctx context.Context, in RetrieveBotMemoriesI
 				relevance = scores
 			}
 		}
-		relevance = fuseBotMemoryEmbeddingScores(ctx, s.embedding, query, candidates, relevance)
+		relevance = fuseBotMemoryEmbeddingScores(ctx, s.embedding, query, candidateRows, relevance)
 	}
 
 	scored := make([]ScoredBotMemory, 0, len(candidates))
-	for _, m := range candidates {
+	for _, c := range candidates {
+		m := c.memory
 		rel := relevance[m.ID]
 		if rel < 0 {
 			rel = 0
@@ -1278,16 +1473,31 @@ func (s *BotMemoryService) Retrieve(ctx context.Context, in RetrieveBotMemoriesI
 	if len(scored) > limit {
 		scored = scored[:limit]
 	}
-	if len(scored) > 0 && !in.SkipTouchLastUsed {
+	if len(scored) > 0 {
 		ids := make([]int64, 0, len(scored))
 		for i := range scored {
 			ids = append(ids, scored[i].Memory.ID)
 		}
-		if err := s.TouchLastUsed(ctx, ids); err != nil {
-			return nil, err
+		if !in.SkipTouchLastUsed {
+			if err := s.TouchLastUsed(ctx, ids); err != nil {
+				return nil, err
+			}
+			s.markCachedLastUsed(in.Owner, in.BotID, ids, now)
+			for i := range scored {
+				scored[i].Memory.LastUsedAt = sql.NullTime{Time: now, Valid: true}
+			}
 		}
-		for i := range scored {
-			scored[i].Memory.LastUsedAt = sql.NullTime{Time: now, Valid: true}
+		elapsed := time.Since(started)
+		if _, aerr := appendBotAuditEvent(ctx, s.q, bot, BotAuditEventMemoryRecall, BotAssetActorSystem,
+			BotMemoryRecallSource, "", nil, "", "", 0, BotAuditOutcomeAllowed, "", map[string]any{
+				"recalled":    len(scored),
+				"candidates":  len(candidates),
+				"scopes":      len(in.Scopes),
+				"limit":       limit,
+				"duration_ms": float64(elapsed.Microseconds()) / 1000.0,
+				"slow":        elapsed > BotMemoryRecallLatencyBudget,
+			}); aerr != nil {
+			slog.Warn("bot memory: record recall audit failed", "bot_id", in.BotID, "error", aerr)
 		}
 	}
 	return scored, nil
@@ -1407,6 +1617,7 @@ func (s *BotMemoryService) ExpireDue(ctx context.Context, owner OwnerRef, botID 
 	if err := tx.Commit(); err != nil {
 		return count, err
 	}
+	s.invalidateMemoryCache(owner, botID)
 	return count, nil
 }
 
@@ -1442,10 +1653,30 @@ func (s *BotMemoryService) SupersedeChain(ctx context.Context, owner OwnerRef, b
 }
 
 // TouchLastUsed records that the given memories were selected for context
-// injection.
+// injection. It updates all ids in batched IN (...) statements instead of one
+// write per memory, keeping retrieval O(1) writes regardless of hit count.
 func (s *BotMemoryService) TouchLastUsed(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	unique := make([]int64, 0, len(ids))
+	seen := make(map[int64]struct{}, len(ids))
 	for _, id := range ids {
-		if err := s.q.TouchBotMemoryLastUsed(ctx, id); err != nil {
+		if id <= 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	for start := 0; start < len(unique); start += botMemoryTouchBatchSize {
+		end := start + botMemoryTouchBatchSize
+		if end > len(unique) {
+			end = len(unique)
+		}
+		if err := s.q.TouchBotMemoriesLastUsed(ctx, unique[start:end]); err != nil {
 			return err
 		}
 	}

@@ -357,6 +357,7 @@ export interface BotMemoryVersionDiff {
 
 export interface BotMemoryUpkeepResult {
   changed: boolean;
+  skipped?: boolean;
   scanned: number;
   expired: number;
   run_expired?: number;
@@ -706,6 +707,15 @@ export interface BotMemoryHitStats {
   used: number;
   hit_rate: number;
   used_in_window: number;
+  recall_events_in_window?: number;
+  recalled_in_window?: number;
+  injection_events_in_window?: number;
+  injected_in_window?: number;
+  injection_rate?: number;
+  avg_recall_latency_ms?: number;
+  max_recall_latency_ms?: number;
+  slow_recalls_in_window?: number;
+  recall_latency_budget_ms?: number;
   by_scope: Record<string, number>;
   total_versions: number;
   upkeeps_in_window: number;

@@ -141,7 +141,16 @@ func TestBotMemorySchema_Constraints(t *testing.T) {
 			10+i, kind)
 	}
 
-	// Deleting a Bot cascades to its memories and memory versions.
+	// Upkeep leases: one row per bot, owner_type check, cascade on bot delete.
+	mustExec(`INSERT INTO bot_memory_upkeep_leases (bot_id, owner_type, owner_id, holder, lease_expires_at_ms) VALUES (2, 'user', 1, 'instance-a', 123456)`)
+	if _, err := db.Exec(`INSERT INTO bot_memory_upkeep_leases (bot_id, owner_type, owner_id, holder) VALUES (2, 'user', 1, 'dup')`); err == nil {
+		t.Fatal("expected unique violation on bot_memory_upkeep_leases(bot_id)")
+	}
+	if _, err := db.Exec(`INSERT INTO bot_memory_upkeep_leases (bot_id, owner_type, owner_id, holder) VALUES (1, 'bogus', 1, 'x')`); err == nil {
+		t.Fatal("expected check violation on bot_memory_upkeep_leases.owner_type")
+	}
+
+	// Deleting a Bot cascades to its memories, memory versions and lease.
 	mustExec(`DELETE FROM bots WHERE id = 2`)
 	mustExec(`DELETE FROM bots WHERE id = 1`)
 	var count int
@@ -156,6 +165,12 @@ func TestBotMemorySchema_Constraints(t *testing.T) {
 	}
 	if count != 0 {
 		t.Fatalf("expected cascade delete of bot_memory_versions, got %d rows", count)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM bot_memory_upkeep_leases`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("expected cascade delete of bot_memory_upkeep_leases, got %d rows", count)
 	}
 }
 

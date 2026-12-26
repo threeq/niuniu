@@ -616,6 +616,18 @@ func (s *BotContextService) Assemble(ctx context.Context, in AssembleBotContextI
 			slog.Warn("bot context: touch memory last_used_at failed", "bot_id", bot.ID, "error", err)
 		}
 	}
+	if len(memoryHits) > 0 {
+		details := map[string]any{
+			"recalled": len(memoryHits),
+			"injected": len(keptIDs),
+			"omitted":  len(memoryHits) - len(keptIDs),
+			"surface":  surface,
+		}
+		if _, aerr := appendBotAuditEvent(ctx, s.q, bot, BotAuditEventMemoryInject, BotAssetActorSystem,
+			BotMemoryInjectSource, surface, nil, "", "", 0, BotAuditOutcomeAllowed, "", details); aerr != nil {
+			slog.Warn("bot context: record memory injection audit failed", "bot_id", bot.ID, "error", aerr)
+		}
+	}
 	return out, nil
 }
 

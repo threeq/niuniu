@@ -26,6 +26,7 @@ var botSchemaTables = []string{
 	"bot_asset_versions",
 	"bot_audit_events",
 	"bot_memory_versions",
+	"bot_memory_upkeep_leases",
 	"bot_safety_controls",
 }
 
@@ -281,6 +282,13 @@ func TestBotSchemas_PostgresConstraints(t *testing.T) {
 	mustFail("bot_memory_versions.author check",
 		`INSERT INTO bot_memory_versions (bot_id, owner_type, owner_id, version, author) VALUES (1, 'user', 1, 2, 'external')`)
 
+	// bot_memory_upkeep_leases: one row per bot, owner_type check, cascade.
+	mustExec(`INSERT INTO bot_memory_upkeep_leases (bot_id, owner_type, owner_id, holder, lease_expires_at_ms) VALUES (1, 'user', 1, 'instance-a', 123456)`)
+	mustFail("bot_memory_upkeep_leases unique",
+		`INSERT INTO bot_memory_upkeep_leases (bot_id, owner_type, owner_id, holder) VALUES (1, 'user', 1, 'dup')`)
+	mustFail("bot_memory_upkeep_leases.owner_type check",
+		`INSERT INTO bot_memory_upkeep_leases (bot_id, owner_type, owner_id, holder) VALUES (99, 'bogus', 1, 'x')`)
+
 	// bot_safety_controls: owner-level unique row, closed enabled set.
 	mustExec(`INSERT INTO bot_safety_controls (id, owner_type, owner_id, kill_switch_enabled, reason) VALUES (1, 'user', 1, 0, '')`)
 	mustFail("bot_safety_controls owner unique",
@@ -301,7 +309,7 @@ func TestBotSchemas_PostgresConstraints(t *testing.T) {
 		"bot_projects", "bot_tasks", "bot_runs", "bot_automations", "bot_automation_runs",
 		"bot_workflow_runs", "bot_workflow_steps",
 		"bot_memories", "bot_chat_bindings", "bot_connectors", "bot_assets",
-		"bot_asset_versions", "bot_audit_events", "bot_memory_versions",
+		"bot_asset_versions", "bot_audit_events", "bot_memory_versions", "bot_memory_upkeep_leases",
 	} {
 		var count int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&count); err != nil {

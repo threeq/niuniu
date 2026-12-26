@@ -10,6 +10,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -45,12 +46,17 @@ const (
 	// state (source fields, expiry, deletion and supersession). Older snapshots
 	// only restore maintenance flags.
 	BotMemorySnapshotRev = botMemorySnapshotRev
+
+	// botMemoryUpkeepLeaseTTL bounds how long a crashed instance can block
+	// upkeep for a Bot. A live holder renews at a third of the TTL.
+	botMemoryUpkeepLeaseTTL = 2 * time.Minute
 )
 
 var (
 	ErrBotMemoryVersionNotFound = errors.New("bot memory version not found")
 	ErrBotMemoryVersionConflict = errors.New("bot memory version is not the latest")
 	ErrBotMemoryActorInvalid    = errors.New("invalid bot memory actor")
+	ErrBotMemoryUpkeepLocked    = errors.New("bot memory upkeep is already in progress")
 )
 
 // BotMemoryUpkeepConfig tunes the deterministic maintenance heuristics. Zero
@@ -167,6 +173,7 @@ type BotMemoryUpkeepResult struct {
 	Cleaned        int                     `json:"cleaned"`
 	Restored       int                     `json:"restored"`
 	Skipped        int                     `json:"skipped"`
+	LeaseSkipped   bool                    `json:"lease_skipped,omitempty"`
 	Active         int                     `json:"active"`
 	LLMUsed        bool                    `json:"llm_used"`
 	Fallback       bool                    `json:"fallback"`
@@ -833,12 +840,115 @@ func mergeBotMemorySemanticDuplicatesFallback(ctx context.Context, qtx *store.Qu
 // and records a version with full snapshots + diff + audit when anything
 // changed. It never deletes rows, never touches core or user-scope memories
 // (user memories require explicit Owner confirmation) and exposes no tool or
-// permission capabilities.
+// permission capabilities.// acquireMemoryUpkeepLease takes the per-Bot distributive lease used to
+// serialize Memory Upkeep / Undo across server instances. Expiry is epoch
+// milliseconds so stale-lease reclaim works on SQLite and PostgreSQL alike.
+func (s *BotMemoryService) acquireMemoryUpkeepLease(ctx context.Context, owner OwnerRef, botID int64) (bool, error) {
+	if s.db == nil {
+		return true, nil
+	}
+	now := time.Now().UnixMilli()
+	expires := now + botMemoryUpkeepLeaseTTL.Milliseconds()
+	holder := s.holderID
+	res, err := s.db.ExecContext(ctx,
+		`INSERT INTO bot_memory_upkeep_leases
+		    (bot_id, owner_type, owner_id, holder, lease_expires_at_ms, acquired_at_ms, updated_at_ms)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(bot_id) DO NOTHING`,
+		botID, owner.Type, owner.ID, holder, expires, now, now)
+	if err != nil {
+		return false, err
+	}
+	if n, _ := res.RowsAffected(); n == 1 {
+		return true, nil
+	}
+	res, err = s.db.ExecContext(ctx,
+		`UPDATE bot_memory_upkeep_leases
+		 SET holder = ?, lease_expires_at_ms = ?, acquired_at_ms = ?, updated_at_ms = ?
+		 WHERE bot_id = ? AND owner_type = ? AND owner_id = ? AND lease_expires_at_ms <= ?`,
+		holder, expires, now, now, botID, owner.Type, owner.ID, now)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
+}
+
+func (s *BotMemoryService) renewMemoryUpkeepLease(ctx context.Context, botID int64) {
+	if s.db == nil {
+		return
+	}
+	now := time.Now().UnixMilli()
+	expires := now + botMemoryUpkeepLeaseTTL.Milliseconds()
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE bot_memory_upkeep_leases
+		 SET lease_expires_at_ms = ?, updated_at_ms = ?
+		 WHERE bot_id = ? AND holder = ?`,
+		expires, now, botID, s.holderID); err != nil {
+		slog.Warn("bot memory upkeep: renew lease failed", "bot_id", botID, "error", err)
+	}
+}
+
+func (s *BotMemoryService) startUpkeepLeaseRenewal(botID int64) func() {
+	if s.db == nil {
+		return func() {}
+	}
+	done := make(chan struct{})
+	var once sync.Once
+	go func() {
+		ticker := time.NewTicker(botMemoryUpkeepLeaseTTL / 3)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				s.renewMemoryUpkeepLease(ctx, botID)
+				cancel()
+			}
+		}
+	}()
+	return func() { once.Do(func() { close(done) }) }
+}
+
+func (s *BotMemoryService) releaseMemoryUpkeepLease(ctx context.Context, botID int64) {
+	if s.db == nil {
+		return
+	}
+	relCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, err := s.db.ExecContext(relCtx,
+		`DELETE FROM bot_memory_upkeep_leases WHERE bot_id = ? AND holder = ?`,
+		botID, s.holderID); err != nil {
+		slog.Warn("bot memory upkeep: release lease failed", "bot_id", botID, "error", err)
+	}
+}
+
 func (s *BotMemoryService) RunMemoryUpkeep(ctx context.Context, owner OwnerRef, botID int64) (BotMemoryUpkeepResult, error) {
 	bot, err := s.getBotForOwner(ctx, owner, botID)
 	if err != nil {
 		return BotMemoryUpkeepResult{}, err
 	}
+	acquired, err := s.acquireMemoryUpkeepLease(ctx, owner, bot.ID)
+	if err != nil {
+		return BotMemoryUpkeepResult{}, err
+	}
+	if !acquired {
+		slog.Info("bot memory upkeep: skipped, lease held by another instance", "bot_id", botID, "holder", s.holderID)
+		return BotMemoryUpkeepResult{
+			LeaseSkipped: true,
+			Summary:      "upkeep skipped: another instance holds the lease",
+		}, nil
+	}
+	stopRenew := s.startUpkeepLeaseRenewal(bot.ID)
+	defer func() {
+		stopRenew()
+		s.releaseMemoryUpkeepLease(ctx, bot.ID)
+	}()
 	now := time.Now()
 	cfg := s.upkeepConfig.withDefaults()
 
@@ -1109,6 +1219,7 @@ func (s *BotMemoryService) RunMemoryUpkeep(ctx context.Context, owner OwnerRef, 
 	if err := tx.Commit(); err != nil {
 		return BotMemoryUpkeepResult{}, err
 	}
+	s.invalidateMemoryCache(owner, bot.ID)
 	result.Changed = true
 	result.Version = &ver
 	result.AuditEvent = &ev
@@ -1296,6 +1407,18 @@ func (s *BotMemoryService) UndoMemoryVersionWithConfirmation(ctx context.Context
 	if err != nil {
 		return BotMemoryUpkeepResult{}, err
 	}
+	acquired, err := s.acquireMemoryUpkeepLease(ctx, owner, bot.ID)
+	if err != nil {
+		return BotMemoryUpkeepResult{}, err
+	}
+	if !acquired {
+		return BotMemoryUpkeepResult{}, ErrBotMemoryUpkeepLocked
+	}
+	stopRenew := s.startUpkeepLeaseRenewal(bot.ID)
+	defer func() {
+		stopRenew()
+		s.releaseMemoryUpkeepLease(ctx, bot.ID)
+	}()
 	now := time.Now()
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -1484,6 +1607,7 @@ func (s *BotMemoryService) UndoMemoryVersionWithConfirmation(ctx context.Context
 	if err := tx.Commit(); err != nil {
 		return BotMemoryUpkeepResult{}, err
 	}
+	s.invalidateMemoryCache(owner, bot.ID)
 	result.Changed = true
 	result.Version = &ver
 	result.AuditEvent = &ev
