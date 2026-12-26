@@ -132,6 +132,20 @@ type IMBotService struct {
 	originQueues map[int64][]BotIMOrigin
 	outboundMu   sync.Mutex
 	outbound     *IMBotOutboundQueue
+
+	// policy is the server-side Bot policy engine used to gate proactive IM
+	// sends triggered by external content. Optional; nil fails closed for
+	// untrusted sources.
+	policy *BotPolicyService
+
+	// Proactive Bot IM send guards (rate limit + idempotency); process-local.
+	imSendMu         sync.Mutex
+	imSendIdem       map[string]botIMSendIdemEntry
+	imSendRate       map[int64][]time.Time
+	imSendRateLimit  int
+	imSendRateWindow time.Duration
+	imSendClock      func() time.Time
+	imSendRetrySleep func(time.Duration)
 }
 
 // TaskRouter decides continue-vs-new in a project and provisions the
@@ -253,6 +267,10 @@ func (s *IMBotService) SetBotService(b *BotService) {
 // SetBotApprovalService wires the ask-user/approval service used to create
 // pending approval requests shown as IM cards on Bot bindings.
 func (s *IMBotService) SetBotApprovalService(a BotApprovalCreator) { s.approvals = a }
+
+// SetPolicyService wires the Bot policy gate used to authorize proactive IM
+// sends (external content requires owner approval).
+func (s *IMBotService) SetPolicyService(p *BotPolicyService) { s.policy = p }
 
 // SetEmployee wires the proactive employee so each recorded observation nudges it
 // (message-driven analysis). Optional; nil falls back to the employee's own

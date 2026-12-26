@@ -282,6 +282,13 @@ func (s *BotAutomationService) resumeSuspendedRun(ctx context.Context, run store
 				result, execErr = s.executeActionWithChain(ctx, auto, owner, bot, projectID, claimed,
 					*rc.ActionSpec, rc.Trigger, res.RequestID)
 			}
+		case botAutomationApprovalKindIMSend:
+			if rc.ActionSpec == nil {
+				execErr = fmt.Errorf("%w: resume context missing im send action spec", ErrBotAutomationInvalidAction)
+			} else {
+				result, execErr = s.executeActionWithChain(ctx, auto, owner, bot, projectID, claimed,
+					*rc.ActionSpec, rc.Trigger, res.RequestID)
+			}
 		default:
 			if rc.ActionSpec != nil && rc.ActionSpec.OnApprove != nil {
 				result, execErr = s.executeActionWithChain(ctx, auto, owner, bot, projectID, claimed,

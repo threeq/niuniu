@@ -79,6 +79,9 @@ func (s *IMBotService) handleBotBindingMain(ctx context.Context, channel store.I
 	// binding of the Bot.
 	botOrigin := botIMOriginFromInbound(channel, &binding, ev, s.resolveBindingReplyPolicy(ctx, owner, bot, &binding))
 	s.pushMainOrigin(ctx, ws.ID, botOrigin)
+	if rerr := recordBotWorkspaceOriginBinding(ctx, s.db, ws.ID, binding.ID); rerr != nil {
+		slog.Warn("imbot: record main origin binding failed", "workspace", ws.ID, "binding", binding.ID, "error", rerr)
+	}
 	slog.Info("imbot: route", "channel_id", channel.ID, "chat", ev.ChatExtID, "thread", ev.ThreadExtID,
 		"bot_id", bot.ID, "binding_id", binding.ID, "purpose", binding.Purpose,
 		"trigger", trigger, "allowlist_result", "allowed", "outcome", "main_delivered", "reason", reason)
@@ -201,6 +204,11 @@ func (s *IMBotService) handleBotBindingTask(ctx context.Context, channel store.I
 	details["task_id"] = task.ID
 	details["project_id"] = *resolution.ProjectID
 	details["resolution_source"] = resolution.Source
+	if task.WorkspaceID.Valid {
+		if rerr := recordBotWorkspaceOriginBinding(ctx, s.db, task.WorkspaceID.Int64, binding.ID); rerr != nil {
+			slog.Warn("imbot: record task origin binding failed", "workspace", task.WorkspaceID.Int64, "binding", binding.ID, "error", rerr)
+		}
+	}
 	slog.Info("imbot: route", "channel_id", channel.ID, "chat", ev.ChatExtID, "thread", ev.ThreadExtID,
 		"bot_id", bot.ID, "binding_id", binding.ID, "purpose", binding.Purpose,
 		"trigger", trigger, "allowlist_result", "allowed", "outcome", "task_created",

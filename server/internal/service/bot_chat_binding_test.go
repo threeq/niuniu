@@ -20,8 +20,15 @@ import (
 )
 
 type bindingAdapter struct {
-	mu     sync.Mutex
-	pushes []imbot.OutboundMessage
+	mu            sync.Mutex
+	pushes        []imbot.OutboundMessage
+	failRemaining int
+	failErr       error
+	attempts      int
+	replies       []struct {
+		MessageExtID string
+		Text         string
+	}
 }
 
 func (a *bindingAdapter) Type() imbot.ChannelType { return imbot.ChannelLark }
@@ -32,7 +39,26 @@ func (a *bindingAdapter) Connect(ctx context.Context, _ imbot.Credential, _ imbo
 func (a *bindingAdapter) Push(_ context.Context, _ imbot.Credential, msg imbot.OutboundMessage) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.attempts++
+	if a.failRemaining > 0 {
+		a.failRemaining--
+		return a.failErr
+	}
 	a.pushes = append(a.pushes, msg)
+	return nil
+}
+func (a *bindingAdapter) Reply(_ context.Context, _ imbot.Credential, messageExtID, text string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.attempts++
+	if a.failRemaining > 0 {
+		a.failRemaining--
+		return a.failErr
+	}
+	a.replies = append(a.replies, struct {
+		MessageExtID string
+		Text         string
+	}{MessageExtID: messageExtID, Text: text})
 	return nil
 }
 func (a *bindingAdapter) VerifyWebhook(*http.Request, imbot.Credential) (imbot.InboundEvent, error) {
