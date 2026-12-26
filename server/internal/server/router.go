@@ -297,6 +297,9 @@ func (s *Server) setupRoutes() {
 		mcpGroup.GET("/workspaces/:id/bot/tasks", s.botHandler.MCPBotListTasks)
 		mcpGroup.GET("/workspaces/:id/bot/tasks/:taskId", s.botHandler.MCPBotGetTask)
 		mcpGroup.GET("/workspaces/:id/bot/projects", s.botHandler.MCPBotListProjects)
+		// One-call Bot overview + per-project progress (token-efficient main chat).
+		mcpGroup.GET("/workspaces/:id/bot/overview", s.botHandler.MCPBotOverview)
+		mcpGroup.GET("/workspaces/:id/bot/project-progress", s.botHandler.MCPBotProjectProgress)
 		mcpGroup.GET("/workspaces/:id/team/blackboard", s.teamHandler.ListBlackboard)
 		mcpGroup.POST("/workspaces/:id/team/blackboard", s.teamHandler.WriteBlackboard)
 		mcpGroup.GET("/workspaces/:id/project-id", s.memoryHandler.GetWorkspaceProjectID)
