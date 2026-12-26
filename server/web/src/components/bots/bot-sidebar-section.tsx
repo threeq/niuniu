@@ -284,6 +284,35 @@ function BotSidebarItem({
         )}
         <button
           type="button"
+          onClick={() => {
+            setIncludeArchived((prev) => {
+              if (prev) setStatusFilter('all');
+              return !prev;
+            });
+          }}
+          aria-pressed={includeArchived}
+          aria-label={t(includeArchived ? 'sidebar.hideArchived' : 'sidebar.showArchived')}
+          title={t(includeArchived ? 'sidebar.hideArchived' : 'sidebar.showArchived')}
+          className={cn(
+            'shrink-0 rounded p-0.5 transition-colors',
+            includeArchived
+              ? 'bg-accent text-foreground'
+              : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+          )}
+        >
+          <Archive className="h-3 w-3" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={() => onNewTask('agent')}
+          aria-label={t('sidebar.newTask')}
+          title={t('sidebar.newTask')}
+          className="shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <Plus className="h-3 w-3" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
           onClick={onEdit}
           aria-label={t('sidebar.editBot')}
           title={t('sidebar.editBot')}
@@ -296,41 +325,10 @@ function BotSidebarItem({
       {expanded && (
         <div className="mt-1 flex flex-col gap-1">
           <div className="ml-3 flex flex-col gap-1 border-l border-warm-border pl-2.5">
-            <div className="flex items-center justify-between gap-1 px-1.5">
+            <div className="flex items-center px-1.5">
               <span className="text-[11px] font-medium text-muted-foreground">
                 {t('sidebar.tasks', { count: totalTasks })}
               </span>
-              <div className="flex items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIncludeArchived((prev) => {
-                      if (prev) setStatusFilter('all');
-                      return !prev;
-                    });
-                  }}
-                  aria-pressed={includeArchived}
-                  aria-label={t(includeArchived ? 'sidebar.hideArchived' : 'sidebar.showArchived')}
-                  title={t(includeArchived ? 'sidebar.hideArchived' : 'sidebar.showArchived')}
-                  className={cn(
-                    'rounded p-0.5 transition-colors',
-                    includeArchived
-                      ? 'bg-accent text-foreground'
-                      : 'text-muted-foreground hover:bg-accent hover:text-foreground',
-                  )}
-                >
-                  <Archive className="h-3 w-3" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNewTask('agent')}
-                  aria-label={t('sidebar.newTask')}
-                  title={t('sidebar.newTask')}
-                  className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                >
-                  <Plus className="h-3 w-3" aria-hidden="true" />
-                </button>
-              </div>
             </div>
 
             <div className="flex items-center gap-1 px-1.5">
