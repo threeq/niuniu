@@ -666,6 +666,11 @@ type WorkspaceSession struct {
 	// Surfaces in the resume banner ("you last asked: …"). Guarded by s.mu.
 	lastUserMsgContent string
 
+	// botContextQuery is the retrieval query for the current turn's Bot context
+	// refresh (the user message, or the last user message for autohost turns).
+	// Guarded by s.mu.
+	botContextQuery string
+
 	// inflight tracks in-flight background tasks for sidebar bg_tasks display.
 	inflight *InflightTracker
 	// parent is the owning AgentProxy; used to access the bg-task debouncer
@@ -2603,11 +2608,11 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 
 	// Bot runtime context: SOUL-core -> SOUL-learned -> relevant memories ->
 	// task description -> working policy -> allowed tools/connectors, assembled
-	// per spawn for Bot-owned workspaces. Main chat and task workspaces update
-	// the managed block in the instruction file; unrelated workspaces are left
-	// untouched. Best-effort: failures log and the spawn proceeds.
+	// per spawn (and refreshed per turn in Send) for Bot-owned workspaces. The
+	// stored per-turn query keeps the spawn-time write consistent with the
+	// query-aware refresh. Best-effort: failures log and the spawn proceeds.
 	if s.botContextResolver != nil {
-		botCtx, botErr := s.botContextResolver.WorkspaceBotContext(ctx, s.workspaceID)
+		botCtx, botErr := s.resolveBotContextForQuery(ctx, s.currentBotContextQuery())
 		if botErr != nil {
 			slog.Warn("agent: resolve bot context failed",
 				"workspaceID", s.workspaceID, "error", botErr)
@@ -2615,7 +2620,7 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 		if err := writeBotContextInstructionBlock(workDir, s.cliType, botCtx); err != nil {
 			slog.Warn("agent: write bot context instruction block failed",
 				"workspaceID", s.workspaceID, "error", err)
-		} else if botCtx != nil && strings.TrimSpace(botCtx.Prompt) != "" {
+		} else if botCtx != nil && (strings.TrimSpace(botCtx.Prompt) != "" || strings.TrimSpace(botCtx.TurnContext) != "") {
 			slog.Info("agent: injected bot runtime context", "workspaceID", s.workspaceID)
 		}
 	}
@@ -3968,6 +3973,23 @@ func (s *WorkspaceSession) Send(ctx context.Context, workDir, content, attachmen
 			driftEv := NewOutputEvent(EventSystemInfo, drift, msgId, "system", s.workspaceID)
 			s.hub.Broadcast(s.workspaceID, driftEv)
 		}
+	}
+
+	// Bot runtime context refresh: re-assemble with the current user message as
+	// the retrieval query on every turn (not only at spawn), update the managed
+	// instruction block, and prepend the query-matched memory block to the
+	// outgoing message so long-running sessions see new memories immediately.
+	botContextQuery := content
+	if autohostInjected {
+		s.mu.Lock()
+		if s.lastUserMsgContent != "" {
+			botContextQuery = s.lastUserMsgContent
+		}
+		s.mu.Unlock()
+	}
+	s.setBotContextQuery(botContextQuery)
+	if turnBlock := s.refreshBotContextForTurn(ctx, workDir, botContextQuery); turnBlock != "" {
+		contentToSend = turnBlock + "\n" + contentToSend
 	}
 
 	cliAdapter := s.cliAdapter

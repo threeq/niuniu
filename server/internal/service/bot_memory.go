@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"log/slog"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -65,12 +67,33 @@ var (
 // retrieval. Secret values are rejected; only a credential reference may be
 // stored alongside the memory.
 type BotMemoryService struct {
-	q  *store.Queries
-	db *store.DB
+	q         *store.Queries
+	db        *store.DB
+	relevance BotMemoryRelevanceProvider
+	embedding BotMemoryEmbeddingProvider
 }
 
 func NewBotMemoryService(q *store.Queries, db *sql.DB) *BotMemoryService {
-	return &BotMemoryService{q: q, db: store.Wrap(db)}
+	return &BotMemoryService{
+		q:         q,
+		db:        store.Wrap(db),
+		relevance: lexicalBotMemoryRelevanceProvider{},
+	}
+}
+
+// SetRelevanceProvider replaces the relevance scorer used for query ranking.
+// Passing nil resets to the default lexical BM25 provider.
+func (s *BotMemoryService) SetRelevanceProvider(p BotMemoryRelevanceProvider) {
+	if p == nil {
+		p = lexicalBotMemoryRelevanceProvider{}
+	}
+	s.relevance = p
+}
+
+// SetEmbeddingProvider enables optional semantic similarity fusion on top of
+// the lexical relevance provider. Passing nil disables semantic fusion.
+func (s *BotMemoryService) SetEmbeddingProvider(p BotMemoryEmbeddingProvider) {
+	s.embedding = p
 }
 
 // WriteBotMemoryInput is the payload for writing a memory. ScopeID is 0 for
@@ -125,12 +148,20 @@ type RetrieveBotMemoriesInput struct {
 	Scopes []MemoryScopeRef
 	Query  string
 	Limit  int
+	// MinRelevance filters candidates below this normalized query relevance
+	// (0 = keep everything). Only applied when Query is non-empty.
+	MinRelevance float64
+	// SkipTouchLastUsed avoids recording last_used_at during retrieval. Used by
+	// context assembly, which touches only the memories that survive budgeting.
+	SkipTouchLastUsed bool
 }
 
-// ScoredBotMemory pairs a memory with its relevance score.
+// ScoredBotMemory pairs a memory with its fused ranking score and the raw
+// query relevance component (both in [0, 1] after scope weighting for Score).
 type ScoredBotMemory struct {
-	Memory store.BotMemory
-	Score  float64
+	Memory    store.BotMemory `json:"memory"`
+	Score     float64         `json:"score"`
+	Relevance float64         `json:"relevance"`
 }
 
 type BotMemoryListFilter struct {
@@ -793,18 +824,44 @@ func (s *BotMemoryService) Retrieve(ctx context.Context, in RetrieveBotMemoriesI
 		}
 	}
 
-	terms := botMemoryQueryTerms(in.Query)
-	lowerQuery := strings.ToLower(strings.TrimSpace(in.Query))
+	query := strings.TrimSpace(in.Query)
+	relevance := map[int64]float64{}
+	if len(candidates) > 0 && query != "" {
+		if s.relevance != nil {
+			scores, err := s.relevance.ScoreBotMemories(ctx, query, candidates)
+			if err != nil {
+				slog.Warn("bot memory: relevance provider failed; falling back to neutral relevance",
+					"error", err)
+			} else {
+				relevance = scores
+			}
+		}
+		relevance = fuseBotMemoryEmbeddingScores(ctx, s.embedding, query, candidates, relevance)
+	}
+
 	scored := make([]ScoredBotMemory, 0, len(candidates))
 	for _, m := range candidates {
+		rel := relevance[m.ID]
+		if rel < 0 {
+			rel = 0
+		} else if rel > 1 {
+			rel = 1
+		}
+		if query != "" && in.MinRelevance > 0 && rel < in.MinRelevance {
+			continue
+		}
 		scored = append(scored, ScoredBotMemory{
-			Memory: m,
-			Score:  scoreBotMemory(m, terms, lowerQuery, now),
+			Memory:    m,
+			Score:     scoreBotMemory(m, rel, now),
+			Relevance: rel,
 		})
 	}
 	sort.SliceStable(scored, func(i, j int) bool {
 		if scored[i].Score != scored[j].Score {
 			return scored[i].Score > scored[j].Score
+		}
+		if scored[i].Relevance != scored[j].Relevance {
+			return scored[i].Relevance > scored[j].Relevance
 		}
 		if !scored[i].Memory.UpdatedAt.Equal(scored[j].Memory.UpdatedAt) {
 			return scored[i].Memory.UpdatedAt.After(scored[j].Memory.UpdatedAt)
@@ -821,7 +878,7 @@ func (s *BotMemoryService) Retrieve(ctx context.Context, in RetrieveBotMemoriesI
 	if len(scored) > limit {
 		scored = scored[:limit]
 	}
-	if len(scored) > 0 {
+	if len(scored) > 0 && !in.SkipTouchLastUsed {
 		ids := make([]int64, 0, len(scored))
 		for i := range scored {
 			ids = append(ids, scored[i].Memory.ID)
@@ -836,58 +893,47 @@ func (s *BotMemoryService) Retrieve(ctx context.Context, in RetrieveBotMemoriesI
 	return scored, nil
 }
 
-func botMemoryQueryTerms(query string) []string {
-	query = strings.ToLower(strings.TrimSpace(query))
-	if query == "" {
-		return nil
+// scoreBotMemory fuses query relevance, confidence, recency and usage feedback
+// (last-used recency), then applies a scope boost so run/project memories win
+// ties against bot-wide memories.
+func scoreBotMemory(m store.BotMemory, relevance float64, now time.Time) float64 {
+	const (
+		weightRelevance  = 0.62
+		weightConfidence = 0.18
+		weightRecency    = 0.12
+		weightUsage      = 0.08
+	)
+	if relevance < 0 {
+		relevance = 0
+	} else if relevance > 1 {
+		relevance = 1
 	}
-	seen := map[string]bool{}
-	var terms []string
-	var ascii strings.Builder
-	flushASCII := func() {
-		if ascii.Len() >= 2 {
-			t := ascii.String()
-			if !seen[t] {
-				seen[t] = true
-				terms = append(terms, t)
-			}
+	confidence := m.Confidence
+	if confidence < 0 {
+		confidence = 0
+	} else if confidence > 1 {
+		confidence = 1
+	}
+	recency := 0.0
+	if !m.UpdatedAt.IsZero() {
+		ageDays := now.Sub(m.UpdatedAt).Hours() / 24
+		if ageDays < 0 {
+			ageDays = 0
 		}
-		ascii.Reset()
+		recency = math.Exp(-math.Ln2 * ageDays / 30)
 	}
-	for _, r := range query {
-		if r < 128 && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-') {
-			ascii.WriteRune(r)
-			continue
+	usage := 0.0
+	if m.LastUsedAt.Valid {
+		ageDays := now.Sub(m.LastUsedAt.Time).Hours() / 24
+		if ageDays < 0 {
+			ageDays = 0
 		}
-		flushASCII()
-		if unicode.Is(unicode.Han, r) {
-			t := string(r)
-			if !seen[t] {
-				seen[t] = true
-				terms = append(terms, t)
-			}
-		}
+		usage = 1.0 / (1.0 + ageDays/14.0)
 	}
-	flushASCII()
-	return terms
-}
-
-func scoreBotMemory(m store.BotMemory, terms []string, lowerQuery string, now time.Time) float64 {
-	score := m.Confidence * 0.5
-	lowerContent := strings.ToLower(m.Content)
-	lowerKind := strings.ToLower(m.Kind)
-	matched := 0
-	for _, term := range terms {
-		if strings.Contains(lowerContent, term) || strings.Contains(lowerKind, term) {
-			matched++
-		}
-	}
-	if len(terms) > 0 {
-		score += float64(matched) / float64(len(terms)) * 1.5
-	}
-	if lowerQuery != "" && strings.Contains(lowerContent, lowerQuery) {
-		score += 1.0
-	}
+	score := relevance*weightRelevance +
+		confidence*weightConfidence +
+		recency*weightRecency +
+		usage*weightUsage
 	switch m.Scope {
 	case BotMemoryScopeRun:
 		score *= 1.15
@@ -895,14 +941,6 @@ func scoreBotMemory(m store.BotMemory, terms []string, lowerQuery string, now ti
 		score *= 1.10
 	case BotMemoryScopeUser:
 		score *= 1.05
-	}
-	ageDays := now.Sub(m.UpdatedAt).Hours() / 24
-	if ageDays < 0 {
-		ageDays = 0
-	}
-	score += 0.1 / (1 + ageDays/30)
-	if m.LastUsedAt.Valid {
-		score += 0.02
 	}
 	return score
 }
