@@ -44,6 +44,7 @@ vi.mock('@/lib/hooks/use-bots', () => ({
   }),
   useUpdateBot: () => ({ mutateAsync: spies.updateBotAsync, isPending: false }),
   useUpdateBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useStartBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useDeleteBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
