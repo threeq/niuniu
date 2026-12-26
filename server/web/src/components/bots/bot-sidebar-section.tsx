@@ -227,7 +227,7 @@ function BotSidebarItem({
 
   const filterButtonClass = (active: boolean) =>
     cn(
-      'rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+      'shrink-0 whitespace-nowrap rounded px-1 py-0.5 text-[10px] font-medium leading-none transition-colors',
       active
         ? 'bg-brand-soft text-brand'
         : 'text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -281,128 +281,140 @@ function BotSidebarItem({
       </div>
 
       {expanded && (
-        <div className="ml-3 mt-0.5 flex flex-col gap-0.5 border-l border-warm-border pl-2">
+        <div className="mt-1 flex flex-col gap-1">
           <Link
             to="/bots/$id"
             params={{ id: String(bot.id) }}
             className={cn(
-              'flex items-center gap-1.5 rounded-md px-2 py-1 text-xs transition-colors',
+              'mx-1 flex items-center gap-2 rounded-md px-2 py-1.5 text-sm font-semibold transition-colors',
               isMainActive
-                ? 'bg-brand-soft font-medium text-brand'
+                ? 'bg-brand-soft text-brand'
                 : 'text-foreground hover:bg-accent',
             )}
           >
-            <MessagesSquare className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-brand-soft text-brand">
+              <MessagesSquare className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
             <span className="truncate">{t('sidebar.mainConversation')}</span>
           </Link>
 
-          <div className="mt-1 flex items-center justify-between gap-1 px-2">
-            <span className="text-[11px] font-medium text-muted-foreground">
-              {t('sidebar.tasks', { count: totalTasks })}
-            </span>
-            <div className="flex items-center gap-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setIncludeArchived((prev) => {
-                    if (prev) setStatusFilter('all');
-                    return !prev;
-                  });
-                }}
-                aria-pressed={includeArchived}
-                aria-label={t(includeArchived ? 'sidebar.hideArchived' : 'sidebar.showArchived')}
-                title={t(includeArchived ? 'sidebar.hideArchived' : 'sidebar.showArchived')}
-                className={cn(
-                  'rounded p-0.5 transition-colors',
-                  includeArchived
-                    ? 'bg-accent text-foreground'
-                    : 'text-muted-foreground hover:bg-accent hover:text-foreground',
-                )}
-              >
-                <Archive className="h-3 w-3" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onNewTask('agent')}
-                aria-label={t('sidebar.newTask')}
-                title={t('sidebar.newTask')}
-                className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              >
-                <Plus className="h-3 w-3" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-1 px-1">
-            <div
-              className="flex items-center gap-0.5"
-              role="group"
-              aria-label={t('sidebar.filterType')}
-            >
-              {BOT_TASK_TYPE_FILTERS.map((type) => (
+          <div className="ml-3 flex flex-col gap-1 border-l border-warm-border pl-2.5">
+            <div className="flex items-center justify-between gap-1 px-1.5">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                {t('sidebar.tasks', { count: totalTasks })}
+              </span>
+              <div className="flex items-center gap-0.5">
                 <button
-                  key={type}
                   type="button"
-                  onClick={() => setTypeFilter(type)}
-                  aria-pressed={typeFilter === type}
-                  className={filterButtonClass(typeFilter === type)}
-                >
-                  {type === 'all' ? t('sidebar.filterAll') : t(`status.type.${type}`)}
-                </button>
-              ))}
-            </div>
-
-            <Select
-              value={statusFilter}
-              onValueChange={(v) => setStatusFilter(v as BotTaskStatusFilter)}
-            >
-              <SelectTrigger
-                className="h-6 min-w-0 px-2 text-[10px]"
-                aria-label={t('sidebar.filterStatus')}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">{t('sidebar.filterStatusAll')}</SelectItem>
-                {statusOptions.map((status) => (
-                  <SelectItem key={status} value={status}>
-                    {t(`status.task.${status}`)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {filteredTasks.length === 0 ? (
-            <p className="px-2 py-1 text-[11px] text-muted-foreground">{t('sidebar.noTasks')}</p>
-          ) : (
-            <div className="flex flex-col gap-0.5">
-              {filteredTasks.map((task) => (
-                <Link
-                  key={task.id}
-                  to="/bots/$id/tasks/$taskId"
-                  params={{ id: String(bot.id), taskId: String(task.id) }}
+                  onClick={() => {
+                    setIncludeArchived((prev) => {
+                      if (prev) setStatusFilter('all');
+                      return !prev;
+                    });
+                  }}
+                  aria-pressed={includeArchived}
+                  aria-label={t(includeArchived ? 'sidebar.hideArchived' : 'sidebar.showArchived')}
+                  title={t(includeArchived ? 'sidebar.hideArchived' : 'sidebar.showArchived')}
                   className={cn(
-                    'flex flex-col gap-0.5 rounded-md px-2 py-1 transition-colors hover:bg-accent',
-                    currentPathname === `/bots/${bot.id}/tasks/${task.id}` && 'bg-accent',
+                    'rounded p-0.5 transition-colors',
+                    includeArchived
+                      ? 'bg-accent text-foreground'
+                      : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                   )}
                 >
-                  <span className="flex items-center gap-1 min-w-0">
-                    <BotTaskTypeBadge type={task.task_type} />
-                    <span className="min-w-0 flex-1 truncate text-xs text-foreground">
-                      {task.title}
-                    </span>
-                  </span>
-                  <span className="flex items-center gap-1 pl-0.5">
-                    <BotTaskStatusBadge status={task.status} />
-                    <span className="truncate text-[10px] text-muted-foreground">
-                      {new Date(task.last_activity_at).toLocaleDateString()}
-                    </span>
-                  </span>
-                </Link>
-              ))}
+                  <Archive className="h-3 w-3" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNewTask('agent')}
+                  aria-label={t('sidebar.newTask')}
+                  title={t('sidebar.newTask')}
+                  className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <Plus className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </div>
             </div>
-          )}
+
+            <div className="flex items-center gap-1 px-1.5">
+              <div
+                className="flex min-w-0 flex-1 items-center gap-0.5"
+                role="group"
+                aria-label={t('sidebar.filterType')}
+              >
+                {BOT_TASK_TYPE_FILTERS.map((type) => (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => setTypeFilter(type)}
+                    aria-pressed={typeFilter === type}
+                    className={filterButtonClass(typeFilter === type)}
+                  >
+                    {type === 'all' ? t('sidebar.filterAll') : t(`status.type.${type}`)}
+                  </button>
+                ))}
+              </div>
+
+              <div className="w-20 shrink-0">
+                <Select
+                  value={statusFilter}
+                  onValueChange={(v) => setStatusFilter(v as BotTaskStatusFilter)}
+                >
+                  <SelectTrigger
+                    className="h-5 w-full gap-0.5 border-border px-1 text-[10px] leading-none shadow-none [&>span]:truncate"
+                    aria-label={t('sidebar.filterStatus')}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent align="end" className="min-w-0">
+                    <SelectItem value="all" className="py-1 pl-6 pr-2 text-[11px]">
+                      {t('sidebar.filterStatusAll')}
+                    </SelectItem>
+                    {statusOptions.map((status) => (
+                      <SelectItem
+                        key={status}
+                        value={status}
+                        className="py-1 pl-6 pr-2 text-[11px]"
+                      >
+                        {t(`status.task.${status}`)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {filteredTasks.length === 0 ? (
+              <p className="px-2 py-1 text-[11px] text-muted-foreground">{t('sidebar.noTasks')}</p>
+            ) : (
+              <div className="flex flex-col gap-0.5">
+                {filteredTasks.map((task) => (
+                  <Link
+                    key={task.id}
+                    to="/bots/$id/tasks/$taskId"
+                    params={{ id: String(bot.id), taskId: String(task.id) }}
+                    className={cn(
+                      'flex flex-col gap-0.5 rounded-md px-2 py-1 transition-colors hover:bg-accent',
+                      currentPathname === `/bots/${bot.id}/tasks/${task.id}` && 'bg-accent',
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-1">
+                      <BotTaskTypeBadge type={task.task_type} />
+                      <span className="min-w-0 flex-1 truncate text-xs text-foreground">
+                        {task.title}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-1 pl-0.5">
+                      <BotTaskStatusBadge status={task.status} />
+                      <span className="truncate text-[10px] text-muted-foreground">
+                        {new Date(task.last_activity_at).toLocaleDateString()}
+                      </span>
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
