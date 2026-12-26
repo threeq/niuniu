@@ -1,4 +1,4 @@
-import { Bot as BotIcon } from 'lucide-react';
+import { Bot as BotIcon, FileEdit } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { botInitials, botStatusBadgeClass, botTaskStatusBadgeClass, botTaskTypeBadgeClass } from '@/lib/bot-utils';
@@ -95,6 +95,26 @@ export function BotTaskTypeBadge({ type, className }: { type: string; className?
       )}
     >
       {t(`status.type.${type}`, { defaultValue: type })}
+    </span>
+  );
+}
+
+export function BotTaskChangesBadge({ count, className }: { count?: number; className?: string }) {
+  const { t } = useTranslation('bots');
+  if (!count || count <= 0) return null;
+  const label = t('task.changes', { count });
+  return (
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center gap-0.5 rounded bg-warning/15 px-1 py-px text-[10px] font-medium text-warning',
+        className,
+      )}
+      title={label}
+      aria-label={label}
+      data-testid="bot-task-changes"
+    >
+      <FileEdit className="h-2.5 w-2.5" aria-hidden="true" />
+      <span className="tabular-nums leading-none">{t('task.changesShort', { count })}</span>
     </span>
   );
 }

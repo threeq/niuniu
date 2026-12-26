@@ -27,7 +27,7 @@ import {
   type BotTaskStatusFilter,
   type BotTaskTypeFilter,
 } from '@/lib/bot-utils';
-import { BotAvatar, BotStatusBadge, BotTaskStatusBadge, BotTaskTypeBadge } from './bot-badge';
+import { BotAvatar, BotStatusBadge, BotTaskChangesBadge, BotTaskStatusBadge, BotTaskTypeBadge } from './bot-badge';
 import { BotFormDialog } from './bot-form-dialog';
 import { CreateBotTaskDialog } from './create-bot-task-dialog';
 import type { Bot, BotTaskType } from '@/types/bot';
@@ -406,6 +406,7 @@ function BotSidebarItem({
                     </span>
                     <span className="flex items-center gap-1 pl-0.5">
                       <BotTaskStatusBadge status={task.status} />
+                      <BotTaskChangesBadge count={task.changes_count} />
                       <span className="truncate text-[10px] text-muted-foreground">
                         {new Date(task.last_activity_at).toLocaleDateString()}
                       </span>

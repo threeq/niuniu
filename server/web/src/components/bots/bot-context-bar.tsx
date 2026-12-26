@@ -31,6 +31,7 @@ import {
 import { parseBotSettings, type Bot, type BotTask, type BotTaskStatus } from '@/types/bot';
 import {
   BotAvatar,
+  BotTaskChangesBadge,
   BotTaskStatusBadge,
   BotTaskTypeBadge,
 } from './bot-badge';
@@ -203,6 +204,7 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
                 {task.title}
               </span>
               <BotTaskStatusBadge status={task.status} />
+              <BotTaskChangesBadge count={task.changes_count} />
             </span>
             <span className="ml-auto flex flex-wrap items-center gap-1.5">
               <label className="flex items-center gap-1 text-[11px] text-muted-foreground">

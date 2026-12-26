@@ -46,6 +46,7 @@ import { parseBotSettings, type Bot, type BotTask, type BotTaskType } from '@/ty
 import {
   BotAvatar,
   BotStatusBadge,
+  BotTaskChangesBadge,
   BotTaskStatusBadge,
   BotTaskTypeBadge,
 } from './bot-badge';
@@ -284,6 +285,7 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
                   >
                     <BotTaskTypeBadge type={task.task_type} />
                     <span className="min-w-0 flex-1 truncate text-foreground">{task.title}</span>
+                    <BotTaskChangesBadge count={task.changes_count} />
                     <BotTaskStatusBadge status={task.status} />
                   </button>
                 ))
@@ -338,6 +340,7 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
                     <span className="min-w-0 flex-1 truncate text-sm text-foreground">
                       {task.title}
                     </span>
+                    <BotTaskChangesBadge count={task.changes_count} />
                     <BotTaskStatusBadge status={task.status} />
                   </span>
                   <span className="text-[11px] text-muted-foreground">

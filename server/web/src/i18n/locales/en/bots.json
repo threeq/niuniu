@@ -205,6 +205,8 @@
     "noRuns": "No runs yet",
     "runStatus": "Run status",
     "reconnectTerminal": "Reconnect terminal",
+    "changes": "{{count}} uncommitted code changes",
+    "changesShort": "{{count}} changes",
     "terminalPlaceholder": "The terminal is provided by the server. Connect to interact here."
   },
   "rail": {

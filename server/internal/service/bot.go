@@ -1443,6 +1443,57 @@ func (s *BotService) ListBotTasks(ctx context.Context, owner OwnerRef, botID int
 	return out, nil
 }
 
+// BotTaskWorkspaceGit is the aggregated git badge summary for one Bot task
+// workspace across all of its worktrees. A Bot task may cover multiple
+// projects/repositories, so the task surface shows one consolidated indicator
+// instead of a per-project/per-repository breakdown.
+type BotTaskWorkspaceGit struct {
+	ChangesCount int
+	AheadCount   int
+}
+
+// WorkspaceGitSummaries returns aggregated uncommitted-change and ahead counts
+// for the given workspaces. It reuses the sidebar git cache (60s TTL) so the
+// Bot task list stays cheap even with 15s polling.
+func (s *BotService) WorkspaceGitSummaries(ctx context.Context, workspaceIDs []int64) map[int64]BotTaskWorkspaceGit {
+	out := make(map[int64]BotTaskWorkspaceGit)
+	if len(workspaceIDs) == 0 {
+		return out
+	}
+	seen := make(map[int64]bool, len(workspaceIDs))
+	ids := make([]int64, 0, len(workspaceIDs))
+	for _, id := range workspaceIDs {
+		if id <= 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return out
+	}
+	rows, err := s.q.ListWorktreesWithRepositoryForWorkspaces(ctx, ids)
+	if err != nil {
+		slog.Warn("WorkspaceGitSummaries: list worktrees failed", "error", err)
+		return out
+	}
+	for _, row := range rows {
+		if ctx.Err() != nil {
+			break
+		}
+		baseBranch := row.BaseBranch
+		if baseBranch == "" && row.RDefaultBranch.Valid {
+			baseBranch = row.RDefaultBranch.String
+		}
+		gi := worktreeGitInfoCached(row.WorktreePath, baseBranch)
+		agg := out[row.WorkspaceID]
+		agg.ChangesCount += gi.changesCount
+		agg.AheadCount += gi.aheadCount
+		out[row.WorkspaceID] = agg
+	}
+	return out
+}
+
 func (s *BotService) ListBotTasksByProject(ctx context.Context, owner OwnerRef, projectID int64) ([]store.BotTask, error) {
 	if _, err := s.getProjectForOwner(ctx, owner, projectID); err != nil {
 		return nil, err

@@ -47,7 +47,7 @@ export function botTaskStatusBadgeClass(status: string): string {
     case 'failed':
       return 'bg-destructive/15 text-destructive-text';
     case 'queued':
-      return 'bg-brand-soft text-brand';
+      return 'bg-muted text-muted-foreground';
     default:
       return 'bg-muted text-muted-foreground';
   }
@@ -64,10 +64,11 @@ export function botStatusBadgeClass(status: BotStatus | string): string {
   }
 }
 
-export function botTaskTypeBadgeClass(type: string): string {
-  return type === 'terminal'
-    ? 'bg-info/15 text-info'
-    : 'bg-brand-soft text-brand';
+export function botTaskTypeBadgeClass(_type: string): string {
+  // Task type is a neutral category marker; semantic status colors (info for
+  // running, warning for waiting, success for done, ...) stay reserved for the
+  // status badge so the two chips are never confused.
+  return 'bg-warm-muted text-warm-text-muted border border-warm-border';
 }
 
 export type BotTemplateId = 'general' | 'ops' | 'support';
