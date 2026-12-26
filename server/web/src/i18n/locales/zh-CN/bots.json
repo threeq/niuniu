@@ -99,6 +99,7 @@
     "providerDisabled": "（已禁用）",
     "providerLimited": "（限流中）",
     "providerHint": "和会话一样选择 Provider 或 Provider 组：Agent 启动时按其 base_url / 模型 / API Key 自动展开环境变量。",
+    "modelHintLabel": "Provider 绑定说明",
     "cliType": "运行引擎",
     "soul": "初始 SOUL",
     "soulPlaceholder": "描述 Bot 的身份、职责和禁做事项…",

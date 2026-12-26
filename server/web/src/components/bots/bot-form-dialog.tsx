@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Trash2 } from 'lucide-react';
+import { HelpCircle, Loader2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -325,7 +326,23 @@ export function BotFormDialog({
                 </Select>
               </div>
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="bot-model">{t('form.model')}</Label>
+                <div className="flex items-center gap-1">
+                  <Label htmlFor="bot-model">{t('form.model')}</Label>
+                  <TooltipProvider delayDuration={150}>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label={t('form.modelHintLabel')}
+                          className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
+                        >
+                          <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent className="max-w-64 text-xs">{t('form.providerHint')}</TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                </div>
                 <Select value={providerBinding} onValueChange={setProviderBinding}>
                   <SelectTrigger id="bot-model">
                     <SelectValue />
@@ -357,7 +374,6 @@ export function BotFormDialog({
                     </SelectGroup>
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">{t('form.providerHint')}</p>
               </div>
             </div>
 
