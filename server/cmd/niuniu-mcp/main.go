@@ -248,6 +248,8 @@ func main() {
 		registerBotAssetTools(s, api, wsid)
 		// Formal Bot task creation/listing from the Bot main conversation.
 		registerBotTaskTools(s, api, wsid)
+		// Aggregated Bot overview / project progress (one call instead of many).
+		registerBotOverviewTools(s, api, wsid)
 		// Local knowledge-base ingestion (ingest_directory): scan a local
 		// directory -> slice -> write memories via the memory extract endpoint +
 		// blackboard for idempotency. Retrieval reuses memory_search.
