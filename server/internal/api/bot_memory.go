@@ -24,6 +24,8 @@ type BotMemoryResponse struct {
 	SourceType    string     `json:"source_type"`
 	SourceRef     string     `json:"source_ref"`
 	CredentialRef string     `json:"credential_ref"`
+	TrustLevel    string     `json:"trust_level"`
+	Untrusted     bool       `json:"untrusted"`
 	Version       int64      `json:"version"`
 	SupersededBy  *int64     `json:"superseded_by"`
 	ExpiresAt     *time.Time `json:"expires_at"`
@@ -46,6 +48,7 @@ type BotMemoryScoredResponse struct {
 }
 
 func toBotMemoryResponse(m store.BotMemory) BotMemoryResponse {
+	trust := service.EffectiveBotMemoryTrust(m)
 	return BotMemoryResponse{
 		ID:            m.ID,
 		BotID:         m.BotID,
@@ -59,6 +62,8 @@ func toBotMemoryResponse(m store.BotMemory) BotMemoryResponse {
 		SourceType:    m.SourceType,
 		SourceRef:     m.SourceRef,
 		CredentialRef: m.CredentialRef,
+		TrustLevel:    trust,
+		Untrusted:     trust == service.BotMemoryTrustUntrusted,
 		Version:       m.Version,
 		SupersededBy:  nullableInt64(m.SupersededBy),
 		ExpiresAt:     nullableTime(m.ExpiresAt),

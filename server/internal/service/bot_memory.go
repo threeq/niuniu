@@ -155,7 +155,9 @@ func IsValidBotMemorySourceType(source string) bool {
 	switch source {
 	case BotMemorySourceUserCorrection, BotMemorySourceTaskResult,
 		BotMemorySourceAutomationFeedback, BotMemorySourceBotReflection,
-		BotMemorySourceManual, BotMemorySourceSystem:
+		BotMemorySourceManual, BotMemorySourceSystem,
+		BotMemorySourceExternalWeb, BotMemorySourceExternalIM,
+		BotMemorySourceExternalEmail, BotMemorySourceToolOutput:
 		return true
 	}
 	return false
@@ -262,14 +264,17 @@ func normalizeBotMemoryKind(kind string) (string, error) {
 }
 
 func normalizeBotMemorySource(source string) (string, error) {
-	source = strings.TrimSpace(source)
+	source = strings.ToLower(strings.TrimSpace(source))
 	if source == "" {
 		return BotMemorySourceManual, nil
 	}
-	if !IsValidBotMemorySourceType(source) {
-		return "", ErrBotMemoryInvalidSource
+	if canonical, ok := botMemoryUntrustedSourceAliases[source]; ok {
+		return canonical, nil
 	}
-	return source, nil
+	if IsValidBotMemorySourceType(source) {
+		return source, nil
+	}
+	return "", ErrBotMemoryInvalidSource
 }
 
 func normalizeBotMemoryConfidence(c *float64) (float64, error) {
@@ -309,6 +314,9 @@ func normalizeBotMemoryContent(content string) (string, error) {
 	}
 	if containsSensitiveMemoryValue(content) {
 		return "", ErrBotMemorySensitive
+	}
+	if err := checkBotMemoryContentCapability(content); err != nil {
+		return "", err
 	}
 	return content, nil
 }
@@ -378,7 +386,8 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 	if err != nil {
 		return WriteBotMemoryResult{}, err
 	}
-	sourceType, err := normalizeBotMemorySource(in.SourceType)
+	rawSource := strings.TrimSpace(in.SourceType)
+	sourceType, err := normalizeBotMemorySource(rawSource)
 	if err != nil {
 		return WriteBotMemoryResult{}, err
 	}
@@ -394,6 +403,12 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 	if len(sourceRef) > maxBotMemorySourceRefLen {
 		return WriteBotMemoryResult{}, ErrBotMemoryInvalidSourceRef
 	}
+	// A caller that omits source_type but anchors the memory to an external
+	// reference must not silently inherit the trusted "manual" default.
+	if rawSource == "" && botMemorySourceRefUntrusted(sourceRef) {
+		sourceType = inferUntrustedBotMemorySource(sourceRef)
+	}
+	trustLevel := botMemoryTrustFor(sourceType, sourceRef)
 	dedupKey := botMemoryDedupKey(content)
 	now := time.Now()
 
@@ -451,7 +466,16 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 					return WriteBotMemoryResult{}, err
 				}
 			}
-			if confidence > existing.Confidence {
+			if trustLevel == BotMemoryTrustTrusted && EffectiveBotMemoryTrust(existing) != BotMemoryTrustTrusted {
+				if terr := qtx.UpdateBotMemoryTrustLevel(ctx, store.UpdateBotMemoryTrustLevelParams{
+					TrustLevel: BotMemoryTrustTrusted,
+					ID:         existing.ID,
+				}); terr != nil {
+					return WriteBotMemoryResult{}, terr
+				}
+				existing.TrustLevel = BotMemoryTrustTrusted
+			}
+			if confidence > existing.Confidence && trustLevel == BotMemoryTrustTrusted {
 				updated, uerr := qtx.UpdateBotMemoryConfidence(ctx, store.UpdateBotMemoryConfidenceParams{
 					Confidence: confidence,
 					ID:         existing.ID,
@@ -486,6 +510,7 @@ func (s *BotMemoryService) Write(ctx context.Context, in WriteBotMemoryInput) (W
 		SourceType:    sourceType,
 		SourceRef:     sourceRef,
 		CredentialRef: credentialRef,
+		TrustLevel:    trustLevel,
 		Version:       version,
 		DedupKey:      dedupKey,
 		ExpiresAt:     nullTimeFromPtr(in.ExpiresAt),
@@ -533,6 +558,11 @@ func (s *BotMemoryService) Update(ctx context.Context, owner OwnerRef, botID, me
 			return store.BotMemory{}, err
 		}
 	}
+	// Defensive: an existing row written before the gate (or outside the
+	// service) must not be re-persisted if it carries injection content.
+	if err := checkBotMemoryContentCapability(content); err != nil {
+		return store.BotMemory{}, err
+	}
 	kind := cur.Kind
 	if strings.TrimSpace(in.Kind) != "" {
 		kind, err = normalizeBotMemoryKind(in.Kind)
@@ -540,9 +570,10 @@ func (s *BotMemoryService) Update(ctx context.Context, owner OwnerRef, botID, me
 			return store.BotMemory{}, err
 		}
 	}
+	rawSource := strings.TrimSpace(in.SourceType)
 	sourceType := cur.SourceType
-	if strings.TrimSpace(in.SourceType) != "" {
-		sourceType, err = normalizeBotMemorySource(in.SourceType)
+	if rawSource != "" {
+		sourceType, err = normalizeBotMemorySource(rawSource)
 		if err != nil {
 			return store.BotMemory{}, err
 		}
@@ -567,6 +598,14 @@ func (s *BotMemoryService) Update(ctx context.Context, owner OwnerRef, botID, me
 		if len(sourceRef) > maxBotMemorySourceRefLen {
 			return store.BotMemory{}, ErrBotMemoryInvalidSourceRef
 		}
+	}
+	if rawSource == "" && strings.TrimSpace(in.SourceRef) != "" &&
+		botMemorySourceRefUntrusted(sourceRef) && !IsUntrustedBotMemorySource(sourceType) {
+		sourceType = inferUntrustedBotMemorySource(sourceRef)
+	}
+	trustLevel := EffectiveBotMemoryTrust(cur)
+	if rawSource != "" || strings.TrimSpace(in.SourceRef) != "" {
+		trustLevel = botMemoryTrustFor(sourceType, sourceRef)
 	}
 	expiresAt := cur.ExpiresAt
 	if in.ClearExpiry {
@@ -597,6 +636,7 @@ func (s *BotMemoryService) Update(ctx context.Context, owner OwnerRef, botID, me
 		SourceType:    sourceType,
 		SourceRef:     sourceRef,
 		CredentialRef: credentialRef,
+		TrustLevel:    trustLevel,
 		ExpiresAt:     expiresAt,
 		DedupKey:      dedupKey,
 		ID:            cur.ID,
@@ -783,9 +823,13 @@ func (s *BotMemoryService) Retrieve(ctx context.Context, in RetrieveBotMemoriesI
 			if seen[m.ID] || !botMemoryActive(m, now) {
 				continue
 			}
-			// Defensive: never surface a row whose content carries a secret,
-			// even if it was inserted outside the service.
+			// Defensive: never surface a row whose content carries a secret or
+			// privilege-escalation / prompt-injection payload, even if it was
+			// inserted outside the service.
 			if containsSensitiveMemoryValue(m.Content) || containsSensitiveMemoryValue(m.CredentialRef) {
+				continue
+			}
+			if checkBotMemoryContentCapability(m.Content) != nil {
 				continue
 			}
 			seen[m.ID] = true
@@ -903,6 +947,9 @@ func scoreBotMemory(m store.BotMemory, terms []string, lowerQuery string, now ti
 	score += 0.1 / (1 + ageDays/30)
 	if m.LastUsedAt.Valid {
 		score += 0.02
+	}
+	if EffectiveBotMemoryTrust(m) == BotMemoryTrustUntrusted {
+		score *= botMemoryUntrustedScoreFactor
 	}
 	return score
 }

@@ -196,6 +196,11 @@ func countActiveBotMemories(rows []store.BotMemory, now time.Time) int {
 }
 
 func preferMemoryKeeper(a, b store.BotMemory) bool {
+	at := EffectiveBotMemoryTrust(a) == BotMemoryTrustTrusted
+	bt := EffectiveBotMemoryTrust(b) == BotMemoryTrustTrusted
+	if at != bt {
+		return at
+	}
 	if a.Confidence != b.Confidence {
 		return a.Confidence > b.Confidence
 	}

@@ -277,6 +277,7 @@ type BotMemory struct {
 	SourceType    string        `json:"source_type"`
 	SourceRef     string        `json:"source_ref"`
 	CredentialRef string        `json:"credential_ref"`
+	TrustLevel    string        `json:"trust_level"`
 	Version       int64         `json:"version"`
 	DedupKey      string        `json:"dedup_key"`
 	SupersededBy  sql.NullInt64 `json:"superseded_by"`
