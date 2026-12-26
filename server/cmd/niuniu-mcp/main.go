@@ -244,6 +244,10 @@ func main() {
 		// White-box memory tools (generate/extract/search/consolidate).
 		// Owner is derived server-side from the workspace.
 		registerMemoryTools(s, api, wsid)
+		// Bot four-scope memory tools (search/write/update/supersede/forget).
+		// Owner/Bot are derived server-side from the authenticated workspace;
+		// non-Bot workspaces are rejected by the server with a clear boundary error.
+		registerBotMemoryTools(s, api, wsid)
 		// Bot operational-asset self-modification (policy-gated, versioned, audited).
 		registerBotAssetTools(s, api, wsid)
 		// Formal Bot task creation/listing from the Bot main conversation.
@@ -1665,11 +1669,12 @@ func registerWorkspaceMessageTools(s *server.MCPServer, api *apiClient) {
 
 func registerMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 	memTypeDesc := "Type: pattern, gotcha, decision, error_fix, note, or reference"
+	const boundaryNote = " Project memory (this tool) is separate from Bot memory: in a Bot workspace use bot_memory_* tools instead (Bot main chat has no project)."
 
 	s.AddTool(
 		mcp.NewTool("memory_generate",
-			mcp.WithDescription("Save a durable memory distilled from this session (decisions, conventions, insights worth remembering next time). "+
-				"When the memory comes from a specific produced artifact or diff, also pass source_path so it is recorded with that traceability anchor."),
+			mcp.WithDescription("Save a durable project memory distilled from this session (decisions, conventions, insights worth remembering next time). "+
+				"When the memory comes from a specific produced artifact or diff, also pass source_path so it is recorded with that traceability anchor."+boundaryNote),
 			mcp.WithString("title", mcp.Description("Short title"), mcp.Required()),
 			mcp.WithString("content", mcp.Description("Detailed memory content"), mcp.Required()),
 			mcp.WithString("mem_type", mcp.Description(memTypeDesc)),
@@ -1708,10 +1713,13 @@ func registerMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 	s.AddTool(
 		mcp.NewTool("memory_search",
 			mcp.WithDescription("Search durable memories by keyword (title/content), optionally filtered by type. "+
-				"Returns the top matches (title matches rank first, then newest). The project memory file injected at session start is only a bounded index — use this tool to retrieve older/unlisted memories."),
+				"Returns the top matches (title matches rank first, then newest). The project memory file injected at session start is only a bounded index — use this tool to retrieve older/unlisted memories. "+
+				"Pass scope to search one unified scope across all memory systems: bot (Bot long-term memory, requires a Bot-owned workspace), project (Bot project notes + task-generated project memories, scope_id = project id; defaults to the workspace project), user, or run (scope_id = run id). Single source: source is bot_store, project_store or agent_native."+boundaryNote),
 			mcp.WithString("query", mcp.Description("Search keyword; empty returns the newest memories")),
 			mcp.WithString("mem_type", mcp.Description(memTypeDesc)),
 			mcp.WithNumber("limit", mcp.Description("Max memories to return (default 20, max 100)")),
+			mcp.WithString("scope", mcp.Description("Optional unified scope: bot | project | user | run. Omit for the owner-wide project-memory listing.")),
+			mcp.WithNumber("scope_id", mcp.Description("Scope id for scope=project (project id) or scope=run (run id)")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
@@ -1725,6 +1733,12 @@ func registerMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			}
 			if v, ok := args["limit"].(float64); ok && int(v) > 0 {
 				q.Set("limit", strconv.Itoa(int(v)))
+			}
+			if v, ok := args["scope"].(string); ok && v != "" {
+				q.Set("scope", v)
+			}
+			if v, ok := args["scope_id"].(float64); ok && v > 0 {
+				q.Set("scope_id", strconv.Itoa(int(v)))
 			}
 			if enc := q.Encode(); enc != "" {
 				path += "?" + enc
@@ -1752,7 +1766,7 @@ func registerMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 
 	s.AddTool(
 		mcp.NewTool("memory_update",
-			mcp.WithDescription("Update an existing memory by id (e.g. correct an outdated insight). Reversible: the prior version is snapshotted. Omitted fields keep their current value."),
+			mcp.WithDescription("Update an existing project memory by id (e.g. correct an outdated insight). Reversible: the prior version is snapshotted. Omitted fields keep their current value."+boundaryNote),
 			mcp.WithNumber("id", mcp.Description("Memory id (from memory_search)"), mcp.Required()),
 			mcp.WithString("title", mcp.Description("New title (optional)")),
 			mcp.WithString("content", mcp.Description("New content (optional)")),

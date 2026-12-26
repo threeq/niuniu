@@ -102,6 +102,7 @@ func newBotAutomationTestEnv(t *testing.T) *botAutomationTestEnv {
 	autos := service.NewBotAutomationService(env.q, env.db, env.svc)
 	autos.SetEventBus(bus)
 	autos.SetScheduler(sched)
+	autos.SetMainChatDeliverer(&fakeMainChatDeliverer{})
 	e := &botAutomationTestEnv{botTestEnv: env, autos: autos, bus: bus, sched: sched}
 	autos.SetClock(func() time.Time {
 		e.clockMu.Lock()
@@ -562,6 +563,7 @@ func TestBotAutomationService_ScheduledFireAndRRuleRearm(t *testing.T) {
 	assert.Equal(t, service.BotAutomationTriggerSchedule, runs[0].TriggerType)
 	tasks, _ := e.svc.ListBotTasks(e.ctx, e.owner1, bot.ID, service.BotTaskListFilter{})
 	assert.Len(t, tasks, 1)
+	assert.Equal(t, service.BotTaskStatusRunning, tasks[0].Status, "scheduled automation must auto-start the agent task")
 	reloaded, _ := e.autos.Get(e.ctx, e.owner1, bot.ID, auto.ID)
 	assert.True(t, reloaded.LastRunAt.Valid)
 	assert.True(t, reloaded.NextRunAt.Valid)

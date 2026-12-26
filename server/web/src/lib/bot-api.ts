@@ -3,6 +3,7 @@ import type {
   Bot,
   BotAsset,
   BotAutomation,
+  BotAutomationDraftPromotion,
   BotAutomationRun,
   BotChatBinding,
   BotConnector,
@@ -137,6 +138,8 @@ export const botAssetApi = {
       version,
       summary,
     }),
+  promoteAutomation: (botId: number | string, assetId: number) =>
+    api.post<BotAutomationDraftPromotion>(`/bots/${botId}/assets/${assetId}/promote-automation`, {}),
   listPending: (botId: number | string) =>
     api.get<BotAssetVersion[]>(`/bots/${botId}/asset-versions/pending`),
   approve: (botId: number | string, versionId: number) =>

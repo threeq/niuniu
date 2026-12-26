@@ -60,6 +60,7 @@
   "form": {
     "createTitle": "创建 Bot",
     "editTitle": "编辑 Bot",
+    "editTitleNamed": "编辑 Bot：{{name}}",
     "description": "配置 Bot 的身份、关联项目、模型与初始 SOUL。",
     "name": "名称",
     "namePlaceholder": "例如：运营助手",
@@ -110,6 +111,8 @@
     "delete": "删除 Bot",
     "deleteConfirmTitle": "删除这个 Bot？",
     "deleteConfirmDesc": "将同时删除其主对话与关联记录，此操作不可撤销。",
+    "deleteConfirmInputLabel": "请输入 Bot 名称「{{name}}」以确认删除：",
+    "deleteConfirmInputPlaceholder": "输入 {{name}}",
     "deleteConfirmAction": "删除",
     "creating": "创建中…",
     "saving": "保存中…",
@@ -367,6 +370,9 @@
     "rejected": "变更已拒绝",
     "rejectedReason": "Owner 拒绝",
     "rejectFailed": "拒绝失败",
+    "promoteAutomation": "转为正式自动化",
+    "promoted": "已转为正式自动化 #{{id}}（{{name}}）",
+    "promoteFailed": "转为正式自动化失败",
     "auditTitle": "自修改日志",
     "auditEmpty": "暂无审计记录。",
     "eventType": {
@@ -382,7 +388,8 @@
       "memory_upkeep_undo": "撤销记忆整理",
       "memory_delete": "删除记忆",
       "memory_restore": "恢复记忆",
-      "capability_denied": "能力策略拒绝"
+      "capability_denied": "能力策略拒绝",
+      "automation_promote_draft": "草稿转为自动化"
     },
     "outcome": {
       "allowed": "允许",

@@ -23,6 +23,9 @@ type BotHandler struct {
 	// the Context Assembler REST surface.
 	Memories *service.BotMemoryService
 	Context  *service.BotContextService
+	// Unified is the cross-store memory layer (scope mapping, promotion,
+	// demotion, native sync, observability).
+	Unified *service.UnifiedMemoryService
 	// Assets is the operational-layer asset, version, audit and policy-gate
 	// service (Phase 2).
 	Assets *service.BotAssetService
@@ -302,6 +305,8 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusNotFound, "BOT_RUN_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotMemoryNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_MEMORY_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrMemoryNotFound):
+		RespondError(c, http.StatusNotFound, "MEMORY_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotMemoryVersionNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_MEMORY_VERSION_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotMemoryVersionConflict):
@@ -428,8 +433,26 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusConflict, "BOT_MEMORY_CONFIRM_REQUIRED", err.Error())
 	case errors.Is(err, service.ErrBotMemorySensitive):
 		RespondError(c, http.StatusBadRequest, "BOT_MEMORY_SENSITIVE", err.Error())
+	case errors.Is(err, service.ErrBotMemoryInjection):
+		RespondError(c, http.StatusBadRequest, "BOT_MEMORY_REJECTED", err.Error())
 	case errors.Is(err, service.ErrBotMemoryDuplicate):
 		RespondError(c, http.StatusConflict, "BOT_MEMORY_DUPLICATE", err.Error())
+	case errors.Is(err, service.ErrBotPromptTemplateNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_PROMPT_TEMPLATE_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotPromptTemplateScopeDenied):
+		RespondError(c, http.StatusForbidden, "BOT_PROMPT_TEMPLATE_SCOPE_DENIED", err.Error())
+	case errors.Is(err, service.ErrBotPromptTemplateInvalid):
+		RespondError(c, http.StatusBadRequest, "BOT_PROMPT_TEMPLATE_INVALID", err.Error())
+	case errors.Is(err, service.ErrBotAutomationDraftKind):
+		RespondError(c, http.StatusBadRequest, "BOT_ASSET_NOT_AUTOMATION_DRAFT", err.Error())
+	case errors.Is(err, service.ErrBotAutomationDraftInactive):
+		RespondError(c, http.StatusConflict, "BOT_AUTOMATION_DRAFT_INACTIVE", err.Error())
+	case errors.Is(err, service.ErrBotAutomationDraftInvalid):
+		RespondError(c, http.StatusBadRequest, "BOT_AUTOMATION_DRAFT_INVALID", err.Error())
+	case errors.Is(err, service.ErrBotAutomationSOPNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_SOP_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotAutomationSOPScopeDenied):
+		RespondError(c, http.StatusForbidden, "BOT_SOP_SCOPE_DENIED", err.Error())
 	case errors.Is(err, service.ErrBotAssetVersionConflict):
 		RespondError(c, http.StatusConflict, "BOT_ASSET_VERSION_CONFLICT", err.Error())
 	case errors.Is(err, service.ErrBotAssetVersionNotPending), errors.Is(err, service.ErrBotAssetVersionNotApplied):
@@ -471,6 +494,16 @@ func writeBotError(c *gin.Context, err error) {
 		errors.Is(err, service.ErrBotContextProjectMismatch),
 		errors.Is(err, service.ErrBotContextInvalidBudget),
 		errors.Is(err, service.ErrBotContextInvalidTask),
+		errors.Is(err, service.ErrBotContextScopeNotLinked),
+		errors.Is(err, service.ErrUnifiedInvalidOrigin),
+		errors.Is(err, service.ErrUnifiedInvalidScope),
+		errors.Is(err, service.ErrUnifiedInvalidPromotion),
+		errors.Is(err, service.ErrUnifiedInvalidDemotion),
+		errors.Is(err, service.ErrUnifiedLowConfidence),
+		errors.Is(err, service.ErrUnifiedProjectRequired),
+		errors.Is(err, service.ErrUnifiedWorkspaceRequired),
+		errors.Is(err, service.ErrUnifiedBotRequired),
+		errors.Is(err, service.ErrUnifiedMemoryTitleRequire),
 		errors.Is(err, service.ErrBotAssetInvalidKind),
 		errors.Is(err, service.ErrBotAssetInvalidKey),
 		errors.Is(err, service.ErrBotAssetContentRequired),
@@ -766,6 +799,8 @@ type createBotTaskRequest struct {
 	CreatedBy             *int64          `json:"created_by"`
 	BotRunID              *int64          `json:"bot_run_id"`
 	Metadata              json.RawMessage `json:"metadata"`
+	PromptTemplateKey     string          `json:"prompt_template_key"`
+	TemplateInput         map[string]any  `json:"template_input"`
 	Sandbox               bool            `json:"sandbox"`
 	// Host paths are never accepted for task workspaces. Terminal tasks are
 	// either provisioned in an owner-controlled workspace (project worktree or
@@ -853,6 +888,8 @@ func (h *BotHandler) CreateTask(c *gin.Context) {
 		CreatedBy:             createdBy,
 		BotRunID:              req.BotRunID,
 		Metadata:              string(req.Metadata),
+		PromptTemplateKey:     req.PromptTemplateKey,
+		TemplateInput:         req.TemplateInput,
 		Sandbox:               req.Sandbox,
 	})
 	if err != nil {

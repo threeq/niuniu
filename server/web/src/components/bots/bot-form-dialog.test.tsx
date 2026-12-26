@@ -166,7 +166,7 @@ describe('BotFormDialog', () => {
     spies.updateAsync.mockResolvedValue(bot);
     renderDialog(<BotFormDialog open onOpenChange={vi.fn()} bot={bot} />);
 
-    expect(screen.getByRole('heading', { name: '编辑 Bot' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '编辑 Bot：旧 Bot' })).toBeInTheDocument();
     expect(screen.getByLabelText('名称')).toHaveValue('旧 Bot');
     expect(screen.getByLabelText('初始 SOUL')).toHaveValue('旧 SOUL');
     await waitFor(() =>
@@ -192,5 +192,38 @@ describe('BotFormDialog', () => {
       },
       default_project_id: null,
     });
+  });
+
+  it('requires typing the Bot name to confirm deletion', async () => {
+    const BotFormDialog = await importDialog();
+    const bot: Bot = {
+      id: 5,
+      owner_type: 'user',
+      owner_id: 1,
+      name: '旧 Bot',
+      description: '',
+      avatar: '',
+      default_project_id: null,
+      main_workspace_id: 50,
+      status: 'active',
+      settings: {},
+      created_at: '',
+      updated_at: '',
+    };
+    spies.deleteAsync.mockResolvedValue(undefined);
+    renderDialog(<BotFormDialog open onOpenChange={vi.fn()} bot={bot} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '删除 Bot' }));
+    const confirmInput = await screen.findByLabelText('请输入 Bot 名称「旧 Bot」以确认删除：');
+    const deleteButton = screen.getByRole('button', { name: '删除' });
+    expect(deleteButton).toBeDisabled();
+
+    fireEvent.change(confirmInput, { target: { value: '别的名字' } });
+    expect(deleteButton).toBeDisabled();
+
+    fireEvent.change(confirmInput, { target: { value: '旧 Bot' } });
+    expect(deleteButton).not.toBeDisabled();
+    fireEvent.click(deleteButton);
+    await waitFor(() => expect(spies.deleteAsync).toHaveBeenCalledWith(5));
   });
 });

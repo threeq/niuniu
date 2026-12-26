@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 // MemoryHandler serves the owner-scoped white-box memory REST + MCP surface.
 type MemoryHandler struct {
 	svc        *service.MemoryService
+	unified    *service.UnifiedMemoryService
 	authz      *service.Authz
 	db         *sql.DB
 	notifyHub  *notify.NotificationHub
@@ -25,6 +27,14 @@ type MemoryHandler struct {
 
 func NewMemoryHandler(svc *service.MemoryService, authz *service.Authz, db *sql.DB, hub *notify.NotificationHub) *MemoryHandler {
 	return &MemoryHandler{svc: svc, authz: authz, db: db, notifyHub: hub}
+}
+
+// WithUnifiedMemory wires the unified memory layer so MCP writes route through
+// the unified entry (dedup/conflict/observability) and MCP search can query
+// scope slices across all three memory systems.
+func (h *MemoryHandler) WithUnifiedMemory(u *service.UnifiedMemoryService) *MemoryHandler {
+	h.unified = u
+	return h
 }
 
 // WithMaintBoard wires the kanban board used by the manual "run once" memory
@@ -446,7 +456,23 @@ func (h *MemoryHandler) Rollback(c *gin.Context) {
 // from the workspace so memories land under the workspace's owner with full
 // provenance, mirroring how the blackboard tools key off the workspace.
 
+// botOwnedWorkspace reports whether wsID belongs to a Bot (main conversation
+// workspace or a Bot task workspace) and returns that Bot's id.
+func botOwnedWorkspace(ctx context.Context, q *store.Queries, wsID int64) (bool, int64) {
+	wsRef := sql.NullInt64{Int64: wsID, Valid: true}
+	if bot, err := q.GetBotByMainWorkspace(ctx, wsRef); err == nil {
+		return true, bot.ID
+	}
+	if bot, err := q.GetBotByTaskWorkspace(ctx, wsRef); err == nil {
+		return true, bot.ID
+	}
+	return false, 0
+}
+
 // mcpWorkspaceContext resolves the owner and (optional) project for a workspace.
+// Bot workspaces without a linked project (notably the Bot main conversation)
+// have no project memory scope: return an actionable boundary error pointing
+// at bot_memory_* instead of the confusing NO_PROJECT failure.
 func (h *MemoryHandler) mcpWorkspaceContext(c *gin.Context) (service.OwnerRef, *int64, int64, bool) {
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -464,12 +490,21 @@ func (h *MemoryHandler) mcpWorkspaceContext(c *gin.Context) (service.OwnerRef, *
 	if pid, err := q.GetProjectIDForWorkspace(c.Request.Context(), wsID); err == nil && pid > 0 {
 		projectID = &pid
 	}
+	if projectID == nil && h.db != nil {
+		if owned, _ := botOwnedWorkspace(c.Request.Context(), q, wsID); owned {
+			RespondError(c, http.StatusUnprocessableEntity, "BOT_WORKSPACE_USE_BOT_MEMORY",
+				"this Bot workspace has no linked project; use bot_memory_search/bot_memory_write/bot_memory_update/bot_memory_supersede/bot_memory_forget for Bot memory (project memory_* tools only apply to project-linked workspaces)")
+			return owner, nil, wsID, false
+		}
+	}
 	return owner, projectID, wsID, true
 }
 
-// MCPList lists/searches memories for the workspace's owner.
+// MCPList lists/searches memories for the workspace's owner. An optional
+// ?scope=&scope_id= selects unified cross-store retrieval (bot/project/user/run)
+// instead of the owner-wide project-memory listing.
 func (h *MemoryHandler) MCPList(c *gin.Context) {
-	owner, _, _, ok := h.mcpWorkspaceContext(c)
+	owner, projectID, wsID, ok := h.mcpWorkspaceContext(c)
 	if !ok {
 		return
 	}
@@ -484,6 +519,10 @@ func (h *MemoryHandler) MCPList(c *gin.Context) {
 	}
 	if limit > 100 {
 		limit = 100
+	}
+	if scope := strings.TrimSpace(c.Query("scope")); scope != "" && h.unified != nil {
+		h.mcpUnifiedList(c, owner, projectID, wsID, scope, limit)
+		return
 	}
 	if q := c.Query("q"); q != "" {
 		rows, err := h.svc.SearchLimit(c.Request.Context(), owner, q, limit)
@@ -505,6 +544,68 @@ func (h *MemoryHandler) MCPList(c *gin.Context) {
 	c.JSON(http.StatusOK, toMemoryResponses(rows))
 }
 
+func (h *MemoryHandler) mcpUnifiedList(c *gin.Context, owner service.OwnerRef, projectID *int64, wsID int64, scope string, limit int) {
+	if !service.IsValidBotMemoryScope(scope) {
+		BadRequest(c, "invalid scope")
+		return
+	}
+	scopeID := int64(0)
+	if v := strings.TrimSpace(c.Query("scope_id")); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			scopeID = n
+		}
+	}
+	if scope == service.BotMemoryScopeProject && scopeID == 0 && projectID != nil {
+		scopeID = *projectID
+	}
+	if scope == service.BotMemoryScopeUser && scopeID == 0 {
+		scopeID = owner.ID
+	}
+	q := store.New(h.db)
+	var botID int64
+	wsRef := sql.NullInt64{Int64: wsID, Valid: true}
+	if b, err := q.GetBotByMainWorkspace(c.Request.Context(), wsRef); err == nil {
+		botID = b.ID
+	} else if b2, err2 := q.GetBotByTaskWorkspace(c.Request.Context(), wsRef); err2 == nil {
+		botID = b2.ID
+	}
+	if (scope == service.BotMemoryScopeBot || scope == service.BotMemoryScopeRun) && botID == 0 {
+		BadRequest(c, "scope requires a bot-owned workspace")
+		return
+	}
+	res, err := h.unified.Search(c.Request.Context(), service.UnifiedSearchInput{
+		Owner:  owner,
+		BotID:  botID,
+		Scopes: []service.MemoryScopeRef{{Scope: scope, ScopeID: scopeID}},
+		Query:  c.Query("q"),
+		Limit:  limit,
+	})
+	if err != nil {
+		writeMCPMemoryError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+// writeMCPMemoryError maps unified-memory scope/validation errors to 4xx and
+// everything else to 500.
+func writeMCPMemoryError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, service.ErrUnifiedInvalidScope),
+		errors.Is(err, service.ErrUnifiedInvalidOrigin),
+		errors.Is(err, service.ErrBotMemoryInvalidScope),
+		errors.Is(err, service.ErrBotMemoryInvalidScopeID),
+		errors.Is(err, service.ErrBotOwnerMismatch),
+		errors.Is(err, service.ErrBotNotFound),
+		errors.Is(err, service.ErrBotMemorySensitive),
+		errors.Is(err, service.ErrBotMemoryContentRequired),
+		errors.Is(err, service.ErrBotMemoryContentTooLong):
+		BadRequest(c, err.Error())
+	default:
+		InternalError(c, err)
+	}
+}
+
 type mcpMemoryWriteRequest struct {
 	MemType    string `json:"mem_type"`
 	Title      string `json:"title"`
@@ -512,7 +613,9 @@ type mcpMemoryWriteRequest struct {
 	SourcePath string `json:"source_path"`
 }
 
-// mcpWrite is shared by generate (source) and extract (source) paths.
+// mcpWrite is shared by generate (source) and extract (source) paths. When the
+// unified layer is wired and the workspace belongs to a project, the write goes
+// through the unified entry (sensitivity check, title dedup, conflict events).
 func (h *MemoryHandler) mcpWrite(c *gin.Context, source string) {
 	owner, projectID, wsID, ok := h.mcpWorkspaceContext(c)
 	if !ok {
@@ -522,6 +625,30 @@ func (h *MemoryHandler) mcpWrite(c *gin.Context, source string) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		BadRequest(c, err.Error())
 		return
+	}
+	if h.unified != nil && projectID != nil && *projectID > 0 {
+		wsCopy := wsID
+		res, err := h.unified.Write(c.Request.Context(), service.UnifiedWriteInput{
+			Owner:       owner,
+			Origin:      service.UnifiedOriginTask,
+			Scope:       service.BotMemoryScopeProject,
+			ScopeID:     *projectID,
+			ProjectID:   projectID,
+			WorkspaceID: &wsCopy,
+			MemType:     req.MemType,
+			Title:       req.Title,
+			Content:     req.Content,
+			SourceType:  source,
+			SourcePath:  req.SourcePath,
+		})
+		if err != nil {
+			writeMCPMemoryError(c, err)
+			return
+		}
+		if res.ProjectMemory != nil {
+			c.JSON(http.StatusCreated, toMemoryResponse(*res.ProjectMemory))
+			return
+		}
 	}
 	wsCopy := wsID
 	m, err := h.svc.Create(c.Request.Context(), service.CreateMemoryInput{
@@ -866,7 +993,10 @@ func (h *MemoryHandler) broadcastProjectMemory(projectID int64) {
 	}
 }
 
-// GetWorkspaceProjectID resolves the project a workspace belongs to.
+// GetWorkspaceProjectID resolves the project a workspace belongs to. A
+// Bot-owned workspace without a linked project (the Bot main conversation or an
+// unbound terminal task workspace) returns 200 with project_id=null plus a Bot
+// memory hint instead of a bare NO_PROJECT error.
 func (h *MemoryHandler) GetWorkspaceProjectID(c *gin.Context) {
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -876,6 +1006,16 @@ func (h *MemoryHandler) GetWorkspaceProjectID(c *gin.Context) {
 	q := store.Wrap(h.db).Queries()
 	projectID, err := q.GetProjectIDForWorkspace(c.Request.Context(), wsID)
 	if err != nil {
+		if owned, botID := botOwnedWorkspace(c.Request.Context(), q, wsID); owned {
+			c.JSON(http.StatusOK, gin.H{"data": gin.H{
+				"project_id":   nil,
+				"bot_owned":    true,
+				"bot_id":       botID,
+				"memory_scope": "bot",
+				"hint":         "Bot workspaces use bot_memory_* tools for Bot memory; project memory (memory_*) only applies to project-linked workspaces",
+			}})
+			return
+		}
 		c.JSON(http.StatusNotFound, gin.H{
 			"error": gin.H{"code": "NO_PROJECT", "message": "workspace is not linked to a project"},
 		})
@@ -895,6 +1035,17 @@ func (h *MemoryHandler) ExtractSession(c *gin.Context) {
 	q := store.Wrap(h.db).Queries()
 	projectID, err := q.GetProjectIDForWorkspace(c.Request.Context(), wsID)
 	if err != nil {
+		if owned, _ := botOwnedWorkspace(c.Request.Context(), q, wsID); owned {
+			// Bot workspaces feed bot_memories automatically; project-memory
+			// extraction does not apply and should not surface NO_PROJECT.
+			c.JSON(http.StatusAccepted, gin.H{"data": gin.H{
+				"running": false,
+				"skipped": true,
+				"reason":  "bot_workspace",
+				"message": "Bot memory is captured automatically and managed through bot_memory_* tools",
+			}})
+			return
+		}
 		c.JSON(http.StatusUnprocessableEntity, gin.H{
 			"error": gin.H{"code": "NO_PROJECT", "message": "workspace is not linked to a project"},
 		})

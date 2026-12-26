@@ -80,6 +80,13 @@ type MemoryFileWriter interface {
 	EvolveProjectMemory(ctx context.Context, projectID int64) (int, error)
 }
 
+// NativeMemorySyncer imports niuniu-agent workspace markdown memory into the
+// unified project store before the session starts. Optional: when unwired the
+// native layer stays workspace-local.
+type NativeMemorySyncer interface {
+	SyncNativeMemory(ctx context.Context, projectID int64, workDir string) error
+}
+
 // MCPSessionManager issues and revokes per-workspace MCP tokens.
 // Implemented by service.MCPSessionService.
 type MCPSessionManager interface {
@@ -239,6 +246,7 @@ type AgentProxy struct {
 	capResolver        CapabilityResolver // optional; nil = no capability-description injection
 	botContextResolver BotContextResolver // optional; nil = no Bot runtime context injection
 	memoryFileWriter   MemoryFileWriter
+	nativeMemSyncer    NativeMemorySyncer // optional; imports native agent markdown memory
 	mcpSessions        MCPSessionManager
 	bgDebouncer        *notify.BgTaskDebouncer
 	usageRecorder      ClaudeUsageRecorder  // optional; nil = no-op
@@ -375,8 +383,15 @@ type WorkspaceSession struct {
 	kbResolver         KBDatasetResolver  // resolves bound KB read-only dataset dirs (KB base4)
 	capResolver        CapabilityResolver // resolves bound integration capability sections (#738)
 	botContextResolver BotContextResolver // resolves assembled Bot runtime context at spawn
-	memoryFileWriter   MemoryFileWriter   // generates .learnings.generated.md
-	sessionToken       string             // raw MCP session token written into .mcp.json env
+	// lastBotContextDigest is the runtime-context digest last injected into this
+	// session; a mismatch on RefreshBotContext triggers a live update notice.
+	// pendingBotContextNotice is held for an idle live session and prepended to
+	// its next turn. Both guarded by mu.
+	lastBotContextDigest    string
+	pendingBotContextNotice string
+	memoryFileWriter        MemoryFileWriter   // generates .learnings.generated.md
+	nativeMemSyncer         NativeMemorySyncer // imports native agent markdown memory at spawn
+	sessionToken            string             // raw MCP session token written into .mcp.json env
 	// tokenMu guards sessionToken: ensureMCPToken may rotate it at a loop start
 	// while backend spawns read it.
 	tokenMu sync.Mutex
@@ -581,6 +596,15 @@ type WorkspaceSession struct {
 	lastOutputTokens int                  // from message_delta or result
 	lastRateLimit    *event.RateLimitData // from rate_limit_event
 	modelName        string               // from NIUNIU_MODEL env or CLI
+
+	// Loop-scoped usage accumulators (reset at SendLoop start). Surfaced on the
+	// terminal agent_done/agent_failed bus event so downstream consumers such as
+	// bot automation runs can record real token usage and cost. Guarded by s.mu.
+	loopCostUsd             float64
+	loopInputTokens         int
+	loopOutputTokens        int
+	loopCacheCreationTokens int
+	loopCacheReadTokens     int
 
 	// activeProviderID is the env_providers row this session's process was
 	// spawned with (the bound provider, or a same-group fallback picked by
@@ -838,6 +862,7 @@ func (p *AgentProxy) GetOrStartSession(ctx context.Context, workspaceID int64, u
 		capResolver:        p.capResolver,
 		botContextResolver: p.botContextResolver,
 		memoryFileWriter:   p.memoryFileWriter,
+		nativeMemSyncer:    p.nativeMemSyncer,
 		workspaceAlertSvc:  p.workspaceAlertSvc,
 		sessionStateSvc:    p.sessionStateSvc,
 		inflight:           NewInflightTracker(),
@@ -1162,15 +1187,16 @@ func (p *AgentProxy) RemoveSession(ctx context.Context, workspaceID int64) {
 	p.hub.RemoveWorkspace(workspaceID)
 }
 
-func (p *AgentProxy) GetHub() *SessionHub                        { return p.hub }
-func (p *AgentProxy) Q() *store.Queries                          { return p.q }
-func (p *AgentProxy) SetStatusHook(h StatusTransitioner)         { p.statusHook = h }
-func (p *AgentProxy) SetEventBus(bus *event.Bus)                 { p.eventBus = bus }
-func (p *AgentProxy) SetMCPWriter(w MCPConfigWriter)             { p.mcpWriter = w }
-func (p *AgentProxy) SetKBResolver(r KBDatasetResolver)          { p.kbResolver = r }
-func (p *AgentProxy) SetCapabilityResolver(r CapabilityResolver) { p.capResolver = r }
-func (p *AgentProxy) SetBotContextResolver(r BotContextResolver) { p.botContextResolver = r }
-func (p *AgentProxy) SetMemoryFileWriter(svc MemoryFileWriter)   { p.memoryFileWriter = svc }
+func (p *AgentProxy) GetHub() *SessionHub                          { return p.hub }
+func (p *AgentProxy) Q() *store.Queries                            { return p.q }
+func (p *AgentProxy) SetStatusHook(h StatusTransitioner)           { p.statusHook = h }
+func (p *AgentProxy) SetEventBus(bus *event.Bus)                   { p.eventBus = bus }
+func (p *AgentProxy) SetMCPWriter(w MCPConfigWriter)               { p.mcpWriter = w }
+func (p *AgentProxy) SetKBResolver(r KBDatasetResolver)            { p.kbResolver = r }
+func (p *AgentProxy) SetCapabilityResolver(r CapabilityResolver)   { p.capResolver = r }
+func (p *AgentProxy) SetBotContextResolver(r BotContextResolver)   { p.botContextResolver = r }
+func (p *AgentProxy) SetMemoryFileWriter(svc MemoryFileWriter)     { p.memoryFileWriter = svc }
+func (p *AgentProxy) SetNativeMemorySyncer(svc NativeMemorySyncer) { p.nativeMemSyncer = svc }
 func (p *AgentProxy) SetNotifyHub(hub *notify.NotificationHub) {
 	p.notifyHub = hub
 	p.debouncer = notify.NewDebouncer(hub, 500*time.Millisecond)
@@ -1954,7 +1980,22 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 	s.running = true
 	s.status = StatusRunning
 	s.stopRequested = false // fresh loop; clear any stop left by a prior loop
+	s.loopCostUsd = 0
+	s.loopInputTokens = 0
+	s.loopOutputTokens = 0
+	s.loopCacheCreationTokens = 0
+	s.loopCacheReadTokens = 0
 	s.mu.Unlock()
+	// A Bot asset change that landed while this session was idle is held on the
+	// session; prepend it to this turn so the model observes the new context
+	// even when the long-lived process is resumed without re-reading CLAUDE.md.
+	if notice := s.takePendingBotContextNotice(); notice != "" {
+		if strings.TrimSpace(content) != "" {
+			content = notice + "\n\n" + content
+		} else {
+			content = notice
+		}
+	}
 	// A revoked/expired MCP session token would 401 every /mcp call this loop
 	// makes, and the backend reads the token from its config at spawn. Rotate it
 	// BEFORE this turn's spawn and recycle any reused long-lived backend (codex
@@ -2296,10 +2337,19 @@ func (s *WorkspaceSession) finalizeSendLoopTurn(ctx context.Context, isError boo
 	// Publish to event bus for desktop SSE subscribers.
 	// Skipped for temporary workspaces to avoid spurious agent_done events.
 	if s.eventBus != nil && !s.isTemporary {
+		s.mu.Lock()
+		costUsd := s.loopCostUsd
+		inputTokens := s.loopInputTokens
+		outputTokens := s.loopOutputTokens
+		cacheCreationTokens := s.loopCacheCreationTokens
+		cacheReadTokens := s.loopCacheReadTokens
+		s.mu.Unlock()
 		if isError || attention != "" {
 			s.eventBus.Publish(event.OutputEvent{
 				Type: event.EventAgentFailed, Content: result,
 				WorkspaceId: s.workspaceID, Ts: time.Now().UnixMilli(),
+				CostUsd: costUsd, InputTokens: inputTokens, OutputTokens: outputTokens,
+				CacheCreationTokens: cacheCreationTokens, CacheReadTokens: cacheReadTokens,
 			})
 		} else {
 			// Carry the agent's actual final reply so IM / other bus consumers can
@@ -2313,6 +2363,8 @@ func (s *WorkspaceSession) finalizeSendLoopTurn(ctx context.Context, isError boo
 			s.eventBus.Publish(event.OutputEvent{
 				Type: event.EventAgentDone, Content: doneContent,
 				WorkspaceId: s.workspaceID, Ts: time.Now().UnixMilli(),
+				CostUsd: costUsd, InputTokens: inputTokens, OutputTokens: outputTokens,
+				CacheCreationTokens: cacheCreationTokens, CacheReadTokens: cacheReadTokens,
 			})
 		}
 	}
@@ -2616,6 +2668,7 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 			slog.Warn("agent: write bot context instruction block failed",
 				"workspaceID", s.workspaceID, "error", err)
 		} else if botCtx != nil && strings.TrimSpace(botCtx.Prompt) != "" {
+			s.markBotContextNotified(botContextDigest(botCtx))
 			slog.Info("agent: injected bot runtime context", "workspaceID", s.workspaceID)
 		}
 	}
@@ -2652,6 +2705,14 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 	if s.memoryFileWriter != nil {
 		projectID, _ := s.q.GetProjectIDForWorkspace(ctx, s.workspaceID)
 		if projectID > 0 {
+			// Import niuniu-agent's native project-layer markdown memory into
+			// the unified project store first so the evolved/regenerated file
+			// below contains it and Bot main chat can retrieve it by scope.
+			if s.nativeMemSyncer != nil {
+				if err := s.nativeMemSyncer.SyncNativeMemory(ctx, projectID, workDir); err != nil {
+					slog.Warn("agent: native memory sync failed", "workspaceID", s.workspaceID, "error", err)
+				}
+			}
 			if changed, err := s.memoryFileWriter.EvolveProjectMemory(ctx, projectID); err != nil {
 				slog.Warn("agent: memory evolution failed", "workspaceID", s.workspaceID, "error", err)
 			} else if changed > 0 {
@@ -3245,6 +3306,13 @@ func (s *WorkspaceSession) handleEvent(ctx context.Context, ev ParsedEvent, msgI
 			s.autohostChainTokens += total
 			s.mu.Unlock()
 		}
+		s.mu.Lock()
+		s.loopCostUsd += ev.TotalCostUSD
+		s.loopInputTokens += ev.InputTokens
+		s.loopOutputTokens += ev.OutputTokens
+		s.loopCacheCreationTokens += ev.CacheCreationTokens
+		s.loopCacheReadTokens += ev.CacheReadTokens
+		s.mu.Unlock()
 		if ev.IsError {
 			s.persistAndBroadcast(ctx, NewOutputEvent(EventError, ev.Result, msgId, "assistant", s.workspaceID), agentID)
 			if staleTasks, err := s.q.ListInProgressTasks(ctx, s.workspaceID); err == nil && len(staleTasks) > 0 {

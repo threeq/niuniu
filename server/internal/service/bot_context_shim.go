@@ -22,5 +22,24 @@ func (s *botContextResolverShim) WorkspaceBotContext(ctx context.Context, worksp
 	if err != nil || res == nil {
 		return nil, err
 	}
-	return &agentproxy.BotContextData{Prompt: res.Prompt}, nil
+	return &agentproxy.BotContextData{Prompt: res.Prompt, Digest: res.Digest}, nil
+}
+
+// botContextRefresherShim adapts *agentproxy.AgentProxy to the service-layer
+// BotContextRefresher so BotAssetService can push asset changes into live
+// workspaces without importing agentproxy concretely.
+type botContextRefresherShim struct{ inner *agentproxy.AgentProxy }
+
+// NewBotContextRefresher wraps an *agentproxy.AgentProxy as a
+// BotContextRefresher.
+func NewBotContextRefresher(p *agentproxy.AgentProxy) BotContextRefresher {
+	if p == nil {
+		return nil
+	}
+	return &botContextRefresherShim{inner: p}
+}
+
+func (s *botContextRefresherShim) RefreshBotContext(ctx context.Context, workspaceID int64) error {
+	_, err := s.inner.RefreshBotContext(ctx, workspaceID)
+	return err
 }

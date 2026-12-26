@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   rollback: vi.fn(),
   approve: vi.fn(),
   reject: vi.fn(),
+  promote: vi.fn(),
   diff: vi.fn(),
 }));
 
@@ -31,6 +32,7 @@ vi.mock('@/lib/hooks/use-bots', () => ({
   useRollbackBotAsset: () => ({ mutateAsync: state.rollback, isPending: false }),
   useApproveBotAssetVersion: () => ({ mutateAsync: state.approve, isPending: false }),
   useRejectBotAssetVersion: () => ({ mutateAsync: state.reject, isPending: false }),
+  usePromoteBotAutomationDraft: () => ({ mutateAsync: state.promote, isPending: false }),
 }));
 
 vi.mock('@/lib/bot-api', () => ({
@@ -122,6 +124,12 @@ describe('BotAssetsPanel', () => {
     state.rollback.mockReset().mockResolvedValue({});
     state.approve.mockReset().mockResolvedValue({});
     state.reject.mockReset().mockResolvedValue({});
+    state.promote.mockReset().mockResolvedValue({
+      automation: { id: 12, name: '周报自动化' },
+      draft: makeAsset({ kind: 'automation_draft', key: 'weekly' }),
+      created: true,
+      draft_version: 1,
+    });
     state.diff.mockReset().mockResolvedValue({
       asset_id: 7,
       from_version: 0,
@@ -205,5 +213,21 @@ describe('BotAssetsPanel', () => {
     expect(screen.getByText('来自网页的提案')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '批准' }));
     await waitFor(() => expect(state.approve).toHaveBeenCalledWith(9));
+  });
+
+  it('promotes an automation_draft asset into a formal automation', async () => {
+    state.assets = [
+      makeAsset({
+        id: 11,
+        kind: 'automation_draft',
+        key: 'weekly',
+        name: 'weekly',
+        content: '{"name":"周报自动化","action_spec":{"type":"send_main_message","message":"周报"}}',
+      }),
+    ];
+    await renderAssetsPanel();
+    fireEvent.click(screen.getByRole('button', { name: /自动化草稿 · weekly/ }));
+    fireEvent.click(screen.getByRole('button', { name: '转为正式自动化' }));
+    await waitFor(() => expect(state.promote).toHaveBeenCalledWith(11));
   });
 });

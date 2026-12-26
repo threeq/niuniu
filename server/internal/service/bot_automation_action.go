@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/niuniu-dev/niuniu/internal/event"
@@ -26,6 +28,7 @@ var (
 	ErrBotAutomationConnectorUnavailable = errors.New("connector service unavailable for bot automation")
 	ErrBotAutomationAssetsUnavailable    = errors.New("bot asset service unavailable for automation")
 	ErrBotAutomationApprovalPending      = errors.New("bot automation action requires approval before it can run")
+	ErrBotAutomationDelivererUnavailable = errors.New("agent deliverer unavailable for bot automation task")
 )
 
 // BotAutomationIMTarget narrows an IM delivery to a channel and/or chat. Zero
@@ -139,32 +142,103 @@ func (s *BotAutomationService) executeAutomationAction(
 ) (botAutomationActionResult, error) {
 	switch spec.Type {
 	case BotAutomationActionCreateTask:
-		task, err := s.executeCreateTaskAction(ctx, auto, owner, projectID, run, spec, in)
-		if err != nil {
-			return botAutomationActionResult{}, err
-		}
-		return botAutomationActionResult{
-			Task: task,
-			Details: map[string]any{
-				"task_id":   task.ID,
-				"task_type": task.TaskType,
-				"title":     task.Title,
-			},
-		}, nil
+		task, details, err := s.executeCreateTaskAction(ctx, auto, owner, bot, projectID, run, spec, in)
+		return botAutomationActionResult{Task: task, Details: details}, err
 	case BotAutomationActionSendMainMessage:
-		return s.executeSendMainMessageAction(ctx, auto, owner, bot, run, spec, in)
+		return s.executeSendMainMessageAction(ctx, auto, owner, bot, projectID, run, spec, in)
 	case BotAutomationActionSendIMNotification:
-		return s.executeSendIMNotificationAction(ctx, auto, owner, spec, in)
+		return s.executeSendIMNotificationAction(ctx, auto, owner, bot, projectID, spec, in)
 	case BotAutomationActionSendIMApproval:
-		return s.executeSendIMApprovalAction(ctx, auto, owner, bot, run, spec, in)
+		return s.executeSendIMApprovalAction(ctx, auto, owner, bot, projectID, run, spec, in)
 	case BotAutomationActionCallSkill:
 		return s.executeCallSkillAction(ctx, auto, owner, bot, run, spec, in)
+	case BotAutomationActionCallSOP:
+		return s.executeCallSOPAction(ctx, auto, owner, bot, projectID, run, spec, in)
 	case BotAutomationActionCallConnector:
 		return s.executeCallConnectorAction(ctx, auto, owner, bot, projectID, run, spec, in)
 	case BotAutomationActionUpdateOpsDraft:
-		return s.executeUpdateOpsDraftAction(ctx, auto, owner, run, spec, in)
+		return s.executeUpdateOpsDraftAction(ctx, auto, owner, bot, projectID, run, spec, in)
 	default:
 		return botAutomationActionResult{}, fmt.Errorf("%w: unsupported action type %q", ErrBotAutomationInvalidAction, spec.Type)
+	}
+}
+
+// renderAutomationPromptTemplate resolves and renders an optional
+// prompt_template asset referenced by an automation action spec. Supported
+// placeholders cover automation/event/trigger/payload/input plus bot and
+// project context.
+func (s *BotAutomationService) renderAutomationPromptTemplate(
+	ctx context.Context,
+	auto store.BotAutomation,
+	bot store.Bot,
+	projectID int64,
+	spec BotActionSpec,
+	in TriggerBotAutomationInput,
+	extraVars map[string]string,
+) (string, *store.BotAsset, error) {
+	if strings.TrimSpace(spec.PromptTemplateKey) == "" {
+		return "", nil, nil
+	}
+	asset, err := resolveBotPromptTemplate(ctx, s.q, bot, spec.PromptTemplateKey, projectID)
+	if err != nil {
+		return "", nil, err
+	}
+	vars := s.renderAutomationVars(ctx, auto, bot, projectID, in, spec.Input, extraVars)
+	rendered := strings.TrimSpace(renderBotRuntimeTemplate(asset.Content, vars))
+	if rendered == "" {
+		return "", &asset, ErrBotPromptTemplateInvalid
+	}
+	return rendered, &asset, nil
+}
+
+func (s *BotAutomationService) renderAutomationVars(
+	ctx context.Context,
+	auto store.BotAutomation,
+	bot store.Bot,
+	projectID int64,
+	in TriggerBotAutomationInput,
+	input map[string]any,
+	extra map[string]string,
+) map[string]string {
+	vars := botAutomationTemplateVars(auto, in, input)
+	vars["bot.id"] = fmt.Sprintf("%d", bot.ID)
+	vars["bot.name"] = strings.TrimSpace(bot.Name)
+	if projectID > 0 {
+		vars["project.id"] = fmt.Sprintf("%d", projectID)
+		if p, err := s.q.GetProject(ctx, projectID); err == nil {
+			vars["project.name"] = p.Name
+		}
+	}
+	for k, v := range extra {
+		vars[k] = v
+	}
+	return vars
+}
+
+// applyAutomationTemplateField renders a spec field with the optional rendered
+// prompt template: {{template}} is substituted; an empty field falls back to
+// the whole rendered template.
+func applyAutomationTemplateField(field, template string) string {
+	field = strings.TrimSpace(field)
+	if template == "" {
+		return field
+	}
+	if strings.Contains(field, "{{template}}") {
+		return strings.TrimSpace(strings.ReplaceAll(field, "{{template}}", template))
+	}
+	if field == "" {
+		return template
+	}
+	return field
+}
+
+func templateDetailFields(tmpl *store.BotAsset) map[string]any {
+	if tmpl == nil {
+		return nil
+	}
+	return map[string]any{
+		"prompt_template_key":     tmpl.Key,
+		"prompt_template_version": tmpl.CurrentVersion,
 	}
 }
 
@@ -188,11 +262,17 @@ func (s *BotAutomationService) executeSendMainMessageAction(
 	auto store.BotAutomation,
 	owner OwnerRef,
 	bot store.Bot,
+	projectID int64,
 	run store.BotAutomationRun,
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
 ) (botAutomationActionResult, error) {
+	templateText, tmplAsset, terr := s.renderAutomationPromptTemplate(ctx, auto, bot, projectID, spec, in, nil)
+	if terr != nil {
+		return botAutomationActionResult{}, terr
+	}
 	message := renderBotAutomationTemplate(spec.Message, auto, in, nil)
+	message = applyAutomationTemplateField(message, templateText)
 	if strings.TrimSpace(message) == "" {
 		return botAutomationActionResult{}, fmt.Errorf("%w: rendered message is empty", ErrBotAutomationInvalidAction)
 	}
@@ -206,6 +286,9 @@ func (s *BotAutomationService) executeSendMainMessageAction(
 		"message_bytes":     len(message),
 		"message_preview":   truncateAutomationText(message, 2000),
 	}
+	for k, v := range templateDetailFields(tmplAsset) {
+		details[k] = v
+	}
 	if queueID > 0 {
 		details["queue_id"] = queueID
 	}
@@ -216,13 +299,20 @@ func (s *BotAutomationService) executeSendIMNotificationAction(
 	ctx context.Context,
 	auto store.BotAutomation,
 	owner OwnerRef,
+	bot store.Bot,
+	projectID int64,
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
 ) (botAutomationActionResult, error) {
 	if s.im == nil {
 		return botAutomationActionResult{}, ErrBotAutomationIMUnavailable
 	}
+	templateText, tmplAsset, terr := s.renderAutomationPromptTemplate(ctx, auto, bot, projectID, spec, in, nil)
+	if terr != nil {
+		return botAutomationActionResult{}, terr
+	}
 	text := renderBotAutomationTemplate(spec.Message, auto, in, nil)
+	text = applyAutomationTemplateField(text, templateText)
 	if strings.TrimSpace(text) == "" {
 		text = renderBotAutomationTemplate(spec.Title, auto, in, nil)
 	}
@@ -240,6 +330,9 @@ func (s *BotAutomationService) executeSendIMNotificationAction(
 		"sent":          sent,
 		"message_bytes": len(text),
 	}
+	for k, v := range templateDetailFields(tmplAsset) {
+		details[k] = v
+	}
 	return botAutomationActionResult{Details: details}, nil
 }
 
@@ -248,6 +341,7 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 	auto store.BotAutomation,
 	owner OwnerRef,
 	bot store.Bot,
+	projectID int64,
 	run store.BotAutomationRun,
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
@@ -258,11 +352,16 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 	if s.approvals == nil || s.bots == nil {
 		return botAutomationActionResult{}, ErrBotAutomationApprovalUnavailable
 	}
+	templateText, tmplAsset, terr := s.renderAutomationPromptTemplate(ctx, auto, bot, projectID, spec, in, nil)
+	if terr != nil {
+		return botAutomationActionResult{}, terr
+	}
 	_, mainWS, err := s.bots.OpenMainWorkspace(ctx, owner, bot.ID)
 	if err != nil {
 		return botAutomationActionResult{}, err
 	}
 	message := renderBotAutomationTemplate(spec.Message, auto, in, nil)
+	message = applyAutomationTemplateField(message, templateText)
 	if strings.TrimSpace(message) == "" {
 		return botAutomationActionResult{}, fmt.Errorf("%w: rendered message is empty", ErrBotAutomationInvalidAction)
 	}
@@ -308,6 +407,9 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 		"chat_id":             target.ChatID,
 		"sent":                sent,
 		"message_bytes":       len(message),
+	}
+	for k, v := range templateDetailFields(tmplAsset) {
+		details[k] = v
 	}
 	return botAutomationActionResult{Details: details}, nil
 }
@@ -415,6 +517,45 @@ func (s *BotAutomationService) executeCallSkillAction(
 	return botAutomationActionResult{Details: details}, nil
 }
 
+// executeCallSOPAction resolves an active SOP asset (bot-scoped or matching
+// project), renders its body with the automation trigger variables and delivers
+// it to the Bot main conversation as executable instructions.
+func (s *BotAutomationService) executeCallSOPAction(
+	ctx context.Context,
+	auto store.BotAutomation,
+	owner OwnerRef,
+	bot store.Bot,
+	projectID int64,
+	run store.BotAutomationRun,
+	spec BotActionSpec,
+	in TriggerBotAutomationInput,
+) (botAutomationActionResult, error) {
+	sop, err := resolveBotSOP(ctx, s.q, bot, spec.SOPKey, projectID)
+	if err != nil {
+		return botAutomationActionResult{}, err
+	}
+	rendered := renderBotRuntimeTemplate(sop.Content, s.renderAutomationVars(ctx, auto, bot, projectID, in, spec.Input, nil))
+	if strings.TrimSpace(rendered) == "" {
+		return botAutomationActionResult{}, fmt.Errorf("%w: SOP %q has empty content", ErrBotAutomationInvalidAction, spec.SOPKey)
+	}
+	wsID, queued, queueID, err := s.deliverToMainConversation(ctx, owner, bot.ID, rendered)
+	if err != nil {
+		return botAutomationActionResult{}, err
+	}
+	details := map[string]any{
+		"sop_key":           sop.Key,
+		"sop_asset_id":      sop.ID,
+		"sop_version":       sop.CurrentVersion,
+		"main_workspace_id": wsID,
+		"queued":            queued,
+		"message_bytes":     len(rendered),
+	}
+	if queueID > 0 {
+		details["queue_id"] = queueID
+	}
+	return botAutomationActionResult{Details: details}, nil
+}
+
 func (s *BotAutomationService) executeCallConnectorAction(
 	ctx context.Context,
 	auto store.BotAutomation,
@@ -501,6 +642,8 @@ func (s *BotAutomationService) executeUpdateOpsDraftAction(
 	ctx context.Context,
 	auto store.BotAutomation,
 	owner OwnerRef,
+	bot store.Bot,
+	projectID int64,
 	run store.BotAutomationRun,
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
@@ -508,8 +651,16 @@ func (s *BotAutomationService) executeUpdateOpsDraftAction(
 	if s.assets == nil {
 		return botAutomationActionResult{}, ErrBotAutomationAssetsUnavailable
 	}
+	templateText, tmplAsset, terr := s.renderAutomationPromptTemplate(ctx, auto, bot, projectID, spec, in, nil)
+	if terr != nil {
+		return botAutomationActionResult{}, terr
+	}
 	content := renderBotAutomationTemplate(spec.Content, auto, in, spec.Input)
+	content = applyAutomationTemplateField(content, templateText)
 	summary := renderBotAutomationTemplate(spec.Summary, auto, in, spec.Input)
+	if strings.TrimSpace(summary) == "" && tmplAsset != nil {
+		summary = "rendered from prompt_template " + tmplAsset.Key
+	}
 	if strings.TrimSpace(content) == "" {
 		return botAutomationActionResult{}, fmt.Errorf("%w: rendered draft content is empty", ErrBotAutomationInvalidAction)
 	}
@@ -552,6 +703,9 @@ func (s *BotAutomationService) executeUpdateOpsDraftAction(
 	}
 	if res.Asset != nil {
 		details["asset_id"] = res.Asset.ID
+	}
+	for k, v := range templateDetailFields(tmplAsset) {
+		details[k] = v
 	}
 	return botAutomationActionResult{Details: details}, nil
 }
@@ -622,12 +776,68 @@ func skillContentFromDecision(decision BotSkillCallDecision) string {
 	return decision.Skill.Content
 }
 
+var botAutomationTemplateVarRe = regexp.MustCompile(`\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}`)
+
 func renderBotAutomationTemplate(tmpl string, auto store.BotAutomation, in TriggerBotAutomationInput, input map[string]any) string {
-	title := renderBotAutomationTitle(tmpl, auto, in)
-	for k, v := range input {
-		title = strings.ReplaceAll(title, "{{input."+k+"}}", stringifyAutomationInputValue(v))
+	return botAutomationTemplateVarRe.ReplaceAllStringFunc(tmpl, func(match string) string {
+		key := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(match, "{{"), "}}"))
+		if value, ok := resolveBotAutomationTemplateVar(key, auto, in, input); ok {
+			return value
+		}
+		return match
+	})
+}
+
+func resolveBotAutomationTemplateVar(key string, auto store.BotAutomation, in TriggerBotAutomationInput, input map[string]any) (string, bool) {
+	switch key {
+	case "automation.id":
+		return strconv.FormatInt(auto.ID, 10), true
+	case "automation.name":
+		return auto.Name, true
+	case "event.kind":
+		return in.EventKind, true
+	case "event.source_ref":
+		return in.EventSourceRef, true
+	case "trigger.type":
+		return in.TriggerType, true
+	case "trigger.ref":
+		return in.TriggerRef, true
 	}
-	return title
+	if rest, ok := strings.CutPrefix(key, "payload."); ok {
+		if value, found := lookupAutomationTemplateMap(in.EventPayload, rest); found {
+			return value, true
+		}
+		return "", false
+	}
+	if rest, ok := strings.CutPrefix(key, "input."); ok {
+		if value, found := lookupAutomationTemplateMap(input, rest); found {
+			return value, true
+		}
+		return "", false
+	}
+	return "", false
+}
+
+func lookupAutomationTemplateMap(values map[string]any, path string) (string, bool) {
+	if len(values) == 0 || path == "" {
+		return "", false
+	}
+	if v, ok := values[path]; ok {
+		return stringifyAutomationInputValue(v), true
+	}
+	var current any = values
+	for _, part := range strings.Split(path, ".") {
+		obj, ok := current.(map[string]any)
+		if !ok {
+			return "", false
+		}
+		v, ok := obj[part]
+		if !ok {
+			return "", false
+		}
+		current = v
+	}
+	return stringifyAutomationInputValue(current), true
 }
 
 func stringifyAutomationInputValue(v any) string {

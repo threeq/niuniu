@@ -289,6 +289,7 @@ func (s *Server) setupRoutes() {
 		// and owner are derived from the authenticated workspace; the server-
 		// side policy gate still enforces every lock and capability rule.
 		mcpGroup.POST("/workspaces/:id/bot/assets/modify", s.botHandler.MCPBotAssetSelfModify)
+		mcpGroup.POST("/workspaces/:id/bot/assets/:assetId/promote-automation", s.botHandler.MCPBotPromoteAutomationDraft)
 		// Policy-gated Bot connector call from a Bot conversation workspace.
 		mcpGroup.POST("/workspaces/:id/bot/connectors/call", s.botHandler.MCPBotConnectorCall)
 		// Formal Bot task creation/listing from the Bot main conversation.
@@ -301,6 +302,14 @@ func (s *Server) setupRoutes() {
 		// One-call Bot overview + per-project progress (token-efficient main chat).
 		mcpGroup.GET("/workspaces/:id/bot/overview", s.botHandler.MCPBotOverview)
 		mcpGroup.GET("/workspaces/:id/bot/project-progress", s.botHandler.MCPBotProjectProgress)
+		// Four-scope Bot memory MCP tools. Bot + owner are derived server-side
+		// from the authenticated workspace token; scope ids are validated against
+		// the Bot's linked projects/runs.
+		mcpGroup.GET("/workspaces/:id/bot/memories", s.botHandler.MCPBotMemorySearch)
+		mcpGroup.POST("/workspaces/:id/bot/memories", s.botHandler.MCPBotMemoryWrite)
+		mcpGroup.PATCH("/workspaces/:id/bot/memories/:memoryId", s.botHandler.MCPBotMemoryUpdate)
+		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/supersede", s.botHandler.MCPBotMemorySupersede)
+		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/forget", s.botHandler.MCPBotMemoryForget)
 		mcpGroup.GET("/workspaces/:id/team/blackboard", s.teamHandler.ListBlackboard)
 		mcpGroup.POST("/workspaces/:id/team/blackboard", s.teamHandler.WriteBlackboard)
 		mcpGroup.GET("/workspaces/:id/project-id", s.memoryHandler.GetWorkspaceProjectID)
@@ -787,6 +796,13 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/memories/:memoryId/chain", s.botHandler.MemoryChain)
 		bots.POST("/:id/memory-expire", s.botHandler.ExpireMemories)
 		bots.POST("/:id/memory-retrieve", s.botHandler.RetrieveMemories)
+		// Unified memory layer (Bot + project store + native agent memory).
+		bots.POST("/:id/memory-search", s.botHandler.SearchMemories)
+		bots.POST("/:id/memory-promote", s.botHandler.PromoteMemory)
+		bots.POST("/:id/memory-demote", s.botHandler.DemoteMemory)
+		bots.POST("/:id/memory-sync-native", s.botHandler.SyncNativeMemories)
+		bots.GET("/:id/memory-events", s.botHandler.ListMemoryEvents)
+		bots.GET("/:id/memory-observability", s.botHandler.MemoryObservability)
 		// Tool-less Memory Upkeep, versioned snapshots, diff and Undo (Phase 2).
 		bots.POST("/:id/memory-upkeep/run", s.botHandler.RunMemoryUpkeep)
 		bots.GET("/:id/memory-versions", s.botHandler.ListMemoryVersions)
@@ -803,6 +819,7 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/assets/:assetId/versions", s.botHandler.ListAssetVersions)
 		bots.GET("/:id/assets/:assetId/diff", s.botHandler.DiffAssetVersions)
 		bots.POST("/:id/assets/:assetId/rollback", s.botHandler.RollbackAsset)
+		bots.POST("/:id/assets/:assetId/promote-automation", s.botHandler.PromoteAutomationDraft)
 		bots.GET("/:id/asset-versions/pending", s.botHandler.ListPendingAssetVersions)
 		bots.GET("/:id/asset-versions/:versionId", s.botHandler.GetAssetVersion)
 		bots.POST("/:id/asset-versions/:versionId/approve", s.botHandler.ApprovePendingAssetVersion)

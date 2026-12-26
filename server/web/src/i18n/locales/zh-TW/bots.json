@@ -60,6 +60,7 @@
   "form": {
     "createTitle": "建立 Bot",
     "editTitle": "編輯 Bot",
+    "editTitleNamed": "編輯 Bot：{{name}}",
     "description": "配置 Bot 的身份、關聯專案、模型與初始 SOUL。",
     "name": "名稱",
     "namePlaceholder": "例如：運營助手",
@@ -110,6 +111,8 @@
     "delete": "刪除 Bot",
     "deleteConfirmTitle": "刪除這個 Bot？",
     "deleteConfirmDesc": "將同時刪除其主對話與關聯記錄，此操作不可撤銷。",
+    "deleteConfirmInputLabel": "請輸入 Bot 名稱「{{name}}」以確認刪除：",
+    "deleteConfirmInputPlaceholder": "輸入 {{name}}",
     "deleteConfirmAction": "刪除",
     "creating": "建立中…",
     "saving": "儲存中…",
@@ -367,6 +370,9 @@
     "rejected": "變更已拒絕",
     "rejectedReason": "Owner 拒絕",
     "rejectFailed": "拒絕失敗",
+    "promoteAutomation": "轉為正式自動化",
+    "promoted": "已轉為正式自動化 #{{id}}（{{name}}）",
+    "promoteFailed": "轉為正式自動化失敗",
     "auditTitle": "自修改日誌",
     "auditEmpty": "暫無審計記錄。",
     "eventType": {
@@ -382,7 +388,8 @@
       "memory_upkeep_undo": "撤銷記憶整理",
       "memory_delete": "刪除記憶",
       "memory_restore": "恢復記憶",
-      "capability_denied": "能力策略拒絕"
+      "capability_denied": "能力策略拒絕",
+      "automation_promote_draft": "草稿轉為自動化"
     },
     "outcome": {
       "allowed": "允許",

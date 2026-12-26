@@ -372,6 +372,17 @@ export function useRejectBotAssetVersion(botId: number | string) {
   });
 }
 
+export function usePromoteBotAutomationDraft(botId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (assetId: number) => botAssetApi.promoteAutomation(botId, assetId),
+    onSuccess: () => {
+      invalidateBotAssetQueries(qc, botId);
+      invalidateBotAutomationQueries(qc, botId);
+    },
+  });
+}
+
 function invalidateBotMemoryQueries(
   qc: ReturnType<typeof useQueryClient>,
   botId: number | string,

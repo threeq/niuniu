@@ -406,6 +406,7 @@ export interface BotActionSpec {
   title?: string;
   description?: string;
   prompt?: string;
+  instructions?: string;
   message?: string;
   channel_id?: number;
   chat_id?: number;
@@ -480,6 +481,13 @@ export interface BotAutomationTriggerResponse {
   run: BotAutomationRun;
   task?: BotTask;
   deduplicated: boolean;
+}
+
+export interface BotAutomationDraftPromotion {
+  automation: BotAutomation;
+  draft: BotAsset;
+  created: boolean;
+  draft_version: number;
 }
 
 export interface CreateBotAutomationInput {

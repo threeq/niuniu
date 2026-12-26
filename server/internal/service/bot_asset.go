@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -21,6 +22,13 @@ import (
 // Skill / SOP / working policy / prompt template / automation draft / ops
 // config assets, the server-side self-modification policy gate, and the
 // append-only audit trail.
+// BotContextRefresher refreshes a Bot-owned workspace's runtime context after
+// an asset change so live main-chat/task sessions observe the new version
+// without waiting for a fresh Agent spawn.
+type BotContextRefresher interface {
+	RefreshBotContext(ctx context.Context, workspaceID int64) error
+}
+
 type BotAssetService struct {
 	q          *store.Queries
 	db         *store.DB
@@ -28,6 +36,7 @@ type BotAssetService struct {
 	maxPerHour int
 	now        func() time.Time
 	secret     []byte
+	refresher  BotContextRefresher
 }
 
 func NewBotAssetService(q *store.Queries, db *sql.DB) *BotAssetService {
@@ -60,6 +69,53 @@ func (s *BotAssetService) SetMaxModificationsPerHour(n int) {
 func (s *BotAssetService) SetClock(fn func() time.Time) {
 	if fn != nil {
 		s.now = fn
+	}
+}
+
+func (s *BotAssetService) SetContextRefresher(r BotContextRefresher) {
+	s.refresher = r
+}
+
+// refreshBotRuntimeContext pushes the latest runtime context to the Bot's main
+// workspace and active task workspaces. Best-effort: failures are logged and
+// never roll back an already-committed asset change (the next spawn/refresh
+// will pick up the persisted version).
+func (s *BotAssetService) refreshBotRuntimeContext(ctx context.Context, owner OwnerRef, botID int64) {
+	if s.refresher == nil {
+		return
+	}
+	bot, err := s.getBotForOwner(ctx, owner, botID)
+	if err != nil {
+		slog.Warn("bot asset: refresh context skipped (bot lookup failed)", "bot_id", botID, "error", err)
+		return
+	}
+	seen := map[int64]bool{}
+	var workspaceIDs []int64
+	if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 > 0 {
+		seen[bot.MainWorkspaceID.Int64] = true
+		workspaceIDs = append(workspaceIDs, bot.MainWorkspaceID.Int64)
+	}
+	tasks, err := s.q.ListBotTasksByBotForOwner(ctx, store.ListBotTasksByBotForOwnerParams{
+		BotID: bot.ID, OwnerType: bot.OwnerType, OwnerID: bot.OwnerID,
+	})
+	if err != nil {
+		slog.Warn("bot asset: refresh context task list failed", "bot_id", botID, "error", err)
+	}
+	for _, task := range tasks {
+		if !task.WorkspaceID.Valid || task.WorkspaceID.Int64 <= 0 || task.Status == BotTaskStatusArchived {
+			continue
+		}
+		wsID := task.WorkspaceID.Int64
+		if seen[wsID] {
+			continue
+		}
+		seen[wsID] = true
+		workspaceIDs = append(workspaceIDs, wsID)
+	}
+	for _, wsID := range workspaceIDs {
+		if err := s.refresher.RefreshBotContext(ctx, wsID); err != nil {
+			slog.Warn("bot asset: refresh workspace context failed", "bot_id", botID, "workspace_id", wsID, "error", err)
+		}
 	}
 }
 
@@ -550,6 +606,7 @@ func (s *BotAssetService) CreateOwnerAsset(ctx context.Context, in CreateBotAsse
 	if err := tx.Commit(); err != nil {
 		return BotAssetModifyResult{}, err
 	}
+	s.refreshBotRuntimeContext(ctx, in.Owner, bot.ID)
 	return BotAssetModifyResult{Asset: &asset, Version: version, AuditEvent: ev}, nil
 }
 
@@ -682,6 +739,7 @@ func (s *BotAssetService) UpdateOwnerAsset(ctx context.Context, in UpdateBotAsse
 	if err := tx.Commit(); err != nil {
 		return BotAssetModifyResult{}, err
 	}
+	s.refreshBotRuntimeContext(ctx, in.Owner, bot.ID)
 	return BotAssetModifyResult{Asset: &updated, Version: version, AuditEvent: ev}, nil
 }
 
@@ -983,6 +1041,7 @@ func (s *BotAssetService) SelfModify(ctx context.Context, in SelfModifyBotAssetI
 	if err := tx.Commit(); err != nil {
 		return BotAssetModifyResult{}, err
 	}
+	s.refreshBotRuntimeContext(ctx, c.Owner, bot.ID)
 	return BotAssetModifyResult{Asset: &asset, Version: version, AuditEvent: ev}, nil
 }
 
@@ -1174,6 +1233,7 @@ func (s *BotAssetService) ApprovePendingVersion(ctx context.Context, owner Owner
 	if err := tx.Commit(); err != nil {
 		return BotAssetModifyResult{}, err
 	}
+	s.refreshBotRuntimeContext(ctx, owner, bot.ID)
 	return BotAssetModifyResult{Asset: &updated, Version: applied, AuditEvent: ev}, nil
 }
 
@@ -1274,6 +1334,7 @@ func (s *BotAssetService) RollbackAsset(ctx context.Context, owner OwnerRef, bot
 	if err := tx.Commit(); err != nil {
 		return BotAssetModifyResult{}, err
 	}
+	s.refreshBotRuntimeContext(ctx, owner, bot.ID)
 	return BotAssetModifyResult{Asset: &updated, Version: version, AuditEvent: ev}, nil
 }
 
@@ -1368,8 +1429,8 @@ type botAssetContextResolver struct {
 	svc *BotAssetService
 }
 
-func (r *botAssetContextResolver) ResolveBotContextAssets(ctx context.Context, owner OwnerRef, bot store.Bot) (BotContextAssetSet, error) {
-	set, err := (settingsBotAssetResolver{}).ResolveBotContextAssets(ctx, owner, bot)
+func (r *botAssetContextResolver) ResolveBotContextAssets(ctx context.Context, owner OwnerRef, bot store.Bot, projectID int64) (BotContextAssetSet, error) {
+	set, err := (settingsBotAssetResolver{}).ResolveBotContextAssets(ctx, owner, bot, projectID)
 	if err != nil {
 		return set, err
 	}
@@ -1383,6 +1444,9 @@ func (r *botAssetContextResolver) ResolveBotContextAssets(ctx context.Context, o
 		if asset.OwnerType != bot.OwnerType || asset.OwnerID != bot.OwnerID {
 			return ""
 		}
+		if !botAssetAllowedForProject(asset, projectID) {
+			return ""
+		}
 		return strings.TrimSpace(asset.Content)
 	}
 	if v := lookup(BotAssetKindSoulCore); v != "" {
@@ -1394,6 +1458,7 @@ func (r *botAssetContextResolver) ResolveBotContextAssets(ctx context.Context, o
 	if v := lookup(BotAssetKindWorkingPolicy); v != "" {
 		set.WorkingPolicy = v
 	}
+	set.SOPs = loadBotSOPs(ctx, r.svc.q, bot, projectID)
 	// Explicit connector grants are surfaced by key/operation only. Credential
 	// references and target internals never enter the prompt context.
 	if conns, err := r.svc.q.ListEnabledBotConnectorsByBotForOwner(ctx, store.ListEnabledBotConnectorsByBotForOwnerParams{

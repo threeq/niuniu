@@ -135,6 +135,7 @@ type BotService struct {
 	dataDir    string
 	notifier   BotTaskNotifier
 	deliverer  MessageDeliverer
+	memoryAuto *BotMemoryAutoCapture
 }
 
 // SetTaskNotifier wires the optional IM/task progress notifier.
@@ -142,6 +143,10 @@ func (s *BotService) SetTaskNotifier(n BotTaskNotifier) { s.notifier = n }
 
 // SetMessageDeliverer wires the agent delivery path used to start Agent tasks.
 func (s *BotService) SetMessageDeliverer(d MessageDeliverer) { s.deliverer = d }
+
+// SetMemoryAuto wires the Bot automatic memory extraction pipeline so task and
+// run terminal outcomes feed bot_memories without a manual API call.
+func (s *BotService) SetMemoryAuto(m *BotMemoryAutoCapture) { s.memoryAuto = m }
 
 func NewBotService(q *store.Queries, db *sql.DB, authz *Authz) *BotService {
 	return &BotService{q: q, db: store.Wrap(db), authz: authz}
@@ -1207,6 +1212,8 @@ type CreateBotTaskInput struct {
 	CreatedBy             *int64
 	BotRunID              *int64
 	Metadata              string
+	PromptTemplateKey     string
+	TemplateInput         map[string]any
 	// Sandbox forces an unbound Terminal task to use the owner-isolated Bot
 	// sandbox instead of resolving a default project.
 	Sandbox bool
@@ -1269,6 +1276,15 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		}
 	} else if resolution.ProjectID != nil {
 		projectID = sql.NullInt64{Int64: *resolution.ProjectID, Valid: true}
+	}
+
+	if projectID.Valid {
+		metadata, err = applyBotTaskPromptTemplate(ctx, s.q, bot, projectID.Int64, title, metadata, in.PromptTemplateKey, in.TemplateInput)
+	} else {
+		metadata, err = applyBotTaskPromptTemplate(ctx, s.q, bot, 0, title, metadata, in.PromptTemplateKey, in.TemplateInput)
+	}
+	if err != nil {
+		return store.BotTask{}, err
 	}
 
 	var issueID sql.NullInt64
@@ -1612,6 +1628,12 @@ func (s *BotService) UpdateBotTask(ctx context.Context, owner OwnerRef, botID, t
 	if in.Status != nil && updated.Status != cur.Status && s.notifier != nil && berr == nil {
 		s.notifier.NotifyBotTaskProgress(ctx, owner, bot, updated, "status_changed")
 	}
+	if s.memoryAuto != nil && berr == nil && updated.Status != cur.Status {
+		if _, merr := s.memoryAuto.CaptureTaskStatusChange(ctx, owner, bot, updated, cur.Status); merr != nil {
+			slog.Warn("bot memory auto: task outcome capture failed",
+				"bot_id", bot.ID, "task_id", updated.ID, "error", merr)
+		}
+	}
 	return updated, nil
 }
 
@@ -1843,7 +1865,8 @@ type UpdateBotRunInput struct {
 }
 
 func (s *BotService) UpdateBotRunStatus(ctx context.Context, owner OwnerRef, botID, runID int64, in UpdateBotRunInput) (store.BotRun, error) {
-	if _, err := s.getBotForOwner(ctx, owner, botID); err != nil {
+	bot, err := s.getBotForOwner(ctx, owner, botID)
+	if err != nil {
 		return store.BotRun{}, err
 	}
 	run, err := s.getRunForOwner(ctx, owner, runID)
@@ -1923,6 +1946,12 @@ func (s *BotService) UpdateBotRunStatus(ctx context.Context, owner OwnerRef, bot
 	}
 	if run.TaskID.Valid {
 		_ = s.q.TouchBotTask(ctx, run.TaskID.Int64)
+	}
+	if s.memoryAuto != nil && updated.Status != run.Status {
+		if _, merr := s.memoryAuto.CaptureRunStatusChange(ctx, owner, bot, updated, run.Status); merr != nil {
+			slog.Warn("bot memory auto: run outcome capture failed",
+				"bot_id", bot.ID, "run_id", updated.ID, "error", merr)
+		}
 	}
 	return updated, nil
 }

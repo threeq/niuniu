@@ -60,6 +60,7 @@
   "form": {
     "createTitle": "Create bot",
     "editTitle": "Edit bot",
+    "editTitleNamed": "Edit Bot: {{name}}",
     "description": "Configure the bot's identity, linked projects, model and initial SOUL.",
     "name": "Name",
     "namePlaceholder": "e.g. Ops assistant",
@@ -110,6 +111,8 @@
     "delete": "Delete bot",
     "deleteConfirmTitle": "Delete this bot?",
     "deleteConfirmDesc": "Its main conversation and linked records will also be removed. This cannot be undone.",
+    "deleteConfirmInputLabel": "Type the Bot name \"{{name}}\" to confirm deletion:",
+    "deleteConfirmInputPlaceholder": "Type {{name}}",
     "deleteConfirmAction": "Delete",
     "creating": "Creating…",
     "saving": "Saving…",
@@ -367,6 +370,9 @@
     "rejected": "Change rejected",
     "rejectedReason": "Rejected by owner",
     "rejectFailed": "Rejection failed",
+    "promoteAutomation": "Promote to automation",
+    "promoted": "Promoted to automation #{{id}} ({{name}})",
+    "promoteFailed": "Failed to promote draft",
     "auditTitle": "Self-modification log",
     "auditEmpty": "No audit events yet.",
     "eventType": {
@@ -382,7 +388,8 @@
       "memory_upkeep_undo": "Memory upkeep undone",
       "memory_delete": "Memory deleted",
       "memory_restore": "Memory restored",
-      "capability_denied": "Capability denied"
+      "capability_denied": "Capability denied",
+      "automation_promote_draft": "Draft promoted to automation"
     },
     "outcome": {
       "allowed": "Allowed",

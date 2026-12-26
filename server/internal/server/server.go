@@ -62,6 +62,7 @@ type Server struct {
 	projectSvc              *service.ProjectService
 	botSvc                  *service.BotService
 	botMemorySvc            *service.BotMemoryService
+	botMemoryAutoSvc        *service.BotMemoryAutoCapture
 	botUpkeepCancel         context.CancelFunc
 	botContextSvc           *service.BotContextService
 	botAssetSvc             *service.BotAssetService
@@ -118,6 +119,7 @@ type Server struct {
 	workspaceMessageSvc     *service.WorkspaceMessageService
 	workspaceMessageHandler *api.WorkspaceMessageHandler
 	memorySvc               *service.MemoryService
+	unifiedMemorySvc        *service.UnifiedMemoryService
 	memoryHandler           *api.MemoryHandler
 	spillSvc                *service.SpillService
 	spillHandler            *api.SpillHandler
@@ -529,12 +531,15 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.projectSvc = service.NewProjectService(s.queries, db, s.notifyHub, authz)
 	s.botSvc = service.NewBotService(s.queries, db, authz)
 	s.botMemorySvc = service.NewBotMemoryService(s.queries, db)
+	s.botMemoryAutoSvc = service.NewBotMemoryAutoCapture(s.botMemorySvc)
+	s.botSvc.SetMemoryAuto(s.botMemoryAutoSvc)
 	s.botAssetSvc = service.NewBotAssetService(s.queries, db)
 	s.botConnectorSvc = service.NewBotConnectorService(s.queries, db)
 	s.botSkillSvc = service.NewBotSkillService(s.botAssetSvc)
 	s.botPolicySvc = service.NewBotPolicyService(s.queries, db, s.botConnectorSvc, s.botAssetSvc, s.botSkillSvc)
 	s.botPolicySvc.SetApprovalService(s.askUserService)
 	s.botAutomationSvc = service.NewBotAutomationService(s.queries, db, s.botSvc)
+	s.botAutomationSvc.SetMemoryAuto(s.botMemoryAutoSvc)
 	s.botAutomationSvc.SetPolicyService(s.botPolicySvc)
 	s.botAutomationSvc.SetEventBus(s.eventBus)
 	s.botAutomationSvc.SetAssetService(s.botAssetSvc)
@@ -546,6 +551,23 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botMemorySvc.StartMemoryUpkeepScheduler(upkeepCtx, service.DefaultBotMemoryUpkeepInterval)
 	s.botContextSvc = service.NewBotContextService(s.queries, s.botMemorySvc)
 	s.botContextSvc.SetAssetResolver(s.botAssetSvc.ContextResolver())
+	// Automatic Bot memory extraction: observe agent turn outcomes on the shared
+	// event bus so user corrections, task results and main-chat reflections are
+	// captured without any manual API call.
+	botMemoryCh := s.eventBus.Subscribe()
+	go func() {
+		for ev := range botMemoryCh {
+			if ev.Type != event.EventAgentDone && ev.Type != event.EventAgentFailed {
+				continue
+			}
+			if ev.WorkspaceId <= 0 {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			s.botMemoryAutoSvc.CaptureWorkspaceAgentOutcome(ctx, ev.WorkspaceId, ev.Type == event.EventAgentDone, ev.Content)
+			cancel()
+		}
+	}()
 	s.repositorySvc = service.NewRepositoryService(s.queries, db, authz, s.cfg.DataDir)
 	s.issueActivitySvc = service.NewIssueActivityService(s.queries)
 	s.issueChecklistSvc = service.NewIssueChecklistService(s.queries)
@@ -1000,6 +1022,13 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// otherwise a bare `claude -p` fails with "exit status 1" when credentials
 	// live in a niuniu-managed config dir rather than ~/.claude.
 	s.memoryHandler = api.NewMemoryHandler(s.memorySvc, authz, db, s.notifyHub)
+	// Unified memory layer: one write entry, cross-store scope retrieval,
+	// promotion/demotion, native sync and observability.
+	s.unifiedMemorySvc = service.NewUnifiedMemoryService(s.queries, db, s.botMemorySvc, s.memorySvc)
+	s.botContextSvc.SetUnifiedMemoryService(s.unifiedMemorySvc)
+	s.botHandler.Unified = s.unifiedMemorySvc
+	s.memoryHandler.WithUnifiedMemory(s.unifiedMemorySvc)
+	s.agentProxy.SetNativeMemorySyncer(s.unifiedMemorySvc)
 	// Spill cache for oversized MCP tool results (context-window protection).
 	s.spillSvc = service.NewSpillService(s.cfg.DataDir)
 	s.spillHandler = api.NewSpillHandler(s.spillSvc)
@@ -1823,6 +1852,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// SOUL / memory / task / policy / tools context into Bot-owned workspace
 	// instruction files at spawn, with scope loading timing enforced server-side.
 	s.agentProxy.SetBotContextResolver(service.NewAgentProxyBotContextResolver(s.botContextSvc))
+	// Push operational-layer asset changes into live Bot workspaces (instruction
+	// file refresh + in-session context update notification), not only at spawn.
+	s.botAssetSvc.SetContextRefresher(service.NewBotContextRefresher(s.agentProxy))
 
 	// Knowledge-base management UI (Epic #496 · #498): REST layer over #497's
 	// KBService + raw-SQL lifecycle/binding columns. Drives the settings panel.
@@ -2080,6 +2112,13 @@ func (s *Server) BotObservabilitySvc() *service.BotObservabilityService { return
 
 // BotMemorySvc exposes the four-scope memory and upkeep service for tests.
 func (s *Server) BotMemorySvc() *service.BotMemoryService { return s.botMemorySvc }
+
+// BotMemoryAutoSvc exposes the automatic Bot memory extraction pipeline for tests.
+func (s *Server) BotMemoryAutoSvc() *service.BotMemoryAutoCapture { return s.botMemoryAutoSvc }
+
+// EventBus exposes the in-process event bus for tests that exercise
+// event-driven pipelines (e.g. automatic Bot memory extraction).
+func (s *Server) EventBus() *event.Bus { return s.eventBus }
 
 func (s *Server) Engine() *gin.Engine {
 	return s.engine
