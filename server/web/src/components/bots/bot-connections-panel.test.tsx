@@ -1,13 +1,19 @@
+import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n from '@/i18n';
 import { ApiError } from '@/lib/api';
-import type { BotAsset, BotAssetVersion, BotChatBinding, BotConnector } from '@/types/bot';
+import type { Bot, BotAsset, BotAssetVersion, BotChatBinding, BotConnector } from '@/types/bot';
+import type { ImBotChannel, ImBotPendingChat } from '@/types/imbot';
 
 const mock = vi.hoisted(() => ({
   bindings: [] as BotChatBinding[],
+  channels: [] as ImBotChannel[],
+  requests: [] as ImBotPendingChat[],
+  bot: null as Bot | null,
+  projects: [{ bot_id: 1, project_id: 3, is_default: true, role: 'member', created_at: '', project_name: 'Alpha' }],
   connectors: [] as BotConnector[],
   skills: [] as BotAsset[],
   versions: {} as Record<number, BotAssetVersion[]>,
@@ -15,6 +21,12 @@ const mock = vi.hoisted(() => ({
   createBinding: vi.fn(),
   updateBinding: vi.fn(),
   removeBinding: vi.fn(),
+  listChannels: vi.fn(),
+  listChatRequests: vi.fn(),
+  approveChatRequest: vi.fn(),
+  rejectChatRequest: vi.fn(),
+  getBot: vi.fn(),
+  listProjects: vi.fn(),
   listConnectors: vi.fn(),
   createConnector: vi.fn(),
   updateConnector: vi.fn(),
@@ -32,7 +44,20 @@ const mock = vi.hoisted(() => ({
   rollbackSkill: vi.fn(),
 }));
 
+vi.mock('@/lib/imbot-api', () => ({
+  imbotOwnerApi: {
+    listChannels: mock.listChannels,
+    listChatRequests: mock.listChatRequests,
+    approveChatRequest: mock.approveChatRequest,
+    rejectChatRequest: mock.rejectChatRequest,
+  },
+}));
+
 vi.mock('@/lib/bot-api', () => ({
+  botApi: {
+    get: mock.getBot,
+    listProjects: mock.listProjects,
+  },
   botBindingApi: {
     list: mock.listBindings,
     create: mock.createBinding,
@@ -60,17 +85,96 @@ vi.mock('@/lib/bot-api', () => ({
   },
 }));
 
+vi.mock('@/components/ui/select', () => ({
+  Select: ({
+    value,
+    onValueChange,
+    disabled,
+    children,
+  }: {
+    value?: string;
+    onValueChange?: (value: string) => void;
+    disabled?: boolean;
+    children?: React.ReactNode;
+  }) => (
+    <select
+      value={value ?? ''}
+      disabled={disabled}
+      onChange={(e) => onValueChange?.(e.target.value)}
+    >
+      {children}
+    </select>
+  ),
+  SelectTrigger: () => null,
+  SelectValue: () => null,
+  SelectContent: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  SelectItem: ({ value, children }: { value: string; children?: React.ReactNode }) => (
+    <option value={value}>{children}</option>
+  ),
+}));
+
 function makeBinding(overrides: Partial<BotChatBinding> = {}): BotChatBinding {
   return {
     id: 1,
     bot_id: 1,
     channel_id: 7,
     external_chat_id: 'chat-1',
+    external_chat_name: '设计群',
     external_thread_id: '',
     purpose: 'task',
+    trigger_mode: 'mention',
+    reply_policy: 'final_only',
+    status: 'active',
+    last_message_at: '2026-12-20T08:00:00Z',
     default_project_id: 3,
     allowlist: ['alice', 'bob'],
     enabled: true,
+    created_at: '2026-12-20T00:00:00Z',
+    updated_at: '2026-12-20T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function makeChannel(overrides: Partial<ImBotChannel> = {}): ImBotChannel {
+  return {
+    id: 7,
+    channel_type: 'lark',
+    name: '团队飞书',
+    connection_mode: 'stream',
+    status: 'active',
+    has_credential: true,
+    online: true,
+    online_status: 'online',
+    created_at: '2026-12-20T00:00:00Z',
+    updated_at: '2026-12-20T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function makeRequest(overrides: Partial<ImBotPendingChat> = {}): ImBotPendingChat {
+  return {
+    id: 11,
+    channel_id: 7,
+    chat_ext_id: 'chat-new',
+    chat_name: '新群',
+    status: 'pending',
+    project_id: null,
+    ...overrides,
+  };
+}
+
+function makeBot(overrides: Partial<Bot> = {}): Bot {
+  return {
+    id: 1,
+    owner_type: 'user',
+    owner_id: 1,
+    name: '运营助手',
+    description: '',
+    avatar: '',
+    default_project_id: 3,
+    main_workspace_id: null,
+    status: 'active',
+    settings: {},
     created_at: '2026-12-20T00:00:00Z',
     updated_at: '2026-12-20T00:00:00Z',
     ...overrides,
@@ -154,14 +258,45 @@ async function renderPanel() {
   );
 }
 
+function selectWithOption(root: HTMLElement, optionLabel: string): HTMLSelectElement {
+  const found = within(root)
+    .getAllByRole('combobox')
+    .find((el) =>
+      Array.from((el as HTMLSelectElement).options).some((o) =>
+        o.textContent?.includes(optionLabel),
+      ),
+    );
+  if (!found) throw new Error(`select containing option "${optionLabel}" not found`);
+  return found as HTMLSelectElement;
+}
+
 describe('BotConnectionsPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mock.bindings = [];
+    mock.channels = [];
+    mock.requests = [];
+    mock.bot = makeBot();
+    mock.projects = [
+      {
+        bot_id: 1,
+        project_id: 3,
+        is_default: true,
+        role: 'member',
+        created_at: '',
+        project_name: 'Alpha',
+      },
+    ];
     mock.connectors = [];
     mock.skills = [];
     mock.versions = {};
     mock.listBindings.mockImplementation(() => Promise.resolve(mock.bindings));
+    mock.listChannels.mockImplementation(() => Promise.resolve(mock.channels));
+    mock.listChatRequests.mockImplementation(() => Promise.resolve(mock.requests));
+    mock.getBot.mockImplementation(() => Promise.resolve(mock.bot));
+    mock.listProjects.mockImplementation(() => Promise.resolve(mock.projects));
+    mock.approveChatRequest.mockResolvedValue({ legacyFallback: false });
+    mock.rejectChatRequest.mockResolvedValue(undefined);
     mock.listConnectors.mockImplementation(() => Promise.resolve(mock.connectors));
     mock.listSkills.mockImplementation(() => Promise.resolve(mock.skills));
     mock.listVersions.mockImplementation((_botId: unknown, skillId: number) =>
@@ -200,85 +335,251 @@ describe('BotConnectionsPanel', () => {
     mock.rollbackSkill.mockResolvedValue({});
   });
 
-  it('shows IM binding purpose, default project, allowlist and enabled status', async () => {
+  it('shows binding chat, channel, mode, policy, status, project, allowlist and last active', async () => {
+    mock.channels = [makeChannel()];
     mock.bindings = [makeBinding()];
     await renderPanel();
 
     const card = await screen.findByTestId('binding-1');
-    expect(within(card).getByText(/#7 · chat-1/)).toBeInTheDocument();
+    expect(within(card).getByText('设计群')).toBeInTheDocument();
+    expect(within(card).getByText(/团队飞书/)).toBeInTheDocument();
     expect(within(card).getByText('已启用')).toBeInTheDocument();
     expect(within(card).getByText('创建任务')).toBeInTheDocument();
-    expect(within(card).getByText(/默认项目: #3/)).toBeInTheDocument();
+    expect(within(card).getByText(/触发方式: @ 提及/)).toBeInTheDocument();
+    expect(within(card).getByText(/回复策略: 仅最终回复/)).toBeInTheDocument();
+    expect(within(card).getByText(/默认项目: Alpha/)).toBeInTheDocument();
     expect(within(card).getByText(/允许名单: alice, bob/)).toBeInTheDocument();
+    expect(within(card).getByText(/最近活跃:/)).toBeInTheDocument();
   });
 
-  it('creates an IM binding with default project and allowlist', async () => {
+  it('lists Owner channel connections including multiple same-type connections', async () => {
+    mock.channels = [
+      makeChannel(),
+      makeChannel({ id: 8, name: '备用飞书', online: false, online_status: 'offline' }),
+    ];
+    mock.bindings = [makeBinding()];
     await renderPanel();
     const section = screen.getByTestId('bot-im-bindings');
 
-    fireEvent.change(within(section).getByLabelText('渠道 ID'), { target: { value: '9' } });
-    fireEvent.change(within(section).getByLabelText('外部会话 ID'), {
-      target: { value: 'chat-9' },
+    expect(await within(section).findByRole('option', { name: /团队飞书 · 飞书 \/ Lark · 在线/ })).toBeInTheDocument();
+    expect(within(section).getByRole('option', { name: /备用飞书 · 飞书 \/ Lark · 离线/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '管理渠道连接' })).toHaveAttribute(
+      'href',
+      '/settings?tab=imbot',
+    );
+  });
+
+  it('creates a binding from a channel connection, known chat, policy and allowlist', async () => {
+    mock.channels = [
+      makeChannel(),
+      makeChannel({ id: 9, name: '备用机器人', channel_type: 'telegram' }),
+    ];
+    mock.projects = [
+      {
+        bot_id: 1,
+        project_id: 5,
+        is_default: false,
+        role: 'member',
+        created_at: '',
+        project_name: 'Beta',
+      },
+    ].map((p) => ({ ...p, is_default: p.project_id === 5 })) as typeof mock.projects;
+    mock.requests = [
+      makeRequest({ id: 12, channel_id: 9, chat_ext_id: 'chat-new', chat_name: '新群' }),
+    ];
+    await renderPanel();
+    const section = screen.getByTestId('bot-im-bindings');
+    await within(section).findByRole('option', { name: /备用机器人/ });
+
+    fireEvent.change(selectWithOption(section, '备用机器人'), { target: { value: '9' } });
+    fireEvent.change(selectWithOption(section, '新群'), { target: { value: 'chat-new' } });
+    fireEvent.change(selectWithOption(section, '创建任务'), { target: { value: 'task' } });
+    fireEvent.change(selectWithOption(section, '始终响应'), { target: { value: 'always' } });
+    expect(within(section).getByRole('note')).toHaveTextContent('多个 Bot 同群时');
+    fireEvent.change(selectWithOption(section, '进度 + 最终回复'), {
+      target: { value: 'progress_and_final' },
     });
-    fireEvent.change(within(section).getByLabelText('默认项目'), { target: { value: '5' } });
-    fireEvent.change(within(section).getByLabelText('允许名单'), {
-      target: { value: 'u1, u2,u1' },
-    });
+    fireEvent.change(selectWithOption(section, 'Beta'), { target: { value: '5' } });
+    fireEvent.change(within(section).getByLabelText('允许名单'), { target: { value: 'u1, u2,u1' } });
+    fireEvent.click(within(section).getByRole('button', { name: '添加用户' }));
+    expect(within(section).getByText('Owner 永远允许；空名单 = 仅 Owner。')).toBeInTheDocument();
     fireEvent.click(within(section).getByRole('button', { name: '添加' }));
 
     await waitFor(() =>
       expect(mock.createBinding).toHaveBeenCalledWith(1, {
         channel_id: 9,
-        external_chat_id: 'chat-9',
-        purpose: 'main',
+        external_chat_id: 'chat-new',
+        external_chat_name: '新群',
+        purpose: 'task',
+        trigger_mode: 'always',
+        reply_policy: 'progress_and_final',
         default_project_id: 5,
         allowlist: ['u1', 'u2'],
+        status: 'active',
+        enabled: true,
       }),
     );
   });
 
-  it('edits default project and allowlist, and toggles a binding', async () => {
+  it('edits policy, default project and allowlist, then toggles the binding', async () => {
+    mock.channels = [makeChannel()];
     mock.bindings = [makeBinding()];
+    mock.projects = [
+      {
+        bot_id: 1,
+        project_id: 3,
+        is_default: true,
+        role: 'member',
+        created_at: '',
+        project_name: 'Alpha',
+      },
+      {
+        bot_id: 1,
+        project_id: 8,
+        is_default: false,
+        role: 'member',
+        created_at: '',
+        project_name: 'Beta',
+      },
+    ];
     await renderPanel();
     const card = await screen.findByTestId('binding-1');
 
     fireEvent.click(within(card).getByRole('button', { name: '编辑' }));
-    fireEvent.change(within(card).getByLabelText('默认项目'), { target: { value: '8' } });
+    fireEvent.change(selectWithOption(card, 'Beta'), { target: { value: '8' } });
+    fireEvent.change(selectWithOption(card, '始终响应'), { target: { value: 'always' } });
+    fireEvent.change(selectWithOption(card, '进度 + 最终回复'), {
+      target: { value: 'progress_and_final' },
+    });
+    fireEvent.click(within(card).getByRole('button', { name: '移除 alice' }));
     fireEvent.change(within(card).getByLabelText('允许名单'), { target: { value: 'carol' } });
+    fireEvent.click(within(card).getByRole('button', { name: '添加用户' }));
     fireEvent.click(within(card).getByRole('button', { name: '保存' }));
 
     await waitFor(() =>
       expect(mock.updateBinding).toHaveBeenCalledWith(1, 1, {
         purpose: 'task',
+        trigger_mode: 'always',
+        reply_policy: 'progress_and_final',
         default_project_id: 8,
-        allowlist: ['carol'],
+        allowlist: ['bob', 'carol'],
       }),
     );
 
     fireEvent.click(within(card).getByRole('switch', { name: '启用或停用' }));
     await waitFor(() =>
-      expect(mock.updateBinding).toHaveBeenCalledWith(1, 1, { enabled: false }),
+      expect(mock.updateBinding).toHaveBeenCalledWith(1, 1, {
+        status: 'disabled',
+        enabled: false,
+      }),
     );
   });
 
-  it('blocks invalid channel/default project input with a clear prompt', async () => {
+  it('approves a pending chat request with Bot binding policy', async () => {
+    mock.channels = [makeChannel()];
+    mock.requests = [makeRequest()];
+    await renderPanel();
+    const reqCard = await screen.findByTestId('pending-request-11');
+
+    fireEvent.click(within(reqCard).getByRole('button', { name: '批准' }));
+    fireEvent.change(selectWithOption(reqCard, '创建任务'), { target: { value: 'task' } });
+    fireEvent.change(selectWithOption(reqCard, '始终响应'), { target: { value: 'always' } });
+    fireEvent.change(selectWithOption(reqCard, '进度 + 最终回复'), {
+      target: { value: 'progress_and_final' },
+    });
+    fireEvent.change(within(reqCard).getByLabelText('允许名单'), { target: { value: 'u1' } });
+    fireEvent.click(within(reqCard).getByRole('button', { name: '添加用户' }));
+    fireEvent.click(within(reqCard).getByRole('button', { name: '批准并绑定' }));
+
+    await waitFor(() =>
+      expect(mock.approveChatRequest).toHaveBeenCalledWith(
+        11,
+        expect.objectContaining({
+          bot_id: 1,
+          channel_id: 7,
+          external_chat_id: 'chat-new',
+          external_chat_name: '新群',
+          purpose: 'task',
+          trigger_mode: 'always',
+          reply_policy: 'progress_and_final',
+          default_project_id: 3,
+          allowlist: ['u1'],
+        }),
+      ),
+    );
+  });
+
+  it('creates the Bot binding after legacy approve falls back', async () => {
+    mock.channels = [makeChannel()];
+    mock.requests = [makeRequest()];
+    mock.approveChatRequest.mockResolvedValue({ legacyFallback: true });
+    await renderPanel();
+    const reqCard = await screen.findByTestId('pending-request-11');
+
+    fireEvent.click(within(reqCard).getByRole('button', { name: '批准' }));
+    fireEvent.click(within(reqCard).getByRole('button', { name: '批准并绑定' }));
+
+    await waitFor(() => expect(mock.createBinding).toHaveBeenCalledTimes(1));
+    expect(mock.createBinding).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({
+        channel_id: 7,
+        external_chat_id: 'chat-new',
+        purpose: 'main',
+        trigger_mode: 'mention',
+        reply_policy: 'final_only',
+        default_project_id: 3,
+        status: 'active',
+        enabled: true,
+      }),
+    );
+  });
+
+  it('shows a clear multi-Bot group error from the server', async () => {
+    mock.channels = [makeChannel()];
+    mock.createBinding.mockRejectedValueOnce(
+      new ApiError(409, 'multiple bots cannot use trigger_mode always', {
+        error: { code: 'BOT_CHAT_BINDING_MULTI_BOT_TRIGGER_MODE', message: 'conflict' },
+      }),
+    );
     await renderPanel();
     const section = screen.getByTestId('bot-im-bindings');
+    await within(section).findByRole('option', { name: /团队飞书/ });
 
-    fireEvent.change(within(section).getByLabelText('渠道 ID'), { target: { value: 'abc' } });
+    fireEvent.change(selectWithOption(section, '团队飞书'), { target: { value: '7' } });
     fireEvent.click(within(section).getByRole('button', { name: '添加' }));
-    expect((await screen.findAllByRole('alert'))[0]).toHaveTextContent('渠道 ID 必须为正整数。');
-    expect(mock.createBinding).not.toHaveBeenCalled();
 
-    mock.createBinding.mockClear();
-    fireEvent.change(within(section).getByLabelText('渠道 ID'), { target: { value: '9' } });
-    fireEvent.change(within(section).getByLabelText('默认项目'), { target: { value: 'x' } });
-    fireEvent.click(within(section).getByRole('button', { name: '添加' }));
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('默认项目 ID 必须为正整数。'));
-    expect(mock.createBinding).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(within(section).getByRole('alert')).toHaveTextContent(
+        '多个 Bot 同群时仅支持「@ 提及」或「仅观察」，不允许「始终响应」。',
+      ),
+    );
+    expect(mock.createBinding).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows empty states when there are no channel connections or bindings', async () => {
+    await renderPanel();
+    expect(
+      await screen.findByText('还没有渠道连接，请先在「设置 → IM 接入」新建连接。'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('暂无 IM 绑定。')).toBeInTheDocument();
+  });
+
+  it('shows a no-permission state when IM bindings are forbidden', async () => {
+    mock.listBindings.mockRejectedValueOnce(
+      new ApiError(403, 'forbidden', { error: { code: 'FORBIDDEN', message: 'forbidden' } }),
+    );
+    await renderPanel();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '你没有权限管理该 Bot 的 IM 绑定。',
+    );
+    const section = screen.getByTestId('bot-im-bindings');
+    expect(within(section).queryByRole('button', { name: '添加' })).not.toBeInTheDocument();
   });
 
   it('shows a permission denied prompt when binding updates are forbidden', async () => {
+    mock.channels = [makeChannel()];
     mock.bindings = [makeBinding()];
     mock.updateBinding.mockRejectedValue(
       new ApiError(403, 'forbidden', { error: { code: 'FORBIDDEN', message: 'forbidden' } }),

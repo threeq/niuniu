@@ -29,7 +29,17 @@ export interface ImBotChannel {
   has_credential: boolean;
   created_at: string;
   updated_at: string;
+  // Owner-level connection fields (owner is stamped by the owner endpoints so
+  // the settings page can group connections across owners).
+  owner_type?: string;
+  owner_id?: number;
+  owner?: OwnerRef;
+  online?: boolean;
+  online_status?: ImBotOnlineStatus;
+  last_checked_at?: string | null;
 }
+
+export type ImBotOnlineStatus = 'online' | 'offline' | 'unknown';
 
 export interface ImBotChat {
   id: number;
@@ -99,9 +109,33 @@ export interface ImBotPendingChat {
   agent_mode?: ImBotAgentMode;
   intake_mode?: ImBotIntakeMode;
   pinned_issue_id?: number | null;
+  // Bot-first chat request fields (new contract). Legacy payloads omit them.
+  bot_id?: number | null;
+  external_chat_id?: string;
+  external_chat_name?: string;
+  external_chat_type?: string;
+  external_thread_id?: string;
+  channel_name?: string;
+  channel_type?: ImBotChannelType;
+  last_message_at?: string | null;
+  created_at?: string;
 }
 
-// Normalize a raw owner-level pending chat DTO (nullable project_id contract).
+// Normalize a raw owner-level pending chat DTO: accepts either the legacy
+// chat shape (channel_id/chat_ext_id/chat_name) or the Bot-first chat request
+// shape (external_chat_id/external_chat_name) and fills the shared fields.
 export function normalizeImBotPendingChat(raw: ImBotPendingChat): ImBotPendingChat {
-  return { ...raw, project_id: raw.project_id ?? null };
+  const externalChatId = raw.external_chat_id ?? raw.chat_ext_id ?? '';
+  const externalChatName = raw.external_chat_name ?? raw.chat_name ?? '';
+  return {
+    ...raw,
+    channel_id: Number(raw.channel_id ?? 0),
+    status: raw.status ?? 'pending',
+    project_id: raw.project_id ?? null,
+    bot_id: raw.bot_id ?? null,
+    chat_ext_id: raw.chat_ext_id ?? externalChatId,
+    chat_name: raw.chat_name ?? externalChatName,
+    external_chat_id: externalChatId,
+    external_chat_name: externalChatName,
+  };
 }
