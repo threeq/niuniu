@@ -390,7 +390,15 @@ func (s *BotService) createTaskWorkspace(
 	if err != nil {
 		return store.Workspace{}, fmt.Errorf("create bot task workspace: %w", err)
 	}
-	_ = bot
+	if err := s.applyBotEnvProviderToWorkspace(ctx, result.Workspace.ID, bot.Settings, false); err != nil {
+		if s.workspaces != nil {
+			if delErr := s.workspaces.performDelete(ctx, result.Workspace); delErr != nil {
+				slog.Warn("bot task: cleanup workspace after provider binding failed",
+					"workspace_id", result.Workspace.ID, "error", delErr)
+			}
+		}
+		return store.Workspace{}, err
+	}
 	return result.Workspace, nil
 }
 
@@ -913,6 +921,16 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 	}
 	if err := tx.Commit(); err != nil {
 		return store.Bot{}, err
+	}
+	if orig.Settings != updated.Settings && updated.MainWorkspaceID.Valid {
+		oldPID, oldGroup := botEnvProviderBinding(orig.Settings)
+		newPID, newGroup := botEnvProviderBinding(updated.Settings)
+		if oldPID != newPID || oldGroup != newGroup {
+			if err := s.applyBotEnvProviderToWorkspace(ctx, updated.MainWorkspaceID.Int64, updated.Settings, true); err != nil {
+				slog.Warn("bot update: sync main workspace provider binding failed",
+					"bot_id", updated.ID, "workspace_id", updated.MainWorkspaceID.Int64, "error", err)
+			}
+		}
 	}
 	changed := make([]string, 0, 6)
 	if orig.Name != updated.Name {

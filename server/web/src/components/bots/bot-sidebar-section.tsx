@@ -333,31 +333,31 @@ function BotSidebarItem({
             </div>
           </div>
 
-          <div
-            className="flex items-center gap-0.5 px-1"
-            role="group"
-            aria-label={t('sidebar.filterType')}
-          >
-            {BOT_TASK_TYPE_FILTERS.map((type) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => setTypeFilter(type)}
-                aria-pressed={typeFilter === type}
-                className={filterButtonClass(typeFilter === type)}
-              >
-                {type === 'all' ? t('sidebar.filterAll') : t(`status.type.${type}`)}
-              </button>
-            ))}
-          </div>
+          <div className="flex items-center justify-between gap-1 px-1">
+            <div
+              className="flex items-center gap-0.5"
+              role="group"
+              aria-label={t('sidebar.filterType')}
+            >
+              {BOT_TASK_TYPE_FILTERS.map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setTypeFilter(type)}
+                  aria-pressed={typeFilter === type}
+                  className={filterButtonClass(typeFilter === type)}
+                >
+                  {type === 'all' ? t('sidebar.filterAll') : t(`status.type.${type}`)}
+                </button>
+              ))}
+            </div>
 
-          <div className="px-1">
             <Select
               value={statusFilter}
               onValueChange={(v) => setStatusFilter(v as BotTaskStatusFilter)}
             >
               <SelectTrigger
-                className="h-6 px-2 text-[10px]"
+                className="h-6 min-w-0 px-2 text-[10px]"
                 aria-label={t('sidebar.filterStatus')}
               >
                 <SelectValue />

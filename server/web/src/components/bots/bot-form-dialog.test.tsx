@@ -12,6 +12,43 @@ const spies = vi.hoisted(() => ({
   removeProjectAsync: vi.fn(),
   setDefaultAsync: vi.fn(),
   deleteAsync: vi.fn(),
+  listEnvProviders: vi.fn(),
+}));
+
+vi.mock('@/lib/api', () => ({
+  api: {
+    listEnvProviders: () => spies.listEnvProviders(),
+  },
+}));
+
+vi.mock('@/components/ui/select', () => ({
+  Select: ({
+    value,
+    onValueChange,
+    disabled,
+    children,
+  }: {
+    value?: string;
+    onValueChange?: (value: string) => void;
+    disabled?: boolean;
+    children?: React.ReactNode;
+  }) => (
+    <select
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onValueChange?.(e.target.value)}
+    >
+      {children}
+    </select>
+  ),
+  SelectTrigger: () => null,
+  SelectValue: () => null,
+  SelectContent: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  SelectGroup: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  SelectLabel: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  SelectItem: ({ value, children }: { value: string; children?: React.ReactNode }) => (
+    <option value={value}>{children}</option>
+  ),
 }));
 
 vi.mock('@/lib/hooks/use-projects', () => ({
@@ -60,16 +97,28 @@ describe('BotFormDialog', () => {
       created_at: '',
       updated_at: '',
     } satisfies Bot);
+    spies.listEnvProviders.mockResolvedValue([
+      { id: 3, name: 'DeepSeek', model: 'deepseek-chat', group_name: 'team-a', enabled: true, cooldown_until: '' },
+      { id: 4, name: 'OpenRouter', model: 'x', group_name: '', enabled: true, cooldown_until: '' },
+    ]);
   });
 
-  it('creates a bot with template, project, engine, model and initial SOUL', async () => {
+  it('creates a bot with template, project, engine, provider and initial SOUL', async () => {
     const BotFormDialog = await importDialog();
     const onOpenChange = vi.fn();
     renderDialog(<BotFormDialog open onOpenChange={onOpenChange} />);
 
     expect(screen.getByRole('heading', { name: '创建 Bot' })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('名称'), { target: { value: '运营助手' } });
-    fireEvent.change(screen.getByLabelText('模型'), { target: { value: 'claude-sonnet' } });
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('combobox').some((el) => el.querySelector('option[value="p:3"]')),
+      ).toBe(true),
+    );
+    const providerSelect = screen
+      .getAllByRole('combobox')
+      .find((el) => el.querySelector('option[value="p:3"]'))!;
+    fireEvent.change(providerSelect, { target: { value: 'p:3' } });
     fireEvent.click(screen.getByRole('checkbox', { name: '项目 A' }));
     fireEvent.change(screen.getByLabelText('初始 SOUL'), { target: { value: '自定义 SOUL' } });
     fireEvent.click(screen.getByRole('button', { name: '创建' }));
@@ -82,7 +131,8 @@ describe('BotFormDialog', () => {
       settings: {
         template: 'general',
         cli_type: 'claude',
-        model: 'claude-sonnet',
+        env_provider_id: 3,
+        env_provider_group: '',
         soul: '自定义 SOUL',
       },
       project_ids: [1],
@@ -103,7 +153,13 @@ describe('BotFormDialog', () => {
       default_project_id: null,
       main_workspace_id: 50,
       status: 'active',
-      settings: { template: 'ops', cli_type: 'codex', model: 'gpt-5', soul: '旧 SOUL' },
+      settings: {
+        template: 'ops',
+        cli_type: 'codex',
+        model: 'gpt-5',
+        env_provider_group: 'team-a',
+        soul: '旧 SOUL',
+      },
       created_at: '',
       updated_at: '',
     };
@@ -113,6 +169,11 @@ describe('BotFormDialog', () => {
     expect(screen.getByRole('heading', { name: '编辑 Bot' })).toBeInTheDocument();
     expect(screen.getByLabelText('名称')).toHaveValue('旧 Bot');
     expect(screen.getByLabelText('初始 SOUL')).toHaveValue('旧 SOUL');
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('combobox').find((el) => el.querySelector('option[value="g:team-a"]')),
+      ).toHaveValue('g:team-a'),
+    );
     fireEvent.change(screen.getByLabelText('名称'), { target: { value: '新 Bot' } });
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
 
@@ -125,6 +186,8 @@ describe('BotFormDialog', () => {
         template: 'ops',
         cli_type: 'codex',
         model: 'gpt-5',
+        env_provider_id: null,
+        env_provider_group: 'team-a',
         soul: '旧 SOUL',
       },
       default_project_id: null,

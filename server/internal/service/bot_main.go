@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 
 	"github.com/niuniu-dev/niuniu/internal/store"
@@ -83,7 +84,55 @@ func (s *BotService) provisionMainWorkspace(ctx context.Context, owner OwnerRef,
 	if err != nil {
 		return store.Workspace{}, err
 	}
+	if err := s.applyBotEnvProviderToWorkspace(ctx, res.Workspace.ID, settings, false); err != nil {
+		if delErr := s.workspaces.performDelete(ctx, res.Workspace); delErr != nil {
+			slog.Warn("bot main workspace: cleanup after provider binding failed",
+				"workspace_id", res.Workspace.ID, "error", delErr)
+		}
+		return store.Workspace{}, err
+	}
 	return res.Workspace, nil
+}
+
+// botEnvProviderBinding extracts the Bot's subscription-platform Provider
+// binding from settings. A non-empty group takes precedence; the two forms are
+// mutually exclusive, matching workspaces.env_provider_id / env_provider_group.
+func botEnvProviderBinding(settings string) (providerID int64, group string) {
+	var obj map[string]any
+	if err := json.Unmarshal([]byte(settings), &obj); err != nil {
+		return 0, ""
+	}
+	if g, ok := obj["env_provider_group"].(string); ok {
+		if g = strings.TrimSpace(g); g != "" {
+			return 0, g
+		}
+	}
+	if v, ok := obj["env_provider_id"].(float64); ok && v > 0 {
+		return int64(v), ""
+	}
+	return 0, ""
+}
+
+// applyBotEnvProviderToWorkspace expands the Bot's Provider binding onto a
+// workspace. When the Bot has no binding:
+//   - clearIfUnset=false leaves the workspace's own/inherited binding intact
+//     (task workspaces may inherit their target project's default provider);
+//   - clearIfUnset=true removes any prior binding (Bot settings were edited).
+func (s *BotService) applyBotEnvProviderToWorkspace(ctx context.Context, workspaceID int64, settings string, clearIfUnset bool) error {
+	if s.workspaces == nil || workspaceID <= 0 {
+		return nil
+	}
+	providerID, group := botEnvProviderBinding(settings)
+	if group != "" {
+		return s.workspaces.SetEnvProviderGroup(ctx, workspaceID, group)
+	}
+	if providerID > 0 {
+		return s.workspaces.SetEnvProvider(ctx, workspaceID, providerID)
+	}
+	if clearIfUnset {
+		return s.workspaces.SetEnvProvider(ctx, workspaceID, 0)
+	}
+	return nil
 }
 
 // ensureMainWorkspace returns the Bot's main workspace, lazily provisioning it
