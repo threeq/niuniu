@@ -211,6 +211,8 @@
     "noRuns": "暫無執行記錄",
     "runStatus": "執行狀態",
     "reconnectTerminal": "重新連線終端",
+    "changes": "{{count}} 個未提交程式碼變更",
+    "changesShort": "{{count}} 變更",
     "terminalPlaceholder": "終端由服務端提供，連線後可在此互動。"
   },
   "rail": {

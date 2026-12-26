@@ -5,6 +5,74 @@ import (
 	"testing"
 )
 
+// TestBotMemorySchema_UpgradeMigration verifies the retrofit onto an existing
+// database that predates trust_level and the external source types: the column
+// is added, existing rows default to trusted, and the widened CHECK admits
+// external origins while still rejecting unknown labels.
+func TestBotMemorySchema_UpgradeMigration(t *testing.T) {
+	db, err := sql.Open("sqlite", ":memory:?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	prev := Driver
+	defer func() { Driver = prev }()
+	Driver = "sqlite"
+
+	if _, err := db.Exec(`CREATE TABLE bots (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		owner_type TEXT NOT NULL DEFAULT 'user',
+		owner_id INTEGER NOT NULL DEFAULT 0,
+		name TEXT NOT NULL DEFAULT ''
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE bot_memories (
+		id             INTEGER PRIMARY KEY AUTOINCREMENT,
+		bot_id         INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+		owner_type     TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+		owner_id       INTEGER NOT NULL DEFAULT 0,
+		scope          TEXT NOT NULL CHECK (scope IN ('bot','project','user','run')),
+		scope_id       INTEGER NOT NULL DEFAULT 0,
+		kind           TEXT NOT NULL DEFAULT 'note',
+		content        TEXT NOT NULL,
+		confidence     REAL NOT NULL DEFAULT 0.5 CHECK (confidence >= 0 AND confidence <= 1),
+		source_type    TEXT NOT NULL DEFAULT 'manual' CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','manual','system')),
+		source_ref     TEXT NOT NULL DEFAULT '',
+		credential_ref TEXT NOT NULL DEFAULT '',
+		version        INTEGER NOT NULL DEFAULT 1,
+		dedup_key      TEXT NOT NULL DEFAULT '',
+		superseded_by  INTEGER DEFAULT NULL REFERENCES bot_memories(id) ON DELETE SET NULL,
+		expires_at     TIMESTAMP DEFAULT NULL,
+		expired_at     TIMESTAMP DEFAULT NULL,
+		last_used_at   TIMESTAMP DEFAULT NULL,
+		deleted_at     TIMESTAMP DEFAULT NULL,
+		created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+		updated_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+	)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO bots (id, owner_type, owner_id, name) VALUES (1, 'user', 1, 'b1')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO bot_memories (id, bot_id, owner_type, owner_id, scope, scope_id, content) VALUES (1, 1, 'user', 1, 'bot', 0, 'legacy fact')`); err != nil {
+		t.Fatal(err)
+	}
+
+	migrateBotMemoryTrust(db)
+
+	var trust string
+	if err := db.QueryRow(`SELECT trust_level FROM bot_memories WHERE id = 1`).Scan(&trust); err != nil || trust != "trusted" {
+		t.Fatalf("existing row trust_level = %q (%v), want trusted", trust, err)
+	}
+	if _, err := db.Exec(`INSERT INTO bot_memories (bot_id, owner_type, owner_id, scope, scope_id, content, source_type) VALUES (1, 'user', 1, 'bot', 0, 'web fact', 'external_web')`); err != nil {
+		t.Fatalf("external_web should be admitted after migration: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO bot_memories (bot_id, owner_type, owner_id, scope, scope_id, content, source_type) VALUES (1, 'user', 1, 'bot', 0, 'bad', 'rumor')`); err == nil {
+		t.Fatal("expected source_type CHECK to still reject unknown labels")
+	}
+}
+
 func TestBotMemorySchema_Constraints(t *testing.T) {
 	db := openBotSchemaDB(t)
 	mustExec := func(q string, args ...any) {
@@ -21,6 +89,17 @@ func TestBotMemorySchema_Constraints(t *testing.T) {
 	mustExec(`INSERT INTO bot_memories (id, bot_id, owner_type, owner_id, scope, scope_id, content) VALUES (2, 1, 'user', 1, 'project', 5, 'project convention')`)
 	mustExec(`INSERT INTO bot_memories (id, bot_id, owner_type, owner_id, scope, scope_id, content) VALUES (3, 1, 'user', 1, 'user', 1, 'user pref')`)
 	mustExec(`INSERT INTO bot_memories (id, bot_id, owner_type, owner_id, scope, scope_id, content) VALUES (4, 1, 'user', 1, 'run', 9, 'run fact')`)
+	// External untrusted source types are admitted by the source_type CHECK and
+	// the trust_level column defaults to trusted for legacy/raw inserts.
+	mustExec(`INSERT INTO bot_memories (id, bot_id, owner_type, owner_id, scope, scope_id, content, source_type) VALUES (5, 1, 'user', 1, 'bot', 0, 'web fact', 'external_web')`)
+	mustExec(`INSERT INTO bot_memories (id, bot_id, owner_type, owner_id, scope, scope_id, content, source_type, trust_level) VALUES (6, 1, 'user', 1, 'bot', 0, 'im fact', 'external_im', 'untrusted')`)
+	var defaultTrust, explicitTrust string
+	if err := db.QueryRow(`SELECT trust_level FROM bot_memories WHERE id = 5`).Scan(&defaultTrust); err != nil || defaultTrust != "trusted" {
+		t.Fatalf("expected default trust_level=trusted, got %q (%v)", defaultTrust, err)
+	}
+	if err := db.QueryRow(`SELECT trust_level FROM bot_memories WHERE id = 6`).Scan(&explicitTrust); err != nil || explicitTrust != "untrusted" {
+		t.Fatalf("expected trust_level=untrusted, got %q (%v)", explicitTrust, err)
+	}
 
 	// Invalid scope, confidence and source type are rejected by CHECKs.
 	if _, err := db.Exec(`INSERT INTO bot_memories (bot_id, owner_type, owner_id, scope, scope_id, content) VALUES (1, 'user', 1, 'global', 0, 'bad')`); err == nil {

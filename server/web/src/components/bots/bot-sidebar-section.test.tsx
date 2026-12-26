@@ -210,6 +210,28 @@ describe('BotSidebarSection', () => {
     expect(within(bot1).queryByRole('link', { name: /主对话/ })).not.toBeInTheDocument();
   });
 
+  it('shows one aggregated code-change badge per task when the workspace has changes', async () => {
+    dataMock.tasksByBot = {
+      '1': [
+        makeTask(21, 'dirty-task', { task_type: 'agent', status: 'running', changes_count: 4, ahead_count: 2 }),
+        makeTask(22, 'clean-task', { task_type: 'agent', status: 'queued', changes_count: 0 }),
+      ],
+      '2': [],
+    };
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+
+    const bot1 = screen.getByTestId('bot-item-1');
+    const dirtyLink = within(bot1).getByRole('link', { name: /dirty-task/ });
+    const badge = within(dirtyLink).getByTestId('bot-task-changes');
+    expect(badge).toHaveAttribute('title', '4 个未提交代码变更');
+    expect(badge).toHaveTextContent('4 变更');
+    expect(within(dirtyLink).getByText('运行中')).toBeInTheDocument();
+    // A clean task shows no change indicator.
+    const cleanLink = within(bot1).getByRole('link', { name: /clean-task/ });
+    expect(within(cleanLink).queryByTestId('bot-task-changes')).not.toBeInTheDocument();
+  });
+
   it('shows the empty state with a create action when there are no bots', async () => {
     dataMock.bots = [];
     const BotSidebarSection = await importSection();

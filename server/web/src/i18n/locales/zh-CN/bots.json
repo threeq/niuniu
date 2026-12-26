@@ -211,6 +211,8 @@
     "noRuns": "暂无运行记录",
     "runStatus": "运行状态",
     "reconnectTerminal": "重新连接终端",
+    "changes": "{{count}} 个未提交代码变更",
+    "changesShort": "{{count}} 变更",
     "terminalPlaceholder": "终端由服务端提供，连接后可在此交互。"
   },
   "rail": {

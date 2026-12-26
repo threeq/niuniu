@@ -925,7 +925,7 @@ func Migrate(db *sql.DB) {
 func migrateBotMemorySourceType(db *sql.DB) {
 	const (
 		oldEnum = "('user_correction','task_result','automation_feedback','bot_reflection','manual','system')"
-		newEnum = "('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system')"
+		newEnum = "('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system','external_web','external_im','external_email','tool_output')"
 	)
 	w := Wrap(db)
 	if migrationApplied(w, "bot_memory_source_claude_auto_v1") {
@@ -935,7 +935,7 @@ func migrateBotMemorySourceType(db *sql.DB) {
 		stmts := []string{
 			`ALTER TABLE bot_memories DROP CONSTRAINT IF EXISTS bot_memories_source_type_check`,
 			`ALTER TABLE bot_memories ADD CONSTRAINT bot_memories_source_type_check
-				CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system'))`,
+				CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system','external_web','external_im','external_email','tool_output'))`,
 		}
 		for _, s := range stmts {
 			if _, err := db.Exec(s); err != nil {
@@ -951,6 +951,44 @@ func migrateBotMemorySourceType(db *sql.DB) {
 	slog.Info("migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'")
 }
 
+// migrateBotMemoryTrust retrofits the memory safety gate columns/constraints:
+// a persisted trust_level marker and the widened source_type check admitting
+// untrusted external origins (web / IM / email / tool output).
+func migrateBotMemoryTrust(db *sql.DB) {
+	addColumnIfNotExists(db, "bot_memories", "trust_level", "TEXT NOT NULL DEFAULT 'trusted'")
+	const (
+		oldEnum           = "('user_correction','task_result','automation_feedback','bot_reflection','manual','system')"
+		oldEnumWithClaude = "('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system')"
+		newEnum           = "('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system','external_web','external_im','external_email','tool_output')"
+	)
+	w := Wrap(db)
+	if migrationApplied(w, "bot_memory_source_trust_v1") {
+		return
+	}
+	if Driver == "postgres" {
+		stmts := []string{
+			`ALTER TABLE bot_memories DROP CONSTRAINT IF EXISTS bot_memories_source_type_check`,
+			`ALTER TABLE bot_memories ADD CONSTRAINT bot_memories_source_type_check CHECK (source_type IN ('user_correction','task_result','automation_feedback','bot_reflection','claude_auto_memory','manual','system','external_web','external_im','external_email','tool_output'))`,
+		}
+		for _, s := range stmts {
+			if _, err := db.Exec(s); err != nil {
+				slog.Warn("migrateBotMemoryTrust (pg): step failed", "error", err)
+				return
+			}
+		}
+	} else {
+		if err := rebuildSQLiteWidenCheck(db, "bot_memories", oldEnum, newEnum); err != nil {
+			slog.Warn("migrateBotMemoryTrust (sqlite): rebuild failed", "error", err)
+			return
+		}
+		if err := rebuildSQLiteWidenCheck(db, "bot_memories", oldEnumWithClaude, newEnum); err != nil {
+			slog.Warn("migrateBotMemoryTrust (sqlite): rebuild failed", "error", err)
+			return
+		}
+	}
+	markMigration(w, "bot_memory_source_trust_v1")
+}
+
 // migrateBots ensures the Bot tables' indexes exist on upgraded databases. The
 // bots / bot_projects / bot_tasks / bot_runs tables themselves are created by
 // the schema files (CREATE TABLE IF NOT EXISTS) before Migrate runs, so this
@@ -961,7 +999,7 @@ func migrateBots(db *sql.DB) {
 	addColumnIfNotExists(db, "bot_automation_runs", "approval_request_id", fkType()+" DEFAULT NULL")
 	addColumnIfNotExists(db, "bot_automation_runs", "resume_context", "TEXT NOT NULL DEFAULT '{}'")
 	migrateBotAutomationRunWaitingHuman(db)
-
+	migrateBotMemoryTrust(db)
 	indexes := []string{
 		`CREATE INDEX IF NOT EXISTS idx_bots_owner ON bots(owner_type, owner_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_projects_project ON bot_projects(project_id)`,

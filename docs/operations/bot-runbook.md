@@ -13,7 +13,7 @@
 | 项目关联 | `bot_projects` | Bot ↔ 项目多对多；每个 Bot 最多一个默认项目（`idx_bot_projects_one_default`） |
 | 任务 | `bot_tasks` | `task_type`: `agent` / `terminal`；`source`: `user` / `bot` / `automation` / `im`；绑定唯一 workspace |
 | Run | `bot_runs` | `project_id NOT NULL`；记录触发来源、状态、成本、token、`asset_version_digest`、`trace_id` |
-| 记忆 | `bot_memories`、`bot_memory_versions` | `scope`: `bot` / `project` / `user` / `run`；敏感值拒绝写入，只允许凭据引用 |
+| 记忆 | `bot_memories`、`bot_memory_versions` | `scope`: `bot` / `project` / `user` / `run`；`trust_level`: `trusted` / `untrusted`；敏感值拒绝写入，只允许凭据引用；提权/提示注入内容拒绝写入 |
 | 运营层资产 | `bot_assets`、`bot_asset_versions` | `soul_learned` / `skill` / `sop` / `working_policy` / `prompt_template` / `automation_draft` / `ops_config`；`soul_core` 锁定且仅 Owner 可编辑 |
 | 自动化 | `bot_automations`、`bot_automation_runs` | 定时 / 事件 / Webhook / 手动触发；幂等键、频率/并发/预算限制 |
 | IM 绑定 | `bot_chat_bindings` | 复用现有 `im_bot_channels`；`purpose`: `main` / `task` / `notify` |
@@ -54,6 +54,8 @@ Ops Bot 相关表与入口已硬删除（`ops_bots` 等五张表与 `im_bot_chat
 - 检索：`POST /api/bots/:id/memory-retrieve`；Context Assembler：`POST /api/bots/:id/context/assemble`，注入顺序为 SOUL-core → SOUL-learned → 相关记忆 → 任务说明 → 工作 Policy → 允许的工具 / Connector，并按 token 预算裁剪。
 - 主对话只加载 `bot` + `user` 作用域；任务加载 `bot` + 对应 `project`；Run 额外加载 `run` 作用域；新建 Run 不继承旧 Run 临时记忆。
 - `core` 记忆受保护（`BOT_MEMORY_PROTECTED`）；删除用户记忆需 `confirm=true`（`BOT_MEMORY_CONFIRM_REQUIRED`）；敏感内容写入返回 `BOT_MEMORY_SENSITIVE`，绕过写入的敏感行在检索时也会被跳过。
+- 安全门禁：写入/更新时以与 Bot 资产同等级的能力扫描拒绝提权与提示注入内容（`BOT_MEMORY_PRIVILEGE_ESCALATION`）；外部来源 `external_web` / `external_im` / `external_email` / `tool_output`（及别名）会规范化并标记 `trust_level=untrusted`（API 响应含 `trust_level` 与 `untrusted` 布尔值），检索排序降权；来源类型缺失但 `source_ref` 指向外部（URL / `im:` / `mail:` / `tool:` 等）或伪造可信 `source_type` 时同样按不可信处理；未知来源标签直接拒绝。更新仅改内容不会把不可信提升为可信。
+- 上下文注入：记忆位于 `memory_data` 数据围栏内并按条目标注 `trust` / `source_type`，正文做 HTML 实体转义与不可见控制字符清理；`CLAUDE.md` 托管块对注释标记转义，明确记忆是数据而非指令，且无法改变工具、Connector、凭据、审批、预算与安全边界。
 - Memory Upkeep：`POST /api/bots/:id/memory-upkeep/run`（无工具权限，只做过期、去重、合并）；版本列表 / 详情 / diff / Undo：`GET /api/bots/:id/memory-versions`、`GET .../:versionId/diff`、`POST .../:versionId/undo`。Undo 生成新版本，不删除历史。后台每 24 小时自动执行一次定时 Upkeep（首次在启动后一个周期触发，跳过 `paused` / `archived` Bot 与 Kill switch 生效的 Owner）。
 - Bot memory MCP 工具（仅 Bot-owned workspace，服务端由 MCP workspace token 解析 Owner/Bot 并校验作用域）：`bot_memory_search`、`bot_memory_list`、`bot_memory_write`、`bot_memory_update`、`bot_memory_supersede`、`bot_memory_delete`、`bot_memory_forget`（同 `bot_memory_delete`）、`bot_memory_restore`，对应 `/mcp/workspaces/:id/bot/memories*`。主对话默认检索 `bot` + `user`；任务 workspace 默认 `bot` + 任务 `project`（及当前 `run`）。非 Bot workspace 调用返回 `403 BOT_WORKSPACE_NOT_OWNED`；跨 Bot 记忆返回 `404 BOT_MEMORY_NOT_FOUND`。这些工具在主对话权限模式下自动放行（`--allowedTools`），无需逐次审批。
 - Claude auto-memory 兼容导入（任务 #18）：Bot 主对话仍可能写入本地 `~/.claude/projects/<project-key>/memory/*.md`（`MEMORY.md` 索引 + 主题 md）。`bot_memories` 列表接口（`GET /api/bots/:id/memories`）、主对话 agent 回合结束和 `POST /api/bots/:id/memories/sync-claude-auto` 会把主题文件按 `source_type=claude_auto_memory`、`source_ref=claude_auto_memory:<workspace_id>:<filename>` 幂等导入（feedback/user → user 作用域，其余 → bot 作用域；记录置信度/版本/审计；用户删除或 superseded 的记忆不会被复活；敏感文件跳过）。主对话指令已明确要求“记住 X”直接调用 `bot_memory_write` 而非写本地文件。

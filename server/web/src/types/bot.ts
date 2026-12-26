@@ -69,6 +69,9 @@ export interface BotTask {
   last_activity_at: string;
   archived_at: string | null;
   metadata: BotTaskMetadata;
+  /** Aggregated uncommitted changes across all worktrees of the task workspace. */
+  changes_count?: number;
+  ahead_count?: number;
   created_at: string;
   updated_at: string;
 }

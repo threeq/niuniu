@@ -614,7 +614,7 @@ func (h *BotHandler) TriggerAutomation(c *gin.Context) {
 		Deduplicated: res.Deduplicated,
 	}
 	if res.Task != nil {
-		task := toBotTaskResponse(*res.Task)
+		task := h.taskResponse(c.Request.Context(), *res.Task)
 		resp.Task = &task
 	}
 	status := http.StatusOK
