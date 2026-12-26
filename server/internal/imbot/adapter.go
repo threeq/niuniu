@@ -180,6 +180,12 @@ type InboundEvent struct {
 	// mention syntax, so adapters report false there and the service treats a
 	// non-group chat as addressed regardless (see service.addressedToBot).
 	Mentioned bool
+
+	// SenderIsBot reports that the platform identified the sender as a bot/app
+	// account (Telegram from.is_bot, Lark sender_type=app). Observe mode uses it
+	// for anti-loop: messages produced by a Bot never trigger another Bot unless
+	// the Bot's observe config explicitly allows it with hop/cooldown limits.
+	SenderIsBot bool
 }
 
 // InboundAttachment references a media/file resource carried by an inbound

@@ -73,11 +73,12 @@ func parseMessageEvent(env larkEventEnvelope) (imbot.InboundEvent, bool, error) 
 			SenderID struct {
 				OpenID string `json:"open_id"`
 			} `json:"sender_id"`
+			SenderType string `json:"sender_type"`
 		} `json:"sender"`
 		Message struct {
-			MessageID   string `json:"message_id"`
-			ChatID      string `json:"chat_id"`
-			ThreadID    string `json:"thread_id"`
+			MessageID string `json:"message_id"`
+			ChatID    string `json:"chat_id"`
+			ThreadID  string `json:"thread_id"`
 			// CreateTime is the platform's send time in epoch milliseconds. It is
 			// what the intake staleness check uses: delivery time is not send time
 			// when a reconnect replays a backlog.
@@ -146,9 +147,10 @@ func parseMessageEvent(env larkEventEnvelope) (imbot.InboundEvent, bool, error) 
 		IsGroup:      isGroup,
 		// A DM carries no mention syntax; the service treats a non-group chat as
 		// addressed regardless, so only report a real inline mention here.
-		Mentioned: mentioned,
-		EventID:   eventID(env, e.Message.MessageID),
-		SentAt:    parseEpochMillis(e.Message.CreateTime),
+		Mentioned:   mentioned,
+		SenderIsBot: e.Sender.SenderType == "app" || e.Sender.SenderType == "bot",
+		EventID:     eventID(env, e.Message.MessageID),
+		SentAt:      parseEpochMillis(e.Message.CreateTime),
 	}
 	return ev, true, nil
 }

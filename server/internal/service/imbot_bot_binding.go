@@ -48,25 +48,29 @@ func (s *IMBotService) handleBotChatBindingInbound(ctx context.Context, channel 
 	if len(bindings) == 0 {
 		return false
 	}
-	isCallback := ev.Kind == "action_callback"
-	binding := selectBotChatBinding(bindings, isCallback)
 	owner := OwnerRef{Type: channel.OwnerType, ID: channel.OwnerID}
-	bot, berr := s.bots.GetBot(ctx, owner, binding.BotID)
-	if berr != nil {
-		// Owner-qualified match should make this unreachable; fail closed.
-		return true
-	}
-	if isCallback {
+	if ev.Kind == "action_callback" {
+		binding := selectBotChatBinding(bindings, true)
+		bot, berr := s.bots.GetBot(ctx, owner, binding.BotID)
+		if berr != nil {
+			// Owner-qualified match should make this unreachable; fail closed.
+			return true
+		}
 		s.handleBotBindingCallback(ctx, channel, bot, binding, ev)
 		return true
 	}
-	if !BotChatBindingAllowsActor(binding, ev.ActorExtID) {
-		s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
-			BotAuditOutcomeDenied, "actor not in allowlist", map[string]any{
-				"binding_id": binding.ID, "purpose": binding.Purpose, "actor_ext_id": ev.ActorExtID,
-			})
-		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, botBindingDeniedText)
-		return true
+
+	// Group matching bindings by Bot: a multi-Bot group has one observe binding
+	// per Bot, and every observing Bot must see the message. Within one Bot, a
+	// responsive (main/task/notify) binding takes precedence over an observe
+	// binding so a Bot is never handled twice for the same event.
+	var botOrder []int64
+	byBot := map[int64][]store.BotChatBinding{}
+	for _, b := range bindings {
+		if _, ok := byBot[b.BotID]; !ok {
+			botOrder = append(botOrder, b.BotID)
+		}
+		byBot[b.BotID] = append(byBot[b.BotID], b)
 	}
 	text := strings.TrimSpace(ev.Text)
 	if text == "" && len(ev.Attachments) == 0 {
@@ -75,17 +79,48 @@ func (s *IMBotService) handleBotChatBindingInbound(ctx context.Context, channel 
 	if text == "" {
 		text = attachmentPlaceholder(ev.Attachments)
 	}
-	switch binding.Purpose {
-	case BotChatBindingPurposeNotify:
-		s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
-			BotAuditOutcomeAllowed, "notify binding ignores inbound", map[string]any{
-				"binding_id": binding.ID, "purpose": binding.Purpose, "actor_ext_id": ev.ActorExtID,
-			})
-		s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "该绑定仅用于接收任务通知，不支持对话。")
-	case BotChatBindingPurposeMain:
-		s.handleBotBindingMain(ctx, channel, bot, binding, ev, text)
-	case BotChatBindingPurposeTask:
-		s.handleBotBindingTask(ctx, channel, bot, binding, ev, text)
+	for _, botID := range botOrder {
+		group := byBot[botID]
+		var responsive []store.BotChatBinding
+		var observe []store.BotChatBinding
+		for _, b := range group {
+			if b.Purpose == BotChatBindingPurposeObserve {
+				observe = append(observe, b)
+			} else {
+				responsive = append(responsive, b)
+			}
+		}
+		if len(responsive) > 0 {
+			binding := selectBotChatBinding(responsive, false)
+			bot, berr := s.bots.GetBot(ctx, owner, binding.BotID)
+			if berr != nil {
+				continue
+			}
+			if !BotChatBindingAllowsActor(binding, ev.ActorExtID) {
+				s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+					BotAuditOutcomeDenied, "actor not in allowlist", map[string]any{
+						"binding_id": binding.ID, "purpose": binding.Purpose, "actor_ext_id": ev.ActorExtID,
+					})
+				s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, botBindingDeniedText)
+				continue
+			}
+			switch binding.Purpose {
+			case BotChatBindingPurposeNotify:
+				s.auditBotBinding(ctx, bot, BotAuditEventChatBindingInbound, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
+					BotAuditOutcomeAllowed, "notify binding ignores inbound", map[string]any{
+						"binding_id": binding.ID, "purpose": binding.Purpose, "actor_ext_id": ev.ActorExtID,
+					})
+				s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "该绑定仅用于接收任务通知，不支持对话。")
+			case BotChatBindingPurposeMain:
+				s.handleBotBindingMain(ctx, channel, bot, binding, ev, text)
+			case BotChatBindingPurposeTask:
+				s.handleBotBindingTask(ctx, channel, bot, binding, ev, text)
+			}
+			continue
+		}
+		for _, binding := range observe {
+			s.handleBotObserveBindingInbound(ctx, channel, owner, ev, binding, text)
+		}
 	}
 	return true
 }
@@ -550,6 +585,7 @@ func (s *IMBotService) sendToBotBindings(ctx context.Context, owner OwnerRef, bo
 			lastErr = err
 			continue
 		}
+		s.recordBotOutboundFingerprint(ch.ID, chatExtID, b.ExternalThreadID, text)
 		sent++
 	}
 	if sent == 0 {

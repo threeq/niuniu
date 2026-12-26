@@ -951,6 +951,39 @@ func migrateBotMemorySourceType(db *sql.DB) {
 	slog.Info("migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'")
 }
 
+// migrateBotChatBindingObservePurpose widens bot_chat_bindings.purpose CHECK
+// to admit 'observe' (Bot observe mode, IM convergence task #26). Postgres
+// swaps the named CHECK in place; SQLite has no ALTER-CHECK so the table is
+// rebuilt from its stored DDL. Idempotent on fresh and upgraded databases.
+func migrateBotChatBindingObservePurpose(db *sql.DB) {
+	const (
+		oldEnum = "('main','task','notify')"
+		newEnum = "('main','task','notify','observe')"
+	)
+	w := Wrap(db)
+	if migrationApplied(w, "bot_chat_binding_observe_purpose_v1") {
+		return
+	}
+	if Driver == "postgres" {
+		stmts := []string{
+			`ALTER TABLE bot_chat_bindings DROP CONSTRAINT IF EXISTS bot_chat_bindings_purpose_check`,
+			`ALTER TABLE bot_chat_bindings ADD CONSTRAINT bot_chat_bindings_purpose_check
+				CHECK (purpose IN ('main','task','notify','observe'))`,
+		}
+		for _, s := range stmts {
+			if _, err := db.Exec(s); err != nil {
+				slog.Warn("migrateBotChatBindingObservePurpose (pg): step failed", "error", err)
+				return
+			}
+		}
+	} else if err := rebuildSQLiteWidenCheck(db, "bot_chat_bindings", oldEnum, newEnum); err != nil {
+		slog.Warn("migrateBotChatBindingObservePurpose (sqlite): rebuild failed", "error", err)
+		return
+	}
+	markMigration(w, "bot_chat_binding_observe_purpose_v1")
+	slog.Info("migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'")
+}
+
 // migrateBotMemoryTrust retrofits the memory safety gate columns/constraints:
 // a persisted trust_level marker and the widened source_type check admitting
 // untrusted external origins (web / IM / email / tool output).
@@ -999,6 +1032,7 @@ func migrateBots(db *sql.DB) {
 	addColumnIfNotExists(db, "bot_automation_runs", "approval_request_id", fkType()+" DEFAULT NULL")
 	addColumnIfNotExists(db, "bot_automation_runs", "resume_context", "TEXT NOT NULL DEFAULT '{}'")
 	migrateBotAutomationRunWaitingHuman(db)
+	migrateBotChatBindingObservePurpose(db)
 	migrateBotMemoryTrust(db)
 	// Real-usage accounting columns for automation runs (retrofit for DBs
 	// created before they existed). Fresh DBs get them from the schema files.
@@ -1033,6 +1067,10 @@ func migrateBots(db *sql.DB) {
 		`CREATE INDEX IF NOT EXISTS idx_bot_memory_versions_bot ON bot_memory_versions(bot_id, created_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_bot ON bot_chat_bindings(bot_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_channel ON bot_chat_bindings(channel_id, external_chat_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_observe_configs_bot ON bot_observe_configs(bot_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_observe_messages_dedupe ON bot_observe_messages(bot_id, binding_id, event_key) WHERE event_key <> ''`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_observe_messages_scope ON bot_observe_messages(bot_id, binding_id, external_chat_id, external_thread_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_observe_messages_owner ON bot_observe_messages(owner_type, owner_id, bot_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_connectors_bot ON bot_connectors(bot_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_approval ON bot_automation_runs(approval_request_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_automation ON bot_automation_dead_letters(automation_id, created_at DESC)`,

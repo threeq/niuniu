@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -11,17 +12,18 @@ import (
 )
 
 type BotChatBindingResponse struct {
-	ID               int64     `json:"id"`
-	BotID            int64     `json:"bot_id"`
-	ChannelID        int64     `json:"channel_id"`
-	ExternalChatID   string    `json:"external_chat_id"`
-	ExternalThreadID string    `json:"external_thread_id"`
-	Purpose          string    `json:"purpose"`
-	DefaultProjectID *int64    `json:"default_project_id"`
-	Allowlist        []string  `json:"allowlist"`
-	Enabled          bool      `json:"enabled"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID               int64           `json:"id"`
+	BotID            int64           `json:"bot_id"`
+	ChannelID        int64           `json:"channel_id"`
+	ExternalChatID   string          `json:"external_chat_id"`
+	ExternalThreadID string          `json:"external_thread_id"`
+	Purpose          string          `json:"purpose"`
+	DefaultProjectID *int64          `json:"default_project_id"`
+	Allowlist        []string        `json:"allowlist"`
+	Enabled          bool            `json:"enabled"`
+	ObserveConfig    json.RawMessage `json:"observe_config,omitempty"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
 }
 
 func toBotChatBindingResponse(b store.BotChatBinding) BotChatBindingResponse {
@@ -40,6 +42,18 @@ func toBotChatBindingResponse(b store.BotChatBinding) BotChatBindingResponse {
 	}
 }
 
+func (h *BotHandler) bindingResponse(c *gin.Context, owner service.OwnerRef, b store.BotChatBinding) BotChatBindingResponse {
+	resp := toBotChatBindingResponse(b)
+	if b.Purpose == service.BotChatBindingPurposeObserve && h.svc != nil {
+		if cfg, err := h.svc.GetBotObserveConfig(c.Request.Context(), owner, b.BotID, b.ID); err == nil {
+			if raw, merr := json.Marshal(cfg); merr == nil {
+				resp.ObserveConfig = raw
+			}
+		}
+	}
+	return resp
+}
+
 type createBotChatBindingRequest struct {
 	ChannelID        int64           `json:"channel_id" binding:"required"`
 	ExternalChatID   string          `json:"external_chat_id"`
@@ -48,6 +62,7 @@ type createBotChatBindingRequest struct {
 	DefaultProjectID *int64          `json:"default_project_id"`
 	Allowlist        json.RawMessage `json:"allowlist"`
 	Enabled          *bool           `json:"enabled"`
+	ObserveConfig    json.RawMessage `json:"observe_config"`
 }
 
 func (h *BotHandler) ListBindings(c *gin.Context) {
@@ -66,7 +81,7 @@ func (h *BotHandler) ListBindings(c *gin.Context) {
 	}
 	resp := make([]BotChatBindingResponse, 0, len(rows))
 	for _, row := range rows {
-		resp = append(resp, toBotChatBindingResponse(row))
+		resp = append(resp, h.bindingResponse(c, owner, row))
 	}
 	c.JSON(http.StatusOK, resp)
 }
@@ -93,12 +108,13 @@ func (h *BotHandler) CreateBinding(c *gin.Context) {
 		DefaultProjectID: req.DefaultProjectID,
 		Allowlist:        req.Allowlist,
 		Enabled:          req.Enabled,
+		ObserveConfig:    req.ObserveConfig,
 	})
 	if err != nil {
 		writeBotError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, toBotChatBindingResponse(row))
+	c.JSON(http.StatusCreated, h.bindingResponse(c, owner, row))
 }
 
 func (h *BotHandler) GetBinding(c *gin.Context) {
@@ -119,7 +135,7 @@ func (h *BotHandler) GetBinding(c *gin.Context) {
 		writeBotError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, toBotChatBindingResponse(row))
+	c.JSON(http.StatusOK, h.bindingResponse(c, owner, row))
 }
 
 type updateBotChatBindingRequest struct {
@@ -129,6 +145,7 @@ type updateBotChatBindingRequest struct {
 	DefaultProjectID json.RawMessage `json:"default_project_id"`
 	Allowlist        json.RawMessage `json:"allowlist"`
 	Enabled          *bool           `json:"enabled"`
+	ObserveConfig    json.RawMessage `json:"observe_config"`
 }
 
 func (h *BotHandler) UpdateBinding(c *gin.Context) {
@@ -155,6 +172,7 @@ func (h *BotHandler) UpdateBinding(c *gin.Context) {
 		Purpose:          req.Purpose,
 		Allowlist:        req.Allowlist,
 		Enabled:          req.Enabled,
+		ObserveConfig:    req.ObserveConfig,
 	}
 	if present, val, clear, err := parseOptionalNullableInt64(req.DefaultProjectID); err != nil {
 		BadRequest(c, "invalid default_project_id")
@@ -171,7 +189,7 @@ func (h *BotHandler) UpdateBinding(c *gin.Context) {
 		writeBotError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, toBotChatBindingResponse(row))
+	c.JSON(http.StatusOK, h.bindingResponse(c, owner, row))
 }
 
 func (h *BotHandler) DeleteBinding(c *gin.Context) {
@@ -192,4 +210,124 @@ func (h *BotHandler) DeleteBinding(c *gin.Context) {
 		return
 	}
 	c.Status(http.StatusNoContent)
+}
+
+// GetBindingObserveConfig returns the observe-mode configuration for a binding.
+func (h *BotHandler) GetBindingObserveConfig(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	bindingID, ok := parseBotIDParam(c, "bindingId")
+	if !ok {
+		return
+	}
+	cfg, err := h.svc.GetBotObserveConfig(c.Request.Context(), owner, botID, bindingID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, cfg)
+}
+
+// SetBindingObserveConfig replaces the observe-mode configuration for a
+// purpose=observe binding. The body may be the config object directly or
+// wrapped as {"observe_config": {...}}.
+func (h *BotHandler) SetBindingObserveConfig(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	bindingID, ok := parseBotIDParam(c, "bindingId")
+	if !ok {
+		return
+	}
+	var raw json.RawMessage
+	if err := c.ShouldBindJSON(&raw); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	cfgRaw := raw
+	var wrapper struct {
+		ObserveConfig json.RawMessage `json:"observe_config"`
+	}
+	if json.Unmarshal(raw, &wrapper) == nil && len(wrapper.ObserveConfig) > 0 {
+		cfgRaw = wrapper.ObserveConfig
+	}
+	cfg, err := h.svc.SetBotObserveConfig(c.Request.Context(), owner, botID, bindingID, cfgRaw)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, cfg)
+}
+
+// ListObserveMessages returns recent observation context rows for a Bot,
+// owner/bot isolated, with optional binding_id/chat_id/limit filters.
+func (h *BotHandler) ListObserveMessages(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	filter := service.BotObserveMessageFilter{
+		ExternalChatID:   c.Query("external_chat_id"),
+		ExternalThreadID: c.Query("external_thread_id"),
+	}
+	if v := c.Query("binding_id"); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id <= 0 {
+			BadRequest(c, "invalid binding_id")
+			return
+		}
+		filter.BindingID = id
+	}
+	if v := c.Query("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			BadRequest(c, "invalid limit")
+			return
+		}
+		filter.Limit = n
+	}
+	items, err := h.svc.ListBotObserveMessages(c.Request.Context(), owner, botID, filter)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+// MigrateLegacyObserve maps legacy project-level observe/Agent-employee chats
+// onto Bot observe bindings for this Bot's owner. Additive and idempotent.
+func (h *BotHandler) MigrateLegacyObserve(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if _, err := h.svc.GetBot(c.Request.Context(), owner, botID); err != nil {
+		writeBotError(c, err)
+		return
+	}
+	report, err := h.svc.MigrateLegacyObserveChats(c.Request.Context(), owner, &botID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, report)
 }

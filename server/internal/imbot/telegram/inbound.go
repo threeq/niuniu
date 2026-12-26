@@ -79,6 +79,7 @@ type tgUser struct {
 	FirstName string `json:"first_name"`
 	LastName  string `json:"last_name"`
 	Username  string `json:"username"`
+	IsBot     bool   `json:"is_bot"`
 }
 
 type tgCallbackQuery struct {
@@ -143,8 +144,9 @@ func parseMessage(u tgUpdate) (imbot.InboundEvent, bool) {
 		// A private chat carries no mention syntax; the service treats a non-group
 		// chat as addressed regardless, so only report a real leading mention or
 		// slash command here.
-		Mentioned: addressedEntity(m),
-		EventID:   "u" + strconv.FormatInt(u.UpdateID, 10),
+		Mentioned:   addressedEntity(m),
+		SenderIsBot: m.From != nil && m.From.IsBot,
+		EventID:     "u" + strconv.FormatInt(u.UpdateID, 10),
 	}
 	return ev, true
 }

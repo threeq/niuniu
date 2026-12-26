@@ -392,6 +392,14 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusConflict, "BOT_CHAT_BINDING_DUPLICATE", err.Error())
 	case errors.Is(err, service.ErrBotChatBindingUnauthorized):
 		RespondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+	case errors.Is(err, service.ErrBotObserveConfigInvalid):
+		RespondError(c, http.StatusBadRequest, "BOT_OBSERVE_CONFIG_INVALID", err.Error())
+	case errors.Is(err, service.ErrBotObserveConfigRequiresObserve):
+		RespondError(c, http.StatusBadRequest, "BOT_OBSERVE_CONFIG_REQUIRES_OBSERVE_BINDING", err.Error())
+	case errors.Is(err, service.ErrBotObserveMessageNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_OBSERVE_MESSAGE_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrChannelCapabilityUnsupported):
+		RespondError(c, http.StatusBadRequest, "CHANNEL_CAPABILITY_UNSUPPORTED", err.Error())
 	case errors.Is(err, service.ErrBotConnectorNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_CONNECTOR_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotConnectorDuplicate):
