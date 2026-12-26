@@ -35,8 +35,12 @@ func TestEmbeddedE2E(t *testing.T) {
 	build.Env = env
 	require.NoError(t, build.Run(), "build niuniu")
 
-	// Provide HOME override so cfg.DataDir points here.
-	env = append(filterEnv(os.Environ(), "GOOS", "GOARCH"), "HOME="+tmp, "USERPROFILE="+tmp)
+	// Provide HOME override so cfg.DataDir points here. The temp HOME has no
+	// login keychain, so force the file keyring backend: otherwise the server
+	// seed path runs `security add-generic-password` and macOS pops a
+	// SecurityAgent dialog blocking the handshake.
+	env = append(filterEnv(os.Environ(), "GOOS", "GOARCH", "NIUNIU_INTEGRATION_KEYRING_BACKEND", "NIUNIU_INTEGRATION_KEYRING_EXPORT"),
+		"HOME="+tmp, "USERPROFILE="+tmp, "NIUNIU_INTEGRATION_KEYRING_BACKEND=file")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

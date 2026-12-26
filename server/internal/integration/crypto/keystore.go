@@ -287,6 +287,13 @@ func (s KeychainStore) Get() ([]byte, error) {
 	enc, err := keyring.Get(s.Service, s.Account)
 	if err != nil {
 		if errors.Is(err, keyring.ErrNotFound) {
+			// Some platforms report "not found" both for an absent item and
+			// for an unreachable keychain (e.g. macOS with no login keychain).
+			// Only a usable backend may seed a key; otherwise the caller must
+			// see an unavailable-backend error and degrade/fail loudly.
+			if probeErr := probeKeychainUsable(); probeErr != nil {
+				return nil, fmt.Errorf("keyring unavailable: %w", probeErr)
+			}
 			return nil, ErrKeyNotFound
 		}
 		return nil, fmt.Errorf("keyring get: %w", err)
@@ -304,6 +311,11 @@ func (s KeychainStore) Get() ([]byte, error) {
 func (s KeychainStore) Set(key []byte) error {
 	if len(key) != keyLen {
 		return fmt.Errorf("refusing to store a %d-byte key (want %d)", len(key), keyLen)
+	}
+	// Never invoke the platform write command on an unusable keychain: on
+	// macOS that is exactly what triggers the blocking SecurityAgent dialog.
+	if err := probeKeychainUsable(); err != nil {
+		return fmt.Errorf("keyring unavailable: %w", err)
 	}
 	return keyring.Set(s.Service, s.Account, base64.StdEncoding.EncodeToString(key))
 }
