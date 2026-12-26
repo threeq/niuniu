@@ -25,13 +25,15 @@ export function sortTasksByRecentActivity(tasks: readonly BotTask[]): BotTask[] 
 export function filterBotTasks(
   tasks: readonly BotTask[],
   typeFilter: BotTaskTypeFilter,
-  statusFilter: BotTaskStatusFilter,
+  statusFilter: BotTaskStatusFilter | readonly BotTaskStatusFilter[],
 ): BotTask[] {
+  const selected = Array.isArray(statusFilter) ? statusFilter : [statusFilter];
+  const noStatusFilter = selected.length === 0 || selected.includes('all');
   return sortTasksByRecentActivity(
     tasks.filter(
       (task) =>
         (typeFilter === 'all' || task.task_type === typeFilter) &&
-        (statusFilter === 'all' || task.status === statusFilter),
+        (noStatusFilter || selected.includes(task.status)),
     ),
   );
 }
