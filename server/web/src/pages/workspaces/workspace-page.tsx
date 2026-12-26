@@ -305,7 +305,9 @@ export function WorkspacePage({ workspaceId, botContext }: WorkspacePageProps) {
             )}
           </div>
 
-          {!isArchived && !isMobile && <WorkspaceQuickActions workspace={workspace} />}
+          {!isArchived && !isMobile && !botContext && (
+            <WorkspaceQuickActions workspace={workspace} />
+          )}
           {botContext && (
             <BotRightRail
               bot={botContext.bot}
