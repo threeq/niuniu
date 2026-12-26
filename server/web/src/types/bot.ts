@@ -1180,3 +1180,251 @@ export interface BotEmergencyRollbackInput {
   version?: number;
   reason?: string;
 }
+
+// --- Layered memory center (issue #20) ---
+
+export type BotMemoryLayerKey = 'bot' | 'project' | 'run' | 'session' | 'agent_native' | 'other';
+
+export interface BotMemoryCounts {
+  active: number;
+  expired: number;
+  deleted: number;
+  superseded: number;
+  closed?: number;
+  total: number;
+}
+
+export interface BotMemoryLayerInfo {
+  key: BotMemoryLayerKey;
+  available: boolean;
+  read_only: boolean;
+  controllable: boolean;
+  counts: BotMemoryCounts;
+  reason?: string;
+  storage_paths?: string[];
+}
+
+export interface BotMemoryContextInfo {
+  workspace_id: number | null;
+  workspace_name: string;
+  workspace_path: string;
+  is_main: boolean;
+  project_id: number | null;
+  run_id: number | null;
+  scopes: Array<{ scope: BotMemoryScope; scope_id: number }>;
+  injected_memory_count: number;
+  injected_memory_ids: number[];
+  session_available: boolean;
+  agent_native_available: boolean;
+}
+
+export interface BotMemoryProjectInfo {
+  project_id: number;
+  project_name: string;
+  is_default: boolean;
+  unified_memory_count: number;
+  bot_memory_count: number;
+}
+
+export interface BotMemoryRunInfo {
+  id: number;
+  task_id: number | null;
+  task_title: string;
+  task_status: string;
+  project_id: number;
+  project_name: string;
+  status: string;
+  trigger_type: string;
+  trigger_ref: string;
+  input_summary: string;
+  output_summary: string;
+  error: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  workspace_id?: number | null;
+  counts: BotMemoryCounts;
+}
+
+export interface BotMemoryWorkspaceInfo {
+  id: number;
+  name: string;
+  is_main: boolean;
+  task_id?: number | null;
+  task_title?: string;
+  project_id?: number | null;
+  path?: string;
+  session_dir?: string;
+}
+
+export interface BotMemoryOverview {
+  bot_id: number;
+  generated_at: string;
+  layers: BotMemoryLayerInfo[];
+  context: BotMemoryContextInfo;
+  projects: BotMemoryProjectInfo[];
+  runs: BotMemoryRunInfo[];
+  workspaces: BotMemoryWorkspaceInfo[];
+}
+
+export interface BotMemoryHubParams {
+  workspace_id?: number;
+  project_id?: number;
+  run_id?: number;
+  q?: string;
+}
+
+export interface BotSessionFileInfo {
+  key: string;
+  path: string;
+  exists: boolean;
+  size: number;
+  updated_at?: string | null;
+}
+
+export interface BotSessionHistoryEntry {
+  name: string;
+  size: number;
+  updated_at?: string | null;
+  preview: string;
+  truncated: boolean;
+}
+
+export interface BotSessionMemory {
+  workspace_id?: number;
+  workspace_name?: string;
+  workspace_path?: string;
+  is_main: boolean;
+  available: boolean;
+  reason?: string;
+  storage_path?: string;
+  session_state?: unknown;
+  session_state_text?: string;
+  session_state_updated_at?: string | null;
+  impression: string;
+  impression_updated_at?: string | null;
+  impression_truncated?: boolean;
+  todos?: unknown;
+  todos_text?: string;
+  todos_updated_at?: string | null;
+  history: BotSessionHistoryEntry[];
+  history_total: number;
+  files: BotSessionFileInfo[];
+  updated_at?: string | null;
+  counts: BotMemoryCounts;
+}
+
+export type BotSessionResetTarget = 'state' | 'impression' | 'history' | 'todos';
+
+export interface BotSessionResetResult {
+  workspace_id: number;
+  targets: string[];
+  cleared: string[];
+  audit_event_id?: number;
+}
+
+export interface BotAgentMemoryEntry {
+  id: string;
+  file: string;
+  layer: 'user' | 'project';
+  title: string;
+  type: string;
+  domain: string;
+  tags: string[];
+  lifecycle: string;
+  effective_lifecycle: string;
+  active: boolean;
+  expires_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  content: string;
+  storage_path: string;
+}
+
+export interface BotAgentMemoryLayer {
+  layer: 'user' | 'project';
+  storage_path: string;
+  available: boolean;
+  reason?: string;
+  counts: BotMemoryCounts;
+  entries: BotAgentMemoryEntry[];
+}
+
+export interface BotAgentNativeMemory {
+  query?: string;
+  layers: BotAgentMemoryLayer[];
+  total: number;
+  counts: BotMemoryCounts;
+  read_only: boolean;
+  controllable: boolean;
+}
+
+export interface BotLocalMemoryEntry {
+  name: string;
+  storage_path: string;
+  size: number;
+  updated_at?: string | null;
+  preview: string;
+  truncated: boolean;
+}
+
+export interface BotLocalMemorySource {
+  key: string;
+  storage_path: string;
+  available: boolean;
+  included_in_context: boolean;
+  managed_by_niuniu: boolean;
+  read_only: boolean;
+  entry_count: number;
+  entries: BotLocalMemoryEntry[];
+}
+
+export interface BotLocalMemory {
+  workspace_id?: number;
+  workspace_name?: string;
+  is_main: boolean;
+  available: boolean;
+  reason?: string;
+  sources: BotLocalMemorySource[];
+  total: number;
+  counts: BotMemoryCounts;
+}
+
+export interface BotMemoryFileInfo {
+  exists: boolean;
+  path: string;
+  size: number;
+  updated_at?: string | null;
+  content?: string;
+  truncated?: boolean;
+}
+
+export interface BotProjectMemoryContext {
+  project_id: number;
+  project_name: string;
+  available: boolean;
+  reason?: string;
+  workspace_id?: number;
+  workspace_name?: string;
+  is_main: boolean;
+  storage_path?: string;
+  learnings_file: BotMemoryFileInfo;
+}
+
+export interface DeleteBotAgentMemoryResult {
+  deleted: boolean;
+  layer: string;
+  id: string;
+  audit_event_id?: number;
+}
+
+export interface UpdateBotMemoryInput {
+  kind?: string;
+  content?: string;
+  confidence?: number;
+  source_type?: string;
+  source_ref?: string;
+  expires_at?: string;
+  clear_expiry?: boolean;
+}

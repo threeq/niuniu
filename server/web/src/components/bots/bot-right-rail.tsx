@@ -389,7 +389,7 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
         <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-2xl">
           <SheetHeader>
             <SheetTitle>{t('rail.memory')}</SheetTitle>
-            <SheetDescription>{t('memory.description')}</SheetDescription>
+            <SheetDescription>{t('memoryCenter.description')}</SheetDescription>
           </SheetHeader>
           <BotMemoryPanel botId={bot.id} />
         </SheetContent>

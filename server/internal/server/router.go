@@ -862,6 +862,16 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/memory-versions/:versionId", s.botHandler.GetMemoryVersion)
 		bots.GET("/:id/memory-versions/:versionId/diff", s.botHandler.DiffMemoryVersion)
 		bots.POST("/:id/memory-versions/:versionId/undo", s.botHandler.UndoMemoryVersion)
+		// Layered memory center (issue #20): aggregate overview + read-only
+		// local layers (workspace session, niuniu-agent native, other local
+		// sources) with audited controlled reset/cleanup.
+		bots.GET("/:id/memory/overview", s.botHandler.GetMemoryOverview)
+		bots.GET("/:id/memory/session", s.botHandler.GetSessionMemory)
+		bots.POST("/:id/memory/session/reset", s.botHandler.ResetSessionMemory)
+		bots.GET("/:id/memory/agent-native", s.botHandler.GetAgentNativeMemory)
+		bots.POST("/:id/memory/agent-native/delete", s.botHandler.DeleteAgentNativeMemory)
+		bots.GET("/:id/memory/local", s.botHandler.GetLocalMemory)
+		bots.GET("/:id/memory/project", s.botHandler.GetProjectMemoryContext)
 		// Context Assembler preview / inspection.
 		bots.POST("/:id/context/assemble", s.botHandler.AssembleContext)
 		// Operational-layer assets, versions, audit and rollback (Phase 2).

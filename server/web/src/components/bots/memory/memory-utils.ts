@@ -1,8 +1,9 @@
 import type { BotMemory } from '@/types/bot';
 
-export type BotMemoryStatus = 'active' | 'expired' | 'deleted' | 'superseded';
-
-export function botMemoryStatus(m: BotMemory, now: number): BotMemoryStatus {
+export function memoryStatus(
+  m: BotMemory,
+  now: number,
+): 'active' | 'expired' | 'deleted' | 'superseded' {
   if (m.deleted_at) return 'deleted';
   if (m.superseded_by) return 'superseded';
   if (m.expired_at) return 'expired';
@@ -10,23 +11,37 @@ export function botMemoryStatus(m: BotMemory, now: number): BotMemoryStatus {
   return 'active';
 }
 
-export function statusClass(status: string): string {
+export function memoryStatusClass(
+  status: 'active' | 'expired' | 'deleted' | 'superseded',
+): string {
   if (status === 'active') return 'bg-success/10 text-success';
   if (status === 'expired') return 'bg-warning/10 text-warning';
-  if (status === 'deleted' || status === 'archived') return 'bg-destructive/10 text-destructive-text';
-  if (status === 'read_only') return 'bg-info/10 text-info';
+  if (status === 'deleted') return 'bg-destructive/10 text-destructive-text';
   return 'bg-muted text-muted-foreground';
 }
 
-export function formatDate(iso?: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
+export function formatMemoryTime(value?: string | null): string {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
   return d.toLocaleString();
 }
 
-export function truncateText(text: string, max: number): string {
-  const runes = Array.from(text);
-  if (runes.length <= max) return text;
-  return runes.slice(0, max).join('') + '…';
+export function formatByteSize(size: number): string {
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function layerReasonKey(reason?: string): string {
+  switch (reason) {
+    case 'no_workspace':
+      return 'memoryCenter.reasonNoWorkspace';
+    case 'no_project':
+      return 'memoryCenter.reasonNoProject';
+    case 'path_not_allowed':
+      return 'memoryCenter.reasonPathNotAllowed';
+    default:
+      return 'memoryCenter.reasonUnavailable';
+  }
 }

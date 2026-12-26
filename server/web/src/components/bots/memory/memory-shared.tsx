@@ -1,286 +1,237 @@
-import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Lock, Pencil, RotateCcw, Save, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Lock, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
-import type {
-  BotMemory,
-  BotMemoryUpdateInput,
-  MemoryLayerSummary,
-} from '@/types/bot';
-import { botMemoryStatus, formatDate, statusClass } from './memory-utils';
+import { layerReasonKey } from './memory-utils';
+import { cn } from '@/lib/utils';
+import type { BotMemoryCounts, BotMemoryLayerKey } from '@/types/bot';
 
-export function LayerBoundaryCard({ layer }: { layer?: MemoryLayerSummary }) {
+export function LayerCounts({
+  counts,
+  className,
+}: {
+  counts: BotMemoryCounts;
+  className?: string;
+}) {
   const { t } = useTranslation('bots');
-  if (!layer) return null;
+  const chips: Array<{ key: string; label: string; className: string }> = [];
+  if (counts.active > 0) {
+    chips.push({
+      key: 'active',
+      label: t('memoryCenter.activeCount', { count: counts.active }),
+      className: 'bg-success/10 text-success',
+    });
+  }
+  if (counts.expired > 0) {
+    chips.push({
+      key: 'expired',
+      label: t('memoryCenter.expiredCount', { count: counts.expired }),
+      className: 'bg-warning/10 text-warning',
+    });
+  }
+  if (counts.deleted > 0) {
+    chips.push({
+      key: 'deleted',
+      label: t('memoryCenter.deletedCount', { count: counts.deleted }),
+      className: 'bg-destructive/10 text-destructive-text',
+    });
+  }
+  if (counts.superseded > 0) {
+    chips.push({
+      key: 'superseded',
+      label: t('memoryCenter.supersededCount', { count: counts.superseded }),
+      className: 'bg-muted text-muted-foreground',
+    });
+  }
+  if ((counts.closed ?? 0) > 0) {
+    chips.push({
+      key: 'closed',
+      label: t('memoryCenter.closedCount', { count: counts.closed }),
+      className: 'bg-muted text-muted-foreground',
+    });
+  }
+  if (chips.length === 0) {
+    chips.push({
+      key: 'total',
+      label: t('memoryCenter.totalCount', { count: counts.total }),
+      className: 'bg-muted text-muted-foreground',
+    });
+  }
   return (
-    <div
-      className="flex flex-col gap-1.5 rounded-md border border-warm-border bg-warm-muted p-2 text-xs"
-      data-testid={`memory-layer-meta-${layer.key}`}
-    >
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="font-semibold text-foreground">
-          {t(`memory.layer.${layer.key}`)}
+    <div className={cn('flex flex-wrap items-center gap-1', className)}>
+      {chips.map((chip) => (
+        <span
+          key={chip.key}
+          className={cn('rounded px-1.5 py-px text-[11px] font-medium', chip.className)}
+        >
+          {chip.label}
         </span>
-        <span className="rounded bg-muted px-1 py-px text-muted-foreground">
-          {t('memory.layerMeta.count', { count: layer.count })}
-        </span>
-        {layer.updated_at && (
-          <span className="text-muted-foreground">
-            {t('memory.layerMeta.updatedAt', { time: formatDate(layer.updated_at) })}
-          </span>
-        )}
-      </div>
-      <p className="text-muted-foreground">{t(`memory.layerDesc.${layer.key}`)}</p>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
-        <dt className="text-muted-foreground">{t('memory.layerMeta.ownership')}</dt>
-        <dd className="text-foreground">
-          {t(`memory.ownership.${layer.ownership}`, { defaultValue: layer.ownership })}
-        </dd>
-        <dt className="text-muted-foreground">{t('memory.layerMeta.writer')}</dt>
-        <dd className="break-all text-foreground">{layer.writer}</dd>
-        <dt className="text-muted-foreground">{t('memory.layerMeta.loadTiming')}</dt>
-        <dd className="text-foreground">
-          {t(`memory.loadTiming.${layer.load_timing}`, { defaultValue: layer.load_timing })}
-        </dd>
-        <dt className="text-muted-foreground">{t('memory.layerMeta.scope')}</dt>
-        <dd className="text-foreground">{layer.scope}</dd>
-        <dt className="text-muted-foreground">{t('memory.layerMeta.injected')}</dt>
-        <dd className="text-foreground">
-          {layer.injected ? t('memory.layerMeta.injectedYes') : t('memory.layerMeta.injectedNo')}
-        </dd>
-      </dl>
-      {layer.status_counts && Object.keys(layer.status_counts).length > 0 && (
-        <div className="flex flex-wrap gap-1">
-          {Object.entries(layer.status_counts).map(([st, count]) => (
-            <span key={st} className={`rounded px-1 py-px ${statusClass(st)}`}>
-              {t(`memory.status.${st}`, { defaultValue: st })} {count}
-            </span>
-          ))}
-        </div>
-      )}
+      ))}
     </div>
   );
 }
 
-interface BotMemoryItemProps {
-  memory: BotMemory;
-  now: number;
-  onUpdate: (memoryId: number, input: BotMemoryUpdateInput) => Promise<void>;
-  onDelete: (memoryId: number, confirm?: boolean) => Promise<void>;
-  onRestore: (memoryId: number) => Promise<void>;
-  showScope?: boolean;
+export function StoragePaths({ paths }: { paths?: string[] }) {
+  const { t } = useTranslation('bots');
+  const list = (paths ?? []).filter(Boolean);
+  if (list.length === 0) return null;
+  const unique = Array.from(new Set(list));
+  return (
+    <div className="flex flex-col gap-1 rounded-md bg-muted/60 p-2 text-[11px] text-muted-foreground">
+      <span className="font-medium text-foreground">{t('memoryCenter.storagePath')}</span>
+      {unique.map((p) => (
+        <code key={p} className="break-all font-mono text-[11px] text-muted-foreground">
+          {p}
+        </code>
+      ))}
+    </div>
+  );
 }
 
-export function BotMemoryItem({
-  memory: m,
-  now,
-  onUpdate,
-  onDelete,
-  onRestore,
-  showScope = true,
-}: BotMemoryItemProps) {
-  const { t } = useTranslation('bots');
-  const [editing, setEditing] = useState(false);
-  const [editContent, setEditContent] = useState(m.content);
-  const [editKind, setEditKind] = useState(m.kind);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const status = botMemoryStatus(m, now);
-  const isCore = m.kind === 'core';
-
-  const startEdit = () => {
-    setEditContent(m.content);
-    setEditKind(m.kind);
-    setEditing(true);
-  };
-
-  const saveEdit = async () => {
-    if (!editContent.trim()) return;
-    setSaving(true);
-    try {
-      await onUpdate(m.id, { content: editContent.trim(), kind: editKind.trim() || undefined });
-      setEditing(false);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const requestDelete = () => {
-    if (m.scope === 'user') {
-      setConfirmDeleteId(m.id);
-      return;
-    }
-    void onDelete(m.id, false);
-  };
-
+export function LayerEmptyState({
+  title,
+  hint,
+  testId,
+}: {
+  title: string;
+  hint?: string;
+  testId?: string;
+}) {
   return (
-    <div
-      className="flex flex-col gap-1 border-b pb-2 text-xs"
-      data-testid={`bot-memory-item-${m.id}`}
-    >
-      <div className="flex flex-wrap items-center gap-1.5">
-        {showScope && (
-          <span className="rounded bg-brand-soft px-1 py-px text-brand">
-            {t(`memory.scope.${m.scope}`)}
-            {m.scope !== 'bot' && m.scope_id > 0 ? ` #${m.scope_id}` : ''}
-          </span>
-        )}
-        <span className="rounded bg-muted px-1 py-px text-muted-foreground">{m.kind}</span>
-        <span className={`rounded px-1 py-px ${statusClass(status)}`}>
-          {t(`memory.status.${status}`)}
-        </span>
-        <span className="flex-1" />
-        {status === 'deleted' ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-7 gap-1 px-2 text-xs"
-            aria-label={t('memory.restore')}
-            onClick={() => void onRestore(m.id)}
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            {t('memory.restore')}
-          </Button>
-        ) : isCore ? (
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            disabled
-            className="h-7 w-7 text-muted-foreground"
-            aria-label={t('memory.coreProtected')}
-            title={t('memory.coreProtected')}
-          >
-            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
-        ) : (
-          <>
-            {!editing && (
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="h-7 w-7 text-muted-foreground"
-                aria-label={t('memory.edit')}
-                title={t('memory.edit')}
-                onClick={startEdit}
-              >
-                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-            )}
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              className="h-7 w-7 text-muted-foreground hover:text-destructive-text"
-              aria-label={t('memory.delete')}
-              onClick={requestDelete}
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-          </>
-        )}
-      </div>
-      {editing ? (
-        <div className="flex flex-col gap-1.5">
-          <Input
-            value={editKind}
-            onChange={(e) => setEditKind(e.target.value)}
-            aria-label={t('memory.editKind')}
-            className="h-7 text-xs"
-          />
-          <Textarea
-            value={editContent}
-            onChange={(e) => setEditContent(e.target.value)}
-            aria-label={t('memory.contentLabel')}
-            className="min-h-16 text-xs"
-          />
-          <div className="flex gap-1.5">
-            <Button
-              type="button"
-              size="sm"
-              className="h-7 gap-1 px-2 text-xs"
-              disabled={saving || !editContent.trim()}
-              aria-label={t('memory.save')}
-              onClick={() => void saveEdit()}
-            >
-              <Save className="h-3 w-3" aria-hidden="true" />
-              {t('memory.save')}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 gap-1 px-2 text-xs"
-              aria-label={t('memory.cancel')}
-              onClick={() => setEditing(false)}
-            >
-              <X className="h-3 w-3" aria-hidden="true" />
-              {t('memory.cancel')}
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <p className="whitespace-pre-wrap text-foreground">{m.content}</p>
-      )}
-      <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-muted-foreground">
-        <span>
-          {t('memory.confidenceLabel')} {Math.round(m.confidence * 100)}%
-        </span>
-        <span>
-          {t('memory.sourceLabel')}: {m.source_type}
-        </span>
-        {m.source_ref && <span>{m.source_ref}</span>}
-        <span>v{m.version}</span>
-        <span>{formatDate(m.updated_at)}</span>
-        {m.expires_at && (
-          <span>
-            {t('memory.expiresAt')}: {formatDate(m.expires_at)}
-          </span>
-        )}
-      </div>
-      {isCore && (
-        <span className="text-muted-foreground">{t('memory.coreProtectedHint')}</span>
-      )}
-
-      <AlertDialog
-        open={confirmDeleteId !== null}
-        onOpenChange={(open) => {
-          if (!open) setConfirmDeleteId(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('memory.confirmDeleteTitle')}</AlertDialogTitle>
-            <AlertDialogDescription>{t('memory.confirmDeleteDesc')}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common:actions.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (confirmDeleteId !== null) void onDelete(confirmDeleteId, true);
-                setConfirmDeleteId(null);
-              }}
-            >
-              {t('memory.delete')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+    <div className="rounded-md border border-dashed p-3 text-xs" data-testid={testId}>
+      <p className="text-muted-foreground">{title}</p>
+      {hint && <p className="mt-1 text-[11px] text-muted-foreground">{hint}</p>}
     </div>
+  );
+}
+
+export function LayerLoading({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-2 rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+      <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+      <span>{label}</span>
+    </div>
+  );
+}
+
+export function LayerError({
+  message,
+  onRetry,
+  retryLabel,
+}: {
+  message: string;
+  onRetry: () => void;
+  retryLabel: string;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs">
+      <span className="text-destructive-text">{message}</span>
+      <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={onRetry}>
+        {retryLabel}
+      </Button>
+    </div>
+  );
+}
+
+interface MemoryLayerSectionProps {
+  layerKey: BotMemoryLayerKey;
+  title: string;
+  description: string;
+  meta: string;
+  icon: ReactNode;
+  counts?: BotMemoryCounts;
+  readOnly?: boolean;
+  controllable?: boolean;
+  available?: boolean;
+  reason?: string;
+  storagePaths?: string[];
+  expanded: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}
+
+export function MemoryLayerSection({
+  layerKey,
+  title,
+  description,
+  meta,
+  icon,
+  counts,
+  readOnly,
+  controllable,
+  available = true,
+  reason,
+  storagePaths,
+  expanded,
+  onToggle,
+  children,
+}: MemoryLayerSectionProps) {
+  const { t } = useTranslation('bots');
+  const headerId = `memory-layer-header-${layerKey}`;
+  const bodyId = `memory-layer-body-${layerKey}`;
+  return (
+    <section
+      className="rounded-lg border border-warm-border bg-warm-surface"
+      data-testid={`memory-layer-${layerKey}`}
+    >
+      <button
+        id={headerId}
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={bodyId}
+        onClick={onToggle}
+        className="flex w-full items-start gap-2 rounded-t-lg p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {expanded ? (
+          <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        ) : (
+          <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        )}
+        <span className="mt-0.5 shrink-0 text-brand" aria-hidden="true">
+          {icon}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className="text-sm font-semibold text-foreground">{title}</span>
+            {readOnly && (
+              <span className="inline-flex items-center gap-0.5 rounded bg-muted px-1.5 py-px text-[11px] text-muted-foreground">
+                <Lock className="h-3 w-3" aria-hidden="true" />
+                {t('memoryCenter.readOnly')}
+              </span>
+            )}
+            {controllable && (
+              <span className="rounded bg-warning/10 px-1.5 py-px text-[11px] text-warning">
+                {t('memoryCenter.controlled')}
+              </span>
+            )}
+            {!available && (
+              <span className="rounded bg-muted px-1.5 py-px text-[11px] text-muted-foreground">
+                {t('memoryCenter.reasonUnavailable')}
+              </span>
+            )}
+          </span>
+          <span className="mt-1 block text-xs text-muted-foreground">{description}</span>
+          <span className="mt-0.5 block text-[11px] text-muted-foreground">{meta}</span>
+          {counts && <LayerCounts counts={counts} className="mt-1.5" />}
+        </span>
+      </button>
+      {expanded && (
+        <div
+          id={bodyId}
+          role="region"
+          aria-labelledby={headerId}
+          className="flex flex-col gap-3 border-t border-warm-border p-3"
+        >
+          {!available ? (
+            <LayerEmptyState title={t(layerReasonKey(reason))} />
+          ) : (
+            <>
+              <StoragePaths paths={storagePaths} />
+              {children}
+            </>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

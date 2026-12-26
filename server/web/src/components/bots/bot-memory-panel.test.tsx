@@ -1,58 +1,104 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n from '@/i18n';
 import type {
+  BotAgentNativeMemory,
+  BotLocalMemory,
   BotMemory,
-  BotMemoryLayersResponse,
+  BotMemoryListParams,
+  BotMemoryOverview,
   BotMemoryVersion,
-  MemoryLayerSummary,
+  BotProjectMemoryContext,
+  BotSessionMemory,
 } from '@/types/bot';
+import type { Memory } from '@/types/api';
 
 const state = vi.hoisted(() => ({
-  snapshot: null as BotMemoryLayersResponse | null,
-  layersParams: [] as Array<string | undefined>,
+  overview: makeOverview(),
+  overviewParams: [] as unknown[],
+  overviewLoading: false,
+  overviewError: false,
+  memories: [] as BotMemory[],
+  projectBotMemories: [] as BotMemory[],
+  runMemories: [] as BotMemory[],
   versions: [] as BotMemoryVersion[],
-  projectVersions: [] as Array<Record<string, unknown>>,
+  projects: [{ project_id: 3, project_name: '项目 A' }] as Array<{ project_id: number; project_name: string }>,
+  runs: [{ id: 11, input_summary: '运行一', trigger_type: 'manual' }],
+  listParams: [] as Array<BotMemoryListParams | undefined>,
+  session: makeSession(),
+  sessionParams: [] as Array<number | undefined>,
+  agent: makeAgent(),
+  agentParams: [] as Array<Record<string, unknown> | undefined>,
+  local: makeLocal(),
+  localParams: [] as Array<number | undefined>,
+  projectContext: makeProjectContext(),
+  projectContextParams: [] as Array<{ projectId?: number; workspaceId?: number }>,
+  projectMemories: {
+    3: [makeProjectMemory({ id: 31, title: '历史决策', content: '统一项目记忆内容' })],
+    4: [makeProjectMemory({ id: 41, title: '项目 B 记忆', content: '项目 B 内容' })],
+  } as Record<number, Memory[]>,
+  projectMemoryQueries: [] as number[],
   create: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
   restore: vi.fn(),
   upkeep: vi.fn(),
   undo: vi.fn(),
-  resetLayer: vi.fn(),
-  updateProject: vi.fn(),
-  deleteProject: vi.fn(),
-  restoreProject: vi.fn(),
-  rollbackProject: vi.fn(),
+  resetSession: vi.fn(),
+  deleteAgent: vi.fn(),
   diffVersion: vi.fn(),
-  refetch: vi.fn(),
+  projectList: vi.fn(),
+  projectUpdate: vi.fn(),
+  projectDelete: vi.fn(),
 }));
 
 vi.mock('@/lib/hooks/use-bots', () => ({
-  useBotMemoryLayers: (_botId: unknown, q?: string) => {
-    state.layersParams.push(q);
-    return {
-      data: state.snapshot,
-      isLoading: false,
-      isFetching: false,
-      refetch: state.refetch,
-      dataUpdatedAt: Date.parse('2026-12-20T00:00:00Z'),
-    };
+  useBotMemories: (_botId: unknown, params?: BotMemoryListParams) => {
+    state.listParams.push(params);
+    let data = state.memories;
+    if (params?.scope === 'project') data = state.projectBotMemories;
+    else if (params?.scope === 'run') data = state.runMemories;
+    return { data, isLoading: false, isError: false, refetch: vi.fn() };
   },
-  useBotMemoryVersions: () => ({ data: state.versions, refetch: vi.fn() }),
-  useBotProjects: () => ({ data: [{ project_id: 3, project_name: '项目 A' }] }),
+  useBotMemoryVersions: () => ({ data: state.versions }),
+  useBotProjects: () => ({ data: state.projects }),
+  useBotRuns: () => ({ data: state.runs }),
   useCreateBotMemory: () => ({ mutateAsync: state.create, isPending: false }),
   useUpdateBotMemory: () => ({ mutateAsync: state.update, isPending: false }),
   useDeleteBotMemory: () => ({ mutateAsync: state.remove, isPending: false }),
   useRestoreBotMemory: () => ({ mutateAsync: state.restore, isPending: false }),
   useRunBotMemoryUpkeep: () => ({ mutateAsync: state.upkeep, isPending: false }),
   useUndoBotMemoryVersion: () => ({ mutateAsync: state.undo, isPending: false }),
-  useResetBotMemoryLayer: () => ({ mutateAsync: state.resetLayer, isPending: false }),
-  useUpdateBotProjectMemory: () => ({ mutateAsync: state.updateProject, isPending: false }),
-  useDeleteBotProjectMemory: () => ({ mutateAsync: state.deleteProject, isPending: false }),
-  useRestoreBotProjectMemory: () => ({ mutateAsync: state.restoreProject, isPending: false }),
-  useRollbackBotProjectMemory: () => ({ mutateAsync: state.rollbackProject, isPending: false }),
+  useBotMemoryOverview: (_botId: unknown, params?: unknown) => {
+    state.overviewParams.push(params);
+    return {
+      data: state.overviewError || state.overviewLoading ? undefined : state.overview,
+      isLoading: state.overviewLoading,
+      isError: state.overviewError,
+      refetch: vi.fn(),
+      isFetching: false,
+    };
+  },
+  useBotSessionMemory: (_botId: unknown, workspaceId?: number) => {
+    state.sessionParams.push(workspaceId);
+    return { data: state.session, isLoading: false, isError: false };
+  },
+  useResetBotSessionMemory: () => ({ mutateAsync: state.resetSession, isPending: false }),
+  useBotAgentNativeMemory: (_botId: unknown, params?: Record<string, unknown>) => {
+    state.agentParams.push(params);
+    return { data: state.agent, isLoading: false, isError: false };
+  },
+  useDeleteBotAgentNativeMemory: () => ({ mutateAsync: state.deleteAgent, isPending: false }),
+  useBotLocalMemory: (_botId: unknown, workspaceId?: number) => {
+    state.localParams.push(workspaceId);
+    return { data: state.local, isLoading: false, isError: false };
+  },
+  useBotProjectMemoryContext: (_botId: unknown, projectId?: number, workspaceId?: number) => {
+    state.projectContextParams.push({ projectId, workspaceId });
+    return { data: state.projectContext, isLoading: false };
+  },
 }));
 
 vi.mock('@/lib/bot-api', () => ({
@@ -60,7 +106,21 @@ vi.mock('@/lib/bot-api', () => ({
 }));
 
 vi.mock('@/lib/memory-api', () => ({
-  memoryApi: { versions: vi.fn(async () => state.projectVersions) },
+  memoryApi: {
+    listForProject: (projectId: number) => {
+      state.projectMemoryQueries.push(projectId);
+      state.projectList(projectId);
+      return Promise.resolve(state.projectMemories[projectId] ?? []);
+    },
+    update: (id: number, input: unknown) => {
+      state.projectUpdate(id, input);
+      return Promise.resolve({});
+    },
+    delete: (id: number) => {
+      state.projectDelete(id);
+      return Promise.resolve(undefined);
+    },
+  },
 }));
 
 function makeMemory(overrides: Partial<BotMemory>): BotMemory {
@@ -89,462 +149,6 @@ function makeMemory(overrides: Partial<BotMemory>): BotMemory {
   };
 }
 
-function makeLayer(key: MemoryLayerSummary['key'], overrides: Partial<MemoryLayerSummary> = {}): MemoryLayerSummary {
-  return {
-    key,
-    scope: key,
-    count: 1,
-    active_count: 1,
-    status_counts: { active: 1 },
-    updated_at: '2026-12-20T00:00:00Z',
-    ownership: key === 'other_engine' ? 'external' : key === 'agent_native' ? 'agent' : key === 'session' ? 'session' : key,
-    writer: 'test-writer',
-    load_timing: key === 'session' ? 'session_resume' : 'session_start',
-    injected: key !== 'other_engine',
-    editable: ['bot', 'project', 'run'].includes(key),
-    clearable: ['session', 'agent_native'].includes(key),
-    ...overrides,
-  };
-}
-
-function makeSnapshot(overrides: Partial<BotMemoryLayersResponse> = {}): BotMemoryLayersResponse {
-  return {
-    bot_id: 7,
-    generated_at: '2026-12-20T00:00:00Z',
-    layers: [
-      makeLayer('bot'),
-      makeLayer('project'),
-      makeLayer('run'),
-      makeLayer('session'),
-      makeLayer('agent_native'),
-      makeLayer('other_engine', { ownership: 'external', writer: 'claude_code_auto_memory', load_timing: 'external_engine_session_start', injected: false }),
-    ],
-    bot_memories: [],
-    project_memories: [],
-    learnings_files: [],
-    runs: [],
-    sessions: [],
-    agent_native: {
-      user_layer: { dir: '/home/.niuniu-agent/memory', exists: false, entries: [] },
-      project_layers: [],
-    },
-    other_engines: [],
-    ...overrides,
-  };
-}
-
-async function renderMemoryPanel() {
-  const { BotMemoryPanel } = await import('./bot-memory-panel');
-  return render(
-    <I18nextProvider i18n={i18n}>
-      <BotMemoryPanel botId={7} />
-    </I18nextProvider>,
-  );
-}
-
-describe('BotMemoryPanel', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    state.snapshot = makeSnapshot();
-    state.layersParams = [];
-    state.versions = [];
-    state.projectVersions = [];
-    state.create.mockReset().mockResolvedValue({ memory: makeMemory({}), deduplicated: false });
-    state.update.mockReset().mockResolvedValue(makeMemory({}));
-    state.remove.mockReset().mockResolvedValue(undefined);
-    state.restore.mockReset().mockResolvedValue(makeMemory({}));
-    state.upkeep.mockReset().mockResolvedValue({
-      changed: true,
-      scanned: 4,
-      expired: 1,
-      merged: 1,
-      restored: 0,
-      active: 2,
-      summary: 'upkeep done',
-    });
-    state.undo.mockReset().mockResolvedValue({
-      changed: true,
-      scanned: 4,
-      expired: 0,
-      merged: 0,
-      restored: 1,
-      active: 3,
-      summary: 'undo done',
-      version: { ...makeVersion({ id: 20, version: 2, kind: 'undo' }) },
-    });
-    state.resetLayer.mockReset().mockResolvedValue({
-      layer: 'session',
-      target: 'all',
-      workspace_ids: [20],
-      removed_files: 2,
-      removed_rows: 1,
-      removed_entries: 1,
-      audit_event_id: 99,
-    });
-    state.updateProject.mockReset().mockResolvedValue({});
-    state.deleteProject.mockReset().mockResolvedValue(undefined);
-    state.restoreProject.mockReset().mockResolvedValue({});
-    state.rollbackProject.mockReset().mockResolvedValue({});
-    state.diffVersion.mockReset().mockResolvedValue({
-      version_id: 10,
-      version: 1,
-      kind: 'upkeep',
-      summary: 'expired=1',
-      diff: '+ v1 status=expired',
-      before_snapshot: [],
-      after_snapshot: [],
-    });
-  });
-
-  it('shows bot layer boundary metadata, statuses and global search', async () => {
-    state.snapshot = makeSnapshot({
-      bot_memories: [
-        makeMemory({ id: 1, content: '偏好简洁回答', confidence: 0.9, source_type: 'user_correction', source_ref: 'msg:1' }),
-        makeMemory({ id: 2, content: '已删除事实', deleted_at: '2026-12-21T00:00:00Z' }),
-        makeMemory({ id: 3, content: '核心身份', kind: 'core' }),
-      ],
-    });
-    await renderMemoryPanel();
-
-    expect(screen.getByText('偏好简洁回答')).toBeInTheDocument();
-    expect(screen.getByText('置信度 90%')).toBeInTheDocument();
-    expect(screen.getByText(/来源: user_correction/)).toBeInTheDocument();
-    expect(screen.getByText('msg:1')).toBeInTheDocument();
-    expect(screen.getByText('已删除')).toBeInTheDocument();
-
-    const meta = screen.getByTestId('memory-layer-meta-bot');
-    expect(meta).toHaveTextContent('归属');
-    expect(meta).toHaveTextContent('写入者');
-    expect(meta).toHaveTextContent('加载时机');
-    expect(meta).toHaveTextContent('是否注入上下文');
-    expect(meta).toHaveTextContent('是，自动注入上下文');
-
-    fireEvent.change(screen.getByLabelText('搜索记忆'), { target: { value: '简洁' } });
-    await waitFor(() => {
-      expect(state.layersParams[state.layersParams.length - 1]).toBe('简洁');
-    });
-
-    const protectedButton = screen.getByRole('button', { name: '核心记忆受保护' });
-    expect(protectedButton).toBeDisabled();
-  });
-
-  it('edits a bot memory inline and confirms user-scope deletion/restore', async () => {
-    state.snapshot = makeSnapshot({
-      bot_memories: [
-        makeMemory({ id: 4, scope: 'user', content: '用户偏好' }),
-        makeMemory({ id: 5, content: '已删除条目', deleted_at: '2026-12-21T00:00:00Z' }),
-      ],
-    });
-    await renderMemoryPanel();
-
-    const item = screen.getByTestId('bot-memory-item-4');
-    fireEvent.click(within(item).getByRole('button', { name: '编辑' }));
-    fireEvent.change(within(item).getByLabelText('记忆内容'), { target: { value: '更新后的用户偏好' } });
-    fireEvent.click(within(item).getByRole('button', { name: '保存' }));
-    await waitFor(() =>
-      expect(state.update).toHaveBeenCalledWith({
-        memoryId: 4,
-        input: { content: '更新后的用户偏好', kind: 'note' },
-      }),
-    );
-
-    fireEvent.click(within(item).getByRole('button', { name: '删除记忆' }));
-    await waitFor(() => expect(screen.getByText('删除用户记忆？')).toBeInTheDocument());
-    fireEvent.click(screen.getAllByRole('button', { name: '删除记忆' }).at(-1)!);
-    await waitFor(() => expect(state.remove).toHaveBeenCalledWith({ memoryId: 4, confirm: true }));
-
-    fireEvent.click(screen.getByRole('button', { name: '恢复记忆' }));
-    await waitFor(() => expect(state.restore).toHaveBeenCalledWith(5));
-  });
-
-  it('shows memory upkeep results, version diff and undo', async () => {
-    state.versions = [makeVersion({ id: 10, version: 1, kind: 'upkeep', summary: '过期 1 条' })];
-    await renderMemoryPanel();
-
-    fireEvent.click(screen.getByRole('button', { name: '运行整理' }));
-    await waitFor(() => expect(state.upkeep).toHaveBeenCalled());
-    await waitFor(() =>
-      expect(screen.getByText('扫描 4 条 · 过期 1 条 · 合并 1 条 · 生效 2 条')).toBeInTheDocument(),
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: '查看 Diff' }));
-    await waitFor(() => expect(screen.getByText('+ v1 status=expired')).toBeInTheDocument());
-    expect(state.diffVersion).toHaveBeenCalledWith(7, 10);
-
-    fireEvent.click(screen.getByRole('button', { name: '撤销' }));
-    await waitFor(() => expect(state.undo).toHaveBeenCalledWith(10));
-  });
-
-  it('creates a memory in the selected scope', async () => {
-    await renderMemoryPanel();
-    fireEvent.change(screen.getByLabelText('记忆内容'), { target: { value: '新记忆内容' } });
-    fireEvent.change(screen.getByLabelText('记忆类型'), { target: { value: 'core' } });
-    fireEvent.click(screen.getByRole('button', { name: '添加记忆' }));
-    await waitFor(() =>
-      expect(state.create).toHaveBeenCalledWith({
-        scope: 'bot',
-        content: '新记忆内容',
-        kind: 'core',
-      }),
-    );
-  });
-
-  it('renders project, run, session, agent-native and other-engine layers and supports resets', async () => {
-    state.projectVersions = [
-      {
-        id: 1,
-        memory_id: 31,
-        version: 1,
-        mem_type: 'decision',
-        title: '旧版约定',
-        content: 'v1',
-        source: 'manual',
-        source_path: '',
-        created_at: '2026-12-19T00:00:00Z',
-      },
-    ];
-    state.snapshot = makeSnapshot({
-      bot_memories: [
-        makeMemory({ id: 51, scope: 'run', scope_id: 11, content: 'RUN-SCOPE-MEMORY' }),
-      ],
-      project_memories: [
-        {
-          id: 31,
-          owner_type: 'user',
-          owner_id: 0,
-          project_id: 3,
-          project_name: '项目 A',
-          workspace_id: 20,
-          mem_type: 'decision',
-          title: '项目约定',
-          content: 'UNIFIED-PROJECT-CONTENT',
-          source: 'extract',
-          source_path: 'src/a.ts',
-          version: 2,
-          superseded_by: null,
-          pending_review: false,
-          stale_reason: '',
-          status: 'active',
-          deleted_at: null,
-          created_at: '2026-12-20T00:00:00Z',
-          updated_at: '2026-12-20T00:00:00Z',
-        },
-      ],
-      learnings_files: [
-        {
-          workspace_id: 20,
-          workspace_name: '任务工作区',
-          workspace_path: '/tmp/ws',
-          project_id: 3,
-          path: '/tmp/ws/.learnings.generated.md',
-          exists: true,
-          content: '# Project Memory\nLEARNINGS-CONTENT',
-          size: 40,
-          updated_at: '2026-12-20T00:00:00Z',
-        },
-      ],
-      runs: [
-        {
-          run_id: 11,
-          status: 'running',
-          trigger_type: 'bot',
-          trigger_ref: 'task:9',
-          task_id: 9,
-          task_title: '层级任务',
-          task_status: 'running',
-          project_id: 3,
-          project_name: '项目 A',
-          workspace_id: 20,
-          workspace_name: '任务工作区',
-          input_summary: '输入摘要',
-          output_summary: '',
-          error: '',
-          cost_usd: 0.5,
-          input_tokens: 10,
-          output_tokens: 5,
-          created_at: '2026-12-20T00:00:00Z',
-          updated_at: '2026-12-20T00:00:00Z',
-          memory_ids: [51],
-          memories: [makeMemory({ id: 51, scope: 'run', scope_id: 11, content: 'RUN-SCOPE-MEMORY' })],
-          todos: [{ content: '步骤 A', status: 'in_progress' }],
-          steps: [{ agent_task_id: 't1', subject: '子步骤', description: '', status: 'completed' }],
-        },
-      ],
-      sessions: [
-        {
-          workspace_id: 20,
-          workspace_name: '任务工作区',
-          workspace_path: '/tmp/ws',
-          is_main: false,
-          project_id: 3,
-          cli_type: 'niuniu',
-          session_id: 'sess-1',
-          session_status: 'idle',
-          state_dir: '/home/.niuniu-agent/projects/tmp-ws',
-          session_state: {
-            path: '/home/.niuniu-agent/projects/tmp-ws/session-state.json',
-            exists: true,
-            updated_at: '2026-12-20T00:00:00Z',
-            goal: 'COMPACT-GOAL',
-            key_decisions: ['决定一'],
-            open_items: ['待办一'],
-            compactions: 2,
-          },
-          db_snapshots: [
-            {
-              session_id: 'sess-1',
-              last_user_msg: 'DB-LAST-USER-MSG',
-              last_context_tokens: 1234,
-              snapshot_at: '2026-12-20T00:00:00Z',
-            },
-          ],
-          history: [
-            { file: '100-0000.json', at: 1700000000, role: 'user', text: 'HISTORY-TEXT', updated_at: '2026-12-20T00:00:00Z' },
-          ],
-          history_total: 1,
-          snapshots: [
-            { id: 's1', saved_at: '2026-12-20T00:00:00Z', updated_at: '2026-12-20T00:00:00Z', message_count: 3, preview: 'SNAPSHOT-PREVIEW', path: '/tmp/s1.json' },
-          ],
-          snapshots_total: 1,
-          messages: [
-            { id: 'm1', role: 'user', event_type: 'text', content: 'SESSION-MESSAGE-CONTENT', created_at: '2026-12-20T00:00:00Z' },
-          ],
-          messages_total: 1,
-          impression: { path: '/tmp/impression.md', exists: true, content: 'IMPRESSION-CONTENT', updated_at: '2026-12-20T00:00:00Z' },
-          todos: [{ content: 'SESSION-TODO', status: 'pending' }],
-        },
-      ],
-      agent_native: {
-        user_layer: {
-          dir: '/home/.niuniu-agent/memory',
-          exists: true,
-          entries: [
-            {
-              id: 'user-pref',
-              title: '用户偏好',
-              type: 'user',
-              content: 'USER-NATIVE-CONTENT',
-              lifecycle: 'open',
-              status: 'active',
-              layer: 'user',
-              path: '/home/.niuniu-agent/memory/user-pref.md',
-              source: 'memory_save',
-            },
-          ],
-        },
-        project_layers: [
-          {
-            workspace_id: 20,
-            workspace_name: '任务工作区',
-            workspace_path: '/tmp/ws',
-            dir: '/tmp/ws/.niuniu-agent/memory',
-            exists: true,
-            entries: [
-              {
-                id: 'rule',
-                title: 'Native Rule',
-                type: 'gotcha',
-                content: 'PROJECT-NATIVE-CONTENT',
-                lifecycle: 'open',
-                status: 'active',
-                layer: 'project',
-                path: '/tmp/ws/.niuniu-agent/memory/rule.md',
-                source: 'memory_save',
-              },
-            ],
-            impression: { path: '/tmp/impression.md', exists: true, content: 'IMPRESSION-CONTENT', updated_at: '2026-12-20T00:00:00Z' },
-            todos: [],
-          },
-        ],
-      },
-      other_engines: [
-        {
-          engine: 'claude',
-          workspace_id: 20,
-          workspace_name: '任务工作区',
-          workspace_path: '/tmp/ws',
-          path: '/home/.claude/projects/-tmp-ws/memory',
-          dirs: ['/home/.claude/projects/-tmp-ws/memory'],
-          exists: true,
-          entries: [
-            {
-              name: 'claude-topic',
-              title: 'Claude Topic',
-              description: 'OTHER-ENGINE-DESC',
-              content: 'CLAUDE-BODY',
-              path: '/home/.claude/projects/-tmp-ws/memory/claude-topic.md',
-            },
-          ],
-        },
-      ],
-    });
-
-    await renderMemoryPanel();
-
-    // Project layer
-    fireEvent.mouseDown(screen.getByTestId('memory-tab-project'));
-    await waitFor(() => expect(screen.getByText('UNIFIED-PROJECT-CONTENT')).toBeInTheDocument());
-    expect(screen.getByText('项目约定')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '查看内容' }));
-    expect(screen.getByText(/LEARNINGS-CONTENT/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '版本历史' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: '回滚到此版本' })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: '回滚到此版本' }));
-    await waitFor(() => expect(state.rollbackProject).toHaveBeenCalledWith({ id: 31, version: 1 }));
-
-    // Run layer
-    fireEvent.mouseDown(screen.getByTestId('memory-tab-run'));
-    await waitFor(() => expect(screen.getByText(/层级任务/)).toBeInTheDocument());
-    expect(screen.getAllByText(/输入摘要/).length).toBeGreaterThan(0);
-    expect(screen.getByText('RUN-SCOPE-MEMORY')).toBeInTheDocument();
-    expect(screen.getByText('步骤 A')).toBeInTheDocument();
-    expect(screen.getByText('子步骤')).toBeInTheDocument();
-
-    // Session layer + reset
-    fireEvent.mouseDown(screen.getByTestId('memory-tab-session'));
-    await waitFor(() => expect(screen.getByText('COMPACT-GOAL')).toBeInTheDocument());
-    expect(screen.getByText('DB-LAST-USER-MSG')).toBeInTheDocument();
-    expect(screen.getByText('HISTORY-TEXT')).toBeInTheDocument();
-    expect(screen.getByText('SNAPSHOT-PREVIEW')).toBeInTheDocument();
-    expect(screen.getByText('SESSION-MESSAGE-CONTENT')).toBeInTheDocument();
-    expect(screen.getByText('SESSION-TODO')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '清理 Session 记忆' }));
-    await waitFor(() => expect(screen.getByText('确认清理 Session 记忆？')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: '确认清理' }));
-    await waitFor(() =>
-      expect(state.resetLayer).toHaveBeenCalledWith({
-        layer: 'session',
-        target: 'all',
-        workspace_id: 20,
-        confirm: true,
-      }),
-    );
-
-    // Agent native layer + reset
-    fireEvent.mouseDown(screen.getByTestId('memory-tab-agent_native'));
-    await waitFor(() => expect(screen.getByText('USER-NATIVE-CONTENT')).toBeInTheDocument());
-    expect(screen.getByText('PROJECT-NATIVE-CONTENT')).toBeInTheDocument();
-    expect(screen.getByText('IMPRESSION-CONTENT')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '清理项目层' }));
-    await waitFor(() => expect(screen.getByText('确认清理 Agent 原生记忆？')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: '确认清理' }));
-    await waitFor(() =>
-      expect(state.resetLayer).toHaveBeenCalledWith({
-        layer: 'agent_native',
-        target: 'project',
-        workspace_id: 20,
-        confirm: true,
-      }),
-    );
-
-    // Other engine layer (read-only, not included in context)
-    fireEvent.mouseDown(screen.getByTestId('memory-tab-other_engine'));
-    await waitFor(() => expect(screen.getByText('Claude Topic')).toBeInTheDocument());
-    expect(screen.getByText('OTHER-ENGINE-DESC')).toBeInTheDocument();
-    expect(screen.getByText(/未纳入 Niuniu 上下文/)).toBeInTheDocument();
-  });
-});
-
 function makeVersion(overrides: Partial<BotMemoryVersion>): BotMemoryVersion {
   return {
     id: 10,
@@ -564,3 +168,532 @@ function makeVersion(overrides: Partial<BotMemoryVersion>): BotMemoryVersion {
     ...overrides,
   };
 }
+
+function makeOverview(): BotMemoryOverview {
+  const zero = { active: 0, expired: 0, deleted: 0, superseded: 0, total: 0 };
+  return {
+    bot_id: 7,
+    generated_at: '2026-12-26T00:00:00Z',
+    layers: [
+      { key: 'bot', available: true, read_only: false, controllable: false, counts: { ...zero, active: 2, deleted: 1, total: 3 } },
+      { key: 'project', available: true, read_only: false, controllable: false, counts: { ...zero, active: 2, total: 2 } },
+      { key: 'run', available: true, read_only: false, controllable: false, counts: { ...zero, active: 1, total: 1 } },
+      { key: 'session', available: true, read_only: true, controllable: true, counts: { ...zero, active: 4, total: 4 }, storage_paths: ['~/.niuniu-agent/projects/x'] },
+      { key: 'agent_native', available: true, read_only: true, controllable: true, counts: { ...zero, active: 1, expired: 1, total: 2 }, storage_paths: ['~/.niuniu-agent/memory'] },
+      { key: 'other', available: true, read_only: true, controllable: false, counts: { ...zero, active: 2, total: 2 }, storage_paths: ['~/.claude/projects/x/memory'] },
+    ],
+    context: {
+      workspace_id: 100,
+      workspace_name: '主对话',
+      workspace_path: '~/.niuniu/users/1/workspaces/100',
+      is_main: true,
+      project_id: 3,
+      run_id: null,
+      scopes: [],
+      injected_memory_count: 1,
+      injected_memory_ids: [1],
+      session_available: true,
+      agent_native_available: true,
+    },
+    projects: [
+      { project_id: 3, project_name: '项目 A', is_default: true, unified_memory_count: 1, bot_memory_count: 1 },
+      { project_id: 4, project_name: '项目 B', is_default: false, unified_memory_count: 1, bot_memory_count: 0 },
+    ],
+    runs: [
+      {
+        id: 11,
+        task_id: 21,
+        task_title: '任务一',
+        task_status: 'running',
+        project_id: 3,
+        project_name: '项目 A',
+        status: 'running',
+        trigger_type: 'manual',
+        trigger_ref: '',
+        input_summary: '运行一',
+        output_summary: '输出结果',
+        error: '',
+        created_at: '2026-12-26T00:00:00Z',
+        updated_at: '2026-12-26T00:00:00Z',
+        workspace_id: 200,
+        counts: { ...zero, active: 1, total: 1 },
+      },
+    ],
+    workspaces: [
+      { id: 100, name: '主对话', is_main: true },
+      { id: 200, name: '任务工作区', is_main: false, task_title: '任务一', task_id: 21 },
+    ],
+  };
+}
+
+function makeSession(): BotSessionMemory {
+  return {
+    workspace_id: 100,
+    workspace_name: '主对话',
+    workspace_path: '~/.niuniu/users/1/workspaces/100',
+    is_main: true,
+    available: true,
+    storage_path: '~/.niuniu-agent/projects/x',
+    session_state: { summary: '正在处理任务', items: ['保留'] },
+    impression: '用户偏好简洁回复',
+    todos: [
+      { content: '完成面板', status: 'in_progress' },
+      { content: '写测试', status: 'completed' },
+    ],
+    history: [
+      { name: '2026-12-26-a.json', size: 120, updated_at: '2026-12-26T00:00:00Z', preview: '{"message":"archived"}', truncated: false },
+    ],
+    history_total: 1,
+    files: [],
+    updated_at: '2026-12-26T00:00:00Z',
+    counts: { active: 4, expired: 0, deleted: 0, superseded: 0, total: 4 },
+  };
+}
+
+function makeAgent(): BotAgentNativeMemory {
+  return {
+    layers: [
+      {
+        layer: 'user',
+        storage_path: '~/.niuniu-agent/memory',
+        available: true,
+        counts: { active: 1, expired: 0, deleted: 0, superseded: 0, total: 1 },
+        entries: [
+          {
+            id: 'pref',
+            file: 'pref.md',
+            layer: 'user',
+            title: '咖啡偏好',
+            type: 'user',
+            domain: 'preference',
+            tags: ['coffee'],
+            lifecycle: 'open',
+            effective_lifecycle: 'open',
+            active: true,
+            created_at: '2026-12-01T00:00:00Z',
+            updated_at: '2026-12-20T00:00:00Z',
+            content: '用户喜欢美式咖啡',
+            storage_path: '~/.niuniu-agent/memory/pref.md',
+          },
+        ],
+      },
+      {
+        layer: 'project',
+        storage_path: '~/workspace/.niuniu-agent/memory',
+        available: true,
+        counts: { active: 0, expired: 1, deleted: 0, superseded: 0, total: 1 },
+        entries: [
+          {
+            id: 'gotcha',
+            file: 'gotcha.md',
+            layer: 'project',
+            title: '项目坑点',
+            type: 'gotcha',
+            domain: 'environment',
+            tags: [],
+            lifecycle: 'open',
+            effective_lifecycle: 'expired',
+            active: false,
+            expires_at: '2026-01-01T00:00:00Z',
+            updated_at: '2026-12-02T00:00:00Z',
+            content: '旧环境问题',
+            storage_path: '~/workspace/.niuniu-agent/memory/gotcha.md',
+          },
+        ],
+      },
+    ],
+    total: 2,
+    counts: { active: 1, expired: 1, deleted: 0, superseded: 0, total: 2 },
+    read_only: true,
+    controllable: true,
+  };
+}
+
+function makeLocal(): BotLocalMemory {
+  return {
+    workspace_id: 100,
+    workspace_name: '主对话',
+    is_main: true,
+    available: true,
+    sources: [
+      {
+        key: 'claude_auto_memory',
+        storage_path: '~/.claude/projects/x/memory',
+        available: true,
+        included_in_context: false,
+        managed_by_niuniu: false,
+        read_only: true,
+        entry_count: 1,
+        entries: [
+          { name: 'claude-note.md', storage_path: '~/.claude/projects/x/memory/claude-note.md', size: 24, updated_at: '2026-12-26T00:00:00Z', preview: '# note\nclaude auto memory', truncated: false },
+        ],
+      },
+      {
+        key: 'workspace_instructions',
+        storage_path: '~/.niuniu/users/1/workspaces/100',
+        available: true,
+        included_in_context: true,
+        managed_by_niuniu: false,
+        read_only: true,
+        entry_count: 1,
+        entries: [
+          { name: 'CLAUDE.md', storage_path: '~/.niuniu/users/1/workspaces/100/CLAUDE.md', size: 22, updated_at: '2026-12-26T00:00:00Z', preview: '# project instructions', truncated: false },
+        ],
+      },
+    ],
+    total: 2,
+    counts: { active: 2, expired: 0, deleted: 0, superseded: 0, total: 2 },
+  };
+}
+
+function makeProjectContext(): BotProjectMemoryContext {
+  return {
+    project_id: 3,
+    project_name: '项目 A',
+    available: true,
+    workspace_id: 100,
+    workspace_name: '主对话',
+    is_main: true,
+    storage_path: '~/.niuniu/users/1/workspaces/100/.learnings.generated.md',
+    learnings_file: {
+      exists: true,
+      path: '~/.niuniu/users/1/workspaces/100/.learnings.generated.md',
+      size: 36,
+      updated_at: '2026-12-26T00:00:00Z',
+      content: '# Project Memory\n- 发布前先跑测试',
+      truncated: false,
+    },
+  };
+}
+
+function makeProjectMemory(overrides: Partial<Memory>): Memory {
+  return {
+    id: 30,
+    owner_type: 'user',
+    owner_id: 0,
+    project_id: 3,
+    workspace_id: null,
+    mem_type: 'decision',
+    title: '历史决策',
+    content: '内容',
+    source: 'mcp',
+    source_path: '',
+    version: 1,
+    pending_review: false,
+    stale_reason: '',
+    deleted_at: null,
+    created_at: '2026-12-20T00:00:00Z',
+    updated_at: '2026-12-20T00:00:00Z',
+    ...overrides,
+  };
+}
+
+async function renderMemoryPanel() {
+  const { BotMemoryPanel } = await import('./bot-memory-panel');
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <I18nextProvider i18n={i18n}>
+        <BotMemoryPanel botId={7} />
+      </I18nextProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe('BotMemoryPanel layered memory center', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.overview = makeOverview();
+    state.overviewParams = [];
+    state.overviewLoading = false;
+    state.overviewError = false;
+    state.memories = [];
+    state.projectBotMemories = [];
+    state.runMemories = [];
+    state.versions = [];
+    state.listParams = [];
+    state.session = makeSession();
+    state.sessionParams = [];
+    state.agent = makeAgent();
+    state.agentParams = [];
+    state.local = makeLocal();
+    state.localParams = [];
+    state.projectContext = makeProjectContext();
+    state.projectContextParams = [];
+    state.projectMemoryQueries = [];
+    state.projectMemories = {
+      3: [makeProjectMemory({ id: 31, title: '历史决策', content: '统一项目记忆内容' })],
+      4: [makeProjectMemory({ id: 41, project_id: 4, title: '项目 B 记忆', content: '项目 B 内容' })],
+    };
+    state.create.mockReset().mockResolvedValue({ memory: makeMemory({}), deduplicated: false });
+    state.update.mockReset().mockResolvedValue(makeMemory({}));
+    state.remove.mockReset().mockResolvedValue(undefined);
+    state.restore.mockReset().mockResolvedValue(makeMemory({}));
+    state.upkeep.mockReset().mockResolvedValue({
+      changed: true, scanned: 4, expired: 1, merged: 1, restored: 0, active: 2, summary: 'upkeep done',
+    });
+    state.undo.mockReset().mockResolvedValue({
+      changed: true, scanned: 4, expired: 0, merged: 0, restored: 1, active: 3, summary: 'undo done',
+      version: { ...makeVersion({ id: 20, version: 2, kind: 'undo' }) },
+    });
+    state.diffVersion.mockReset().mockResolvedValue({
+      version_id: 10, version: 1, kind: 'upkeep', summary: 'expired=1',
+      diff: '+ v1 status=expired', before_snapshot: [], after_snapshot: [],
+    });
+    state.resetSession.mockReset().mockResolvedValue({
+      workspace_id: 100, targets: ['state', 'impression', 'history', 'todos'], cleared: ['session-state.json'], audit_event_id: 99,
+    });
+    state.deleteAgent.mockReset().mockResolvedValue({ deleted: true, layer: 'user', id: 'pref', audit_event_id: 88 });
+    state.projectList.mockReset();
+    state.projectUpdate.mockReset().mockResolvedValue({});
+    state.projectDelete.mockReset().mockResolvedValue(undefined);
+  });
+
+  it('renders the overview with all six layers, injected summary and injected badge', async () => {
+    state.memories = [makeMemory({ id: 1, content: '偏好简洁回答' })];
+    await renderMemoryPanel();
+
+    expect(screen.getByText('当前上下文已注入 1 条记忆')).toBeInTheDocument();
+    for (const key of ['bot', 'project', 'run', 'session', 'agent_native', 'other']) {
+      expect(screen.getByTestId(`memory-overview-layer-${key}`)).toBeInTheDocument();
+      expect(screen.getByTestId(`memory-layer-${key}`)).toBeInTheDocument();
+    }
+    const botLayer = screen.getByTestId('bot-memory-bot-layer');
+    expect(within(botLayer).getByText('偏好简洁回答')).toBeInTheDocument();
+    expect(within(botLayer).getByTestId('bot-memory-injected-1')).toBeInTheDocument();
+    expect(within(screen.getByTestId('memory-layer-session')).getByText('只读')).toBeInTheDocument();
+  });
+
+  it('collapses and expands layers', async () => {
+    await renderMemoryPanel();
+    const sessionLayer = screen.getByTestId('memory-layer-session');
+    expect(within(sessionLayer).getByTestId('bot-memory-session-layer')).toBeInTheDocument();
+    const header = within(sessionLayer).getAllByRole('button')[0];
+    fireEvent.click(header);
+    await waitFor(() => expect(screen.queryByTestId('bot-memory-session-layer')).not.toBeInTheDocument());
+    fireEvent.click(header);
+    await waitFor(() => expect(screen.getByTestId('bot-memory-session-layer')).toBeInTheDocument());
+  });
+
+  it('shows bot layer memory metadata, search, inactive filter, core protection and management', async () => {
+    state.memories = [
+      makeMemory({ id: 1, content: '偏好简洁回答', confidence: 0.9, source_type: 'user_correction', source_ref: 'msg:1' }),
+      makeMemory({ id: 2, content: '已删除事实', deleted_at: '2026-12-21T00:00:00Z' }),
+      makeMemory({ id: 3, content: '核心身份', kind: 'core' }),
+      makeMemory({ id: 4, scope: 'user', content: '用户偏好' }),
+    ];
+    await renderMemoryPanel();
+    const layer = screen.getByTestId('bot-memory-bot-layer');
+
+    expect(within(layer).getByText('偏好简洁回答')).toBeInTheDocument();
+    expect(within(layer).getByText('置信度 90%')).toBeInTheDocument();
+    expect(within(layer).getByText(/来源: user_correction/)).toBeInTheDocument();
+    expect(within(layer).getByText('已删除')).toBeInTheDocument();
+
+    fireEvent.change(within(layer).getByLabelText('搜索记忆'), { target: { value: '简洁' } });
+    await waitFor(() =>
+      expect(state.listParams.some((p) => p?.q === '简洁')).toBe(true),
+    );
+
+    fireEvent.click(within(layer).getByRole('checkbox'));
+    await waitFor(() =>
+      expect(
+        state.listParams.some(
+          (p) => p?.include_deleted === true && p?.include_inactive === true && p?.include_superseded === true,
+        ),
+      ).toBe(true),
+    );
+
+    // Core memories cannot be edited or deleted.
+    expect(within(layer).getByRole('button', { name: '核心记忆受保护' })).toBeDisabled();
+
+    // User-scope delete needs confirmation.
+    fireEvent.click(within(screen.getByTestId('bot-memory-item-4')).getByRole('button', { name: '删除记忆' }));
+    await waitFor(() => expect(screen.getByText('删除用户记忆？')).toBeInTheDocument());
+    fireEvent.click(screen.getAllByRole('button', { name: '删除记忆' }).at(-1)!);
+    await waitFor(() => expect(state.remove).toHaveBeenCalledWith({ memoryId: 4, confirm: true }));
+
+    fireEvent.click(within(layer).getByRole('button', { name: '恢复记忆' }));
+    await waitFor(() => expect(state.restore).toHaveBeenCalledWith(2));
+
+    // Inline edit dialog.
+    fireEvent.click(within(layer).getAllByRole('button', { name: '编辑记忆' })[0]);
+    await waitFor(() => expect(screen.getByText('编辑记忆')).toBeInTheDocument());
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('记忆内容'), { target: { value: '更新后的记忆' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() =>
+      expect(state.update).toHaveBeenCalledWith({
+        memoryId: 1,
+        content: '更新后的记忆',
+        kind: 'note',
+      }),
+    );
+  });
+
+  it('creates a bot memory in the selected scope', async () => {
+    await renderMemoryPanel();
+    const layer = screen.getByTestId('bot-memory-bot-layer');
+    fireEvent.change(within(layer).getByLabelText('记忆内容'), { target: { value: '新记忆内容' } });
+    fireEvent.change(within(layer).getByLabelText('记忆类型'), { target: { value: 'core' } });
+    fireEvent.click(within(layer).getByRole('button', { name: '添加记忆' }));
+    await waitFor(() =>
+      expect(state.create).toHaveBeenCalledWith({
+        scope: 'bot',
+        content: '新记忆内容',
+        kind: 'core',
+      }),
+    );
+  });
+
+  it('shows memory upkeep results, version diff and undo', async () => {
+    state.versions = [makeVersion({ id: 10, version: 1, kind: 'upkeep', summary: '过期 1 条' })];
+    await renderMemoryPanel();
+    const upkeep = screen.getByTestId('bot-memory-upkeep');
+
+    fireEvent.click(within(upkeep).getByRole('button', { name: '运行整理' }));
+    await waitFor(() => expect(state.upkeep).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(within(upkeep).getByText('扫描 4 条 · 过期 1 条 · 合并 1 条 · 生效 2 条')).toBeInTheDocument(),
+    );
+
+    fireEvent.click(within(upkeep).getByRole('button', { name: '查看 Diff' }));
+    await waitFor(() => expect(within(upkeep).getByText('+ v1 status=expired')).toBeInTheDocument());
+    expect(state.diffVersion).toHaveBeenCalledWith(7, 10);
+
+    fireEvent.click(within(upkeep).getByRole('button', { name: '撤销' }));
+    await waitFor(() => expect(state.undo).toHaveBeenCalledWith(10));
+  });
+
+  it('renders project layer with unified memories, learnings file, search and management', async () => {
+    state.projectBotMemories = [
+      makeMemory({ id: 51, scope: 'project', scope_id: 3, content: 'Bot 项目约定' }),
+    ];
+    await renderMemoryPanel();
+    const layer = screen.getByTestId('bot-memory-project-layer');
+
+    await waitFor(() => expect(state.projectList).toHaveBeenCalledWith(3));
+    expect(await within(layer).findByText('历史决策')).toBeInTheDocument();
+    expect(within(layer).getByText('统一项目记忆内容')).toBeInTheDocument();
+    expect(within(layer).getByText(/发布前先跑测试/)).toBeInTheDocument();
+    expect(within(layer).getByText('Bot 项目约定')).toBeInTheDocument();
+
+    fireEvent.change(within(layer).getByLabelText('搜索项目记忆'), { target: { value: '不存在' } });
+    await waitFor(() => expect(within(layer).queryByText('历史决策')).not.toBeInTheDocument());
+    fireEvent.change(within(layer).getByLabelText('搜索项目记忆'), { target: { value: '' } });
+    await waitFor(() => expect(within(layer).getByText('历史决策')).toBeInTheDocument());
+
+    // Edit unified project memory.
+    fireEvent.click(within(layer).getByRole('button', { name: '编辑项目记忆' }));
+    await waitFor(() => expect(screen.getByText('编辑项目记忆')).toBeInTheDocument());
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('标题'), { target: { value: '新标题' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存修改' }));
+    await waitFor(() =>
+      expect(state.projectUpdate).toHaveBeenCalledWith(31, expect.objectContaining({ title: '新标题' })),
+    );
+
+    // Delete unified project memory with confirmation.
+    fireEvent.click(within(screen.getByTestId('project-memory-item-31')).getByRole('button', { name: '删除记忆' }));
+    await waitFor(() => expect(screen.getByText('删除项目记忆？')).toBeInTheDocument());
+    fireEvent.click(screen.getAllByRole('button', { name: '删除记忆' }).at(-1)!);
+    await waitFor(() => expect(state.projectDelete).toHaveBeenCalledWith(31));
+  });
+
+  it('renders run layer with running context, memories, search and workspace session link', async () => {
+    state.runMemories = [
+      makeMemory({ id: 61, scope: 'run', scope_id: 11, content: 'RUN-INTERMEDIATE-1', kind: 'note' }),
+    ];
+    await renderMemoryPanel();
+    const layer = screen.getByTestId('bot-memory-run-layer');
+
+    expect(within(layer).getByText('运行中')).toBeInTheDocument();
+    expect(within(layer).getByText('任务一')).toBeInTheDocument();
+    expect(within(layer).getByText('输出结果')).toBeInTheDocument();
+    expect(await within(layer).findByText('RUN-INTERMEDIATE-1')).toBeInTheDocument();
+
+    fireEvent.change(within(layer).getByLabelText('搜索 Run 记忆…'), { target: { value: '中间' } });
+    await waitFor(() =>
+      expect(state.listParams.some((p) => p?.scope === 'run' && p?.q === '中间')).toBe(true),
+    );
+
+    fireEvent.click(within(layer).getByRole('button', { name: '查看该 workspace 会话记忆' }));
+    await waitFor(() => expect(state.sessionParams).toContain(200));
+    await waitFor(() =>
+      expect(state.overviewParams.some((p) => (p as { workspace_id?: number } | undefined)?.workspace_id === 200)).toBe(true),
+    );
+  });
+
+  it('renders session layer and resets selected targets with confirmation', async () => {
+    await renderMemoryPanel();
+    const layer = screen.getByTestId('bot-memory-session-layer');
+
+    expect(within(layer).getByText(/正在处理任务/)).toBeInTheDocument();
+    expect(within(layer).getByText('用户偏好简洁回复')).toBeInTheDocument();
+    expect(within(layer).getByText('完成面板')).toBeInTheDocument();
+    expect(within(layer).getByText('进行中')).toBeInTheDocument();
+    expect(within(layer).getByText('2026-12-26-a.json')).toBeInTheDocument();
+
+    fireEvent.click(within(layer).getByRole('button', { name: '重置会话上下文 / 清理' }));
+    await waitFor(() => expect(screen.getByText('清理会话记忆？')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '确认清理' }));
+    await waitFor(() =>
+      expect(state.resetSession).toHaveBeenCalledWith({
+        workspace_id: undefined,
+        targets: ['state', 'impression', 'history', 'todos'],
+        confirm: true,
+      }),
+    );
+  });
+
+  it('renders agent native memory with storage paths, search and controlled delete', async () => {
+    await renderMemoryPanel();
+    const layer = screen.getByTestId('bot-memory-agent-layer');
+
+    expect(within(layer).getByText('user 层（全局）')).toBeInTheDocument();
+    expect(within(layer).getByText('project 层（当前 workspace）')).toBeInTheDocument();
+    expect(within(layer).getByText('咖啡偏好')).toBeInTheDocument();
+    expect(within(layer).getByText('项目坑点')).toBeInTheDocument();
+    expect(within(layer).getAllByText('~/.niuniu-agent/memory').length).toBeGreaterThan(0);
+    expect(within(layer).getByText(/用户喜欢美式咖啡/)).toBeInTheDocument();
+
+    fireEvent.change(within(layer).getByLabelText('搜索 Agent 原生记忆'), { target: { value: '咖啡' } });
+    await waitFor(() => expect(state.agentParams.some((p) => p?.q === '咖啡')).toBe(true));
+
+    fireEvent.click(within(layer).getAllByRole('button', { name: '删除该记忆' })[0]);
+    await waitFor(() => expect(screen.getByText('删除 Agent 原生记忆？')).toBeInTheDocument());
+    expect(within(screen.getByRole('alertdialog')).getByText(/pref\.md/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: '删除该记忆' }).at(-1)!);
+    await waitFor(() =>
+      expect(state.deleteAgent).toHaveBeenCalledWith({
+        workspace_id: undefined,
+        layer: 'user',
+        id: 'pref',
+        confirm: true,
+      }),
+    );
+  });
+
+  it('renders other local memory sources with inclusion markers', async () => {
+    await renderMemoryPanel();
+    const layer = screen.getByTestId('bot-memory-other-layer');
+
+    expect(within(layer).getByText('Claude auto-memory')).toBeInTheDocument();
+    expect(within(layer).getByText('工作区指令文件')).toBeInTheDocument();
+    expect(within(layer).getByText('未纳入当前上下文')).toBeInTheDocument();
+    expect(within(layer).getByText('已纳入上下文')).toBeInTheDocument();
+    expect(within(layer).getByText('claude-note.md')).toBeInTheDocument();
+    expect(within(layer).getByText('CLAUDE.md')).toBeInTheDocument();
+  });
+
+  it('shows loading and error states for the overview', async () => {
+    state.overviewLoading = true;
+    const { unmount } = await renderMemoryPanel();
+    expect(screen.getByText('正在加载分层记忆…')).toBeInTheDocument();
+    unmount();
+
+    state.overviewLoading = false;
+    state.overviewError = true;
+    await renderMemoryPanel();
+    expect(screen.getByText('加载分层记忆失败')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
+  });
+});

@@ -31,41 +31,54 @@ vi.mock('@/lib/hooks/use-bots', () => ({
   useBotPendingAssetVersions: () => ({ data: [] }),
   useBotAuditEvents: () => ({ data: [] }),
   useBotMemories: () => ({ data: railData.memories, isLoading: false }),
-  useBotMemoryLayers: () => ({
+  useBotMemoryVersions: () => ({ data: [] }),
+  useUpdateBotMemory: () => noopMutation(),
+  useBotMemoryOverview: () => ({
     data: {
       bot_id: 1,
-      generated_at: '2026-12-20T00:00:00Z',
-      layers: [],
-      bot_memories: [],
-      project_memories: [],
-      learnings_files: [],
-      runs: [],
-      sessions: [],
-      agent_native: {
-        user_layer: { dir: '', exists: false, entries: [] },
-        project_layers: [],
+      generated_at: '2026-12-26T00:00:00Z',
+      layers: [
+        { key: 'bot', available: true, read_only: false, controllable: false, counts: { active: 0, expired: 0, deleted: 0, superseded: 0, total: 0 } },
+        { key: 'project', available: true, read_only: false, controllable: false, counts: { active: 0, expired: 0, deleted: 0, superseded: 0, total: 0 } },
+        { key: 'run', available: true, read_only: false, controllable: false, counts: { active: 0, expired: 0, deleted: 0, superseded: 0, total: 0 } },
+        { key: 'session', available: true, read_only: true, controllable: true, counts: { active: 0, expired: 0, deleted: 0, superseded: 0, total: 0 } },
+        { key: 'agent_native', available: true, read_only: true, controllable: true, counts: { active: 0, expired: 0, deleted: 0, superseded: 0, total: 0 } },
+        { key: 'other', available: true, read_only: true, controllable: false, counts: { active: 0, expired: 0, deleted: 0, superseded: 0, total: 0 } },
+      ],
+      context: {
+        workspace_id: 100,
+        workspace_name: '主对话',
+        workspace_path: '~/.niuniu/workspaces/100',
+        is_main: true,
+        project_id: null,
+        run_id: null,
+        scopes: [],
+        injected_memory_count: 0,
+        injected_memory_ids: [],
+        session_available: true,
+        agent_native_available: true,
       },
-      other_engines: [],
+      projects: [],
+      runs: [],
+      workspaces: [{ id: 100, name: '主对话', is_main: true }],
     },
     isLoading: false,
-    isFetching: false,
+    isError: false,
     refetch: vi.fn(),
-    dataUpdatedAt: Date.parse('2026-12-20T00:00:00Z'),
+    isFetching: false,
   }),
-  useBotMemoryVersions: () => ({ data: [], refetch: vi.fn() }),
-  useUpdateBotMemory: () => noopMutation(),
-  useResetBotMemoryLayer: () => noopMutation(),
-  useUpdateBotProjectMemory: () => noopMutation(),
-  useDeleteBotProjectMemory: () => noopMutation(),
-  useRestoreBotProjectMemory: () => noopMutation(),
-  useRollbackBotProjectMemory: () => noopMutation(),
+  useBotSessionMemory: () => ({ data: undefined, isLoading: false, isError: false }),
+  useResetBotSessionMemory: () => noopMutation(),
+  useBotAgentNativeMemory: () => ({ data: { query: '', layers: [], total: 0, counts: { active: 0, expired: 0, deleted: 0, superseded: 0, total: 0 }, read_only: true, controllable: true }, isLoading: false, isError: false }),
+  useDeleteBotAgentNativeMemory: () => noopMutation(),
+  useBotLocalMemory: () => ({ data: { is_main: true, available: true, sources: [], total: 0, counts: { active: 0, expired: 0, deleted: 0, superseded: 0, total: 0 } }, isLoading: false, isError: false }),
+  useBotProjectMemoryContext: () => ({ data: undefined, isLoading: false }),
   useCreateBotAsset: () => noopMutation(),
   useUpdateBotAsset: () => noopMutation(),
   useRollbackBotAsset: () => noopMutation(),
   useApproveBotAssetVersion: () => noopMutation(),
   useRejectBotAssetVersion: () => noopMutation(),
   useCreateBotMemory: () => noopMutation(),
-  useUpdateBotMemory: () => noopMutation(),
   useDeleteBotMemory: () => noopMutation(),
   useRestoreBotMemory: () => noopMutation(),
   useRunBotMemoryUpkeep: () => noopMutation(),
@@ -77,6 +90,14 @@ vi.mock('@/lib/hooks/use-bots', () => ({
   useDeleteBotAutomation: () => noopMutation(),
   useSetBotAutomationEnabled: () => noopMutation(),
   useTriggerBotAutomation: () => noopMutation(),
+}));
+
+vi.mock('@/lib/memory-api', () => ({
+  memoryApi: {
+    listForProject: vi.fn().mockResolvedValue([]),
+    update: vi.fn().mockResolvedValue({}),
+    delete: vi.fn().mockResolvedValue(undefined),
+  },
 }));
 
 vi.mock('./bot-form-dialog', () => ({
@@ -152,7 +173,7 @@ describe('BotRightRail', () => {
     renderRail(<BotRightRail bot={bot} isMain />);
 
     fireEvent.click(screen.getByRole('button', { name: '记忆' }));
-    await waitFor(() => expect(screen.getByText('暂无生效记忆。')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('暂无生效的 Bot 记忆。')).toBeInTheDocument());
   });
 
   it('opens the operational asset panel with versions and audit log', async () => {

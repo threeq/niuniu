@@ -41,6 +41,15 @@ import type {
   BotMemoryVersionDiff,
   UpdateBotMemoryInput,
   BotMemoryWriteResponse,
+  BotMemoryHubParams,
+  BotMemoryOverview,
+  BotSessionMemory,
+  BotSessionResetResult,
+  BotAgentNativeMemory,
+  BotLocalMemory,
+  BotProjectMemoryContext,
+  DeleteBotAgentMemoryResult,
+  UpdateBotMemoryInput,
   BotMainOpenResponse,
   BotMainResetResponse,
   BotProject,
@@ -155,6 +164,15 @@ export const botAssetApi = {
     api.get<BotAuditEvent[]>(`/bots/${botId}/audit-events`, { params: { limit } }),
 };
 
+function memoryParams(params?: BotMemoryHubParams) {
+  const query: Record<string, string | number | boolean | undefined> = {};
+  if (params?.workspace_id !== undefined) query.workspace_id = params.workspace_id;
+  if (params?.project_id !== undefined) query.project_id = params.project_id;
+  if (params?.run_id !== undefined) query.run_id = params.run_id;
+  if (params?.q) query.q = params.q;
+  return Object.keys(query).length > 0 ? query : undefined;
+}
+
 export const botMemoryApi = {
   list: (botId: number | string, params?: BotMemoryListParams) => {
     const query: Record<string, string | number | boolean | undefined> = {};
@@ -184,7 +202,7 @@ export const botMemoryApi = {
       body: JSON.stringify(input),
       suppressError: true,
     }),
-  update: (botId: number | string, memoryId: number, input: BotMemoryUpdateInput) =>
+  update: (botId: number | string, memoryId: number, input: UpdateBotMemoryInput) =>
     apiFetch<BotMemory>(`/bots/${botId}/memories/${memoryId}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
@@ -214,6 +232,50 @@ export const botMemoryApi = {
     api.get<BotMemoryVersionDiff>(`/bots/${botId}/memory-versions/${versionId}/diff`),
   undoVersion: (botId: number | string, versionId: number) =>
     api.post<BotMemoryUpkeepResult>(`/bots/${botId}/memory-versions/${versionId}/undo`, {}),
+
+  // Layered memory center (issue #20).
+  overview: (botId: number | string, params?: BotMemoryHubParams) =>
+    api.get<BotMemoryOverview>(`/bots/${botId}/memory/overview`, {
+      params: memoryParams(params),
+    }),
+  session: (botId: number | string, workspaceId?: number) =>
+    api.get<BotSessionMemory>(`/bots/${botId}/memory/session`, {
+      params: workspaceId !== undefined ? { workspace_id: workspaceId } : undefined,
+    }),
+  resetSession: (
+    botId: number | string,
+    input: { workspace_id?: number; targets: string[]; confirm: boolean },
+  ) =>
+    apiFetch<BotSessionResetResult>(`/bots/${botId}/memory/session/reset`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      suppressError: true,
+    }),
+  agentNative: (botId: number | string, params?: BotMemoryHubParams) =>
+    api.get<BotAgentNativeMemory>(`/bots/${botId}/memory/agent-native`, {
+      params: memoryParams(params),
+    }),
+  deleteAgentNative: (
+    botId: number | string,
+    input: { workspace_id?: number; layer: 'user' | 'project'; id: string; confirm: boolean },
+  ) =>
+    apiFetch<DeleteBotAgentMemoryResult>(`/bots/${botId}/memory/agent-native/delete`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      suppressError: true,
+    }),
+  local: (botId: number | string, params?: BotMemoryHubParams) =>
+    api.get<BotLocalMemory>(`/bots/${botId}/memory/local`, {
+      params: memoryParams(params),
+    }),
+  projectContext: (botId: number | string, params?: { project_id?: number; workspace_id?: number }) => {
+    const query: Record<string, string | number | boolean | undefined> = {};
+    if (params?.project_id !== undefined) query.project_id = params.project_id;
+    if (params?.workspace_id !== undefined) query.workspace_id = params.workspace_id;
+    return api.get<BotProjectMemoryContext>(`/bots/${botId}/memory/project`, {
+      params: Object.keys(query).length > 0 ? query : undefined,
+    });
+  },
 };
 
 export const botAutomationApi = {
