@@ -180,6 +180,7 @@ func (s *BotAutomationService) deliverToMainConversation(ctx context.Context, ow
 	if err != nil {
 		return 0, false, 0, err
 	}
+	MarkWorkspaceInputSource(ws.ID, WorkspaceInputSourceAutomation)
 	return ws.ID, queued, queueID, nil
 }
 

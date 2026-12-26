@@ -201,8 +201,10 @@ type CreateBotSkillInput struct {
 	Scope       string
 	ProjectID   *int64
 	EvalCases   []BotAssetEvalCase
+	SourceType  string
 	SourceRef   string
 	Enabled     *bool
+	Meta        BotManagementMeta
 }
 
 type BotSkillFilter struct {
@@ -218,7 +220,9 @@ type UpdateBotSkillInput struct {
 	Summary     string
 	BaseVersion *int64
 	EvalCases   *[]BotAssetEvalCase
+	SourceType  string
 	SourceRef   string
+	Meta        BotManagementMeta
 }
 
 type BotSkillTestInput struct {
@@ -348,13 +352,15 @@ func (s *BotSkillService) CreateSkill(ctx context.Context, owner OwnerRef, botID
 		Scope:       scope,
 		ProjectID:   nullableProjectPtr(projectID),
 		EvalCases:   in.EvalCases,
+		SourceType:  in.SourceType,
 		SourceRef:   in.SourceRef,
+		Meta:        in.Meta,
 	})
 	if err != nil {
 		return BotAssetModifyResult{}, err
 	}
 	if in.Enabled != nil && !*in.Enabled && res.Asset != nil {
-		updated, err := s.SetSkillEnabled(ctx, owner, botID, res.Asset.ID, false)
+		updated, err := s.SetSkillEnabledWithMeta(ctx, owner, botID, res.Asset.ID, false, in.Meta)
 		if err != nil {
 			return res, err
 		}
@@ -388,7 +394,9 @@ func (s *BotSkillService) UpdateSkill(ctx context.Context, owner OwnerRef, botID
 		Summary:     in.Summary,
 		BaseVersion: in.BaseVersion,
 		EvalCases:   in.EvalCases,
+		SourceType:  in.SourceType,
 		SourceRef:   in.SourceRef,
+		Meta:        in.Meta,
 	})
 }
 
@@ -509,6 +517,11 @@ func renderBotSkillTemplate(content string, input map[string]any) string {
 }
 
 func (s *BotSkillService) SetSkillEnabled(ctx context.Context, owner OwnerRef, botID, skillID int64, enabled bool) (store.BotAsset, error) {
+	return s.SetSkillEnabledWithMeta(ctx, owner, botID, skillID, enabled, BotManagementMeta{})
+}
+
+// SetSkillEnabledWithMeta toggles a skill and records the supplied actor/source.
+func (s *BotSkillService) SetSkillEnabledWithMeta(ctx context.Context, owner OwnerRef, botID, skillID int64, enabled bool, meta BotManagementMeta) (store.BotAsset, error) {
 	skill, err := s.getSkillForOwner(ctx, owner, botID, skillID)
 	if err != nil {
 		return store.BotAsset{}, err
@@ -537,8 +550,9 @@ func (s *BotSkillService) SetSkillEnabled(ctx context.Context, owner OwnerRef, b
 		return store.BotAsset{}, err
 	}
 	assetID := skill.ID
-	_, _ = appendBotAuditEvent(ctx, s.assets.q, bot, eventType, BotAssetActorOwner, BotAssetSourceOwnerEdit, "",
-		&assetID, BotAssetKindSkill, skill.Key, skill.CurrentVersion, BotAuditOutcomeAllowed, "",
+	_, _ = appendBotAuditEvent(ctx, s.assets.q, bot, eventType,
+		meta.actor(BotAssetActorOwner), meta.sourceType(BotAssetSourceOwnerEdit),
+		meta.sourceRef(""), &assetID, BotAssetKindSkill, skill.Key, skill.CurrentVersion, BotAuditOutcomeAllowed, "",
 		map[string]any{"enabled": enabled, "status": target})
 	return updated, nil
 }

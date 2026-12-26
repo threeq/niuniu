@@ -760,7 +760,9 @@ func (s *WebhookSourceService) deliver(ctx context.Context, workspaceID int64, t
 	}
 	if _, _, err := d.Deliver(ctx, workspaceID, ws.Path, githubDeliveryText(t), ""); err != nil {
 		slog.Warn("webhook intake: deliver failed", "workspace", workspaceID, "error", err)
+		return
 	}
+	MarkWorkspaceInputSource(workspaceID, WorkspaceInputSourceWebhook)
 }
 
 func (s *WebhookSourceService) recordProvenance(ctx context.Context, issueID int64, t intake.Trigger) {

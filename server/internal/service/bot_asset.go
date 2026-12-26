@@ -168,6 +168,7 @@ type CreateBotAssetInput struct {
 	EvalCases   []BotAssetEvalCase
 	SourceType  string
 	SourceRef   string
+	Meta        BotManagementMeta
 }
 
 // UpdateBotAssetInput updates an asset through the owner-controlled path.
@@ -181,7 +182,9 @@ type UpdateBotAssetInput struct {
 	Summary     string
 	BaseVersion *int64
 	EvalCases   *[]BotAssetEvalCase
+	SourceType  string
 	SourceRef   string
+	Meta        BotManagementMeta
 }
 
 // SelfModifyBotAssetInput is the Bot-initiated self-modification payload. It
@@ -485,15 +488,17 @@ func (s *BotAssetService) CreateOwnerAsset(ctx context.Context, in CreateBotAsse
 	}
 	sourceType := strings.TrimSpace(in.SourceType)
 	if sourceType == "" {
-		sourceType = BotAssetSourceOwnerEdit
+		sourceType = in.Meta.sourceType(BotAssetSourceOwnerEdit)
 	}
 	if !IsValidBotAssetSource(sourceType) {
 		return BotAssetModifyResult{}, ErrBotAssetInvalidSource
 	}
+	actor := in.Meta.actor(BotAssetActorOwner)
+	sourceRef := in.Meta.sourceRef(in.SourceRef)
 	evalStatus, evalResult := s.runAssetEval(ctx, bot, kind, key, in.Content, "", in.EvalCases)
 	if evalStatus == BotAssetEvalStatusFailed {
-		return BotAssetModifyResult{}, s.recordDenied(ctx, bot, BotAuditEventEvalRun, BotAssetActorOwner,
-			sourceType, in.SourceRef, nil, kind, key, 1, "eval failed", ErrBotAssetEvalFailed)
+		return BotAssetModifyResult{}, s.recordDenied(ctx, bot, BotAuditEventEvalRun, actor,
+			sourceType, sourceRef, nil, kind, key, 1, "eval failed", ErrBotAssetEvalFailed)
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -530,9 +535,9 @@ func (s *BotAssetService) CreateOwnerAsset(ctx context.Context, in CreateBotAsse
 		Content:     in.Content,
 		Diff:        computeBotAssetDiff("", in.Content),
 		Summary:     trimAssetSummary(in.SourceRef),
-		Author:      BotAssetActorOwner,
+		Author:      actor,
 		SourceType:  sourceType,
-		SourceRef:   in.SourceRef,
+		SourceRef:   sourceRef,
 		BaseVersion: 0,
 		Status:      BotAssetVersionStatusApplied,
 		EvalStatus:  evalStatus,
@@ -542,7 +547,7 @@ func (s *BotAssetService) CreateOwnerAsset(ctx context.Context, in CreateBotAsse
 		return BotAssetModifyResult{}, err
 	}
 	assetID := asset.ID
-	ev, err := s.appendAudit(ctx, tq, bot, BotAuditEventAssetCreate, BotAssetActorOwner, sourceType, in.SourceRef,
+	ev, err := s.appendAudit(ctx, tq, bot, BotAuditEventAssetCreate, actor, sourceType, sourceRef,
 		&assetID, kind, key, 1, BotAuditOutcomeAllowed, "", map[string]any{"content_bytes": len(in.Content)})
 	if err != nil {
 		return BotAssetModifyResult{}, err
@@ -575,10 +580,18 @@ func (s *BotAssetService) UpdateOwnerAsset(ctx context.Context, in UpdateBotAsse
 	if in.BaseVersion != nil {
 		base = *in.BaseVersion
 	}
+	actor := in.Meta.actor(BotAssetActorOwner)
+	sourceType := in.Meta.sourceType(BotAssetSourceOwnerEdit)
+	if strings.TrimSpace(in.SourceType) != "" {
+		if !IsValidBotAssetSource(in.SourceType) {
+			return BotAssetModifyResult{}, ErrBotAssetInvalidSource
+		}
+		sourceType = strings.TrimSpace(in.SourceType)
+	}
 	assetID := asset.ID
 	if base != asset.CurrentVersion {
-		return BotAssetModifyResult{}, s.recordDenied(ctx, bot, BotAuditEventAssetUpdateDenied, BotAssetActorOwner,
-			BotAssetSourceOwnerEdit, in.SourceRef, &assetID, asset.Kind, asset.Key, asset.CurrentVersion+1,
+		return BotAssetModifyResult{}, s.recordDenied(ctx, bot, BotAuditEventAssetUpdateDenied, actor,
+			sourceType, in.SourceRef, &assetID, asset.Kind, asset.Key, asset.CurrentVersion+1,
 			"version conflict", ErrBotAssetVersionConflict)
 	}
 	evalCasesStr := asset.EvalCases
@@ -604,16 +617,16 @@ func (s *BotAssetService) UpdateOwnerAsset(ctx context.Context, in UpdateBotAsse
 			Content:     in.Content,
 			Diff:        computeBotAssetDiff(asset.Content, in.Content),
 			Summary:     trimAssetSummary(in.Summary),
-			Author:      BotAssetActorOwner,
-			SourceType:  BotAssetSourceOwnerEdit,
+			Author:      actor,
+			SourceType:  sourceType,
 			SourceRef:   in.SourceRef,
 			BaseVersion: base,
 			Status:      BotAssetVersionStatusFailed,
 			EvalStatus:  BotAssetEvalStatusFailed,
 			EvalResult:  evalResult,
 		})
-		return BotAssetModifyResult{}, s.recordDenied(ctx, bot, BotAuditEventAssetUpdateDenied, BotAssetActorOwner,
-			BotAssetSourceOwnerEdit, in.SourceRef, &assetID, asset.Kind, asset.Key, base+1,
+		return BotAssetModifyResult{}, s.recordDenied(ctx, bot, BotAuditEventAssetUpdateDenied, actor,
+			sourceType, in.SourceRef, &assetID, asset.Kind, asset.Key, base+1,
 			"eval failed", ErrBotAssetEvalFailed)
 	}
 	name := asset.Name
@@ -625,7 +638,7 @@ func (s *BotAssetService) UpdateOwnerAsset(ctx context.Context, in UpdateBotAsse
 		description = strings.TrimSpace(*in.Description)
 	}
 	newVersion := base + 1
-	sourceRef := in.SourceRef
+	sourceRef := in.Meta.sourceRef(in.SourceRef)
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -637,8 +650,8 @@ func (s *BotAssetService) UpdateOwnerAsset(ctx context.Context, in UpdateBotAsse
 		Content: in.Content, CurrentVersion: newVersion, ID: asset.ID, CurrentVersion_2: base,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return BotAssetModifyResult{}, s.recordDenied(ctx, bot, BotAuditEventAssetUpdateDenied, BotAssetActorOwner,
-			BotAssetSourceOwnerEdit, sourceRef, &assetID, asset.Kind, asset.Key, newVersion,
+		return BotAssetModifyResult{}, s.recordDenied(ctx, bot, BotAuditEventAssetUpdateDenied, actor,
+			sourceType, sourceRef, &assetID, asset.Kind, asset.Key, newVersion,
 			"version conflict", ErrBotAssetVersionConflict)
 	}
 	if err != nil {
@@ -661,8 +674,8 @@ func (s *BotAssetService) UpdateOwnerAsset(ctx context.Context, in UpdateBotAsse
 		Content:     in.Content,
 		Diff:        computeBotAssetDiff(asset.Content, in.Content),
 		Summary:     trimAssetSummary(in.Summary),
-		Author:      BotAssetActorOwner,
-		SourceType:  BotAssetSourceOwnerEdit,
+		Author:      actor,
+		SourceType:  sourceType,
 		SourceRef:   sourceRef,
 		BaseVersion: base,
 		Status:      BotAssetVersionStatusApplied,
@@ -672,7 +685,7 @@ func (s *BotAssetService) UpdateOwnerAsset(ctx context.Context, in UpdateBotAsse
 	if err != nil {
 		return BotAssetModifyResult{}, err
 	}
-	ev, err := s.appendAudit(ctx, tq, bot, BotAuditEventAssetUpdate, BotAssetActorOwner, BotAssetSourceOwnerEdit, sourceRef,
+	ev, err := s.appendAudit(ctx, tq, bot, BotAuditEventAssetUpdate, actor, sourceType, sourceRef,
 		&assetID, asset.Kind, asset.Key, newVersion, BotAuditOutcomeAllowed, "", map[string]any{
 			"base_version": base, "content_bytes": len(in.Content), "eval_status": evalStatus,
 		})

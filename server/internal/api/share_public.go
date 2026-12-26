@@ -309,6 +309,7 @@ func (h *SharePublicHandler) Chat(c *gin.Context) {
 		InternalError(c, err)
 		return
 	}
+	service.MarkWorkspaceInputSource(resolved.WorkspaceID, service.WorkspaceInputSourceShare)
 	if queued {
 		c.JSON(http.StatusAccepted, gin.H{"status": "queued", "queueId": queueID})
 		return

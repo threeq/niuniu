@@ -287,6 +287,7 @@ func (s *IMBotService) deliverToWorkspace(ctx context.Context, channel store.ImB
 		slog.Warn("imbot: deliver failed", "workspace", wsID, "error", derr)
 		return fmt.Errorf("imbot: deliver to workspace %d: %w", wsID, derr)
 	}
+	MarkWorkspaceInputSource(wsID, WorkspaceInputSourceExternalIM)
 	return nil
 }
 

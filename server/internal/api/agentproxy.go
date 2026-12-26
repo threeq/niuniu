@@ -272,6 +272,7 @@ func (h *AgentProxyHandler) SendMessage(c *gin.Context) {
 		InternalError(c, fmt.Errorf("failed to deliver message: %w", err))
 		return
 	}
+	service.MarkWorkspaceInputSource(workspaceID, service.WorkspaceInputSourceUser)
 	if queued {
 		slog.Info("SendMessage: queued (session busy)", "workspaceID", workspaceID, "queueId", queueID)
 		c.JSON(http.StatusAccepted, gin.H{"status": "queued", "queueId": queueID})

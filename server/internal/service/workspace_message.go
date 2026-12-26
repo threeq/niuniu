@@ -209,6 +209,7 @@ func (s *WorkspaceMessageService) Send(ctx context.Context, senderWorkspaceID in
 	if err != nil {
 		return WorkspaceMessageResult{}, fmt.Errorf("deliver to workspace %d: %w", target.WorkspaceID, err)
 	}
+	MarkWorkspaceInputSource(target.WorkspaceID, WorkspaceInputSourceAgentMessage)
 	return WorkspaceMessageResult{MessageID: messageID, WorkspaceID: target.WorkspaceID, Queued: queued}, nil
 }
 

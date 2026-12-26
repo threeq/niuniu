@@ -817,7 +817,8 @@ func (s *BotPolicyService) botApprovalConsumed(ctx context.Context, bot store.Bo
 		if ev.Outcome != BotAuditOutcomeAllowed {
 			continue
 		}
-		if ev.EventType != BotAuditEventConnectorCall && ev.EventType != BotAuditEventToolCall {
+		if ev.EventType != BotAuditEventConnectorCall && ev.EventType != BotAuditEventToolCall &&
+			ev.EventType != BotAuditEventManagementAction {
 			continue
 		}
 		var details map[string]any

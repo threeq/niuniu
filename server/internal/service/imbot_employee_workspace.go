@@ -138,6 +138,7 @@ func (a *WorkspaceEmployeeAnalyzer) AnalyzeChat(ctx context.Context, scope Emplo
 	if _, _, derr := a.deliverer.Deliver(ctx, ws.ID, ws.Path, prompt, ""); derr != nil {
 		return EmployeeVerdict{}, fmt.Errorf("deliver analysis request: %w", derr)
 	}
+	MarkWorkspaceInputSource(ws.ID, WorkspaceInputSourceExternalIM)
 
 	return a.awaitVerdict(ctx, verdictAbs)
 }
