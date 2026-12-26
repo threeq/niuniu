@@ -116,6 +116,15 @@ func (h *BotHandler) MCPBotCreateTask(c *gin.Context) {
 		writeBotError(c, err)
 		return
 	}
+	if task.WorkspaceID.Valid && h.Assets != nil {
+		src, ref := h.Assets.DeriveWorkspaceSource(c.Request.Context(), ws.ID)
+		if src != "" {
+			if rerr := h.Assets.RecordWorkspaceProvenance(c.Request.Context(), task.WorkspaceID.Int64, src, ref); rerr != nil {
+				writeBotError(c, rerr)
+				return
+			}
+		}
+	}
 	c.JSON(http.StatusCreated, toBotTaskResponse(task))
 }
 

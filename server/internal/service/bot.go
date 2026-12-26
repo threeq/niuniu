@@ -1356,6 +1356,13 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	if source == BotTaskSourceBot || source == BotTaskSourceAutomation {
 		actor = BotAssetActorBot
 	}
+	if task.WorkspaceID.Valid {
+		provenanceSource := BotAssetSourceFromTaskSource(task.Source, task.SourceRef, task.Metadata)
+		if rerr := recordBotWorkspaceProvenance(ctx, s.db, task.WorkspaceID.Int64, provenanceSource, task.SourceRef); rerr != nil {
+			slog.Warn("bot task: record workspace provenance failed",
+				"workspace_id", task.WorkspaceID.Int64, "error", rerr)
+		}
+	}
 	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventTaskCreate, actor, source, in.SourceRef, nil,
 		"task", "", 0, BotAuditOutcomeAllowed, "", map[string]any{
 			"task_id": task.ID, "task_type": task.TaskType, "title": task.Title,

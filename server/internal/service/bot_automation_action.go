@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/niuniu-dev/niuniu/internal/event"
@@ -168,7 +169,19 @@ func (s *BotAutomationService) executeAutomationAction(
 	}
 }
 
-func (s *BotAutomationService) deliverToMainConversation(ctx context.Context, owner OwnerRef, botID int64, message string) (int64, bool, int64, error) {
+func automationTriggerProvenance(run store.BotAutomationRun, in TriggerBotAutomationInput) (string, string) {
+	sourceType := BotAssetSourceFromAutomationTrigger(in.TriggerType, in.EventKind)
+	ref := strings.TrimSpace(in.EventSourceRef)
+	if ref == "" {
+		ref = strings.TrimSpace(in.TriggerRef)
+	}
+	if ref == "" {
+		ref = fmt.Sprintf("automation_run:%d", run.ID)
+	}
+	return sourceType, ref
+}
+
+func (s *BotAutomationService) deliverToMainConversation(ctx context.Context, owner OwnerRef, botID int64, message, sourceType, sourceRef string) (int64, bool, int64, error) {
 	if s.bots == nil || s.mainChat == nil {
 		return 0, false, 0, ErrBotAutomationMainChatUnavailable
 	}
@@ -179,6 +192,9 @@ func (s *BotAutomationService) deliverToMainConversation(ctx context.Context, ow
 	queued, queueID, err := s.mainChat.Deliver(ctx, ws.ID, ws.Path, message, "")
 	if err != nil {
 		return 0, false, 0, err
+	}
+	if rerr := recordBotWorkspaceProvenance(ctx, s.db, ws.ID, sourceType, sourceRef); rerr != nil {
+		slog.Warn("bot automation: record main workspace provenance failed", "workspace_id", ws.ID, "error", rerr)
 	}
 	return ws.ID, queued, queueID, nil
 }
@@ -196,7 +212,8 @@ func (s *BotAutomationService) executeSendMainMessageAction(
 	if strings.TrimSpace(message) == "" {
 		return botAutomationActionResult{}, fmt.Errorf("%w: rendered message is empty", ErrBotAutomationInvalidAction)
 	}
-	wsID, queued, queueID, err := s.deliverToMainConversation(ctx, owner, bot.ID, message)
+	sourceType, sourceRef := automationTriggerProvenance(run, in)
+	wsID, queued, queueID, err := s.deliverToMainConversation(ctx, owner, bot.ID, message, sourceType, sourceRef)
 	if err != nil {
 		return botAutomationActionResult{}, err
 	}
@@ -321,6 +338,7 @@ func (s *BotAutomationService) executeCallSkillAction(
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
 ) (botAutomationActionResult, error) {
+	sourceType, sourceRef := automationTriggerProvenance(run, in)
 	if s.policy != nil {
 		projectID := run.ProjectID
 		if !projectID.Valid {
@@ -328,7 +346,7 @@ func (s *BotAutomationService) executeCallSkillAction(
 		}
 		decision, perr := s.policy.EvaluateSkillCall(ctx, BotSkillCallRequest{
 			Owner: owner, BotID: bot.ID, ProjectID: projectID.Int64, SkillKey: spec.SkillKey,
-			Input: spec.Input, SourceType: BotAssetSourceAutomationFeedback,
+			Input: spec.Input, SourceType: sourceType,
 			TriggerRef: fmt.Sprintf("automation_run:%d", run.ID), RunID: run.ID, Actor: BotAssetActorBot,
 		})
 		if perr != nil {
@@ -352,7 +370,7 @@ func (s *BotAutomationService) executeCallSkillAction(
 		if strings.TrimSpace(rendered) == "" {
 			return botAutomationActionResult{}, fmt.Errorf("%w: skill %q has empty content", ErrBotAutomationInvalidAction, spec.SkillKey)
 		}
-		wsID, queued, queueID, derr := s.deliverToMainConversation(ctx, owner, bot.ID, rendered)
+		wsID, queued, queueID, derr := s.deliverToMainConversation(ctx, owner, bot.ID, rendered, sourceType, sourceRef)
 		if derr != nil {
 			return botAutomationActionResult{}, derr
 		}
@@ -397,7 +415,7 @@ func (s *BotAutomationService) executeCallSkillAction(
 	if strings.TrimSpace(rendered) == "" {
 		return botAutomationActionResult{}, fmt.Errorf("%w: skill %q has empty content", ErrBotAutomationInvalidAction, spec.SkillKey)
 	}
-	wsID, queued, queueID, err := s.deliverToMainConversation(ctx, owner, bot.ID, rendered)
+	wsID, queued, queueID, err := s.deliverToMainConversation(ctx, owner, bot.ID, rendered, sourceType, sourceRef)
 	if err != nil {
 		return botAutomationActionResult{}, err
 	}
@@ -425,10 +443,11 @@ func (s *BotAutomationService) executeCallConnectorAction(
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
 ) (botAutomationActionResult, error) {
+	sourceType, _ := automationTriggerProvenance(run, in)
 	if s.policy != nil {
 		res, perr := s.policy.InvokeConnector(ctx, BotConnectorCallRequest{
 			Owner: owner, BotID: bot.ID, ProjectID: projectID, Connector: spec.Connector,
-			Operation: spec.Operation, Input: spec.Input, SourceType: BotAssetSourceAutomationFeedback,
+			Operation: spec.Operation, Input: spec.Input, SourceType: sourceType,
 			TriggerRef: fmt.Sprintf("automation_run:%d", run.ID), RunID: run.ID,
 			IdempotencyKey: in.IdempotencyKey, Actor: BotAssetActorBot,
 		})
@@ -524,6 +543,7 @@ func (s *BotAutomationService) executeUpdateOpsDraftAction(
 	if summary != "" {
 		patch["summary"] = summary
 	}
+	sourceType := BotAssetSourceFromAutomationTrigger(in.TriggerType, in.EventKind)
 	res, err := s.assets.SelfModify(ctx, SelfModifyBotAssetInput{
 		Context: BotAssetModifyContext{
 			Owner:       owner,
@@ -531,7 +551,7 @@ func (s *BotAutomationService) executeUpdateOpsDraftAction(
 			RunID:       run.ID,
 			TriggerType: in.TriggerType,
 			TriggerRef:  triggerRef,
-			SourceType:  BotAssetSourceAutomationFeedback,
+			SourceType:  sourceType,
 			Verified:    true,
 		},
 		Kind:        spec.AssetKind,
