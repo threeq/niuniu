@@ -1931,6 +1931,46 @@ func registerCheckpointTools(s *server.MCPServer, api *apiClient, wsid string) {
 // until the user decides (default 2h). The shape of the response is the
 // Anthropic-defined contract: {"behavior":"allow","updatedInput":{...}} or
 // {"behavior":"deny","message":"..."}.
+// decodePermissionToolInput normalizes the permission-prompt tool arguments.
+// Claude CLI versions differ on the wire shape: classic builds send tool_input
+// as an object, while newer builds can stringify it (or omit it for no-arg
+// tools). Accept all of these instead of failing every gated tool call.
+func decodePermissionToolInput(args map[string]any) (map[string]any, bool) {
+	raw, present := args["tool_input"]
+	if !present {
+		if alt, ok := args["input"]; ok {
+			raw = alt
+			present = true
+		}
+	}
+	if !present || raw == nil {
+		return map[string]any{}, true
+	}
+	switch v := raw.(type) {
+	case map[string]any:
+		return v, true
+	case string:
+		trimmed := strings.TrimSpace(v)
+		if trimmed == "" {
+			return map[string]any{}, true
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(trimmed), &m); err == nil && m != nil {
+			return m, true
+		}
+		return map[string]any{"raw_input": v}, true
+	default:
+		b, err := json.Marshal(v)
+		if err == nil {
+			var m map[string]any
+			if derr := json.Unmarshal(b, &m); derr == nil && m != nil {
+				return m, true
+			}
+		}
+		return map[string]any{"raw_input": v}, true
+	}
+}
+
 func registerPermissionPromptTool(s *server.MCPServer, api *apiClient) {
 	s.AddTool(
 		mcp.NewTool("niuniu_permission_prompt",
@@ -1950,7 +1990,7 @@ func registerPermissionPromptTool(s *server.MCPServer, api *apiClient) {
 			if errRes != nil {
 				return errRes, nil
 			}
-			toolInput, ok := args["tool_input"].(map[string]any)
+			toolInput, ok := decodePermissionToolInput(args)
 			if !ok {
 				return mcp.NewToolResultError("tool_input is required and must be an object"), nil
 			}

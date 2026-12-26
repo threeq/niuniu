@@ -162,7 +162,7 @@ func TestClaudeAdapter_PermissionArgs(t *testing.T) {
 	if !containsPair(args, "--disallowedTools", "AskUserQuestion") {
 		t.Fatalf("args missing AskUserQuestion disallow: %v", args)
 	}
-	if got := valueForKey(args, "--allowedTools"); got != "Read,Glob,Grep,LS,NotebookRead,TodoRead,Bash" {
+	if got := valueForKey(args, "--allowedTools"); got != "Read,Glob,Grep,LS,NotebookRead,TodoRead,mcp__niuniu__bot_overview,mcp__niuniu__bot_project_progress,mcp__niuniu__bot_project_list,mcp__niuniu__bot_task_list,mcp__niuniu__bot_task_get,mcp__niuniu__bot_task_create,Bash" {
 		t.Fatalf("allowed tools=%q", got)
 	}
 
