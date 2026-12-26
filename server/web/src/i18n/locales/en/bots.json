@@ -223,7 +223,8 @@
     "versionsPlaceholder": "Versions and self-modification logs arrive in Phase 2.",
     "stats": "Statistics",
     "evaluation": "Evaluation",
-    "security": "Security audit"
+    "security": "Security audit",
+    "groupBot": "Bot"
   },
   "overview": {
     "title": "Bot overview",

@@ -77,9 +77,11 @@ interface BotRightRailProps {
   isMain?: boolean;
   currentTask?: BotTask;
   className?: string;
+  /** Render without the outer w-10 rail chrome so it can sit inside a shared right rail. */
+  embedded?: boolean;
 }
 
-export function BotRightRail({ bot, isMain = false, className }: BotRightRailProps) {
+export function BotRightRail({ bot, isMain = false, className, embedded = false }: BotRightRailProps) {
   const { t } = useTranslation('bots');
   const navigate = useNavigate();
   const [panel, setPanel] = useState<RailPanel>(null);
@@ -133,7 +135,9 @@ export function BotRightRail({ bot, isMain = false, className }: BotRightRailPro
     <>
       <div
         className={cn(
-          'flex w-10 shrink-0 flex-col items-center gap-1 border-l border-warm-border bg-warm-muted py-2',
+          embedded
+            ? 'flex flex-col items-center gap-1'
+            : 'flex w-10 shrink-0 flex-col items-center gap-1 border-l border-warm-border bg-warm-muted py-2',
           className,
         )}
         data-testid="bot-right-rail"

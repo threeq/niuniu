@@ -10,9 +10,10 @@ import { Button } from '@/components/ui/button';
 
 interface QuickActionsProps {
   workspace: Workspace;
+  embedded?: boolean;
 }
 
-export function WorkspaceQuickActions({ workspace }: QuickActionsProps) {
+export function WorkspaceQuickActions({ workspace, embedded = false }: QuickActionsProps) {
   const { t } = useTranslation('workspaces');
   const { togglePanel } = useWorkspacePanelStore();
   const [copied, setCopied] = useState(false);
@@ -46,7 +47,13 @@ export function WorkspaceQuickActions({ workspace }: QuickActionsProps) {
   const iconBtn = 'h-8 w-8 rounded-md text-warm-text-muted hover:text-warm-text';
 
   return (
-    <div className="w-10 border-l border-warm-border bg-warm-muted flex flex-col items-center py-2 gap-1 shrink-0">
+    <div
+      className={
+        embedded
+          ? 'flex flex-col items-center gap-1'
+          : 'w-10 border-l border-warm-border bg-warm-muted flex flex-col items-center py-2 gap-1 shrink-0'
+      }
+    >
       {personal ? (
         <Button
           variant="ghost"

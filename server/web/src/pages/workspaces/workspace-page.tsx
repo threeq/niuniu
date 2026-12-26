@@ -78,6 +78,7 @@ function PanelContent({ panelId, workspaceId, workspace, isArchived }: { panelId
 
 export function WorkspacePage({ workspaceId, botContext }: WorkspacePageProps) {
   const { t } = useTranslation('workspaces');
+  const { t: tBots } = useTranslation('bots');
   const { openPanels, isSidebarOpen, togglePanel } = useWorkspacePanelStore();
   const isMobile = useIsMobile();
   const [mobileListOpen, setMobileListOpen] = useState(false);
@@ -305,15 +306,46 @@ export function WorkspacePage({ workspaceId, botContext }: WorkspacePageProps) {
             )}
           </div>
 
-          {!isArchived && !isMobile && !botContext && (
-            <WorkspaceQuickActions workspace={workspace} />
-          )}
-          {botContext && (
-            <BotRightRail
-              bot={botContext.bot}
-              isMain={botContext.isMain}
-              currentTask={botContext.task}
-            />
+          {(!isMobile || botContext) && (
+            <aside
+              className="flex w-10 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-warm-border bg-warm-muted py-2"
+              data-testid="workspace-right-rail"
+            >
+              {!isMobile && !isArchived && (
+                <div
+                  className="flex flex-col items-center gap-1"
+                  role="group"
+                  aria-label={t('sideToolbar.groupSession')}
+                >
+                  <span className="text-[10px] font-medium leading-none text-warm-text-muted">
+                    {t('sideToolbar.groupSession')}
+                  </span>
+                  <WorkspaceQuickActions workspace={workspace} embedded />
+                </div>
+              )}
+              {botContext && (
+                <>
+                  {!isMobile && !isArchived && (
+                    <div className="my-1 h-px w-6 shrink-0 bg-warm-border" aria-hidden="true" />
+                  )}
+                  <div
+                    className="flex flex-col items-center gap-1"
+                    role="group"
+                    aria-label={tBots('rail.groupBot')}
+                  >
+                    <span className="text-[10px] font-medium leading-none text-warm-text-muted">
+                      {tBots('rail.groupBot')}
+                    </span>
+                    <BotRightRail
+                      bot={botContext.bot}
+                      isMain={botContext.isMain}
+                      currentTask={botContext.task}
+                      embedded
+                    />
+                  </div>
+                </>
+              )}
+            </aside>
           )}
         </div>
 
