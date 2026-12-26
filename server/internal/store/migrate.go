@@ -921,6 +921,12 @@ func Migrate(db *sql.DB) {
 // the schema files (CREATE TABLE IF NOT EXISTS) before Migrate runs, so this
 // pass is idempotent on fresh installs and upgrades alike.
 func migrateBots(db *sql.DB) {
+	// Automation approval state machine (waiting_human): persist the pending
+	// approval request id and the resumable workflow context on the run row.
+	addColumnIfNotExists(db, "bot_automation_runs", "approval_request_id", fkType()+" DEFAULT NULL")
+	addColumnIfNotExists(db, "bot_automation_runs", "resume_context", "TEXT NOT NULL DEFAULT '{}'")
+	migrateBotAutomationRunWaitingHuman(db)
+
 	indexes := []string{
 		`CREATE INDEX IF NOT EXISTS idx_bots_owner ON bots(owner_type, owner_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_projects_project ON bot_projects(project_id)`,
@@ -946,6 +952,7 @@ func migrateBots(db *sql.DB) {
 		`CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_bot ON bot_chat_bindings(bot_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_channel ON bot_chat_bindings(channel_id, external_chat_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_connectors_bot ON bot_connectors(bot_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_approval ON bot_automation_runs(approval_request_id)`,
 	}
 	for _, stmt := range indexes {
 		if _, err := execMigration(db, stmt); err != nil {
@@ -1019,6 +1026,40 @@ END`,
 			slog.Warn("bot audit trigger creation failed", "error", err)
 		}
 	}
+}
+
+// migrateBotAutomationRunWaitingHuman admits 'waiting_human' to
+// bot_automation_runs.status so an automation run can suspend on an approval
+// node and be resumed by the IM / ask-user callback. Fresh DBs get the widened
+// CHECK from the schema files; SQLite rebuilds the table from its stored DDL
+// and Postgres swaps the named constraint in place.
+func migrateBotAutomationRunWaitingHuman(db *sql.DB) {
+	const (
+		oldEnum = "('queued','running','success','failed','blocked','skipped','rate_limited','concurrency_limited','budget_exceeded')"
+		newEnum = "('queued','running','waiting_human','success','failed','blocked','skipped','rate_limited','concurrency_limited','budget_exceeded')"
+	)
+	w := Wrap(db)
+	if migrationApplied(w, "allow_bot_automation_run_waiting_human_v1") {
+		return
+	}
+	if Driver == "postgres" {
+		stmts := []string{
+			`ALTER TABLE bot_automation_runs DROP CONSTRAINT IF EXISTS bot_automation_runs_status_check`,
+			`ALTER TABLE bot_automation_runs ADD CONSTRAINT bot_automation_runs_status_check
+				CHECK (status IN ('queued','running','waiting_human','success','failed','blocked','skipped','rate_limited','concurrency_limited','budget_exceeded'))`,
+		}
+		for _, s := range stmts {
+			if _, err := db.Exec(s); err != nil {
+				slog.Warn("migrateBotAutomationRunWaitingHuman (pg): step failed", "error", err)
+				return
+			}
+		}
+	} else if err := rebuildSQLiteWidenCheck(db, "bot_automation_runs", oldEnum, newEnum); err != nil {
+		slog.Warn("migrateBotAutomationRunWaitingHuman (sqlite): rebuild failed", "error", err)
+		return
+	}
+	markMigration(w, "allow_bot_automation_run_waiting_human_v1")
+	slog.Info("migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'")
 }
 
 // migrateModels retrofits the DSH model-window columns onto existing models

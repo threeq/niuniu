@@ -252,6 +252,14 @@ type BotActionSpec struct {
 	CostUSD          float64             `json:"cost_usd,omitempty"`
 	Limits           BotAutomationLimits `json:"limits,omitempty"`
 
+	// OnApprove / OnReject make an approval node resumable: after this action
+	// is approved (send_im_approval) or succeeds (call_connector), OnApprove
+	// continues the workflow; when the approval is rejected, OnApprove is not
+	// run and OnReject (if set) runs instead. A nil OnReject terminates the
+	// workflow as blocked.
+	OnApprove *BotActionSpec `json:"on_approve,omitempty"`
+	OnReject  *BotActionSpec `json:"on_reject,omitempty"`
+
 	MaxRunsPerHour   int     `json:"max_runs_per_hour,omitempty"`
 	MaxRunsPerDay    int     `json:"max_runs_per_day,omitempty"`
 	MaxConcurrency   int     `json:"max_concurrency,omitempty"`
@@ -275,7 +283,22 @@ func ParseBotActionSpec(raw string) (BotActionSpec, error) {
 	return spec, nil
 }
 
+const maxBotActionNestingDepth = 5
+const maxBotActionNodes = 32
+
 func (s *BotActionSpec) normalize() error {
+	nodes := 0
+	return s.normalizeDepth(0, &nodes)
+}
+
+func (s *BotActionSpec) normalizeDepth(depth int, nodes *int) error {
+	if depth > maxBotActionNestingDepth {
+		return fmt.Errorf("%w: on_approve/on_reject nesting is too deep", ErrBotAutomationInvalidAction)
+	}
+	*nodes++
+	if *nodes > maxBotActionNodes {
+		return fmt.Errorf("%w: too many chained actions", ErrBotAutomationInvalidAction)
+	}
 	s.Type = strings.ToLower(strings.TrimSpace(s.Type))
 	switch s.Type {
 	case "create_agent_task", "agent_task":
@@ -406,6 +429,16 @@ func (s *BotActionSpec) normalize() error {
 	s.mergeAliases()
 	if err := s.Limits.normalize(); err != nil {
 		return err
+	}
+	if s.OnApprove != nil {
+		if err := s.OnApprove.normalizeDepth(depth+1, nodes); err != nil {
+			return fmt.Errorf("on_approve: %w", err)
+		}
+	}
+	if s.OnReject != nil {
+		if err := s.OnReject.normalizeDepth(depth+1, nodes); err != nil {
+			return fmt.Errorf("on_reject: %w", err)
+		}
 	}
 	return nil
 }

@@ -69,8 +69,62 @@ type AskUserService struct {
 	// recorded on the linked issue's execution timeline (spec §23.7).
 	execEvents *ExecEventService
 
-	mu      sync.Mutex
-	pending map[int64]chan AskUserResult // requestID → buffered chan(1)
+	mu        sync.Mutex
+	pending   map[int64]chan AskUserResult // requestID → buffered chan(1)
+	listeners []AskUserResolvedListener
+}
+
+// AskUserResolution describes a terminal transition of an ask-user request
+// (answered / timeout / cancelled). It is delivered to registered listeners so
+// workflows suspended on the request (Bot automation approvals) can resume or
+// terminate without polling.
+type AskUserResolution struct {
+	RequestID      int64
+	WorkspaceID    int64
+	OwnerType      string
+	OwnerID        int64
+	Kind           string
+	Status         string // answered | timeout | cancelled
+	DecisionSource string
+	AnswersJSON    string
+	DecidedBy      int64
+}
+
+// AskUserResolvedListener is invoked after a request leaves the pending state.
+// Callbacks run synchronously after the DB transaction commits.
+type AskUserResolvedListener func(ctx context.Context, res AskUserResolution)
+
+// AddResolvedListener registers a listener for terminal ask-user transitions.
+func (s *AskUserService) AddResolvedListener(fn AskUserResolvedListener) {
+	if fn == nil {
+		return
+	}
+	s.mu.Lock()
+	s.listeners = append(s.listeners, fn)
+	s.mu.Unlock()
+}
+
+func (s *AskUserService) notifyResolved(ctx context.Context, res AskUserResolution) {
+	s.mu.Lock()
+	listeners := append([]AskUserResolvedListener(nil), s.listeners...)
+	s.mu.Unlock()
+	for _, fn := range listeners {
+		fn(ctx, res)
+	}
+}
+
+func resolutionFromRequest(req store.AgentAskUserRequest, status, source, answersJSON string, decidedBy int64) AskUserResolution {
+	return AskUserResolution{
+		RequestID:      req.ID,
+		WorkspaceID:    req.WorkspaceID,
+		OwnerType:      req.OwnerType,
+		OwnerID:        req.OwnerID,
+		Kind:           req.Kind,
+		Status:         status,
+		DecisionSource: source,
+		AnswersJSON:    answersJSON,
+		DecidedBy:      decidedBy,
+	}
 }
 
 // SetExecEventService wires the execution-timeline recorder (spec §23.7). Optional.
@@ -306,16 +360,56 @@ func (s *AskUserService) Decide(ctx context.Context, requestID int64, d AskUserD
 	}
 
 	s.publishDecided(req.WorkspaceID, req.OwnerType, req.OwnerID, requestID, "answered", d.UserID, "user")
+	s.notifyResolved(ctx, resolutionFromRequest(req, "answered", "user", string(answersJSON), d.UserID))
 	slog.Info("ask-user: decide done", "requestID", requestID)
 	return nil
 }
 
 // OnStartup runs once at server boot. Pending rows from a previous process
 // are orphaned — channels died with the process — so mark them cancelled.
+// Bot approval requests are DB-backed and survive a restart: their callback
+// lookup does not rely on an in-memory channel, so they stay pending until
+// answered, cancelled or expired.
 func (s *AskUserService) OnStartup(ctx context.Context) error {
 	q := store.New(s.db)
-	_, err := q.CancelAllPendingAskUserRequests(ctx)
-	return err
+	rows, err := q.CancelAllPendingAskUserRequests(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if req, gerr := q.GetAskUserRequest(ctx, row.ID); gerr == nil {
+			s.notifyResolved(ctx, resolutionFromRequest(req, "cancelled", "session_end", "", 0))
+		}
+	}
+	return nil
+}
+
+// ExpirePendingRequests marks every pending request whose expires_at has
+// passed as timeout and notifies listeners. The CAS on the status column makes
+// concurrent callers (blocking Request timers, periodic sweeps) idempotent.
+func (s *AskUserService) ExpirePendingRequests(ctx context.Context, now time.Time) (int, error) {
+	q := store.New(s.db)
+	rows, err := q.ListPendingAskUserRequests(ctx)
+	if err != nil {
+		return 0, err
+	}
+	expired := 0
+	for _, req := range rows {
+		if now.Before(req.ExpiresAt) {
+			continue
+		}
+		n, merr := q.MarkAskUserRequestTimeout(ctx, req.ID)
+		if merr != nil {
+			return expired, merr
+		}
+		if n == 0 {
+			continue
+		}
+		expired++
+		s.publishDecided(req.WorkspaceID, req.OwnerType, req.OwnerID, req.ID, "timeout", 0, "timeout")
+		s.notifyResolved(ctx, resolutionFromRequest(req, "timeout", "timeout", "", 0))
+	}
+	return expired, nil
 }
 
 // CancelByWorkspace cancels all pending ask-user requests for a workspace,
@@ -344,6 +438,9 @@ func (s *AskUserService) CancelByWorkspace(ctx context.Context, workspaceID int6
 			}
 		}
 		s.publishDecided(workspaceID, r.OwnerType, r.OwnerID, r.ID, "cancelled", 0, source)
+		if req, gerr := q.GetAskUserRequest(ctx, r.ID); gerr == nil {
+			s.notifyResolved(ctx, resolutionFromRequest(req, "cancelled", source, "", 0))
+		}
 	}
 	return nil
 }

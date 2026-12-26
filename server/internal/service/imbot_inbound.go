@@ -931,16 +931,17 @@ func (s *IMBotService) handleAskUserCallback(ctx context.Context, channel store.
 	if !ok {
 		return
 	}
-	// Bot automation approval cards live on the Bot main workspace (which has
-	// no project), so they are authorized by channel ownership rather than the
+	// Bot approval cards live on the Bot main workspace (which has no
+	// project), so they are authorized by channel ownership rather than the
 	// chat's project binding.
-	if req.Kind == "bot_automation_approval" {
+	if req.Kind == BotApprovalKindAutomation || req.Kind == BotApprovalKindConnector || req.Kind == BotApprovalKindTool {
 		if channel.OwnerType != req.OwnerType || channel.OwnerID != req.OwnerID {
 			return
 		}
 		d := AskUserDecision{Answers: []AskUserAnswer{{Question: question, Labels: []string{label}}}}
 		if derr := s.askUser.Decide(ctx, reqID, d); derr != nil {
 			if errors.Is(derr, ErrAskUserAlreadyDecided) {
+				AuditDuplicateBotApprovalCallback(ctx, s.q, req, botBindingSourceRef(channel.ID, ev))
 				s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "这个审批刚刚已经处理过了。")
 				return
 			}
@@ -961,6 +962,7 @@ func (s *IMBotService) handleAskUserCallback(ctx context.Context, channel store.
 	d := AskUserDecision{Answers: []AskUserAnswer{{Question: question, Labels: []string{label}}}}
 	if derr := s.askUser.Decide(ctx, reqID, d); derr != nil {
 		if errors.Is(derr, ErrAskUserAlreadyDecided) {
+			AuditDuplicateBotApprovalCallback(ctx, s.q, req, botBindingSourceRef(channel.ID, ev))
 			s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "这个问题刚刚已经回答过了。")
 			return
 		}

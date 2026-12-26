@@ -211,26 +211,28 @@ type BotAutomation struct {
 }
 
 type BotAutomationRun struct {
-	ID             int64         `json:"id"`
-	AutomationID   int64         `json:"automation_id"`
-	BotID          int64         `json:"bot_id"`
-	OwnerType      string        `json:"owner_type"`
-	OwnerID        int64         `json:"owner_id"`
-	ProjectID      sql.NullInt64 `json:"project_id"`
-	TaskID         sql.NullInt64 `json:"task_id"`
-	TriggerType    string        `json:"trigger_type"`
-	TriggerRef     string        `json:"trigger_ref"`
-	IdempotencyKey string        `json:"idempotency_key"`
-	Status         string        `json:"status"`
-	Error          string        `json:"error"`
-	Hint           string        `json:"hint"`
-	CostUsd        float64       `json:"cost_usd"`
-	SourceRef      string        `json:"source_ref"`
-	Details        string        `json:"details"`
-	StartedAt      sql.NullTime  `json:"started_at"`
-	FinishedAt     sql.NullTime  `json:"finished_at"`
-	CreatedAt      time.Time     `json:"created_at"`
-	UpdatedAt      time.Time     `json:"updated_at"`
+	ID                int64         `json:"id"`
+	AutomationID      int64         `json:"automation_id"`
+	BotID             int64         `json:"bot_id"`
+	OwnerType         string        `json:"owner_type"`
+	OwnerID           int64         `json:"owner_id"`
+	ProjectID         sql.NullInt64 `json:"project_id"`
+	TaskID            sql.NullInt64 `json:"task_id"`
+	TriggerType       string        `json:"trigger_type"`
+	TriggerRef        string        `json:"trigger_ref"`
+	IdempotencyKey    string        `json:"idempotency_key"`
+	Status            string        `json:"status"`
+	Error             string        `json:"error"`
+	Hint              string        `json:"hint"`
+	CostUsd           float64       `json:"cost_usd"`
+	SourceRef         string        `json:"source_ref"`
+	Details           string        `json:"details"`
+	ApprovalRequestID sql.NullInt64 `json:"approval_request_id"`
+	ResumeContext     string        `json:"resume_context"`
+	StartedAt         sql.NullTime  `json:"started_at"`
+	FinishedAt        sql.NullTime  `json:"finished_at"`
+	CreatedAt         time.Time     `json:"created_at"`
+	UpdatedAt         time.Time     `json:"updated_at"`
 }
 
 type BotChatBinding struct {

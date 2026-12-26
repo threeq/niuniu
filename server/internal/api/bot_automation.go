@@ -33,26 +33,28 @@ type BotAutomationResponse struct {
 }
 
 type BotAutomationRunResponse struct {
-	ID             int64           `json:"id"`
-	AutomationID   int64           `json:"automation_id"`
-	BotID          int64           `json:"bot_id"`
-	OwnerType      string          `json:"owner_type"`
-	OwnerID        int64           `json:"owner_id"`
-	ProjectID      *int64          `json:"project_id"`
-	TaskID         *int64          `json:"task_id"`
-	TriggerType    string          `json:"trigger_type"`
-	TriggerRef     string          `json:"trigger_ref"`
-	IdempotencyKey string          `json:"idempotency_key"`
-	Status         string          `json:"status"`
-	Error          string          `json:"error"`
-	Hint           string          `json:"hint"`
-	CostUSD        float64         `json:"cost_usd"`
-	SourceRef      string          `json:"source_ref"`
-	Details        json.RawMessage `json:"details"`
-	StartedAt      *time.Time      `json:"started_at"`
-	FinishedAt     *time.Time      `json:"finished_at"`
-	CreatedAt      time.Time       `json:"created_at"`
-	UpdatedAt      time.Time       `json:"updated_at"`
+	ID                int64           `json:"id"`
+	AutomationID      int64           `json:"automation_id"`
+	BotID             int64           `json:"bot_id"`
+	OwnerType         string          `json:"owner_type"`
+	OwnerID           int64           `json:"owner_id"`
+	ProjectID         *int64          `json:"project_id"`
+	TaskID            *int64          `json:"task_id"`
+	TriggerType       string          `json:"trigger_type"`
+	TriggerRef        string          `json:"trigger_ref"`
+	IdempotencyKey    string          `json:"idempotency_key"`
+	Status            string          `json:"status"`
+	Error             string          `json:"error"`
+	Hint              string          `json:"hint"`
+	CostUSD           float64         `json:"cost_usd"`
+	SourceRef         string          `json:"source_ref"`
+	Details           json.RawMessage `json:"details"`
+	ApprovalRequestID *int64          `json:"approval_request_id"`
+	ResumeContext     json.RawMessage `json:"resume_context"`
+	StartedAt         *time.Time      `json:"started_at"`
+	FinishedAt        *time.Time      `json:"finished_at"`
+	CreatedAt         time.Time       `json:"created_at"`
+	UpdatedAt         time.Time       `json:"updated_at"`
 }
 
 type BotAutomationTriggerResponse struct {
@@ -94,26 +96,28 @@ func toBotAutomationResponse(a store.BotAutomation) BotAutomationResponse {
 
 func toBotAutomationRunResponse(r store.BotAutomationRun) BotAutomationRunResponse {
 	return BotAutomationRunResponse{
-		ID:             r.ID,
-		AutomationID:   r.AutomationID,
-		BotID:          r.BotID,
-		OwnerType:      r.OwnerType,
-		OwnerID:        r.OwnerID,
-		ProjectID:      nullableInt64(r.ProjectID),
-		TaskID:         nullableInt64(r.TaskID),
-		TriggerType:    r.TriggerType,
-		TriggerRef:     r.TriggerRef,
-		IdempotencyKey: r.IdempotencyKey,
-		Status:         r.Status,
-		Error:          r.Error,
-		Hint:           r.Hint,
-		CostUSD:        r.CostUsd,
-		SourceRef:      r.SourceRef,
-		Details:        rawJSONSpec(r.Details),
-		StartedAt:      nullableTime(r.StartedAt),
-		FinishedAt:     nullableTime(r.FinishedAt),
-		CreatedAt:      r.CreatedAt,
-		UpdatedAt:      r.UpdatedAt,
+		ID:                r.ID,
+		AutomationID:      r.AutomationID,
+		BotID:             r.BotID,
+		OwnerType:         r.OwnerType,
+		OwnerID:           r.OwnerID,
+		ProjectID:         nullableInt64(r.ProjectID),
+		TaskID:            nullableInt64(r.TaskID),
+		TriggerType:       r.TriggerType,
+		TriggerRef:        r.TriggerRef,
+		IdempotencyKey:    r.IdempotencyKey,
+		Status:            r.Status,
+		Error:             r.Error,
+		Hint:              r.Hint,
+		CostUSD:           r.CostUsd,
+		SourceRef:         r.SourceRef,
+		Details:           rawJSONSpec(r.Details),
+		ApprovalRequestID: nullableInt64(r.ApprovalRequestID),
+		ResumeContext:     rawJSONSpec(r.ResumeContext),
+		StartedAt:         nullableTime(r.StartedAt),
+		FinishedAt:        nullableTime(r.FinishedAt),
+		CreatedAt:         r.CreatedAt,
+		UpdatedAt:         r.UpdatedAt,
 	}
 }
 
@@ -516,7 +520,7 @@ func (h *BotHandler) TriggerAutomation(c *gin.Context) {
 		resp.Task = &task
 	}
 	status := http.StatusOK
-	if !res.Deduplicated && res.Run.Status == service.BotAutomationRunSuccess {
+	if !res.Deduplicated && (res.Run.Status == service.BotAutomationRunSuccess || res.Run.Status == service.BotAutomationRunWaitingHuman) {
 		status = http.StatusCreated
 	}
 	c.JSON(status, resp)

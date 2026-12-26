@@ -18,6 +18,7 @@ import (
 const (
 	BotAutomationRunQueued             = "queued"
 	BotAutomationRunRunning            = "running"
+	BotAutomationRunWaitingHuman       = "waiting_human"
 	BotAutomationRunSuccess            = "success"
 	BotAutomationRunFailed             = "failed"
 	BotAutomationRunBlocked            = "blocked"
@@ -25,6 +26,14 @@ const (
 	BotAutomationRunRateLimited        = "rate_limited"
 	BotAutomationRunConcurrencyLimited = "concurrency_limited"
 	BotAutomationRunBudgetExceeded     = "budget_exceeded"
+)
+
+const (
+	BotAuditEventAutomationApprovalRequested = "automation_approval_requested"
+	BotAuditEventAutomationApprovalDecided   = "automation_approval_decided"
+	BotAuditEventAutomationApprovalTimeout   = "automation_approval_timeout"
+	BotAuditEventAutomationApprovalCancelled = "automation_approval_cancelled"
+	BotAuditEventAutomationApprovalDuplicate = "automation_approval_duplicate"
 )
 
 var (
@@ -96,6 +105,8 @@ type BotAutomationService struct {
 	stop    chan struct{}
 	done    chan struct{}
 	started bool
+
+	sweepInterval time.Duration
 }
 
 func NewBotAutomationService(q *store.Queries, db *sql.DB, bots *BotService) *BotAutomationService {
@@ -134,8 +145,30 @@ func (s *BotAutomationService) SetMainChatDeliverer(d MessageDeliverer) { s.main
 func (s *BotAutomationService) SetIMDeliverer(d BotAutomationIMDeliverer) { s.im = d }
 
 // SetApprovalService wires the ask-user service used to persist IM approval
-// cards and their callback decisions.
-func (s *BotAutomationService) SetApprovalService(a *AskUserService) { s.approvals = a }
+// cards and their callback decisions, and subscribes to its terminal
+// transitions so suspended runs resume or terminate exactly once.
+func (s *BotAutomationService) SetApprovalService(a *AskUserService) {
+	s.approvals = a
+	if a != nil {
+		a.AddResolvedListener(s.handleAskUserResolution)
+	}
+}
+
+// SetApprovalSweepInterval overrides how often waiting runs are reconciled
+// with expired approvals. Primarily for tests; non-positive restores default.
+func (s *BotAutomationService) SetApprovalSweepInterval(d time.Duration) {
+	if d <= 0 {
+		d = 5 * time.Second
+	}
+	s.sweepInterval = d
+}
+
+func (s *BotAutomationService) approvalSweepInterval() time.Duration {
+	if s.sweepInterval > 0 {
+		return s.sweepInterval
+	}
+	return 5 * time.Second
+}
 
 // SetConnectorInvoker wires the executor for call_connector actions.
 func (s *BotAutomationService) SetConnectorInvoker(i BotAutomationConnectorInvoker) { s.connectors = i }
@@ -153,15 +186,20 @@ func (s *BotAutomationService) Start(ctx context.Context) error {
 		return nil
 	}
 	s.started = true
+	s.stop = make(chan struct{})
+	s.done = make(chan struct{})
 	if s.bus != nil {
 		s.ch = s.bus.Subscribe()
-		s.stop = make(chan struct{})
-		s.done = make(chan struct{})
-		go s.loop(s.ch, s.stop, s.done)
 	}
+	ch, stop, done := s.ch, s.stop, s.done
 	s.mu.Unlock()
+	go s.loop(ch, stop, done)
 	if err := s.RegisterAll(ctx); err != nil {
 		return err
+	}
+	// Reconcile runs suspended before a restart (answered / expired / cancelled).
+	if err := s.SweepApprovals(ctx); err != nil {
+		slog.Warn("bot automation: startup approval sweep failed", "error", err)
 	}
 	slog.Info("bot automation: service started")
 	return nil
@@ -175,16 +213,20 @@ func (s *BotAutomationService) Stop() {
 	s.ch, s.stop, s.done = nil, nil, nil
 	s.started = false
 	s.mu.Unlock()
-	if ch == nil {
+	if stop == nil {
 		return
 	}
 	close(stop)
-	s.bus.Unsubscribe(ch)
+	if ch != nil && s.bus != nil {
+		s.bus.Unsubscribe(ch)
+	}
 	<-done
 }
 
 func (s *BotAutomationService) loop(ch chan event.OutputEvent, stop, done chan struct{}) {
 	defer close(done)
+	ticker := time.NewTicker(s.approvalSweepInterval())
+	defer ticker.Stop()
 	for {
 		select {
 		case <-stop:
@@ -194,6 +236,10 @@ func (s *BotAutomationService) loop(ch chan event.OutputEvent, stop, done chan s
 				return
 			}
 			s.HandleEvent(context.Background(), ev)
+		case <-ticker.C:
+			if err := s.SweepApprovals(context.Background()); err != nil {
+				slog.Warn("bot automation: approval sweep failed", "error", err)
+			}
 		}
 	}
 }
@@ -917,7 +963,7 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 		return BotAutomationTriggerResult{Run: run, Deduplicated: true}, nil
 	}
 
-	actionResult, execErr := s.executeAutomationAction(ctx, auto, owner, bot, projectID, run, actionSpec, in)
+	actionResult, execErr := s.executeActionWithChain(ctx, auto, owner, bot, projectID, run, actionSpec, in, 0)
 	if execErr != nil {
 		status := BotAutomationRunFailed
 		hint := ""
@@ -939,6 +985,15 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 		return BotAutomationTriggerResult{Run: finished}, &BotAutomationExecutionError{
 			Run: finished, Hint: hint, Err: execErr,
 		}
+	}
+	if actionResult.Suspension != nil {
+		merged := mergeAutomationDetails(details, actionResult.Details)
+		waiting, werr := s.saveAutomationRunWaiting(ctx, auto, bot, run, actionResult, in, merged)
+		if werr != nil {
+			return BotAutomationTriggerResult{}, werr
+		}
+		s.recordRunTimes(ctx, auto, in.TriggerType, s.now())
+		return BotAutomationTriggerResult{Run: waiting}, nil
 	}
 	for k, v := range actionResult.Details {
 		details[k] = v

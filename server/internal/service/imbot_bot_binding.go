@@ -443,6 +443,7 @@ func (s *IMBotService) handleBotBindingAskUserCallback(ctx context.Context, chan
 	d := AskUserDecision{Answers: []AskUserAnswer{{Question: question, Labels: []string{label}}}}
 	if derr := s.askUser.Decide(ctx, reqID, d); derr != nil {
 		if errors.Is(derr, ErrAskUserAlreadyDecided) {
+			AuditDuplicateBotApprovalCallback(ctx, s.q, req, botBindingSourceRef(channel.ID, ev))
 			s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, "这个审批刚刚已经处理过了。")
 			return
 		}

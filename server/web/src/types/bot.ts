@@ -445,6 +445,7 @@ export interface BotAutomation {
 export type BotAutomationRunStatus =
   | 'queued'
   | 'running'
+  | 'waiting_human'
   | 'success'
   | 'failed'
   | 'blocked'
@@ -470,6 +471,8 @@ export interface BotAutomationRun {
   cost_usd: number;
   source_ref: string;
   details: Record<string, unknown>;
+  approval_request_id?: number | null;
+  resume_context?: Record<string, unknown> | null;
   started_at: string | null;
   finished_at: string | null;
   created_at: string;
