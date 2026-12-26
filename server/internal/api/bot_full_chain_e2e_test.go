@@ -279,7 +279,9 @@ func TestBotE2E_FullChain(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &undo))
 	assert.True(t, undo.Changed)
 	require.NotNil(t, undo.Version)
-	assert.Equal(t, int64(2), undo.Version.Version)
+	// 7 prior writes/updates (v1..v7) + automatic task-result memory (v8)
+	// + upkeep (v9) + undo (v10).
+	assert.Equal(t, int64(10), undo.Version.Version)
 
 	// ------------------------------------------- 4. Self-evolution & rollback
 	owner := service.OwnerRef{Type: "user", ID: 0}

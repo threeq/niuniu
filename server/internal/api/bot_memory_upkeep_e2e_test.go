@@ -76,7 +76,8 @@ func TestBotMemoryUpkeepE2E_VersionsDiffUndoAndDeleteProtection(t *testing.T) {
 	assert.Equal(t, 1, upkeep.Expired)
 	assert.Equal(t, 1, upkeep.Merged)
 	require.NotNil(t, upkeep.Version)
-	assert.Equal(t, int64(1), upkeep.Version.Version)
+	// Three prior memory writes produced write versions v1..v3; upkeep is v4.
+	assert.Equal(t, int64(4), upkeep.Version.Version)
 	assert.Equal(t, service.BotMemoryVersionKindUpkeep, upkeep.Version.Kind)
 	assert.Equal(t, service.BotAssetActorSystem, upkeep.Version.Author)
 	assert.Equal(t, service.BotMemoryUpkeepSource, upkeep.Version.SourceType)
@@ -90,7 +91,7 @@ func TestBotMemoryUpkeepE2E_VersionsDiffUndoAndDeleteProtection(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var versions []api.BotMemoryVersionResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &versions))
-	require.Len(t, versions, 1)
+	require.Len(t, versions, 4)
 	assert.Equal(t, versionID, versions[0].ID)
 
 	w = botReq(t, h, http.MethodGet, base+"/memory-versions/"+itoa(versionID), "")
@@ -130,7 +131,7 @@ func TestBotMemoryUpkeepE2E_VersionsDiffUndoAndDeleteProtection(t *testing.T) {
 	assert.True(t, undo.Changed)
 	assert.Equal(t, 2, undo.Restored)
 	require.NotNil(t, undo.Version)
-	assert.Equal(t, int64(2), undo.Version.Version)
+	assert.Equal(t, int64(5), undo.Version.Version)
 	assert.Equal(t, service.BotMemoryVersionKindUndo, undo.Version.Kind)
 	assert.Equal(t, service.BotAssetActorOwner, undo.Version.Author)
 	assert.Equal(t, service.BotMemoryUpkeepUndoSource, undo.Version.SourceType)
@@ -143,12 +144,12 @@ func TestBotMemoryUpkeepE2E_VersionsDiffUndoAndDeleteProtection(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &active))
 	assert.Len(t, active, 2, "undo restores the superseded duplicate")
 
-	// History is append-only: both versions remain.
+	// History is append-only: write versions, upkeep and undo all remain.
 	w = botReq(t, h, http.MethodGet, base+"/memory-versions", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	versions = nil
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &versions))
-	assert.Len(t, versions, 2)
+	assert.Len(t, versions, 5)
 
 	// Undoing an older version while a newer one exists conflicts.
 	w = botReq(t, h, http.MethodPost, base+"/memory-versions/"+itoa(versionID)+"/undo", "")

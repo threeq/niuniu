@@ -159,42 +159,6 @@ func (q *Queries) DeleteBotMemory(ctx context.Context, id int64) error {
 	return err
 }
 
-const restoreBotMemory = `-- name: RestoreBotMemory :one
-UPDATE bot_memories
-SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, scope, scope_id, kind, content, confidence, source_type, source_ref, credential_ref, version, dedup_key, superseded_by, expires_at, expired_at, last_used_at, deleted_at, created_at, updated_at
-`
-
-func (q *Queries) RestoreBotMemory(ctx context.Context, id int64) (BotMemory, error) {
-	row := q.db.QueryRowContext(ctx, restoreBotMemory, id)
-	var i BotMemory
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.Scope,
-		&i.ScopeID,
-		&i.Kind,
-		&i.Content,
-		&i.Confidence,
-		&i.SourceType,
-		&i.SourceRef,
-		&i.CredentialRef,
-		&i.Version,
-		&i.DedupKey,
-		&i.SupersededBy,
-		&i.ExpiresAt,
-		&i.ExpiredAt,
-		&i.LastUsedAt,
-		&i.DeletedAt,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const expireBotMemory = `-- name: ExpireBotMemory :exec
 UPDATE bot_memories
 SET expired_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
@@ -609,6 +573,42 @@ func (q *Queries) ListBotMemoryVersions(ctx context.Context, arg ListBotMemoryVe
 	return items, nil
 }
 
+const restoreBotMemory = `-- name: RestoreBotMemory :one
+UPDATE bot_memories
+SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING id, bot_id, owner_type, owner_id, scope, scope_id, kind, content, confidence, source_type, source_ref, credential_ref, version, dedup_key, superseded_by, expires_at, expired_at, last_used_at, deleted_at, created_at, updated_at
+`
+
+func (q *Queries) RestoreBotMemory(ctx context.Context, id int64) (BotMemory, error) {
+	row := q.db.QueryRowContext(ctx, restoreBotMemory, id)
+	var i BotMemory
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.Scope,
+		&i.ScopeID,
+		&i.Kind,
+		&i.Content,
+		&i.Confidence,
+		&i.SourceType,
+		&i.SourceRef,
+		&i.CredentialRef,
+		&i.Version,
+		&i.DedupKey,
+		&i.SupersededBy,
+		&i.ExpiresAt,
+		&i.ExpiredAt,
+		&i.LastUsedAt,
+		&i.DeletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const restoreBotMemoryMaintenanceState = `-- name: RestoreBotMemoryMaintenanceState :one
 UPDATE bot_memories
 SET superseded_by = ?, expired_at = ?, updated_at = CURRENT_TIMESTAMP
@@ -624,6 +624,73 @@ type RestoreBotMemoryMaintenanceStateParams struct {
 
 func (q *Queries) RestoreBotMemoryMaintenanceState(ctx context.Context, arg RestoreBotMemoryMaintenanceStateParams) (BotMemory, error) {
 	row := q.db.QueryRowContext(ctx, restoreBotMemoryMaintenanceState, arg.SupersededBy, arg.ExpiredAt, arg.ID)
+	var i BotMemory
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.Scope,
+		&i.ScopeID,
+		&i.Kind,
+		&i.Content,
+		&i.Confidence,
+		&i.SourceType,
+		&i.SourceRef,
+		&i.CredentialRef,
+		&i.Version,
+		&i.DedupKey,
+		&i.SupersededBy,
+		&i.ExpiresAt,
+		&i.ExpiredAt,
+		&i.LastUsedAt,
+		&i.DeletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const restoreBotMemorySnapshot = `-- name: RestoreBotMemorySnapshot :one
+UPDATE bot_memories
+SET kind = ?, content = ?, confidence = ?, source_type = ?, source_ref = ?,
+    credential_ref = ?, dedup_key = ?, expires_at = ?, expired_at = ?,
+    superseded_by = ?, deleted_at = ?,
+    version = version + 1, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING id, bot_id, owner_type, owner_id, scope, scope_id, kind, content, confidence, source_type, source_ref, credential_ref, version, dedup_key, superseded_by, expires_at, expired_at, last_used_at, deleted_at, created_at, updated_at
+`
+
+type RestoreBotMemorySnapshotParams struct {
+	Kind          string        `json:"kind"`
+	Content       string        `json:"content"`
+	Confidence    float64       `json:"confidence"`
+	SourceType    string        `json:"source_type"`
+	SourceRef     string        `json:"source_ref"`
+	CredentialRef string        `json:"credential_ref"`
+	DedupKey      string        `json:"dedup_key"`
+	ExpiresAt     sql.NullTime  `json:"expires_at"`
+	ExpiredAt     sql.NullTime  `json:"expired_at"`
+	SupersededBy  sql.NullInt64 `json:"superseded_by"`
+	DeletedAt     sql.NullTime  `json:"deleted_at"`
+	ID            int64         `json:"id"`
+}
+
+func (q *Queries) RestoreBotMemorySnapshot(ctx context.Context, arg RestoreBotMemorySnapshotParams) (BotMemory, error) {
+	row := q.db.QueryRowContext(ctx, restoreBotMemorySnapshot,
+		arg.Kind,
+		arg.Content,
+		arg.Confidence,
+		arg.SourceType,
+		arg.SourceRef,
+		arg.CredentialRef,
+		arg.DedupKey,
+		arg.ExpiresAt,
+		arg.ExpiredAt,
+		arg.SupersededBy,
+		arg.DeletedAt,
+		arg.ID,
+	)
 	var i BotMemory
 	err := row.Scan(
 		&i.ID,

@@ -95,6 +95,15 @@ SET superseded_by = ?, expired_at = ?, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
 RETURNING *;
 
+-- name: RestoreBotMemorySnapshot :one
+UPDATE bot_memories
+SET kind = ?, content = ?, confidence = ?, source_type = ?, source_ref = ?,
+    credential_ref = ?, dedup_key = ?, expires_at = ?, expired_at = ?,
+    superseded_by = ?, deleted_at = ?,
+    version = version + 1, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING *;
+
 -- name: ListBotMemoryVersions :many
 SELECT * FROM bot_memory_versions
 WHERE bot_id = ? AND owner_type = ? AND owner_id = ?

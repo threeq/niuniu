@@ -325,7 +325,13 @@
     "versionsEmpty": "暫無整理版本。",
     "versionKind": {
       "upkeep": "例行整理",
-      "undo": "撤銷整理"
+      "undo": "撤銷整理",
+      "write": "寫入",
+      "update": "更新",
+      "supersede": "覆蓋",
+      "delete": "刪除",
+      "restore": "恢復",
+      "expire": "過期"
     },
     "viewDiff": "檢視 Diff",
     "hideDiff": "收起 Diff",

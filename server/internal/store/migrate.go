@@ -1061,6 +1061,106 @@ END`,
 			slog.Warn("bot audit trigger creation failed", "error", err)
 		}
 	}
+	migrateBotMemoryVersionKinds(db)
+}
+
+// migrateBotMemoryVersionKinds widens the bot_memory_versions.kind CHECK to
+// admit per-operation versions (write/update/supersede/delete/restore/expire)
+// in addition to upkeep and undo. Dual-driver: Postgres swaps the named CHECK
+// constraint in place; SQLite has no ALTER-CHECK so the table is rebuilt.
+func migrateBotMemoryVersionKinds(db *sql.DB) {
+	if Driver == "postgres" {
+		w := Wrap(db)
+		if migrationApplied(w, "bot_memory_version_kinds_v2") {
+			return
+		}
+		stmts := []string{
+			`ALTER TABLE bot_memory_versions DROP CONSTRAINT IF EXISTS bot_memory_versions_kind_check`,
+			`ALTER TABLE bot_memory_versions ADD CONSTRAINT bot_memory_versions_kind_check
+				CHECK (kind IN ('upkeep','undo','write','update','supersede','delete','restore','expire'))`,
+		}
+		for _, s := range stmts {
+			if _, err := db.Exec(s); err != nil {
+				slog.Warn("migrateBotMemoryVersionKinds (pg): step failed", "error", err)
+				return
+			}
+		}
+		markMigration(w, "bot_memory_version_kinds_v2")
+		return
+	}
+	migrateBotMemoryVersionKindsSQLite(db, Wrap(db))
+}
+
+func migrateBotMemoryVersionKindsSQLite(db *sql.DB, w *DB) {
+	if migrationApplied(w, "bot_memory_version_kinds_v2") {
+		return
+	}
+	var ddl string
+	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='bot_memory_versions'`).Scan(&ddl); err != nil {
+		// Table is created by schema.sql; nothing to retrofit.
+		markMigration(w, "bot_memory_version_kinds_v2")
+		return
+	}
+	if strings.Contains(ddl, "'write'") {
+		markMigration(w, "bot_memory_version_kinds_v2")
+		return
+	}
+	if _, err := db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
+		slog.Warn("migrateBotMemoryVersionKinds (sqlite): disable FK failed", "error", err)
+		return
+	}
+	defer db.Exec(`PRAGMA foreign_keys = ON`) //nolint:errcheck
+
+	tx, err := db.Begin()
+	if err != nil {
+		slog.Warn("migrateBotMemoryVersionKinds (sqlite): begin tx failed", "error", err)
+		return
+	}
+	stmts := []string{
+		`CREATE TABLE bot_memory_versions_v2_new (
+			id              INTEGER PRIMARY KEY AUTOINCREMENT,
+			bot_id          INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+			owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+			owner_id        INTEGER NOT NULL DEFAULT 0,
+			version         INTEGER NOT NULL DEFAULT 1,
+			kind            TEXT NOT NULL DEFAULT 'upkeep' CHECK (kind IN ('upkeep','undo','write','update','supersede','delete','restore','expire')),
+			summary         TEXT NOT NULL DEFAULT '',
+			diff            TEXT NOT NULL DEFAULT '',
+			before_snapshot TEXT NOT NULL DEFAULT '[]',
+			after_snapshot  TEXT NOT NULL DEFAULT '[]',
+			author          TEXT NOT NULL DEFAULT 'system' CHECK (author IN ('bot','owner','system')),
+			source_type     TEXT NOT NULL DEFAULT 'memory_upkeep',
+			source_ref      TEXT NOT NULL DEFAULT '',
+			base_version    INTEGER NOT NULL DEFAULT 0,
+			status          TEXT NOT NULL DEFAULT 'applied' CHECK (status IN ('applied','failed')),
+			created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE(bot_id, version)
+		)`,
+		`INSERT INTO bot_memory_versions_v2_new
+			(id, bot_id, owner_type, owner_id, version, kind, summary, diff,
+			 before_snapshot, after_snapshot, author, source_type, source_ref,
+			 base_version, status, created_at)
+			SELECT id, bot_id, owner_type, owner_id, version, kind, summary, diff,
+			       before_snapshot, after_snapshot, author, source_type, source_ref,
+			       base_version, status, created_at
+			FROM bot_memory_versions`,
+		`DROP TABLE bot_memory_versions`,
+		`ALTER TABLE bot_memory_versions_v2_new RENAME TO bot_memory_versions`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_memory_versions_bot ON bot_memory_versions(bot_id, created_at DESC)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := tx.Exec(stmt); err != nil {
+			_ = tx.Rollback()
+			slog.Warn("migrateBotMemoryVersionKinds (sqlite): step failed", "error", err)
+			return
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		slog.Warn("migrateBotMemoryVersionKinds (sqlite): commit failed", "error", err)
+		return
+	}
+	markMigration(w, "bot_memory_version_kinds_v2")
+	slog.Info("migrateBotMemoryVersionKinds: bot_memory_versions.kind CHECK widened")
 }
 
 // migrateBotAutomationRunWaitingHuman admits 'waiting_human' to

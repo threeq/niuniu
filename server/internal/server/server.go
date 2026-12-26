@@ -533,6 +533,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botMemorySvc = service.NewBotMemoryService(s.queries, db)
 	s.botMemoryAutoSvc = service.NewBotMemoryAutoCapture(s.botMemorySvc)
 	s.botSvc.SetMemoryAuto(s.botMemoryAutoSvc)
+	if s.cfg.AI.AnthropicAPIKey != "" || os.Getenv("ANTHROPIC_API_KEY") != "" || os.Getenv("NIUNIU_BOT_MEMORY_LLM_ENDPOINT") != "" {
+		s.botMemorySvc.SetUpkeepLLM(service.NewAnthropicBotMemoryUpkeepLLM(s.cfg.AI.AnthropicAPIKey, "", ""))
+	}
 	s.botAssetSvc = service.NewBotAssetService(s.queries, db)
 	s.botConnectorSvc = service.NewBotConnectorService(s.queries, db)
 	s.botSkillSvc = service.NewBotSkillService(s.botAssetSvc)
