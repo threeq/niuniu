@@ -16,6 +16,20 @@ const (
 
 var defaultSafeTools = []string{"Read", "Glob", "Grep", "LS", "NotebookRead", "TodoRead"}
 
+// botMcpSafeTools are owner-scoped, server-side validated Bot MCP tools the
+// main conversation is allowed to call directly (design 2026-12-23 §4.2:
+// answering, inspecting and creating formal Bot tasks). They never touch the
+// host filesystem or execute commands; the server still resolves the Bot/Owner
+// from the MCP workspace token and applies project resolution and audit.
+var botMcpSafeTools = []string{
+	"mcp__niuniu__bot_overview",
+	"mcp__niuniu__bot_project_progress",
+	"mcp__niuniu__bot_project_list",
+	"mcp__niuniu__bot_task_list",
+	"mcp__niuniu__bot_task_get",
+	"mcp__niuniu__bot_task_create",
+}
+
 func (ClaudeAdapter) ProcessMode() ProcessMode { return ProcessLongRunning }
 
 func (CodexAdapter) ProcessMode() ProcessMode { return ProcessOneShot }
@@ -227,7 +241,11 @@ func BuildClaudePermissionArgs(mode string, userAllowedCSV string, mcpAvailable 
 		out = append(out, "--disallowedTools", "AskUserQuestion")
 	}
 	if cliMode != "bypassPermissions" {
-		if merged := MergeAllowedTools(defaultSafeTools, userAllowedCSV); merged != "" {
+		safe := defaultSafeTools
+		if mcpAvailable {
+			safe = append(append([]string{}, defaultSafeTools...), botMcpSafeTools...)
+		}
+		if merged := MergeAllowedTools(safe, userAllowedCSV); merged != "" {
 			out = append(out, "--allowedTools", merged)
 		}
 	}
