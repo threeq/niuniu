@@ -17,7 +17,9 @@ import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
@@ -45,6 +47,8 @@ import {
 import { BOT_TEMPLATES, botTemplateById, type BotTemplateId } from '@/lib/bot-utils';
 import { CLI_TYPES, isCliType, type CliType } from '@/lib/cli-types';
 import { parseBotSettings, type Bot, type BotStatus } from '@/types/bot';
+import { api } from '@/lib/api';
+import type { EnvProvider } from '@/types/api';
 
 interface BotFormDialogProps {
   open: boolean;
@@ -78,7 +82,8 @@ export function BotFormDialog({
   const [description, setDescription] = useState('');
   const [template, setTemplate] = useState<BotTemplateId>(initialTemplate);
   const [cliType, setCliType] = useState<CliType>(DEFAULT_CLI);
-  const [model, setModel] = useState('');
+  const [providerBinding, setProviderBinding] = useState('0');
+  const [providers, setProviders] = useState<EnvProvider[]>([]);
   const [soul, setSoul] = useState('');
   const [status, setStatus] = useState<BotStatus>('active');
   const [selectedProjects, setSelectedProjects] = useState<number[]>([]);
@@ -96,7 +101,9 @@ export function BotFormDialog({
       setDescription(bot.description ?? '');
       setTemplate(templateId.id);
       setCliType(isCliType(settings.cli_type ?? '') ? (settings.cli_type as CliType) : DEFAULT_CLI);
-      setModel(settings.model ?? '');
+      const groupName = typeof settings.env_provider_group === 'string' ? settings.env_provider_group.trim() : '';
+      const providerId = typeof settings.env_provider_id === 'number' ? settings.env_provider_id : 0;
+      setProviderBinding(groupName ? `g:${groupName}` : providerId > 0 ? `p:${providerId}` : '0');
       setSoul(settings.soul ?? '');
       setStatus(bot.status ?? 'active');
       setDefaultProjectId(bot.default_project_id ?? null);
@@ -107,7 +114,7 @@ export function BotFormDialog({
       setDescription('');
       setTemplate(tpl.id);
       setCliType(isCliType(tpl.defaultCliType) ? (tpl.defaultCliType as CliType) : DEFAULT_CLI);
-      setModel('');
+      setProviderBinding('0');
       setSoul(t(`form.templates.${tpl.id}.soul`));
       setStatus('active');
       setSelectedProjects([]);
@@ -115,6 +122,30 @@ export function BotFormDialog({
       setSoulTouched(false);
     }
   }, [open, bot, initialTemplate, t]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    api
+      .listEnvProviders()
+      .then((list) => {
+        if (!cancelled) setProviders(list ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setProviders([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const namedGroups = useMemo(
+    () =>
+      [...new Set(providers.map((p) => p.group_name).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b, 'zh-Hans-CN'),
+      ),
+    [providers],
+  );
 
   useEffect(() => {
     if (!open || !bot || !linkedProjects) return;
@@ -152,11 +183,17 @@ export function BotFormDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || busy) return;
+    const baseSettings = bot ? parseBotSettings(bot.settings) : {};
+    const providerFields = providerBinding.startsWith('g:')
+      ? { env_provider_id: null, env_provider_group: providerBinding.slice(2) }
+      : providerBinding.startsWith('p:')
+        ? { env_provider_id: Number(providerBinding.slice(2)), env_provider_group: '' }
+        : { env_provider_id: null, env_provider_group: '' };
     const settings = {
-      ...(bot ? parseBotSettings(bot.settings) : {}),
+      ...baseSettings,
       template,
       cli_type: cliType,
-      model: model.trim(),
+      ...providerFields,
       soul: soul.trim(),
     };
     setSaving(true);
@@ -289,12 +326,38 @@ export function BotFormDialog({
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="bot-model">{t('form.model')}</Label>
-                <Input
-                  id="bot-model"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder={t('form.modelPlaceholder')}
-                />
+                <Select value={providerBinding} onValueChange={setProviderBinding}>
+                  <SelectTrigger id="bot-model">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="0">{t('form.providerNone')}</SelectItem>
+                    {namedGroups.length > 0 && (
+                      <SelectGroup>
+                        <SelectLabel>{t('form.providerGroups')}</SelectLabel>
+                        {namedGroups.map((group) => (
+                          <SelectItem key={`g:${group}`} value={`g:${group}`}>
+                            {t('form.providerGroupLabel', { group })}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    )}
+                    <SelectGroup>
+                      <SelectLabel>{t('form.providerSingles')}</SelectLabel>
+                      {providers.map((p) => (
+                        <SelectItem key={p.id} value={`p:${p.id}`}>
+                          {p.name}
+                          {p.model ? ` · ${p.model}` : ''}
+                          {!p.enabled ? t('form.providerDisabled') : ''}
+                          {p.cooldown_until && new Date(p.cooldown_until).getTime() > Date.now()
+                            ? t('form.providerLimited')
+                            : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">{t('form.providerHint')}</p>
               </div>
             </div>
 
