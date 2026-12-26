@@ -296,6 +296,7 @@ func (s *Server) setupRoutes() {
 		mcpGroup.POST("/workspaces/:id/bot/tasks", s.botHandler.MCPBotCreateTask)
 		mcpGroup.GET("/workspaces/:id/bot/tasks", s.botHandler.MCPBotListTasks)
 		mcpGroup.GET("/workspaces/:id/bot/tasks/:taskId", s.botHandler.MCPBotGetTask)
+		mcpGroup.POST("/workspaces/:id/bot/tasks/:taskId/start", s.botHandler.MCPBotStartTask)
 		mcpGroup.GET("/workspaces/:id/bot/projects", s.botHandler.MCPBotListProjects)
 		// One-call Bot overview + per-project progress (token-efficient main chat).
 		mcpGroup.GET("/workspaces/:id/bot/overview", s.botHandler.MCPBotOverview)
@@ -763,6 +764,7 @@ func (s *Server) setupRoutes() {
 		bots.DELETE("/:id/bindings/:bindingId", s.botHandler.DeleteBinding)
 		bots.GET("/:id/tasks", s.botHandler.ListTasks)
 		bots.POST("/:id/tasks", s.botHandler.CreateTask)
+		bots.POST("/:id/tasks/:taskId/start", s.botHandler.StartTask)
 		bots.GET("/:id/tasks/:taskId", s.botHandler.GetTask)
 		bots.PATCH("/:id/tasks/:taskId", s.botHandler.UpdateTask)
 		bots.DELETE("/:id/tasks/:taskId", s.botHandler.DeleteTask)

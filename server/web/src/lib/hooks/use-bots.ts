@@ -212,6 +212,20 @@ export function useUpdateBotTask(botId: number | string, taskId: number | string
   });
 }
 
+export function useStartBotTask(botId: number | string, taskId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => botApi.startTask(botId, taskId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bot-tasks', String(botId)] });
+      qc.invalidateQueries({ queryKey: ['bot-task', String(botId), String(taskId)] });
+      qc.invalidateQueries({ queryKey: ['bot-runs', String(botId)] });
+      qc.invalidateQueries({ queryKey: BOTS_KEY });
+      qc.invalidateQueries({ queryKey: ['workspaces'] });
+    },
+  });
+}
+
 export function useArchiveBotTask(botId: number | string) {
   const qc = useQueryClient();
   return useMutation({

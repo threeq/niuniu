@@ -110,6 +110,27 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 	)
 
 	s.AddTool(
+		mcp.NewTool("bot_task_start",
+			mcp.WithDescription("Start an Agent task: creates a BotRun, launches the task workspace agent with the task title/description/instructions, "+
+				"and moves the task + run to running. Use this after bot_task_create (or for any queued/failed/done Agent task) so the task actually executes. "+
+				"Terminal tasks are manual-only and cannot be auto-started. Returns the updated task and run."),
+			mcp.WithNumber("task_id", mcp.Description("Bot task id to start"), mcp.Required()),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			args := req.GetArguments()
+			raw, ok := args["task_id"].(float64)
+			if !ok || raw <= 0 {
+				return mcp.NewToolResultError("task_id is required"), nil
+			}
+			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/start", map[string]any{})
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			return mcp.NewToolResultText(string(data)), nil
+		},
+	)
+
+	s.AddTool(
 		mcp.NewTool("bot_task_get",
 			mcp.WithDescription("Get one formal Bot task by id, including its project, workspace, status and metadata."),
 			mcp.WithNumber("task_id", mcp.Description("Bot task id"), mcp.Required()),

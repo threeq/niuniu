@@ -86,6 +86,9 @@ var (
 	ErrBotMainWorkspaceUnavailable = errors.New("bot main workspace provisioning is unavailable")
 	ErrBotMainWorkspaceManaged     = errors.New("bot main workspace is managed automatically")
 	ErrBotTaskMainChatOnly         = errors.New("bot task creation is only available in the bot main conversation")
+	ErrBotTaskAlreadyRunning       = errors.New("bot task is already running")
+	ErrBotTaskArchived             = errors.New("bot task is archived")
+	ErrBotTaskStartUnavailable     = errors.New("bot task agent runner is unavailable")
 )
 
 // ProjectResolution is the outcome of applying the Bot project resolution
@@ -131,10 +134,14 @@ type BotService struct {
 	workspaces *WorkspaceService
 	dataDir    string
 	notifier   BotTaskNotifier
+	deliverer  MessageDeliverer
 }
 
 // SetTaskNotifier wires the optional IM/task progress notifier.
 func (s *BotService) SetTaskNotifier(n BotTaskNotifier) { s.notifier = n }
+
+// SetMessageDeliverer wires the agent delivery path used to start Agent tasks.
+func (s *BotService) SetMessageDeliverer(d MessageDeliverer) { s.deliverer = d }
 
 func NewBotService(q *store.Queries, db *sql.DB, authz *Authz) *BotService {
 	return &BotService{q: q, db: store.Wrap(db), authz: authz}

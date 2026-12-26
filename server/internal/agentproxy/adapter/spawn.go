@@ -28,6 +28,7 @@ var botMcpSafeTools = []string{
 	"mcp__niuniu__bot_task_list",
 	"mcp__niuniu__bot_task_get",
 	"mcp__niuniu__bot_task_create",
+	"mcp__niuniu__bot_task_start",
 }
 
 func (ClaudeAdapter) ProcessMode() ProcessMode { return ProcessLongRunning }
