@@ -16,6 +16,7 @@
     "filterType": "Filter by type",
     "filterStatus": "Filter by status",
     "filterAll": "All",
+    "filterAllCount": "All ({{count}})",
     "filterStatusAll": "All statuses",
     "newTask": "New task",
     "openBot": "Open bot",

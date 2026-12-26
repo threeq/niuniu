@@ -325,12 +325,6 @@ function BotSidebarItem({
       {expanded && (
         <div className="mt-1 flex flex-col gap-1">
           <div className="ml-3 flex flex-col gap-1 border-l border-warm-border pl-2.5">
-            <div className="flex items-center px-1.5">
-              <span className="text-[11px] font-medium text-muted-foreground">
-                {t('sidebar.tasks', { count: totalTasks })}
-              </span>
-            </div>
-
             <div className="flex items-center gap-1 px-1.5">
               <div
                 className="flex min-w-0 flex-1 items-center gap-0.5"
@@ -345,7 +339,9 @@ function BotSidebarItem({
                     aria-pressed={typeFilter === type}
                     className={filterButtonClass(typeFilter === type)}
                   >
-                    {type === 'all' ? t('sidebar.filterAll') : t(`status.type.${type}`)}
+                    {type === 'all'
+                      ? t('sidebar.filterAllCount', { count: totalTasks })
+                      : t(`status.type.${type}`)}
                   </button>
                 ))}
               </div>

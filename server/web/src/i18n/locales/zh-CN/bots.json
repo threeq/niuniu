@@ -16,6 +16,7 @@
     "filterType": "按类型筛选",
     "filterStatus": "按状态筛选",
     "filterAll": "全部",
+    "filterAllCount": "全部 ({{count}})",
     "filterStatusAll": "全部状态",
     "newTask": "新建任务",
     "openBot": "打开 Bot",
