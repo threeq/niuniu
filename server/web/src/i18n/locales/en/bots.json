@@ -214,6 +214,8 @@
     "overview": "Bot overview",
     "tasks": "Tasks",
     "memory": "Memory",
+    "schedules": "Scheduled tasks",
+    "schedulesDesc": "Unified view of Bot automations, workspace schedules, managed tasks, Agent-native schedules and project/system jobs.",
     "automation": "Automation",
     "connections": "Connections",
     "runs": "Run history",

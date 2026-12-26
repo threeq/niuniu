@@ -214,6 +214,8 @@
     "overview": "Bot 概览",
     "tasks": "任务",
     "memory": "记忆",
+    "schedules": "定时任务",
+    "schedulesDesc": "统一查看 Bot 自动化、工作区日程、托管任务、Agent 原生定时任务与项目/系统计划。",
     "automation": "自动化",
     "connections": "连接",
     "runs": "运行记录",

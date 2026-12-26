@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import { Bot as BotIcon, FolderTree, GitCompareArrows, CircleDot, Archive, Sparkles, Pin, Presentation, Clapperboard, Loader2, Library, Search, Share2, PanelLeftOpen } from 'lucide-react';
+import { AlarmClock, Bot as BotIcon, FolderTree, GitCompareArrows, CircleDot, Archive, Sparkles, Pin, Presentation, Clapperboard, Loader2, Library, Search, Share2, PanelLeftOpen } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { useWorkspacePanelStore, type PanelId } from '@/stores/workspace-panel-store';
@@ -35,6 +35,7 @@ const allPanelButtons: { id: PanelId; icon: React.ComponentType<{ className?: st
   { id: 'issue', icon: CircleDot, i18nKey: 'toolbar.panels.issue' },
   { id: 'pinned', icon: Pin, i18nKey: 'toolbar.panels.pinned' },
   { id: 'kbs', icon: Library, i18nKey: 'toolbar.panels.kbs' },
+  { id: 'schedules', icon: AlarmClock, i18nKey: 'toolbar.panels.schedules' },
 ];
 
 export function WorkspaceToolbar({ workspace, onOpenSearch, onOpenWorkspaceList }: WorkspaceToolbarProps) {

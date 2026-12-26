@@ -175,6 +175,57 @@ func (s *Scheduler) Stop() {
 	slog.Info("scheduler: stopped")
 }
 
+// IsWorkspaceScheduleRegistered reports whether scheduleID currently has a
+// live cron entry or one-shot timer on this scheduler.
+func (s *Scheduler) IsWorkspaceScheduleRegistered(scheduleID int64) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.entries[scheduleID]; ok {
+		return true
+	}
+	_, ok := s.timers[scheduleID]
+	return ok
+}
+
+// IsBotAutomationRegistered reports whether automationID currently has a live
+// cron entry or one-shot timer on this scheduler.
+func (s *Scheduler) IsBotAutomationRegistered(automationID int64) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.botAutoEntries[automationID]; ok {
+		return true
+	}
+	_, ok := s.botAutoTimers[automationID]
+	return ok
+}
+
+// IsSystemJobRegistered reports whether one of the built-in system cron jobs
+// is armed on this scheduler. kind is one of "health_sweep", "github_poll",
+// "email_poll".
+func (s *Scheduler) IsSystemJobRegistered(kind string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch kind {
+	case "health_sweep":
+		return s.healthEntry != 0
+	case "github_poll":
+		return s.githubPollEntry != 0
+	case "email_poll":
+		return s.emailPollEntry != 0
+	default:
+		return false
+	}
+}
+
 // RegisterBotAutomationCron registers or replaces a Bot automation job on the
 // shared cron engine. An empty expr or nil fire removes any existing entry.
 func (s *Scheduler) RegisterBotAutomationCron(automationID int64, expr string, fire func()) error {

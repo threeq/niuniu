@@ -56,5 +56,101 @@
     "statusTriggered": "已觸發",
     "statusSkipped": "跳過",
     "statusFailed": "失敗"
+  },
+  "overview": {
+    "stats": {
+      "total": "總數",
+      "enabled": "啟用",
+      "upcoming": "即將執行",
+      "failed": "失敗項"
+    },
+    "refresh": "重新整理",
+    "loading": "正在載入定時任務…",
+    "loadFailed": "載入定時任務失敗",
+    "retry": "重試",
+    "empty": "暫無定時任務",
+    "emptyHint": "Bot 自動化、工作區排程、託管任務、Agent 原生定時任務與專案/系統計劃會統一顯示在這裡。",
+    "readOnly": "唯讀",
+    "sources": {
+      "bot_automation": "Bot 自動化",
+      "workspace_schedule": "目前工作區排程",
+      "managed_task": "託管任務",
+      "agent_native": "Agent 原生",
+      "project_system": "專案與系統"
+    },
+    "kinds": {
+      "hourly": "每小時",
+      "daily": "每天",
+      "weekdays": "工作日",
+      "weekly": "每週",
+      "monthly": "每月",
+      "cron": "Cron",
+      "once": "單次執行",
+      "rrule": "重複規則",
+      "event": "事件觸發",
+      "manual": "手動觸發",
+      "webhook": "Webhook",
+      "interval": "週期執行",
+      "native": "引擎原生"
+    },
+    "triggers": {
+      "schedule": "定時",
+      "event": "事件",
+      "webhook": "Webhook",
+      "manual": "手動",
+      "native": "引擎排程"
+    },
+    "status": {
+      "active": "執行中",
+      "running": "執行中",
+      "paused": "已暫停",
+      "completed": "已完成",
+      "failed": "失敗"
+    },
+    "systemKinds": {
+      "memory_maintenance": "專案 Memory 維護",
+      "workspace_cleanup": "工作區自動清理",
+      "integration_health_sweep": "整合健康檢查",
+      "github_poll": "GitHub 來源輪詢",
+      "email_poll": "郵箱來源輪詢",
+      "bot_memory_upkeep": "Bot Memory 維護"
+    },
+    "readOnlyReason": {
+      "engine_managed": "由所屬 Agent 引擎管理，目前僅可檢視與定位來源",
+      "managed_in_project_settings": "在專案設定中管理，目前僅可檢視",
+      "configured_in_settings": "由系統設定管理，目前僅可檢視"
+    },
+    "fields": {
+      "nextRun": "下次執行",
+      "lastRun": "上次執行",
+      "lastStatus": "上次狀態",
+      "action": "動作",
+      "workspace": "工作區",
+      "project": "專案",
+      "engine": "引擎",
+      "session": "會話",
+      "storagePath": "儲存位置"
+    },
+    "never": "暫無",
+    "actions": {
+      "enable": "啟用",
+      "disable": "停用",
+      "trigger": "立即觸發",
+      "edit": "編輯",
+      "history": "執行歷史",
+      "delete": "刪除",
+      "locate": "定位來源"
+    },
+    "confirmDeleteTitle": "刪除這個定時任務？",
+    "confirmDeleteDesc": "刪除後排程器將不再執行它，此操作不可撤銷。",
+    "toasts": {
+      "enabled": "已啟用",
+      "disabled": "已停用",
+      "triggered": "已觸發",
+      "deleted": "已刪除",
+      "toggleFailed": "切換啟用狀態失敗",
+      "triggerFailed": "觸發失敗",
+      "deleteFailed": "刪除失敗"
+    }
   }
 }

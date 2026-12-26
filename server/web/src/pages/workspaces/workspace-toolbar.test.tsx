@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { WorkspaceToolbar } from './workspace-toolbar';
 import type { Workspace } from '@/types/api';
 
@@ -56,5 +56,13 @@ describe('WorkspaceToolbar changes indicator', () => {
     renderToolbar();
 
     expect(screen.queryByTestId('changes-indicator')).not.toBeInTheDocument();
+  });
+
+  it('offers the unified schedules panel toggle', () => {
+    renderToolbar();
+
+    const button = screen.getByRole('button', { name: '定时任务' });
+    expect(button).toBeInTheDocument();
+    fireEvent.click(button);
   });
 });

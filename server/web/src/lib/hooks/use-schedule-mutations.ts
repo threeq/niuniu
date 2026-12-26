@@ -26,6 +26,7 @@ export function useScheduleMutations(workspaceId: string | number) {
     queryClient.invalidateQueries({ queryKey: ['schedules'] })
     queryClient.invalidateQueries({ queryKey: ['schedule-runs'] })
     queryClient.invalidateQueries({ queryKey: ['workspace-schedules', String(workspaceId)] })
+    queryClient.invalidateQueries({ queryKey: ['schedule-overview'] })
     queryClient.invalidateQueries({ queryKey: ['workspaces'] })
   }
 

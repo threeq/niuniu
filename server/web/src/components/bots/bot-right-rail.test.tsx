@@ -54,6 +54,9 @@ vi.mock('@/lib/hooks/use-bots', () => ({
 vi.mock('./bot-form-dialog', () => ({
   BotFormDialog: () => null,
 }));
+vi.mock('@/components/schedules/schedule-overview-panel', () => ({
+  ScheduleOverviewPanel: () => <div data-testid="schedule-overview-stub" />,
+}));
 vi.mock('./create-bot-task-dialog', () => ({
   CreateBotTaskDialog: () => null,
 }));
@@ -101,7 +104,7 @@ describe('BotRightRail', () => {
     const BotRightRail = await importRail();
     renderRail(<BotRightRail bot={bot} isMain />);
 
-    for (const label of ['Bot 概览', '任务', '记忆', '自动化', '连接', '运行记录', '版本']) {
+    for (const label of ['Bot 概览', '任务', '记忆', '定时任务', '自动化', '连接', '运行记录', '版本']) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
     }
   });
@@ -125,6 +128,14 @@ describe('BotRightRail', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '记忆' }));
     await waitFor(() => expect(screen.getByText('暂无生效记忆。')).toBeInTheDocument());
+  });
+
+  it('opens the unified schedules panel', async () => {
+    const BotRightRail = await importRail();
+    renderRail(<BotRightRail bot={bot} isMain />);
+
+    fireEvent.click(screen.getByRole('button', { name: '定时任务' }));
+    await waitFor(() => expect(screen.getByTestId('schedule-overview-stub')).toBeInTheDocument());
   });
 
   it('opens the operational asset panel with versions and audit log', async () => {

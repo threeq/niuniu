@@ -41,6 +41,7 @@ export function ScheduleManager({ workspaceId }: ScheduleManagerProps) {
     queryClient.invalidateQueries({
       queryKey: ['workspace-schedules', workspaceId],
     })
+    queryClient.invalidateQueries({ queryKey: ['schedule-overview'] })
   }
 
   const handleAdd = async () => {
