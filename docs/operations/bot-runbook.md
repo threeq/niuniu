@@ -71,6 +71,10 @@ Ops Bot 相关表与入口已硬删除（`ops_bots` 等五张表与 `im_bot_chat
 - 触发：定时（`hourly` / `daily` / `weekdays` / `weekly` / `cron` / `rrule`，支持时区）注册到现有 Scheduler；事件通过 Event bus 分发（`issue` / `workspace` / `git` / `schedule` / `webhook` / `im` / `integration` 类别，支持 `category.*` 与 `*`）；Webhook 事件来自既有 IM/Integration Webhook 入口；手动触发支持 `idempotency_key` 去重。
 - 动作：`create_task`（Agent/Terminal）、`send_main_message`、`send_im_notification`、`send_im_approval`、`call_skill`、`call_connector`、`update_ops_draft`。能力调用受 `allowed_tools` / `allowed_connectors` 与 Connector 授权约束，未授权返回 `403 BOT_AUTOMATION_CAPABILITY_DENIED` 并记 blocked run。
 - 约束：目标项目无法解析时阻断并给出 `hint`（`BOT_AUTOMATION_NO_PROJECT`）；频率 / 并发 / 预算限制对应 `rate_limited` / `concurrency_limited` / `budget_exceeded`；启用 / 停用 / 全部停止（`POST /api/bots/:id/automations/stop-all`）。
+- 真实计量：`bot_automation_runs` 记录实际 token（`input_tokens` / `output_tokens` / `cache_creation_tokens` / `cache_read_tokens`）与真实费用 `cost_usd`，由关联 Bot 任务的工作区用量 / Bot Run 用量或 Connector 返回的 usage 结算；`estimated_cost_usd` 仅作为参考信息，不参与预算和统计。`monthly_budget_usd` 按真实累计费用阻断；`max_cost_usd` 在真实费用超过单次上限时把 run 标记为 `budget_exceeded`。
+- 并发：`max_concurrency` 覆盖真实运行中的执行单元——活跃 run、关联的 `queued/running/waiting_human` Bot 任务、运行中的 Bot Run，以及工作区中 `in_progress` 的工作流步骤；同一自动化的触发检查与 run 创建串行化，避免并发突发超限。
+- 事件可靠性：Event bus 按事件并发分发，匹配同一事件的多个自动化并发执行（受 worker 数限制）；失败动作按指数退避重试（默认 3 次），耗尽后写入死信队列；死信可查询 / 重放 / 丢弃：`GET /api/bots/:id/dead-letters`、`POST /api/bots/:id/dead-letters/:letterId/replay`、`POST /api/bots/:id/dead-letters/:letterId/discard`。幂等键在并发与重试下均保证不重复执行。
+- 停机补跑：服务启动时对 `next_run_at <= now` 的定时自动化补跑停机期间错过的槽位（有上限），每个槽位以精确时间戳作为幂等键，重复重启不会重复执行。
 - 自动化创建的任务进入 Bot 任务列表，`source=automation`，`source_ref=automation_run:<id>`。
 
 ### 2.7 IM 绑定

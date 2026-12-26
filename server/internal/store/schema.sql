@@ -2692,6 +2692,11 @@ CREATE TABLE IF NOT EXISTS bot_automation_runs (
     error           TEXT NOT NULL DEFAULT '',
     hint            TEXT NOT NULL DEFAULT '',
     cost_usd        REAL NOT NULL DEFAULT 0,
+    input_tokens            INTEGER NOT NULL DEFAULT 0,
+    output_tokens           INTEGER NOT NULL DEFAULT 0,
+    cache_creation_tokens   INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens       INTEGER NOT NULL DEFAULT 0,
+    attempts                INTEGER NOT NULL DEFAULT 0,
     source_ref      TEXT NOT NULL DEFAULT '',
     details         TEXT NOT NULL DEFAULT '{}',
     started_at      TIMESTAMP DEFAULT NULL,
@@ -2703,6 +2708,34 @@ CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_automation_created ON bot_aut
 CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_bot_created ON bot_automation_runs(bot_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_bot_automation_runs_owner ON bot_automation_runs(owner_type, owner_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_automation_runs_idempotency ON bot_automation_runs(automation_id, idempotency_key) WHERE idempotency_key <> '';
+
+-- Failed event deliveries after retries are exhausted. Retained for operator
+-- inspection and explicit replay. One row per (automation, idempotency_key):
+-- redelivery of the same event bumps attempts instead of duplicating the row.
+CREATE TABLE IF NOT EXISTS bot_automation_dead_letters (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    automation_id    INTEGER NOT NULL REFERENCES bot_automations(id) ON DELETE CASCADE,
+    bot_id           INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type       TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id         INTEGER NOT NULL DEFAULT 0,
+    trigger_type     TEXT NOT NULL DEFAULT 'event',
+    trigger_ref      TEXT NOT NULL DEFAULT '',
+    event_kind       TEXT NOT NULL DEFAULT '',
+    event_source_ref TEXT NOT NULL DEFAULT '',
+    idempotency_key  TEXT NOT NULL DEFAULT '',
+    payload          TEXT NOT NULL DEFAULT '{}',
+    error            TEXT NOT NULL DEFAULT '',
+    attempts         INTEGER NOT NULL DEFAULT 0,
+    status           TEXT NOT NULL DEFAULT 'dead' CHECK (status IN ('dead','replayed','discarded')),
+    replayed_run_id  INTEGER DEFAULT NULL,
+    last_attempt_at  TIMESTAMP DEFAULT NULL,
+    created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_automation ON bot_automation_dead_letters(automation_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_bot ON bot_automation_dead_letters(bot_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_owner ON bot_automation_dead_letters(owner_type, owner_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_idempotency ON bot_automation_dead_letters(automation_id, idempotency_key) WHERE idempotency_key <> '';
 
 -- Bot four-scope memory (design 2026-12-23 section 6 and 10.1). scope is one
 -- of bot / project / user / run; scope_id is 0 for bot scope, otherwise the

@@ -921,6 +921,14 @@ func Migrate(db *sql.DB) {
 // the schema files (CREATE TABLE IF NOT EXISTS) before Migrate runs, so this
 // pass is idempotent on fresh installs and upgrades alike.
 func migrateBots(db *sql.DB) {
+	// Real-usage accounting columns for automation runs (retrofit for DBs
+	// created before they existed). Fresh DBs get them from the schema files.
+	addColumnIfNotExists(db, "bot_automation_runs", "input_tokens", "INTEGER NOT NULL DEFAULT 0")
+	addColumnIfNotExists(db, "bot_automation_runs", "output_tokens", "INTEGER NOT NULL DEFAULT 0")
+	addColumnIfNotExists(db, "bot_automation_runs", "cache_creation_tokens", "INTEGER NOT NULL DEFAULT 0")
+	addColumnIfNotExists(db, "bot_automation_runs", "cache_read_tokens", "INTEGER NOT NULL DEFAULT 0")
+	addColumnIfNotExists(db, "bot_automation_runs", "attempts", "INTEGER NOT NULL DEFAULT 0")
+
 	indexes := []string{
 		`CREATE INDEX IF NOT EXISTS idx_bots_owner ON bots(owner_type, owner_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_projects_project ON bot_projects(project_id)`,
@@ -946,6 +954,10 @@ func migrateBots(db *sql.DB) {
 		`CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_bot ON bot_chat_bindings(bot_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_chat_bindings_channel ON bot_chat_bindings(channel_id, external_chat_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_connectors_bot ON bot_connectors(bot_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_automation ON bot_automation_dead_letters(automation_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_bot ON bot_automation_dead_letters(bot_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_owner ON bot_automation_dead_letters(owner_type, owner_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_idempotency ON bot_automation_dead_letters(automation_id, idempotency_key) WHERE idempotency_key <> ''`,
 	}
 	for _, stmt := range indexes {
 		if _, err := execMigration(db, stmt); err != nil {

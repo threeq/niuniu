@@ -96,14 +96,32 @@ type BotAutomationService struct {
 	stop    chan struct{}
 	done    chan struct{}
 	started bool
+
+	runCtx    context.Context
+	runCancel context.CancelFunc
+	wg        sync.WaitGroup
+	workerSem chan struct{}
+
+	locksMu   sync.Mutex
+	autoLocks map[int64]*sync.Mutex
+
+	eventWorkers   int
+	retryAttempts  int
+	retryBaseDelay time.Duration
+	retryMaxDelay  time.Duration
 }
 
 func NewBotAutomationService(q *store.Queries, db *sql.DB, bots *BotService) *BotAutomationService {
 	return &BotAutomationService{
-		q:    q,
-		db:   store.Wrap(db),
-		bots: bots,
-		now:  time.Now,
+		q:              q,
+		db:             store.Wrap(db),
+		bots:           bots,
+		now:            time.Now,
+		eventWorkers:   defaultEventWorkerLimit,
+		retryAttempts:  defaultEventRetryAttempts,
+		retryBaseDelay: defaultEventRetryBaseDelay,
+		retryMaxDelay:  defaultEventRetryMaxDelay,
+		autoLocks:      map[int64]*sync.Mutex{},
 	}
 }
 
@@ -157,7 +175,13 @@ func (s *BotAutomationService) Start(ctx context.Context) error {
 		s.ch = s.bus.Subscribe()
 		s.stop = make(chan struct{})
 		s.done = make(chan struct{})
-		go s.loop(s.ch, s.stop, s.done)
+		s.runCtx, s.runCancel = context.WithCancel(context.Background())
+		workers := s.eventWorkers
+		if workers <= 0 {
+			workers = defaultEventWorkerLimit
+		}
+		s.workerSem = make(chan struct{}, workers)
+		go s.loop(s.runCtx, s.ch, s.stop, s.done)
 	}
 	s.mu.Unlock()
 	if err := s.RegisterAll(ctx); err != nil {
@@ -172,34 +196,62 @@ func (s *BotAutomationService) Start(ctx context.Context) error {
 func (s *BotAutomationService) Stop() {
 	s.mu.Lock()
 	ch, stop, done := s.ch, s.stop, s.done
+	cancel := s.runCancel
 	s.ch, s.stop, s.done = nil, nil, nil
+	s.runCtx, s.runCancel = nil, nil
 	s.started = false
 	s.mu.Unlock()
 	if ch == nil {
 		return
 	}
+	if cancel != nil {
+		cancel()
+	}
 	close(stop)
 	s.bus.Unsubscribe(ch)
 	<-done
+	s.wg.Wait()
 }
 
-func (s *BotAutomationService) loop(ch chan event.OutputEvent, stop, done chan struct{}) {
+func (s *BotAutomationService) loop(ctx context.Context, ch chan event.OutputEvent, stop, done chan struct{}) {
 	defer close(done)
 	for {
 		select {
 		case <-stop:
 			return
+		case <-ctx.Done():
+			return
 		case ev, ok := <-ch:
 			if !ok {
 				return
 			}
-			s.HandleEvent(context.Background(), ev)
+			// Each event is handled in its own goroutine bounded by the worker
+			// semaphore: a slow action no longer blocks unrelated events.
+			sem := s.workerSem
+			if sem == nil {
+				s.HandleEvent(ctx, ev)
+				continue
+			}
+			select {
+			case sem <- struct{}{}:
+			case <-stop:
+				return
+			case <-ctx.Done():
+				return
+			}
+			s.wg.Add(1)
+			go func(ev event.OutputEvent) {
+				defer s.wg.Done()
+				defer func() { <-sem }()
+				s.HandleEvent(ctx, ev)
+			}(ev)
 		}
 	}
 }
 
 // RegisterAll loads every enabled automation and arms its schedule on the
-// shared Scheduler. Called on startup.
+// shared Scheduler. Any schedule occurrence missed while the service was down
+// (stored next_run_at <= now) is caught up before re-arming future slots.
 func (s *BotAutomationService) RegisterAll(ctx context.Context) error {
 	autos, err := s.q.ListEnabledBotAutomations(ctx)
 	if err != nil {
@@ -211,6 +263,12 @@ func (s *BotAutomationService) RegisterAll(ctx context.Context) error {
 		if perr != nil {
 			slog.Warn("bot automation: invalid stored schedule", "automation_id", auto.ID, "error", perr)
 			continue
+		}
+		if spec.Type != "" && auto.NextRunAt.Valid && !auto.NextRunAt.Time.After(now) {
+			s.catchUpMissedSchedules(ctx, auto, spec, now)
+			if latest, lerr := s.q.GetBotAutomation(ctx, auto.ID); lerr == nil {
+				auto = latest
+			}
 		}
 		if spec.IsRRule() && (!auto.NextRunAt.Valid || !auto.NextRunAt.Time.After(now)) {
 			if next, ok, nerr := NextBotAutomationRun(spec, now); nerr == nil && ok {
@@ -705,6 +763,9 @@ type TriggerBotAutomationInput struct {
 	EventKind      string
 	EventPayload   map[string]any
 	EventSourceRef string
+	// RetryFailed lets an event retry reuse and re-execute an existing failed
+	// run for the same idempotency key instead of deduplicating against it.
+	RetryFailed bool
 }
 
 type BotAutomationTriggerResult struct {
@@ -758,21 +819,52 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 	if auto.Enabled == 0 {
 		return BotAutomationTriggerResult{}, ErrBotAutomationDisabled
 	}
+	// Serialise triggers for the same automation so the concurrency/idempotency
+	// checks and run creation are atomic under bursts. The lock is released
+	// before executing the action so distinct runs can proceed concurrently up
+	// to max_concurrency.
+	lock := s.automationLock(auto.ID)
+	lock.Lock()
+	locked := true
+	unlock := func() {
+		if locked {
+			locked = false
+			lock.Unlock()
+		}
+	}
+	defer unlock()
+
 	now := s.now()
 	owner := OwnerRef{Type: auto.OwnerType, ID: auto.OwnerID}
 	bot, err := s.q.GetBot(ctx, auto.BotID)
 	if err != nil {
 		return BotAutomationTriggerResult{}, ErrBotAutomationNotFound
 	}
+	var retryTarget *store.BotAutomationRun
 	if in.IdempotencyKey != "" {
 		existing, gerr := s.q.GetBotAutomationRunByIdempotencyKey(ctx, store.GetBotAutomationRunByIdempotencyKeyParams{
 			AutomationID:   auto.ID,
 			IdempotencyKey: in.IdempotencyKey,
 		})
 		if gerr == nil {
-			return BotAutomationTriggerResult{Run: existing, Deduplicated: true}, nil
-		}
-		if !errors.Is(gerr, sql.ErrNoRows) {
+			if in.RetryFailed && existing.Status == BotAutomationRunFailed {
+				retry := existing
+				retryTarget = &retry
+			} else {
+				res := BotAutomationTriggerResult{Run: existing, Deduplicated: true}
+				if existing.TaskID.Valid {
+					if task, terr := s.q.GetBotTask(ctx, existing.TaskID.Int64); terr == nil {
+						res.Task = &task
+					}
+				}
+				if res.Run.Status == BotAutomationRunSuccess {
+					if settled, serr := s.settleRunUsage(ctx, res.Run); serr == nil {
+						res.Run = settled
+					}
+				}
+				return res, nil
+			}
+		} else if !errors.Is(gerr, sql.ErrNoRows) {
 			return BotAutomationTriggerResult{}, gerr
 		}
 	}
@@ -783,17 +875,17 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 
 	if bot.Status != BotStatusActive {
 		hint := fmt.Sprintf("bot is %s; automation did not execute", bot.Status)
-		return s.blockAutomationRun(ctx, auto, owner, in, actionSpec, sql.NullInt64{},
+		return s.blockAutomationRunWithRetry(ctx, auto, owner, in, actionSpec, sql.NullInt64{},
 			BotAutomationRunSkipped, ErrBotAutomationBotInactive, hint,
-			map[string]any{"bot_status": bot.Status})
+			map[string]any{"bot_status": bot.Status}, retryTarget)
 	}
 	if enabled, kerr := isBotKillSwitchEnabled(ctx, s.db, owner); kerr != nil {
 		return BotAutomationTriggerResult{}, kerr
 	} else if enabled {
 		hint := "bot kill switch is enabled; automation did not execute"
-		res, berr := s.blockAutomationRun(ctx, auto, owner, in, actionSpec, sql.NullInt64{},
+		res, berr := s.blockAutomationRunWithRetry(ctx, auto, owner, in, actionSpec, sql.NullInt64{},
 			BotAutomationRunBlocked, ErrBotKillSwitchEnabled, hint,
-			map[string]any{"kill_switch_enabled": true})
+			map[string]any{"kill_switch_enabled": true}, retryTarget)
 		if berr == nil {
 			_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventKillSwitchBlocked, BotAssetActorSystem,
 				in.TriggerType, in.TriggerRef, nil, "automation", "", 0, BotAuditOutcomeDenied, hint,
@@ -811,8 +903,8 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 	if rerr != nil {
 		hint := "target project could not be resolved; bind a project to this automation or bot"
 		details := map[string]any{"resolution_error": rerr.Error()}
-		return s.blockAutomationRun(ctx, auto, owner, in, actionSpec, sql.NullInt64{},
-			BotAutomationRunBlocked, ErrBotAutomationNoProject, hint, details)
+		return s.blockAutomationRunWithRetry(ctx, auto, owner, in, actionSpec, sql.NullInt64{},
+			BotAutomationRunBlocked, ErrBotAutomationNoProject, hint, details, retryTarget)
 	}
 	if resolution.NeedsClarification || resolution.ProjectID == nil {
 		hint := "bind a project to this automation or to the bot before it can run"
@@ -820,21 +912,21 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 			hint = fmt.Sprintf("%s (candidate projects: %v)", hint, resolution.CandidateProjectIDs)
 		}
 		details := map[string]any{"resolution": resolution}
-		return s.blockAutomationRun(ctx, auto, owner, in, actionSpec, sql.NullInt64{},
-			BotAutomationRunBlocked, ErrBotAutomationNoProject, hint, details)
+		return s.blockAutomationRunWithRetry(ctx, auto, owner, in, actionSpec, sql.NullInt64{},
+			BotAutomationRunBlocked, ErrBotAutomationNoProject, hint, details, retryTarget)
 	}
 	projectID := *resolution.ProjectID
 	projectNull := sql.NullInt64{Int64: projectID, Valid: true}
 
 	// Frequency / concurrency / budget constraints.
 	limits := actionSpec.Limits
-	if active, cerr := s.q.CountActiveBotAutomationRuns(ctx, auto.ID); cerr != nil {
+	if active, cerr := s.activeConcurrency(ctx, auto.ID); cerr != nil {
 		return BotAutomationTriggerResult{}, cerr
 	} else if active >= int64(limits.EffectiveMaxConcurrency()) {
 		hint := fmt.Sprintf("max_concurrency %d reached", limits.EffectiveMaxConcurrency())
-		return s.blockAutomationRun(ctx, auto, owner, in, actionSpec, projectNull,
+		return s.blockAutomationRunWithRetry(ctx, auto, owner, in, actionSpec, projectNull,
 			BotAutomationRunConcurrencyLimited, ErrBotAutomationConcurrencyLimited, hint,
-			map[string]any{"active_runs": active})
+			map[string]any{"active_concurrency": active}, retryTarget)
 	}
 	if limits.MaxRunsPerHour > 0 {
 		since := now.UTC().Add(-time.Hour)
@@ -847,9 +939,9 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 		}
 		if count >= int64(limits.MaxRunsPerHour) {
 			hint := fmt.Sprintf("max_runs_per_hour %d reached", limits.MaxRunsPerHour)
-			return s.blockAutomationRun(ctx, auto, owner, in, actionSpec, projectNull,
+			return s.blockAutomationRunWithRetry(ctx, auto, owner, in, actionSpec, projectNull,
 				BotAutomationRunRateLimited, ErrBotAutomationRateLimited, hint,
-				map[string]any{"runs_in_last_hour": count})
+				map[string]any{"runs_in_last_hour": count}, retryTarget)
 		}
 	}
 	if limits.MaxRunsPerDay > 0 {
@@ -864,39 +956,23 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 		}
 		if count >= int64(limits.MaxRunsPerDay) {
 			hint := fmt.Sprintf("max_runs_per_day %d reached", limits.MaxRunsPerDay)
-			return s.blockAutomationRun(ctx, auto, owner, in, actionSpec, projectNull,
+			return s.blockAutomationRunWithRetry(ctx, auto, owner, in, actionSpec, projectNull,
 				BotAutomationRunRateLimited, ErrBotAutomationRateLimited, hint,
-				map[string]any{"runs_today": count})
+				map[string]any{"runs_today": count}, retryTarget)
 		}
-	}
-	cost := actionSpec.EstimatedCostUSD
-	if limits.MaxCostUSD > 0 && cost > limits.MaxCostUSD {
-		hint := fmt.Sprintf("estimated cost %.4f exceeds max_cost_usd %.4f", cost, limits.MaxCostUSD)
-		return s.blockAutomationRun(ctx, auto, owner, in, actionSpec, projectNull,
-			BotAutomationRunBudgetExceeded, ErrBotAutomationBudgetExceeded, hint,
-			map[string]any{"estimated_cost_usd": cost, "max_cost_usd": limits.MaxCostUSD})
 	}
 	if limits.MonthlyBudgetUSD > 0 {
 		utcNow := now.UTC()
 		monthStart := time.Date(utcNow.Year(), utcNow.Month(), 1, 0, 0, 0, 0, time.UTC)
-		runs, lerr := s.q.ListBotAutomationRunsSince(ctx, store.ListBotAutomationRunsSinceParams{
-			AutomationID: auto.ID,
-			CreatedAt:    monthStart,
-		})
+		spent, lerr := s.settledSpentSince(ctx, auto.ID, monthStart)
 		if lerr != nil {
 			return BotAutomationTriggerResult{}, lerr
 		}
-		var spent float64
-		for _, r := range runs {
-			if r.Status == BotAutomationRunSuccess {
-				spent += r.CostUsd
-			}
-		}
-		if spent+cost > limits.MonthlyBudgetUSD+1e-9 {
-			hint := fmt.Sprintf("monthly budget %.4f exceeded (spent %.4f, estimated %.4f)", limits.MonthlyBudgetUSD, spent, cost)
-			return s.blockAutomationRun(ctx, auto, owner, in, actionSpec, projectNull,
+		if spent >= limits.MonthlyBudgetUSD-1e-9 {
+			hint := fmt.Sprintf("monthly budget %.4f exceeded (actual spent %.4f)", limits.MonthlyBudgetUSD, spent)
+			return s.blockAutomationRunWithRetry(ctx, auto, owner, in, actionSpec, projectNull,
 				BotAutomationRunBudgetExceeded, ErrBotAutomationBudgetExceeded, hint,
-				map[string]any{"spent_usd": spent, "estimated_cost_usd": cost, "monthly_budget_usd": limits.MonthlyBudgetUSD})
+				map[string]any{"spent_usd": spent, "monthly_budget_usd": limits.MonthlyBudgetUSD}, retryTarget)
 		}
 	}
 
@@ -907,15 +983,35 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 		"resolution":       resolution.Source,
 		"event_kind":       in.EventKind,
 		"event_source_ref": in.EventSourceRef,
-		"estimated_cost":   cost,
 	}
-	run, dedup, err := s.createAutomationRun(ctx, auto, owner, in, projectNull, details)
-	if err != nil {
-		return BotAutomationTriggerResult{}, err
+	if actionSpec.EstimatedCostUSD > 0 {
+		// Informational only: budgets use real usage, never this static estimate.
+		details["estimated_cost_usd"] = actionSpec.EstimatedCostUSD
 	}
-	if dedup {
-		return BotAutomationTriggerResult{Run: run, Deduplicated: true}, nil
+	var run store.BotAutomationRun
+	var dedup bool
+	if retryTarget != nil {
+		run, err = s.q.RetryBotAutomationRun(ctx, retryTarget.ID)
+		if err != nil {
+			return BotAutomationTriggerResult{}, err
+		}
+		details["attempts"] = run.Attempts
+	} else {
+		run, dedup, err = s.createAutomationRun(ctx, auto, owner, in, projectNull, details)
+		if err != nil {
+			return BotAutomationTriggerResult{}, err
+		}
+		if dedup {
+			res := BotAutomationTriggerResult{Run: run, Deduplicated: true}
+			if run.TaskID.Valid {
+				if task, terr := s.q.GetBotTask(ctx, run.TaskID.Int64); terr == nil {
+					res.Task = &task
+				}
+			}
+			return res, nil
+		}
 	}
+	unlock()
 
 	actionResult, execErr := s.executeAutomationAction(ctx, auto, owner, bot, projectID, run, actionSpec, in)
 	if execErr != nil {
@@ -928,7 +1024,7 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 		}
 		details["error"] = execErr.Error()
 		finished, ferr := s.finishAutomationRun(ctx, run, status, projectNull,
-			sql.NullInt64{}, execErr.Error(), hint, 0, fmt.Sprintf("automation_run:%d", run.ID), details)
+			sql.NullInt64{}, execErr.Error(), hint, BotAutomationUsage{}, fmt.Sprintf("automation_run:%d", run.ID), details)
 		if ferr != nil {
 			return BotAutomationTriggerResult{}, ferr
 		}
@@ -953,12 +1049,39 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 		details["title"] = task.Title
 		details["source_ref"] = task.SourceRef
 	}
-	finished, ferr := s.finishAutomationRun(ctx, run, BotAutomationRunSuccess, projectNull,
-		taskID, "", "", cost, sourceRef, details)
+	usage := actionResult.Usage
+	details["actual_cost_usd"] = usage.CostUSD
+	if usage.totalTokens() > 0 {
+		details["input_tokens"] = usage.InputTokens
+		details["output_tokens"] = usage.OutputTokens
+		details["cache_creation_tokens"] = usage.CacheCreationTokens
+		details["cache_read_tokens"] = usage.CacheReadTokens
+	}
+	status := BotAutomationRunSuccess
+	hint := ""
+	if limits.MaxCostUSD > 0 && usage.CostUSD > limits.MaxCostUSD+1e-9 {
+		status = BotAutomationRunBudgetExceeded
+		hint = fmt.Sprintf("actual cost %.4f exceeds max_cost_usd %.4f", usage.CostUSD, limits.MaxCostUSD)
+		details["hint"] = hint
+		details["reason"] = ErrBotAutomationBudgetExceeded.Error()
+		details["max_cost_usd"] = limits.MaxCostUSD
+	}
+	errMsg := ""
+	if status == BotAutomationRunBudgetExceeded {
+		errMsg = ErrBotAutomationBudgetExceeded.Error()
+	}
+	finished, ferr := s.finishAutomationRun(ctx, run, status, projectNull,
+		taskID, errMsg, hint, usage, sourceRef, details)
 	if ferr != nil {
 		return BotAutomationTriggerResult{}, ferr
 	}
 	s.recordRunTimes(ctx, auto, in.TriggerType, s.now())
+	if status == BotAutomationRunBudgetExceeded {
+		s.publishBlockedEvent(auto, finished, hint)
+		return BotAutomationTriggerResult{Run: finished, Task: task}, &BotAutomationExecutionError{
+			Run: finished, Hint: hint, Err: ErrBotAutomationBudgetExceeded,
+		}
+	}
 	return BotAutomationTriggerResult{Run: finished, Task: task}, nil
 }
 
@@ -974,6 +1097,22 @@ func (s *BotAutomationService) blockAutomationRun(
 	hint string,
 	details map[string]any,
 ) (BotAutomationTriggerResult, error) {
+	return s.blockAutomationRunWithRetry(ctx, auto, owner, in, actionSpec, projectID, status, sentinel, hint, details, nil)
+}
+
+func (s *BotAutomationService) blockAutomationRunWithRetry(
+	ctx context.Context,
+	auto store.BotAutomation,
+	owner OwnerRef,
+	in TriggerBotAutomationInput,
+	actionSpec BotActionSpec,
+	projectID sql.NullInt64,
+	status string,
+	sentinel error,
+	hint string,
+	details map[string]any,
+	retryTarget *store.BotAutomationRun,
+) (BotAutomationTriggerResult, error) {
 	if details == nil {
 		details = map[string]any{}
 	}
@@ -983,7 +1122,15 @@ func (s *BotAutomationService) blockAutomationRun(
 	details["reason"] = sentinel.Error()
 	details["event_kind"] = in.EventKind
 	details["event_source_ref"] = in.EventSourceRef
-	run, dedup, err := s.createAutomationRun(ctx, auto, owner, in, projectID, details)
+	var run store.BotAutomationRun
+	var dedup bool
+	var err error
+	if retryTarget != nil {
+		run, err = s.q.RetryBotAutomationRun(ctx, retryTarget.ID)
+		details["attempts"] = run.Attempts
+	} else {
+		run, dedup, err = s.createAutomationRun(ctx, auto, owner, in, projectID, details)
+	}
 	if err != nil {
 		return BotAutomationTriggerResult{}, err
 	}
@@ -991,7 +1138,7 @@ func (s *BotAutomationService) blockAutomationRun(
 		return BotAutomationTriggerResult{Run: run, Deduplicated: true}, nil
 	}
 	finished, ferr := s.finishAutomationRun(ctx, run, status, projectID, sql.NullInt64{},
-		sentinel.Error(), hint, 0, in.EventSourceRef, details)
+		sentinel.Error(), hint, BotAutomationUsage{}, in.EventSourceRef, details)
 	if ferr != nil {
 		return BotAutomationTriggerResult{}, ferr
 	}
@@ -1052,7 +1199,7 @@ func (s *BotAutomationService) finishAutomationRun(
 	status string,
 	projectID, taskID sql.NullInt64,
 	errMsg, hint string,
-	costUSD float64,
+	usage BotAutomationUsage,
 	sourceRef string,
 	details map[string]any,
 ) (store.BotAutomationRun, error) {
@@ -1069,16 +1216,20 @@ func (s *BotAutomationService) finishAutomationRun(
 		}
 	}
 	return s.q.UpdateBotAutomationRun(ctx, store.UpdateBotAutomationRunParams{
-		Status:     status,
-		ProjectID:  projectID,
-		TaskID:     taskID,
-		Error:      errMsg,
-		Hint:       hint,
-		CostUsd:    costUSD,
-		SourceRef:  sourceRef,
-		Details:    detailsJSON,
-		FinishedAt: sql.NullTime{Time: s.now(), Valid: true},
-		ID:         run.ID,
+		Status:              status,
+		ProjectID:           projectID,
+		TaskID:              taskID,
+		Error:               errMsg,
+		Hint:                hint,
+		CostUsd:             usage.CostUSD,
+		InputTokens:         usage.InputTokens,
+		OutputTokens:        usage.OutputTokens,
+		CacheCreationTokens: usage.CacheCreationTokens,
+		CacheReadTokens:     usage.CacheReadTokens,
+		SourceRef:           sourceRef,
+		Details:             detailsJSON,
+		FinishedAt:          sql.NullTime{Time: s.now(), Valid: true},
+		ID:                  run.ID,
 	})
 }
 
@@ -1210,6 +1361,15 @@ func (s *BotAutomationService) ListRuns(ctx context.Context, owner OwnerRef, bot
 	if err != nil {
 		return nil, err
 	}
+	for i := range rows {
+		if rows[i].TaskID.Valid {
+			if settled, serr := s.settleRunUsage(ctx, rows[i]); serr == nil {
+				rows[i] = settled
+			} else {
+				slog.Warn("bot automation: settle run usage failed", "run_id", rows[i].ID, "error", serr)
+			}
+		}
+	}
 	if filter.Status == "" {
 		return rows, nil
 	}
@@ -1239,6 +1399,13 @@ func (s *BotAutomationService) GetRun(ctx context.Context, owner OwnerRef, botID
 	}
 	if run.AutomationID != automationID || run.BotID != botID {
 		return store.BotAutomationRun{}, ErrBotAutomationRunNotFound
+	}
+	if run.TaskID.Valid {
+		if settled, serr := s.settleRunUsage(ctx, run); serr == nil {
+			run = settled
+		} else {
+			slog.Warn("bot automation: settle run usage failed", "run_id", run.ID, "error", serr)
+		}
 	}
 	return run, nil
 }
@@ -1281,7 +1448,14 @@ func (s *BotAutomationService) PublishEvent(_ context.Context, in PublishBotAuto
 }
 
 // HandleEvent dispatches one bus event to matching enabled automations.
+// Matching automations are processed concurrently (bounded by the event worker
+// limit); each trigger retries with exponential backoff and falls into the
+// dead-letter queue when retries are exhausted.
 func (s *BotAutomationService) HandleEvent(ctx context.Context, ev event.OutputEvent) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.syncUsageForEvent(ctx, ev)
 	meta := s.automationEventMeta(ev)
 	if meta == nil || meta.Kind == "" {
 		return
@@ -1301,6 +1475,11 @@ func (s *BotAutomationService) HandleEvent(ctx context.Context, ev event.OutputE
 		slog.Warn("bot automation: list event automations failed", "owner", owner, "error", err)
 		return
 	}
+	type eventJob struct {
+		auto store.BotAutomation
+		in   TriggerBotAutomationInput
+	}
+	jobs := make([]eventJob, 0, len(autos))
 	for _, auto := range autos {
 		spec, perr := ParseBotTriggerSpec(auto.TriggerSpec)
 		if perr != nil || !spec.HasEventTrigger() {
@@ -1317,19 +1496,37 @@ func (s *BotAutomationService) HandleEvent(ctx context.Context, ev event.OutputE
 		if botAutomationEventCategory(meta.Kind) == BotAutomationEventCategoryWebhook || spec.Type == "webhook" {
 			triggerType = BotAutomationTriggerWebhook
 		}
-		in := TriggerBotAutomationInput{
-			TriggerType:    triggerType,
-			TriggerRef:     meta.Kind + ":" + sourceRef,
-			IdempotencyKey: fmt.Sprintf("event:%s:%s", meta.Kind, sourceRef),
-			EventKind:      meta.Kind,
-			EventPayload:   meta.Payload,
-			EventSourceRef: sourceRef,
-		}
-		if _, terr := s.triggerBotAutomation(ctx, auto, in); terr != nil {
-			slog.Warn("bot automation: event trigger did not succeed",
-				"automation_id", auto.ID, "event", meta.Kind, "error", terr)
-		}
+		jobs = append(jobs, eventJob{
+			auto: auto,
+			in: TriggerBotAutomationInput{
+				TriggerType:    triggerType,
+				TriggerRef:     meta.Kind + ":" + sourceRef,
+				IdempotencyKey: fmt.Sprintf("event:%s:%s", meta.Kind, sourceRef),
+				EventKind:      meta.Kind,
+				EventPayload:   meta.Payload,
+				EventSourceRef: sourceRef,
+			},
+		})
 	}
+	if len(jobs) == 0 {
+		return
+	}
+	workers := s.effectiveEventWorkers()
+	if workers > len(jobs) {
+		workers = len(jobs)
+	}
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	for _, job := range jobs {
+		wg.Add(1)
+		go func(job eventJob) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			s.dispatchEventTrigger(ctx, job.auto, job.in)
+		}(job)
+	}
+	wg.Wait()
 }
 
 func (s *BotAutomationService) automationEventMeta(ev event.OutputEvent) *event.AutomationEventData {

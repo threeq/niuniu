@@ -16,3 +16,8 @@ SELECT
 FROM workspace_costs
 WHERE workspace_id = ?;
 
+
+-- name: SumWorkspaceCostsByWorkspace :one
+SELECT CAST(COALESCE(SUM(cost_usd), 0.0) AS REAL) AS total_cost_usd
+FROM workspace_costs
+WHERE workspace_id = ?;

@@ -818,6 +818,10 @@ func (s *Server) setupRoutes() {
 		bots.POST("/:id/automations/:automationId/trigger", s.botHandler.TriggerAutomation)
 		bots.GET("/:id/automations/:automationId/runs", s.botHandler.ListAutomationRuns)
 		bots.GET("/:id/automations/:automationId/runs/:runId", s.botHandler.GetAutomationRun)
+		// Dead-letter queue for failed event deliveries (retry exhausted).
+		bots.GET("/:id/dead-letters", s.botHandler.ListAutomationDeadLetters)
+		bots.POST("/:id/dead-letters/:letterId/replay", s.botHandler.ReplayAutomationDeadLetter)
+		bots.POST("/:id/dead-letters/:letterId/discard", s.botHandler.DiscardAutomationDeadLetter)
 		// Connector bindings: Integration / MCP / credential proxy (Phase 4).
 		bots.GET("/:id/connectors", s.botHandler.ListConnectors)
 		bots.POST("/:id/connectors", s.botHandler.CreateConnector)

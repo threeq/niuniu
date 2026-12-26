@@ -33,24 +33,50 @@ type BotAutomationResponse struct {
 }
 
 type BotAutomationRunResponse struct {
+	ID                  int64           `json:"id"`
+	AutomationID        int64           `json:"automation_id"`
+	BotID               int64           `json:"bot_id"`
+	OwnerType           string          `json:"owner_type"`
+	OwnerID             int64           `json:"owner_id"`
+	ProjectID           *int64          `json:"project_id"`
+	TaskID              *int64          `json:"task_id"`
+	TriggerType         string          `json:"trigger_type"`
+	TriggerRef          string          `json:"trigger_ref"`
+	IdempotencyKey      string          `json:"idempotency_key"`
+	Status              string          `json:"status"`
+	Error               string          `json:"error"`
+	Hint                string          `json:"hint"`
+	CostUSD             float64         `json:"cost_usd"`
+	InputTokens         int64           `json:"input_tokens"`
+	OutputTokens        int64           `json:"output_tokens"`
+	CacheCreationTokens int64           `json:"cache_creation_tokens"`
+	CacheReadTokens     int64           `json:"cache_read_tokens"`
+	Attempts            int64           `json:"attempts"`
+	SourceRef           string          `json:"source_ref"`
+	Details             json.RawMessage `json:"details"`
+	StartedAt           *time.Time      `json:"started_at"`
+	FinishedAt          *time.Time      `json:"finished_at"`
+	CreatedAt           time.Time       `json:"created_at"`
+	UpdatedAt           time.Time       `json:"updated_at"`
+}
+
+type BotAutomationDeadLetterResponse struct {
 	ID             int64           `json:"id"`
 	AutomationID   int64           `json:"automation_id"`
 	BotID          int64           `json:"bot_id"`
 	OwnerType      string          `json:"owner_type"`
 	OwnerID        int64           `json:"owner_id"`
-	ProjectID      *int64          `json:"project_id"`
-	TaskID         *int64          `json:"task_id"`
 	TriggerType    string          `json:"trigger_type"`
 	TriggerRef     string          `json:"trigger_ref"`
+	EventKind      string          `json:"event_kind"`
+	EventSourceRef string          `json:"event_source_ref"`
 	IdempotencyKey string          `json:"idempotency_key"`
-	Status         string          `json:"status"`
+	Payload        json.RawMessage `json:"payload"`
 	Error          string          `json:"error"`
-	Hint           string          `json:"hint"`
-	CostUSD        float64         `json:"cost_usd"`
-	SourceRef      string          `json:"source_ref"`
-	Details        json.RawMessage `json:"details"`
-	StartedAt      *time.Time      `json:"started_at"`
-	FinishedAt     *time.Time      `json:"finished_at"`
+	Attempts       int64           `json:"attempts"`
+	Status         string          `json:"status"`
+	ReplayedRunID  *int64          `json:"replayed_run_id"`
+	LastAttemptAt  *time.Time      `json:"last_attempt_at"`
 	CreatedAt      time.Time       `json:"created_at"`
 	UpdatedAt      time.Time       `json:"updated_at"`
 }
@@ -94,26 +120,54 @@ func toBotAutomationResponse(a store.BotAutomation) BotAutomationResponse {
 
 func toBotAutomationRunResponse(r store.BotAutomationRun) BotAutomationRunResponse {
 	return BotAutomationRunResponse{
-		ID:             r.ID,
-		AutomationID:   r.AutomationID,
-		BotID:          r.BotID,
-		OwnerType:      r.OwnerType,
-		OwnerID:        r.OwnerID,
-		ProjectID:      nullableInt64(r.ProjectID),
-		TaskID:         nullableInt64(r.TaskID),
-		TriggerType:    r.TriggerType,
-		TriggerRef:     r.TriggerRef,
-		IdempotencyKey: r.IdempotencyKey,
-		Status:         r.Status,
-		Error:          r.Error,
-		Hint:           r.Hint,
-		CostUSD:        r.CostUsd,
-		SourceRef:      r.SourceRef,
-		Details:        rawJSONSpec(r.Details),
-		StartedAt:      nullableTime(r.StartedAt),
-		FinishedAt:     nullableTime(r.FinishedAt),
-		CreatedAt:      r.CreatedAt,
-		UpdatedAt:      r.UpdatedAt,
+		ID:                  r.ID,
+		AutomationID:        r.AutomationID,
+		BotID:               r.BotID,
+		OwnerType:           r.OwnerType,
+		OwnerID:             r.OwnerID,
+		ProjectID:           nullableInt64(r.ProjectID),
+		TaskID:              nullableInt64(r.TaskID),
+		TriggerType:         r.TriggerType,
+		TriggerRef:          r.TriggerRef,
+		IdempotencyKey:      r.IdempotencyKey,
+		Status:              r.Status,
+		Error:               r.Error,
+		Hint:                r.Hint,
+		CostUSD:             r.CostUsd,
+		InputTokens:         r.InputTokens,
+		OutputTokens:        r.OutputTokens,
+		CacheCreationTokens: r.CacheCreationTokens,
+		CacheReadTokens:     r.CacheReadTokens,
+		Attempts:            r.Attempts,
+		SourceRef:           r.SourceRef,
+		Details:             rawJSONSpec(r.Details),
+		StartedAt:           nullableTime(r.StartedAt),
+		FinishedAt:          nullableTime(r.FinishedAt),
+		CreatedAt:           r.CreatedAt,
+		UpdatedAt:           r.UpdatedAt,
+	}
+}
+
+func toBotAutomationDeadLetterResponse(l store.BotAutomationDeadLetter) BotAutomationDeadLetterResponse {
+	return BotAutomationDeadLetterResponse{
+		ID:             l.ID,
+		AutomationID:   l.AutomationID,
+		BotID:          l.BotID,
+		OwnerType:      l.OwnerType,
+		OwnerID:        l.OwnerID,
+		TriggerType:    l.TriggerType,
+		TriggerRef:     l.TriggerRef,
+		EventKind:      l.EventKind,
+		EventSourceRef: l.EventSourceRef,
+		IdempotencyKey: l.IdempotencyKey,
+		Payload:        rawJSONSpec(l.Payload),
+		Error:          l.Error,
+		Attempts:       l.Attempts,
+		Status:         l.Status,
+		ReplayedRunID:  nullableInt64(l.ReplayedRunID),
+		LastAttemptAt:  nullableTime(l.LastAttemptAt),
+		CreatedAt:      l.CreatedAt,
+		UpdatedAt:      l.UpdatedAt,
 	}
 }
 
@@ -200,6 +254,8 @@ func writeBotAutomationError(c *gin.Context, err error) {
 		RespondError(c, http.StatusNotFound, "BOT_AUTOMATION_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotAutomationRunNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_AUTOMATION_RUN_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotAutomationDeadLetterNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_AUTOMATION_DEAD_LETTER_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotAutomationDisabled):
 		RespondError(c, http.StatusConflict, "BOT_AUTOMATION_DISABLED", err.Error())
 	case errors.Is(err, service.ErrBotAutomationNameRequired),
@@ -591,4 +647,108 @@ func (h *BotHandler) GetAutomationRun(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, toBotAutomationRunResponse(run))
+}
+
+// ListAutomationDeadLetters GET /api/bots/:id/dead-letters
+func (h *BotHandler) ListAutomationDeadLetters(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	svc, ok := h.automationSvc(c)
+	if !ok {
+		return
+	}
+	filter := service.BotAutomationDeadLetterListFilter{
+		Status: strings.TrimSpace(c.Query("status")),
+	}
+	if raw := strings.TrimSpace(c.Query("automation_id")); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			BadRequest(c, "invalid automation_id")
+			return
+		}
+		filter.AutomationID = &id
+	}
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			BadRequest(c, "invalid limit")
+			return
+		}
+		filter.Limit = n
+	}
+	rows, err := svc.ListDeadLetters(c.Request.Context(), owner, botID, filter)
+	if err != nil {
+		writeBotAutomationError(c, err)
+		return
+	}
+	resp := make([]BotAutomationDeadLetterResponse, 0, len(rows))
+	for _, row := range rows {
+		resp = append(resp, toBotAutomationDeadLetterResponse(row))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// replayAutomationDeadLetter POST /api/bots/:id/dead-letters/:letterId/replay
+func (h *BotHandler) ReplayAutomationDeadLetter(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	letterID, ok := parseBotIDParam(c, "letterId")
+	if !ok {
+		return
+	}
+	svc, ok := h.automationSvc(c)
+	if !ok {
+		return
+	}
+	res, err := svc.ReplayDeadLetter(c.Request.Context(), owner, botID, letterID)
+	if err != nil {
+		writeBotAutomationError(c, err)
+		return
+	}
+	resp := BotAutomationTriggerResponse{
+		Run:          toBotAutomationRunResponse(res.Run),
+		Deduplicated: res.Deduplicated,
+	}
+	if res.Task != nil {
+		task := toBotTaskResponse(*res.Task)
+		resp.Task = &task
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// discardAutomationDeadLetter POST /api/bots/:id/dead-letters/:letterId/discard
+func (h *BotHandler) DiscardAutomationDeadLetter(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	letterID, ok := parseBotIDParam(c, "letterId")
+	if !ok {
+		return
+	}
+	svc, ok := h.automationSvc(c)
+	if !ok {
+		return
+	}
+	if err := svc.DiscardDeadLetter(c.Request.Context(), owner, botID, letterID); err != nil {
+		writeBotAutomationError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
 }

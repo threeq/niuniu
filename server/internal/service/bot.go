@@ -131,10 +131,24 @@ type BotService struct {
 	workspaces *WorkspaceService
 	dataDir    string
 	notifier   BotTaskNotifier
+	usageHook  func(ctx context.Context, taskID int64)
 }
 
 // SetTaskNotifier wires the optional IM/task progress notifier.
 func (s *BotService) SetTaskNotifier(n BotTaskNotifier) { s.notifier = n }
+
+// SetTaskUsageHook wires a callback invoked whenever a task-linked bot run is
+// updated, so automation runs can settle real token/cost usage.
+func (s *BotService) SetTaskUsageHook(fn func(ctx context.Context, taskID int64)) {
+	s.usageHook = fn
+}
+
+func (s *BotService) notifyTaskUsage(ctx context.Context, taskID int64) {
+	if s.usageHook == nil || taskID <= 0 {
+		return
+	}
+	s.usageHook(ctx, taskID)
+}
 
 func NewBotService(q *store.Queries, db *sql.DB, authz *Authz) *BotService {
 	return &BotService{q: q, db: store.Wrap(db), authz: authz}
@@ -1605,6 +1619,9 @@ func (s *BotService) UpdateBotTask(ctx context.Context, owner OwnerRef, botID, t
 	if in.Status != nil && updated.Status != cur.Status && s.notifier != nil && berr == nil {
 		s.notifier.NotifyBotTaskProgress(ctx, owner, bot, updated, "status_changed")
 	}
+	if in.Status != nil && updated.Status != cur.Status {
+		s.notifyTaskUsage(ctx, updated.ID)
+	}
 	return updated, nil
 }
 
@@ -1916,6 +1933,7 @@ func (s *BotService) UpdateBotRunStatus(ctx context.Context, owner OwnerRef, bot
 	}
 	if run.TaskID.Valid {
 		_ = s.q.TouchBotTask(ctx, run.TaskID.Int64)
+		s.notifyTaskUsage(ctx, run.TaskID.Int64)
 	}
 	return updated, nil
 }

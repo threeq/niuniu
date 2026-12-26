@@ -138,6 +138,35 @@ func (q *Queries) PruneWorkspaceTokenHourly(ctx context.Context, bucketHour time
 	return err
 }
 
+const sumWorkspaceTokensByWorkspace = `-- name: SumWorkspaceTokensByWorkspace :one
+SELECT
+    CAST(COALESCE(SUM(input_tokens), 0) AS INTEGER) AS input_tokens,
+    CAST(COALESCE(SUM(output_tokens), 0) AS INTEGER) AS output_tokens,
+    CAST(COALESCE(SUM(cache_creation_tokens), 0) AS INTEGER) AS cache_creation_tokens,
+    CAST(COALESCE(SUM(cache_read_tokens), 0) AS INTEGER) AS cache_read_tokens
+FROM workspace_token_hourly
+WHERE workspace_id = ?
+`
+
+type SumWorkspaceTokensByWorkspaceRow struct {
+	InputTokens         int64 `json:"input_tokens"`
+	OutputTokens        int64 `json:"output_tokens"`
+	CacheCreationTokens int64 `json:"cache_creation_tokens"`
+	CacheReadTokens     int64 `json:"cache_read_tokens"`
+}
+
+func (q *Queries) SumWorkspaceTokensByWorkspace(ctx context.Context, workspaceID int64) (SumWorkspaceTokensByWorkspaceRow, error) {
+	row := q.db.QueryRowContext(ctx, sumWorkspaceTokensByWorkspace, workspaceID)
+	var i SumWorkspaceTokensByWorkspaceRow
+	err := row.Scan(
+		&i.InputTokens,
+		&i.OutputTokens,
+		&i.CacheCreationTokens,
+		&i.CacheReadTokens,
+	)
+	return i, err
+}
+
 const upsertWorkspaceTokenHourly = `-- name: UpsertWorkspaceTokenHourly :exec
 INSERT INTO workspace_token_hourly (
     workspace_id, bucket_hour,
