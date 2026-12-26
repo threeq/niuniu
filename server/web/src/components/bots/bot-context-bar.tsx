@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { Bot as BotIcon, Pencil, Trash2 } from 'lucide-react';
+import { Bot as BotIcon, Pencil, Play, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -25,6 +25,7 @@ import { useProjectsWithStats } from '@/lib/hooks/use-projects';
 import {
   useBotProjects,
   useDeleteBotTask,
+  useStartBotTask,
   useUpdateBot,
   useUpdateBotTask,
 } from '@/lib/hooks/use-bots';
@@ -59,6 +60,7 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
   const { data: botProjects } = useBotProjects(bot.id);
   const { projects: allProjects } = useProjectsWithStats('active');
   const updateTask = useUpdateBotTask(bot.id, task?.id ?? '');
+  const startTask = useStartBotTask(bot.id, task?.id ?? '');
   const deleteTask = useDeleteBotTask(bot.id);
   const updateBot = useUpdateBot(bot.id);
   const settings = parseBotSettings(bot.settings);
@@ -137,7 +139,21 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
     }
   };
 
-  const busy = updateTask.isPending || deleteTask.isPending;
+  const canStartTask =
+    !!task &&
+    task.task_type === 'agent' &&
+    (task.status === 'queued' || task.status === 'failed' || task.status === 'done');
+  const busy = updateTask.isPending || startTask.isPending || deleteTask.isPending;
+
+  const handleStartTask = async () => {
+    if (!task) return;
+    try {
+      await startTask.mutateAsync();
+      toast.success(t('context.startSuccess'));
+    } catch (err) {
+      toast.error(`${t('context.startFailed')}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
 
   return (
     <>
@@ -227,6 +243,19 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
                   </SelectContent>
                 </Select>
               </label>
+              {canStartTask && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1 px-2 text-xs"
+                  disabled={busy}
+                  onClick={() => void handleStartTask()}
+                >
+                  <Play className="h-3 w-3" aria-hidden="true" />
+                  {t('context.startTask')}
+                </Button>
+              )}
               <Select
                 value={task.status}
                 onValueChange={(v) => void handleStatusChange(v as BotTaskStatus)}

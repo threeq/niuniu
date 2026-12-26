@@ -96,6 +96,8 @@ export const botApi = {
     api.post<BotTask>(`/bots/${botId}/tasks/${taskId}/archive`, {}),
   restoreTask: (botId: number | string, taskId: number | string) =>
     api.post<BotTask>(`/bots/${botId}/tasks/${taskId}/restore`, {}),
+  startTask: (botId: number | string, taskId: number | string) =>
+    api.post<{ task: BotTask; run: BotRun }>(`/bots/${botId}/tasks/${taskId}/start`, {}),
 
   listRuns: (botId: number | string, taskId?: number | string) =>
     api.get<BotRun[]>(`/bots/${botId}/runs`, {

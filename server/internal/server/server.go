@@ -719,6 +719,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// AgentProxy (initialized before handlers that depend on it)
 	s.agentProxy = agentproxy.NewAgentProxy(s.queries, s.cfg)
 	s.botAutomationSvc.SetMainChatDeliverer(s.agentProxy)
+	s.botSvc.SetMessageDeliverer(s.agentProxy)
 	s.agentProxy.SetServerSettings(s.serverSettingsSvc)
 	// Probe claude CLI availability in a goroutine so a slow / hanging CLI never
 	// blocks server startup; the result feeds ClaudeCLIAvailable(), which gates

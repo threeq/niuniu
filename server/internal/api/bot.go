@@ -406,6 +406,12 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusConflict, "MAIN_WORKSPACE_NOT_ALLOWED", err.Error())
 	case errors.Is(err, service.ErrBotTaskMainChatOnly):
 		RespondError(c, http.StatusForbidden, "BOT_TASK_MAIN_CHAT_ONLY", err.Error())
+	case errors.Is(err, service.ErrBotTaskAlreadyRunning):
+		RespondError(c, http.StatusConflict, "BOT_TASK_ALREADY_RUNNING", err.Error())
+	case errors.Is(err, service.ErrBotTaskArchived):
+		RespondError(c, http.StatusConflict, "BOT_TASK_ARCHIVED", err.Error())
+	case errors.Is(err, service.ErrBotTaskStartUnavailable):
+		RespondError(c, http.StatusServiceUnavailable, "BOT_TASK_START_UNAVAILABLE", err.Error())
 	case errors.Is(err, service.ErrBotIssueMismatch):
 		RespondError(c, http.StatusBadRequest, "ISSUE_PROJECT_MISMATCH", err.Error())
 	case errors.Is(err, service.ErrBotWorkspacePathNotAllowed):

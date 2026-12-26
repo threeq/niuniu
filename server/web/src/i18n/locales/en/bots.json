@@ -172,7 +172,10 @@
     "taskUpdated": "Task updated",
     "taskUpdateFailed": "Failed to update task",
     "taskDeleted": "Task deleted",
-    "taskDeleteFailed": "Failed to delete task"
+    "taskDeleteFailed": "Failed to delete task",
+    "startTask": "Start task",
+    "startSuccess": "Task started",
+    "startFailed": "Failed to start task"
   },
   "task": {
     "notFound": "Task not found",

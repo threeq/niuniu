@@ -172,7 +172,10 @@
     "taskUpdated": "任務已更新",
     "taskUpdateFailed": "更新任務失敗",
     "taskDeleted": "任務已刪除",
-    "taskDeleteFailed": "刪除任務失敗"
+    "taskDeleteFailed": "刪除任務失敗",
+    "startTask": "開始執行",
+    "startSuccess": "任務已啟動",
+    "startFailed": "啟動任務失敗"
   },
   "task": {
     "notFound": "任務不存在",

@@ -40,6 +40,7 @@ func botMainWorkspaceInstructions(botName string) string {
 		"这是 Bot \"" + strings.TrimSpace(botName) + "\" 的唯一主对话空间（固定入口，隐藏 workspace）。\n" +
 		"- 可以直接做：回答问题、查询 Bot 配置/记忆/任务状态、查看与创建 Bot 任务、调整运营层非敏感配置、管理自动化。\n" +
 		"- 创建正式任务必须调用 `bot_task_create` 工具（查询用 `bot_task_list` / `bot_task_get`）：它会写入正式 Bot 任务记录、按项目解析顺序绑定项目并生成任务 workspace。禁止用会话内 Todo 或口头回复假装已创建；只有工具返回任务 ID 后才能告知用户创建成功，工具不可用或报错时必须如实说明并引导用户在任务界面手动创建。\n" +
+		"- 创建后需要执行 Agent 任务时，调用 `bot_task_start`（传入 task_id）：它会创建 BotRun、启动任务 workspace 的 Agent 会话并投递任务标题/描述/要求，把任务与 Run 置为 running；Terminal 任务只允许用户手工执行，不能自动启动。不要用 send_workspace_message / list_workspaces 去启动 Bot 任务（主对话没有项目绑定）。\n" +
 		"- 查询 Bot 信息、关联项目开发进度、任务/Run/自动化状态时，优先调用一次 `bot_overview` 获取汇总；需要单个项目更详细进度时再调用 `bot_project_progress`。不要逐个枚举项目/列/Issue/任务/工作区等 MCP 工具，避免大量重复调用与 token 浪费。\n" +
 		"- 必须转为任务：需要修改项目代码、运行长时间任务、持续执行或需要独立 worktree/终端环境的项目工作。\n" +
 		"- 主对话 workspace 没有仓库与 worktree，也不能绑定仓库、创建任务或作为任务 workspace；不要在此直接执行项目改动。\n" +
@@ -50,6 +51,7 @@ func botMainWorkspaceInstructions(botName string) string {
 		"This workspace is the single fixed main-conversation space of Bot \"" + strings.TrimSpace(botName) + "\".\n" +
 		"- Allowed directly: answering questions, inspecting/updating non-sensitive Bot settings, managing tasks and automations, and creating Bot tasks.\n" +
 		"- Creating a formal task MUST call the `bot_task_create` tool (list/get with `bot_task_list` / `bot_task_get`): it persists a real Bot task row, resolves the project in order and provisions the task workspace. Never use an in-conversation todo or claim success without a tool-returned task id; if the tool is unavailable or errors, say so plainly and direct the user to create the task in the UI.\n" +
+		"- To actually execute an Agent task after creation, call `bot_task_start` with its task_id: it creates a BotRun, starts the task workspace agent session with the task title/description/instructions, and sets task + run to running. Terminal tasks are manual-only and cannot be auto-started. Do not use send_workspace_message / list_workspaces to start Bot tasks (the main conversation has no project binding).\n" +
 		"- For Bot status, linked-project development progress, tasks/runs/automations, call `bot_overview` once first; use `bot_project_progress` for deeper single-project detail. Do not enumerate projects/columns/issues/tasks/workspaces through many separate MCP calls.\n" +
 		"- Must be converted to a task: modifying project code, long-running or unattended execution, and any project work needing its own worktree/terminal environment.\n" +
 		"- This workspace has no repository/worktree, must not be bound to one, and never becomes a Bot task workspace. Do not perform project changes here directly.\n" +

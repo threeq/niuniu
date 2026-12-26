@@ -226,3 +226,72 @@ func (h *BotHandler) MCPBotGetTask(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, toBotTaskResponse(task))
 }
+
+// BotTaskStartResponse is returned by task-start endpoints: the updated task
+// (status running) plus the BotRun created for this execution.
+type BotTaskStartResponse struct {
+	Task BotTaskResponse `json:"task"`
+	Run  BotRunResponse  `json:"run"`
+}
+
+// StartTask POST /api/bots/:id/tasks/:taskId/start
+// Starts an Agent task from the UI: creates a BotRun and launches the task
+// workspace agent with the task's title/description/instructions.
+func (h *BotHandler) StartTask(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	taskID, ok := parseBotIDParam(c, "taskId")
+	if !ok {
+		return
+	}
+	task, run, err := h.svc.StartBotTask(c.Request.Context(), owner, botID, taskID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, BotTaskStartResponse{
+		Task: toBotTaskResponse(task),
+		Run:  toBotRunResponse(run),
+	})
+}
+
+// MCPBotStartTask POST /mcp/workspaces/:id/bot/tasks/:taskId/start
+// Starts an Agent task from the Bot main conversation. Bot and Owner are
+// derived server-side from the authenticated workspace.
+func (h *BotHandler) MCPBotStartTask(c *gin.Context) {
+	wsID, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if !mcpWorkspaceMatchesToken(c, wsID) {
+		return
+	}
+	taskID, ok := parseBotIDParam(c, "taskId")
+	if !ok {
+		return
+	}
+	owner, bot, ws, err := h.svc.ResolveBotForWorkspace(c.Request.Context(), wsID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	if !bot.MainWorkspaceID.Valid || bot.MainWorkspaceID.Int64 != ws.ID {
+		writeBotError(c, service.ErrBotTaskMainChatOnly)
+		return
+	}
+	task, run, err := h.svc.StartBotTask(c.Request.Context(), owner, bot.ID, taskID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, BotTaskStartResponse{
+		Task: toBotTaskResponse(task),
+		Run:  toBotRunResponse(run),
+	})
+}
