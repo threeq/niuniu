@@ -141,3 +141,7 @@ bash docker/runtime-verify/run.sh
 - `docker/runtime-verify/reports/harness-regression.log`
 - `docker/runtime-verify/reports/agentproxy-regression.log`
 - `docker/runtime-verify/reports/api-e2e.log`
+
+## 7. 后续：真实 CLI 冒烟（任务 #36）
+
+已在独立可选镜像 `Dockerfile.real-cli` / 脚本 `run-real-cli.sh` 中补齐真实 claude / codex / qwen / omp / goose / cursor CLI 的本地 mock provider 冒烟测试；详见 `docker/runtime-verify/REAL_CLI_SMOKE.md` 与 `docker/runtime-verify/reports/real-cli-smoke.log`。该轮验证同时发现并修复了 goose ACP 协议/环境变量/MCP schema 漂移，以及 omp/goose 指令文件应为 `AGENTS.md`（真实 CLI 不读取 `OMP.md`/`GOOSE.md`）的集成问题。

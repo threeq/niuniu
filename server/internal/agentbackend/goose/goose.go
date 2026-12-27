@@ -30,6 +30,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -125,9 +126,9 @@ type Backend struct {
 	// lastUsage is the most recent usage_update this turn; folded into the
 	// terminal EventDone for cost accounting (goose streams usage during the
 	// turn rather than attaching it to a single end frame).
-	lastCostUSD  float64
-	lastInTokens int
-	lastOutTokens int
+	lastCostUSD      float64
+	lastInTokens     int
+	lastOutTokens    int
 	lastCachedTokens int
 
 	seq atomic.Int64 // request id counter
@@ -248,7 +249,7 @@ func (b *Backend) buildEnv() []string {
 
 // initialize performs the ACP `initialize` handshake.
 func (b *Backend) initialize(ctx context.Context) error {
-	params := initializeParams{ProtocolVersion: "v1"}
+	params := initializeParams{ProtocolVersion: 1}
 	params.ClientCapabilities = map[string]any{}
 	params.ClientInfo.Name = "niuniu"
 	params.ClientInfo.Version = "1.0"
@@ -390,10 +391,27 @@ func (b *Backend) dispatch(raw []byte) {
 		b.handleResponse(raw, probe.ID)
 		return
 	}
-	if probe.Method != "" && probe.ID == 0 {
+	if probe.Method != "" {
+		if probe.ID != 0 {
+			// Standard ACP agent->client request (e.g. session/request_permission
+			// carries a JSON-RPC id and expects a JSON-RPC result response).
+			b.handleAgentRequest(raw, probe.ID, probe.Method)
+			return
+		}
 		b.handleNotification(raw, probe.Method)
 	}
 	// A response to a notification-less request or a malformed frame: ignore.
+}
+
+// handleAgentRequest answers an agent->client JSON-RPC request (with id).
+func (b *Backend) handleAgentRequest(raw []byte, id int64, method string) {
+	switch method {
+	case "session/request_permission":
+		b.handleStandardPermissionRequest(raw, id)
+	default:
+		// Unknown request: reply method-not-found so the agent is not wedged.
+		b.respondError(id, -32601, "method not found: "+method)
+	}
 }
 
 // handleResponse delivers an agent response to the pending request with that id.
@@ -435,13 +453,21 @@ func (b *Backend) handleSessionUpdate(raw []byte) {
 	// the wrapped `params.update.sessionUpdate` shape some builds emit.
 	var notif struct {
 		Params struct {
-			Update sessionUpdate `json:"update"`
+			SessionID string        `json:"sessionId"`
+			Update    sessionUpdate `json:"update"`
 		} `json:"params"`
 	}
 	if err := json.Unmarshal(raw, &notif); err != nil {
 		return
 	}
 	upd := notif.Params.Update
+	if upd.SessionID == "" {
+		upd.SessionID = notif.Params.SessionID
+	}
+	if upd.SessionUpdate != "" {
+		b.handleStandardSessionUpdate(upd)
+		return
+	}
 	if upd.SessionID == "" {
 		var wrapped struct {
 			Params struct {
@@ -460,6 +486,53 @@ func (b *Backend) handleSessionUpdate(raw []byte) {
 	// A terminal status on the update terminates the turn even without a
 	// status_update event.
 	b.maybeEndOnStatus(upd.Status)
+}
+
+// handleStandardSessionUpdate maps the standard ACP session/update payloads
+// (goose >= 1.x: {"sessionUpdate":"agent_message_chunk",...}) onto neutral
+// agentbackend events. Turn completion itself is signaled by the
+// session/prompt response (stopReason) rather than a status update.
+func (b *Backend) handleStandardSessionUpdate(upd sessionUpdate) {
+	switch upd.SessionUpdate {
+	case "agent_message_chunk":
+		if upd.Content != nil && upd.Content.Type == "text" && upd.Content.Text != "" {
+			b.emit(agentbackend.Event{Type: agentbackend.EventText, Text: upd.Content.Text})
+		}
+	case "agent_thought_chunk":
+		if upd.Content != nil && upd.Content.Type == "text" && upd.Content.Text != "" {
+			b.emit(agentbackend.Event{Type: agentbackend.EventThinking, Thinking: upd.Content.Text})
+		}
+	case "tool_call":
+		name := firstNonEmpty(upd.Title, upd.Kind, "tool")
+		b.emit(agentbackend.Event{
+			Type:      agentbackend.EventToolUse,
+			ToolName:  name,
+			ToolInput: string(compactJSON(upd.RawInput)),
+			ToolUseID: upd.ToolCallID,
+		})
+	case "tool_call_update":
+		if upd.Status == "completed" || upd.Status == "failed" {
+			b.emit(agentbackend.Event{
+				Type:      agentbackend.EventToolResult,
+				ToolUseID: upd.ToolCallID,
+				Text:      standardToolOutputText(upd),
+				IsError:   upd.Status == "failed",
+			})
+		}
+	case "usage_update":
+		// Context occupancy only (used/size); token usage arrives on the
+		// session/prompt response.
+	case "user_message_chunk", "session_info_update", "available_commands_update",
+		"current_mode_update", "config_option_update":
+		// Informational.
+	}
+}
+
+func standardToolOutputText(upd sessionUpdate) string {
+	if len(upd.RawOutput) > 0 {
+		return string(upd.RawOutput)
+	}
+	return ""
 }
 
 // maybeEndOnStatus ends the turn when the session status is terminal.
@@ -641,20 +714,79 @@ func (b *Backend) Prompt(ctx context.Context, req agentbackend.PromptRequest) (<
 	b.mu.Unlock()
 
 	blocks := []any{map[string]any{"type": "text", "text": req.Message}}
-	resp, err := b.request(ctx, "session/prompt", promptParams{SessionID: sessionID, Prompt: blocks}, 0)
-	if err != nil {
-		// Mirror the omp contract: a rejected prompt surfaces as an EventError on
-		// the channel (nil return error), so the caller's drain loop sees it.
+	// session/prompt must NOT be awaited synchronously: the standard ACP agent
+	// only replies when the whole turn finishes, and events stream on
+	// session/update notifications in the meantime. Send the request, keep its
+	// id pending, and finish the turn from the response goroutine (or from a
+	// legacy terminal session/update).
+	id := b.seq.Add(1)
+	ch := make(chan rpcResponse, 1)
+	b.mu.Lock()
+	b.pending[id] = ch
+	b.mu.Unlock()
+	if err := b.write(rpcRequest{JSONRPC: "2.0", ID: id, Method: "session/prompt", Params: promptParams{SessionID: sessionID, Prompt: blocks}}); err != nil {
+		b.mu.Lock()
+		delete(b.pending, id)
+		b.mu.Unlock()
 		b.finishTurn(agentbackend.Event{Type: agentbackend.EventError, Error: err.Error()})
 		return active, nil
 	}
-	var result struct {
-		TurnID string `json:"turnId"`
-	}
-	_ = json.Unmarshal(resp, &result)
-	b.mu.Lock()
-	b.turnID = result.TurnID
-	b.mu.Unlock()
+	go func() {
+		defer func() {
+			b.mu.Lock()
+			delete(b.pending, id)
+			b.mu.Unlock()
+		}()
+		var resp rpcResponse
+		select {
+		case resp = <-ch:
+		case <-ctx.Done():
+			return
+		case <-turnDone:
+			return
+		}
+		if resp.Error != nil {
+			msg := resp.Error.Message
+			if msg == "" {
+				msg = "goose session/prompt error"
+			}
+			b.finishTurn(agentbackend.Event{Type: agentbackend.EventError, Error: msg})
+			return
+		}
+		var result struct {
+			TurnID     string `json:"turnId"`
+			StopReason string `json:"stopReason"`
+			Usage      *struct {
+				TotalTokens  int `json:"totalTokens"`
+				InputTokens  int `json:"inputTokens"`
+				OutputTokens int `json:"outputTokens"`
+			} `json:"usage"`
+		}
+		_ = json.Unmarshal(resp.Result, &result)
+		if result.TurnID != "" {
+			b.mu.Lock()
+			b.turnID = result.TurnID
+			b.mu.Unlock()
+		}
+		if result.StopReason != "" {
+			// Standard ACP: the session/prompt response is the end-of-turn signal.
+			if result.Usage != nil {
+				b.mu.Lock()
+				if result.Usage.InputTokens > 0 {
+					b.lastInTokens = result.Usage.InputTokens
+				}
+				if result.Usage.OutputTokens > 0 {
+					b.lastOutTokens = result.Usage.OutputTokens
+				}
+				b.mu.Unlock()
+			}
+			if result.StopReason == "cancelled" {
+				b.finishTurn(b.doneEvent(agentbackend.EventError, "goose turn cancelled"))
+			} else {
+				b.finishTurn(b.doneEvent(agentbackend.EventDone, ""))
+			}
+		}
+	}()
 
 	// Close the stream if ctx is cancelled mid-turn via ACP cancel.
 	go func() {
@@ -796,20 +928,125 @@ func (b *Backend) finishTurn(ev agentbackend.Event) {
 	}
 }
 
-// mcpServersParam converts the internal McpServer list to the ACP `mcpServers`
-// wire shape: [{name, config:{command,args,env}}]. Returns an empty array when
-// no servers are configured (goose tolerates an empty list).
+// standardPermissionParams is the standard ACP session/request_permission
+// request payload (agent -> client, with id). The client replies with
+// {"outcome":{"outcome":"selected","optionId":"..."}} or {"outcome":{"outcome":"cancelled"}}.
+type standardPermissionParams struct {
+	SessionID string `json:"sessionId"`
+	ToolCall  struct {
+		ToolCallID string `json:"toolCallId"`
+		Title      string `json:"title"`
+		Kind       string `json:"kind"`
+	} `json:"toolCall"`
+	Options []struct {
+		OptionID string `json:"optionId"`
+		Name     string `json:"name"`
+		Kind     string `json:"kind"`
+	} `json:"options"`
+}
+
+func (b *Backend) respondResult(id int64, result any) {
+	b.mu.Lock()
+	stdin := b.stdin
+	b.mu.Unlock()
+	if stdin == nil {
+		return
+	}
+	data, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "result": result})
+	_, _ = stdin.Write(append(data, '\n'))
+}
+
+func (b *Backend) respondError(id int64, code int, message string) {
+	b.mu.Lock()
+	stdin := b.stdin
+	b.mu.Unlock()
+	if stdin == nil {
+		return
+	}
+	data, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0", "id": id,
+		"error": map[string]any{"code": code, "message": message},
+	})
+	_, _ = stdin.Write(append(data, '\n'))
+}
+
+func (b *Backend) handleStandardPermissionRequest(raw []byte, id int64) {
+	var top struct {
+		Params standardPermissionParams `json:"params"`
+	}
+	if err := json.Unmarshal(raw, &top); err != nil {
+		b.respondResult(id, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
+		return
+	}
+	p := top.Params
+	title := firstNonEmpty(p.ToolCall.Title, "Goose 请求权限")
+	req := agentbackend.PermissionRequest{
+		ID:      p.ToolCall.ToolCallID,
+		Method:  "confirm",
+		Title:   title,
+		Message: title,
+	}
+	go func() {
+		decision := agentbackend.PermissionDecision{Cancelled: true}
+		if b.opts.ResolvePermission != nil {
+			if d, err := b.opts.ResolvePermission(context.Background(), req); err == nil {
+				decision = d
+			}
+		}
+		wantAllow := !decision.Cancelled && decision.Confirmed
+		chosen := ""
+		for _, opt := range p.Options {
+			if wantAllow && strings.HasPrefix(opt.Kind, "allow") {
+				chosen = opt.OptionID
+				break
+			}
+		}
+		if chosen == "" && !wantAllow {
+			for _, opt := range p.Options {
+				if strings.HasPrefix(opt.Kind, "reject") {
+					chosen = opt.OptionID
+					break
+				}
+			}
+		}
+		if chosen == "" {
+			b.respondResult(id, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
+			return
+		}
+		b.respondResult(id, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": chosen}})
+	}()
+}
+
+// mcpServersParam converts the internal McpServer list to the standard ACP
+// `mcpServers` wire shape (schema v1, McpServerStdio):
+// [{type:"stdio", name, command, args:[...], env:[{name,value}]}].
+// goose >= 1.x silently skips entries that do not carry the `type:"stdio"` tag
+// or use a map env.
 func mcpServersParam(servers []McpServer) []any {
 	out := make([]any, 0, len(servers))
 	for _, s := range servers {
-		cfg := map[string]any{"command": s.Command}
+		entry := map[string]any{
+			"type":    "stdio",
+			"name":    s.Name,
+			"command": s.Command,
+		}
 		if len(s.Args) > 0 {
-			cfg["args"] = s.Args
+			entry["args"] = s.Args
 		}
+		entry["env"] = []any{}
 		if len(s.Env) > 0 {
-			cfg["env"] = s.Env
+			keys := make([]string, 0, len(s.Env))
+			for k := range s.Env {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			env := make([]any, 0, len(keys))
+			for _, k := range keys {
+				env = append(env, map[string]any{"name": k, "value": s.Env[k]})
+			}
+			entry["env"] = env
 		}
-		out = append(out, map[string]any{"name": s.Name, "config": cfg})
+		out = append(out, entry)
 	}
 	return out
 }

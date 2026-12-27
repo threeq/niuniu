@@ -57,10 +57,9 @@ func kbInstructionFile(cliType string) string {
 		return "AGENTS.md"
 	case "qwen":
 		return "QWEN.md"
-	case "omp":
-		return "OMP.md"
-	case "goose":
-		return "GOOSE.md"
+	case "omp", "goose":
+		// omp and goose read AGENTS.md (not OMP.md / GOOSE.md).
+		return "AGENTS.md"
 	case "cursor":
 		// cursor-agent reads AGENTS.md (the open cross-tool convention) as its
 		// project instruction file.
