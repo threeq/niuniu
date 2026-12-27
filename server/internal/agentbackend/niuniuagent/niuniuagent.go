@@ -228,6 +228,21 @@ func (b *Backend) createSession(ctx context.Context) error {
 	return nil
 }
 
+// SessionID exposes the ACP session id so the host can persist it for display
+// and GET /api/workspaces/:id/session.
+//
+// Resume note: niuniu-agent advertises agentCapabilities.loadSession=false and
+// has no session/load or session/resume RPC. Cross-process continuity is built
+// into its session/new handler instead: it restores the most recent persisted
+// conversation snapshot for the session cwd (opt out with
+// NIUNIU_AGENT_NO_RESUME=1). The ACP session id itself is process-scoped and
+// changes on respawn; the host overwrites the persisted value with the new id.
+func (b *Backend) SessionID() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.session
+}
+
 // readLoop scans stdout JSON-RPC and dispatches responses vs requests.
 func (b *Backend) readLoop(r io.Reader) {
 	scanner := bufio.NewScanner(r)

@@ -417,6 +417,7 @@ func configArgsFrom(args []string) []string {
 
 func runOMP() {
 	emit := newWriter(os.Stdout)
+	sid := fmt.Sprintf("fake-omp-sess-%d", os.Getpid())
 	emit(map[string]any{"type": "ready", "protocolVersion": 1, "supportedProtocolVersions": []int{1, 2}})
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
@@ -430,9 +431,12 @@ func runOMP() {
 			continue
 		}
 		switch cmd.Type {
+		case "get_state":
+			emit(map[string]any{"id": cmd.ID, "type": "response", "command": "get_state", "success": true,
+				"data": map[string]any{"sessionId": sid, "sessionFile": "/tmp/" + sid + ".jsonl"}})
 		case "prompt":
 			prompt := cmd.Message
-			record("prompt", map[string]any{"text": prompt, "args": os.Args})
+			record("prompt", map[string]any{"text": prompt, "session": sid, "args": os.Args})
 			if isFail(prompt) {
 				emit(map[string]any{"id": cmd.ID, "type": "response", "command": "prompt", "success": false, "error": "fake omp failure"})
 				continue
@@ -458,7 +462,8 @@ func runOMP() {
 
 func runGoose() {
 	emit := newWriter(os.Stdout)
-	sid := "fake-goose-sess-1"
+	sid := fmt.Sprintf("fake-goose-sess-%d", os.Getpid())
+	loadSession := os.Getenv("FAKECLI_GOOSE_LOAD_SESSION") == "1"
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
 	for sc.Scan() {
@@ -479,12 +484,29 @@ func runGoose() {
 		}
 		switch req.Method {
 		case "initialize":
-			respond(map[string]any{"protocolVersion": "v1", "agentCapabilities": map[string]any{}})
+			respond(map[string]any{"protocolVersion": "v1", "agentCapabilities": map[string]any{"loadSession": loadSession}})
 		case "session/new":
 			record("session_new", map[string]any{
 				"cwd":  strField(req.Params, "cwd"),
 				"mcp":  req.Params["mcpServers"],
 				"args": os.Args,
+			})
+			respond(map[string]any{"sessionId": sid})
+		case "session/load":
+			if !loadSession {
+				respondErr("session/load unsupported")
+				continue
+			}
+			requested := strField(req.Params, "sessionId")
+			if requested != "" {
+				sid = requested
+			}
+			record("session_new", map[string]any{
+				"cwd":     strField(req.Params, "cwd"),
+				"mcp":     req.Params["mcpServers"],
+				"args":    os.Args,
+				"session": sid,
+				"resumed": true,
 			})
 			respond(map[string]any{"sessionId": sid})
 		case "session/prompt":
@@ -557,7 +579,7 @@ func dshConfigOptions() []any {
 
 func runACP(mode string) {
 	emit := newWriter(os.Stdout)
-	sid := "fake-" + mode + "-sess-1"
+	sid := fmt.Sprintf("fake-%s-sess-%d", mode, os.Getpid())
 	lastCwd := ""
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)

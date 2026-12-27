@@ -129,12 +129,7 @@ func runRuntimeMatrixCase(t *testing.T, cliType string) {
 
 	status, sessionID := env.waitSessionIdle(mainID)
 	assert.Equal(t, "idle", status)
-	switch cliType {
-	case "claude", "codex", "qwen", "cursor", "dsh":
-		assert.NotEmpty(t, sessionID, "session id should be captured for %s", cliType)
-	default:
-		t.Logf("observation: %s session id is %q (backend does not surface/persist an ACP session id)", cliType, sessionID)
-	}
+	assert.NotEmpty(t, sessionID, "session id should be captured for %s", cliType)
 
 	// --- 4. MCP config + real niuniu-mcp tool calls ---------------------------
 	entry := env.extractMCPEntry(cliType, mainID, mainWS.Path)
@@ -272,6 +267,156 @@ func runRuntimeMatrixCase(t *testing.T, cliType string) {
 			m.SourceRef == fmt.Sprintf("task:%d:failed", task.ID) &&
 			strings.Contains(m.Content, "执行失败")
 	})
+}
+
+// TestRuntimeSessionIDPersistence covers the ACP/RPC backends that previously
+// never persisted workspaces.session_id (omp / goose / niuniu). Each subtest
+// drives the real HTTP server + fake CLI and asserts: id captured on turn 1 and
+// persisted, survives a simulated server restart, a respawned backend's new id
+// overwrites the stale row (these backends have no ACP session/resume; goose
+// surfaces an explicit degrade notice), and session clear clears both memory
+// and DB (including when no live session exists).
+func TestRuntimeSessionIDPersistence(t *testing.T) {
+	for _, cliType := range []string{"omp", "goose", "niuniu"} {
+		cliType := cliType
+		t.Run(cliType, func(t *testing.T) {
+			runSessionIDPersistenceCase(t, cliType)
+		})
+	}
+}
+
+func runSessionIDPersistenceCase(t *testing.T, cliType string) {
+	ctx := context.Background()
+	env := newMatrixEnv(t, matrixOptions{})
+	bot := env.createBot(cliType, 0)
+	require.NotNil(t, bot.MainWorkspaceID)
+	mainID := *bot.MainWorkspaceID
+	mainWS, err := env.q.GetWorkspace(ctx, mainID)
+	require.NoError(t, err)
+
+	getSession := func(wsID int64) (string, string) {
+		w := env.do(http.MethodGet, fmt.Sprintf("/api/workspaces/%d/session", wsID), "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp struct {
+			SessionID *string `json:"sessionId"`
+			Status    string  `json:"status"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		sid := ""
+		if resp.SessionID != nil {
+			sid = *resp.SessionID
+		}
+		return resp.Status, sid
+	}
+	dbSessionID := func(wsID int64) string {
+		ws, err := env.q.GetWorkspace(ctx, wsID)
+		require.NoError(t, err)
+		if !ws.SessionID.Valid {
+			return ""
+		}
+		return ws.SessionID.String
+	}
+	waitPromptSession := func(text, wantSession string) {
+		rec := env.waitForRecord(10*time.Second, func(r fakeRecord) bool {
+			return r.Event == "prompt" && filepath.Clean(r.Cwd) == filepath.Clean(mainWS.Path) && strings.Contains(r.Text, text)
+		})
+		assert.Equal(t, wantSession, rec.Session, "fake CLI prompt session for %q", text)
+	}
+
+	// 1. First turn captures the backend session id and persists it.
+	env.sendAndWait(mainID, "session-id turn1", false)
+	status, sid1 := env.waitSessionIdle(mainID)
+	assert.Equal(t, "idle", status)
+	require.NotEmpty(t, sid1, "%s must expose a session id via GET /session", cliType)
+	assert.Equal(t, sid1, dbSessionID(mainID), "workspaces.session_id must match GET /session")
+	waitPromptSession("session-id turn1", sid1)
+
+	// 2. Simulate server restart: drop the in-memory session (child killed),
+	// keep the persisted row, send another turn.
+	env.srv.AgentProxy().RemoveSession(ctx, mainID)
+	assert.Equal(t, sid1, dbSessionID(mainID), "restart simulation must keep the persisted session id")
+	env.sendAndWait(mainID, "session-id turn2 after restart", false)
+	status, sid2 := env.waitSessionIdle(mainID)
+	assert.Equal(t, "idle", status)
+	require.NotEmpty(t, sid2)
+	assert.Equal(t, sid2, dbSessionID(mainID), "new backend session id must overwrite the stale persisted id")
+	assert.NotEqual(t, sid1, sid2, "%s has no ACP session/resume: a respawned process opens a fresh session id", cliType)
+	waitPromptSession("session-id turn2 after restart", sid2)
+	if cliType == "goose" {
+		// Real goose ACP advertises loadSession=false: the host must surface the
+		// explicit degrade notice so context loss is not silent.
+		msgs, err := env.q.ListAgentMessagesLatest(ctx, store.ListAgentMessagesLatestParams{WorkspaceID: mainID, Limit: 50})
+		require.NoError(t, err)
+		foundNotice := false
+		for _, m := range msgs {
+			if strings.Contains(m.Content, "上下文未恢复") && strings.Contains(m.Content, "loadSession") {
+				foundNotice = true
+				break
+			}
+		}
+		assert.True(t, foundNotice, "goose resume degrade must emit a persisted system notice")
+	}
+
+	// 3. Clear session: old id cleared in DB + memory, next turn gets a fresh id.
+	w := env.do(http.MethodPost, fmt.Sprintf("/api/workspaces/%d/session/clear", mainID), "")
+	require.Equal(t, http.StatusNoContent, w.Code)
+	assert.Empty(t, dbSessionID(mainID), "clear must clear the persisted session id")
+	_, sidAfterClear := getSession(mainID)
+	assert.Empty(t, sidAfterClear, "clear must clear the in-memory session id")
+	env.sendAndWait(mainID, "session-id turn3 after clear", false)
+	_, sid3 := env.waitSessionIdle(mainID)
+	require.NotEmpty(t, sid3)
+	assert.NotEqual(t, sid2, sid3)
+	assert.Equal(t, sid3, dbSessionID(mainID))
+	waitPromptSession("session-id turn3 after clear", sid3)
+
+	// 4. Clear with no live session (post-restart state) must still clear the
+	// persisted session id.
+	env.srv.AgentProxy().RemoveSession(ctx, mainID)
+	require.Equal(t, sid3, dbSessionID(mainID))
+	w = env.do(http.MethodPost, fmt.Sprintf("/api/workspaces/%d/session/clear", mainID), "")
+	require.Equal(t, http.StatusNoContent, w.Code)
+	assert.Empty(t, dbSessionID(mainID), "clear without a live session must clear the persisted session id")
+}
+
+// TestRuntimeGooseResumeViaSessionLoad exercises the resume half of the goose
+// integration: when the ACP agent advertises loadSession, a restart must pass
+// the persisted id into session/load and keep the same session id into DB/API.
+func TestRuntimeGooseResumeViaSessionLoad(t *testing.T) {
+	ctx := context.Background()
+	env := newMatrixEnv(t, matrixOptions{extraEnv: map[string]string{
+		"FAKECLI_GOOSE_LOAD_SESSION": "1",
+	}})
+	bot := env.createBot("goose", 0)
+	require.NotNil(t, bot.MainWorkspaceID)
+	mainID := *bot.MainWorkspaceID
+	mainWS, err := env.q.GetWorkspace(ctx, mainID)
+	require.NoError(t, err)
+
+	env.sendAndWait(mainID, "goose-resume turn1", false)
+	_, sid1 := env.waitSessionIdle(mainID)
+	require.NotEmpty(t, sid1)
+
+	env.srv.AgentProxy().RemoveSession(ctx, mainID)
+	env.sendAndWait(mainID, "goose-resume turn2", false)
+	_, sid2 := env.waitSessionIdle(mainID)
+	assert.Equal(t, sid1, sid2, "session/load must keep the persisted session id")
+	ws, err := env.q.GetWorkspace(ctx, mainID)
+	require.NoError(t, err)
+	require.True(t, ws.SessionID.Valid)
+	assert.Equal(t, sid1, ws.SessionID.String)
+
+	rec := env.waitForRecord(10*time.Second, func(r fakeRecord) bool {
+		return r.Event == "session_new" && r.Resumed &&
+			filepath.Clean(r.Cwd) == filepath.Clean(mainWS.Path)
+	})
+	assert.Equal(t, sid1, rec.Session, "session/load must be called with the persisted session id")
+
+	msgs, err := env.q.ListAgentMessagesLatest(ctx, store.ListAgentMessagesLatestParams{WorkspaceID: mainID, Limit: 50})
+	require.NoError(t, err)
+	for _, m := range msgs {
+		assert.NotContains(t, m.Content, "上下文未恢复", "successful resume must not emit a degrade notice")
+	}
 }
 
 func (e *matrixEnv) waitSessionIdle(wsID int64) (string, string) {

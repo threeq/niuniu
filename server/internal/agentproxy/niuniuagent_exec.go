@@ -100,6 +100,9 @@ func niuniuAgentStartFailureMessage(err error) string {
 // families natively), so the workspace env passes through with only the
 // NIUNIU_* control keys stripped.
 func (s *WorkspaceSession) getOrStartNiuniuAgentBackend(ctx context.Context, workDir string) (agentbackend.Backend, error) {
+	s.niuniuAgentSpawnMu.Lock()
+	defer s.niuniuAgentSpawnMu.Unlock()
+
 	// Capability injection (P4): project inject.md (niuniu-mcp tool family,
 	// AUTOHOST_DONE convention, kanban discipline) and regenerate .mcp.json
 	// (niuniu-mcp) so the agent's own MCP client mounts the niuniu tools —
@@ -145,17 +148,29 @@ func (s *WorkspaceSession) getOrStartNiuniuAgentBackend(ctx context.Context, wor
 		Env:               envSlice,
 		ResolvePermission: s.niuniuAgentResolvePermission,
 	}
-	var be agentbackend.Backend = niuniuagent.New(opts)
+	impl := niuniuagent.New(opts)
+	var be agentbackend.Backend = impl
 	if err := be.Start(ctx); err != nil {
 		return nil, err
 	}
 
 	s.mu.Lock()
-	if s.niuniuAgentBackend == nil {
-		s.niuniuAgentBackend = be
+	if s.niuniuAgentBackend != nil {
+		existing := s.niuniuAgentBackend
+		s.mu.Unlock()
+		_ = be.Close(context.Background())
+		return existing, nil
 	}
-	be = s.niuniuAgentBackend
+	s.niuniuAgentBackend = be
 	s.mu.Unlock()
+
+	// Persist/display the ACP session id through the normal capture path. The
+	// id is process-scoped (new on respawn); niuniu-agent itself restores the
+	// latest persisted conversation snapshot for the cwd during session/new, so
+	// a respawn continues the prior context without an ACP session/load RPC.
+	if sid := impl.SessionID(); sid != "" {
+		s.handleEvent(ctx, ParsedEvent{Type: "system", Subtype: "init", SessionID: sid}, s.turnMsgID())
+	}
 	return be, nil
 }
 

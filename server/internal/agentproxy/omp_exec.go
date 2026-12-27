@@ -78,6 +78,9 @@ func (s *WorkspaceSession) runOMPBackendTurn(ctx context.Context, workDir, conte
 
 // getOrStartOMPBackend lazily creates and starts the session's omp backend.
 func (s *WorkspaceSession) getOrStartOMPBackend(ctx context.Context, workDir string) (agentbackend.Backend, error) {
+	s.ompSpawnMu.Lock()
+	defer s.ompSpawnMu.Unlock()
+
 	s.mu.Lock()
 	if s.ompBackend != nil {
 		be := s.ompBackend
@@ -171,7 +174,7 @@ func (s *WorkspaceSession) getOrStartOMPBackend(ctx context.Context, workDir str
 		}
 	}
 
-	var be agentbackend.Backend = omp.New(omp.Options{
+	impl := omp.New(omp.Options{
 		Command: s.cfg.Agent.OmpCli.Command, // default "omp"
 		Args:    args,
 		WorkDir: workDir,
@@ -180,16 +183,30 @@ func (s *WorkspaceSession) getOrStartOMPBackend(ctx context.Context, workDir str
 		// Provider/Model are workspace-level; omp falls back to its own config.
 		ResolvePermission: s.ompResolvePermission,
 	})
+	var be agentbackend.Backend = impl
 	if err := be.Start(ctx); err != nil {
 		return nil, err
 	}
 
 	s.mu.Lock()
-	if s.ompBackend == nil {
-		s.ompBackend = be
+	if s.ompBackend != nil {
+		// Defensive: another goroutine installed a backend first (spawn mutex
+		// makes this unreachable today); drop ours instead of leaking it.
+		existing := s.ompBackend
+		s.mu.Unlock()
+		_ = be.Close(context.Background())
+		return existing, nil
 	}
-	be = s.ompBackend
+	s.ompBackend = be
 	s.mu.Unlock()
+
+	// Surface the omp session id through the normal session-capture path so the
+	// SPA and DB agree a session is live (same contract as cursor/dsh). omp's
+	// RPC mode has no session/resume handshake, so a respawned backend opens a
+	// fresh session and this overwrites the persisted id with the new one.
+	if sid := impl.SessionID(); sid != "" {
+		s.handleEvent(ctx, ParsedEvent{Type: "system", Subtype: "init", SessionID: sid}, s.turnMsgID())
+	}
 	return be, nil
 }
 
