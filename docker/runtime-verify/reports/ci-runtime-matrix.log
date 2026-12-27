@@ -1,0 +1,1123 @@
+go: downloading github.com/mark3labs/mcp-go v0.47.1
+go: downloading github.com/gin-gonic/gin v1.12.0
+go: downloading github.com/pelletier/go-toml/v2 v2.3.0
+go: downloading github.com/stretchr/testify v1.11.1
+go: downloading github.com/google/uuid v1.6.0
+go: downloading github.com/spf13/viper v1.21.0
+go: downloading modernc.org/sqlite v1.46.2
+go: downloading github.com/gin-contrib/cors v1.7.7
+go: downloading github.com/swaggo/files v1.0.1
+go: downloading github.com/swaggo/gin-swagger v1.6.1
+go: downloading github.com/gorilla/websocket v1.5.3
+go: downloading github.com/robfig/cron/v3 v3.0.1
+go: downloading github.com/jackc/pgx/v5 v5.9.1
+go: downloading github.com/zalando/go-keyring v0.2.8
+go: downloading github.com/testcontainers/testcontainers-go v0.42.0
+go: downloading github.com/testcontainers/testcontainers-go/modules/postgres v0.42.0
+go: downloading github.com/bmatcuk/doublestar/v4 v4.10.0
+go: downloading github.com/emersion/go-imap/v2 v2.0.0-beta.8
+go: downloading github.com/pquerna/otp v1.5.0
+go: downloading golang.org/x/crypto v0.50.0
+go: downloading golang.org/x/mod v0.35.0
+go: downloading golang.org/x/sync v0.20.0
+go: downloading golang.org/x/text v0.37.0
+go: downloading golang.org/x/time v0.15.0
+go: downloading gopkg.in/yaml.v3 v3.0.1
+go: downloading rsc.io/qr v0.2.0
+go: downloading github.com/shirou/gopsutil/v4 v4.26.3
+go: downloading github.com/golang-jwt/jwt/v5 v5.3.1
+go: downloading github.com/ClickHouse/clickhouse-go/v2 v2.46.0
+go: downloading github.com/elastic/go-elasticsearch/v8 v8.19.6
+go: downloading github.com/go-sql-driver/mysql v1.8.1
+go: downloading github.com/microsoft/go-mssqldb v1.9.8
+go: downloading github.com/redis/go-redis/v9 v9.20.0
+go: downloading github.com/shirou/gopsutil v3.21.11+incompatible
+go: downloading github.com/trinodb/trino-go-client v0.333.0
+go: downloading go.mongodb.org/mongo-driver/v2 v2.5.0
+go: downloading github.com/chai2010/webp v1.4.0
+go: downloading github.com/disintegration/imaging v1.6.2
+go: downloading github.com/ericpauley/go-quantize v0.0.0-20200331213906-ae555eb2afa4
+go: downloading golang.org/x/image v0.40.0
+go: downloading go.mongodb.org/mongo-driver v1.11.4
+go: downloading google.golang.org/protobuf v1.36.11
+go: downloading golang.org/x/sys v0.43.0
+go: downloading github.com/davecgh/go-spew v1.1.1
+go: downloading github.com/pmezard/go-difflib v1.0.0
+go: downloading github.com/fsnotify/fsnotify v1.9.0
+go: downloading github.com/go-viper/mapstructure/v2 v2.4.0
+go: downloading github.com/sagikazarmark/locafero v0.11.0
+go: downloading github.com/spf13/afero v1.15.0
+go: downloading github.com/spf13/cast v1.10.0
+go: downloading github.com/spf13/pflag v1.0.10
+go: downloading github.com/gin-contrib/sse v1.1.1
+go: downloading github.com/quic-go/quic-go v0.59.0
+go: downloading github.com/mattn/go-isatty v0.0.20
+go: downloading golang.org/x/net v0.53.0
+go: downloading github.com/creack/pty v1.1.24
+go: downloading github.com/hashicorp/yamux v0.1.2
+go: downloading github.com/google/jsonschema-go v0.4.2
+go: downloading github.com/yosida95/uritemplate/v3 v3.0.2
+go: downloading github.com/swaggo/swag v1.16.6
+go: downloading github.com/godbus/dbus/v5 v5.2.2
+go: downloading github.com/flynn/noise v1.1.0
+go: downloading github.com/ledongthuc/pdf v0.0.0-20250511090121-5959a4027728
+go: downloading github.com/hashicorp/mdns v1.0.6
+go: downloading github.com/boombuler/barcode v1.0.1-0.20190219062509-6c824513bacc
+go: downloading github.com/emersion/go-message v0.18.2
+go: downloading github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6
+go: downloading dario.cat/mergo v1.0.2
+go: downloading github.com/cenkalti/backoff/v4 v4.3.0
+go: downloading github.com/containerd/errdefs v1.0.0
+go: downloading github.com/containerd/platforms v0.2.1
+go: downloading github.com/cpuguy83/dockercfg v0.3.2
+go: downloading github.com/moby/go-archive v0.2.0
+go: downloading github.com/moby/moby/api v1.54.1
+go: downloading github.com/moby/moby/client v0.4.0
+go: downloading github.com/moby/patternmatcher v0.6.1
+go: downloading github.com/ClickHouse/ch-go v0.71.0
+go: downloading github.com/andybalholm/brotli v1.2.0
+go: downloading go.opentelemetry.io/otel/trace v1.41.0
+go: downloading filippo.io/edwards25519 v1.1.0
+go: downloading github.com/opencontainers/image-spec v1.1.1
+go: downloading github.com/golang-sql/civil v0.0.0-20220223132316-b832511892a9
+go: downloading github.com/golang-sql/sqlexp v0.1.0
+go: downloading github.com/shopspring/decimal v1.4.0
+go: downloading github.com/jcmturner/gokrb5/v8 v8.4.4
+go: downloading go.opentelemetry.io/otel v1.41.0
+go: downloading github.com/klauspost/compress v1.18.5
+go: downloading github.com/pierrec/lz4 v2.6.1+incompatible
+go: downloading github.com/tklauser/go-sysconf v0.3.16
+go: downloading github.com/subosito/gotenv v1.6.0
+go: downloading go.yaml.in/yaml/v3 v3.0.4
+go: downloading github.com/youmark/pkcs8 v0.0.0-20240726163527-a2c0da244d78
+go: downloading github.com/go-playground/validator/v10 v10.30.2
+go: downloading github.com/goccy/go-yaml v1.19.2
+go: downloading github.com/ugorji/go/codec v1.3.1
+go: downloading github.com/sourcegraph/conc v0.3.1-0.20240121214520-5f936abd7ae8
+go: downloading github.com/elastic/elastic-transport-go/v8 v8.9.0
+go: downloading github.com/KyleBanks/depth v1.2.1
+go: downloading github.com/go-openapi/spec v0.22.4
+go: downloading golang.org/x/tools v0.44.0
+go: downloading github.com/quic-go/qpack v0.6.0
+go: downloading github.com/jackc/pgpassfile v1.0.0
+go: downloading github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761
+go: downloading github.com/jackc/puddle/v2 v2.2.2
+go: downloading github.com/miekg/dns v1.1.55
+go: downloading github.com/containerd/log v0.1.0
+go: downloading github.com/moby/sys/sequential v0.6.0
+go: downloading github.com/moby/sys/user v0.4.0
+go: downloading github.com/moby/sys/userns v0.1.0
+go: downloading github.com/magiconair/properties v1.8.10
+go: downloading github.com/docker/go-units v0.5.0
+go: downloading github.com/moby/docker-image-spec v1.3.1
+go: downloading github.com/paulmach/orb v0.12.0
+go: downloading github.com/containerd/errdefs/pkg v0.3.0
+go: downloading github.com/distribution/reference v0.6.0
+go: downloading github.com/docker/go-connections v0.6.0
+go: downloading github.com/opencontainers/go-digest v1.0.0
+go: downloading go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.60.0
+go: downloading github.com/moby/term v0.5.2
+go: downloading modernc.org/libc v1.70.0
+go: downloading github.com/cespare/xxhash/v2 v2.3.0
+go: downloading go.uber.org/atomic v1.11.0
+go: downloading github.com/go-faster/city v1.0.1
+go: downloading github.com/go-faster/errors v0.7.1
+go: downloading github.com/pierrec/lz4/v4 v4.1.25
+go: downloading github.com/segmentio/asm v1.2.1
+go: downloading github.com/xdg-go/scram v1.2.0
+go: downloading github.com/xdg-go/stringprep v1.0.4
+go: downloading github.com/jcmturner/dnsutils/v2 v2.0.0
+go: downloading github.com/jcmturner/gofork v1.7.6
+go: downloading github.com/jcmturner/goidentity/v6 v6.0.1
+go: downloading github.com/tklauser/numcpus v0.11.0
+go: downloading github.com/gabriel-vasile/mimetype v1.4.13
+go: downloading github.com/go-playground/universal-translator v0.18.1
+go: downloading github.com/leodido/go-urn v1.4.0
+go: downloading github.com/go-openapi/jsonpointer v0.22.5
+go: downloading github.com/go-openapi/jsonreference v0.21.5
+go: downloading github.com/go-openapi/swag/jsonname v0.25.5
+go: downloading github.com/go-openapi/swag v0.19.15
+go: downloading github.com/go-openapi/swag/jsonutils v0.25.5
+go: downloading github.com/go-openapi/swag/loading v0.25.5
+go: downloading github.com/go-openapi/swag/stringutils v0.25.5
+go: downloading github.com/sirupsen/logrus v1.9.4
+go: downloading github.com/felixge/httpsnoop v1.0.4
+go: downloading go.opentelemetry.io/otel/metric v1.41.0
+go: downloading github.com/hashicorp/go-uuid v1.0.3
+go: downloading github.com/go-logr/logr v1.4.3
+go: downloading github.com/go-playground/locales v0.14.1
+go: downloading github.com/go-openapi/swag/yamlutils v0.25.5
+go: downloading github.com/go-openapi/swag/typeutils v0.25.5
+go: downloading github.com/jcmturner/aescts/v2 v2.0.0
+go: downloading github.com/jcmturner/rpc/v2 v2.0.3
+go: downloading github.com/go-logr/stdr v1.2.2
+go: downloading go.opentelemetry.io/auto/sdk v1.2.1
+go: downloading github.com/go-openapi/swag/conv v0.25.5
+go: downloading modernc.org/mathutil v1.7.1
+go: downloading github.com/dustin/go-humanize v1.0.1
+go: downloading modernc.org/memory v1.11.0
+go: downloading github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+=== RUN   TestRealNiuniuAgent_MockProvider
+2026/12/27 04:38:19 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:38:19 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:38:19 INFO cleanup_orphaned_data: completed
+2026/12/27 04:38:19 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:38:19 INFO drop_scene_imported_agents: completed
+2026/12/27 04:38:19 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:19 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:19 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:38:19 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:19 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:19 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:38:19 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:19 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:19 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:38:19 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:19 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:19 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:38:19 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:38:19 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:38:19 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:38:19 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:38:19 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:38:19 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:38:19 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 04:38:19 INFO niuniu-agent CLI probe passed binary=/tmp/niuniu-runtimetest-188767607/niuniu-agent-real
+2026/12/27 04:38:19 ERROR failed to persist auth secret error="open /tmp/TestRealNiuniuAgent_MockProvider3841481383/001/.niuniu/auth_secret: no such file or directory" path=/tmp/TestRealNiuniuAgent_MockProvider3841481383/001/.niuniu/auth_secret
+2026/12/27 04:38:19 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 04:38:19 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 04:38:19 INFO recovered review timers for needs_review workspaces
+2026/12/27 04:38:19 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 04:38:19 INFO scheduler: started
+2026/12/27 04:38:19 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 04:38:19 INFO seeded system providers count=4
+2026/12/27 04:38:19 INFO claude CLI probe passed (all required flags present)
+2026/12/27 04:38:19 INFO github source: reply dispatcher started
+2026/12/27 04:38:19 INFO imbot: connector manager started channels=0
+2026/12/27 04:38:19 INFO imbot: dispatcher started
+2026/12/27 04:38:19 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 04:38:19 INFO bot automation: service started
+[GIN] 2026/12/27 - 04:38:19 |[97;42m 201 [0m|      306.29µs |       192.0.2.1 |[97;46m POST    [0m "/api/env-accounts?owner=user:1"
+[GIN] 2026/12/27 - 04:38:19 |[97;42m 201 [0m|     206.499µs |       192.0.2.1 |[97;46m POST    [0m "/api/env-providers?owner=user:1"
+[GIN] 2026/12/27 - 04:38:19 |[97;42m 201 [0m|    3.240773ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots?owner=user:1"
+[GIN] 2026/12/27 - 04:38:19 |[97;42m 201 [0m|    1.932114ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:19 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRealNiuniuAgent_MockProvider3841481383/004/users/1/workspaces/1
+2026/12/27 04:38:19 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:19 |[97;42m 202 [0m|     523.288µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:19 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:19 WARN niuniu-agent: resolve project for projection failed workspaceID=1 err="sql: no rows in result set"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.868Z level=INFO msg=\"logging initialized\" file=/tmp/TestRealNiuniuAgent_MockProvider3841481383/001/.niuniu-agent/logs/agent.log"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.868Z level=INFO msg=\"niuniu-agent starting\" args=\"[/tmp/niuniu-runtimetest-188767607/niuniu-agent-real acp]\""
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.868Z level=INFO msg=\"acp: request handled\" method=initialize id=1 ms=0 err=\"\""
+[GIN] 2026/12/27 - 04:38:19 |[97;42m 200 [0m|      361.79µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.877Z level=INFO msg=\"acp: request handled\" method=session/new id=2 ms=8 err=\"\""
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.877Z level=INFO msg=\"acp: prompt start\" session=s-1 cwd=/tmp/TestRealNiuniuAgent_MockProvider3841481383/004/users/1/workspaces/1 blocks=1"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.879Z level=INFO msg=\"loop: model round done\" round=1 ms=1 stop=tool_use in=12 out=8"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.879Z level=INFO msg=\"acp: agent event\" kind=1 delta=false text=\"\" tool=mcp__niuniu__bot_memory_write"
+2026/12/27 04:38:19 INFO agent enqueue: message queued to DB workspaceID=1 queueId=1
+[GIN] 2026/12/27 - 04:38:19 |[97;42m 201 [0m|    3.738854ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.883Z level=INFO msg=\"acp: agent event\" kind=2 delta=false text=\"\" tool=mcp__niuniu__bot_memory_write"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.884Z level=INFO msg=\"loop: model round done\" round=2 ms=0 stop=end_turn in=20 out=6"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.884Z level=INFO msg=\"acp: agent event\" kind=0 delta=false text=REAL-NIUNIU-FINAL-REPLY tool=\"\""
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.885Z level=INFO msg=\"acp: prompt done\" session=s-1 ms=7 rounds=2 out=14 in=32"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.885Z level=INFO msg=\"acp: request handled\" method=session/prompt id=3 ms=7 err=\"\""
+2026/12/27 04:38:19 INFO agent dequeue: got message from DB queue workspaceID=1 queueId=1
+2026/12/27 04:38:19 INFO agent sendLoop: processing queued message workspaceID=1 remaining=0
+2026/12/27 04:38:19 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:19 WARN niuniu-agent: resolve project for projection failed workspaceID=1 err="sql: no rows in result set"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.887Z level=INFO msg=\"acp: prompt start\" session=s-1 cwd=/tmp/TestRealNiuniuAgent_MockProvider3841481383/004/users/1/workspaces/1 blocks=1"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.888Z level=INFO msg=\"loop: model round done\" round=1 ms=0 stop=end_turn in=20 out=6"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.888Z level=INFO msg=\"acp: agent event\" kind=0 delta=false text=REAL-NIUNIU-FINAL-REPLY tool=\"\""
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.889Z level=INFO msg=\"acp: prompt done\" session=s-1 ms=1 rounds=1 out=6 in=20"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.889Z level=INFO msg=\"acp: request handled\" method=session/prompt id=4 ms=1 err=\"\""
+[GIN] 2026/12/27 - 04:38:19 |[97;42m 200 [0m|      17.167µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:19 |[97;42m 200 [0m|     185.458µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:19 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRealNiuniuAgent_MockProvider3841481383/004/users/1/workspaces/1
+2026/12/27 04:38:19 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:19 |[97;42m 202 [0m|     212.207µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:19 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:19 WARN niuniu-agent: resolve project for projection failed workspaceID=1 err="sql: no rows in result set"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.894Z level=INFO msg=\"acp: prompt start\" session=s-1 cwd=/tmp/TestRealNiuniuAgent_MockProvider3841481383/004/users/1/workspaces/1 blocks=1"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.896Z level=INFO msg=\"loop: model round done\" round=1 ms=1 stop=end_turn in=20 out=6"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.896Z level=INFO msg=\"acp: agent event\" kind=0 delta=false text=REAL-NIUNIU-FINAL-REPLY tool=\"\""
+[GIN] 2026/12/27 - 04:38:19 |[97;42m 200 [0m|      14.041µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:19 |[97;42m 200 [0m|     165.416µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.896Z level=INFO msg=\"acp: prompt done\" session=s-1 ms=1 rounds=1 out=6 in=20"
+2026/12/27 04:38:19 INFO niuniu-agent stderr line="time=2026-12-27T04:38:19.896Z level=INFO msg=\"acp: request handled\" method=session/prompt id=5 ms=1 err=\"\""
+[GIN] 2026/12/27 - 04:38:19 |[97;42m 200 [0m|     270.915µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:19 |[97;42m 200 [0m|      12.875µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+    real_niuniu_agent_test.go:132: real niuniu-agent session id: ""
+2026/12/27 04:38:19 INFO scheduler: stopped
+--- PASS: TestRealNiuniuAgent_MockProvider (0.42s)
+=== RUN   TestRuntimeMatrix
+=== RUN   TestRuntimeMatrix/claude
+2026/12/27 04:38:20 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:38:20 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:38:20 INFO cleanup_orphaned_data: completed
+2026/12/27 04:38:20 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:38:20 INFO drop_scene_imported_agents: completed
+2026/12/27 04:38:20 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:20 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:20 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:38:20 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:20 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:20 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:38:20 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:20 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:20 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:38:20 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:20 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:20 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:38:20 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:38:20 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:38:20 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:38:20 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:38:20 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:38:20 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:38:20 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 04:38:20 ERROR failed to persist auth secret error="open /tmp/TestRuntimeMatrixclaude3903168230/001/.niuniu/auth_secret: no such file or directory" path=/tmp/TestRuntimeMatrixclaude3903168230/001/.niuniu/auth_secret
+2026/12/27 04:38:20 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 04:38:20 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 04:38:20 INFO recovered review timers for needs_review workspaces
+2026/12/27 04:38:20 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 04:38:20 INFO scheduler: started
+2026/12/27 04:38:20 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 04:38:20 INFO seeded system providers count=4
+2026/12/27 04:38:20 INFO github source: reply dispatcher started
+2026/12/27 04:38:20 INFO imbot: connector manager started channels=0
+2026/12/27 04:38:20 INFO imbot: dispatcher started
+2026/12/27 04:38:20 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 04:38:20 INFO bot automation: service started
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 201 [0m|    1.901948ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots?owner=user:1"
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 201 [0m|    1.336826ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 201 [0m|    1.292743ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 201 [0m|    1.500158ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 201 [0m|    1.878948ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/tasks?owner=user:1"
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 201 [0m|    2.223029ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:20 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixclaude3903168230/004/users/1/workspaces/1
+2026/12/27 04:38:20 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 202 [0m|     207.499µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:20 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:20 INFO agent: starting long-lived process workspaceID=1 workDir=/tmp/TestRuntimeMatrixclaude3903168230/004/users/1/workspaces/1
+2026/12/27 04:38:20 INFO agent: found worktrees workspaceID=1 count=0
+2026/12/27 04:38:20 INFO agent: injected bot runtime context workspaceID=1
+2026/12/27 04:38:20 INFO agent: launching workspaceID=1 workDir=/tmp/TestRuntimeMatrixclaude3903168230/004/users/1/workspaces/1 command=/tmp/niuniu-runtimetest-188767607/claude args="[-p --verbose --output-format stream-json --input-format stream-json --include-partial-messages --mcp-config /tmp/TestRuntimeMatrixclaude3903168230/004/users/1/workspaces/1/.mcp.json --permission-mode bypassPermissions --disallowedTools AskUserQuestion]" resume=false
+2026/12/27 04:38:20 INFO agent: process started workspaceID=1 pid=22759
+2026/12/27 04:38:20 INFO agent send: writing to stdin workspaceID=1 contentLen=23
+2026/12/27 04:38:20 INFO agent readLoop: started workspaceID=1
+2026/12/27 04:38:20 INFO agent readLoop: result inputTokens=5 outputTokens=5 cost=0.001 workspaceID=1
+2026/12/27 04:38:20 INFO agent send: turn complete workspaceID=1
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 200 [0m|      29.708µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 200 [0m|      40.625µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 200 [0m|     128.291µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 201 [0m|    3.088108ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 200 [0m|      464.83µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?q=MCP-TOOL-claude"
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 200 [0m|     128.166µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:20 |[90;43m 403 [0m|     168.416µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/3/bot/memories"
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 201 [0m|    3.041567ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:20 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixclaude3903168230/004/users/1/workspaces/1
+2026/12/27 04:38:20 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 202 [0m|     222.291µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:20 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:20 INFO agent send: writing to stdin workspaceID=1 contentLen=30
+2026/12/27 04:38:20 INFO agent readLoop: result inputTokens=5 outputTokens=5 cost=0.001 workspaceID=1
+2026/12/27 04:38:20 INFO agent send: turn complete workspaceID=1
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 200 [0m|      10.041µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:20 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixclaude3903168230/004/users/1/workspaces/1
+2026/12/27 04:38:20 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 202 [0m|      92.249µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:20 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:20 INFO agent send: writing to stdin workspaceID=1 contentLen=29
+2026/12/27 04:38:20 INFO agent enqueue: message queued to DB workspaceID=1 queueId=1
+[GIN] 2026/12/27 - 04:38:20 |[97;42m 201 [0m|    3.965145ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:21 INFO agent readLoop: result inputTokens=5 outputTokens=5 cost=0.001 workspaceID=1
+2026/12/27 04:38:21 INFO agent send: turn complete workspaceID=1
+2026/12/27 04:38:21 INFO agent dequeue: got message from DB queue workspaceID=1 queueId=1
+2026/12/27 04:38:21 INFO agent sendLoop: processing queued message workspaceID=1 remaining=0
+2026/12/27 04:38:21 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:21 INFO agent send: writing to stdin workspaceID=1 contentLen=1858
+2026/12/27 04:38:21 INFO agent readLoop: result inputTokens=5 outputTokens=5 cost=0.001 workspaceID=1
+2026/12/27 04:38:21 INFO agent send: turn complete workspaceID=1
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 200 [0m|       75.25µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:21 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixclaude3903168230/004/users/1/workspaces/1
+2026/12/27 04:38:21 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 202 [0m|     401.706µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:21 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:21 INFO agent send: writing to stdin workspaceID=1 contentLen=58
+2026/12/27 04:38:21 INFO agent readLoop: result inputTokens=5 outputTokens=5 cost=0.001 workspaceID=1
+2026/12/27 04:38:21 INFO agent send: turn complete workspaceID=1
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 200 [0m|     455.206µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 200 [0m|   17.366114ms |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 200 [0m|     495.872µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 200 [0m|     863.495µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 200 [0m|     609.914µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:21 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixclaude3903168230/004/users/1/workspaces/2
+2026/12/27 04:38:21 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 202 [0m|     438.998µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:21 INFO agent send: starting workspaceID=2
+2026/12/27 04:38:21 INFO agent: starting long-lived process workspaceID=2 workDir=/tmp/TestRuntimeMatrixclaude3903168230/004/users/1/workspaces/2
+2026/12/27 04:38:21 INFO agent: found worktrees workspaceID=2 count=0
+2026/12/27 04:38:21 INFO agent: injected bot runtime context workspaceID=2
+2026/12/27 04:38:21 INFO agent: launching workspaceID=2 workDir=/tmp/TestRuntimeMatrixclaude3903168230/004/users/1/workspaces/2 command=/tmp/niuniu-runtimetest-188767607/claude args="[-p --verbose --output-format stream-json --input-format stream-json --include-partial-messages --mcp-config /tmp/TestRuntimeMatrixclaude3903168230/004/users/1/workspaces/2/.mcp.json --permission-mode bypassPermissions --disallowedTools AskUserQuestion]" resume=false
+2026/12/27 04:38:21 INFO agent: process started workspaceID=2 pid=22783
+2026/12/27 04:38:21 INFO agent send: writing to stdin workspaceID=2 contentLen=22
+2026/12/27 04:38:21 INFO agent readLoop: started workspaceID=2
+2026/12/27 04:38:21 INFO agent readLoop: result inputTokens=5 outputTokens=5 cost=0.001 workspaceID=2
+2026/12/27 04:38:21 INFO agent send: turn complete workspaceID=2
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 200 [0m|     148.832µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 200 [0m|      85.041µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 200 [0m|     640.497µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:21 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixclaude3903168230/004/users/1/workspaces/2
+2026/12/27 04:38:21 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 202 [0m|      354.04µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:21 INFO agent send: starting workspaceID=2
+2026/12/27 04:38:21 INFO agent send: writing to stdin workspaceID=2 contentLen=21
+2026/12/27 04:38:21 INFO agent readLoop: result inputTokens=0 outputTokens=0 cost=0 workspaceID=2
+2026/12/27 04:38:21 INFO agent send: turn complete workspaceID=2
+2026/12/27 04:38:21 INFO agent sendLoop: stopping — last turn was error (attention) workspaceID=2
+2026/12/27 04:38:21 INFO rollback: pushed failed message to queue front workspaceID=2
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 200 [0m|    1.463075ms |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 200 [0m|     831.328µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:21 INFO agent: process tree killed workspaceID=2 pid=22783
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 204 [0m|     290.749µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:21 |[97;42m 204 [0m|      56.874µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/3/session"
+2026/12/27 04:38:21 INFO scheduler: stopped
+2026/12/27 04:38:21 INFO agent readLoop: exited workspaceID=2
+2026/12/27 04:38:21 WARN agent: process exited workspaceID=2 exitCode=-1 stderr="" err="signal: killed"
+=== RUN   TestRuntimeMatrix/codex
+2026/12/27 04:38:21 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:38:21 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:38:21 INFO cleanup_orphaned_data: completed
+2026/12/27 04:38:21 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:38:21 INFO drop_scene_imported_agents: completed
+2026/12/27 04:38:22 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:22 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:22 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:38:22 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:22 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:22 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:38:22 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:22 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:22 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:38:22 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:22 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:22 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:38:22 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:38:22 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:38:22 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:38:22 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:38:22 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:38:22 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:38:22 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 04:38:22 ERROR failed to persist auth secret error="open /tmp/TestRuntimeMatrixcodex2767632523/001/.niuniu/auth_secret: no such file or directory" path=/tmp/TestRuntimeMatrixcodex2767632523/001/.niuniu/auth_secret
+2026/12/27 04:38:22 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 04:38:22 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 04:38:22 INFO recovered review timers for needs_review workspaces
+2026/12/27 04:38:22 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 04:38:22 INFO scheduler: started
+2026/12/27 04:38:22 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 04:38:22 INFO seeded system providers count=4
+2026/12/27 04:38:22 INFO github source: reply dispatcher started
+2026/12/27 04:38:22 INFO imbot: connector manager started channels=0
+2026/12/27 04:38:22 INFO imbot: dispatcher started
+2026/12/27 04:38:22 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 04:38:22 INFO bot automation: service started
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 201 [0m|    2.796526ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots?owner=user:1"
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 201 [0m|    1.791949ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 201 [0m|    2.023531ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 201 [0m|    1.884448ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 201 [0m|    1.844949ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/tasks?owner=user:1"
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 201 [0m|    2.350404ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:22 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixcodex2767632523/004/users/1/workspaces/1
+2026/12/27 04:38:22 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 202 [0m|     246.415µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:22 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:22 INFO codex app-server: turn complete workspaceID=1
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 200 [0m|      11.292µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 200 [0m|       8.625µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 200 [0m|     156.207µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 201 [0m|    4.831724ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 200 [0m|     588.956µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?q=MCP-TOOL-codex"
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 200 [0m|     272.582µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:22 |[90;43m 403 [0m|     230.624µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/3/bot/memories"
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 201 [0m|    4.532184ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:22 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixcodex2767632523/004/users/1/workspaces/1
+2026/12/27 04:38:22 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 202 [0m|     192.207µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:22 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:22 INFO codex app-server: turn complete workspaceID=1
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 200 [0m|      10.958µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:22 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixcodex2767632523/004/users/1/workspaces/1
+2026/12/27 04:38:22 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 202 [0m|     102.958µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:22 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:22 INFO agent enqueue: message queued to DB workspaceID=1 queueId=1
+[GIN] 2026/12/27 - 04:38:22 |[97;42m 201 [0m|    4.074436ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:23 INFO codex app-server: turn complete workspaceID=1
+2026/12/27 04:38:23 INFO agent dequeue: got message from DB queue workspaceID=1 queueId=1
+2026/12/27 04:38:23 INFO agent sendLoop: processing queued message workspaceID=1 remaining=0
+2026/12/27 04:38:23 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:23 INFO codex app-server: turn complete workspaceID=1
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|      63.833µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:23 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixcodex2767632523/004/users/1/workspaces/1
+2026/12/27 04:38:23 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 202 [0m|      384.79µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:23 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:23 INFO codex app-server: turn complete workspaceID=1
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|     449.164µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|     323.331µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|    1.224202ms |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|      309.29µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|     325.748µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:23 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixcodex2767632523/004/users/1/workspaces/2
+2026/12/27 04:38:23 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 202 [0m|     326.998µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:23 INFO agent send: starting workspaceID=2
+2026/12/27 04:38:23 INFO codex app-server: turn complete workspaceID=2
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|      93.875µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|     925.412µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|     319.165µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:23 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixcodex2767632523/004/users/1/workspaces/2
+2026/12/27 04:38:23 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 202 [0m|     166.124µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:23 INFO agent send: starting workspaceID=2
+2026/12/27 04:38:23 INFO codex app-server: turn complete workspaceID=2
+2026/12/27 04:38:23 INFO agent sendLoop: stopping — last turn was error (attention) workspaceID=2
+2026/12/27 04:38:23 INFO rollback: pushed failed message to queue front workspaceID=2
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|    1.132619ms |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|     305.832µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:23 INFO codex app-server stopped intentionally workspace_id=2
+2026/12/27 04:38:23 INFO agent: codex app-server killed workspaceID=2
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 204 [0m|    8.090997ms |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 204 [0m|      45.458µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/3/session"
+2026/12/27 04:38:23 INFO scheduler: stopped
+=== RUN   TestRuntimeMatrix/qwen
+2026/12/27 04:38:23 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:38:23 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:38:23 INFO cleanup_orphaned_data: completed
+2026/12/27 04:38:23 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:38:23 INFO drop_scene_imported_agents: completed
+2026/12/27 04:38:23 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:23 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:23 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:38:23 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:23 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:23 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:38:23 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:23 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:23 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:38:23 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:23 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:23 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:38:23 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:38:23 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:38:23 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:38:23 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:38:23 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:38:23 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:38:23 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 04:38:23 ERROR failed to persist auth secret error="open /tmp/TestRuntimeMatrixqwen2642072156/001/.niuniu/auth_secret: no such file or directory" path=/tmp/TestRuntimeMatrixqwen2642072156/001/.niuniu/auth_secret
+2026/12/27 04:38:23 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 04:38:23 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 04:38:23 INFO recovered review timers for needs_review workspaces
+2026/12/27 04:38:23 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 04:38:23 INFO scheduler: started
+2026/12/27 04:38:23 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 04:38:23 INFO seeded system providers count=4
+2026/12/27 04:38:23 INFO github source: reply dispatcher started
+2026/12/27 04:38:23 INFO imbot: connector manager started channels=0
+2026/12/27 04:38:23 INFO imbot: dispatcher started
+2026/12/27 04:38:23 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 04:38:23 INFO bot automation: service started
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 201 [0m|    3.501648ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots?owner=user:1"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 201 [0m|    1.541241ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 201 [0m|    1.821281ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 201 [0m|    1.348868ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 201 [0m|    1.773157ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/tasks?owner=user:1"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 201 [0m|    2.285655ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:23 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixqwen2642072156/004/users/1/workspaces/1
+2026/12/27 04:38:23 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 202 [0m|     213.415µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:23 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:23 INFO agent one-shot: launching exec workspaceID=1 driver=qwen workDir=/tmp/TestRuntimeMatrixqwen2642072156/004/users/1/workspaces/1 command=/tmp/niuniu-runtimetest-188767607/qwen args="[--output-format stream-json --include-partial-messages --yolo]"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|     543.372µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|      90.166µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|     259.916µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 201 [0m|    3.325273ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|     293.457µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?q=MCP-TOOL-qwen"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|     144.707µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:23 |[90;43m 403 [0m|     191.249µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/3/bot/memories"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 201 [0m|      3.0744ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:23 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixqwen2642072156/004/users/1/workspaces/1
+2026/12/27 04:38:23 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 202 [0m|     244.916µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:23 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:23 INFO agent one-shot: launching exec workspaceID=1 driver=qwen workDir=/tmp/TestRuntimeMatrixqwen2642072156/004/users/1/workspaces/1 command=/tmp/niuniu-runtimetest-188767607/qwen args="[--output-format stream-json --include-partial-messages --resume fake-qwen-sess-1 --yolo]"
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 200 [0m|      12.292µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:23 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixqwen2642072156/004/users/1/workspaces/1
+2026/12/27 04:38:23 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 202 [0m|     138.874µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:23 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:23 INFO agent one-shot: launching exec workspaceID=1 driver=qwen workDir=/tmp/TestRuntimeMatrixqwen2642072156/004/users/1/workspaces/1 command=/tmp/niuniu-runtimetest-188767607/qwen args="[--output-format stream-json --include-partial-messages --resume fake-qwen-sess-1 --yolo]"
+2026/12/27 04:38:23 INFO agent enqueue: message queued to DB workspaceID=1 queueId=1
+[GIN] 2026/12/27 - 04:38:23 |[97;42m 201 [0m|     5.88401ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:24 WARN bot task manager: auto-start queued tasks failed error="sql: database is closed"
+2026/12/27 04:38:25 INFO agent dequeue: got message from DB queue workspaceID=1 queueId=1
+2026/12/27 04:38:25 INFO agent sendLoop: processing queued message workspaceID=1 remaining=0
+2026/12/27 04:38:25 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:25 INFO agent one-shot: launching exec workspaceID=1 driver=qwen workDir=/tmp/TestRuntimeMatrixqwen2642072156/004/users/1/workspaces/1 command=/tmp/niuniu-runtimetest-188767607/qwen args="[--output-format stream-json --include-partial-messages --resume fake-qwen-sess-1 --yolo]"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|          68µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:25 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixqwen2642072156/004/users/1/workspaces/1
+2026/12/27 04:38:25 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 202 [0m|     200.833µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:25 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:25 INFO agent one-shot: launching exec workspaceID=1 driver=qwen workDir=/tmp/TestRuntimeMatrixqwen2642072156/004/users/1/workspaces/1 command=/tmp/niuniu-runtimetest-188767607/qwen args="[--output-format stream-json --include-partial-messages --resume fake-qwen-sess-1 --yolo]"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|      15.833µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|     171.582µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|     321.956µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|     165.666µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|     154.958µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:25 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixqwen2642072156/004/users/1/workspaces/2
+2026/12/27 04:38:25 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 202 [0m|     250.248µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:25 INFO agent send: starting workspaceID=2
+2026/12/27 04:38:25 INFO agent one-shot: launching exec workspaceID=2 driver=qwen workDir=/tmp/TestRuntimeMatrixqwen2642072156/004/users/1/workspaces/2 command=/tmp/niuniu-runtimetest-188767607/qwen args="[--output-format stream-json --include-partial-messages --yolo]"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|     269.749µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|     669.454µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|     374.248µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:25 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixqwen2642072156/004/users/1/workspaces/2
+2026/12/27 04:38:25 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 202 [0m|      360.79µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:25 INFO agent send: starting workspaceID=2
+2026/12/27 04:38:25 INFO agent one-shot: launching exec workspaceID=2 driver=qwen workDir=/tmp/TestRuntimeMatrixqwen2642072156/004/users/1/workspaces/2 command=/tmp/niuniu-runtimetest-188767607/qwen args="[--output-format stream-json --include-partial-messages --resume fake-qwen-sess-1 --yolo]"
+2026/12/27 04:38:25 INFO agent sendLoop: stopping — last turn was error (attention) workspaceID=2
+2026/12/27 04:38:25 INFO rollback: pushed failed message to queue front workspaceID=2
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|    1.201993ms |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|     321.915µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 204 [0m|     113.833µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 204 [0m|      29.916µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/3/session"
+2026/12/27 04:38:25 INFO scheduler: stopped
+2026/12/27 04:38:25 WARN bot task manager: auto-start queued tasks failed error="sql: database is closed"
+=== RUN   TestRuntimeMatrix/omp
+2026/12/27 04:38:25 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:38:25 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:38:25 INFO cleanup_orphaned_data: completed
+2026/12/27 04:38:25 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:38:25 INFO drop_scene_imported_agents: completed
+2026/12/27 04:38:25 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:25 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:25 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:38:25 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:25 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:25 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:38:25 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:25 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:25 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:38:25 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:25 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:25 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:38:25 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:38:25 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:38:25 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:38:25 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:38:25 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:38:25 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:38:25 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 04:38:25 ERROR failed to persist auth secret error="open /tmp/TestRuntimeMatrixomp2536849293/001/.niuniu/auth_secret: no such file or directory" path=/tmp/TestRuntimeMatrixomp2536849293/001/.niuniu/auth_secret
+2026/12/27 04:38:25 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 04:38:25 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 04:38:25 INFO recovered review timers for needs_review workspaces
+2026/12/27 04:38:25 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 04:38:25 INFO scheduler: started
+2026/12/27 04:38:25 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 04:38:25 INFO seeded system providers count=4
+2026/12/27 04:38:25 INFO github source: reply dispatcher started
+2026/12/27 04:38:25 INFO imbot: connector manager started channels=0
+2026/12/27 04:38:25 INFO imbot: dispatcher started
+2026/12/27 04:38:25 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 04:38:25 INFO bot automation: service started
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 201 [0m|    2.079989ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots?owner=user:1"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 201 [0m|    1.464492ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 201 [0m|    1.356118ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 201 [0m|    1.207035ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 201 [0m|    1.667157ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/tasks?owner=user:1"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 201 [0m|    2.104988ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:25 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixomp2536849293/004/users/1/workspaces/1
+2026/12/27 04:38:25 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 202 [0m|     232.415µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:25 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|      13.166µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|       9.042µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+    runtime_matrix_test.go:136: observation: omp session id is "" (backend does not surface/persist an ACP session id)
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|     104.041µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 201 [0m|    3.228899ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|     327.998µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?q=MCP-TOOL-omp"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|     116.833µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:25 |[90;43m 403 [0m|     402.622µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/3/bot/memories"
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 201 [0m|    9.157533ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:25 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixomp2536849293/004/users/1/workspaces/1
+2026/12/27 04:38:25 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 202 [0m|     274.207µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:25 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 200 [0m|      216.54µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:25 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixomp2536849293/004/users/1/workspaces/1
+2026/12/27 04:38:25 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 202 [0m|     493.789µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:25 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:25 INFO agent enqueue: message queued to DB workspaceID=1 queueId=1
+[GIN] 2026/12/27 - 04:38:25 |[97;42m 201 [0m|    4.424601ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:26 INFO agent dequeue: got message from DB queue workspaceID=1 queueId=1
+2026/12/27 04:38:26 INFO agent sendLoop: processing queued message workspaceID=1 remaining=0
+2026/12/27 04:38:26 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 200 [0m|      69.458µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:26 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixomp2536849293/004/users/1/workspaces/1
+2026/12/27 04:38:26 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 202 [0m|     646.829µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:26 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 200 [0m|       8.458µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 200 [0m|     164.666µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 200 [0m|     304.249µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 200 [0m|     177.624µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 200 [0m|      147.79µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:26 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixomp2536849293/004/users/1/workspaces/2
+2026/12/27 04:38:26 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 202 [0m|     253.332µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:26 INFO agent send: starting workspaceID=2
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 200 [0m|     316.957µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 200 [0m|    1.069203ms |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:26 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixomp2536849293/004/users/1/workspaces/2
+2026/12/27 04:38:26 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 202 [0m|     405.581µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:26 INFO agent send: starting workspaceID=2
+2026/12/27 04:38:26 INFO agent sendLoop: stopping — last turn was error (attention) workspaceID=2
+2026/12/27 04:38:26 INFO rollback: pushed failed message to queue front workspaceID=2
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 200 [0m|     899.078µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 200 [0m|     287.082µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:26 INFO agent: omp backend killed workspaceID=2
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 204 [0m|     284.749µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:26 |[97;42m 204 [0m|      32.708µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/3/session"
+2026/12/27 04:38:26 INFO scheduler: stopped
+2026/12/27 04:38:27 WARN bot task manager: auto-start queued tasks failed error="sql: database is closed"
+=== RUN   TestRuntimeMatrix/goose
+2026/12/27 04:38:27 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:38:27 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:38:27 INFO cleanup_orphaned_data: completed
+2026/12/27 04:38:27 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:38:27 INFO drop_scene_imported_agents: completed
+2026/12/27 04:38:27 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:27 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:27 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:38:27 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:27 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:27 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:38:27 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:27 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:27 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:38:27 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:27 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:27 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:38:27 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:38:27 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:38:27 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:38:27 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:38:27 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:38:27 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:38:27 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 04:38:27 ERROR failed to persist auth secret error="open /tmp/TestRuntimeMatrixgoose3403945622/001/.niuniu/auth_secret: no such file or directory" path=/tmp/TestRuntimeMatrixgoose3403945622/001/.niuniu/auth_secret
+2026/12/27 04:38:27 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 04:38:27 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 04:38:27 INFO recovered review timers for needs_review workspaces
+2026/12/27 04:38:27 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 04:38:27 INFO scheduler: started
+2026/12/27 04:38:27 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 04:38:27 INFO seeded system providers count=4
+2026/12/27 04:38:27 INFO github source: reply dispatcher started
+2026/12/27 04:38:27 INFO imbot: connector manager started channels=0
+2026/12/27 04:38:27 INFO imbot: dispatcher started
+2026/12/27 04:38:27 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 04:38:27 INFO bot automation: service started
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 201 [0m|    1.583949ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots?owner=user:1"
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 201 [0m|    1.185493ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 201 [0m|    1.146661ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 201 [0m|     1.00037ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 201 [0m|    1.656366ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/tasks?owner=user:1"
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 201 [0m|    1.979655ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:27 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixgoose3403945622/004/users/1/workspaces/1
+2026/12/27 04:38:27 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 202 [0m|     184.499µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:27 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 200 [0m|     210.415µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 200 [0m|      33.709µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+    runtime_matrix_test.go:136: observation: goose session id is "" (backend does not surface/persist an ACP session id)
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 200 [0m|     110.083µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 201 [0m|    3.267607ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 200 [0m|     329.248µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?q=MCP-TOOL-goose"
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 200 [0m|     115.625µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:27 |[90;43m 403 [0m|     125.333µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/3/bot/memories"
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 201 [0m|    2.589195ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:27 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixgoose3403945622/004/users/1/workspaces/1
+2026/12/27 04:38:27 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 202 [0m|     131.458µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:27 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 200 [0m|     171.207µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:27 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixgoose3403945622/004/users/1/workspaces/1
+2026/12/27 04:38:27 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 202 [0m|     112.166µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:27 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:27 INFO agent enqueue: message queued to DB workspaceID=1 queueId=1
+[GIN] 2026/12/27 - 04:38:27 |[97;42m 201 [0m|    3.050025ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:28 INFO agent dequeue: got message from DB queue workspaceID=1 queueId=1
+2026/12/27 04:38:28 INFO agent sendLoop: processing queued message workspaceID=1 remaining=0
+2026/12/27 04:38:28 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|      34.333µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:28 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixgoose3403945622/004/users/1/workspaces/1
+2026/12/27 04:38:28 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 202 [0m|     145.374µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:28 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|      37.417µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|     466.831µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|     228.874µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|     149.499µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|     136.833µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:28 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixgoose3403945622/004/users/1/workspaces/2
+2026/12/27 04:38:28 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 202 [0m|     216.499µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:28 INFO agent send: starting workspaceID=2
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|      17.792µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|      21.209µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|     199.999µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:28 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixgoose3403945622/004/users/1/workspaces/2
+2026/12/27 04:38:28 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 202 [0m|     176.291µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:28 INFO agent send: starting workspaceID=2
+2026/12/27 04:38:28 INFO agent sendLoop: stopping — last turn was error (attention) workspaceID=2
+2026/12/27 04:38:28 INFO rollback: pushed failed message to queue front workspaceID=2
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|     947.162µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|     191.082µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:28 INFO agent: goose backend killed workspaceID=2
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 204 [0m|     291.831µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 204 [0m|      27.416µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/3/session"
+2026/12/27 04:38:28 INFO scheduler: stopped
+=== RUN   TestRuntimeMatrix/cursor
+2026/12/27 04:38:28 WARN bot task manager: auto-start queued tasks failed error="sql: database is closed"
+2026/12/27 04:38:28 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:38:28 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:38:28 INFO cleanup_orphaned_data: completed
+2026/12/27 04:38:28 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:38:28 INFO drop_scene_imported_agents: completed
+2026/12/27 04:38:28 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:28 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:28 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:38:28 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:28 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:28 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:38:28 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:28 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:28 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:38:28 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:28 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:28 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:38:28 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:38:28 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:38:28 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:38:28 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:38:28 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:38:28 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:38:28 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 04:38:28 ERROR failed to persist auth secret error="open /tmp/TestRuntimeMatrixcursor3838913549/001/.niuniu/auth_secret: no such file or directory" path=/tmp/TestRuntimeMatrixcursor3838913549/001/.niuniu/auth_secret
+2026/12/27 04:38:28 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 04:38:28 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 04:38:28 INFO recovered review timers for needs_review workspaces
+2026/12/27 04:38:28 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 04:38:28 INFO scheduler: started
+2026/12/27 04:38:28 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 04:38:28 INFO seeded system providers count=4
+2026/12/27 04:38:28 INFO github source: reply dispatcher started
+2026/12/27 04:38:28 INFO imbot: connector manager started channels=0
+2026/12/27 04:38:28 INFO imbot: dispatcher started
+2026/12/27 04:38:28 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 04:38:28 INFO bot automation: service started
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 201 [0m|    1.717573ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots?owner=user:1"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 201 [0m|    1.197994ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 201 [0m|    1.110077ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 201 [0m|    1.057994ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 201 [0m|    1.403201ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/tasks?owner=user:1"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 201 [0m|    2.138072ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:28 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixcursor3838913549/004/users/1/workspaces/1
+2026/12/27 04:38:28 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 202 [0m|     216.207µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:28 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|      76.875µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|       46.25µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|        9.25µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|     137.499µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 201 [0m|    2.890359ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|     285.457µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?q=MCP-TOOL-cursor"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|      92.417µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:28 |[90;43m 403 [0m|     113.041µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/3/bot/memories"
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 201 [0m|    2.756776ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:28 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixcursor3838913549/004/users/1/workspaces/1
+2026/12/27 04:38:28 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 202 [0m|     163.249µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:28 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 200 [0m|      22.834µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:28 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixcursor3838913549/004/users/1/workspaces/1
+2026/12/27 04:38:28 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 202 [0m|     342.581µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:28 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:28 INFO agent enqueue: message queued to DB workspaceID=1 queueId=1
+[GIN] 2026/12/27 - 04:38:28 |[97;42m 201 [0m|    5.413762ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:29 WARN bot task manager: auto-start queued tasks failed error="sql: database is closed"
+2026/12/27 04:38:30 INFO agent dequeue: got message from DB queue workspaceID=1 queueId=1
+2026/12/27 04:38:30 INFO agent sendLoop: processing queued message workspaceID=1 remaining=0
+2026/12/27 04:38:30 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|      53.333µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:30 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixcursor3838913549/004/users/1/workspaces/1
+2026/12/27 04:38:30 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 202 [0m|     375.873µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:30 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|       9.375µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|     439.664µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|     341.415µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|     245.249µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|     299.498µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:30 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixcursor3838913549/004/users/1/workspaces/2
+2026/12/27 04:38:30 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 202 [0m|     360.373µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:30 INFO agent send: starting workspaceID=2
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|     192.166µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|      902.62µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|     318.665µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:30 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixcursor3838913549/004/users/1/workspaces/2
+2026/12/27 04:38:30 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 202 [0m|     201.458µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:30 INFO agent send: starting workspaceID=2
+2026/12/27 04:38:30 INFO agent sendLoop: stopping — last turn was error (attention) workspaceID=2
+2026/12/27 04:38:30 INFO rollback: pushed failed message to queue front workspaceID=2
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|    1.521492ms |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:30 INFO agent: cursor backend killed workspaceID=2
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 204 [0m|     300.831µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 204 [0m|      49.334µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/3/session"
+2026/12/27 04:38:30 INFO scheduler: stopped
+2026/12/27 04:38:30 WARN bot task manager: auto-start queued tasks failed error="sql: database is closed"
+=== RUN   TestRuntimeMatrix/niuniu
+2026/12/27 04:38:30 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:38:30 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:38:30 WARN bot task manager: auto-start queued tasks failed error="sql: database is closed"
+2026/12/27 04:38:30 INFO cleanup_orphaned_data: completed
+2026/12/27 04:38:30 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:38:30 INFO drop_scene_imported_agents: completed
+2026/12/27 04:38:30 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:30 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:30 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:38:30 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:30 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:30 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:38:30 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:30 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:30 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:38:30 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:30 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:30 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:38:30 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:38:30 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:38:30 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:38:30 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:38:30 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:38:30 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:38:30 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 04:38:30 ERROR failed to persist auth secret error="open /tmp/TestRuntimeMatrixniuniu2064645033/001/.niuniu/auth_secret: no such file or directory" path=/tmp/TestRuntimeMatrixniuniu2064645033/001/.niuniu/auth_secret
+2026/12/27 04:38:30 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 04:38:30 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 04:38:30 INFO recovered review timers for needs_review workspaces
+2026/12/27 04:38:30 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 04:38:30 INFO scheduler: started
+2026/12/27 04:38:30 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 04:38:30 INFO seeded system providers count=4
+2026/12/27 04:38:30 INFO github source: reply dispatcher started
+2026/12/27 04:38:30 INFO imbot: connector manager started channels=0
+2026/12/27 04:38:30 INFO imbot: dispatcher started
+2026/12/27 04:38:30 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 04:38:30 INFO bot automation: service started
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 201 [0m|    3.237482ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots?owner=user:1"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 201 [0m|    1.309618ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 201 [0m|     1.86899ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 201 [0m|    1.248451ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 201 [0m|    4.968431ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/tasks?owner=user:1"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 201 [0m|    3.297399ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:30 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixniuniu2064645033/004/users/1/workspaces/1
+2026/12/27 04:38:30 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 202 [0m|     258.457µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:30 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:30 WARN niuniu-agent: resolve project for projection failed workspaceID=1 err="sql: no rows in result set"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|      18.624µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|     104.125µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+    runtime_matrix_test.go:136: observation: niuniu session id is "" (backend does not surface/persist an ACP session id)
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|     230.707µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 201 [0m|    2.791609ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|     243.041µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?q=MCP-TOOL-niuniu"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|     103.707µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:30 |[90;43m 403 [0m|     113.707µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/3/bot/memories"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 201 [0m|    2.545152ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:30 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixniuniu2064645033/004/users/1/workspaces/1
+2026/12/27 04:38:30 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 202 [0m|     126.041µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:30 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:30 WARN niuniu-agent: resolve project for projection failed workspaceID=1 err="sql: no rows in result set"
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 200 [0m|      11.917µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:30 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixniuniu2064645033/004/users/1/workspaces/1
+2026/12/27 04:38:30 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 202 [0m|     241.291µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:30 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:30 WARN niuniu-agent: resolve project for projection failed workspaceID=1 err="sql: no rows in result set"
+2026/12/27 04:38:30 INFO agent enqueue: message queued to DB workspaceID=1 queueId=1
+[GIN] 2026/12/27 - 04:38:30 |[97;42m 201 [0m|    3.701188ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:31 INFO agent dequeue: got message from DB queue workspaceID=1 queueId=1
+2026/12/27 04:38:31 INFO agent sendLoop: processing queued message workspaceID=1 remaining=0
+2026/12/27 04:38:31 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:31 WARN niuniu-agent: resolve project for projection failed workspaceID=1 err="sql: no rows in result set"
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 200 [0m|      22.291µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:31 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixniuniu2064645033/004/users/1/workspaces/1
+2026/12/27 04:38:31 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 202 [0m|     137.874µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:31 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:31 WARN niuniu-agent: resolve project for projection failed workspaceID=1 err="sql: no rows in result set"
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 200 [0m|         9.5µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 200 [0m|     620.747µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 200 [0m|     400.415µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 200 [0m|      315.29µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:31 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixniuniu2064645033/004/users/1/workspaces/2
+2026/12/27 04:38:31 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 202 [0m|     1.17866ms |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:31 INFO agent send: starting workspaceID=2
+2026/12/27 04:38:31 WARN niuniu-agent: resolve project for projection failed workspaceID=2 err="sql: no rows in result set"
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 200 [0m|     106.791µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 200 [0m|      723.83µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 200 [0m|     319.164µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:31 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixniuniu2064645033/004/users/1/workspaces/2
+2026/12/27 04:38:31 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 202 [0m|      252.54µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:31 INFO agent send: starting workspaceID=2
+2026/12/27 04:38:31 WARN niuniu-agent: resolve project for projection failed workspaceID=2 err="sql: no rows in result set"
+2026/12/27 04:38:31 INFO agent sendLoop: stopping — last turn was error (attention) workspaceID=2
+2026/12/27 04:38:31 INFO rollback: pushed failed message to queue front workspaceID=2
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 200 [0m|     972.537µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 200 [0m|     243.082µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:31 INFO agent: niuniu-agent backend killed workspaceID=2
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 204 [0m|     247.957µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:31 |[97;42m 204 [0m|      26.541µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/3/session"
+2026/12/27 04:38:31 INFO scheduler: stopped
+2026/12/27 04:38:32 WARN bot task manager: auto-start queued tasks failed error="sql: database is closed"
+=== RUN   TestRuntimeMatrix/dsh
+2026/12/27 04:38:32 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:38:32 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:38:32 WARN bot task manager: auto-start queued tasks failed error="sql: database is closed"
+2026/12/27 04:38:32 INFO cleanup_orphaned_data: completed
+2026/12/27 04:38:32 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:38:32 INFO drop_scene_imported_agents: completed
+2026/12/27 04:38:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:32 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:38:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:32 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:38:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:32 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:38:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:38:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:38:32 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:38:32 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:38:32 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:38:32 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:38:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:38:32 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:38:32 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:38:32 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 04:38:32 ERROR failed to persist auth secret error="open /tmp/TestRuntimeMatrixdsh2554166416/001/.niuniu/auth_secret: no such file or directory" path=/tmp/TestRuntimeMatrixdsh2554166416/001/.niuniu/auth_secret
+2026/12/27 04:38:32 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 04:38:32 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 04:38:32 INFO recovered review timers for needs_review workspaces
+2026/12/27 04:38:32 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 04:38:32 INFO scheduler: started
+2026/12/27 04:38:32 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 04:38:32 INFO seeded system providers count=4
+2026/12/27 04:38:32 INFO github source: reply dispatcher started
+2026/12/27 04:38:32 INFO imbot: connector manager started channels=0
+2026/12/27 04:38:32 INFO imbot: dispatcher started
+2026/12/27 04:38:32 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 04:38:32 INFO bot automation: service started
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 201 [0m|     112.249µs |       192.0.2.1 |[97;46m POST    [0m "/api/env-providers?owner=user:1"
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 201 [0m|    1.893032ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots?owner=user:1"
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 201 [0m|    1.341492ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 201 [0m|    1.347742ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 201 [0m|    1.201368ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 201 [0m|    1.761199ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/tasks?owner=user:1"
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 201 [0m|    2.307237ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:32 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixdsh2554166416/004/users/1/workspaces/1
+2026/12/27 04:38:32 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 202 [0m|     177.291µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:32 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 200 [0m|     165.999µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 200 [0m|      52.291µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 200 [0m|      87.083µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 201 [0m|    2.843734ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 200 [0m|     279.873µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?q=MCP-TOOL-dsh"
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 200 [0m|     127.166µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 04:38:32 |[90;43m 403 [0m|     129.416µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/3/bot/memories"
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 201 [0m|    2.673194ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:32 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixdsh2554166416/004/users/1/workspaces/1
+2026/12/27 04:38:32 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 202 [0m|     123.125µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:32 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 200 [0m|         8.5µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:32 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixdsh2554166416/004/users/1/workspaces/1
+2026/12/27 04:38:32 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 202 [0m|     176.124µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:32 INFO agent send: starting workspaceID=1
+2026/12/27 04:38:32 INFO agent enqueue: message queued to DB workspaceID=1 queueId=1
+[GIN] 2026/12/27 - 04:38:32 |[97;42m 201 [0m|    3.153107ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 04:38:33 INFO agent dequeue: got message from DB queue workspaceID=1 queueId=1
+2026/12/27 04:38:33 INFO agent sendLoop: processing queued message workspaceID=1 remaining=0
+2026/12/27 04:38:33 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 200 [0m|      97.833µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 04:38:33 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRuntimeMatrixdsh2554166416/004/users/1/workspaces/1
+2026/12/27 04:38:33 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 202 [0m|     791.954µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 04:38:33 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 200 [0m|     236.374µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 200 [0m|       53.75µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 200 [0m|     512.456µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 200 [0m|     427.622µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 200 [0m|      322.04µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:33 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixdsh2554166416/004/users/1/workspaces/2
+2026/12/27 04:38:33 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 202 [0m|     449.372µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:33 INFO agent send: starting workspaceID=2
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 200 [0m|      27.541µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 200 [0m|    1.631949ms |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:33 INFO SendMessage: workspace found workspaceID=2 path=/tmp/TestRuntimeMatrixdsh2554166416/004/users/1/workspaces/2
+2026/12/27 04:38:33 INFO deliver: started send loop workspaceID=2
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 202 [0m|      749.33µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/messages"
+2026/12/27 04:38:33 INFO agent send: starting workspaceID=2
+2026/12/27 04:38:33 INFO agent enqueue: message queued to DB workspaceID=2 queueId=2
+2026/12/27 04:38:33 INFO agent sendLoop: stopping — last turn was error (attention) workspaceID=2
+2026/12/27 04:38:33 INFO rollback: pushed failed message to queue front workspaceID=2
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 200 [0m|    5.548136ms |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 200 [0m|     429.122µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+2026/12/27 04:38:33 INFO agent: dsh backend killed workspaceID=2
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 204 [0m|     688.413µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/2/session"
+[GIN] 2026/12/27 - 04:38:33 |[97;42m 204 [0m|      87.708µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/workspaces/3/session"
+2026/12/27 04:38:33 INFO scheduler: stopped
+2026/12/27 04:38:33 WARN bot task manager: auto-start queued tasks failed error="sql: database is closed"
+--- PASS: TestRuntimeMatrix (13.60s)
+    --- PASS: TestRuntimeMatrix/claude (1.75s)
+    --- PASS: TestRuntimeMatrix/codex (1.72s)
+    --- PASS: TestRuntimeMatrix/qwen (1.74s)
+    --- PASS: TestRuntimeMatrix/omp (1.66s)
+    --- PASS: TestRuntimeMatrix/goose (1.68s)
+    --- PASS: TestRuntimeMatrix/cursor (1.68s)
+    --- PASS: TestRuntimeMatrix/niuniu (1.66s)
+    --- PASS: TestRuntimeMatrix/dsh (1.70s)
+PASS
+ok  	github.com/niuniu-dev/niuniu/internal/runtimetest	19.322s
