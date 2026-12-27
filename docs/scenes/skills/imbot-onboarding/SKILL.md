@@ -19,7 +19,7 @@ metadata: {"hermes":{"tags":["imbot","feishu","lark","telegram","dingtalk","wewo
 
 ## IM 模型（Bot-first 收敛后）
 
-> **重要更新（IM 收敛 #22–#28）**：渠道连接已改为 **Owner 级**（`/api/imbot/channels`），会话绑定归 **Bot**（`/api/bots/:id/im/bindings`），项目设置不再配置 IM。旧的项目级 MCP 工具 `imbot_request_credential_link` / `imbot_test_channel` / `imbot_list_pending_chats` / `imbot_approve_chat` / `imbot_channel_status` 及其后端 `/mcp/projects/:id/imbot/*` 路由已下线，调用会返回 `410 PROJECT_IM_API_DEPRECATED` 迁移指引。
+> **重要更新（IM 收敛 #22–#28、#44）**：渠道连接已改为 **Owner 级**（`/api/imbot/channels`），会话绑定归 **Bot**（`/api/bots/:id/im/bindings`），项目设置不再配置 IM。旧的项目级 MCP 工具 `imbot_request_credential_link` / `imbot_test_channel` / `imbot_list_pending_chats` / `imbot_approve_chat` / `imbot_channel_status` 及其后端 `/mcp/projects/:id/imbot/*` 路由已下线，调用会返回 `410 PROJECT_IM_API_DEPRECATED` 迁移指引；项目级只读兼容接口 `GET /api/projects/:id/imbot/channels` 与 `GET /api/projects/:id/imbot/chats` 也已下线并返回 410。升级时旧 `im_bot_chats` / `im_bot_threads` / `im_bot_chat_messages` 数据会自动迁移为 Bot 绑定或 pending chat-request，随后旧表整体 DROP；项目设置不再展示历史项目级 IM 数据列表。
 
 Bot-first 接入流程（引导用户通过 UI 或 Owner/Bot API 完成）：
 

@@ -165,22 +165,12 @@ func (a *onboardStubAdapter) Challenge(_ *http.Request) ([]byte, bool) { return 
 
 // buildOnboardingRouter wires the handler and returns a gin engine for testing.
 // The fakeRouter records calls; fakeDeliverer records deliver calls.
-func buildOnboardingRouter(t *testing.T, env *onboardingTestEnv, router *fakeRouter, deliverer *fakeDeliverer) *gin.Engine {
+func buildOnboardingRouter(t *testing.T, env *onboardingTestEnv) *gin.Engine {
 	t.Helper()
 	authz := service.NewAuthz(env.q, env.db)
 	h := api.NewIMBotHandler(env.svc, authz, env.db)
-	h.SetDispatch(router)
-	h.SetDeliverer(deliverer)
 
 	r := gin.New()
-
-	// Endpoint A — project-scoped, simulating auth middleware by pre-setting auth_user_id
-	projectGroup := r.Group("/api/projects")
-	projectGroup.Use(func(c *gin.Context) {
-		c.Set("auth_user_id", env.userID)
-		c.Next()
-	})
-	projectGroup.POST("/:id/imbot/onboarding", h.StartOnboarding)
 
 	// Endpoint B — public (no auth middleware)
 	r.POST("/api/imbot/onboarding/:token/credential", h.SubmitOnboardingCredential)
@@ -196,7 +186,7 @@ func buildOnboardingRouter(t *testing.T, env *onboardingTestEnv, router *fakeRou
 // TestEndpointB_HappyPath: issue a token → POST credential → 200 ok + channel_id.
 func TestEndpointB_HappyPath(t *testing.T) {
 	env := newOnboardingEnv(t)
-	r := buildOnboardingRouter(t, env, &fakeRouter{lastIssueID: 1, lastWorkspaceID: 1}, &fakeDeliverer{})
+	r := buildOnboardingRouter(t, env)
 
 	// Issue a token for the project.
 	ctx := context.Background()
@@ -236,7 +226,7 @@ func TestEndpointB_HappyPath(t *testing.T) {
 // TestEndpointB_InvalidToken: an unknown token → 410 Gone.
 func TestEndpointB_InvalidToken(t *testing.T) {
 	env := newOnboardingEnv(t)
-	r := buildOnboardingRouter(t, env, &fakeRouter{lastIssueID: 1, lastWorkspaceID: 1}, &fakeDeliverer{})
+	r := buildOnboardingRouter(t, env)
 
 	body, _ := json.Marshal(map[string]any{"app_id": "x"})
 	w := httptest.NewRecorder()
@@ -257,7 +247,7 @@ func TestEndpointB_InvalidToken(t *testing.T) {
 // TestEndpointB_BadJSON: malformed JSON → 400.
 func TestEndpointB_BadJSON(t *testing.T) {
 	env := newOnboardingEnv(t)
-	r := buildOnboardingRouter(t, env, &fakeRouter{lastIssueID: 1, lastWorkspaceID: 1}, &fakeDeliverer{})
+	r := buildOnboardingRouter(t, env)
 
 	// Bad JSON must be rejected with 400 before any token/DB lookup.
 	w := httptest.NewRecorder()
@@ -273,137 +263,9 @@ func TestEndpointB_BadJSON(t *testing.T) {
 
 // ─── Endpoint A tests ───────────────────────────────────────────────────────
 
-// TestEndpointA_Returns201: start onboarding → 201 with issue_id + workspace_id.
-func TestEndpointA_Returns201(t *testing.T) {
-	env := newOnboardingEnv(t)
-	// Use the real workspace ID so WorkspacePath() succeeds.
-	fr := &fakeRouter{lastIssueID: 42, lastWorkspaceID: env.workspaceID}
-	fd := &fakeDeliverer{}
-	r := buildOnboardingRouter(t, env, fr, fd)
 
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest("POST",
-		"/api/projects/"+itoa(env.projectID)+"/imbot/onboarding", nil)
-	req.Header.Set("Content-Type", "application/json")
-	r.ServeHTTP(w, req)
 
-	if w.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d body=%s", w.Code, w.Body.String())
-	}
-	var resp map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if resp["issue_id"] == nil {
-		t.Error("expected issue_id in response")
-	} else if int64(resp["issue_id"].(float64)) != fr.lastIssueID {
-		t.Errorf("expected issue_id=%d, got %v", fr.lastIssueID, resp["issue_id"])
-	}
-	if resp["workspace_id"] == nil {
-		t.Error("expected workspace_id in response")
-	} else if int64(resp["workspace_id"].(float64)) != fr.lastWorkspaceID {
-		t.Errorf("expected workspace_id=%d, got %v", fr.lastWorkspaceID, resp["workspace_id"])
-	}
-}
 
-// TestEndpointA_UsesBypassPermissionsMode: onboarding is an interactive wizard,
-// so it must create the workspace in "bypassPermissions" (skip prompts, but NO
-// auto-continue watchdog) rather than the default "autohost" — otherwise the
-// watchdog would barrel through without waiting for the user's platform choice
-// and credential entry.
-func TestEndpointA_UsesBypassPermissionsMode(t *testing.T) {
-	env := newOnboardingEnv(t)
-	fr := &fakeRouter{lastIssueID: 9, lastWorkspaceID: env.workspaceID}
-	r := buildOnboardingRouter(t, env, fr, &fakeDeliverer{})
-
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest("POST",
-		"/api/projects/"+itoa(env.projectID)+"/imbot/onboarding", nil)
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d body=%s", w.Code, w.Body.String())
-	}
-	if fr.lastHint.PermissionMode != "bypassPermissions" {
-		t.Errorf("onboarding must route with PermissionMode=bypassPermissions (interactive), got %q", fr.lastHint.PermissionMode)
-	}
-	if !fr.lastHint.ForceNew {
-		t.Error("onboarding must route with ForceNew")
-	}
-}
-
-// TestEndpointA_DeliversKickoffPrompt: after routing, the onboarding kickoff
-// prompt is delivered to the workspace agent via the deliverer with a non-empty
-// workDir. This is the guard test for C1: an empty workDir means AgentProxy drops
-// the message silently, so workDir MUST be non-empty.
-func TestEndpointA_DeliversKickoffPrompt(t *testing.T) {
-	env := newOnboardingEnv(t)
-	// Use the real workspace ID so WorkspacePath() can resolve a real path.
-	fr := &fakeRouter{lastIssueID: 7, lastWorkspaceID: env.workspaceID}
-	fd := &fakeDeliverer{}
-	r := buildOnboardingRouter(t, env, fr, fd)
-
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest("POST",
-		"/api/projects/"+itoa(env.projectID)+"/imbot/onboarding", nil)
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d", w.Code)
-	}
-	if len(fd.delivered) == 0 {
-		t.Error("expected kickoff prompt to be delivered to the workspace agent")
-	}
-	if fd.delivered[0] == "" {
-		t.Error("kickoff prompt must not be empty")
-	}
-	// C1 guard: workDir must not be empty — AgentProxy.Deliver short-circuits on "".
-	if len(fd.workDirs) == 0 || fd.workDirs[0] == "" {
-		t.Error("C1 regression: Deliver was called with empty workDir; kickoff prompt would be silently dropped by AgentProxy")
-	}
-	if fd.workDirs[0] != env.workspacePath {
-		t.Errorf("workDir = %q, want %q (the workspace path from the DB)", fd.workDirs[0], env.workspacePath)
-	}
-}
-
-// TestEndpointA_WorkDirNonEmpty_Guard is the explicit RED→GREEN guard test for
-// the C1 bug. It verifies that StartOnboarding fetches the real workspace path
-// and delivers it to the agent. If workDir were empty (the old bug), this test
-// fails because fd.workDirs[0] == "".
-func TestEndpointA_WorkDirNonEmpty_Guard(t *testing.T) {
-	env := newOnboardingEnv(t)
-	// Point the fake router at the real workspace row created in newOnboardingEnv.
-	// WorkspacePath() will look up env.workspaceID and return env.workspacePath.
-	fr := &fakeRouter{lastIssueID: 1, lastWorkspaceID: env.workspaceID}
-	fd := &fakeDeliverer{}
-	r := buildOnboardingRouter(t, env, fr, fd)
-
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest("POST",
-		"/api/projects/"+itoa(env.projectID)+"/imbot/onboarding", nil)
-	r.ServeHTTP(w, req)
-
-	if w.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d body=%s", w.Code, w.Body.String())
-	}
-
-	// The deliverer MUST have been called exactly once.
-	if len(fd.delivered) != 1 {
-		t.Fatalf("expected 1 Deliver call, got %d", len(fd.delivered))
-	}
-	// workDir must be non-empty (C1 fix assertion).
-	if fd.workDirs[0] == "" {
-		t.Fatal("C1 regression: Deliver called with empty workDir — kickoff prompt is silently dropped")
-	}
-	// workDir must equal the real workspace path stored in the DB.
-	if fd.workDirs[0] != env.workspacePath {
-		t.Errorf("workDir = %q, want env.workspacePath = %q", fd.workDirs[0], env.workspacePath)
-	}
-	// Content must be the kickoff prompt (non-empty).
-	if fd.delivered[0] == "" {
-		t.Error("kickoff prompt content must not be empty")
-	}
-}
 
 // ─── Endpoint C (GET /api/imbot/onboarding/:token/info) tests ────────────────
 
@@ -411,7 +273,7 @@ func TestEndpointA_WorkDirNonEmpty_Guard(t *testing.T) {
 // AND the token remains usable afterward (GET does NOT consume the token).
 func TestEndpointC_ValidToken(t *testing.T) {
 	env := newOnboardingEnv(t)
-	r := buildOnboardingRouter(t, env, &fakeRouter{lastIssueID: 1, lastWorkspaceID: 1}, &fakeDeliverer{})
+	r := buildOnboardingRouter(t, env)
 
 	ctx := context.Background()
 	rawToken, err := env.svc.IssueOnboardingToken(ctx, env.projectID, 0, "dingtalk", "钉钉-测试群", "stream")
@@ -464,7 +326,7 @@ func TestEndpointC_ValidToken(t *testing.T) {
 // TestEndpointC_ExpiredToken: expired token → 410.
 func TestEndpointC_ExpiredToken(t *testing.T) {
 	env := newOnboardingEnv(t)
-	r := buildOnboardingRouter(t, env, &fakeRouter{lastIssueID: 1, lastWorkspaceID: 1}, &fakeDeliverer{})
+	r := buildOnboardingRouter(t, env)
 
 	ctx := context.Background()
 	rawToken, err := env.svc.IssueOnboardingToken(ctx, env.projectID, 0, "lark", "expired-c-bot", "stream")
@@ -491,7 +353,7 @@ func TestEndpointC_ExpiredToken(t *testing.T) {
 // TestEndpointC_UsedToken: already-used token → 410.
 func TestEndpointC_UsedToken(t *testing.T) {
 	env := newOnboardingEnv(t)
-	r := buildOnboardingRouter(t, env, &fakeRouter{lastIssueID: 1, lastWorkspaceID: 1}, &fakeDeliverer{})
+	r := buildOnboardingRouter(t, env)
 
 	ctx := context.Background()
 	rawToken, err := env.svc.IssueOnboardingToken(ctx, env.projectID, 0, "lark", "used-c-bot", "stream")
@@ -522,7 +384,7 @@ func TestEndpointC_UsedToken(t *testing.T) {
 // TestEndpointC_UnknownToken: unknown token → 410.
 func TestEndpointC_UnknownToken(t *testing.T) {
 	env := newOnboardingEnv(t)
-	r := buildOnboardingRouter(t, env, &fakeRouter{lastIssueID: 1, lastWorkspaceID: 1}, &fakeDeliverer{})
+	r := buildOnboardingRouter(t, env)
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/api/imbot/onboarding/totally-unknown-token-xyz/info", nil)

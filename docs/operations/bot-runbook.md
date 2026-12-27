@@ -99,7 +99,7 @@ Ops Bot 相关表与入口已硬删除（`ops_bots` 等五张表与 `im_bot_chat
 
 ### 2.7 IM 绑定（Bot-first 模型）
 
-IM 接入已收敛为 Bot 第一公民：**渠道连接归 Owner，会话绑定归 Bot，项目只是默认上下文**。旧项目级 IM 的写入口已下线（见 §2.7.7 迁移与下线）。
+IM 接入已收敛为 Bot 第一公民：**渠道连接归 Owner，会话绑定归 Bot，项目只是默认上下文**。旧项目级 IM 的读写入口均已下线（见 §2.7.7 迁移与清理）。
 
 #### 2.7.1 Owner 级渠道连接
 
@@ -126,7 +126,7 @@ IM 接入已收敛为 Bot 第一公民：**渠道连接归 Owner，会话绑定�
 
 #### 2.7.4 observe 群观察者模式
 
-- 绑定配置：`GET/PUT /api/bots/:id/bindings/:bindingId/observe-config`（仅 `purpose=observe` 绑定可设）；观察记录查询 `GET /api/bots/:id/observe/messages`；旧 observe 手工迁移 `POST /api/bots/:id/observe/migrate-legacy`。
+- 绑定配置：`GET/PUT /api/bots/:id/bindings/:bindingId/observe-config`（仅 `purpose=observe` 绑定可设）；观察记录查询 `GET /api/bots/:id/observe/messages`（旧 observe 手工迁移入口已随旧表删除下线，升级启动时自动迁移）。
 - 默认安全：`proactive_enabled=false`、`respond_mode=task`、主动发言默认静默；被 @/DM/显式命令按 `respond_mode` 创建 Bot 任务或回复主对话。
 - 未 @ 群消息仅在平台 + 渠道允许接收全量群消息时写入 `bot_observe_messages`（有界条数/保留时长、去重、`trust_level=untrusted`、上下文注入使用 `<observe_context trust="untrusted">` 数据围栏并转义）；否则降级为仅 @ 触发，不伪装支持。渠道能力：`GET/PUT /api/imbot/bots/:cid/group-message-capability`（每渠道 `receive_all_group_messages` 开关）；平台不支持（如微信个人号 iLink）返回 `400 CHANNEL_CAPABILITY_UNSUPPORTED`。
 - 主动发言必须由 Bot 自己的规则/关键词/SOP/自动化显式开启，受限频（每小时）、冷却、每小时 token、日预算、Bot 跳数与审计（`observe_observed` / `observe_ignored` / `observe_responded`）；实质工作创建 `source=im` 的 Bot 任务并记默认项目。可选的 Bot 记忆写入以 `source_type=external_im`、`trust_level=untrusted` 保存。
@@ -149,16 +149,17 @@ IM 接入已收敛为 Bot 第一公民：**渠道连接归 Owner，会话绑定�
 
 #### 2.7.7 旧数据迁移与旧 API 下线
 
-- **自动迁移**（服务启动 `store.Migrate` → `MigrateIMBotLegacyChats`，幂等可重跑，旧表保留不删）：
+- **自动迁移与删表**（服务启动 `store.Migrate` → `MigrateIMBotLegacyChats`，幂等可重跑；先完整映射到 Bot-first，再在同一事务内 DROP 旧表）：
   - `im_bot_chats`：Owner 只有 1 个非归档 Bot 时自动映射为 Bot 绑定（旧 `agent_mode=observe` 或 `intake_mode=observe|auto` → `purpose/trigger_mode=observe`，否则 `task/mention`；`project_id → default_project_id`；复制旧 allowlist；active/pending 保留）；Owner 无 Bot 或多 Bot 时生成 pending `bot_chat_requests`（提示手工指定 Bot）。
   - `im_bot_threads`：映射为 thread 级绑定（单 Bot）或 pending 请求（多 Bot，附旧 issue 提示）。
-  - `im_bot_employee` / `im_bot_intake` 配置：写入 `bot_observe_configs`（仅旧 `agent_mode=observe && intake_mode=auto` 时 `proactive_enabled=true`）；旧观察日志 `im_bot_chat_messages` 复制为不可信 `bot_observe_messages`（`event_key=legacy:<id>` 去重、文本上限 4000 字符）。
+  - 旧 `agent_mode` / `intake_mode` 配置（当前 schema 无独立 `im_bot_employee` / `im_bot_intake` 表，二者即 `im_bot_chats` 上的旧字段）：写入 `bot_observe_configs`（仅旧 `agent_mode=observe && intake_mode=auto` 时 `proactive_enabled=true`）；旧观察日志 `im_bot_chat_messages` 复制为不可信 `bot_observe_messages`（`event_key=legacy:<id>` 去重、文本上限 4000 字符）。
+  - **删除旧表**：完成上述映射后，在同一事务内按子表→主表顺序执行 `DROP TABLE IF EXISTS im_bot_chat_messages / im_bot_threads / im_bot_chats`（PostgreSQL 与 SQLite 双路径一致），旧数据与旧表结构一并清除。`im_bot_channels`（Bot-first 复用的渠道连接）、`im_bot_inbox`、`im_bot_onboarding_tokens`、Bots、Workspaces、Projects 保留不删。`schema.sql` / `schema_postgres.sql` 已移除三张旧表定义与索引，sqlc queries/生成代码及旧业务代码路径（旧入站/旧 employee/旧 read API）同步删除；重复启动为幂等 no-op，不会重复创建绑定或请求。
   - 旧 onboarding token：补齐 Owner 归属；无项目且有 Bot 的归一化为 `scope=bot`，无项目有 Owner 的归一化为 `scope=owner`；`project_id` 可为空。
-  - 手工迁移入口：多 Bot pending 请求在 Owner 设置「IM 接入」或 Bot「连接 / IM」页审批指定 Bot；旧 observe 聊天可调用 `POST /api/bots/:id/observe/migrate-legacy`。
-- **旧项目级 IM API 下线**：`/api/projects/:id/imbot/*` 仅保留 `GET .../channels`、`GET .../chats` 只读兼容（项目设置迁移提示展示旧数据，不回显凭据）；其余写/引导/配对路由及 `/mcp/projects/:id/imbot/*` 全部返回 `410 PROJECT_IM_API_DEPRECATED` 与迁移指引（指向 `/api/imbot/channels`、`/api/imbot/chat-requests`、`/api/bots/:id/im/bindings`）。
-- 旧 Owner 级路由：`GET /api/imbot/bots`、`GET /api/imbot/pending-chats`、`GET /api/imbot/chats` 保留只读兼容；`POST/PATCH/PUT/DELETE /api/imbot/bots*` 与 `POST /api/imbot/chats/:id/approve|reassign`、`PATCH/DELETE /api/imbot/chats/:id` 返回 410 迁移指引。
-- 旧入站 fallback 仍受 Owner / 白名单准入门禁保护，不得绕过 Bot-first 安全边界。
-- **限制**：历史 intake decisions/events/业务 issue 等旧项目级数据不自动转成 Bot 任务（原表保留供追溯）；迁移不会删除旧表，可安全回滚；如平台不支持结构化 mention，微信降级为文本 `@名称` 匹配。
+  - 手工迁移入口：多 Bot pending 请求在 Owner 设置「IM 接入」或 Bot「连接 / IM」页审批指定 Bot（旧 observe `POST /api/bots/:id/observe/migrate-legacy` 随旧表一并下线）。
+- **旧项目级 IM API 下线**：`/api/projects/:id/imbot/*` 全部下线（包括原 `GET .../channels`、`GET .../chats` 只读兼容接口），统一返回 `410 PROJECT_IM_API_DEPRECATED` 与迁移指引（指向 `/api/imbot/channels`、`/api/imbot/chat-requests`、`/api/bots/:id/im/bindings`）；`/mcp/projects/:id/imbot/*` 同样 410。项目设置「IM 机器人」页仅保留指向 Owner 渠道连接与 Bot「连接 / IM」的迁移指引，不再展示历史列表。
+- 旧 Owner 级路由：`GET /api/imbot/bots` 保留只读兼容；`GET /api/imbot/pending-chats`、`GET /api/imbot/chats` 及 `POST/PATCH/PUT/DELETE /api/imbot/bots*`、`POST /api/imbot/chats/:id/approve|reassign`、`PATCH/DELETE /api/imbot/chats/:id` 全部返回 410 迁移指引。
+- **旧入站 fallback 已移除**：入站事件只走 Bot-first 绑定/chat-request 路径；未绑定 chat/thread 一律创建/复用 pending `bot_chat_requests`，不会回落到旧 `im_bot_chats` 项目路由。Owner 豁免与白名单 fail-closed 安全边界完全由 Bot-first 绑定执行。
+- **限制**：历史 intake decisions/events/业务 issue 等旧项目级数据不自动转成 Bot 任务（原表保留供追溯）；旧 `im_bot_chats`/`im_bot_threads`/`im_bot_chat_messages` 表及其数据在升级后已不存在（schema-diff 通过）；如平台不支持结构化 mention，微信降级为文本 `@名称` 匹配。
 
 ### 2.8 Connector 与 Skill
 

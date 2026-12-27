@@ -95,7 +95,7 @@ func newTransferEnv(t *testing.T) *transferEnv {
 	im := service.NewIMBotService(base.q, base.db, nil, service.NewAuthz(base.q, base.db), adapters)
 	deliverer := &bindingDeliverer{}
 	bus := event.NewBus()
-	im.SetInbound(nil, deliverer, nil)
+	im.SetInbound(deliverer, nil)
 	im.SetBotService(base.svc)
 	base.svc.SetTaskNotifier(im)
 	return &transferEnv{botTestEnv: base, imbot: im, adapter: adapter, deliverer: deliverer, bus: bus}
@@ -525,7 +525,7 @@ func TestIMTransfer_MainConversationThreadAndFallbackAndRestart(t *testing.T) {
 	im2 := service.NewIMBotService(e.q, e.db, nil, service.NewAuthz(e.q, e.db), map[imbot.ChannelType]imbot.ChannelAdapter{
 		imbot.ChannelLark: adapter2,
 	})
-	im2.SetInbound(nil, e.deliverer, nil)
+	im2.SetInbound(e.deliverer, nil)
 	im2.SetBotService(e.svc)
 	d2 := service.NewIMBotDispatcher(e.bus, e.q, im2, map[imbot.ChannelType]imbot.ChannelAdapter{
 		imbot.ChannelLark: adapter2,
@@ -614,7 +614,7 @@ func TestIMTransfer_OutboundRetryIdempotencyAndPermanentFailureAudit(t *testing.
 	im3 := service.NewIMBotService(e.q, e.db, nil, service.NewAuthz(e.q, e.db), map[imbot.ChannelType]imbot.ChannelAdapter{
 		imbot.ChannelLark: permAdapter,
 	})
-	im3.SetInbound(nil, e.deliverer, nil)
+	im3.SetInbound(e.deliverer, nil)
 	im3.SetBotService(e.svc)
 	d3 := service.NewIMBotDispatcher(e.bus, e.q, im3, map[imbot.ChannelType]imbot.ChannelAdapter{
 		imbot.ChannelLark: permAdapter,

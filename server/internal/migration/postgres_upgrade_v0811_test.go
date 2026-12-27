@@ -190,9 +190,11 @@ func TestPostgresUpgradeFromV0811(t *testing.T) {
 	assertScalar(t, db, `SELECT COUNT(*) FROM issues WHERE title = 'legacy-issue'`, 1, "legacy issue")
 	assertScalar(t, db, `SELECT COUNT(*) FROM workspaces WHERE id = 10 AND name = 'legacy-ws'`, 1, "legacy workspace")
 	assertScalar(t, db, `SELECT COUNT(*) FROM im_bot_channels WHERE name = 'legacy-channel'`, 1, "legacy im_bot_channels")
-	assertScalar(t, db, `SELECT COUNT(*) FROM im_bot_chats`, 3, "legacy im_bot_chats retained")
-	assertScalar(t, db, `SELECT COUNT(*) FROM im_bot_threads`, 1, "legacy im_bot_threads retained")
-	assertScalar(t, db, `SELECT COUNT(*) FROM im_bot_chat_messages`, 2, "legacy im_bot_chat_messages retained")
+	for _, table := range []string{"im_bot_chats", "im_bot_threads", "im_bot_chat_messages"} {
+		if tableExists(t, db, table) {
+			t.Errorf("legacy table %s still exists after upgrade/migration", table)
+		}
+	}
 
 	var scope, ownerType string
 	var ownerID int64
@@ -206,7 +208,8 @@ func TestPostgresUpgradeFromV0811(t *testing.T) {
 
 	// 4. Legacy IM chats migrated by MigrateIMBotLegacyChats: this upgrade has
 	// no Bots yet, so the two active chats and the legacy thread become pending
-	// bot_chat_requests for manual assignment; the disabled chat is skipped.
+	// bot_chat_requests for manual assignment; the disabled chat is skipped and
+	// the migrated legacy chats/threads/messages are then cleaned up.
 	assertScalar(t, db, `SELECT COUNT(*) FROM bot_chat_bindings`, 0, "bot_chat_bindings (no bots owned)")
 	assertScalar(t, db, `SELECT COUNT(*) FROM bot_chat_requests WHERE status = 'pending'`, 3, "pending legacy chat/thread requests")
 	assertScalar(t, db, `SELECT COUNT(*) FROM bot_chat_requests WHERE external_chat_id = 'oc_legacy_off'`, 0, "disabled legacy chat must not migrate")

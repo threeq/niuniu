@@ -326,29 +326,6 @@ func TestBotOnboardingToken_OwnerBotScope(t *testing.T) {
 	assert.ErrorIs(t, err, service.ErrOnboardingTokenInvalid)
 }
 
-func TestLegacyIMBotChatBindingMapping(t *testing.T) {
-	e := newBotBindingTestEnv(t)
-	ch := e.newChannel(t, e.owner1, "legacy-map-ch")
-	chat, err := e.q.CreateIMBotChat(e.ctx, store.CreateIMBotChatParams{
-		ChannelID: ch.ID, ChatExtID: "oc_legacy", ChatName: "Legacy", Status: "active",
-	})
-	require.NoError(t, err)
-	_, err = e.q.UpdateIMBotChatAgentMode(e.ctx, store.UpdateIMBotChatAgentModeParams{
-		AgentMode: "observe", ID: chat.ID,
-	})
-	require.NoError(t, err)
-
-	mapping, err := e.imbot.GetLegacyIMBotChatBindingMapping(e.ctx, ch.ID, "oc_legacy")
-	require.NoError(t, err)
-	assert.Equal(t, chat.ID, mapping.ChatID)
-	assert.Equal(t, service.BotChatBindingPurposeObserve, mapping.Purpose)
-	assert.Equal(t, service.BotChatBindingTriggerObserve, mapping.TriggerMode)
-	assert.Equal(t, service.BotChatBindingReplyFinalOnly, mapping.ReplyPolicy)
-	assert.Empty(t, mapping.Allowlist)
-
-	_, err = e.imbot.GetLegacyIMBotChatBindingMapping(e.ctx, ch.ID, "missing")
-	assert.ErrorIs(t, err, service.ErrIMBotNotFound)
-}
 
 func TestIMBotChannel_EnableDisableAndMultiSameType(t *testing.T) {
 	e := newBotBindingTestEnv(t)

@@ -583,26 +583,3 @@ func (h *BotHandler) ListObserveMessages(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
-
-// MigrateLegacyObserve maps legacy project-level observe/Agent-employee chats
-// onto Bot observe bindings for this Bot's owner. Additive and idempotent.
-func (h *BotHandler) MigrateLegacyObserve(c *gin.Context) {
-	owner, _, ok := h.resolveOwner(c, true)
-	if !ok {
-		return
-	}
-	botID, ok := parseBotIDParam(c, "id")
-	if !ok {
-		return
-	}
-	if _, err := h.svc.GetBot(c.Request.Context(), owner, botID); err != nil {
-		writeBotError(c, err)
-		return
-	}
-	report, err := h.svc.MigrateLegacyObserveChats(c.Request.Context(), owner, &botID)
-	if err != nil {
-		writeBotError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, report)
-}

@@ -62,9 +62,7 @@ func setupIMBotOwner(t *testing.T) (r *gin.Engine, chan1, pendingChat, proj1, pr
 	})
 	require.NoError(t, err)
 	chan1 = ch.ID
-	chat, err := svc.AddChat(context.Background(), ownerU1, chan1, "oc_p", "Pending")
-	require.NoError(t, err)
-	pendingChat = chat.ID
+	_ = pendingChat
 
 	handler := api.NewIMBotHandler(svc, authz, db)
 
@@ -82,11 +80,6 @@ func setupIMBotOwner(t *testing.T) (r *gin.Engine, chan1, pendingChat, proj1, pr
 	g.POST("/imbot/bots", handler.CreateBot)
 	g.POST("/imbot/bots/:cid/test", handler.TestBot)
 	g.DELETE("/imbot/bots/:cid", handler.DeleteBot)
-	g.GET("/imbot/pending-chats", handler.ListPendingChatsOwner)
-	g.GET("/imbot/chats", handler.ListActiveChatsOwner)
-	g.POST("/imbot/chats/:chatid/approve", handler.ApproveChatOwner)
-	g.POST("/imbot/chats/:chatid/reassign", handler.ReassignChatOwner)
-	g.PATCH("/imbot/chats/:chatid", handler.PatchChatOwner)
 	return
 }
 
@@ -124,53 +117,9 @@ func TestIMBotOwner_ListBots_ScopedToOwner(t *testing.T) {
 	assert.Len(t, resp["items"].([]any), 0)
 }
 
-func TestIMBotOwner_ApproveChat_RoutesToProject(t *testing.T) {
-	r, _, pendingChat, _, proj2, _ := setupIMBotOwner(t)
 
-	w := ownerReq(t, r, http.MethodPost, "/api/imbot/chats/"+itoa(pendingChat)+"/approve", "1",
-		`{"project_id":`+itoa(proj2)+`}`)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var resp map[string]any
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, "active", resp["status"])
-	assert.EqualValues(t, proj2, resp["project_id"])
-}
 
-func TestIMBotOwner_ApproveChat_CrossOwnerRejected(t *testing.T) {
-	r, _, pendingChat, _, _, proj3 := setupIMBotOwner(t)
 
-	// Routing user 1's chat to user 2's project 3 is hidden as not-found.
-	w := ownerReq(t, r, http.MethodPost, "/api/imbot/chats/"+itoa(pendingChat)+"/approve", "1",
-		`{"project_id":`+itoa(proj3)+`}`)
-	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
-}
-
-func TestIMBotOwner_ApproveChat_CallerNotOwner(t *testing.T) {
-	r, _, pendingChat, proj1, _, _ := setupIMBotOwner(t)
-
-	// user 2 cannot approve user 1's chat (bot owner != caller) — cross-owner
-	// target project (proj1 owned by user 1) is hidden as not-found for user 2.
-	w := ownerReq(t, r, http.MethodPost, "/api/imbot/chats/"+itoa(pendingChat)+"/approve", "2",
-		`{"project_id":`+itoa(proj1)+`}`)
-	assert.True(t, w.Code == http.StatusForbidden || w.Code == http.StatusNotFound,
-		"cross-owner approve must be 403/404, got %d body=%s", w.Code, w.Body.String())
-}
-
-func TestIMBotOwner_ReassignChat(t *testing.T) {
-	r, _, pendingChat, proj1, proj2, _ := setupIMBotOwner(t)
-
-	// Approve to project 1 first, then reassign to project 2.
-	w := ownerReq(t, r, http.MethodPost, "/api/imbot/chats/"+itoa(pendingChat)+"/approve", "1",
-		`{"project_id":`+itoa(proj1)+`}`)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-
-	w = ownerReq(t, r, http.MethodPost, "/api/imbot/chats/"+itoa(pendingChat)+"/reassign", "1",
-		`{"project_id":`+itoa(proj2)+`}`)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var resp map[string]any
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.EqualValues(t, proj2, resp["project_id"])
-}
 
 func TestIMBotOwner_CreateBot_DuplicateConflict(t *testing.T) {
 	r, _, _, _, _, _ := setupIMBotOwner(t)
@@ -196,13 +145,6 @@ func setupIMBotOrgScope(t *testing.T) (r *gin.Engine, orgChan, personalChan, org
 	return
 }
 
-// setupIMBotOrgScopeWithSvc is the same scaffold, additionally exposing the service
-// so a test can seed chats directly instead of driving the approve endpoint.
-func setupIMBotOrgScopeWithSvc(t *testing.T) (r *gin.Engine, svc *service.IMBotService, orgChan, orgProj int64) {
-	t.Helper()
-	r, svc, orgChan, _, orgProj = setupIMBotOrgScopeFull(t)
-	return
-}
 
 func setupIMBotOrgScopeFull(t *testing.T) (r *gin.Engine, svc *service.IMBotService, orgChan, personalChan, orgProj int64) {
 	t.Helper()
@@ -252,7 +194,6 @@ func setupIMBotOrgScopeFull(t *testing.T) (r *gin.Engine, svc *service.IMBotServ
 		c.Next()
 	})
 	g.GET("/imbot/bots", handler.ListBots)
-	g.PATCH("/imbot/chats/:chatid", handler.PatchChatOwner)
 	return
 }
 
@@ -341,74 +282,4 @@ func TestIMBotOwner_ListBots_ExplicitOwnerFilterStillScopes(t *testing.T) {
 	w := ownerReq(t, r, http.MethodGet, "/api/imbot/bots?owner=org:50", "10", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.ElementsMatch(t, []string{"orgbot"}, botNames(t, w))
-}
-
-// PatchChatOwner derives authorization from the chat's own bot, so a plain member
-// cannot retarget an org bot's routing even though the route carries no project.
-// TestIMBotOwner_PatchChat_IntakeMode covers the design §6.9 intake_mode field
-// on PATCH /api/imbot/chats/:chatid: it is persisted on the chat, unknown values
-// degrade to the dry-run default, and another owner cannot set it.
-func TestIMBotOwner_PatchChat_IntakeMode(t *testing.T) {
-	r, _, pendingChat, _, _, _ := setupIMBotOwner(t)
-	path := "/api/imbot/chats/" + itoa(pendingChat)
-
-	// New chats default to respond — only explicit @/DM requests act.
-	w := ownerReq(t, r, http.MethodPatch, path, "1", `{"bind_mode":"project"}`)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var resp map[string]any
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, "respond", resp["intake_mode"])
-
-	w = ownerReq(t, r, http.MethodPatch, path, "1", `{"intake_mode":"auto"}`)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, "auto", resp["intake_mode"])
-
-	// Legacy "inherit" maps onto respond: the per-chat model has no inheritance.
-	w = ownerReq(t, r, http.MethodPatch, path, "1", `{"intake_mode":"inherit"}`)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, "respond", resp["intake_mode"])
-
-	// Unrecognized values degrade to respond rather than erroring or enabling.
-	w = ownerReq(t, r, http.MethodPatch, path, "1", `{"intake_mode":"yolo"}`)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, "respond", resp["intake_mode"])
-
-	// A different owner cannot change the mode.
-	w = ownerReq(t, r, http.MethodPatch, path, "2", `{"intake_mode":"off"}`)
-	assert.True(t, w.Code == http.StatusForbidden || w.Code == http.StatusNotFound,
-		"cross-owner patch must be rejected, got %d body=%s", w.Code, w.Body.String())
-}
-
-func TestIMBotOwner_PatchChat_AuthorizedByBotOwner(t *testing.T) {
-	r, svc, orgChan, orgProj := setupIMBotOrgScopeWithSvc(t)
-
-	// Seed an approved chat on the org bot, routed to the org's project.
-	chat, err := svc.AddChat(context.Background(), service.OwnerRef{Type: "org", ID: 50}, orgChan, "oc_org", "OrgChat")
-	require.NoError(t, err)
-	_, err = svc.ApproveChatToProject(context.Background(), chat.ID, orgProj, 11)
-	require.NoError(t, err)
-
-	body := `{"bind_mode":"workspace","pinned_issue_id":null}`
-
-	// Plain org member (12) administers nothing → rejected.
-	w := ownerReq(t, r, http.MethodPatch, "/api/imbot/chats/"+itoa(chat.ID), "12", body)
-	assert.True(t, w.Code == http.StatusForbidden || w.Code == http.StatusNotFound,
-		"plain member must not patch an org bot's chat, got %d body=%s", w.Code, w.Body.String())
-
-	// Org owner (11) may.
-	w = ownerReq(t, r, http.MethodPatch, "/api/imbot/chats/"+itoa(chat.ID), "11", body)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var resp map[string]any
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, "workspace", resp["bind_mode"])
-
-	// Global admin (10) may too, without being an org member.
-	w = ownerReq(t, r, http.MethodPatch, "/api/imbot/chats/"+itoa(chat.ID), "10",
-		`{"bind_mode":"project","pinned_issue_id":null}`)
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	assert.Equal(t, "project", resp["bind_mode"])
 }

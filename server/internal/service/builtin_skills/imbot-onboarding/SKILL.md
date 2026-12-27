@@ -17,15 +17,18 @@ metadata: {"hermes":{"tags":["imbot","feishu","lark","telegram","dingtalk","wewo
 
 ---
 
-## 可用工具（MCP）
+## IM 模型（Bot-first 收敛后）
 
-| 工具 | 何时调用 |
-|---|---|
-| `imbot_request_credential_link(platform, name, connection_mode)` | 用户确认平台并表示已准备好凭据后调用。返回一个安全录入链接，发给用户，让其在页面里粘贴凭据（不进对话）。凭据提交成功后自动创建渠道。 |
-| `imbot_test_channel(channel_id)` | 渠道创建成功后立即调用，验证连通性（飞书: mint token；TG: getMe）。 |
-| `imbot_list_pending_chats(channel_id?)` | 用户把机器人拉进目标群/私聊并发了一句话后，调用此工具查待配对聊天列表。 |
-| `imbot_approve_chat(chat_id)` | 对 `imbot_list_pending_chats` 返回的目标聊天调用，审批使其转为 active。 |
-| `imbot_channel_status(channel_id)` | 查询渠道状态/是否已配置凭据；用于判断进度与收尾确认。 |
+> **重要更新（IM 收敛 #22–#28、#44）**：渠道连接已改为 **Owner 级**（`/api/imbot/channels`），会话绑定归 **Bot**（`/api/bots/:id/im/bindings`），项目设置不再配置 IM。旧的项目级 MCP 工具 `imbot_request_credential_link` / `imbot_test_channel` / `imbot_list_pending_chats` / `imbot_approve_chat` / `imbot_channel_status` 及其后端 `/mcp/projects/:id/imbot/*` 路由已下线，调用会返回 `410 PROJECT_IM_API_DEPRECATED` 迁移指引；项目级只读兼容接口 `GET /api/projects/:id/imbot/channels` 与 `GET /api/projects/:id/imbot/chats` 也已下线并返回 410。升级时旧 `im_bot_chats` / `im_bot_threads` / `im_bot_chat_messages` 数据会自动迁移为 Bot 绑定或 pending chat-request，随后旧表整体 DROP；项目设置不再展示历史项目级 IM 数据列表。
+
+Bot-first 接入流程（引导用户通过 UI 或 Owner/Bot API 完成）：
+
+1. 在 **设置 → IM 接入** 新建 Owner 级渠道连接（或 `POST /api/imbot/onboarding-tokens` 生成一次性安全链接，用户在页面提交凭据/扫码；同一平台可建多条连接）。
+2. 把机器人拉进目标群/私聊并发一条消息 → Owner 设置页或 `GET /api/imbot/chat-requests` 查看待审批会话请求。
+3. 在 `POST /api/imbot/chat-requests/:id/approve` 指定归属 Bot、`purpose`（main/task/observe/notify）、`trigger_mode`（多 Bot 群仅 mention/observe，禁止 always）、`reply_policy`、默认项目与白名单；或直接在各 Bot 详情 →「连接 / IM」管理绑定。
+4. 逐项核对：凭据绝不在对话中索取或回显；白名单 fail-closed（Owner 永远允许，空名单=仅 Owner）；Bot 消息默认不触发其他 Bot；未 @ 的 observe 绑定遵循平台能力降级。
+
+以下平台侧人工步骤仍然适用。若当前 agent 仍持有旧的 `imbot_*` 项目级工具，调用失败时请把上述迁移指引告知用户并引导到 Owner 设置 / Bot 连接页；不要尝试绕过新接口或要求用户在对话里粘贴密钥。
 
 ---
 

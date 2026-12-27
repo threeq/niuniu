@@ -10,13 +10,13 @@ import (
 )
 
 // MigrateDropLegacyOpsTables removes the retired publishing-ops schema from
-// existing databases in one idempotent step: the five legacy ops_* tables and
-// the im_bot_chats.ops_bot_id binding column. No data is migrated (hard delete).
+// existing databases in one idempotent step: the five legacy ops_* tables. No
+// data is migrated (hard delete). The legacy im_bot_chats.ops_bot_id column is
+// removed with the whole im_bot_chats table by store.Migrate's legacy IM
+// cleanup (task #44).
 //
 // Fresh installs no longer create any of these objects, so every statement is
-// guarded (DROP TABLE IF EXISTS / existence probe) and a fresh DB is a no-op.
-// Driver-aware: SQLite and PostgreSQL both support ALTER TABLE DROP COLUMN;
-// SQLite uses a probe first, PostgreSQL uses DROP COLUMN IF EXISTS.
+// guarded (DROP TABLE IF EXISTS) and a fresh DB is a no-op.
 //
 // Idempotent: the schema_migrations key 'drop_legacy_ops_tables_v1' prevents re-execution.
 func MigrateDropLegacyOpsTables(ctx context.Context, raw *sql.DB) error {
@@ -49,24 +49,6 @@ func MigrateDropLegacyOpsTables(ctx context.Context, raw *sql.DB) error {
 	} {
 		if _, err := db.ExecContext(ctx, "DROP TABLE IF EXISTS "+table); err != nil {
 			return fmt.Errorf("drop table %s: %w", table, err)
-		}
-	}
-
-	if store.Driver == "postgres" {
-		if _, err := raw.ExecContext(ctx,
-			`ALTER TABLE im_bot_chats DROP COLUMN IF EXISTS ops_bot_id`); err != nil {
-			return fmt.Errorf("drop im_bot_chats.ops_bot_id (pg): %w", err)
-		}
-	} else {
-		exists, err := columnExistsP7(raw, "im_bot_chats", "ops_bot_id")
-		if err != nil {
-			return fmt.Errorf("check im_bot_chats.ops_bot_id: %w", err)
-		}
-		if exists {
-			if _, err := raw.ExecContext(ctx,
-				`ALTER TABLE im_bot_chats DROP COLUMN ops_bot_id`); err != nil {
-				return fmt.Errorf("drop im_bot_chats.ops_bot_id (sqlite): %w", err)
-			}
 		}
 	}
 

@@ -219,7 +219,6 @@ type Server struct {
 	imbotHandler    *api.IMBotHandler
 	imbotConnMgr    *imbot.ConnectorManager
 	imbotDispatcher *service.IMBotDispatcher
-	imbotEmployee   *service.IMBotEmployee
 
 	// Handlers
 	projectHandler           *api.ProjectHandler
@@ -1940,7 +1939,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botSvc.SetTaskNotifier(s.imbotSvc)
 	s.botAutomationSvc.SetIMDeliverer(s.imbotSvc)
 	// Rollback switch for the per-chat agent_mode → intake_mode migration (§7.1).
-	s.imbotSvc.SetIntakeLegacyChatMode(s.cfg.Intake.LegacyChatMode)
 	// Health alerts now reach both channels: station-in hub + IM Bot (#744).
 	s.integrationHealthSvc.SetNotifier(&integrationHealthNotifier{hub: s.notifyHub, imbotSvc: s.imbotSvc})
 	// Egress data-governance alerts (#747) use the same two channels. The
@@ -1962,10 +1960,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// dispatch service reuses the shared kanban/workspace services and its own
 	// classifier instance.
 	imbotDispatch := service.NewDispatchService(s.kanbanSvc, s.workspaceSvc, s.queries, service.NewPlanRouter())
-	s.imbotSvc.SetInbound(imbotDispatch, s.agentProxy, s.permService)
+	s.imbotSvc.SetInbound(s.agentProxy, s.permService)
 	// The calibration queue's accept path reuses the IM executor, so a pending
 	// decision creates (or resumes) the same task an automatic accept would.
-	s.intakeSvc.SetAcceptor(s.imbotSvc)
 
 	// GitHub Source adapter (Epic #755 / design §6.10): poll bound repos,
 	// normalize events, and run them through the same Intake pipeline. Polling is
@@ -2033,31 +2030,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// Escalate pending approvals that outlive their deadline so a stale card
 	// cannot hang forever. Runs more often than the daily prune (TTL is 24h).
 	s.startApprovalEscalator()
-	// Wire the AI-onboarding dispatch + deliverer (T3): the same DispatchService
-	// and AgentProxy that the inbound IM pipeline uses, so StartOnboarding creates a
-	// real issue+workspace and delivers the kickoff prompt through the same path.
-	s.imbotHandler.SetDispatch(imbotDispatch)
-	s.imbotHandler.SetDeliverer(s.agentProxy)
 	s.imbotDispatcher = service.NewIMBotDispatcher(s.eventBus, s.queries, s.imbotSvc, imbotAdapters)
-	// Agent employee (issue #664): the proactive half. Observation recording is
-	// inline in the inbound pipeline; this loop periodically reads what an
-	// observe-mode chat has been saying and either speaks up or starts a task on
-	// its own. Inert for any chat that has not opted into observe mode.
-	//
-	// Analysis runs in a RESIDENT per-project workspace agent rather than a one-shot
-	// `claude -p`: the one-shot helper is capped at 60s (shared with quick probes
-	// that should fail fast), which real analysis routinely exceeded — the observed
-	// failure was "one-shot call timed out". A resident agent also has a filesystem,
-	// the project's MCP servers/data sources, and its own notes, so it can keep
-	// track of commitments across sweeps instead of restarting blank each time.
-	// The one-shot analyzer stays wired as the fallback for when no workspace can
-	// be provisioned at all.
-	s.imbotEmployee = service.NewIMBotEmployee(s.imbotSvc, s.queries,
-		service.NewWorkspaceEmployeeAnalyzer(
-			s.queries, imbotDispatch, s.agentProxy, service.NewEmployeeAnalyzer(s.queries)))
-	// Message-driven analysis: each recorded observation nudges the employee, so
-	// analysis follows the conversation instead of a fixed clock.
-	s.imbotSvc.SetEmployee(s.imbotEmployee)
 	// Backfill credential fingerprints for legacy channels so the one-bot-per-app
 	// UNIQUE constraint is enforceable (blocks a second channel for the same app);
 	// leftover duplicates are logged, not deleted. Best-effort before connections start.
@@ -2069,7 +2042,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 		slog.Warn("imbot: connector manager start failed", "error", err)
 	}
 	s.imbotDispatcher.Start()
-	s.imbotEmployee.Start()
 
 	if err := s.botAutomationSvc.Start(context.Background()); err != nil {
 		slog.Warn("bot automation start failed", "error", err)
@@ -2132,9 +2104,6 @@ func (s *Server) Shutdown() {
 	}
 	if s.githubReplySvc != nil {
 		s.githubReplySvc.Stop()
-	}
-	if s.imbotEmployee != nil {
-		s.imbotEmployee.Stop()
 	}
 	if s.imbotConnMgr != nil {
 		s.imbotConnMgr.Stop()

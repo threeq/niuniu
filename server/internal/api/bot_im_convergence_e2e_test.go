@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -19,11 +18,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestIMConvergence_LegacyProjectIME2EDownline verifies the task #28 legacy
-// IM downline: project-level IM mutations/onboarding return 410 migration
-// guidance, read-only compatibility endpoints keep working without leaking
-// credentials, owner-level legacy routing mutations are retired, and the
-// Bot-first Owner/Bot APIs (including Owner-scoped onboarding tokens) work.
+// TestIMConvergence_LegacyProjectIME2EDownline verifies the task #28/#44 legacy
+// IM downline: every project-level IM endpoint (including the former read-only
+// channels/chats compatibility GETs) returns 410 migration guidance, the
+// remaining owner-level compatibility reads work without leaking credentials,
+// owner-level legacy routing mutations are retired, and the Bot-first
+// Owner/Bot APIs (including Owner-scoped onboarding tokens) work.
 func TestIMConvergence_LegacyProjectIME2EDownline(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	srv, db := testutil.SetupTestServer(t)
@@ -43,26 +43,13 @@ func TestIMConvergence_LegacyProjectIME2EDownline(t *testing.T) {
 		ConnectionMode: "stream", CredentialEnc: "cipher-must-not-leak", WebhookSecret: "wh-must-not-leak", Status: "active",
 	})
 	require.NoError(t, err)
-	legacyChat, err := q.CreateIMBotChat(ctx, store.CreateIMBotChatParams{
-		ChannelID: ch.ID, ChatExtID: "oc_legacy_view", ChatName: "Legacy View Group", Status: "active",
-	})
-	require.NoError(t, err)
-	_, err = q.ApproveIMBotChatToProject(ctx, store.ApproveIMBotChatToProjectParams{
-		ProjectID: sql.NullInt64{Int64: p.ID, Valid: true}, PairedBy: sql.NullInt64{Int64: 1, Valid: true}, ID: legacyChat.ID,
-	})
-	require.NoError(t, err)
-
 	h := srv.Engine()
 
-	// --- 1. Read-only compatibility endpoints stay available (no secrets). ---
+	// --- 1. Remaining owner-level compatibility reads stay available (no secrets). ---
 	compatReads := []string{
-		"/api/projects/" + itoa(p.ID) + "/imbot/channels",
-		"/api/projects/" + itoa(p.ID) + "/imbot/chats",
 		"/api/imbot/channels",
 		"/api/imbot/bots",
 		"/api/imbot/chat-requests",
-		"/api/imbot/pending-chats",
-		"/api/imbot/chats",
 	}
 	for _, path := range compatReads {
 		w := botReq(t, h, http.MethodGet, path, "")
@@ -70,28 +57,23 @@ func TestIMConvergence_LegacyProjectIME2EDownline(t *testing.T) {
 		assert.NotContains(t, w.Body.String(), "cipher-must-not-leak", "GET %s leaked credential ciphertext", path)
 		assert.NotContains(t, w.Body.String(), "wh-must-not-leak", "GET %s leaked webhook secret", path)
 	}
-	// Project read-only channel list still shows the legacy channel by name.
-	w := botReq(t, h, http.MethodGet, "/api/projects/"+itoa(p.ID)+"/imbot/channels", "")
-	assert.Contains(t, w.Body.String(), "legacy-owner-ch")
-	// Project read-only chat list still shows the legacy chat for migration reference.
-	w = botReq(t, h, http.MethodGet, "/api/projects/"+itoa(p.ID)+"/imbot/chats", "")
-	assert.Contains(t, w.Body.String(), "Legacy View Group")
-
-	// --- 2. Project-level IM mutations/onboarding fail closed with 410. ---
+	// --- 2. All project-level IM endpoints (reads included) fail closed with 410. ---
 	base := "/api/projects/" + itoa(p.ID) + "/imbot"
 	projectMutations := []struct {
 		method string
 		path   string
 		body   string
 	}{
+		{http.MethodGet, base + "/channels", ""},
+		{http.MethodGet, base + "/chats", ""},
 		{http.MethodPost, base + "/channels", `{"channel_type":"lark","name":"new-ch","credential":{"app_id":"a","app_secret":"b"}}`},
 		{http.MethodPatch, base + "/channels/" + itoa(ch.ID), `{"name":"renamed"}`},
 		{http.MethodDelete, base + "/channels/" + itoa(ch.ID), ""},
 		{http.MethodPost, base + "/channels/" + itoa(ch.ID) + "/test", ""},
 		{http.MethodPost, base + "/channels/" + itoa(ch.ID) + "/chats", `{"chat_ext_id":"oc_x"}`},
-		{http.MethodPost, base + "/chats/" + itoa(legacyChat.ID) + "/approve", ""},
-		{http.MethodPatch, base + "/chats/" + itoa(legacyChat.ID), `{"agent_mode":"observe"}`},
-		{http.MethodDelete, base + "/chats/" + itoa(legacyChat.ID), ""},
+		{http.MethodPost, base + "/chats/5/approve", ""},
+		{http.MethodPatch, base + "/chats/5", `{"agent_mode":"observe"}`},
+		{http.MethodDelete, base + "/chats/5", ""},
 		{http.MethodPost, base + "/onboarding", ""},
 		{http.MethodPost, base + "/wechat-link", `{"name":"wx"}`},
 	}
@@ -106,14 +88,13 @@ func TestIMConvergence_LegacyProjectIME2EDownline(t *testing.T) {
 		require.True(t, ok, "migration details missing: %s", w.Body.String())
 		assert.Equal(t, "/api/imbot/channels", details["channels"])
 		assert.Equal(t, "/api/bots/:id/im/bindings", details["bindings"])
+		assert.NotContains(t, w.Body.String(), "cipher-must-not-leak")
+		assert.NotContains(t, w.Body.String(), "wh-must-not-leak")
 	}
-	// The mutation attempts did not modify the legacy channel/chat.
+	// The mutation attempts did not modify the legacy channel.
 	still, err := q.GetIMBotChannel(ctx, ch.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "legacy-owner-ch", still.Name)
-	chatStill, err := q.GetIMBotChat(ctx, legacyChat.ID)
-	require.NoError(t, err)
-	assert.Equal(t, "command", chatStill.AgentMode)
 
 	// --- 3. Legacy owner-level project-routing mutations are retired (410). ---
 	ownerMutations := []struct {
@@ -121,10 +102,12 @@ func TestIMConvergence_LegacyProjectIME2EDownline(t *testing.T) {
 		path   string
 		body   string
 	}{
-		{http.MethodPost, "/api/imbot/chats/" + itoa(legacyChat.ID) + "/approve", `{"project_id":` + itoa(p.ID) + `}`},
-		{http.MethodPost, "/api/imbot/chats/" + itoa(legacyChat.ID) + "/reassign", `{"project_id":` + itoa(p.ID) + `}`},
-		{http.MethodPatch, "/api/imbot/chats/" + itoa(legacyChat.ID), `{"agent_mode":"observe"}`},
-		{http.MethodDelete, "/api/imbot/chats/" + itoa(legacyChat.ID), ""},
+		{http.MethodGet, "/api/imbot/pending-chats", ""},
+		{http.MethodGet, "/api/imbot/chats", ""},
+		{http.MethodPost, "/api/imbot/chats/5/approve", `{"project_id":` + itoa(p.ID) + `}`},
+		{http.MethodPost, "/api/imbot/chats/5/reassign", `{"project_id":` + itoa(p.ID) + `}`},
+		{http.MethodPatch, "/api/imbot/chats/5", `{"agent_mode":"observe"}`},
+		{http.MethodDelete, "/api/imbot/chats/5", ""},
 		{http.MethodPost, "/api/imbot/bots", `{"name":"legacy"}`},
 		{http.MethodPut, "/api/imbot/bots/" + itoa(ch.ID), `{"name":"x"}`},
 		{http.MethodDelete, "/api/imbot/bots/" + itoa(ch.ID), ""},
@@ -138,7 +121,7 @@ func TestIMConvergence_LegacyProjectIME2EDownline(t *testing.T) {
 	}
 
 	// --- 4. Bot-first Owner/Bot flow works. ---
-	w = botReq(t, h, http.MethodPost, "/api/imbot/channels",
+	w := botReq(t, h, http.MethodPost, "/api/imbot/channels",
 		`{"channel_type":"lark","name":"owner-conv","credential":{"app_id":"cli_conv","app_secret":"secret"}}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var ownerCh service.IMBotChannelDTO

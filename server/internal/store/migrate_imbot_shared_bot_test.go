@@ -13,9 +13,8 @@ import (
 
 // TestIMBotChannelsOwnerModel exercises the owner-level im_bot_channels model on
 // both drivers (channels carry no project_id; a bot is owned by (owner_type,
-// owner_id) and routing lives on im_bot_chats.project_id):
+// owner_id)):
 //   - a channel is created with owner columns only (no project_id);
-//   - a chat routed to a project keeps its project_id;
 //   - the name UNIQUE is per (owner_type, owner_id, channel_type, name);
 //   - the partial UNIQUE forbids a second bot with the same
 //     (owner, channel_type, fingerprint) while empty fingerprints are exempt.
@@ -28,20 +27,18 @@ func TestIMBotChannelsOwnerModel(t *testing.T) {
 		store.Migrate(db)
 		store.Migrate(db) // idempotent second pass
 
-		mustExec(t, w, ctx, `INSERT INTO projects (id, name, owner_type, owner_id) VALUES (1, 'home', 'user', 42)`)
-		mustExec(t, w, ctx, `INSERT INTO projects (id, name, owner_type, owner_id) VALUES (2, 'other', 'user', 42)`)
-
 		// Owner-level channel: no project_id column exists.
 		mustExec(t, w, ctx,
 			`INSERT INTO im_bot_channels (id, owner_type, owner_id, channel_type, name) VALUES (1, 'user', 42, 'lark', 'bot')`)
-		// A chat routed to project 2 keeps its routing target.
-		mustExec(t, w, ctx,
-			`INSERT INTO im_bot_chats (id, channel_id, project_id, chat_ext_id, status) VALUES (2, 1, 2, 'oc_b', 'active')`)
-
-		var p2 sql.NullInt64
-		mustScan(t, w, ctx, `SELECT project_id FROM im_bot_chats WHERE id = 2`, nil, &p2)
-		if !p2.Valid || p2.Int64 != 2 {
-			t.Fatalf("chat 2 project_id = %v, want 2", p2)
+		var cnt int
+		if drv == pgtest.DriverPostgres {
+			mustScan(t, w, ctx, `SELECT COUNT(*) FROM information_schema.columns
+				WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'im_bot_channels' AND column_name = 'project_id'`, nil, &cnt)
+		} else {
+			mustScan(t, w, ctx, `SELECT COUNT(*) FROM pragma_table_info('im_bot_channels') WHERE name = 'project_id'`, nil, &cnt)
+		}
+		if cnt != 0 {
+			t.Fatalf("im_bot_channels.project_id still present: %d", cnt)
 		}
 
 		// The name UNIQUE is per (owner_type, owner_id, channel_type, name): a second
@@ -85,8 +82,6 @@ func TestMigrateIMBotChannelsDropProjectID_LegacySQLite(t *testing.T) {
 	// project_id + the old UNIQUE(project_id, channel_type, name).
 	mustExec(t, w, ctx, `PRAGMA foreign_keys = OFF`)
 	mustExec(t, w, ctx, `DROP TABLE im_bot_inbox`)
-	mustExec(t, w, ctx, `DROP TABLE im_bot_threads`)
-	mustExec(t, w, ctx, `DROP TABLE im_bot_chats`)
 	mustExec(t, w, ctx, `DROP TABLE im_bot_channels`)
 	mustExec(t, w, ctx, `CREATE TABLE im_bot_channels (
 		id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -123,7 +118,8 @@ func TestMigrateIMBotChannelsDropProjectID_LegacySQLite(t *testing.T) {
 
 	mustExec(t, w, ctx, `INSERT INTO projects (id, name, owner_type, owner_id) VALUES (1, 'p', 'user', 42)`)
 	mustExec(t, w, ctx, `INSERT INTO im_bot_channels (id, project_id, owner_type, owner_id, channel_type, name) VALUES (7, 1, 'user', 42, 'lark', 'bot')`)
-	mustExec(t, w, ctx, `INSERT INTO im_bot_chats (id, channel_id, project_id, chat_ext_id, status) VALUES (3, 7, 1, 'oc', 'active')`)
+	// Disabled so the legacy cleanup leaves the child row in place for the FK check.
+	mustExec(t, w, ctx, `INSERT INTO im_bot_chats (id, channel_id, project_id, chat_ext_id, status) VALUES (3, 7, 1, 'oc', 'disabled')`)
 
 	store.Migrate(db)
 	store.Migrate(db) // idempotent
@@ -141,10 +137,12 @@ func TestMigrateIMBotChannelsDropProjectID_LegacySQLite(t *testing.T) {
 	if name != "bot" {
 		t.Fatalf("channel id 7 not preserved: name=%q", name)
 	}
-	var chChannel, chProject int64
-	mustScan(t, w, ctx, `SELECT channel_id, project_id FROM im_bot_chats WHERE id = 3`, nil, &chChannel, &chProject)
-	if chChannel != 7 || chProject != 1 {
-		t.Fatalf("chat FK/route not preserved: channel_id=%d project_id=%d", chChannel, chProject)
+	// The legacy project-level IM tables (including the child row) are dropped
+	// after the mapping, while the rebuilt channel row stays intact.
+	for _, table := range []string{"im_bot_chats", "im_bot_threads", "im_bot_chat_messages"} {
+		if legacyTableExists(t, db, pgtest.DriverSQLite, table) {
+			t.Fatalf("legacy table %s still exists after migration", table)
+		}
 	}
 
 	// New per-owner name UNIQUE is enforced.
@@ -252,8 +250,6 @@ func TestMigrateIMBotAllowWechat_LegacySQLite(t *testing.T) {
 	// Replace the fresh tables with the legacy (no-wechat) CHECK enums.
 	mustExec(t, w, ctx, `PRAGMA foreign_keys = OFF`)
 	mustExec(t, w, ctx, `DROP TABLE im_bot_inbox`)
-	mustExec(t, w, ctx, `DROP TABLE im_bot_threads`)
-	mustExec(t, w, ctx, `DROP TABLE im_bot_chats`)
 	mustExec(t, w, ctx, `DROP TABLE im_bot_channels`)
 	mustExec(t, w, ctx, `DROP TABLE im_bot_onboarding_tokens`)
 	mustExec(t, w, ctx, `CREATE TABLE im_bot_channels (

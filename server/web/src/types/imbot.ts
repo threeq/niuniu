@@ -41,22 +41,6 @@ export interface ImBotChannel {
 
 export type ImBotOnlineStatus = 'online' | 'offline' | 'unknown';
 
-export interface ImBotChat {
-  id: number;
-  channel_id: number;
-  chat_ext_id: string;
-  chat_name: string;
-  bind_mode: ImBotBindMode;
-  agent_mode: ImBotAgentMode;
-  intake_mode: ImBotIntakeMode;
-  pinned_issue_id: number | null;
-  active_issue_id: number | null;
-  status: ImBotChatStatus;
-  paired_by: number | null;
-  created_at: string;
-  updated_at: string;
-}
-
 export interface CreateImBotChannelBody {
   channel_type: ImBotChannelType;
   name: string;

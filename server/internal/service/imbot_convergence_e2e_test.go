@@ -1,7 +1,6 @@
 package service_test
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -9,7 +8,6 @@ import (
 
 	"github.com/niuniu-dev/niuniu/internal/imbot"
 	"github.com/niuniu-dev/niuniu/internal/service"
-	"github.com/niuniu-dev/niuniu/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -297,20 +295,5 @@ func TestIMConvergence_AllowlistPendingAndOwnerIsolation(t *testing.T) {
 	})
 	assert.ErrorIs(t, err, service.ErrBotOwnerMismatch)
 
-	// Legacy fallback must not bypass the fail-closed allowlist.
-	legacyChat, err := e.q.CreateIMBotChat(e.ctx, store.CreateIMBotChatParams{
-		ChannelID: ch.ID, ChatExtID: "oc_legacy_gate", ChatName: "Legacy Gate", Status: "active",
-	})
-	require.NoError(t, err)
-	_, err = e.q.ApproveIMBotChatToProject(e.ctx, store.ApproveIMBotChatToProjectParams{
-		ProjectID: sql.NullInt64{Int64: e.p1.ID, Valid: true}, PairedBy: sql.NullInt64{Int64: 1, Valid: true}, ID: legacyChat.ID,
-	})
-	require.NoError(t, err)
-	// No legacy allowlist and actor not owner → denied.
-	beforeLegacy := len(e.deliverer.snapshot())
-	e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
-		ChannelID: ch.ID, ChatExtID: "oc_legacy_gate", ActorExtID: "u_stranger", Text: "legacy bypass?",
-		MessageExtID: "om_leg", EventID: "leg-1", Kind: "message",
-	})
-	assert.Len(t, e.deliverer.snapshot(), beforeLegacy, "legacy path must not bypass allowlist admission")
+
 }

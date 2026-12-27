@@ -192,8 +192,6 @@ func TestBotFirst_PendingRequestCreateReuseAndIsolation(t *testing.T) {
 	assert.Contains(t, req.SampleMessage, "帮我看看")
 	assert.Empty(t, e.deliverer.snapshot())
 	assert.Empty(t, observe.snapshot())
-	_, legacyErr := e.q.GetIMBotChatByExt(e.ctx, store.GetIMBotChatByExtParams{ChannelID: ch.ID, ChatExtID: "oc_unknown"})
-	assert.Error(t, legacyErr, "Bot-first pending must not seed a legacy pending chat row")
 
 	// Second message in the same chat reuses the same pending request and runs no Bot logic.
 	ev2 := ev

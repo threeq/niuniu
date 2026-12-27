@@ -112,9 +112,9 @@ PASS  legacy projects preserved = 2
 PASS  legacy issue preserved = 1
 PASS  legacy workspace row preserved = 1
 PASS  legacy im_bot_channels preserved = 1
-PASS  legacy im_bot_chats retained = 3
-PASS  legacy im_bot_threads retained = 1
-PASS  legacy im_bot_chat_messages retained = 2
+PASS  legacy im_bot_chats table dropped = t
+PASS  legacy im_bot_threads table dropped = t
+PASS  legacy im_bot_chat_messages table dropped = t
 PASS  legacy onboarding token backfilled = 1
 PASS  legacy chats without Bots -> pending requests = 3
 PASS  legacy thread request records issue = 1
@@ -130,7 +130,7 @@ PASS  make schema-diff reported no drift
 ALL CHECKS PASSED
 ```
 
-结论：v0.8.11 旧库可成功升级到当前 main；Bot/IM 表、索引、外键与审计触发器齐全；旧数据与旧 IM 表保留；`MigrateIMBotLegacyChats` 在 PostgreSQL 上行为正确且幂等；连续启动两次无副作用；无未通过项。
+结论：v0.8.11 旧库可成功升级到当前 main；Bot/IM 表、索引、外键与审计触发器齐全；非 IM 旧数据与 `im_bot_channels` 保留、旧项目级 IM 数据迁移后旧表整体 DROP；`MigrateIMBotLegacyChats` 在 PostgreSQL 上行为正确且幂等；连续启动两次无副作用；无未通过项。
 
 ## 验证过程中发现并修复的问题
 

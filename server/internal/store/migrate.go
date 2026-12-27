@@ -824,16 +824,14 @@ func Migrate(db *sql.DB) {
 	migrateIMBotOnboardingTokens(db)
 
 	// 2026-07-08 IM Bot shared bot / multi-project routing: channels become
-	// owner-level (owner_type/owner_id/credential_fingerprint), chats gain a
-	// nullable project_id routing target. Adds columns + indexes + one-time
-	// owner/chat.project_id backfill.
+	// owner-level (owner_type/owner_id/credential_fingerprint). Adds columns +
+	// indexes + one-time owner backfill.
 	migrateIMBotSharedBot(db)
 
 	// 2026-07-08 IM Bot: drop the now-vestigial im_bot_channels.project_id
-	// ("home / default project"). A bot is owner-level; all of the owner's
-	// projects are peers, routing lives on im_bot_chats.project_id. Rebuilds the
-	// table on SQLite (project_id is part of the old UNIQUE and the table is FK
-	// referenced), DROP COLUMN on Postgres.
+	// ("home / default project"). A bot is owner-level and belongs to no project.
+	// Rebuilds the table on SQLite (project_id is part of the old UNIQUE and the
+	// table is FK referenced), DROP COLUMN on Postgres.
 	migrateIMBotChannelsDropProjectID(db)
 
 	// 2026-07-10 IM Bot: admit the 'wechat' (微信ClawBot / iLink) channel type.
@@ -879,16 +877,9 @@ func Migrate(db *sql.DB) {
 	// in the unified KB list) instead of a hand-configured scene MCP server.
 	migrateAllowMcpKBSource(db)
 
-	// 2026-08-27 Agent employee (issue #664): the chat observation log plus the
-	// per-chat agent_mode that opts a chat into observe-and-act-proactively.
-	migrateIMBotAgentEmployee(db)
-
 	// 2026-11-03 Task intake + auto-completion (Epic #755): extend existing
 	// tables for task Brief acceptance items and per-issue completion profiles.
 	migrateIntakeCompletion(db)
-	// Per-chat intake mode (design §6.9): the PATCH /api/imbot/chats/:chatid
-	// field. Backfilled once from the legacy agent_mode mapping in §7.
-	migrateIMBotIntakeMode(db)
 
 	// 2026-11-03 intake events map onto the existing Execution Timeline, so the
 	// issue_exec_events.kind CHECK must admit 'intake' (design §6.7.6).
@@ -925,7 +916,8 @@ func Migrate(db *sql.DB) {
 
 	// Bot-first IM convergence (task #22): extend bot_chat_bindings, add
 	// bot_chat_requests, scope onboarding tokens to owner/bot, and migrate legacy
-	// project-level im_bot_chats into Bot bindings / pending requests.
+	// project-level legacy IM tables into Bot bindings / pending requests, then
+	// drops those tables.
 	migrateIMBotBotFirst(db)
 }
 
@@ -937,7 +929,7 @@ func Migrate(db *sql.DB) {
 //   - bot_chat_requests is created by the schema files (indexes ensured here);
 //   - im_bot_onboarding_tokens becomes owner/bot scoped (project_id nullable,
 //     legacy project-scoped rows backfilled);
-//   - legacy im_bot_chats rows are migrated into Bot bindings (single-Bot
+//   - legacy project-level IM rows are migrated into Bot bindings (single-Bot
 //     Owner) or pending chat requests (multi-Bot Owner) without deleting the
 //     legacy table.
 func migrateIMBotBotFirst(db *sql.DB) {
@@ -945,10 +937,6 @@ func migrateIMBotBotFirst(db *sql.DB) {
 	w := Wrap(db)
 
 	addColumnIfNotExists(db, "im_bot_channels", "owner_actor_id", "TEXT NOT NULL DEFAULT ''")
-	// Ensure the legacy allowlist column exists before MigrateIMBotLegacyChats
-	// reads it (older DBs receive it via migrateBotChatBindingsBotFirst; this is
-	// a cheap idempotent guard for marker/order edge cases).
-	addColumnIfNotExists(db, "im_bot_chats", "allowlist", "TEXT NOT NULL DEFAULT '[]'")
 
 	// Widen bot_chat_bindings.purpose to include 'observe' before adding the
 	// remaining columns (SQLite rebuild copies all columns with SELECT *).
@@ -1195,7 +1183,8 @@ func normalizeLegacyAllowlist(raw string) string {
 }
 
 // MigrateIMBotLegacyChats migrates legacy project-level IM data into the
-// Bot-first model. It covers all four legacy surfaces:
+// Bot-first model and then drops the legacy tables. It covers all four legacy
+// surfaces:
 //   - im_bot_chats → bot_chat_bindings (or pending bot_chat_requests for an
 //     Owner with zero or multiple Bots, so the Owner manually assigns a Bot);
 //   - im_bot_threads → thread-scoped Bot bindings (or pending thread requests);
@@ -1206,12 +1195,39 @@ func normalizeLegacyAllowlist(raw string) string {
 //   - legacy project-scoped onboarding tokens are normalized to owner scope
 //     when they have no project.
 //
-// The legacy tables are never modified or dropped. The function is idempotent:
-// existing bindings, observe configs, observe messages (event_key=legacy:<id>)
-// and requests are detected and skipped on re-run.
+// Once mapping completes, the legacy tables (im_bot_chat_messages,
+// im_bot_threads, im_bot_chats) are dropped in one transaction so their data
+// and schema are gone (task #44). im_bot_channels (reused by the Bot-first
+// model), onboarding tokens, bots and projects are never dropped. Fresh
+// databases no longer create the legacy tables, so the function is a no-op
+// there; existing bindings, observe configs, observe messages
+// (event_key=legacy:<id>) and requests are detected and skipped on re-run, and
+// repeated startups remain idempotent.
 func MigrateIMBotLegacyChats(db *sql.DB) error {
 	w := Wrap(db)
 	ctx := context.Background()
+
+	hasChats, err := tableExistsDB(db, "im_bot_chats")
+	if err != nil {
+		return fmt.Errorf("probe legacy im_bot_chats: %w", err)
+	}
+	if hasChats {
+		// Older DBs may predate one or more legacy columns. Retrofit them
+		// in place so the read/mapping below succeeds before the tables drop.
+		addColumnIfNotExists(db, "im_bot_chats", "project_id", fkType()+" REFERENCES projects(id) ON DELETE CASCADE")
+		addColumnIfNotExists(db, "im_bot_chats", "allowlist", "TEXT NOT NULL DEFAULT '[]'")
+		addColumnIfNotExists(db, "im_bot_chats", "agent_mode", "TEXT NOT NULL DEFAULT 'command'")
+		addColumnIfNotExists(db, "im_bot_chats", "intake_mode", "TEXT NOT NULL DEFAULT 'respond'")
+	}
+	if !hasChats {
+		if err := dropLegacyIMBotTables(w, ctx); err != nil {
+			return err
+		}
+		if !migrationApplied(w, "im_bot_legacy_chats_migrated_v2") {
+			markMigration(w, "im_bot_legacy_chats_migrated_v2")
+		}
+		return nil
+	}
 
 	type legacyChat struct {
 		ID         int64
@@ -1343,11 +1359,23 @@ func MigrateIMBotLegacyChats(db *sql.DB) error {
 		}
 	}
 
-	if err := migrateLegacyIMBotThreads(w, ctx, ownerBots); err != nil {
-		return err
+	hasThreads, err := tableExistsDB(db, "im_bot_threads")
+	if err != nil {
+		return fmt.Errorf("probe legacy im_bot_threads: %w", err)
 	}
-	if err := migrateLegacyIMBotObserveHistory(w, ctx); err != nil {
-		return err
+	if hasThreads {
+		if err := migrateLegacyIMBotThreads(w, ctx, ownerBots); err != nil {
+			return err
+		}
+	}
+	hasMessages, err := tableExistsDB(db, "im_bot_chat_messages")
+	if err != nil {
+		return fmt.Errorf("probe legacy im_bot_chat_messages: %w", err)
+	}
+	if hasMessages {
+		if err := migrateLegacyIMBotObserveHistory(w, ctx); err != nil {
+			return err
+		}
 	}
 	// Normalize onboarding token scope for rows that have no project.
 	if _, err := w.ExecContext(ctx, `UPDATE im_bot_onboarding_tokens
@@ -1359,10 +1387,50 @@ func MigrateIMBotLegacyChats(db *sql.DB) error {
 		return fmt.Errorf("normalize onboarding owner token scope: %w", err)
 	}
 
+	if err := dropLegacyIMBotTables(w, ctx); err != nil {
+		return err
+	}
+
 	if !migrationApplied(w, "im_bot_legacy_chats_migrated_v2") {
 		markMigration(w, "im_bot_legacy_chats_migrated_v2")
 	}
 	return nil
+}
+
+// dropLegacyIMBotTables drops the retired project-level IM tables after their
+// rows have been mapped into the Bot-first model (task #44). Child tables are
+// dropped first so FK constraints never block the parent drop. Idempotent on
+// fresh databases that never created them.
+func dropLegacyIMBotTables(w *DB, ctx context.Context) error {
+	tx, err := w.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin legacy IM table drop: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck
+	for _, table := range []string{"im_bot_chat_messages", "im_bot_threads", "im_bot_chats"} {
+		if _, err := tx.ExecContext(ctx, "DROP TABLE IF EXISTS "+table); err != nil {
+			return fmt.Errorf("drop legacy table %s: %w", table, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit legacy IM table drop: %w", err)
+	}
+	slog.Info("MigrateIMBotLegacyChats: dropped legacy project-level IM tables")
+	return nil
+}
+
+// tableExistsDB reports whether a table exists in the current schema/search_path
+// on either driver.
+func tableExistsDB(db *sql.DB, table string) (bool, error) {
+	var n int
+	var err error
+	if Driver == "postgres" {
+		err = db.QueryRow(`SELECT COUNT(*) FROM information_schema.tables
+			WHERE table_schema = ANY(current_schemas(false)) AND table_name = $1`, table).Scan(&n)
+	} else {
+		err = db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, table).Scan(&n)
+	}
+	return n > 0, err
 }
 
 // legacyChatOwnerAndBots resolves the channel owner and the owner's non-archived
@@ -1765,18 +1833,6 @@ func migrateBotMemoryTrust(db *sql.DB) {
 	markMigration(w, "bot_memory_source_trust_v1")
 }
 
-// migrateBotChatBindingsBotFirst retains the legacy im_bot_chats allowlist
-// column needed by the guarded legacy fallback. All bot_chat_bindings columns
-// and the purpose widening are owned by migrateIMBotBotFirst (task #22).
-func migrateBotChatBindingsBotFirst(db *sql.DB) {
-	w := Wrap(db)
-	if migrationApplied(w, "bot_chat_bindings_bot_first_v1") {
-		return
-	}
-	addColumnIfNotExists(db, "im_bot_chats", "allowlist", "TEXT NOT NULL DEFAULT '[]'")
-	markMigration(w, "bot_chat_bindings_bot_first_v1")
-}
-
 // migrateBots ensures the Bot tables' indexes exist on upgraded databases. The
 // bots / bot_projects / bot_tasks / bot_runs tables themselves are created by
 // the schema files (CREATE TABLE IF NOT EXISTS) before Migrate runs, so this
@@ -1790,7 +1846,6 @@ func migrateBots(db *sql.DB) {
 	migrateBotAutomationRunWaitingHuman(db)
 	migrateBotChatBindingObservePurpose(db)
 	migrateBotMemoryTrust(db)
-	migrateBotChatBindingsBotFirst(db)
 	// Real-usage accounting columns for automation runs (retrofit for DBs
 	// created before they existed). Fresh DBs get them from the schema files.
 	addColumnIfNotExists(db, "bot_automation_runs", "input_tokens", "INTEGER NOT NULL DEFAULT 0")
@@ -2130,19 +2185,8 @@ func migrateIntakeCompletion(db *sql.DB) {
 			slog.Warn("backfill intake_settings.enabled failed", "error", err)
 		}
 	}
-	// The per-chat model collapsed to two modes: respond (only explicit
-	// requests) and auto. Suggest-only behaviour now lives inside auto, so a
-	// legacy observe chat keeps its capability; inherit/off become conservative.
 	addColumnIfNotExists(db, "intake_decisions", "conversation_ext_id", "TEXT NOT NULL DEFAULT ''")
 	addColumnIfNotExists(db, "intake_decisions", "consumed_at", "TIMESTAMP DEFAULT NULL")
-	for _, q := range []string{
-		`UPDATE im_bot_chats SET intake_mode = 'respond' WHERE intake_mode IN ('off','inherit')`,
-		`UPDATE im_bot_chats SET intake_mode = 'auto' WHERE intake_mode = 'observe'`,
-	} {
-		if _, err := db.Exec(q); err != nil {
-			slog.Warn("migrate im_bot_chats.intake_mode failed", "sql", q, "error", err)
-		}
-	}
 
 	// Indexes live here, not in the schema files: on an upgraded DB the schema
 	// runs BEFORE the columns above exist, so CREATE INDEX there would fail.
@@ -2193,91 +2237,6 @@ func migrateIntakeExecEventKind(db *sql.DB) {
 	slog.Info("migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'")
 }
 
-// migrateIMBotAgentEmployee retrofits the Agent-employee (issue #664) data model
-// onto existing DBs:
-//
-//   - im_bot_chats.agent_mode ('command' default | 'observe') — how much
-//     initiative the bot takes in this chat. Added without a CHECK constraint
-//     (addColumnIfNotExists cannot retrofit one), so the schema files declare it
-//     the same way and the service layer validates instead.
-//   - im_bot_chat_messages — the rolling per-chat transcript the proactive
-//     analyzer reads. Created here as well as in the schema files, because
-//     schema.sql only runs CREATE TABLE IF NOT EXISTS on startup and an upgraded
-//     DB needs the same table.
-//   - im_bot_chat_messages.attachments (issue #679) — attachment metadata for the
-//     transcript, so a discussion around a screenshot is not analyzed as if the
-//     screenshot were not there. Retrofitted for DBs that already have the
-//     original #664 table.
-//
-// Its index lives here rather than in the schema files only for the migration-
-// added column rule's spirit — the table is created in both places identically,
-// so the IF NOT EXISTS index is safe either way. All DDL is parameter-free and
-// idempotent, so this is safe to run on every startup.
-func migrateIMBotAgentEmployee(db *sql.DB) {
-	addColumnIfNotExists(db, "im_bot_chats", "agent_mode", "TEXT NOT NULL DEFAULT 'command'")
-
-	pk := "INTEGER PRIMARY KEY AUTOINCREMENT"
-	if Driver == "postgres" {
-		pk = "BIGSERIAL PRIMARY KEY"
-	}
-	fk := fkType()
-	stmts := []string{
-		`CREATE TABLE IF NOT EXISTS im_bot_chat_messages (
-			id            ` + pk + `,
-			chat_id       ` + fk + ` NOT NULL REFERENCES im_bot_chats(id) ON DELETE CASCADE,
-			actor_ext_id  TEXT NOT NULL DEFAULT '',
-			actor_name    TEXT NOT NULL DEFAULT '',
-			text          TEXT NOT NULL DEFAULT '',
-			addressed     INTEGER NOT NULL DEFAULT 0,
-			attachments   TEXT NOT NULL DEFAULT '[]',
-			analyzed_at   TIMESTAMP,
-			created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_im_bot_chat_messages_chat ON im_bot_chat_messages(chat_id, id)`,
-	}
-	for _, s := range stmts {
-		if _, err := db.Exec(s); err != nil {
-			slog.Warn("im_bot agent-employee migration failed",
-				"first_line", strings.SplitN(s, "\n", 2)[0], "error", err)
-		}
-	}
-
-	// A DB upgraded from the original #664 shape already has the table WITHOUT
-	// attachments (issue #679 added it), and CREATE TABLE IF NOT EXISTS above is a
-	// no-op there — so the column has to be retrofitted separately. Ordered after
-	// the CREATE so a fresh DB gets the column from the table definition and this
-	// call is the no-op instead.
-	addColumnIfNotExists(db, "im_bot_chat_messages", "attachments", "TEXT NOT NULL DEFAULT '[]'")
-}
-
-// migrateIMBotIntakeMode retrofits im_bot_chats.intake_mode (design §6.9) and
-// backfills it once from the legacy agent_mode mapping in §7:
-//
-//	agent_mode='command' → intake_mode='off'
-//	agent_mode='observe' → intake_mode='auto'
-//
-// The backfill runs only when the column is first added — columnExists is
-// checked BEFORE addColumnIfNotExists — so a value the user later chooses in the
-// chat row is never overwritten on a restart. New chats default to 'observe'
-// (dry-run), per decision record #1.
-func migrateIMBotIntakeMode(db *sql.DB) {
-	had, err := columnExists(db, "im_bot_chats", "intake_mode")
-	if err != nil {
-		slog.Warn("migrateIMBotIntakeMode: column probe failed", "error", err)
-		return
-	}
-	addColumnIfNotExists(db, "im_bot_chats", "intake_mode", "TEXT NOT NULL DEFAULT 'observe'")
-	if had {
-		return
-	}
-	if _, err := db.Exec(`UPDATE im_bot_chats SET intake_mode = ` +
-		`CASE WHEN agent_mode = 'observe' THEN 'auto' ELSE 'off' END`); err != nil {
-		slog.Warn("migrateIMBotIntakeMode: backfill failed", "error", err)
-		return
-	}
-	slog.Info("migrateIMBotIntakeMode: im_bot_chats.intake_mode added and backfilled")
-}
-
 // migrateIMBotAllowWechat relaxes the im_bot_channels.channel_type and
 // im_bot_onboarding_tokens.platform CHECK enums to include 'wechat'. Both are
 // marker-gated and dual-driver. On fresh installs the schema files already carry
@@ -2311,7 +2270,8 @@ func migrateIMBotAllowWechat(db *sql.DB) {
 }
 
 // migrateIMBotAllowWechatSQLite rebuilds both tables with the widened CHECK.
-// im_bot_channels is FK-referenced (im_bot_chats/im_bot_inbox) so it is rebuilt
+// im_bot_channels is FK-referenced by im_bot_inbox (and legacy tables before
+// their cleanup migration) so it is rebuilt
 // with foreign_keys OFF, preserving id and recreating its indexes — mirroring
 // migrateIMBotChannelsDropProjectIDSQLite.
 // tableCheckAllowsWechat reports whether a SQLite table's stored DDL already
@@ -3001,17 +2961,14 @@ func migrateIMBotOnboardingTokens(db *sql.DB) {
 //   - im_bot_channels becomes owner-level: owner_type/owner_id identify the bot's
 //     owner (user|org), credential_fingerprint is a non-plaintext SHA-256 of the
 //     app-identity fields used to forbid a second connection for the same app.
-//     project_id stays NOT NULL (the "home / default target project").
-//   - im_bot_chats gains a nullable project_id: the real routing target chosen at
-//     approval time. NULL = unassigned.
 //
-// All four columns are added via addColumnIfNotExists (driver-aware, retrofits
+// All three columns are added via addColumnIfNotExists (driver-aware, retrofits
 // existing DBs); the schema.sql / schema_postgres.sql CREATE blocks carry them
 // for fresh installs. The indexes + partial UNIQUE go here (never in schema.sql
 // for migration-added columns — see the DB red lines). A one-time marker-gated
-// backfill then copies each channel's project owner onto the channel and stamps
-// its chats' project_id from the channel's home project. All backfill SQL is
-// parameter-free and runs through Wrap(db) so it is dual-driver safe.
+// backfill copies each channel's home-project owner onto the channel. All
+// backfill SQL is parameter-free and runs through Wrap(db) so it is dual-driver
+// safe.
 func migrateIMBotSharedBot(db *sql.DB) {
 	fk := fkType()
 
@@ -3020,8 +2977,6 @@ func migrateIMBotSharedBot(db *sql.DB) {
 	addColumnIfNotExists(db, "im_bot_channels", "owner_id", fk+" NOT NULL DEFAULT 0")
 	addColumnIfNotExists(db, "im_bot_channels", "credential_fingerprint",
 		"TEXT NOT NULL DEFAULT ''")
-	addColumnIfNotExists(db, "im_bot_chats", "project_id",
-		fk+" REFERENCES projects(id) ON DELETE CASCADE")
 
 	w := Wrap(db)
 
@@ -3029,7 +2984,6 @@ func migrateIMBotSharedBot(db *sql.DB) {
 	// partial indexes). The partial WHERE keeps the UNIQUE from firing on the
 	// many rows that still carry an empty fingerprint (default '').
 	idxStmts := []string{
-		`CREATE INDEX IF NOT EXISTS idx_im_bot_chats_project ON im_bot_chats(project_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_im_bot_channels_owner ON im_bot_channels(owner_type, owner_id)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_im_bot_channels_owner_fingerprint
 			ON im_bot_channels(owner_type, owner_id, channel_type, credential_fingerprint)
@@ -3042,11 +2996,10 @@ func migrateIMBotSharedBot(db *sql.DB) {
 		}
 	}
 
-	// One-time backfill: stamp each channel's owner from its home project, and
-	// each chat's project_id from its channel's home project (only where unset).
+	// One-time backfill: stamp each channel's owner from its home project.
 	// Skipped entirely once im_bot_channels.project_id is gone (fresh installs
 	// never had it; upgraded DBs have it dropped by a later migration) -- the
-	// backfill queries reference project_id, so guard on its presence.
+	// backfill query references project_id, so guard on its presence.
 	if !migrationApplied(w, "im_bot_shared_bot_backfill_v1") {
 		if hasProjectID, _ := columnExists(db, "im_bot_channels", "project_id"); !hasProjectID {
 			markMigration(w, "im_bot_shared_bot_backfill_v1")
@@ -3060,16 +3013,7 @@ func migrateIMBotSharedBot(db *sql.DB) {
 				WHERE EXISTS (SELECT 1 FROM projects p WHERE p.id = im_bot_channels.project_id)`)
 		if err1 != nil {
 			slog.Warn("im_bot shared-bot backfill: channel owner failed", "err", err1)
-		}
-		_, err2 := w.ExecContext(ctx,
-			`UPDATE im_bot_chats
-				SET project_id = (SELECT ch.project_id FROM im_bot_channels ch WHERE ch.id = im_bot_chats.channel_id)
-				WHERE project_id IS NULL
-				  AND EXISTS (SELECT 1 FROM im_bot_channels ch WHERE ch.id = im_bot_chats.channel_id)`)
-		if err2 != nil {
-			slog.Warn("im_bot shared-bot backfill: chat project_id failed", "err", err2)
-		}
-		if err1 == nil && err2 == nil {
+		} else {
 			markMigration(w, "im_bot_shared_bot_backfill_v1")
 			slog.Info("im_bot shared-bot backfill: completed")
 		}
@@ -3078,13 +3022,14 @@ func migrateIMBotSharedBot(db *sql.DB) {
 
 // migrateIMBotChannelsDropProjectID removes im_bot_channels.project_id (the old
 // "home / default project"). A bot is owner-level and belongs to no project; all
-// of the owner's projects are peers, and routing lives on im_bot_chats.project_id.
+// of the owner's projects are peers; routing lives on Bot chat bindings.
 //
 // Because sqlc generates `SELECT *` for this table, the column MUST be physically
 // dropped on existing DBs or scans fail on the column-count mismatch. Marker-gated
 // and dual-driver:
 //   - SQLite: project_id is part of the old UNIQUE(project_id, channel_type, name)
-//     and the table is FK-referenced by im_bot_chats/im_bot_inbox, so a bare DROP
+//     and the table is FK-referenced by im_bot_inbox (and legacy tables before
+//     cleanup), so a bare DROP
 //     COLUMN is unreliable. Rebuild the table (preserving id so child FKs stay
 //     valid) with the new UNIQUE(owner_type, owner_id, channel_type, name), wrapped
 //     in a transaction with foreign_keys OFF, then recreate the indexes.
@@ -3160,8 +3105,8 @@ func migrateIMBotChannelsDropProjectIDSQLite(db *sql.DB, w *DB) {
 			updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			UNIQUE(owner_type, owner_id, channel_type, name)
 		)`,
-		// Preserve id so im_bot_chats/im_bot_inbox FKs remain valid. Explicit
-		// column lists (skip project_id).
+		// Preserve id so im_bot_inbox (and legacy table) FKs remain valid.
+		// Explicit column lists (skip project_id).
 		`INSERT INTO im_bot_channels_new
 			(id, owner_type, owner_id, credential_fingerprint, channel_type, name,
 			 connection_mode, credential_enc, webhook_secret, status, created_at, updated_at)

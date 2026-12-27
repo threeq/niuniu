@@ -119,7 +119,7 @@ func newBotBindingTestEnv(t *testing.T) *botBindingTestEnv {
 	bus := event.NewBus()
 	perm := service.NewPermissionService(base.db, bus, nil, time.Hour)
 	ask := service.NewAskUserService(base.db, bus, nil, time.Hour)
-	im.SetInbound(nil, deliverer, perm)
+	im.SetInbound(deliverer, perm)
 	im.SetAskUserDecider(ask)
 	im.SetBotService(base.svc)
 	im.SetBotApprovalService(ask)

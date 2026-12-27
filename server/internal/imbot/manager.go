@@ -10,7 +10,7 @@ import (
 
 // ManagedChannel is the minimal, already-decrypted view of an active channel
 // the ConnectorManager needs to dial it. Channels are owner-level with no home
-// project; routing is resolved per-chat (im_bot_chats.project_id) once an event
+// project; routing is resolved per-chat binding once an event
 // arrives, so no project is carried here.
 type ManagedChannel struct {
 	ID   int64
