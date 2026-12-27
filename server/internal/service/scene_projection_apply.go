@@ -278,7 +278,9 @@ func (p *SceneProjector) Apply(ctx context.Context, wsID int64) (*ApplyResult, e
 		if wts, werr := p.q.ListWorktrees(ctx, ws.ID); werr == nil && len(wts) > 0 {
 			disableGroups = dropToolGroup(disableGroups, sceneToolGroupHarness)
 		}
+		projectID, _ := p.q.GetProjectIDForWorkspace(ctx, ws.ID)
 		opts := config.MCPGenerateOptions{
+			ProjectID:         projectID,
 			WorkspaceID:       ws.ID,
 			InboxDir:          filepath.Join(wsDir, ".team", "inboxes"),
 			ExtraMCPServers:   resolvedMCPConfigs,
