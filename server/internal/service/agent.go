@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -21,6 +22,12 @@ import (
 // all WebSocket connections disconnect. This prevents orphan processes
 // when users switch workspaces or close terminal views.
 const terminalIdleTimeout = 5 * time.Minute
+
+// ErrAgentPTYUnsupported is returned when a workspace's cli_type has no
+// interactive PTY entrypoint. niuniu-agent (acp / -p) and dsh (--profile acp)
+// are ACP stdio runtimes driven by the agentproxy chat path; spawning them in
+// a PTY would either fail or fall back to a different agent's command.
+var ErrAgentPTYUnsupported = errors.New("agent: cli_type does not support PTY launch")
 
 // workspaceReviewTimeout is how long a workspace stays in "needs_review"
 // before automatically transitioning to "attention".
@@ -348,6 +355,12 @@ func (m *AgentManager) Start(ctx context.Context, workspaceID int64, workDir, in
 		}
 		args = make([]string, len(m.cfg.CursorCli.Args))
 		copy(args, m.cfg.CursorCli.Args)
+	case "niuniu", "dsh":
+		// Both runtimes are ACP-over-stdio backends managed by the workspace
+		// chat path (agentbackend.niuniuagent / agentbackend.dsh). Never fall
+		// through to the claude layout — that would spawn a different agent
+		// than the workspace configured.
+		return fmt.Errorf("%w: cli_type %q runs over ACP and has no interactive PTY; use the workspace chat instead", ErrAgentPTYUnsupported, cliType)
 	default: // claude (and empty, normalized above)
 		command = m.cfg.ClaudeCode.Command
 		args = make([]string, len(m.cfg.ClaudeCode.Args))

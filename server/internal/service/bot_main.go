@@ -237,10 +237,8 @@ func refreshBotMainWorkspaceInstructions(ws store.Workspace, botName string) {
 		fileName = "AGENTS.md"
 	case "qwen":
 		fileName = "QWEN.md"
-	case "omp":
-		fileName = "OMP.md"
-	case "goose":
-		fileName = "GOOSE.md"
+	case "omp", "goose":
+		fileName = "AGENTS.md"
 	}
 	path := filepath.Join(ws.Path, fileName)
 	existing, err := os.ReadFile(path)

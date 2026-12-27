@@ -18,8 +18,12 @@ const fakeACPEnv = "NIUNIU_AGENT_FAKE_ACP"
 // configured — while staying alive until its stdin closes. Exec'ing this test
 // binary reproduces that lifecycle without shipping a separate fake binary.
 func TestMain(m *testing.M) {
-	if os.Getenv(fakeACPEnv) == "1" {
-		runFakeACP(fakeACPConfigError)
+	if v := os.Getenv(fakeACPEnv); v != "" {
+		errMsg := ""
+		if v == "config-error" {
+			errMsg = fakeACPConfigError
+		}
+		runFakeACP(errMsg)
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -78,7 +82,7 @@ func TestStartSessionNewConfigErrorFailsPromptly(t *testing.T) {
 		b := New(Options{
 			Command:          exe,
 			WorkDir:          t.TempDir(),
-			Env:              []string{fakeACPEnv + "=1"},
+			Env:              []string{fakeACPEnv + "=config-error"},
 			HandshakeTimeout: 5 * time.Second,
 		})
 
@@ -100,6 +104,9 @@ func TestStartSessionNewConfigErrorFailsPromptly(t *testing.T) {
 		if !b.Dead() {
 			t.Fatalf("iteration %d: backend should be dead after failed Start", i)
 		}
+		if got := b.SessionID(); got != "" {
+			t.Fatalf("iteration %d: SessionID() = %q after failed Start, want empty", i, got)
+		}
 		closeDone := make(chan struct{})
 		go func() {
 			_ = b.Close(context.Background())
@@ -111,5 +118,32 @@ func TestStartSessionNewConfigErrorFailsPromptly(t *testing.T) {
 		case <-time.After(2 * time.Second):
 			t.Fatalf("iteration %d: Close hung after failed Start", i)
 		}
+	}
+}
+
+// Start captures the session/new sessionId and exposes it through SessionID so
+// the host can persist it; the id stays empty until session/new succeeds.
+func TestSessionIDCapturedAfterStart(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Skipf("cannot locate test binary: %v", err)
+	}
+	b := New(Options{
+		Command:          exe,
+		WorkDir:          t.TempDir(),
+		Env:              []string{fakeACPEnv + "=success"},
+		HandshakeTimeout: 5 * time.Second,
+	})
+	if got := b.SessionID(); got != "" {
+		t.Fatalf("SessionID before Start = %q, want empty", got)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := b.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer b.Close(context.Background())
+	if got := b.SessionID(); got != "fake-session" {
+		t.Fatalf("SessionID = %q, want fake-session", got)
 	}
 }

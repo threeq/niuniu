@@ -5,6 +5,11 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+for arg in "$@"; do
+  if [ "$arg" = "--real-cli" ]; then
+    exec bash "$SCRIPT_DIR/run-real-cli.sh"
+  fi
+done
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 IMAGE="${IMAGE:-niuniu-runtime-verify:local}"
 REPORT_DIR="${REPORT_DIR:-$SCRIPT_DIR/reports}"
@@ -32,12 +37,12 @@ run_suite() {
 status=0
 run_suite runtime-matrix -v ./internal/runtimetest || status=1
 run_suite service-regression -v ./internal/service \
-  -run 'TestBotService_TaskWorkspaceInheritsBotCliType|TestEnvProviderService_CreatePersistsEnabled|TestWorkspaceService_GenerateWorkspaceAgentInstructions_NiuniuAndDSHUseAgentsMD|TestBotConfigFiles|TestBotService_MainWorkspaceProvisioningAndIsolation|TestBotContext' || status=1
+  -run 'TestBotService_TaskWorkspaceInheritsBotCliType|TestEnvProviderService_CreatePersistsEnabled|TestWorkspaceService_GenerateWorkspaceAgentInstructions_NiuniuAndDSHUseAgentsMD|TestBotConfigFiles|TestBotService_MainWorkspaceProvisioningAndIsolation|TestBotContext|TestSkillDirFor_AllAgents|TestSkillManager_|TestWorkspaceAgentTargetFor|TestRenderCodexAgentTOML|TestIsManagedByNiuniuTOML|TestUnquoteTOMLBasic|TestMaterializeWorkspaceSkills_|TestSceneProjector_|TestCleanWorkspaceAgents_|TestAgentManager_StartRejectsUnsupportedPTYCliTypes' || status=1
 run_suite harness-regression -v ./internal/harness -run 'TestInstructionFileForCLI' || status=1
 run_suite agentproxy-regression -v ./internal/agentproxy \
-  -run 'TestRefreshBotContext|TestWriteBotGeneratedFiles|TestRenderBotContext|TestWriteBotContextInstructionBlock|TestRefreshBotContextForTurn' || status=1
+  -run 'TestRefreshBotContext|TestWriteBotGeneratedFiles|TestRenderBotContext|TestWriteBotContextInstructionBlock|TestRefreshBotContextForTurn|TestSendLoopReleasesRunningBeforeAgentDonePublication|TestAgentDoneImmediateSendRepeated|TestFinalizeSendLoopTurnForLoopDrainsRacedMessage|TestRefreshBotContext_BusyCoalesceRepeated' || status=1
 run_suite api-e2e -v ./internal/api \
-  -run 'TestBotWorkspaceConfigFilesE2E|TestBotMemoryAutoPipeline_NoManualMemoryAPICalls|TestBotMemoryMCP_ToolsAuthScopeAndAudit' || status=1
+  -run 'TestBotWorkspaceConfigFilesE2E|TestBotMemoryAutoPipeline_NoManualMemoryAPICalls|TestBotMemoryMCP_ToolsAuthScopeAndAudit|TestStartAgent_UnsupportedPTYCliTypes' || status=1
 
 echo "==> suites finished (exit=$status); logs in $REPORT_DIR"
 exit "$status"

@@ -11,6 +11,8 @@
 // Env controls:
 //   - FAKE_OMP_DELAY_MS: delay before the ready frame (to exercise timeouts).
 //   - FAKE_OMP_FAIL_PROMPT=1: reply to `prompt` with success:false.
+//   - FAKE_OMP_NO_GET_STATE=1: ignore `get_state` (simulates a build without it).
+//   - FAKE_OMP_SESSION_ID: override the reported session id.
 package main
 
 import (
@@ -33,9 +35,15 @@ func main() {
 	if d, _ := strconv.Atoi(os.Getenv("FAKE_OMP_DELAY_MS")); d > 0 {
 		time.Sleep(time.Duration(d) * time.Millisecond)
 	}
-	w(map[string]any{"type": "ready", "protocolVersion": 1, "supportedProtocolVersions": []int{1, 2}})
+	sessionID := os.Getenv("FAKE_OMP_SESSION_ID")
+	if sessionID == "" {
+		sessionID = fmt.Sprintf("fake-omp-sess-%d", os.Getpid())
+	}
+	ready := map[string]any{"type": "ready", "protocolVersion": 1, "supportedProtocolVersions": []int{1, 2}}
+	w(ready)
 
 	failPrompt := os.Getenv("FAKE_OMP_FAIL_PROMPT") == "1"
+	noGetState := os.Getenv("FAKE_OMP_NO_GET_STATE") == "1"
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
 		var head struct {
@@ -46,6 +54,12 @@ func main() {
 		_ = json.Unmarshal(sc.Bytes(), &head)
 
 		switch head.Type {
+		case "get_state":
+			if noGetState {
+				continue
+			}
+			w(map[string]any{"id": head.ID, "type": "response", "command": "get_state", "success": true,
+				"data": map[string]any{"sessionId": sessionID, "sessionFile": "/tmp/" + sessionID + ".jsonl"}})
 		case "prompt":
 			if failPrompt {
 				w(map[string]any{"id": head.ID, "type": "response", "command": "prompt", "success": false, "error": "model unavailable"})

@@ -466,14 +466,10 @@ func (e *matrixEnv) sendAndWait(wsID int64, content string, wantFailed bool) eve
 
 func instructionFileFor(cliType string) string {
 	switch cliType {
-	case "codex", "cursor", "niuniu", "dsh":
+	case "codex", "cursor", "niuniu", "dsh", "omp", "goose":
 		return "AGENTS.md"
 	case "qwen":
 		return "QWEN.md"
-	case "omp":
-		return "OMP.md"
-	case "goose":
-		return "GOOSE.md"
 	default:
 		return "CLAUDE.md"
 	}

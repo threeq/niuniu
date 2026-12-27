@@ -162,7 +162,11 @@ func (s *AgentService) Delete(ctx context.Context, id int64) error {
 func (s *AgentService) CleanWorkspaceAgents(workspacePath string) error {
 	var firstErr error
 	for _, ct := range agentCliTypes {
-		dir := filepath.Join(workspacePath, workspaceAgentTargetFor(ct).dir)
+		target, ok := workspaceAgentTargetFor(ct)
+		if !ok {
+			continue
+		}
+		dir := filepath.Join(workspacePath, target.dir)
 		if err := cleanManagedAgentsDir(dir); err != nil && firstErr == nil {
 			firstErr = err
 		}

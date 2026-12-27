@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      runtime_matrix_run:
+        description: 'Optional go test -run regex for the runtime matrix (e.g. ^TestRuntimeMatrix$/^(claude|codex)$). Empty runs the full matrix.'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -72,6 +78,50 @@ jobs:
           workspaces: desktop-v2
       - name: cargo check
         run: cd desktop-v2 && cargo check --locked
+
+  # Multi-agent runtime matrix (task #35): runs server/internal/runtimetest
+  # inside the Docker image from docker/runtime-verify/Dockerfile, with every
+  # agent CLI executed in the container on the Linux runner — never the host.
+  # Covers the fake-CLI matrix for all eight runtimes (claude/codex/qwen/omp/
+  # goose/cursor/niuniu/dsh) plus the real niuniu-agent binary wired to a local
+  # mock Anthropic provider and the real niuniu-mcp binary. No real credentials,
+  # external CLIs, or paid providers are involved. Runs on every PR/push to
+  # main; a manual workflow_dispatch can restrict GO_TEST_RUN to a subset.
+  runtime-matrix:
+    name: runtime matrix (Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CACHE_ROOT: ${{ runner.temp }}/runtime-verify-cache
+      REPORT_DIR: ${{ runner.temp }}/runtime-verify-reports
+      GO_TEST_RUN: ${{ github.event.inputs.runtime_matrix_run }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Cache the Go module and build caches bind-mounted into the container
+      # (ci-run.sh sets GOMODCACHE/GOCACHE/GOPATH under /cache). First cold run
+      # downloads modules; warm runs skip the download and reuse compiled
+      # packages.
+      - name: Cache Go module & build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/runtime-verify-cache/go-mod
+            ${{ runner.temp }}/runtime-verify-cache/go-build
+          key: ${{ runner.os }}-runtime-matrix-${{ hashFiles('go.work', 'go.work.sum', 'server/go.mod', 'server/go.sum', 'agent/go.mod', 'agent/go.sum', 'go-shared/go.mod', 'go-shared/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-runtime-matrix-
+
+      - name: Run runtime matrix in Docker
+        run: bash docker/runtime-verify/ci-run.sh
+
+      - name: Upload runtime matrix logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-matrix-logs
+          path: ${{ runner.temp }}/runtime-verify-reports/
+          if-no-files-found: warn
 
   # The sandbox fence for operation functions (#739) is OS-specific — Windows
   # AppContainer + Job Object, macOS seatbelt, Linux user namespaces + Landlock

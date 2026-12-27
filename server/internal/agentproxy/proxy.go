@@ -394,18 +394,33 @@ type WorkspaceSession struct {
 	// lastBotContextDigest is the runtime-context digest last injected into this
 	// session; a mismatch on RefreshBotContext triggers a live update notice.
 	// pendingBotContextNotice is held for an idle live session and prepended to
-	// its next turn. Both guarded by mu.
-	lastBotContextDigest    string
-	pendingBotContextNotice string
-	memoryFileWriter        MemoryFileWriter   // generates .learnings.generated.md
-	nativeMemSyncer         NativeMemorySyncer // imports native agent markdown memory at spawn
-	sessionToken            string             // raw MCP session token written into .mcp.json env
+	// its next turn. queuedBotContextNoticeID/Digest track the single
+	// bot-context-update row this session has queued while busy so repeated
+	// refreshes update it in place instead of stacking duplicate notices. All
+	// guarded by mu; botContextNotifyMu serializes the notify decision itself.
+	lastBotContextDigest         string
+	pendingBotContextNotice      string
+	queuedBotContextNoticeID     int64
+	queuedBotContextNoticeDigest string
+	botContextNotifyMu           sync.Mutex
+	memoryFileWriter             MemoryFileWriter   // generates .learnings.generated.md
+	nativeMemSyncer              NativeMemorySyncer // imports native agent markdown memory at spawn
+	sessionToken                 string             // raw MCP session token written into .mcp.json env
 	// tokenMu guards sessionToken: ensureMCPToken may rotate it at a loop start
 	// while backend spawns read it.
 	tokenMu sync.Mutex
 
-	mu             sync.Mutex
-	running        bool               // true while a message is being processed
+	mu      sync.Mutex
+	running bool   // true while a message is being processed
+	loopGen uint64 // generation of the current/most recent SendLoop; deferred cleanup only applies to its own loop
+	// loopLifecycleMu serializes SendLoop startup ownership with the terminal
+	// finalize publication (status hook + agent_done event + notify broadcasts)
+	// so a new loop cannot start until the dying loop finished announcing its end.
+	loopLifecycleMu sync.Mutex
+	// queueGateMu serializes Enqueue's busy-check+insert with the loop's terminal
+	// ownership release, so a message can never be queued into a loop that has
+	// already passed its last dequeue and is exiting.
+	queueGateMu    sync.Mutex
 	turnUserMsgId  string             // ID of the current turn's persisted user message
 	lastTurnError  bool               // true if last turn ended with error (attention state)
 	lastTurnResult string             // result text from the most recent turn completion event
@@ -436,11 +451,16 @@ type WorkspaceSession struct {
 	// (RPC over `omp --mode rpc`). Lazily created on the first omp turn; owned
 	// by the session. Guarded by s.mu.
 	ompBackend agentbackend.Backend
+	// ompSpawnMu serializes getOrStartOMPBackend (cached-check → Start → store)
+	// so concurrent entries cannot start two processes or write two session ids.
+	ompSpawnMu sync.Mutex
 
 	// gooseBackend is the reusable agentbackend.Backend driving goose workspaces
 	// (ACP over `goose acp`). Lazily created on the first goose turn; owned by
 	// the session. Guarded by s.mu.
 	gooseBackend agentbackend.Backend
+	// gooseSpawnMu serializes getOrStartGooseBackend.
+	gooseSpawnMu sync.Mutex
 
 	// cursorBackend is the reusable agentbackend.Backend driving cursor
 	// workspaces (ACP over `agent acp`). Lazily created on the first cursor turn;
@@ -486,6 +506,8 @@ type WorkspaceSession struct {
 	// niuniu's own agent (ACP over `niuniu-agent acp`). Lazily created on the
 	// first niuniu turn; owned by the session. Guarded by s.mu.
 	niuniuAgentBackend agentbackend.Backend
+	// niuniuAgentSpawnMu serializes getOrStartNiuniuAgentBackend.
+	niuniuAgentSpawnMu sync.Mutex
 	// niuniuAgg accumulates chunk-level text/thinking deltas for aggregated
 	// persistence (broadcasts stay per-delta for live streaming). Shared by
 	// the niuniu and cursor engines (both emit ACP chunk deltas). Touched
@@ -1516,6 +1538,11 @@ func (s *WorkspaceSession) Enqueue(ctx context.Context, content, attachmentsJSON
 	// (SendMessage -> Deliver), both of which funnel through here — bypasses the
 	// queue and spawns a SECOND SendLoop that races the scheduled resume (the
 	// double-loop guard then drops one, losing either the message or the resume).
+	// Hold queueGateMu across the busy-check and insert: the loop's terminal
+	// transition also takes this mutex, so once it clears running (and sees an
+	// empty queue) no in-flight Enqueue can still insert behind its back.
+	s.queueGateMu.Lock()
+	defer s.queueGateMu.Unlock()
 	s.mu.Lock()
 	busy := s.running || s.autohostScheduledWait
 	wsID := s.workspaceID
@@ -1523,7 +1550,7 @@ func (s *WorkspaceSession) Enqueue(ctx context.Context, content, attachmentsJSON
 	if !busy && !s.hasPendingFutureWakeup() {
 		return false, 0, nil
 	}
-	// DB calls outside mutex — running check above is sufficient gate
+	// DB calls outside s.mu — queueGateMu holds the busy gate closed.
 	maxPos, err := s.q.GetMaxQueuePosition(ctx, wsID)
 	if err != nil {
 		return false, 0, fmt.Errorf("get max queue position: %w", err)
@@ -1975,6 +2002,7 @@ func (s *WorkspaceSession) dequeue(ctx context.Context) (string, string) {
 // Each watchdog firing emits a system-info event so the chat log shows
 // what the watchdog did and how much budget remains.
 func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attachmentsJSON string) {
+	var loopGen uint64
 	// Panic boundary FIRST: a panic on this goroutine (e.g. a Stop racing the
 	// turn teardown) would otherwise crash the whole server. Recover + log the
 	// stack, then reset the loop state so the workspace doesn't get stuck
@@ -1984,8 +2012,10 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 			slog.Error("agentproxy: recovered panic in SendLoop (contained; would have crashed the server)",
 				"workspaceID", s.workspaceID, "panic", r, "stack", string(debug.Stack()))
 			s.mu.Lock()
-			s.running = false
-			s.status = StatusIdle
+			if loopGen != 0 && s.loopGen == loopGen {
+				s.running = false
+				s.status = StatusIdle
+			}
 			s.mu.Unlock()
 			s.emitBgTaskNotify()
 		}
@@ -2001,13 +2031,35 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 	// only a server restart cleared. Owning the flag for the whole loop closes
 	// that gap. Send() and the turn-completion handlers no longer touch
 	// running/status (only turnDone + lastTurnResult per turn).
+	//
+	// loopLifecycleMu serializes startup with a previous loop's finalize
+	// publication: finalize releases running BEFORE publishing agent_done, so a
+	// message arriving from an agent_done consumer immediately starts a fresh
+	// loop — but that fresh loop waits here until the old loop finished its
+	// notify/status publication.
+	s.loopLifecycleMu.Lock()
 	s.mu.Lock()
 	if s.running {
 		s.mu.Unlock()
+		s.loopLifecycleMu.Unlock()
 		slog.Warn("agent SendLoop: a loop is already active for this session; dropping concurrent start",
 			"workspaceID", s.workspaceID)
+		// A concurrent sender already claimed the loop between its Enqueue check
+		// and this start (e.g. two messages landed in the finalize window) — queue
+		// its content so the active loop drains it instead of losing it.
+		if content != "" {
+			if queued, queueID, qerr := s.Enqueue(ctx, content, attachmentsJSON); qerr != nil {
+				slog.Warn("agent SendLoop: requeue dropped concurrent message failed",
+					"workspaceID", s.workspaceID, "error", qerr)
+			} else if queued {
+				slog.Info("agent SendLoop: requeued message behind active loop",
+					"workspaceID", s.workspaceID, "queueId", queueID)
+			}
+		}
 		return
 	}
+	s.loopGen++
+	loopGen = s.loopGen
 	s.running = true
 	s.status = StatusRunning
 	s.stopRequested = false // fresh loop; clear any stop left by a prior loop
@@ -2017,6 +2069,7 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 	s.loopCacheCreationTokens = 0
 	s.loopCacheReadTokens = 0
 	s.mu.Unlock()
+	s.loopLifecycleMu.Unlock()
 	// A pending Bot context notice is consumed inside Send (after the user
 	// message is persisted) so the stored user turn keeps the original text.
 	// A revoked/expired MCP session token would 401 every /mcp call this loop
@@ -2029,10 +2082,20 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 	s.emitBgTaskNotify()
 	defer func() {
 		s.mu.Lock()
-		s.running = false
-		s.status = StatusIdle
+		// Only clean up if this loop still owns the session: finalize clears
+		// running before publishing agent_done, and a message received from that
+		// event may already have started a newer loop (new generation). Never
+		// clobber the newer loop's running/status or broadcast a stale EventIdle.
+		owns := loopGen != 0 && s.loopGen == loopGen
+		if owns {
+			s.running = false
+			s.status = StatusIdle
+		}
 		s.mu.Unlock()
 		s.emitBgTaskNotify()
+		if !owns {
+			return
+		}
 		// Authoritative loop-end signal. running is loop-scoped (true across the
 		// whole autohost chain), but the per-turn `result`→done/error SSE events
 		// fire on EVERY turn — so the frontend must NOT infer idle from them or it
@@ -2099,14 +2162,14 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 				s.mu.Lock()
 				s.autohostAttention = reason
 				s.mu.Unlock()
-				s.finalizeSendLoopTurn(ctx, false, reason, true)
+				s.finalizeSendLoopTurnForLoop(ctx, loopGen, false, reason, true)
 				return
 			}
 		}
 
 		if err := s.Send(ctx, workDir, content, attachmentsJSON, injected); err != nil {
 			slog.Error("agent sendLoop: send error", "workspaceID", s.workspaceID, "err", err)
-			s.finalizeSendLoopTurn(ctx, true, err.Error(), false)
+			s.finalizeSendLoopTurnForLoop(ctx, loopGen, true, err.Error(), false)
 			return
 		}
 
@@ -2196,7 +2259,7 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 				continue
 			}
 			slog.Info("agent sendLoop: stopping — last turn was error (attention)", "workspaceID", s.workspaceID)
-			s.finalizeSendLoopTurn(ctx, true, lastResult, false)
+			s.finalizeSendLoopTurnForLoop(ctx, loopGen, true, lastResult, false)
 			return
 		}
 		// Clean turn — reset error streak + transient-retry budget.
@@ -2268,7 +2331,7 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 		if attention := s.peekAutohostAttention(); attention != "" {
 			slog.Info("autohost: terminal stop into attention", "workspaceID", s.workspaceID)
 			s.emitAutohostSystemInfo(ctx, attention)
-			s.finalizeSendLoopTurn(ctx, false, attention, true)
+			s.finalizeSendLoopTurnForLoop(ctx, loopGen, false, attention, true)
 			return
 		}
 
@@ -2282,7 +2345,21 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 		scheduledWait := s.autohostScheduledWait
 		s.mu.Unlock()
 		autohostTerminalStop := !scheduledWait && s.readPermissionMode(ctx) == AutohostMode
-		s.finalizeSendLoopTurn(ctx, false, lastResult, autohostTerminalStop)
+		if continued, next, attach := s.finalizeSendLoopTurnForLoop(ctx, loopGen, false, lastResult, autohostTerminalStop); continued {
+			// A message raced into the queue as the loop was ending; finalize's
+			// atomic drain handed it back so this loop processes it immediately
+			// instead of stranding it behind a dying loop.
+			slog.Info("agent sendLoop: drained message that raced into finalize", "workspaceID", s.workspaceID)
+			content = next
+			attachmentsJSON = attach
+			injected = false
+			s.autohostReset()
+			s.resetProviderFallbackRetries()
+			s.mu.Lock()
+			s.transientRetries = 0
+			s.mu.Unlock()
+			continue
+		}
 		// EventIdle is broadcast by the SendLoop defer on return (single source of
 		// truth for the loop-end gate), so no explicit broadcast is needed here.
 		return
@@ -2290,6 +2367,23 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 }
 
 func (s *WorkspaceSession) finalizeSendLoopTurn(ctx context.Context, isError bool, result string, autohostTerminalStop bool) {
+	_, _, _ = s.finalizeSendLoopTurnForLoop(ctx, 0, isError, result, autohostTerminalStop)
+}
+
+// finalizeSendLoopTurnForLoop finalizes one turn/loop. loopGen == 0 is the
+// legacy "finalize outside a SendLoop" entry (wakeup GC / unit tests): it never
+// takes or clears loop ownership. For loopGen != 0 it atomically releases loop
+// ownership (running=false) BEFORE publishing status/agent_done events,
+// serialized against Enqueue via queueGateMu:
+//   - a clean terminal path drains a message that raced into the queue before
+//     ownership was released and returns continueTurn=true so SendLoop keeps
+//     processing it instead of stranding it behind a dying loop;
+//   - once ownership is released, a message arriving from an agent_done
+//     consumer observes idle and starts a fresh SendLoop (whose startup waits
+//     on loopLifecycleMu until this finalize finished publishing).
+func (s *WorkspaceSession) finalizeSendLoopTurnForLoop(ctx context.Context, loopGen uint64, isError bool, result string, autohostTerminalStop bool) (continueTurn bool, nextContent, nextAttach string) {
+	s.loopLifecycleMu.Lock()
+	defer s.loopLifecycleMu.Unlock()
 	// 保持 running 不流转的两种情况 (仅对 clean 结束生效; isError 必须立刻置
 	// attention 触发用户介入):
 	//   1. autohostScheduledWait —— autohost 在 budget 耗尽且仍有后台任务时, 没有
@@ -2316,10 +2410,42 @@ func (s *WorkspaceSession) finalizeSendLoopTurn(ctx context.Context, isError boo
 	scheduledWait := s.autohostScheduledWait
 	schedulerDriven := s.schedulerDriven
 	s.mu.Unlock()
-	if !attentionStop && !autohostTerminalStop && (scheduledWait || s.hasPendingFutureWakeup()) {
+	deferDone := !attentionStop && !autohostTerminalStop && (scheduledWait || s.hasPendingFutureWakeup())
+
+	if loopGen != 0 {
+		// Atomically close the enqueue gate: hold queueGateMu while draining any
+		// message Enqueue inserted (it saw running=true before we release) and
+		// while clearing running. No Enqueue can insert after the clear because
+		// it observes idle; none can slip in before it because we hold the gate.
+		s.queueGateMu.Lock()
+		s.mu.Lock()
+		owns := s.loopGen == loopGen && s.running
+		s.mu.Unlock()
+		if !owns {
+			s.queueGateMu.Unlock()
+			slog.Warn("agent finalizeSendLoopTurn: loop ownership already released; skipping stale finalize",
+				"workspaceID", s.workspaceID, "loopGen", loopGen)
+			return false, "", ""
+		}
+		if !attentionStop {
+			if next, attach := s.dequeue(ctx); next != "" {
+				s.queueGateMu.Unlock()
+				return true, next, attach
+			}
+		}
+		s.mu.Lock()
+		if s.loopGen == loopGen {
+			s.running = false
+			s.status = StatusIdle
+		}
+		s.mu.Unlock()
+		s.queueGateMu.Unlock()
+	}
+
+	if deferDone {
 		slog.Info("agent finalizeSendLoopTurn: deferring done — paced autohost wait / pending wakeup",
 			"workspaceID", s.workspaceID, "scheduledWait", scheduledWait)
-		return
+		return false, "", ""
 	}
 	// A scheduler-driven loop is one-shot: the turn is done, nothing queued, no
 	// resume pending — reap the long-lived process now instead of leaving it to
@@ -2343,6 +2469,17 @@ func (s *WorkspaceSession) finalizeSendLoopTurn(ctx context.Context, isError boo
 	s.mu.Lock()
 	s.compactTurnActive = false
 	s.mu.Unlock()
+	// Snapshot loop-scoped usage before releasing the lifecycle lock: a new
+	// SendLoop may start as soon as finalize publishes agent_done and resets the
+	// accumulators for its own loop.
+	s.mu.Lock()
+	costUsd := s.loopCostUsd
+	inputTokens := s.loopInputTokens
+	outputTokens := s.loopOutputTokens
+	cacheCreationTokens := s.loopCacheCreationTokens
+	cacheReadTokens := s.loopCacheReadTokens
+	turnUserMsgID := s.turnUserMsgId
+	s.mu.Unlock()
 	// Notify workspace status hook (done vs error) only after SendLoop has made
 	// its final autohost/queue decision. A clean turn may still be followed by
 	// an automatic continue prompt, in which case the workspace must stay running.
@@ -2360,14 +2497,6 @@ func (s *WorkspaceSession) finalizeSendLoopTurn(ctx context.Context, isError boo
 	// Publish to event bus for desktop SSE subscribers.
 	// Skipped for temporary workspaces to avoid spurious agent_done events.
 	if s.eventBus != nil && !s.isTemporary {
-		s.mu.Lock()
-		costUsd := s.loopCostUsd
-		inputTokens := s.loopInputTokens
-		outputTokens := s.loopOutputTokens
-		cacheCreationTokens := s.loopCacheCreationTokens
-		cacheReadTokens := s.loopCacheReadTokens
-		turnUserMsgID := s.turnUserMsgId
-		s.mu.Unlock()
 		if isError || attention != "" {
 			s.eventBus.Publish(event.OutputEvent{
 				Type: event.EventAgentFailed, Content: result,
@@ -2456,6 +2585,7 @@ func (s *WorkspaceSession) finalizeSendLoopTurn(ctx context.Context, isError boo
 			OwnerID:   ws.OwnerID,
 		})
 	}
+	return false, "", ""
 }
 
 // emitAutohostSystemInfo broadcasts a non-persisted system-info event so the

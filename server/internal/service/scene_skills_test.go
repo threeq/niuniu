@@ -293,3 +293,59 @@ func TestVizArchitectureSceneSeedsWithSkills(t *testing.T) {
 	assert.True(t, hasNoRepoRule, "viz-architecture must still match no-repo drawing workspaces")
 	assert.True(t, hasRepoRule, "viz-architecture must also match repo-attached workspaces (archify)")
 }
+
+// TestMaterializeWorkspaceSkills_Niuniu verifies niuniu-agent's project skill
+// convention (<ws>/.niuniu-agent/skills/<name>/SKILL.md) is used for niuniu
+// workspaces, never the Claude directory, and managed copies are cleaned when
+// the workspace switches to a CLI without skill projection.
+func TestMaterializeWorkspaceSkills_Niuniu(t *testing.T) {
+	p := &SceneProjector{}
+	ws := store.Workspace{ID: 11, CliType: "niuniu"}
+	wsDir := t.TempDir()
+
+	p.materializeWorkspaceSkills(ws, wsDir, &Projection{Skills: []SkillDecl{{Name: "fireworks-tech-graph"}}})
+
+	niuniuSkill := filepath.Join(wsDir, ".niuniu-agent", "skills", "fireworks-tech-graph")
+	assert.FileExists(t, filepath.Join(niuniuSkill, "SKILL.md"))
+	assert.FileExists(t, filepath.Join(niuniuSkill, niuniuManagedSkillMarker))
+	assert.NoDirExists(t, filepath.Join(wsDir, ".claude", "skills", "fireworks-tech-graph"))
+
+	// User-authored skill in the same dir must survive detach/switch.
+	userSkill := filepath.Join(wsDir, ".niuniu-agent", "skills", "my-own-skill")
+	require.NoError(t, os.MkdirAll(userSkill, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(userSkill, "SKILL.md"), []byte("---\nname: mine\n---\n"), 0o644))
+
+	// Switch to dsh: no skill projection, stale niuniu managed copy cleaned,
+	// user copy preserved, no .claude/.dsh skills written.
+	p.materializeWorkspaceSkills(store.Workspace{ID: 11, CliType: "dsh"}, wsDir,
+		&Projection{Skills: []SkillDecl{{Name: "fireworks-tech-graph"}}})
+	assert.NoDirExists(t, niuniuSkill, "stale niuniu managed skill must be cleaned on CLI switch")
+	assert.FileExists(t, filepath.Join(userSkill, "SKILL.md"), "user-authored niuniu skill must survive")
+	assert.NoDirExists(t, filepath.Join(wsDir, ".claude", "skills", "fireworks-tech-graph"))
+	assert.NoDirExists(t, filepath.Join(wsDir, ".dsh", "skills"))
+}
+
+// TestMaterializeWorkspaceSkills_DSHDoesNotFallBackToClaude guards the DSH
+// capability boundary: a dsh workspace with scene skills must not materialize
+// them into .claude/skills, while pre-existing managed residue from earlier
+// builds is still cleaned and user-authored Claude skills survive.
+func TestMaterializeWorkspaceSkills_DSHDoesNotFallBackToClaude(t *testing.T) {
+	p := &SceneProjector{}
+	wsDir := t.TempDir()
+
+	// Simulate stale managed dirs from the old fallback bug + a user skill.
+	stale := filepath.Join(wsDir, ".claude", "skills", "fireworks-tech-graph")
+	require.NoError(t, os.MkdirAll(stale, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(stale, niuniuManagedSkillMarker), []byte("managed_by: niuniu\n"), 0o644))
+	userSkill := filepath.Join(wsDir, ".claude", "skills", "user-skill")
+	require.NoError(t, os.MkdirAll(userSkill, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(userSkill, "SKILL.md"), []byte("---\nname: user\n---\n"), 0o644))
+
+	p.materializeWorkspaceSkills(store.Workspace{ID: 12, CliType: "dsh"}, wsDir,
+		&Projection{Skills: []SkillDecl{{Name: "fireworks-tech-graph"}}})
+
+	assert.NoDirExists(t, stale, "stale managed skill must still be cleaned")
+	assert.FileExists(t, filepath.Join(userSkill, "SKILL.md"), "user-authored skill must be preserved")
+	assert.NoDirExists(t, filepath.Join(wsDir, ".claude", "skills", "fireworks-tech-graph"))
+	assert.NoDirExists(t, filepath.Join(wsDir, ".dsh", "skills"))
+}

@@ -132,11 +132,12 @@ func instructionFileForCLI(cliType string) string {
 		// WorkspaceService.generateWorkspaceAgentInstructions, so the board menu
 		// lands where the qwen agent actually reads it.
 		return "QWEN.md"
-	case "omp":
-		// Same sync requirement as qwen — see generateWorkspaceAgentInstructions.
-		return "OMP.md"
-	case "goose":
-		return "GOOSE.md"
+	case "omp", "goose":
+		// omp (oh-my-pi) and goose both read AGENTS.md as their project context
+		// file; neither reads a CLI-named OMP.md / GOOSE.md (verified by the
+		// real-CLI smoke suite). Keep this in sync with
+		// generateWorkspaceAgentInstructions.
+		return "AGENTS.md"
 	case "cursor":
 		// cursor-agent reads AGENTS.md, like Codex.
 		return "AGENTS.md"

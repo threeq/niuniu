@@ -99,12 +99,16 @@ func (s *WorkspaceSession) runGooseBackendTurn(ctx context.Context, workDir, con
 
 // getOrStartGooseBackend lazily creates and starts the session's goose backend.
 func (s *WorkspaceSession) getOrStartGooseBackend(ctx context.Context, workDir string) (agentbackend.Backend, error) {
+	s.gooseSpawnMu.Lock()
+	defer s.gooseSpawnMu.Unlock()
+
 	s.mu.Lock()
 	if s.gooseBackend != nil {
 		be := s.gooseBackend
 		s.mu.Unlock()
 		return be, nil
 	}
+	resumeSessionID := s.sessionId
 	s.mu.Unlock()
 
 	// Resolve workspace env vars (provider API keys, model, NIUNIU_* controls)
@@ -140,11 +144,16 @@ func (s *WorkspaceSession) getOrStartGooseBackend(ctx context.Context, workDir s
 		}
 		switch e.Key {
 		case "OPENAI_BASE_URL":
+			// goose >= 1.x reads the standard OPENAI_* env vars for the openai
+			// provider (OPENAI_BASE_URL / OPENAI_API_KEY); keep the legacy
+			// GOOSE_PROVIDER__* triad for older builds.
 			envSlice = append(envSlice, "GOOSE_PROVIDER__TYPE=openai")
 			envSlice = append(envSlice, "GOOSE_PROVIDER__HOST="+e.Value)
+			envSlice = append(envSlice, "OPENAI_BASE_URL="+e.Value)
 			hasCustomEndpoint = true
 		case "OPENAI_API_KEY":
 			envSlice = append(envSlice, "GOOSE_PROVIDER__API_KEY="+e.Value)
+			envSlice = append(envSlice, "OPENAI_API_KEY="+e.Value)
 		case "OPENAI_MODEL":
 			if model == "" {
 				model = e.Value
@@ -164,6 +173,10 @@ func (s *WorkspaceSession) getOrStartGooseBackend(ctx context.Context, workDir s
 		WorkDir: workDir,
 		Env:     envSlice,
 		Model:   model,
+		// SessionID resumes the persisted ACP session via session/load when the
+		// agent advertises loadSession; otherwise Start falls back to session/new
+		// and the notice below tells the user the prior context was not restored.
+		SessionID: resumeSessionID,
 		// Provider/Model are workspace-level; goose falls back to its own config
 		// (OpenRouter/Ollama/compatible endpoints for domestic models).
 		ResolvePermission: s.gooseResolvePermission,
@@ -191,17 +204,36 @@ func (s *WorkspaceSession) getOrStartGooseBackend(ctx context.Context, workDir s
 			}}
 		}
 	}
-	var be agentbackend.Backend = goose.New(opts)
+	impl := goose.New(opts)
+	var be agentbackend.Backend = impl
 	if err := be.Start(ctx); err != nil {
 		return nil, err
 	}
 
 	s.mu.Lock()
-	if s.gooseBackend == nil {
-		s.gooseBackend = be
+	if s.gooseBackend != nil {
+		existing := s.gooseBackend
+		s.mu.Unlock()
+		_ = be.Close(context.Background())
+		return existing, nil
 	}
-	be = s.gooseBackend
+	s.gooseBackend = be
 	s.mu.Unlock()
+
+	// A requested resume that could not be honoured (agent does not advertise
+	// loadSession, session missing, runtime error) leaves a fresh session: tell
+	// the user the prior context was not restored.
+	if resumeSessionID != "" && !impl.Resumed() {
+		s.persistAndBroadcast(ctx,
+			NewOutputEvent(EventSystemInfo, goose.ResumeFallbackBanner(impl.ResumeError()), s.turnMsgID(), "system", s.workspaceID),
+			0)
+	}
+
+	// Surface the ACP session id through the normal session-capture path so the
+	// SPA and DB agree a session is live and the next turn/restart can resume it.
+	if sid := impl.SessionID(); sid != "" {
+		s.handleEvent(ctx, ParsedEvent{Type: "system", Subtype: "init", SessionID: sid}, s.turnMsgID())
+	}
 	return be, nil
 }
 
