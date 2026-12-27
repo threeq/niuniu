@@ -93,7 +93,7 @@ func harnessSpecsHasColumn(ctx context.Context, db *sql.DB, col string) (bool, e
 	if store.Driver == "postgres" {
 		err = db.QueryRowContext(ctx, `
 			SELECT COUNT(*) FROM information_schema.columns
-			WHERE table_schema = 'public' AND table_name = 'harness_specs' AND column_name = $1`,
+			WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'harness_specs' AND column_name = $1`,
 			col).Scan(&n)
 	} else {
 		err = db.QueryRowContext(ctx,
@@ -114,7 +114,9 @@ func dropHarnessSpecOwnerPostgres(ctx context.Context, db *sql.DB) error {
 	}
 	// Idempotent add of the global unique constraint.
 	if _, err := db.ExecContext(ctx, `DO $$ BEGIN
-		IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'harness_specs_category_name_key') THEN
+		IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
+			WHERE con.conname = 'harness_specs_category_name_key'
+			  AND n.nspname = ANY(current_schemas(false))) THEN
 			ALTER TABLE harness_specs ADD CONSTRAINT harness_specs_category_name_key UNIQUE (category, name);
 		END IF;
 	END $$;`); err != nil {

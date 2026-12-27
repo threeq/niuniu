@@ -1046,24 +1046,30 @@ CREATE INDEX IF NOT EXISTS idx_memory_events_type ON memory_events(owner_type, o
 -- Deferred foreign keys (forward references resolved after all tables exist)
 -- ============================================================
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_workspaces_current_session_user_id') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
+                   WHERE con.conname = 'fk_workspaces_current_session_user_id'
+                     AND n.nspname = ANY(current_schemas(false))) THEN
         ALTER TABLE workspaces ADD CONSTRAINT fk_workspaces_current_session_user_id FOREIGN KEY (current_session_user_id) REFERENCES users(id) ON DELETE SET NULL;
     END IF;
     -- created_by may not exist yet on freshly-upgraded prod DBs (it's added by
     -- migrate.go's addColumnIfNotExists, which runs AFTER schema execution).
     -- Guard the ALTER on column existence so first-deploy schema runs cleanly;
     -- migrate.go also adds the constraint redundantly to close the window.
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_workspaces_created_by')
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
+                   WHERE con.conname = 'fk_workspaces_created_by'
+                     AND n.nspname = ANY(current_schemas(false)))
        AND EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_schema = 'public' AND table_name = 'workspaces' AND column_name = 'created_by') THEN
+                   WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'workspaces' AND column_name = 'created_by') THEN
         ALTER TABLE workspaces ADD CONSTRAINT fk_workspaces_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
     END IF;
     -- issues.created_by records the issue's creator, used as a fallback when
     -- deriving a workspace's creator (工作空间创建人确定顺序). Same column-existence
     -- guard as workspaces above; migrate.go adds the constraint redundantly.
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_issues_created_by')
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
+                   WHERE con.conname = 'fk_issues_created_by'
+                     AND n.nspname = ANY(current_schemas(false)))
        AND EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_schema = 'public' AND table_name = 'issues' AND column_name = 'created_by') THEN
+                   WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'issues' AND column_name = 'created_by') THEN
         ALTER TABLE issues ADD CONSTRAINT fk_issues_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
     END IF;
     -- NOTE: harness_run_id columns on agent_messages / workspace_costs /
@@ -2458,15 +2464,19 @@ CREATE TABLE IF NOT EXISTS completion_profiles (
 -- by migrate.go, which runs AFTER schema execution; migrate.go adds the same
 -- constraints inline for that path.
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_issue_checklists_brief_id')
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
+                   WHERE con.conname = 'fk_issue_checklists_brief_id'
+                     AND n.nspname = ANY(current_schemas(false)))
        AND EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_schema = 'public' AND table_name = 'issue_checklists' AND column_name = 'brief_id') THEN
+                   WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'issue_checklists' AND column_name = 'brief_id') THEN
         ALTER TABLE issue_checklists ADD CONSTRAINT fk_issue_checklists_brief_id
             FOREIGN KEY (brief_id) REFERENCES task_briefs(id) ON DELETE SET NULL;
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_issues_completion_profile_id')
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
+                   WHERE con.conname = 'fk_issues_completion_profile_id'
+                     AND n.nspname = ANY(current_schemas(false)))
        AND EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_schema = 'public' AND table_name = 'issues' AND column_name = 'completion_profile_id') THEN
+                   WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'issues' AND column_name = 'completion_profile_id') THEN
         ALTER TABLE issues ADD CONSTRAINT fk_issues_completion_profile_id
             FOREIGN KEY (completion_profile_id) REFERENCES completion_profiles(id) ON DELETE SET NULL;
     END IF;
@@ -2617,7 +2627,9 @@ CREATE INDEX IF NOT EXISTS idx_bot_runs_trace ON bot_runs(trace_id);
 -- Deferred FK: bot_tasks.bot_run_id references bot_runs, which is created
 -- after bot_tasks to avoid a forward reference.
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_bot_tasks_bot_run_id')
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
+                   WHERE con.conname = 'fk_bot_tasks_bot_run_id'
+                     AND n.nspname = ANY(current_schemas(false)))
        AND EXISTS (SELECT 1 FROM information_schema.columns
                    WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'bot_tasks' AND column_name = 'bot_run_id') THEN
         ALTER TABLE bot_tasks ADD CONSTRAINT fk_bot_tasks_bot_run_id

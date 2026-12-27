@@ -132,8 +132,10 @@ func migrateExternalCredentialAliasPostgres(db *sql.DB) error {
 	// 3. Switch UNIQUE constraint
 	var oldName string
 	row := db.QueryRow(`SELECT tc.constraint_name FROM information_schema.table_constraints tc
-		JOIN information_schema.constraint_column_usage ccu ON tc.constraint_name = ccu.constraint_name
-		WHERE tc.table_name = 'external_provider_credentials' AND tc.constraint_type = 'UNIQUE'
+		JOIN information_schema.constraint_column_usage ccu
+		  ON tc.constraint_name = ccu.constraint_name AND tc.constraint_schema = ccu.constraint_schema
+		WHERE tc.table_schema = ANY(current_schemas(false))
+		  AND tc.table_name = 'external_provider_credentials' AND tc.constraint_type = 'UNIQUE'
 		  AND ccu.column_name = 'provider'
 		LIMIT 1`)
 	if err := row.Scan(&oldName); err == nil && oldName != "" {
@@ -144,8 +146,10 @@ func migrateExternalCredentialAliasPostgres(db *sql.DB) error {
 	// Postgres has no ADD CONSTRAINT IF NOT EXISTS — probe pg_constraint and
 	// add it plainly when absent.
 	var n int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM pg_constraint
-		WHERE conname = 'external_provider_credentials_alias_unique'`).Scan(&n); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pg_constraint con
+		JOIN pg_namespace n ON n.oid = con.connamespace
+		WHERE con.conname = 'external_provider_credentials_alias_unique'
+		  AND n.nspname = ANY(current_schemas(false))`).Scan(&n); err != nil {
 		return fmt.Errorf("probe alias unique constraint: %w", err)
 	}
 	if n == 0 {

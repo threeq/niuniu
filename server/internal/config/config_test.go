@@ -217,3 +217,22 @@ func TestKBAllowLocalSources_EnvOverride(t *testing.T) {
 		t.Errorf("AllowLocalSources=%v, want true (env override)", *cfg.Storage.KB.AllowLocalSources)
 	}
 }
+
+func TestLoad_PostgresEnvOverrides(t *testing.T) {
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("NIUNIU_STORAGE_DRIVER", "postgres")
+	t.Setenv("NIUNIU_STORAGE_POSTGRES_DSN", "postgres://niuniu:test@127.0.0.1:55432/niuniu_test?sslmode=disable")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Storage.Driver != "postgres" {
+		t.Errorf("Storage.Driver = %q, want postgres", cfg.Storage.Driver)
+	}
+	if cfg.Storage.Postgres.DSN != "postgres://niuniu:test@127.0.0.1:55432/niuniu_test?sslmode=disable" {
+		t.Errorf("Storage.Postgres.DSN = %q, want env override", cfg.Storage.Postgres.DSN)
+	}
+}

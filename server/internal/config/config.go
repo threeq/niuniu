@@ -480,6 +480,11 @@ func Load() (*Config, error) {
 	// defeating that. Bind the env explicitly so an override is still picked up by
 	// Unmarshal despite the missing default.
 	_ = viper.BindEnv("storage.kb.allow_local_sources")
+	// storage.postgres.dsn has no config-file default (SQLite is the default
+	// driver), so bind the env explicitly — documented in
+	// config-postgres.example.yaml as NIUNIU_STORAGE_POSTGRES_DSN. AutomaticEnv
+	// alone does not let Unmarshal see a key with no default or binding.
+	_ = viper.BindEnv("storage.postgres.dsn")
 
 	// Defaults
 	viper.SetDefault("server.port", 3000)
@@ -489,6 +494,7 @@ func Load() (*Config, error) {
 	// through Unmarshal.
 	viper.SetDefault("intake.legacy_chat_mode", false)
 	viper.SetDefault("storage.driver", "sqlite")
+	viper.SetDefault("storage.postgres.dsn", "")
 	viper.SetDefault("storage.sqlite.path", filepath.Join(niuniuDir, "niuniu.db"))
 	viper.SetDefault("storage.sqlite.max_open_conns", 8)
 	viper.SetDefault("storage.sqlite.mmap_size", int64(134217728)) // 128MB
