@@ -1,726 +1,1102 @@
+=== RUN   TestAgentManager_StartRejectsUnsupportedPTYCliTypes
+2026/12/27 04:35:47 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:47 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:47 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:47 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:47 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:47 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:47 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:47 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:47 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:47 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+=== RUN   TestAgentManager_StartRejectsUnsupportedPTYCliTypes/niuniu
+=== RUN   TestAgentManager_StartRejectsUnsupportedPTYCliTypes/dsh
+--- PASS: TestAgentManager_StartRejectsUnsupportedPTYCliTypes (0.13s)
+    --- PASS: TestAgentManager_StartRejectsUnsupportedPTYCliTypes/niuniu (0.00s)
+    --- PASS: TestAgentManager_StartRejectsUnsupportedPTYCliTypes/dsh (0.00s)
+=== RUN   TestSceneProjector_MaterializesAgent_Qwen
+2026/12/27 04:35:47 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:47 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:47 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:47 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:47 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:47 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:47 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:47 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:47 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:47 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestSceneProjector_MaterializesAgent_Qwen (0.07s)
+=== RUN   TestSceneProjector_MaterializesAgent_Codex
+2026/12/27 04:35:47 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:47 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:47 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:47 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:47 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:47 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:47 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:47 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:47 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:47 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestSceneProjector_MaterializesAgent_Codex (0.08s)
+=== RUN   TestSceneProjector_CliSwitch_CleansStaleManagedAgents
+2026/12/27 04:35:47 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:47 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:47 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:47 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:47 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:47 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:47 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:47 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:47 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:47 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestSceneProjector_CliSwitch_CleansStaleManagedAgents (0.06s)
+=== RUN   TestSceneProjector_MaterializesAgent_Niuniu
+2026/12/27 04:35:47 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:47 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:47 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:47 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:47 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:47 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:47 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:47 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:47 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:47 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestSceneProjector_MaterializesAgent_Niuniu (0.06s)
+=== RUN   TestSceneProjector_DSHSkipsAgentProjectionAndCleansStale
+2026/12/27 04:35:47 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:47 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:47 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:47 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:47 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:47 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:47 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:47 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:47 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:47 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:47 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:47 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:47 INFO materialize agents: cli_type has no workspace subagent projection; skipping workspace_id=1 cli_type=dsh
+--- PASS: TestSceneProjector_DSHSkipsAgentProjectionAndCleansStale (0.06s)
+=== RUN   TestCleanWorkspaceAgents_Niuniu
+--- PASS: TestCleanWorkspaceAgents_Niuniu (0.00s)
+=== RUN   TestSceneProjector_RecomputeRespectsLayerOrder
+2026/12/27 04:35:47 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:47 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestSceneProjector_RecomputeRespectsLayerOrder (0.06s)
+=== RUN   TestSceneProjector_ImportsEnvPresetButQuickActionStaysInProjection
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestSceneProjector_ImportsEnvPresetButQuickActionStaysInProjection (0.06s)
+=== RUN   TestSceneProjector_ImportsHarnessSpecAndMaterializesAgent
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestSceneProjector_ImportsHarnessSpecAndMaterializesAgent (0.06s)
+=== RUN   TestSceneProjector_RestartRequiredOnMCPChange
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestSceneProjector_RestartRequiredOnMCPChange (0.06s)
+=== RUN   TestSceneProjector_MissingCredentials
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestSceneProjector_MissingCredentials (0.06s)
+=== RUN   TestSceneProjector_ClaudeMdFragmentClean
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestSceneProjector_ClaudeMdFragmentClean (0.06s)
+=== RUN   TestSceneProjector_ExpandsMcpKnowledgeBases
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestSceneProjector_ExpandsMcpKnowledgeBases (0.07s)
+=== RUN   TestMaterializeWorkspaceSkills_CopyAndDetach
+--- PASS: TestMaterializeWorkspaceSkills_CopyAndDetach (0.00s)
+=== RUN   TestMaterializeWorkspaceSkills_PerCliDir
+--- PASS: TestMaterializeWorkspaceSkills_PerCliDir (0.00s)
+=== RUN   TestMaterializeWorkspaceSkills_Niuniu
+2026/12/27 04:35:48 INFO materialize skills: cli_type has no skill projection; skipping workspace_id=11 cli_type=dsh
+--- PASS: TestMaterializeWorkspaceSkills_Niuniu (0.00s)
+=== RUN   TestMaterializeWorkspaceSkills_DSHDoesNotFallBackToClaude
+2026/12/27 04:35:48 INFO materialize skills: cli_type has no skill projection; skipping workspace_id=12 cli_type=dsh
+--- PASS: TestMaterializeWorkspaceSkills_DSHDoesNotFallBackToClaude (0.00s)
+=== RUN   TestSkillDirFor_AllAgents
+--- PASS: TestSkillDirFor_AllAgents (0.00s)
+=== RUN   TestSkillManager_DSHRejectedExplicitly
+--- PASS: TestSkillManager_DSHRejectedExplicitly (0.00s)
+=== RUN   TestSkillManager_NiuniuGlobalEnableAndCleanup
+--- PASS: TestSkillManager_NiuniuGlobalEnableAndCleanup (0.00s)
+=== RUN   TestSkillManager_InstallIsNotEnable
+--- PASS: TestSkillManager_InstallIsNotEnable (0.00s)
+=== RUN   TestSkillManager_EnableUpdateDisableUninstallLifecycle
+--- PASS: TestSkillManager_EnableUpdateDisableUninstallLifecycle (0.01s)
+=== RUN   TestSkillManager_UserSkillProtection
+--- PASS: TestSkillManager_UserSkillProtection (0.00s)
+=== RUN   TestSkillManager_UnknownSkill
+--- PASS: TestSkillManager_UnknownSkill (0.00s)
+=== RUN   TestSkillManager_EnableValidation
+--- PASS: TestSkillManager_EnableValidation (0.00s)
+=== RUN   TestSkillManager_CatalogContent
+--- PASS: TestSkillManager_CatalogContent (0.00s)
+=== RUN   TestWorkspaceAgentTargetFor
+--- PASS: TestWorkspaceAgentTargetFor (0.00s)
+=== RUN   TestWorkspaceAgentTargetFor_QwenRendersMarkdown
+--- PASS: TestWorkspaceAgentTargetFor_QwenRendersMarkdown (0.00s)
+=== RUN   TestRenderCodexAgentTOML_ValidAndComplete
+--- PASS: TestRenderCodexAgentTOML_ValidAndComplete (0.00s)
+=== RUN   TestRenderCodexAgentTOML_NoFrontmatter
+--- PASS: TestRenderCodexAgentTOML_NoFrontmatter (0.00s)
+=== RUN   TestRenderCodexAgentTOML_EscapesDelimiterAndBackslash
+--- PASS: TestRenderCodexAgentTOML_EscapesDelimiterAndBackslash (0.00s)
+=== RUN   TestRenderCodexAgentTOML_EscapesControlChars
+--- PASS: TestRenderCodexAgentTOML_EscapesControlChars (0.00s)
+=== RUN   TestIsManagedByNiuniuTOML
+--- PASS: TestIsManagedByNiuniuTOML (0.00s)
+=== RUN   TestUnquoteTOMLBasic
+--- PASS: TestUnquoteTOMLBasic (0.00s)
 === RUN   TestWorkspaceService_GenerateWorkspaceAgentInstructions_NiuniuAndDSHUseAgentsMD
 === RUN   TestWorkspaceService_GenerateWorkspaceAgentInstructions_NiuniuAndDSHUseAgentsMD/niuniu
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 === RUN   TestWorkspaceService_GenerateWorkspaceAgentInstructions_NiuniuAndDSHUseAgentsMD/dsh
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 === RUN   TestWorkspaceService_GenerateWorkspaceAgentInstructions_NiuniuAndDSHUseAgentsMD/codex
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 === RUN   TestWorkspaceService_GenerateWorkspaceAgentInstructions_NiuniuAndDSHUseAgentsMD/cursor
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestWorkspaceService_GenerateWorkspaceAgentInstructions_NiuniuAndDSHUseAgentsMD (0.23s)
     --- PASS: TestWorkspaceService_GenerateWorkspaceAgentInstructions_NiuniuAndDSHUseAgentsMD/niuniu (0.06s)
     --- PASS: TestWorkspaceService_GenerateWorkspaceAgentInstructions_NiuniuAndDSHUseAgentsMD/dsh (0.06s)
     --- PASS: TestWorkspaceService_GenerateWorkspaceAgentInstructions_NiuniuAndDSHUseAgentsMD/codex (0.06s)
     --- PASS: TestWorkspaceService_GenerateWorkspaceAgentInstructions_NiuniuAndDSHUseAgentsMD/cursor (0.06s)
 === RUN   TestBotContextRuntime_SOPInjectionScopeAndOpsConfig
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotContextRuntime_SOPInjectionScopeAndOpsConfig (0.06s)
 === RUN   TestBotConfigFiles_MainWorkspaceSoulAndMemoryIndex
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotConfigFiles_MainWorkspaceSoulAndMemoryIndex (0.06s)
 === RUN   TestBotConfigFiles_TaskWorkspaceScopesAndRunScope
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotConfigFiles_TaskWorkspaceScopesAndRunScope (0.06s)
 === RUN   TestBotConfigFiles_EmptyStates
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotConfigFiles_EmptyStates (0.06s)
 === RUN   TestBotConfigFiles_SensitiveValuesFiltered
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:48 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:48 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:48 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:48 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:48 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:48 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:48 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:48 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:48 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotConfigFiles_SensitiveValuesFiltered (0.06s)
 === RUN   TestBotConfigFiles_MutationsAndSoulUpdatesReflected
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:48 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:48 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotConfigFiles_MutationsAndSoulUpdatesReflected (0.06s)
 === RUN   TestBotConfigFiles_AssetVersionSource
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotConfigFiles_AssetVersionSource (0.06s)
 === RUN   TestBotConfigFiles_MemoryMutationAndCreationTriggerRefresh
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotConfigFiles_MemoryMutationAndCreationTriggerRefresh (0.06s)
 === RUN   TestBotConfigFiles_AreSafeIfWorkspaceMissing
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotConfigFiles_AreSafeIfWorkspaceMissing (0.06s)
 === RUN   TestBotContextAssembler_TaskQueryUsesFullTaskContext
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotContextAssembler_TaskQueryUsesFullTaskContext (0.06s)
 === RUN   TestBotContextAssembler_TurnQueryAndFreshMemoryWithinSession
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotContextAssembler_TurnQueryAndFreshMemoryWithinSession (0.06s)
 === RUN   TestBotContextAssembler_BudgetProtectsCoreAndRelevantMemory
-2026/12/26 16:31:43 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:43 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:43 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:43 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:43 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:43 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:43 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:43 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:43 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:43 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:43 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotContextAssembler_BudgetProtectsCoreAndRelevantMemory (0.08s)
 === RUN   TestBotContextAssembler_InjectionOrderAndBudget
-2026/12/26 16:31:44 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:44 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:44 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:44 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:44 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:44 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:44 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:44 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
---- PASS: TestBotContextAssembler_InjectionOrderAndBudget (0.06s)
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestBotContextAssembler_InjectionOrderAndBudget (0.07s)
 === RUN   TestBotContextAssembler_ScopeLoadTiming
-2026/12/26 16:31:44 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:44 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:44 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:44 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:44 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:44 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:44 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:44 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotContextAssembler_ScopeLoadTiming (0.06s)
 === RUN   TestBotContextAssembler_MemoryDoesNotAffectPermissions
-2026/12/26 16:31:44 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:44 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:44 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:44 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:44 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:44 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:44 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:44 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotContextAssembler_MemoryDoesNotAffectPermissions (0.06s)
 === RUN   TestBotContextAssembler_ValidationAndWorkspaceResolution
-2026/12/26 16:31:44 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:44 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:44 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:44 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:44 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:44 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:44 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:44 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
---- PASS: TestBotContextAssembler_ValidationAndWorkspaceResolution (0.06s)
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestBotContextAssembler_ValidationAndWorkspaceResolution (0.07s)
 === RUN   TestBotService_MainWorkspaceProvisioningAndIsolation
-2026/12/26 16:31:44 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:44 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:44 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:44 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:44 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:44 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:44 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:44 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestBotService_MainWorkspaceProvisioningAndIsolation (0.06s)
 === RUN   TestBotService_TaskWorkspaceInheritsBotCliType
 === RUN   TestBotService_TaskWorkspaceInheritsBotCliType/claude
-2026/12/26 16:31:44 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:44 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:44 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:44 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:44 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:44 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:44 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:44 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 === RUN   TestBotService_TaskWorkspaceInheritsBotCliType/codex
-2026/12/26 16:31:44 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:44 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:44 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:44 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:44 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:44 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:44 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:44 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 === RUN   TestBotService_TaskWorkspaceInheritsBotCliType/qwen
-2026/12/26 16:31:44 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:44 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:44 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:44 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:44 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:44 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:44 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:44 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 === RUN   TestBotService_TaskWorkspaceInheritsBotCliType/omp
-2026/12/26 16:31:44 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:44 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:44 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:44 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:44 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:44 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:44 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:44 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:49 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:49 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:49 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:49 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:49 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:49 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:49 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:49 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:49 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:49 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:49 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 === RUN   TestBotService_TaskWorkspaceInheritsBotCliType/goose
-2026/12/26 16:31:44 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:44 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:44 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:44 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:44 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:44 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:44 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:44 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:50 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:50 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:50 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:50 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:50 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:50 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:50 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:50 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:50 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:50 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 === RUN   TestBotService_TaskWorkspaceInheritsBotCliType/cursor
-2026/12/26 16:31:44 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:44 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:44 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:44 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:44 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:44 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:44 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:44 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:50 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:50 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:50 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:50 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:50 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:50 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:50 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:50 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:50 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:50 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 === RUN   TestBotService_TaskWorkspaceInheritsBotCliType/niuniu
-2026/12/26 16:31:44 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:44 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:44 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:44 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:44 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:44 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:44 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:44 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:50 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:50 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:50 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:50 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:50 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:50 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:50 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:50 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:50 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:50 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 === RUN   TestBotService_TaskWorkspaceInheritsBotCliType/dsh
-2026/12/26 16:31:44 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:44 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:44 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:44 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:44 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:44 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:44 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:44 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
---- PASS: TestBotService_TaskWorkspaceInheritsBotCliType (0.47s)
+2026/12/27 04:35:50 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:50 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:50 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:50 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:50 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:50 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:50 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:50 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:50 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:50 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+--- PASS: TestBotService_TaskWorkspaceInheritsBotCliType (0.50s)
     --- PASS: TestBotService_TaskWorkspaceInheritsBotCliType/claude (0.06s)
-    --- PASS: TestBotService_TaskWorkspaceInheritsBotCliType/codex (0.06s)
+    --- PASS: TestBotService_TaskWorkspaceInheritsBotCliType/codex (0.07s)
     --- PASS: TestBotService_TaskWorkspaceInheritsBotCliType/qwen (0.06s)
     --- PASS: TestBotService_TaskWorkspaceInheritsBotCliType/omp (0.06s)
     --- PASS: TestBotService_TaskWorkspaceInheritsBotCliType/goose (0.06s)
@@ -728,29 +1104,29 @@
     --- PASS: TestBotService_TaskWorkspaceInheritsBotCliType/niuniu (0.06s)
     --- PASS: TestBotService_TaskWorkspaceInheritsBotCliType/dsh (0.06s)
 === RUN   TestEnvProviderService_CreatePersistsEnabled
-2026/12/26 16:31:44 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/26 16:31:44 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/26 16:31:44 INFO cleanup_orphaned_data: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_quick_actions: completed
-2026/12/26 16:31:44 INFO drop_scene_imported_agents: completed
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/26 16:31:44 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/26 16:31:44 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/26 16:31:44 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/26 16:31:44 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/26 16:31:44 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/26 16:31:44 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/26 16:31:44 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:35:50 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:35:50 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:35:50 INFO cleanup_orphaned_data: completed
+2026/12/27 04:35:50 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:35:50 INFO drop_scene_imported_agents: completed
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:35:50 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:35:50 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:35:50 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:35:50 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:35:50 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:35:50 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:35:50 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
 --- PASS: TestEnvProviderService_CreatePersistsEnabled (0.06s)
 PASS
-ok  	github.com/niuniu-dev/niuniu/internal/service	1.866s
+ok  	github.com/niuniu-dev/niuniu/internal/service	2.940s

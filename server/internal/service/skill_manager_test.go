@@ -23,14 +23,84 @@ func newTestSkillManager(t *testing.T) *SkillManager {
 	}
 }
 
+func mustSkillDir(t *testing.T, agent string) string {
+	t.Helper()
+	dir, ok := skillDirFor(agent)
+	require.Truef(t, ok, "agent %q should support skills", agent)
+	return dir
+}
+
 func TestSkillDirFor_AllAgents(t *testing.T) {
-	assert.Equal(t, filepath.Join(".claude", "skills"), skillDirFor("claude"))
-	assert.Equal(t, filepath.Join(".codex", "skills"), skillDirFor("codex"))
-	assert.Equal(t, filepath.Join(".qwen", "skills"), skillDirFor("qwen"))
-	assert.Equal(t, filepath.Join(".omp", "skills"), skillDirFor("omp"))
-	assert.Equal(t, filepath.Join(".goose", "skills"), skillDirFor("goose"))
+	assert.Equal(t, filepath.Join(".claude", "skills"), mustSkillDir(t, "claude"))
+	assert.Equal(t, filepath.Join(".codex", "skills"), mustSkillDir(t, "codex"))
+	assert.Equal(t, filepath.Join(".qwen", "skills"), mustSkillDir(t, "qwen"))
+	assert.Equal(t, filepath.Join(".omp", "skills"), mustSkillDir(t, "omp"))
+	assert.Equal(t, filepath.Join(".goose", "skills"), mustSkillDir(t, "goose"))
+	assert.Equal(t, filepath.Join(".cursor", "skills"), mustSkillDir(t, "cursor"))
+	assert.Equal(t, filepath.Join(".niuniu-agent", "skills"), mustSkillDir(t, "niuniu"))
+	// DSH has no workspace skill projection: callers must skip, not fall back
+	// to the Claude layout.
+	dir, ok := skillDirFor("dsh")
+	assert.False(t, ok)
+	assert.Empty(t, dir)
 	// Unknown CLI falls back to the Claude layout.
-	assert.Equal(t, filepath.Join(".claude", "skills"), skillDirFor("whatever"))
+	assert.Equal(t, filepath.Join(".claude", "skills"), mustSkillDir(t, "whatever"))
+}
+
+// TestSkillDirFor_DSHIsNotProjectedIntoClaude guards the capability boundary:
+// DSH workspaces never get a Claude skill directory, and skill enable/disable
+// targets for dsh are rejected with a capability-boundary message.
+func TestSkillManager_DSHRejectedExplicitly(t *testing.T) {
+	m := newTestSkillManager(t)
+	ctx := context.Background()
+
+	for _, scope := range []string{"global", "workspace"} {
+		res := m.Enable(ctx, SkillTargetRequest{
+			Name:        "site-audit",
+			WorkspaceID: 0,
+			Targets:     []SkillTarget{{Agent: "dsh", Scope: scope}},
+		})
+		require.Len(t, res, 1)
+		assert.False(t, res[0].OK)
+		assert.Contains(t, res[0].Error, "does not support skills")
+	}
+	home, _ := m.homeDir()
+	assert.NoDirExists(t, filepath.Join(home, ".dsh", "skills"))
+	assert.NoDirExists(t, filepath.Join(home, ".claude", "skills", "site-audit"))
+}
+
+// TestSkillManager_NiuniuGlobalEnableAndCleanup verifies niuniu-agent's
+// ~/.niuniu-agent/skills convention (agent/internal/skills.SkillsDir) is
+// covered by the full install/enable/disable/uninstall lifecycle, without
+// writing into .claude/skills.
+func TestSkillManager_NiuniuGlobalEnableAndCleanup(t *testing.T) {
+	m := newTestSkillManager(t)
+	ctx := context.Background()
+	home, _ := m.homeDir()
+	t.Setenv("HOME", home) // SkillGlobalEnabled reads os.UserHomeDir()
+
+	require.NoError(t, m.Install(ctx, "site-audit"))
+	res := m.Enable(ctx, SkillTargetRequest{
+		Name:    "site-audit",
+		Targets: []SkillTarget{{Agent: "niuniu", Scope: "global"}},
+	})
+	require.Len(t, res, 1)
+	require.Truef(t, res[0].OK, "enable should succeed: %v", res[0].Error)
+
+	dir := filepath.Join(home, ".niuniu-agent", "skills", "site-audit")
+	assert.FileExists(t, filepath.Join(dir, "SKILL.md"))
+	assert.FileExists(t, filepath.Join(dir, niuniuManagedSkillMarker))
+	assert.NoDirExists(t, filepath.Join(home, ".claude", "skills", "site-audit"))
+	assert.True(t, SkillGlobalEnabled("niuniu", "site-audit"))
+
+	res = m.Disable(ctx, SkillTargetRequest{
+		Name:    "site-audit",
+		Targets: []SkillTarget{{Agent: "niuniu", Scope: "global"}},
+	})
+	require.Len(t, res, 1)
+	require.Truef(t, res[0].OK, "disable should succeed: %v", res[0].Error)
+	assert.NoDirExists(t, dir)
+	assert.False(t, SkillGlobalEnabled("niuniu", "site-audit"))
 }
 
 func TestIsSkillPluginSource(t *testing.T) {
@@ -76,7 +146,7 @@ func TestSkillManager_InstallIsNotEnable(t *testing.T) {
 	// ...but no agent dir has it: default 不可用.
 	home, _ := m.homeDir()
 	for _, agent := range SkillAgents {
-		assert.NoDirExists(t, filepath.Join(home, skillDirFor(agent), "site-audit"),
+		assert.NoDirExists(t, filepath.Join(home, mustSkillDir(t, agent), "site-audit"),
 			"agent %s must not see a store-only skill", agent)
 	}
 
@@ -106,7 +176,7 @@ func TestSkillManager_EnableUpdateDisableUninstallLifecycle(t *testing.T) {
 		require.Truef(t, r.OK, "enable should succeed: %v", r.Error)
 	}
 	for _, agent := range []string{"claude", "goose"} {
-		dir := filepath.Join(home, skillDirFor(agent), "site-audit")
+		dir := filepath.Join(home, mustSkillDir(t, agent), "site-audit")
 		assert.FileExists(t, filepath.Join(dir, "SKILL.md"))
 		assert.FileExists(t, filepath.Join(dir, niuniuManagedSkillMarker))
 	}
@@ -130,7 +200,7 @@ func TestSkillManager_EnableUpdateDisableUninstallLifecycle(t *testing.T) {
 	}
 
 	// 3. Tamper with one copy -> update flagged; Update refreshes store + copies.
-	installed := filepath.Join(home, skillDirFor("claude"), "site-audit", "SKILL.md")
+	installed := filepath.Join(home, mustSkillDir(t, "claude"), "site-audit", "SKILL.md")
 	require.NoError(t, os.WriteFile(installed, []byte("---\nname: site-audit\n---\ntampered"), 0o644))
 	info = find()
 	var flagged int
@@ -151,14 +221,14 @@ func TestSkillManager_EnableUpdateDisableUninstallLifecycle(t *testing.T) {
 	for _, r := range m.Disable(ctx, SkillTargetRequest{Name: "site-audit", Targets: []SkillTarget{{Agent: "claude", Scope: "global"}}}) {
 		require.Truef(t, r.OK, "disable should succeed: %v", r.Error)
 	}
-	assert.NoDirExists(t, filepath.Join(home, skillDirFor("claude"), "site-audit"))
-	assert.DirExists(t, filepath.Join(home, skillDirFor("goose"), "site-audit"))
+	assert.NoDirExists(t, filepath.Join(home, mustSkillDir(t, "claude"), "site-audit"))
+	assert.DirExists(t, filepath.Join(home, mustSkillDir(t, "goose"), "site-audit"))
 	assert.DirExists(t, filepath.Join(m.storeDir(), "site-audit"), "disable must keep the store copy")
 
 	// 5. Uninstall removes store + remaining enabled copies.
 	require.NoError(t, m.Uninstall(ctx, "site-audit"))
 	assert.NoDirExists(t, filepath.Join(m.storeDir(), "site-audit"))
-	assert.NoDirExists(t, filepath.Join(home, skillDirFor("goose"), "site-audit"))
+	assert.NoDirExists(t, filepath.Join(home, mustSkillDir(t, "goose"), "site-audit"))
 }
 
 // TestSkillManager_UserSkillProtection asserts user-authored skill dirs are
@@ -167,7 +237,7 @@ func TestSkillManager_UserSkillProtection(t *testing.T) {
 	m := newTestSkillManager(t)
 	ctx := context.Background()
 	home, _ := m.homeDir()
-	userDir := filepath.Join(home, skillDirFor("claude"), "my-own-skill")
+	userDir := filepath.Join(home, mustSkillDir(t, "claude"), "my-own-skill")
 	require.NoError(t, os.MkdirAll(userDir, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(userDir, "SKILL.md"),
 		[]byte("---\nname: my-own-skill\ndescription: mine\n---\nhello"), 0o644))

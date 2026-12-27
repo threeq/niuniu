@@ -841,13 +841,22 @@ func (p *SceneProjector) materializeWorkspaceAgents(ctx context.Context, ws stor
 	// Always clear stale niuniu-managed agents across every CLI directory so
 	// detached scenes — and a changed CliType — leave no residue behind.
 	for _, ct := range agentCliTypes {
-		cleanManagedAgentsDir(filepath.Join(wsDir, workspaceAgentTargetFor(ct).dir))
+		target, ok := workspaceAgentTargetFor(ct)
+		if !ok {
+			continue
+		}
+		cleanManagedAgentsDir(filepath.Join(wsDir, target.dir))
 	}
 
 	if len(proj.Assets.Agents) == 0 {
 		return
 	}
-	target := workspaceAgentTargetFor(ws.CliType)
+	target, ok := workspaceAgentTargetFor(ws.CliType)
+	if !ok {
+		slog.Info("materialize agents: cli_type has no workspace subagent projection; skipping",
+			"workspace_id", ws.ID, "cli_type", ws.CliType)
+		return
+	}
 	agentsDir := filepath.Join(wsDir, target.dir)
 	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 		slog.Warn("materialize agents: mkdir failed", "workspace_id", ws.ID, "err", err)

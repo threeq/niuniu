@@ -53,7 +53,11 @@ func (p *SceneProjector) materializeWorkspaceSkills(ws store.Workspace, wsDir st
 	// Always clear stale niuniu-managed skills across every agent dir first
 	// (user skills are preserved).
 	for _, agent := range SkillAgents {
-		if err := cleanManagedSkillsDir(filepath.Join(wsDir, skillDirFor(agent))); err != nil {
+		dir, ok := skillDirFor(agent)
+		if !ok {
+			continue
+		}
+		if err := cleanManagedSkillsDir(filepath.Join(wsDir, dir)); err != nil {
 			slog.Warn("materialize skills: cleanup failed", "workspace_id", ws.ID, "err", err)
 		}
 	}
@@ -61,7 +65,13 @@ func (p *SceneProjector) materializeWorkspaceSkills(ws store.Workspace, wsDir st
 	if len(proj.Skills) == 0 {
 		return
 	}
-	skillsDir := filepath.Join(wsDir, skillDirFor(ws.CliType))
+	relDir, ok := skillDirFor(ws.CliType)
+	if !ok {
+		slog.Info("materialize skills: cli_type has no skill projection; skipping",
+			"workspace_id", ws.ID, "cli_type", ws.CliType)
+		return
+	}
+	skillsDir := filepath.Join(wsDir, relDir)
 	if err := os.MkdirAll(skillsDir, 0o755); err != nil {
 		slog.Warn("materialize skills: mkdir failed", "workspace_id", ws.ID, "err", err)
 		return
