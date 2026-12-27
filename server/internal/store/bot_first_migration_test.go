@@ -14,14 +14,15 @@ import (
 //   - single-Bot Owner chats auto-map to bindings (task/observe, legacy project
 //     as default_project_id, active/pending preserved);
 //   - multi-Bot Owner chats become pending bot_chat_requests;
-//   - migrated legacy chat rows (and their threads/messages) are cleaned up,
-//     while unmigrated disabled rows remain; re-running is idempotent.
+//   - after mapping, the legacy im_bot_chats/im_bot_threads/im_bot_chat_messages
+//     tables are dropped entirely; re-running is idempotent.
 func TestMigrateIMBotLegacyChats(t *testing.T) {
 	pgtest.ForEachDriver(t, func(t *testing.T, drv string) {
 		db := openSchemaOnly(t, drv)
 		w := store.Wrap(db)
 		ctx := context.Background()
 		store.Migrate(db) // establish baseline markers/indexes
+		createLegacyIMTables(t, w, drv)
 
 		mustExec(t, w, ctx, `INSERT INTO projects (id, name, owner_type, owner_id) VALUES (1, 'p1', 'user', 42)`)
 		mustExec(t, w, ctx, `INSERT INTO projects (id, name, owner_type, owner_id) VALUES (2, 'p2', 'user', 43)`)
@@ -118,23 +119,11 @@ func TestMigrateIMBotLegacyChats(t *testing.T) {
 			t.Fatalf("requests after rerun = %d, want 1", n)
 		}
 
-		// Migrated active/pending chats and their child rows are cleaned up;
-		// the unmigrated disabled chat row is retained.
-		mustScan(t, w, ctx, `SELECT COUNT(*) FROM im_bot_chats`, nil, &n)
-		if n != 1 {
-			t.Fatalf("im_bot_chats rows = %d, want 1 (only disabled retained)", n)
-		}
-		mustScan(t, w, ctx, `SELECT COUNT(*) FROM im_bot_chats WHERE id = 5 AND chat_ext_id = 'oc_disabled'`, nil, &n)
-		if n != 1 {
-			t.Fatalf("disabled legacy chat must be retained, got %d", n)
-		}
-		mustScan(t, w, ctx, `SELECT COUNT(*) FROM im_bot_threads`, nil, &n)
-		if n != 0 {
-			t.Fatalf("im_bot_threads rows = %d, want 0 (migrated chat children cleaned)", n)
-		}
-		mustScan(t, w, ctx, `SELECT COUNT(*) FROM im_bot_chat_messages`, nil, &n)
-		if n != 0 {
-			t.Fatalf("im_bot_chat_messages rows = %d, want 0 (migrated chat children cleaned)", n)
+		// Legacy tables are dropped entirely after mapping (task #44).
+		for _, table := range []string{"im_bot_chats", "im_bot_threads", "im_bot_chat_messages"} {
+			if legacyTableExists(t, db, drv, table) {
+				t.Fatalf("legacy table %s still exists after migration", table)
+			}
 		}
 	})
 }

@@ -376,6 +376,39 @@ type BotMemoryVersion struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+type BotObserveConfig struct {
+	BindingID int64     `json:"binding_id"`
+	BotID     int64     `json:"bot_id"`
+	Config    string    `json:"config"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type BotObserveMessage struct {
+	ID               int64     `json:"id"`
+	BotID            int64     `json:"bot_id"`
+	BindingID        int64     `json:"binding_id"`
+	ChannelID        int64     `json:"channel_id"`
+	OwnerType        string    `json:"owner_type"`
+	OwnerID          int64     `json:"owner_id"`
+	ExternalChatID   string    `json:"external_chat_id"`
+	ExternalThreadID string    `json:"external_thread_id"`
+	EventKey         string    `json:"event_key"`
+	MessageExtID     string    `json:"message_ext_id"`
+	ActorExtID       string    `json:"actor_ext_id"`
+	ActorName        string    `json:"actor_name"`
+	Text             string    `json:"text"`
+	Attachments      string    `json:"attachments"`
+	Mentioned        int64     `json:"mentioned"`
+	Addressed        int64     `json:"addressed"`
+	TrustLevel       string    `json:"trust_level"`
+	SourceType       string    `json:"source_type"`
+	Origin           string    `json:"origin"`
+	Outcome          string    `json:"outcome"`
+	OutcomeReason    string    `json:"outcome_reason"`
+	ObservedAt       time.Time `json:"observed_at"`
+	CreatedAt        time.Time `json:"created_at"`
+}
+
 type BotProject struct {
 	BotID     int64     `json:"bot_id"`
 	ProjectID int64     `json:"project_id"`
@@ -986,34 +1019,10 @@ type ImBotChannel struct {
 	UpdatedAt             time.Time `json:"updated_at"`
 }
 
-type ImBotChat struct {
-	ID            int64         `json:"id"`
-	ChannelID     int64         `json:"channel_id"`
-	ProjectID     sql.NullInt64 `json:"project_id"`
-	ChatExtID     string        `json:"chat_ext_id"`
-	ChatName      string        `json:"chat_name"`
-	BindMode      string        `json:"bind_mode"`
-	AgentMode     string        `json:"agent_mode"`
-	IntakeMode    string        `json:"intake_mode"`
-	PinnedIssueID sql.NullInt64 `json:"pinned_issue_id"`
-	ActiveIssueID sql.NullInt64 `json:"active_issue_id"`
-	Status        string        `json:"status"`
-	PairedBy      sql.NullInt64 `json:"paired_by"`
-	Allowlist     string        `json:"allowlist"`
-	CreatedAt     time.Time     `json:"created_at"`
-	UpdatedAt     time.Time     `json:"updated_at"`
-}
-
-type ImBotChatMessage struct {
-	ID          int64        `json:"id"`
-	ChatID      int64        `json:"chat_id"`
-	ActorExtID  string       `json:"actor_ext_id"`
-	ActorName   string       `json:"actor_name"`
-	Text        string       `json:"text"`
-	Addressed   int64        `json:"addressed"`
-	Attachments string       `json:"attachments"`
-	AnalyzedAt  sql.NullTime `json:"analyzed_at"`
-	CreatedAt   time.Time    `json:"created_at"`
+type ImBotChannelCapability struct {
+	ChannelID               int64     `json:"channel_id"`
+	ReceiveAllGroupMessages int64     `json:"receive_all_group_messages"`
+	UpdatedAt               time.Time `json:"updated_at"`
 }
 
 type ImBotInbox struct {
@@ -1038,15 +1047,6 @@ type ImBotOnboardingToken struct {
 	OwnerType      string        `json:"owner_type"`
 	OwnerID        int64         `json:"owner_id"`
 	BotID          sql.NullInt64 `json:"bot_id"`
-}
-
-type ImBotThread struct {
-	ID          int64     `json:"id"`
-	ChatID      int64     `json:"chat_id"`
-	ThreadExtID string    `json:"thread_ext_id"`
-	IssueID     int64     `json:"issue_id"`
-	WorkspaceID int64     `json:"workspace_id"`
-	CreatedAt   time.Time `json:"created_at"`
 }
 
 type IntakeDailyUsage struct {

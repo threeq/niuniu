@@ -135,14 +135,6 @@ type IntegrationHealthConfig struct {
 
 // IntakeConfig configures task intake (Epic #755).
 type IntakeConfig struct {
-	// LegacyChatMode is the rollback switch for the per-chat agent_mode →
-	// intake_mode semantics migration (design §7.1). When true, a chat's
-	// effective intake mode is derived from agent_mode at runtime
-	// (command → off, observe → auto) instead of the migrated intake_mode
-	// column, restoring pre-migration behaviour without rewriting data.
-	//
-	// Env override: NIUNIU_INTAKE_LEGACY_CHAT_MODE.
-	LegacyChatMode bool `mapstructure:"legacy_chat_mode"`
 	// GitHubPollCron drives GitHub repository polling (design §6.10). Each
 	// enabled repo is polled every tick with its own since/ETag cursor; an empty
 	// expression disables scheduling (manual RunOnce still works).
@@ -492,7 +484,6 @@ func Load() (*Config, error) {
 	// Rollback switch for the agent_mode → intake_mode semantics migration.
 	// Defaulted so viper knows the key and picks up NIUNIU_INTAKE_LEGACY_CHAT_MODE
 	// through Unmarshal.
-	viper.SetDefault("intake.legacy_chat_mode", false)
 	viper.SetDefault("storage.driver", "sqlite")
 	viper.SetDefault("storage.postgres.dsn", "")
 	viper.SetDefault("storage.sqlite.path", filepath.Join(niuniuDir, "niuniu.db"))

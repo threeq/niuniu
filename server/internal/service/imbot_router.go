@@ -31,6 +31,10 @@ const (
 	BotRouteReasonPendingRequest      = "pending_request"
 )
 
+// employeeActorExtID identifies the retired legacy Agent-employee bot actor;
+// messages authored with it are still ignored for loop prevention.
+const employeeActorExtID = "niuniu:employee"
+
 // IMBotInboundOrigin is the source metadata attached to Bot-first inbound
 // deliveries. For main-conversation delivery it is encoded as a leading
 // `[im_origin:<json>]` line in the content; for task creation it is persisted

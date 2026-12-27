@@ -77,8 +77,7 @@ func TestBotObserveBindingAndContextAPI(t *testing.T) {
 	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/observe/messages?owner=user:99", "")
 	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 
-	// Legacy migration endpoint runs idempotently (no legacy chats -> empty report).
+	// Legacy observe migration endpoint was retired with the legacy IM tables.
 	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/observe/migrate-legacy", "")
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	assert.Contains(t, w.Body.String(), `"items":[]`)
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 }

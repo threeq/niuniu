@@ -954,8 +954,9 @@ func botTaskProgressText(task store.BotTask, eventKind string) string {
 	return fmt.Sprintf("任务 #%d「%s」进展：%s", task.ID, label, statusLabel)
 }
 
-// SendBotAutomationIMForBot prefers this Bot's enabled chat bindings over the
-// owner's legacy im_bot_chats, falling back when no binding matches the target.
+// SendBotAutomationIMForBot targets this Bot's enabled chat bindings. When no
+// binding matches the requested target it fails closed with
+// ErrBotAutomationNoIMTarget rather than broadcasting across other Bots.
 func (s *IMBotService) SendBotAutomationIMForBot(ctx context.Context, owner OwnerRef, botID int64, target BotAutomationIMTarget, text string, buttons []imbot.Button) (int, error) {
 	if s == nil || s.bots == nil {
 		return s.SendBotAutomationIM(ctx, owner, target, text, buttons)
@@ -985,7 +986,7 @@ func (s *IMBotService) SendBotAutomationIMForBot(ctx context.Context, owner Owne
 		targets = append(targets, b)
 	}
 	if len(targets) == 0 {
-		return s.SendBotAutomationIM(ctx, owner, target, text, buttons)
+		return 0, ErrBotAutomationNoIMTarget
 	}
 	return s.sendToBotBindings(ctx, owner, bot, targets, text, buttons)
 }

@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -44,15 +43,6 @@ func TestIMConvergence_LegacyProjectIME2EDownline(t *testing.T) {
 		ConnectionMode: "stream", CredentialEnc: "cipher-must-not-leak", WebhookSecret: "wh-must-not-leak", Status: "active",
 	})
 	require.NoError(t, err)
-	legacyChat, err := q.CreateIMBotChat(ctx, store.CreateIMBotChatParams{
-		ChannelID: ch.ID, ChatExtID: "oc_legacy_view", ChatName: "Legacy View Group", Status: "active",
-	})
-	require.NoError(t, err)
-	_, err = q.ApproveIMBotChatToProject(ctx, store.ApproveIMBotChatToProjectParams{
-		ProjectID: sql.NullInt64{Int64: p.ID, Valid: true}, PairedBy: sql.NullInt64{Int64: 1, Valid: true}, ID: legacyChat.ID,
-	})
-	require.NoError(t, err)
-
 	h := srv.Engine()
 
 	// --- 1. Remaining owner-level compatibility reads stay available (no secrets). ---
@@ -60,8 +50,6 @@ func TestIMConvergence_LegacyProjectIME2EDownline(t *testing.T) {
 		"/api/imbot/channels",
 		"/api/imbot/bots",
 		"/api/imbot/chat-requests",
-		"/api/imbot/pending-chats",
-		"/api/imbot/chats",
 	}
 	for _, path := range compatReads {
 		w := botReq(t, h, http.MethodGet, path, "")
@@ -83,9 +71,9 @@ func TestIMConvergence_LegacyProjectIME2EDownline(t *testing.T) {
 		{http.MethodDelete, base + "/channels/" + itoa(ch.ID), ""},
 		{http.MethodPost, base + "/channels/" + itoa(ch.ID) + "/test", ""},
 		{http.MethodPost, base + "/channels/" + itoa(ch.ID) + "/chats", `{"chat_ext_id":"oc_x"}`},
-		{http.MethodPost, base + "/chats/" + itoa(legacyChat.ID) + "/approve", ""},
-		{http.MethodPatch, base + "/chats/" + itoa(legacyChat.ID), `{"agent_mode":"observe"}`},
-		{http.MethodDelete, base + "/chats/" + itoa(legacyChat.ID), ""},
+		{http.MethodPost, base + "/chats/5/approve", ""},
+		{http.MethodPatch, base + "/chats/5", `{"agent_mode":"observe"}`},
+		{http.MethodDelete, base + "/chats/5", ""},
 		{http.MethodPost, base + "/onboarding", ""},
 		{http.MethodPost, base + "/wechat-link", `{"name":"wx"}`},
 	}
@@ -103,13 +91,10 @@ func TestIMConvergence_LegacyProjectIME2EDownline(t *testing.T) {
 		assert.NotContains(t, w.Body.String(), "cipher-must-not-leak")
 		assert.NotContains(t, w.Body.String(), "wh-must-not-leak")
 	}
-	// The mutation attempts did not modify the legacy channel/chat.
+	// The mutation attempts did not modify the legacy channel.
 	still, err := q.GetIMBotChannel(ctx, ch.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "legacy-owner-ch", still.Name)
-	chatStill, err := q.GetIMBotChat(ctx, legacyChat.ID)
-	require.NoError(t, err)
-	assert.Equal(t, "command", chatStill.AgentMode)
 
 	// --- 3. Legacy owner-level project-routing mutations are retired (410). ---
 	ownerMutations := []struct {
@@ -117,10 +102,12 @@ func TestIMConvergence_LegacyProjectIME2EDownline(t *testing.T) {
 		path   string
 		body   string
 	}{
-		{http.MethodPost, "/api/imbot/chats/" + itoa(legacyChat.ID) + "/approve", `{"project_id":` + itoa(p.ID) + `}`},
-		{http.MethodPost, "/api/imbot/chats/" + itoa(legacyChat.ID) + "/reassign", `{"project_id":` + itoa(p.ID) + `}`},
-		{http.MethodPatch, "/api/imbot/chats/" + itoa(legacyChat.ID), `{"agent_mode":"observe"}`},
-		{http.MethodDelete, "/api/imbot/chats/" + itoa(legacyChat.ID), ""},
+		{http.MethodGet, "/api/imbot/pending-chats", ""},
+		{http.MethodGet, "/api/imbot/chats", ""},
+		{http.MethodPost, "/api/imbot/chats/5/approve", `{"project_id":` + itoa(p.ID) + `}`},
+		{http.MethodPost, "/api/imbot/chats/5/reassign", `{"project_id":` + itoa(p.ID) + `}`},
+		{http.MethodPatch, "/api/imbot/chats/5", `{"agent_mode":"observe"}`},
+		{http.MethodDelete, "/api/imbot/chats/5", ""},
 		{http.MethodPost, "/api/imbot/bots", `{"name":"legacy"}`},
 		{http.MethodPut, "/api/imbot/bots/" + itoa(ch.ID), `{"name":"x"}`},
 		{http.MethodDelete, "/api/imbot/bots/" + itoa(ch.ID), ""},

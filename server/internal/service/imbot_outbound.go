@@ -432,3 +432,42 @@ func (q *IMBotOutboundQueue) audit(ctx context.Context, p preparedOutbound, even
 		slog.Warn("imbot: outbound audit write failed", "bot", p.bot.ID, "type", eventType, "error", err)
 	}
 }
+
+// --- shared outbound retry helpers (used by IMBotOutboundQueue) ---
+
+const (
+	// pushMaxAttempts bounds one message's delivery attempts, including the first.
+	pushMaxAttempts = 3
+
+	// pushRetryBaseDelay is the first backoff, doubled per attempt (1s, 2s).
+	pushRetryBaseDelay = time.Second
+
+	// pushSenderQueue bounds one chat's pending sends.
+	pushSenderQueue = 32
+
+	// pushAttemptTimeout bounds one delivery attempt so a hung platform request
+	// cannot occupy a chat's sender indefinitely.
+	pushAttemptTimeout = 30 * time.Second
+)
+
+// contextWithStop returns a context that expires after timeout OR when stop
+// closes, whichever comes first. The returned cancel must always be called; it
+// also releases the watchdog goroutine. Calling it more than once is safe, as
+// context.CancelFunc requires.
+func contextWithStop(stop <-chan struct{}, timeout time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-stop:
+			cancel()
+		case <-ctx.Done():
+		case <-done:
+		}
+	}()
+	var once sync.Once
+	return ctx, func() {
+		once.Do(func() { close(done) })
+		cancel()
+	}
+}

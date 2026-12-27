@@ -346,7 +346,7 @@ type ListAllMatchingBotChatBindingsForInboundParams struct {
 
 // Every binding (enabled or disabled) matching the channel/chat/thread. Used to
 // decide whether a chat is Bot-managed at all: a disabled binding must block the
-// legacy im_bot_chats fallback rather than silently re-enabling project routing.
+// Bot-first execution and pending-request creation for that chat/thread.
 func (q *Queries) ListAllMatchingBotChatBindingsForInbound(ctx context.Context, arg ListAllMatchingBotChatBindingsForInboundParams) ([]BotChatBinding, error) {
 	rows, err := q.db.QueryContext(ctx, listAllMatchingBotChatBindingsForInbound, arg.ChannelID, arg.ChatExtID, arg.ThreadExtID)
 	if err != nil {

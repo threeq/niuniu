@@ -846,7 +846,6 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/bindings/:bindingId/observe-config", s.botHandler.GetBindingObserveConfig)
 		bots.PUT("/:id/bindings/:bindingId/observe-config", s.botHandler.SetBindingObserveConfig)
 		bots.GET("/:id/observe/messages", s.botHandler.ListObserveMessages)
-		bots.POST("/:id/observe/migrate-legacy", s.botHandler.MigrateLegacyObserve)
 		bots.GET("/:id/tasks", s.botHandler.ListTasks)
 		bots.POST("/:id/tasks", s.botHandler.CreateTask)
 		bots.POST("/:id/tasks/:taskId/start", s.botHandler.StartTask)
@@ -1544,10 +1543,11 @@ func (s *Server) setupRoutes() {
 
 		api.GET("/imbot/bots/:cid/group-message-capability", s.imbotHandler.GetGroupMessageCapability)
 		api.PUT("/imbot/bots/:cid/group-message-capability", s.imbotHandler.SetGroupMessageCapability)
-		// Read-only compatibility: legacy pending/active chat lists. Mutations
-		// (approve→project / reassign / patch / delete) are retired.
-		api.GET("/imbot/pending-chats", s.imbotHandler.ListPendingChatsOwner)
-		api.GET("/imbot/chats", s.imbotHandler.ListActiveChatsOwner)
+		// Legacy owner-level pending/active chat reads are retired together with
+		// the dropped im_bot_chats table (task #44); every legacy project-routing
+		// endpoint returns 410 migration guidance.
+		api.GET("/imbot/pending-chats", s.imbotHandler.LegacyOwnerChatDeprecated)
+		api.GET("/imbot/chats", s.imbotHandler.LegacyOwnerChatDeprecated)
 		api.POST("/imbot/chats/:chatid/approve", s.imbotHandler.LegacyOwnerChatDeprecated)
 		api.POST("/imbot/chats/:chatid/reassign", s.imbotHandler.LegacyOwnerChatDeprecated)
 		api.PATCH("/imbot/chats/:chatid", s.imbotHandler.LegacyOwnerChatDeprecated)

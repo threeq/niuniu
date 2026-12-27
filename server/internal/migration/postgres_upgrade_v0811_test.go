@@ -190,10 +190,11 @@ func TestPostgresUpgradeFromV0811(t *testing.T) {
 	assertScalar(t, db, `SELECT COUNT(*) FROM issues WHERE title = 'legacy-issue'`, 1, "legacy issue")
 	assertScalar(t, db, `SELECT COUNT(*) FROM workspaces WHERE id = 10 AND name = 'legacy-ws'`, 1, "legacy workspace")
 	assertScalar(t, db, `SELECT COUNT(*) FROM im_bot_channels WHERE name = 'legacy-channel'`, 1, "legacy im_bot_channels")
-	assertScalar(t, db, `SELECT COUNT(*) FROM im_bot_chats`, 1, "migrated legacy im_bot_chats cleaned; disabled retained")
-	assertScalar(t, db, `SELECT COUNT(*) FROM im_bot_chats WHERE chat_ext_id = 'oc_legacy_off'`, 1, "disabled legacy chat retained")
-	assertScalar(t, db, `SELECT COUNT(*) FROM im_bot_threads`, 0, "migrated legacy im_bot_threads cleaned")
-	assertScalar(t, db, `SELECT COUNT(*) FROM im_bot_chat_messages`, 0, "migrated legacy im_bot_chat_messages cleaned")
+	for _, table := range []string{"im_bot_chats", "im_bot_threads", "im_bot_chat_messages"} {
+		if tableExists(t, db, table) {
+			t.Errorf("legacy table %s still exists after upgrade/migration", table)
+		}
+	}
 
 	var scope, ownerType string
 	var ownerID int64

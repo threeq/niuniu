@@ -13,13 +13,15 @@ import (
 // TestMigrateIMBotLegacyConvergence covers the full legacy → Bot-first IM data
 // migration (task #28): legacy chats, threads, Agent-employee observe config +
 // observation log, legacy intake flags, allowlist copy, and onboarding token
-// scope normalization. It is idempotent across re-runs and keeps legacy rows.
+// scope normalization and drops the legacy tables after mapping. It is
+// idempotent across re-runs.
 func TestMigrateIMBotLegacyConvergence(t *testing.T) {
 	pgtest.ForEachDriver(t, func(t *testing.T, drv string) {
 		db := openSchemaOnly(t, drv)
 		w := store.Wrap(db)
 		ctx := context.Background()
 		store.Migrate(db)
+		createLegacyIMTables(t, w, drv)
 
 		mustExec(t, w, ctx, `INSERT INTO projects (id, name, owner_type, owner_id) VALUES (1, 'p1', 'user', 42)`)
 		mustExec(t, w, ctx, `INSERT INTO projects (id, name, owner_type, owner_id) VALUES (2, 'p2', 'user', 43)`)
@@ -158,19 +160,12 @@ func TestMigrateIMBotLegacyConvergence(t *testing.T) {
 			t.Fatalf("token scopes = %q/%q, want owner/bot", scope1, scope2)
 		}
 
-		// 7. Migrated legacy rows and their children are cleaned up; Bot-first
-		// data and reused Owner-level channels/bots survive.
-		mustScan(t, w, ctx, `SELECT COUNT(*) FROM im_bot_chats`, nil, &n)
-		if n != 0 {
-			t.Fatalf("im_bot_chats rows = %d, want 0 (migrated chats cleaned)", n)
-		}
-		mustScan(t, w, ctx, `SELECT COUNT(*) FROM im_bot_threads`, nil, &n)
-		if n != 0 {
-			t.Fatalf("im_bot_threads rows = %d, want 0 (migrated threads cleaned)", n)
-		}
-		mustScan(t, w, ctx, `SELECT COUNT(*) FROM im_bot_chat_messages`, nil, &n)
-		if n != 0 {
-			t.Fatalf("im_bot_chat_messages rows = %d, want 0 (migrated messages cleaned)", n)
+		// 7. Legacy tables are dropped after mapping; Bot-first data and reused
+		// Owner-level channels/bots survive.
+		for _, table := range []string{"im_bot_chats", "im_bot_threads", "im_bot_chat_messages"} {
+			if legacyTableExists(t, db, drv, table) {
+				t.Fatalf("legacy table %s still exists after migration", table)
+			}
 		}
 		mustScan(t, w, ctx, `SELECT COUNT(*) FROM im_bot_channels`, nil, &n)
 		if n != 2 {

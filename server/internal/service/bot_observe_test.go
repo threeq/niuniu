@@ -2,7 +2,6 @@ package service_test
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -581,81 +580,6 @@ func TestBotObserve_MultiBotGroupAllObserveBindingsRecord(t *testing.T) {
 		require.Len(t, msgs, 1, "bot %s must record the group message", bot.Name)
 		assert.Equal(t, "multi-1", msgs[0].EventKey)
 	}
-}
-
-func TestBotObserve_LegacyObserveCompatMigrationAndDownline(t *testing.T) {
-	e := newBotBindingTestEnv(t)
-	bot := e.newBot(t, e.owner1, "legacy-target-bot", func(in *service.CreateBotInput) {
-		in.DefaultProjectID = int64Ptr(e.p1.ID)
-	})
-	ch := e.newChannel(t, e.owner1, "legacy-ch")
-	e.ownerActor(t, ch.ID, "u_ok")
-	chat, err := e.q.CreateIMBotChat(e.ctx, store.CreateIMBotChatParams{
-		ChannelID: ch.ID, ChatExtID: "oc_legacy", ChatName: "旧项目群", Status: "active",
-	})
-	require.NoError(t, err)
-	_, err = e.q.ApproveIMBotChatToProject(e.ctx, store.ApproveIMBotChatToProjectParams{
-		ProjectID: sql.NullInt64{Int64: e.p1.ID, Valid: true},
-		PairedBy:  sql.NullInt64{Int64: 1, Valid: true},
-		ID:        chat.ID,
-	})
-	require.NoError(t, err)
-	_, err = e.q.UpdateIMBotChatAgentMode(e.ctx, store.UpdateIMBotChatAgentModeParams{AgentMode: service.AgentModeObserve, ID: chat.ID})
-	require.NoError(t, err)
-	_, err = e.q.UpdateIMBotChatIntakeMode(e.ctx, store.UpdateIMBotChatIntakeModeParams{IntakeMode: service.IntakeModeAuto, ID: chat.ID})
-	require.NoError(t, err)
-
-	// Legacy mapping: observe + auto -> observe + proactive enabled.
-	legacy := store.ImBotChat{ID: chat.ID, ChannelID: ch.ID, ProjectID: sql.NullInt64{Int64: e.p1.ID, Valid: true}, ChatExtID: chat.ChatExtID, AgentMode: service.AgentModeObserve, IntakeMode: service.IntakeModeAuto}
-	mapped := service.MapLegacyObserveConfig(legacy)
-	assert.True(t, mapped.ShouldObserve)
-	assert.True(t, mapped.ProactiveEnabled)
-	assert.Equal(t, service.BotObserveRespondModeTask, mapped.RespondMode)
-	hint := service.LegacyObserveCompatHint(legacy)
-	assert.True(t, hint["deprecated"].(bool))
-
-	report, err := e.svc.MigrateLegacyObserveChats(e.ctx, e.owner1, &bot.ID)
-	require.NoError(t, err)
-	require.Len(t, report.Items, 1)
-	item := report.Items[0]
-	assert.True(t, item.CreatedBinding)
-	assert.True(t, item.Proactive)
-	assert.Equal(t, bot.ID, item.BotID)
-	assert.Equal(t, e.p1.ID, *item.ProjectID)
-
-	// Binding exists with purpose observe + default project + migrated config.
-	bindings, err := e.svc.ListBotChatBindings(e.ctx, e.owner1, bot.ID)
-	require.NoError(t, err)
-	require.Len(t, bindings, 1)
-	assert.Equal(t, service.BotChatBindingPurposeObserve, bindings[0].Purpose)
-	assert.Equal(t, e.p1.ID, bindings[0].DefaultProjectID.Int64)
-	cfg, err := e.svc.GetBotObserveConfig(e.ctx, e.owner1, bot.ID, bindings[0].ID)
-	require.NoError(t, err)
-	assert.True(t, cfg.ProactiveEnabled)
-	assert.True(t, cfg.RecordMemory)
-
-	// Idempotent: second run reuses the same binding and does not create another.
-	report, err = e.svc.MigrateLegacyObserveChats(e.ctx, e.owner1, &bot.ID)
-	require.NoError(t, err)
-	require.Len(t, report.Items, 1)
-	assert.False(t, report.Items[0].CreatedBinding)
-
-	// Legacy data preserved.
-	feeds, err := e.q.GetIMBotChat(e.ctx, chat.ID)
-	require.NoError(t, err)
-	assert.Equal(t, service.AgentModeObserve, feeds.AgentMode)
-
-	// Legacy employee loop is offline for migrated chats.
-	assert.True(t, e.svc.HasObserveBindingForLegacyChat(e.ctx, ch.ID, "oc_legacy"))
-
-	// Inbound now flows through the Bot observe pipeline: mention creates a Bot
-	// task (not a legacy project issue/workspace route).
-	e.imbot.HandleInbound(e.ctx, observeGroupEvent(ch.ID, "oc_legacy", "legacy-1", "u_ok", "请处理这个旧群任务", true))
-	tasks, err := e.svc.ListBotTasks(e.ctx, e.owner1, bot.ID, service.BotTaskListFilter{})
-	require.NoError(t, err)
-	require.Len(t, tasks, 1)
-	assert.Equal(t, e.p1.ID, tasks[0].ProjectID.Int64)
-	assert.Contains(t, tasks[0].Metadata, `"observe":true`)
 }
 
 func TestBotObserve_ProactiveOutcomeCanWriteUntrustedBotMemory(t *testing.T) {

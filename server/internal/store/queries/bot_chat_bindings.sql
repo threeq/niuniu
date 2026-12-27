@@ -113,7 +113,7 @@ DELETE FROM bot_chat_bindings WHERE id = ? AND bot_id = ?;
 -- name: ListAllMatchingBotChatBindingsForInbound :many
 -- Every binding (enabled or disabled) matching the channel/chat/thread. Used to
 -- decide whether a chat is Bot-managed at all: a disabled binding must block the
--- legacy im_bot_chats fallback rather than silently re-enabling project routing.
+-- Bot-first execution and pending-request creation for that chat/thread.
 SELECT bcb.* FROM bot_chat_bindings bcb
 JOIN bots b ON b.id = bcb.bot_id
 JOIN im_bot_channels c ON c.id = bcb.channel_id

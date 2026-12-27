@@ -1919,8 +1919,8 @@ CREATE INDEX IF NOT EXISTS idx_workspace_kbs_kb ON workspace_kbs(kb_id);
 -- ============================================================
 -- IM Bot remote channels (Epic #555). im_bot_channels is owner-level: a bot is
 -- owned by an (owner_type, owner_id) and belongs to no project. Child tables
--- scope via project_id (im_bot_chats routing target) or via channel_id ->
--- channel -> owner. Credentials never live here: im_bot_channels stores only an
+-- scope via channel_id -> channel -> owner (Bot bindings/requests reference
+-- channels and external chat ids). Credentials never live here: im_bot_channels stores only an
 -- AES-GCM ciphertext (credential_enc) decrypted solely in the service layer;
 -- DTOs never carry plaintext.
 -- ============================================================
@@ -1956,53 +1956,6 @@ CREATE TABLE IF NOT EXISTS im_bot_channels (
 -- INDEX in schema files for a migration-added column).
 CREATE INDEX IF NOT EXISTS idx_im_bot_channels_status_mode ON im_bot_channels(status, connection_mode);
 
--- im_bot_chats: a paired chat (group / DM) admission record under a channel.
--- Only status='active' chats may drive the project's agents; strangers land as
--- 'pending' awaiting an admin approval.
-CREATE TABLE IF NOT EXISTS im_bot_chats (
-    id              BIGSERIAL PRIMARY KEY,
-    channel_id      BIGINT NOT NULL REFERENCES im_bot_channels(id) ON DELETE CASCADE,
-    project_id      BIGINT REFERENCES projects(id) ON DELETE CASCADE,
-    chat_ext_id     TEXT NOT NULL,
-    chat_name       TEXT NOT NULL DEFAULT '',
-    bind_mode       TEXT NOT NULL DEFAULT 'project' CHECK (bind_mode IN ('project','workspace')),
-    -- agent_mode (issue #664, Agent 员工分身) governs how much initiative the bot
-    -- takes in this chat:
-    --   'command'  — only act when addressed (@mention / DM / slash command). Default.
-    --   'observe'  — additionally log all chatter and periodically analyze it,
-    --                proactively reporting or starting work.
-    -- Deliberately NO CHECK constraint: this column is retrofitted onto existing
-    -- DBs by addColumnIfNotExists, which cannot add a CHECK, so declaring one here
-    -- would make fresh and upgraded schemas diverge. Validated in the service layer
-    -- (normalizeAgentMode) instead.
-    agent_mode      TEXT NOT NULL DEFAULT 'command',
-    -- intake_mode (design 2026-11-03 §6.9): inherit | off | observe (default) | auto.
-    -- No CHECK for the same retrofit reason as agent_mode; validated in the
-    -- service layer (normalizeIntakeMode).
-    intake_mode     TEXT NOT NULL DEFAULT 'respond',
-    pinned_issue_id BIGINT,
-    active_issue_id BIGINT,
-    status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','active','disabled')),
-    paired_by       BIGINT,
-    allowlist       TEXT NOT NULL DEFAULT '[]',
-    created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(channel_id, chat_ext_id)
-);
-CREATE INDEX IF NOT EXISTS idx_im_bot_chats_channel ON im_bot_chats(channel_id);
-
--- im_bot_threads: second-layer thread<->issue mapping (threaded channels).
-CREATE TABLE IF NOT EXISTS im_bot_threads (
-    id            BIGSERIAL PRIMARY KEY,
-    chat_id       BIGINT NOT NULL REFERENCES im_bot_chats(id) ON DELETE CASCADE,
-    thread_ext_id TEXT NOT NULL,
-    issue_id      BIGINT NOT NULL,
-    workspace_id  BIGINT NOT NULL,
-    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(chat_id, thread_ext_id)
-);
-CREATE INDEX IF NOT EXISTS idx_im_bot_threads_chat ON im_bot_threads(chat_id);
-
 -- im_bot_inbox: idempotent dedupe of processed inbound event ids (platforms
 -- re-deliver). Prevents building duplicate tasks on redelivery.
 CREATE TABLE IF NOT EXISTS im_bot_inbox (
@@ -2012,34 +1965,6 @@ CREATE TABLE IF NOT EXISTS im_bot_inbox (
     created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(channel_id, event_ext_id)
 );
-
--- im_bot_chat_messages: the Agent employee's observation log (issue #664). Every
--- inbound chat message is appended here — including the ambient chatter the bot
--- was NOT addressed in — so a periodic analysis can read what the team has been
--- discussing and proactively surface work. This is a ROLLING window, not an
--- archive: TrimIMBotChatMessages prunes each chat back to the newest N rows.
---
--- analyzed_at NULL marks a message the proactive analyzer has not yet considered;
--- it is stamped once a batch is analyzed so the same chatter is never re-analyzed
--- (which would repeat the same suggestion every tick).
-CREATE TABLE IF NOT EXISTS im_bot_chat_messages (
-    id            BIGSERIAL PRIMARY KEY,
-    chat_id       BIGINT NOT NULL REFERENCES im_bot_chats(id) ON DELETE CASCADE,
-    actor_ext_id  TEXT NOT NULL DEFAULT '',
-    actor_name    TEXT NOT NULL DEFAULT '',
-    text          TEXT NOT NULL DEFAULT '',
-    -- addressed: 1 when the message was aimed at the bot (@mention / DM / slash
-    -- command), 0 for chatter merely observed. Kept as INTEGER for dual-driver
-    -- parity (see the boolean convention across this schema).
-    addressed     INTEGER NOT NULL DEFAULT 0,
-    -- attachments: JSON array of the message's attachment METADATA (kind + name),
-    -- never the bytes (issue #679). See the SQLite schema for why metadata rather
-    -- than a resource key.
-    attachments   TEXT NOT NULL DEFAULT '[]',
-    analyzed_at   TIMESTAMP,
-    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX IF NOT EXISTS idx_im_bot_chat_messages_chat ON im_bot_chat_messages(chat_id, id);
 
 -- im_bot_onboarding_tokens: one-time credential-entry token for IM Bot AI
 -- onboarding. A short-lived token lets an admin hand off bot credential setup

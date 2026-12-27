@@ -1,179 +1,19 @@
 package service
 
 import (
-	"context"
 	"encoding/json"
 	"log/slog"
 	"strings"
 
 	"github.com/niuniu-dev/niuniu/internal/imbot"
-	"github.com/niuniu-dev/niuniu/internal/store"
 )
 
-// This file implements the "Agent 员工分身" observation layer (issue #664): the bot
-// sits in a chat like a colleague, keeps a rolling record of what is said, and
-// only takes over the conversation when it is actually addressed. The proactive
-// half — periodically reading that record and volunteering work — lives in
-// imbot_employee.go.
-//
-// Two modes per chat (im_bot_chats.agent_mode):
-//
-//	command  (default) — behave exactly as before: every message routed to the
-//	                     project. Backwards-compatible for existing chats.
-//	observe            — record everything; only ACT on a message that addresses
-//	                     the bot (@mention / DM / slash command / #id). Ambient
-//	                     chatter is logged for later analysis, never dispatched.
-//
-// The distinction matters because a bot in a busy group otherwise spawns a task
-// for every overheard sentence.
-
-const (
-	// AgentModeCommand only acts when addressed and keeps no transcript.
-	AgentModeCommand = "command"
-	// AgentModeObserve records all chatter and analyzes it periodically.
-	AgentModeObserve = "observe"
-)
-
-// Intake modes for a single chat (design 2026-11-03 §6.9). Distinct from
-// agent_mode: agent_mode decides whether the bot analyzes chatter at all, while
-// intake_mode decides whether observed work may become a task.
-const (
-	// IntakeModeRespond: only explicit requests create or continue a task;
-	// ambient messages are ignored and no background analysis runs.
-	IntakeModeRespond = "respond"
-	// Legacy values kept for un-migrated rows; reads map them onto respond/auto.
-	IntakeModeOff     = "off"
-	IntakeModeObserve = "observe"
-	// IntakeModeAuto: explicit requests run, ambient messages run inside a
-	// matching rule and the daily cap, and unmatched ones become suggestions.
-	IntakeModeAuto = "auto"
-	// IntakeModeInherit: follow the project's im_bot source setting. Stored as an
-	// explicit value rather than NULL because the migration-added column is NOT
-	// NULL on existing databases and SQLite cannot drop that constraint.
-	IntakeModeInherit = "inherit"
-)
-
-// normalizeIntakeMode validates an intake_mode value from the API or the DB.
-// The model is two modes; legacy values map onto them (off/inherit → respond,
-// observe → auto, because suggest-only now lives inside auto). Anything
-// unrecognized degrades to respond — it never starts work on its own.
-func normalizeIntakeMode(mode string) string {
-	switch strings.TrimSpace(mode) {
-	case IntakeModeAuto, IntakeModeObserve:
-		return IntakeModeAuto
-	case IntakeModeRespond, IntakeModeOff, IntakeModeInherit:
-		return IntakeModeRespond
-	default:
-		return IntakeModeRespond
-	}
-}
-
-// observeTranscriptKeep bounds a chat's rolling transcript. Big enough that a
-// periodic analysis sees the real shape of a discussion, small enough that a busy
-// group cannot grow the table without bound (the log is an analysis window, not
-// an archive).
-const observeTranscriptKeep = 300
-
-// normalizeAgentMode validates an agent_mode value coming from the API or the DB.
-// Anything unrecognized (including the empty string on a row written before the
-// column existed) degrades to AgentModeCommand — the conservative mode that never
-// acts unbidden.
-func normalizeAgentMode(mode string) string {
-	if strings.TrimSpace(mode) == AgentModeObserve {
-		return AgentModeObserve
-	}
-	return AgentModeCommand
-}
-
-// addressedToBot reports whether an inbound message is aimed AT the bot rather
-// than being chatter the bot merely overheard. True when any of:
-//
-//   - the chat is not a group (a DM is by definition addressed to the bot);
-//   - the platform reported the bot was @-mentioned (adapters set ev.Mentioned
-//     while stripping their own mention syntax);
-//   - the text opens with an explicit control token — a slash command or the
-//     `#<id>` conversation switch — which no one types by accident.
-//
-// It is the gate that makes observe mode usable: everything else is recorded and
-// left for the periodic analysis instead of spawning a task per sentence.
-//
-// NOTE: this covers only the message itself. A message inside an already-bound
-// conversation is addressed by CONTEXT rather than by syntax — see
-// conversationallyAddressed, which the caller ORs in.
-func addressedToBot(ev imbot.InboundEvent, text string) bool {
-	if !ev.IsGroup {
-		return true
-	}
-	if ev.Mentioned {
-		return true
-	}
-	t := strings.TrimSpace(text)
-	return strings.HasPrefix(t, "/") || strings.HasPrefix(t, "#")
-}
-
-// conversationallyAddressed reports whether the chat context — rather than the
-// message's own wording — already dedicates this message to the bot:
-//
-//   - a workspace-pinned chat (bind_mode=workspace) exists solely to drive one
-//     task, so everything said there is for the bot;
-//   - a message inside a thread already bound to an issue is a follow-up in a
-//     conversation the user deliberately started with the bot.
-//
-// Without this, observe mode would silently swallow every follow-up that did not
-// re-@-mention the bot, breaking a thread conversation mid-way — the user would
-// see the first message answered and the rest ignored.
-func (s *IMBotService) conversationallyAddressed(ctx context.Context, chat store.ImBotChat, threadExtID string) bool {
-	if chat.BindMode == "workspace" && chat.PinnedIssueID.Valid {
-		return true
-	}
-	if threadExtID == "" {
-		return false
-	}
-	_, err := s.q.GetIMBotThreadByExt(ctx, store.GetIMBotThreadByExtParams{
-		ChatID: chat.ID, ThreadExtID: threadExtID,
-	})
-	return err == nil
-}
-
-// recordObservation appends one inbound message to the chat's rolling transcript
-// and trims the log back to observeTranscriptKeep. Best-effort: a write failure is
-// logged and never blocks routing or delivery — losing an observation degrades
-// the next analysis, while failing the message would break the chat.
-//
-// Called only for observe-mode chats; a command-mode chat keeps no transcript, so
-// enabling the feature costs nothing for chats that never opted in.
-//
-// Attachment METADATA is recorded alongside the text (issue #679) so a discussion
-// held around a screenshot is not analyzed as if the screenshot were not there.
-// Only kind + name: the bytes stay where they are, and platform resource keys are
-// deliberately NOT stored because they expire — a key that rots between
-// observation and the next sweep would be worse than not having it.
-func (s *IMBotService) recordObservation(ctx context.Context, chat store.ImBotChat, ev imbot.InboundEvent, text string, addressed bool) {
-	flag := int64(0)
-	if addressed {
-		flag = 1
-	}
-	if _, err := s.q.CreateIMBotChatMessage(ctx, store.CreateIMBotChatMessageParams{
-		ChatID:      chat.ID,
-		ActorExtID:  ev.ActorExtID,
-		ActorName:   ev.ActorName,
-		Text:        clipDetail(text, observeMessageMaxRunes),
-		Addressed:   flag,
-		Attachments: encodeObservedAttachments(ev.Attachments),
-	}); err != nil {
-		slog.Warn("imbot: record observation failed", "chat", chat.ID, "error", err)
-		return
-	}
-	if err := s.q.TrimIMBotChatMessages(ctx, store.TrimIMBotChatMessagesParams{
-		ChatID: chat.ID, Keep: observeTranscriptKeep,
-	}); err != nil {
-		slog.Warn("imbot: trim transcript failed", "chat", chat.ID, "error", err)
-	}
-}
+// Shared transcript/attachment helpers used by the Bot-first observe pipeline
+// (imbot_bot_observe.go / bot_observe.go). The legacy Agent-employee transcript
+// storage was removed with the legacy IM tables (task #44).
 
 // observedAttachment is the transcript's record of one file shared in a chat:
-// what kind of thing it was and what it was called. No resource key, no bytes —
-// see recordObservation.
+// what kind of thing it was and what it was called. No resource key, no bytes.
 type observedAttachment struct {
 	Kind string `json:"kind"`
 	Name string `json:"name"`
@@ -191,8 +31,8 @@ const observedAttachmentsMax = 8
 const observedAttachmentNameMaxRunes = 64
 
 // encodeObservedAttachments renders inbound attachments as the JSON stored on the
-// transcript row. Returns "[]" for a message with no attachments, so the column is
-// always valid JSON and readers never special-case empty.
+// observe message row. Returns "[]" for a message with no attachments, so the
+// column is always valid JSON and readers never special-case empty.
 //
 // Names are sanitized HERE rather than at render time: the stored row is what a
 // later analysis reads, and sanitizing on the way in means a hostile name cannot
@@ -220,9 +60,9 @@ func encodeObservedAttachments(atts []imbot.InboundAttachment) string {
 	return string(b)
 }
 
-// decodeObservedAttachments parses a transcript row's attachment JSON. A malformed
+// decodeObservedAttachments parses an observe row's attachment JSON. A malformed
 // or empty value yields no attachments rather than an error: the transcript is an
-// analysis input, and one unreadable row must not stop a sweep.
+// analysis input, and one unreadable row must not stop rendering.
 func decodeObservedAttachments(raw string) []observedAttachment {
 	s := strings.TrimSpace(raw)
 	if s == "" || s == "[]" || s == "null" {
@@ -273,7 +113,73 @@ func sanitizeAttachmentName(name string) string {
 	return clipDetail(n, observedAttachmentNameMaxRunes)
 }
 
-// observeMessageMaxRunes caps one stored message. A pasted log or stack trace
-// would otherwise dominate the analysis prompt (and the table) without adding
-// signal about what the team is discussing.
-const observeMessageMaxRunes = 1000
+// renderAttachmentAnnotation describes a message's attachments in one bracketed
+// clause, e.g. "[发了图片 login-500.png]" or "[发了2个文件]". Returns "" when the
+// message carried none.
+//
+// Deliberately colon-free: ": " is what separates a speaker from their words on
+// every transcript line, so keeping it out of the annotation preserves the simple
+// invariant that one line contains exactly one of them.
+func renderAttachmentAnnotation(atts []observedAttachment) string {
+	if len(atts) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(atts))
+	for _, a := range atts {
+		label := attachmentKindLabel(a.Kind)
+		if a.Name != "" {
+			parts = append(parts, label+" "+a.Name)
+			continue
+		}
+		parts = append(parts, label)
+	}
+	return "[发了" + strings.Join(parts, "、") + "]"
+}
+
+// attachmentKindLabel names an attachment kind in the transcript's language.
+func attachmentKindLabel(kind string) string {
+	switch kind {
+	case "image":
+		return "图片"
+	case "audio":
+		return "语音"
+	case "video":
+		return "视频"
+	default:
+		return "文件"
+	}
+}
+
+// addressedMarker is appended by US to a transcript line whose message genuinely
+// addressed the bot. Because it signals "a human already asked for this", a display
+// name must never be able to contain it — sanitizeSpeakerName strips it.
+const addressedMarker = "（已直接向牛牛提出，已处理）"
+
+// sanitizeSpeakerName reduces an attacker-controlled display name to something
+// safe to use as a transcript speaker label: collapsed to one line, stripped of
+// the ":" turn separator and the addressed/authorized marker, and length-capped so
+// a pathological name cannot crowd out the actual conversation. Returns "" when
+// nothing usable remains, so the caller falls back to a generated pseudonym.
+func sanitizeSpeakerName(name string) string {
+	n := oneLine(name)
+	n = strings.ReplaceAll(n, addressedMarker, "")
+	// Both the ASCII and fullwidth colon read as a speaker separator to the model.
+	n = strings.ReplaceAll(n, ":", " ")
+	n = strings.ReplaceAll(n, "：", " ")
+	n = oneLine(n)
+	return clipDetail(n, speakerNameMaxRunes)
+}
+
+// speakerNameMaxRunes caps one speaker label.
+const speakerNameMaxRunes = 32
+
+// clipTranscript caps s to max runes, keeping the NEWEST content (the tail) — a
+// clipped context should reflect what was said most recently, not what scrolled
+// past first.
+func clipTranscript(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return "…（较早内容已省略）\n" + string(r[len(r)-max:])
+}
