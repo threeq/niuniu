@@ -66,6 +66,13 @@ type BotIMOrigin struct {
 	ReplyPolicy       string `json:"reply_policy,omitempty"`
 	EventID           string `json:"event_id,omitempty"`
 	SourceRef         string `json:"source_ref,omitempty"`
+	// Delegated marks a task created by an IM-triggered main conversation
+	// (as opposed to a task created directly from an IM task binding). The
+	// main conversation is the sole IM speaker for delegated tasks: its result
+	// is fed back into the main conversation instead of being pushed to the
+	// IM origin directly.
+	Delegated       bool  `json:"delegated,omitempty"`
+	MainWorkspaceID int64 `json:"main_workspace_id,omitempty"`
 }
 
 // HasTarget reports whether the origin names a usable chat/channel.
@@ -236,7 +243,10 @@ func (s *IMBotService) resolveTaskReplyPolicy(ctx context.Context, owner OwnerRe
 // using an "im-origin:" encoded payload so a restart between delivery and the
 // agent's reply still routes the reply back to the original chat.
 
-const imOriginSourceRefPrefix = "im:origin:"
+const (
+	imOriginSourceRefPrefix = "im:origin:"
+	imOriginQueueRefPrefix  = "im:queue:"
+)
 
 func encodeIMOriginRef(o BotIMOrigin) (string, error) {
 	// Keep the ref safely under maxBotAssetSourceRefLen (512) by trimming the
@@ -275,14 +285,127 @@ func decodeIMOriginRef(ref string) (BotIMOrigin, bool) {
 	if err := json.Unmarshal(raw, &o); err != nil || !o.HasTarget() {
 		return BotIMOrigin{}, false
 	}
+	o.ReplyPolicy = NormalizeBotReplyPolicy(o.ReplyPolicy)
 	return o, true
 }
 
-func (s *IMBotService) persistPendingMainOrigin(ctx context.Context, wsID int64, origin BotIMOrigin) {
-	if s == nil || s.db == nil || wsID <= 0 {
+// compactIMOrigin shrinks a queued origin's JSON keys so a multi-origin FIFO
+// usually still fits in the bounded provenance ref.
+type compactIMOrigin struct {
+	ChannelID         int64  `json:"c"`
+	ChannelType       string `json:"t,omitempty"`
+	ChatID            string `json:"h"`
+	ThreadID          string `json:"r,omitempty"`
+	ExternalMessageID string `json:"m,omitempty"`
+	BindingID         int64  `json:"b,omitempty"`
+	SenderID          string `json:"s,omitempty"`
+	SenderName        string `json:"n,omitempty"`
+	ReplyPolicy       string `json:"p,omitempty"`
+	EventID           string `json:"e,omitempty"`
+	SourceRef         string `json:"f,omitempty"`
+	Delegated         bool   `json:"d,omitempty"`
+	MainWorkspaceID   int64  `json:"w,omitempty"`
+}
+
+func compactIMOrigins(origins []BotIMOrigin) []compactIMOrigin {
+	out := make([]compactIMOrigin, len(origins))
+	for i, o := range origins {
+		out[i] = compactIMOrigin{
+			ChannelID: o.ChannelID, ChannelType: o.ChannelType, ChatID: o.ChatID,
+			ThreadID: o.ThreadID, ExternalMessageID: o.ExternalMessageID,
+			BindingID: o.BindingID, SenderID: o.SenderID, SenderName: o.SenderName,
+			ReplyPolicy: o.ReplyPolicy, EventID: o.EventID, SourceRef: o.SourceRef,
+			Delegated: o.Delegated, MainWorkspaceID: o.MainWorkspaceID,
+		}
+	}
+	return out
+}
+
+func expandIMOrigins(list []compactIMOrigin) []BotIMOrigin {
+	out := make([]BotIMOrigin, 0, len(list))
+	for _, c := range list {
+		o := BotIMOrigin{
+			ChannelID: c.ChannelID, ChannelType: c.ChannelType, ChatID: c.ChatID,
+			ThreadID: c.ThreadID, ExternalMessageID: c.ExternalMessageID,
+			BindingID: c.BindingID, SenderID: c.SenderID, SenderName: c.SenderName,
+			ReplyPolicy: NormalizeBotReplyPolicy(c.ReplyPolicy), EventID: c.EventID,
+			SourceRef: c.SourceRef, Delegated: c.Delegated, MainWorkspaceID: c.MainWorkspaceID,
+		}
+		if o.HasTarget() {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// encodeIMOriginQueueRef serializes a pending-origin FIFO for restart
+// recovery. A single origin keeps the historical "im:origin:" shape; multiple
+// origins use a compact "im:queue:" array and fall back to stripping cosmetic
+// fields (then to the newest origin) so the provenance ref stays bounded.
+func encodeIMOriginQueueRef(origins []BotIMOrigin) (string, error) {
+	if len(origins) == 0 {
+		return "", nil
+	}
+	if len(origins) == 1 {
+		return encodeIMOriginRef(origins[0])
+	}
+	encodeList := func(list []BotIMOrigin) (string, error) {
+		b, err := json.Marshal(compactIMOrigins(list))
+		if err != nil {
+			return "", err
+		}
+		return imOriginQueueRefPrefix + base64.RawURLEncoding.EncodeToString(b), nil
+	}
+	ref, err := encodeList(origins)
+	if err != nil {
+		return "", err
+	}
+	if len(ref) <= maxBotAssetSourceRefLen {
+		return ref, nil
+	}
+	trimmed := make([]BotIMOrigin, len(origins))
+	for i, o := range origins {
+		o.SenderName, o.SourceRef = "", ""
+		trimmed[i] = o
+	}
+	ref, err = encodeList(trimmed)
+	if err != nil {
+		return "", err
+	}
+	if len(ref) <= maxBotAssetSourceRefLen {
+		return ref, nil
+	}
+	return encodeIMOriginRef(origins[len(origins)-1])
+}
+
+// decodeIMOriginQueueRef decodes either a single-origin or FIFO ref.
+func decodeIMOriginQueueRef(ref string) []BotIMOrigin {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return nil
+	}
+	if strings.HasPrefix(ref, imOriginQueueRefPrefix) {
+		raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(ref, imOriginQueueRefPrefix))
+		if err != nil {
+			return nil
+		}
+		var list []compactIMOrigin
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil
+		}
+		return expandIMOrigins(list)
+	}
+	if o, ok := decodeIMOriginRef(ref); ok {
+		return []BotIMOrigin{o}
+	}
+	return nil
+}
+
+func (s *IMBotService) persistPendingMainOriginQueue(ctx context.Context, wsID int64, origins []BotIMOrigin) {
+	if s == nil || s.db == nil || wsID <= 0 || len(origins) == 0 {
 		return
 	}
-	ref, err := encodeIMOriginRef(origin)
+	ref, err := encodeIMOriginQueueRef(origins)
 	if err != nil {
 		slog.Warn("imbot: encode main origin failed", "workspace", wsID, "error", err)
 		return
@@ -320,14 +443,24 @@ func (s *IMBotService) loadPendingMainOrigin(ctx context.Context, wsID int64) (B
 // creation (a task created from an IM-triggered main conversation inherits the
 // origin).
 func loadPendingIMOrigin(ctx context.Context, db *store.DB, wsID int64) (BotIMOrigin, bool) {
-	if db == nil || wsID <= 0 {
+	queue := loadPendingIMOriginQueue(ctx, db, wsID)
+	if len(queue) == 0 {
 		return BotIMOrigin{}, false
+	}
+	return queue[0], true
+}
+
+// loadPendingIMOriginQueue returns the persisted pending-origin FIFO for a
+// workspace (oldest first).
+func loadPendingIMOriginQueue(ctx context.Context, db *store.DB, wsID int64) []BotIMOrigin {
+	if db == nil || wsID <= 0 {
+		return nil
 	}
 	_, ref, found, err := getBotWorkspaceProvenance(ctx, db, wsID)
 	if err != nil || !found {
-		return BotIMOrigin{}, false
+		return nil
 	}
-	return decodeIMOriginRef(strings.TrimSpace(ref))
+	return decodeIMOriginQueueRef(ref)
 }
 
 // parseWorkspaceSourceRef extracts the workspace id from a "workspace:<id>"
@@ -345,17 +478,25 @@ func parseWorkspaceSourceRef(ref string) (int64, bool) {
 }
 
 // pushMainOrigin records a new pending origin for the Bot's main workspace.
+// The FIFO preserves delivery order across multiple chats/messages; after a
+// restart it is recovered from the persisted provenance ref before appending
+// so a new message/feedback never overwrites an older pending origin.
 func (s *IMBotService) pushMainOrigin(ctx context.Context, wsID int64, origin BotIMOrigin) {
 	if s == nil || wsID <= 0 || !origin.HasTarget() {
 		return
 	}
 	s.originMu.Lock()
+	defer s.originMu.Unlock()
 	if s.originQueues == nil {
 		s.originQueues = map[int64][]BotIMOrigin{}
 	}
+	if _, ok := s.originQueues[wsID]; !ok {
+		if persisted := loadPendingIMOriginQueue(ctx, s.db, wsID); len(persisted) > 0 {
+			s.originQueues[wsID] = persisted
+		}
+	}
 	s.originQueues[wsID] = append(s.originQueues[wsID], origin)
-	s.originMu.Unlock()
-	s.persistPendingMainOrigin(ctx, wsID, origin)
+	s.persistPendingMainOriginQueue(ctx, wsID, s.originQueues[wsID])
 }
 
 // popPendingMainOrigin returns the oldest pending origin for a workspace.
@@ -366,40 +507,59 @@ func (s *IMBotService) popPendingMainOrigin(ctx context.Context, wsID int64, con
 		return BotIMOrigin{}, false
 	}
 	s.originMu.Lock()
-	q := s.originQueues[wsID]
-	if len(q) > 0 {
-		origin := q[0]
-		var next *BotIMOrigin
-		if consume {
-			q = q[1:]
-			if len(q) == 0 {
-				delete(s.originQueues, wsID)
-			} else {
-				s.originQueues[wsID] = q
-				n := q[0]
-				next = &n
-			}
-		}
-		s.originMu.Unlock()
-		if consume {
-			if next != nil {
-				s.persistPendingMainOrigin(ctx, wsID, *next)
-			} else {
-				s.clearPendingMainOrigin(ctx, wsID, origin)
-			}
-		}
-		return origin, true
+	defer s.originMu.Unlock()
+	if s.originQueues == nil {
+		s.originQueues = map[int64][]BotIMOrigin{}
 	}
-	s.originMu.Unlock()
-
-	origin, ok := s.loadPendingMainOrigin(ctx, wsID)
+	q, ok := s.originQueues[wsID]
 	if !ok {
+		q = loadPendingIMOriginQueue(ctx, s.db, wsID)
+		if len(q) > 0 {
+			s.originQueues[wsID] = q
+		}
+	}
+	if len(q) == 0 {
 		return BotIMOrigin{}, false
 	}
+	origin := q[0]
 	if consume {
-		s.clearPendingMainOrigin(ctx, wsID, origin)
+		q = q[1:]
+		if len(q) == 0 {
+			delete(s.originQueues, wsID)
+			s.clearPendingMainOrigin(ctx, wsID, origin)
+		} else {
+			s.originQueues[wsID] = q
+			s.persistPendingMainOriginQueue(ctx, wsID, q)
+		}
 	}
 	return origin, true
+}
+
+// removePendingMainOriginEntry rolls back one just-pushed origin (used when
+// feedback delivery to the main workspace fails) without disturbing older or
+// newer pending origins.
+func (s *IMBotService) removePendingMainOriginEntry(ctx context.Context, wsID int64, origin BotIMOrigin) {
+	if s == nil || wsID <= 0 {
+		return
+	}
+	s.originMu.Lock()
+	defer s.originMu.Unlock()
+	q := s.originQueues[wsID]
+	for i := len(q) - 1; i >= 0; i-- {
+		if q[i].ChannelID == origin.ChannelID && q[i].ChatID == origin.ChatID &&
+			q[i].ThreadID == origin.ThreadID && q[i].BindingID == origin.BindingID &&
+			q[i].ExternalMessageID == origin.ExternalMessageID && q[i].EventID == origin.EventID {
+			q = append(q[:i], q[i+1:]...)
+			if len(q) == 0 {
+				delete(s.originQueues, wsID)
+				s.clearPendingMainOrigin(ctx, wsID, origin)
+			} else {
+				s.originQueues[wsID] = q
+				s.persistPendingMainOriginQueue(ctx, wsID, q)
+			}
+			return
+		}
+	}
 }
 
 // resolveOriginTarget re-verifies that an origin still maps to an enabled

@@ -298,7 +298,7 @@ func recordBotWorkspaceOriginBinding(ctx context.Context, db *store.DB, workspac
 	// carries the binding id, and losing it would break reply anchoring and task
 	// origin inheritance.
 	if _, ref, found, err := getBotWorkspaceProvenance(ctx, db, workspaceID); err == nil && found {
-		if _, ok := decodeIMOriginRef(strings.TrimSpace(ref)); ok {
+		if len(decodeIMOriginQueueRef(ref)) > 0 {
 			return nil
 		}
 	}
@@ -340,8 +340,8 @@ func (s *IMBotService) resolveBotIMOriginBinding(ctx context.Context, owner Owne
 				if id, err := strconv.ParseInt(strings.TrimPrefix(ref, botIMOriginBindingRefPrefix), 10, 64); err == nil && id > 0 {
 					bindingID = id
 				}
-			} else if origin, ok := decodeIMOriginRef(ref); ok && origin.BindingID > 0 {
-				bindingID = origin.BindingID
+			} else if origins := decodeIMOriginQueueRef(ref); len(origins) > 0 && origins[0].BindingID > 0 {
+				bindingID = origins[0].BindingID
 			}
 		}
 	}
