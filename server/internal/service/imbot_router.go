@@ -14,8 +14,10 @@ import (
 )
 
 // Bot-first inbound routing (task #23): every inbound IM event resolves through
-// the channel's Bot chat bindings first (main/task/observe/notify), with the
-// legacy project-level im_bot_chats path kept only as a guarded fallback.
+// the channel's Bot chat bindings first (main/task/observe/notify). The legacy
+// project-level im_bot_chats fallback was removed once migrated legacy rows are
+// cleaned up at startup (task #44); unbound chats now always become pending Bot
+// chat requests.
 
 const (
 	BotRouteReasonMain                = "main_delivered"
@@ -193,9 +195,8 @@ func eventSampleMessage(ev imbot.InboundEvent) string {
 }
 
 // routeBotFirstInbound runs the Bot-first path. It returns true when the event
-// was handled (including denied/ignored/pending) and the caller must not run
-// the legacy project-level path. It returns false only when no Bot binding or
-// pending request exists and the legacy path is authorized to continue.
+// was handled (including denied/ignored/pending). It returns false only when
+// the BotService is not wired (legacy-only test / unconfigured server).
 func (s *IMBotService) routeBotFirstInbound(ctx context.Context, channel store.ImBotChannel, ev imbot.InboundEvent) bool {
 	if s.bots == nil {
 		return false // legacy-only wiring (older tests / unconfigured server)
@@ -205,7 +206,7 @@ func (s *IMBotService) routeBotFirstInbound(ctx context.Context, channel store.I
 	bindings, err := s.bots.ListAllMatchingBotChatBindingsForInbound(ctx, channel.ID, ev.ChatExtID, ev.ThreadExtID)
 	if err != nil {
 		slog.Warn("imbot: list bot chat bindings failed", "channel", channel.ID, "error", err)
-		return true // fail closed: never fall back to legacy on a lookup error
+		return true // fail closed: never fall through on a lookup error
 	}
 	if len(bindings) > 0 {
 		s.handleBotBindingsInbound(ctx, channel, owner, bindings, ev)
@@ -213,7 +214,6 @@ func (s *IMBotService) routeBotFirstInbound(ctx context.Context, channel store.I
 	}
 
 	isCallback := ev.Kind == "action_callback"
-	ownerActorRaw, _ := s.q.GetIMBotChannelOwnerActor(ctx, channel.ID)
 
 	// Pending admission request: no Bot logic until approved.
 	if req, rerr := s.q.GetBotChatRequestByChat(ctx, store.GetBotChatRequestByChatParams{
@@ -226,33 +226,6 @@ func (s *IMBotService) routeBotFirstInbound(ctx context.Context, channel store.I
 		}
 	} else if !errors.Is(rerr, sql.ErrNoRows) {
 		slog.Warn("imbot: load bot chat request failed", "channel", channel.ID, "error", rerr)
-		return true
-	}
-
-	// Legacy fallback: active project-routed chat, still subject to Owner /
-	// allowlist admission. Pending/disabled legacy chats keep legacy handling.
-	if chat, cerr := s.q.GetIMBotChatByExt(ctx, store.GetIMBotChatByExtParams{ChannelID: channel.ID, ChatExtID: ev.ChatExtID}); cerr == nil {
-		if chat.Status == "active" && chat.ProjectID.Valid {
-			isOwner := IMOwnerActorMatch(ownerActorRaw, ev.ActorExtID)
-			allowRaw := "[]"
-			if raw, aerr := s.q.GetIMBotChatAllowlist(ctx, store.GetIMBotChatAllowlistParams{ChannelID: channel.ID, ChatExtID: ev.ChatExtID}); aerr == nil {
-				allowRaw = raw
-			}
-			if !legacyChatAuthorizesActor(allowRaw, ev.ActorExtID, isOwner) {
-				slog.Info("imbot: legacy chat inbound denied by allowlist",
-					"channel_id", channel.ID, "chat", ev.ChatExtID, "actor", ev.ActorExtID,
-					"owner_match", isOwner, "allowlist_result", "denied")
-				s.pushText(ctx, channel, ev.ChatExtID, ev.ThreadExtID, botBindingDeniedText)
-				return true
-			}
-			slog.Info("imbot: legacy chat inbound allowed",
-				"channel_id", channel.ID, "chat", ev.ChatExtID, "chat_id", chat.ID,
-				"owner_match", isOwner, "allowlist_result", "allowed")
-			return false
-		}
-		return false
-	} else if !errors.Is(cerr, sql.ErrNoRows) {
-		slog.Warn("imbot: load legacy imbot chat failed", "channel", channel.ID, "error", cerr)
 		return true
 	}
 
@@ -281,26 +254,6 @@ func (s *IMBotService) routeBotFirstInbound(ctx context.Context, channel store.I
 		"channel_id", channel.ID, "chat", ev.ChatExtID, "thread", ev.ThreadExtID,
 		"request_id", req.ID, "created", created)
 	return true
-}
-
-func legacyChatAuthorizesActor(allowlistRaw, actorExtID string, isOwner bool) bool {
-	if isOwner {
-		return true
-	}
-	_, entries, err := NormalizeBotChatBindingAllowlist(json.RawMessage(allowlistRaw))
-	if err != nil || len(entries) == 0 {
-		return false
-	}
-	actor := strings.TrimSpace(actorExtID)
-	if actor == "" {
-		return false
-	}
-	for _, e := range entries {
-		if e == "*" || e == actor {
-			return true
-		}
-	}
-	return false
 }
 
 // handleBotBindingsInbound dispatches one inbound event across the bindings

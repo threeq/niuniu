@@ -21,7 +21,9 @@ import {
   type IntakeSettings,
   type IntakeSourceKind,
 } from '@/lib/intake-api'
-import { imbotApi } from '@/lib/imbot-api'
+import { imbotOwnerApi } from '@/lib/imbot-api'
+import { ownerKeyOf } from '@/lib/owner-color'
+import type { OwnerRef } from '@/types/org'
 import { ConnectSourceDialog } from './connect-source-dialog'
 import { PolicyHistoryDialog } from './policy-history-dialog'
 import { RuleDialog } from './rule-dialog'
@@ -42,6 +44,7 @@ import {
 
 interface Props {
   projectId: number
+  projectOwner?: OwnerRef
   // Lets the settings page guard section/tab switches while edits are pending.
   onDirtyChange?: (dirty: boolean) => void
   // Jump to the section that actually owns a source's connection setup.
@@ -53,7 +56,7 @@ interface RuleTarget {
   rule: IntakeRule | null
 }
 
-export function IntakePolicyPanel({ projectId, onDirtyChange, onNavigateSection }: Props) {
+export function IntakePolicyPanel({ projectId, projectOwner, onDirtyChange, onNavigateSection }: Props) {
   const { t } = useTranslation('intake')
   const qc = useQueryClient()
   const isMobile = useIsMobile()
@@ -84,9 +87,10 @@ export function IntakePolicyPanel({ projectId, onDirtyChange, onNavigateSection 
     queryFn: () => intakeApi.getCalibration(projectId),
     retry: false,
   })
-  const chatsQuery = useQuery({
-    queryKey: ['imbot-chats', projectId],
-    queryFn: () => imbotApi.listChats(projectId),
+  const ownerKey = ownerKeyOf(projectOwner)
+  const ownerChannelsQuery = useQuery({
+    queryKey: ['imbot-owner-channels', 'project-intake', ownerKey],
+    queryFn: () => imbotOwnerApi.listChannels(ownerKey || undefined),
     retry: false,
   })
   const externalSourcesQuery = useExternalSources(projectId)
@@ -204,15 +208,15 @@ export function IntakePolicyPanel({ projectId, onDirtyChange, onNavigateSection 
 
   const connected = useMemo(() => {
     const out: Record<string, boolean> = {}
-    const chats = chatsQuery.data ?? []
-    out.im_bot = chats.some((c) => c.status !== 'pending')
+    const channels = ownerChannelsQuery.data ?? []
+    out.im_bot = channels.some((c) => c.status === 'active')
     const sources = externalSourcesQuery.data ?? []
     out.github = sources.some((s) => s.provider.toLowerCase().includes('github'))
     for (const kind of ['ci', 'email', 'webhook'] as const) {
       out[kind] = (sourcesByKind[kind] ?? []).length > 0
     }
     return out
-  }, [chatsQuery.data, externalSourcesQuery.data, sourcesByKind])
+  }, [ownerChannelsQuery.data, externalSourcesQuery.data, sourcesByKind])
 
   const pending = useMemo(() => pendingCounts(decisionsQuery.data), [decisionsQuery.data])
   const actors = useMemo(() => collectKnownActors(decisionsQuery.data), [decisionsQuery.data])

@@ -1,7 +1,6 @@
 import { api, apiFetch } from '@/lib/api';
 import type {
   ImBotChannel,
-  ImBotChat,
   ImBotPendingChat,
   ImBotChannelType,
   ImBotConnectionMode,
@@ -9,24 +8,10 @@ import type {
 } from '@/types/imbot';
 import { normalizeImBotPendingChat } from '@/types/imbot';
 
-// REST wrapper for the Bot-first IM surface. Legacy project-scoped IM
-// configuration is retired: only the two read-only project compatibility reads
-// (`listChannels`, `listChats`) remain for the project settings migration hint.
-// Owner-level channel connections live under /api/imbot/channels and per-chat
-// bindings under /api/bots/:id/im/bindings.
+// REST wrapper for the Bot-first IM surface. Project-level IM APIs are retired
+// (410 migration guidance); Owner-level channel connections live under
+// /api/imbot/channels and per-chat bindings under /api/bots/:id/im/bindings.
 export const imbotApi = {
-  // Read-only compatibility (GET /api/projects/:id/imbot/channels).
-  listChannels: (pid: number): Promise<ImBotChannel[]> =>
-    api
-      .get<{ items: ImBotChannel[] }>(`/projects/${pid}/imbot/channels`)
-      .then((r) => r.items ?? []),
-
-  // Read-only compatibility (GET /api/projects/:id/imbot/chats).
-  listChats: (pid: number): Promise<ImBotChat[]> =>
-    api
-      .get<{ items: ImBotChat[] }>(`/projects/${pid}/imbot/chats`)
-      .then((r) => r.items ?? []),
-
   // Onboarding info — public, token-authed (not project-scoped).
   // GET /api/imbot/onboarding/:token/info → 200 { platform, channel_name, connection_mode }
   // 410 = token invalid/expired/used.
@@ -185,7 +170,6 @@ export interface ChatRequestApproveInput {
 }
 
 export interface ChatRequestApproveResult {
-  chat?: ImBotChat;
   legacyFallback: boolean;
 }
 
@@ -273,13 +257,13 @@ export const imbotOwnerApi = {
     input: ChatRequestApproveInput,
   ): Promise<ChatRequestApproveResult> => {
     const { owner, ...body } = input;
-    const raw = await apiFetch<Record<string, unknown>>(`/imbot/chat-requests/${id}/approve`, {
+    await apiFetch<Record<string, unknown>>(`/imbot/chat-requests/${id}/approve`, {
       method: 'POST',
       body: JSON.stringify(body),
       params: ownerParams(owner),
       suppressError: true,
     });
-    return { chat: raw as unknown as ImBotChat, legacyFallback: false };
+    return { legacyFallback: false };
   },
 
   // POST /api/imbot/chat-requests/:id/reject

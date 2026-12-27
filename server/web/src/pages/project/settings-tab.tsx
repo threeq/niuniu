@@ -287,6 +287,7 @@ export function ProjectSettingsTab({ projectId, initialSection, onIntakeDirtyCha
         <IntakePolicyPanel
           key={projectId}
           projectId={projectId}
+          projectOwner={project?.owner}
           onDirtyChange={(dirty) => {
             setIntakeDirty(dirty);
             onIntakeDirtyChange?.(dirty);
@@ -464,7 +465,7 @@ export function ProjectSettingsTab({ projectId, initialSection, onIntakeDirtyCha
 
       {/* Section: IM Bot — project-level IM channels + chat pairing (Epic #555). */}
       {activeSection === 'imbot' && (
-        <ProjectImBotPanel projectId={projectId} projectOwner={project?.owner} />
+        <ProjectImBotPanel projectId={projectId} />
       )}
 
       {/* Section: Workspace cleanup — per-project auto-cleanup policy for

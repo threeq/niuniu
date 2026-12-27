@@ -6,8 +6,9 @@
 # PostgreSQL schema (pre Bot/IM convergence), seeds legacy team-edition data,
 # then runs the current main server startup migration chain twice and verifies:
 #   - all Bot/IM tables, indexes, deferred FK and append-only audit trigger;
-#   - legacy rows (users/orgs/projects/workspaces/IM tables) are preserved;
-#   - MigrateIMBotLegacyChats maps legacy chats/threads to pending requests;
+#   - legacy rows (users/orgs/projects/workspaces/im_bot_channels) are preserved;
+#   - MigrateIMBotLegacyChats maps legacy chats/threads to pending requests and
+#     cleans up migrated im_bot_chats/threads/messages rows (disabled retained);
 #   - a second startup pass is a no-op (per-table row counts unchanged);
 #   - the Go Bot/PG store tests and `make schema-diff` pass against this PG.
 #
@@ -224,9 +225,10 @@ expect_count "legacy workspace row preserved" \
   "SELECT count(*) FROM workspaces WHERE id = 10 AND name = 'legacy-ws'" "1"
 expect_count "legacy im_bot_channels preserved" \
   "SELECT count(*) FROM im_bot_channels WHERE name = 'legacy-channel'" "1"
-expect_count "legacy im_bot_chats retained" "SELECT count(*) FROM im_bot_chats" "3"
-expect_count "legacy im_bot_threads retained" "SELECT count(*) FROM im_bot_threads" "1"
-expect_count "legacy im_bot_chat_messages retained" "SELECT count(*) FROM im_bot_chat_messages" "2"
+expect_count "migrated legacy im_bot_chats cleaned; disabled retained" "SELECT count(*) FROM im_bot_chats" "1"
+expect_count "disabled legacy chat retained" "SELECT count(*) FROM im_bot_chats WHERE chat_ext_id = 'oc_legacy_off'" "1"
+expect_count "migrated legacy im_bot_threads cleaned" "SELECT count(*) FROM im_bot_threads" "0"
+expect_count "migrated legacy im_bot_chat_messages cleaned" "SELECT count(*) FROM im_bot_chat_messages" "0"
 expect_count "legacy onboarding token backfilled" \
   "SELECT count(*) FROM im_bot_onboarding_tokens
    WHERE id = 1 AND scope = 'project' AND owner_type = 'user' AND owner_id = 1" "1"

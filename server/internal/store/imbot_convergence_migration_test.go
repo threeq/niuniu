@@ -158,18 +158,31 @@ func TestMigrateIMBotLegacyConvergence(t *testing.T) {
 			t.Fatalf("token scopes = %q/%q, want owner/bot", scope1, scope2)
 		}
 
-		// 7. Legacy tables retained untouched.
+		// 7. Migrated legacy rows and their children are cleaned up; Bot-first
+		// data and reused Owner-level channels/bots survive.
 		mustScan(t, w, ctx, `SELECT COUNT(*) FROM im_bot_chats`, nil, &n)
-		if n != 3 {
-			t.Fatalf("im_bot_chats rows = %d, want 3", n)
+		if n != 0 {
+			t.Fatalf("im_bot_chats rows = %d, want 0 (migrated chats cleaned)", n)
 		}
 		mustScan(t, w, ctx, `SELECT COUNT(*) FROM im_bot_threads`, nil, &n)
-		if n != 2 {
-			t.Fatalf("im_bot_threads rows = %d, want 2", n)
+		if n != 0 {
+			t.Fatalf("im_bot_threads rows = %d, want 0 (migrated threads cleaned)", n)
 		}
 		mustScan(t, w, ctx, `SELECT COUNT(*) FROM im_bot_chat_messages`, nil, &n)
+		if n != 0 {
+			t.Fatalf("im_bot_chat_messages rows = %d, want 0 (migrated messages cleaned)", n)
+		}
+		mustScan(t, w, ctx, `SELECT COUNT(*) FROM im_bot_channels`, nil, &n)
 		if n != 2 {
-			t.Fatalf("im_bot_chat_messages rows = %d, want 2", n)
+			t.Fatalf("im_bot_channels rows = %d, want 2 (reused channels preserved)", n)
+		}
+		mustScan(t, w, ctx, `SELECT COUNT(*) FROM bots`, nil, &n)
+		if n != 3 {
+			t.Fatalf("bots rows = %d, want 3 (bots preserved)", n)
+		}
+		mustScan(t, w, ctx, `SELECT COUNT(*) FROM im_bot_onboarding_tokens`, nil, &n)
+		if n != 2 {
+			t.Fatalf("im_bot_onboarding_tokens rows = %d, want 2 (tokens preserved)", n)
 		}
 	})
 }

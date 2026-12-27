@@ -1,10 +1,10 @@
 // IM Bot management REST endpoints (Epic #555). Bot-first convergence (task
-// #28) retired the project-scoped configuration/routing surface: only the two
-// read-only project compatibility endpoints (ListChannels/ListChats) remain
-// registered there; mutations return PROJECT_IM_API_DEPRECATED with migration
-// guidance. Owner-level channels, chat requests, Bot bindings and Owner/Bot
-// onboarding tokens live in bot_im.go / bot_binding.go. Credentials are
-// write-only over the API and are never echoed back in a DTO.
+// #28) retired the project-scoped configuration/routing surface, and task #44
+// removed the last read-only project compatibility endpoints: every
+// /api/projects/:id/imbot/* route now returns PROJECT_IM_API_DEPRECATED with
+// migration guidance. Owner-level channels, chat requests, Bot bindings and
+// Owner/Bot onboarding tokens live in bot_im.go / bot_binding.go. Credentials
+// are write-only over the API and are never echoed back in a DTO.
 package api
 
 import (
@@ -232,19 +232,6 @@ func (h *IMBotHandler) ownerReadAccess(c *gin.Context) (owner service.OwnerRef, 
 
 // --- channels ---
 
-func (h *IMBotHandler) ListChannels(c *gin.Context) {
-	pid, _, ok := h.readAccess(c)
-	if !ok {
-		return
-	}
-	items, err := h.svc.ListChannels(c.Request.Context(), pid)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"items": items})
-}
-
 type createChannelBody struct {
 	ChannelType    string         `json:"channel_type" binding:"required"`
 	Name           string         `json:"name" binding:"required"`
@@ -383,19 +370,6 @@ func (h *IMBotHandler) AddChat(c *gin.Context) {
 }
 
 // --- chats ---
-
-func (h *IMBotHandler) ListChats(c *gin.Context) {
-	pid, _, ok := h.readAccess(c)
-	if !ok {
-		return
-	}
-	items, err := h.svc.ListChats(c.Request.Context(), pid)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"items": items})
-}
 
 func (h *IMBotHandler) ApproveChat(c *gin.Context) {
 	pid, uid, ok := h.writeAccess(c)

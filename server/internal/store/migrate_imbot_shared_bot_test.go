@@ -123,7 +123,8 @@ func TestMigrateIMBotChannelsDropProjectID_LegacySQLite(t *testing.T) {
 
 	mustExec(t, w, ctx, `INSERT INTO projects (id, name, owner_type, owner_id) VALUES (1, 'p', 'user', 42)`)
 	mustExec(t, w, ctx, `INSERT INTO im_bot_channels (id, project_id, owner_type, owner_id, channel_type, name) VALUES (7, 1, 'user', 42, 'lark', 'bot')`)
-	mustExec(t, w, ctx, `INSERT INTO im_bot_chats (id, channel_id, project_id, chat_ext_id, status) VALUES (3, 7, 1, 'oc', 'active')`)
+	// Disabled so the legacy cleanup leaves the child row in place for the FK check.
+	mustExec(t, w, ctx, `INSERT INTO im_bot_chats (id, channel_id, project_id, chat_ext_id, status) VALUES (3, 7, 1, 'oc', 'disabled')`)
 
 	store.Migrate(db)
 	store.Migrate(db) // idempotent

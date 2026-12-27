@@ -71,8 +71,8 @@ func (s *IMBotService) HandleInbound(ctx context.Context, ev imbot.InboundEvent)
 
 	// Bot-first routing (task #23): resolve active Bot chat bindings for this
 	// channel/chat/thread (main/task/observe/notify), enforce fail-closed
-	// admission, queue pending admission requests, and fall back to the legacy
-	// project-level im_bot_chats path only when no Bot binding/request applies.
+	// admission, and queue pending admission requests. The legacy project-level
+	// im_bot_chats fallback was removed in task #44.
 	if s.routeBotFirstInbound(ctx, channel, ev) {
 		return
 	}

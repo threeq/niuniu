@@ -1044,11 +1044,11 @@ func (s *Server) setupRoutes() {
 		projects.DELETE("/:id/knowledge-bases/:kbid", s.knowledgeBaseHandler.RemoveProjectKB)
 
 		// Project-scoped IM configuration was retired in the Bot-first IM
-		// convergence (task #28). Only the two read-only compatibility endpoints
-		// remain (used by the project settings migration hint); every mutation and
-		// onboarding route fails closed with migration guidance.
-		projects.GET("/:id/imbot/channels", s.imbotHandler.ListChannels)
-		projects.GET("/:id/imbot/chats", s.imbotHandler.ListChats)
+		// convergence (task #28). The two read-only compatibility endpoints were
+		// retired in task #44; every project-level IM route fails closed with
+		// 410 migration guidance toward Owner channels + Bot bindings.
+		projects.GET("/:id/imbot/channels", s.imbotHandler.ProjectIMDeprecated)
+		projects.GET("/:id/imbot/chats", s.imbotHandler.ProjectIMDeprecated)
 		projects.POST("/:id/imbot/channels", s.imbotHandler.ProjectIMDeprecated)
 		projects.PATCH("/:id/imbot/channels/:cid", s.imbotHandler.ProjectIMDeprecated)
 		projects.DELETE("/:id/imbot/channels/:cid", s.imbotHandler.ProjectIMDeprecated)

@@ -1164,7 +1164,8 @@ func normalizeLegacyAllowlist(raw string) string {
 }
 
 // MigrateIMBotLegacyChats migrates legacy project-level IM data into the
-// Bot-first model. It covers all four legacy surfaces:
+// Bot-first model and then cleans up the processed legacy rows. It covers all
+// four legacy surfaces:
 //   - im_bot_chats → bot_chat_bindings (or pending bot_chat_requests for an
 //     Owner with zero or multiple Bots, so the Owner manually assigns a Bot);
 //   - im_bot_threads → thread-scoped Bot bindings (or pending thread requests);
@@ -1175,9 +1176,14 @@ func normalizeLegacyAllowlist(raw string) string {
 //   - legacy project-scoped onboarding tokens are normalized to owner scope
 //     when they have no project.
 //
-// The legacy tables are never modified or dropped. The function is idempotent:
-// existing bindings, observe configs, observe messages (event_key=legacy:<id>)
-// and requests are detected and skipped on re-run.
+// After a chat row has been mapped to a binding or a pending chat request, its
+// legacy child rows (im_bot_chat_messages, im_bot_threads) and the im_bot_chats
+// row itself are deleted. Rows that were not migrated (disabled chats, orphaned
+// chats whose channel no longer exists) are left untouched. im_bot_channels
+// (reused by the Bot-first model), onboarding tokens, bots and projects are
+// never deleted. The function is idempotent: existing bindings, observe configs,
+// observe messages (event_key=legacy:<id>) and requests are detected and
+// skipped on re-run, and already-cleaned chats are simply absent.
 func MigrateIMBotLegacyChats(db *sql.DB) error {
 	w := Wrap(db)
 	ctx := context.Background()
@@ -1220,6 +1226,7 @@ func MigrateIMBotLegacyChats(db *sql.DB) error {
 		return err
 	}
 
+	processedChats := make([]int64, 0, len(chats))
 	ownerBots := map[string][]int64{}
 	for _, c := range chats {
 		ownerType, ownerID, botIDs, ok, err := legacyChatOwnerAndBots(w, ctx, c.ChannelID, ownerBots)
@@ -1244,6 +1251,7 @@ func MigrateIMBotLegacyChats(db *sql.DB) error {
 						return err
 					}
 				}
+				processedChats = append(processedChats, c.ID)
 				continue // already migrated
 			}
 			if !errors.Is(err, sql.ErrNoRows) {
@@ -1285,6 +1293,7 @@ func MigrateIMBotLegacyChats(db *sql.DB) error {
 					}
 				}
 			}
+			processedChats = append(processedChats, c.ID)
 			continue
 		}
 
@@ -1294,6 +1303,7 @@ func MigrateIMBotLegacyChats(db *sql.DB) error {
 			WHERE channel_id = ? AND external_chat_id = ? AND external_thread_id = ''
 			LIMIT 1`, c.ChannelID, c.ChatExtID).Scan(&existing)
 		if err == nil {
+			processedChats = append(processedChats, c.ID)
 			continue
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -1310,6 +1320,7 @@ func MigrateIMBotLegacyChats(db *sql.DB) error {
 			ownerType, ownerID, c.ChannelID, c.ChatExtID, c.ChatName, note); err != nil {
 			return fmt.Errorf("insert pending request for legacy chat %d: %w", c.ID, err)
 		}
+		processedChats = append(processedChats, c.ID)
 	}
 
 	if err := migrateLegacyIMBotThreads(w, ctx, ownerBots); err != nil {
@@ -1328,9 +1339,44 @@ func MigrateIMBotLegacyChats(db *sql.DB) error {
 		return fmt.Errorf("normalize onboarding owner token scope: %w", err)
 	}
 
+	if err := cleanupMigratedLegacyIMChats(w, ctx, processedChats); err != nil {
+		return err
+	}
+
 	if !migrationApplied(w, "im_bot_legacy_chats_migrated_v2") {
 		markMigration(w, "im_bot_legacy_chats_migrated_v2")
 	}
+	return nil
+}
+
+// cleanupMigratedLegacyIMChats deletes legacy chat-scoped rows for the
+// im_bot_chats ids that were successfully mapped to Bot bindings or pending
+// chat requests. Child rows (observation log, thread mappings) are deleted
+// before the parent chat row so FK cascade settings do not affect the result.
+func cleanupMigratedLegacyIMChats(w *DB, ctx context.Context, chatIDs []int64) error {
+	if len(chatIDs) == 0 {
+		return nil
+	}
+	tx, err := w.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin legacy IM cleanup: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck
+	for _, id := range chatIDs {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM im_bot_chat_messages WHERE chat_id = ?`, id); err != nil {
+			return fmt.Errorf("delete legacy chat messages for chat %d: %w", id, err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM im_bot_threads WHERE chat_id = ?`, id); err != nil {
+			return fmt.Errorf("delete legacy chat threads for chat %d: %w", id, err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM im_bot_chats WHERE id = ?`, id); err != nil {
+			return fmt.Errorf("delete legacy chat %d: %w", id, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit legacy IM cleanup: %w", err)
+	}
+	slog.Info("MigrateIMBotLegacyChats: cleaned migrated legacy IM records", "chats", len(chatIDs))
 	return nil
 }
 
