@@ -208,3 +208,67 @@ func TestBackendMissingBinary(t *testing.T) {
 	err := be.Start(ctx)
 	require.Error(t, err)
 }
+
+func TestSessionIDCapturedAfterStart(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	be := New(Options{Command: fakeGoosePath})
+	require.Equal(t, "", be.SessionID(), "session id must be empty before Start")
+	require.NoError(t, be.Start(ctx))
+	defer be.Close(ctx)
+	assert.Equal(t, "fake-session-1", be.SessionID())
+}
+
+func TestResumeDegradesWhenLoadSessionUnsupported(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	be := New(Options{Command: fakeGoosePath, SessionID: "persisted-session"})
+	require.NoError(t, be.Start(ctx))
+	defer be.Close(ctx)
+	assert.False(t, be.Resumed(), "agent advertising loadSession=false must not resume")
+	require.Error(t, be.ResumeError())
+	assert.Contains(t, be.ResumeError().Error(), "loadSession")
+	assert.Equal(t, "fake-session-1", be.SessionID(), "a fresh session must be opened and its id exposed")
+}
+
+func TestResumeViaSessionLoadWhenAdvertised(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	be := New(Options{
+		Command:   fakeGoosePath,
+		Env:       []string{"FAKE_GOOSE_LOAD_SESSION=1"},
+		SessionID: "persisted-session",
+	})
+	require.NoError(t, be.Start(ctx))
+	defer be.Close(ctx)
+	assert.True(t, be.Resumed())
+	require.NoError(t, be.ResumeError())
+	assert.Equal(t, "persisted-session", be.SessionID())
+}
+
+func TestResumeLoadFailureFallsBackToNewSession(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	be := New(Options{
+		Command:         fakeGoosePath,
+		Env:             []string{"FAKE_GOOSE_LOAD_SESSION=1", "FAKE_GOOSE_REJECT_LOAD=1"},
+		ResumeSessionID: "persisted-session",
+	})
+	require.NoError(t, be.Start(ctx))
+	defer be.Close(ctx)
+	assert.False(t, be.Resumed())
+	require.Error(t, be.ResumeError())
+	assert.Contains(t, be.ResumeError().Error(), "session/load")
+	assert.Equal(t, "fake-session-1", be.SessionID())
+}
+
+func TestStartFailureLeavesSessionIDEmpty(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	be := New(Options{
+		Command: fakeGoosePath,
+		Env:     []string{"FAKE_GOOSE_FAIL_SESSION_NEW=1"},
+	})
+	require.Error(t, be.Start(ctx))
+	assert.Equal(t, "", be.SessionID(), "a failed Start must not expose a session id")
+}

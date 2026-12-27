@@ -78,6 +78,7 @@ type Backend struct {
 	stdin   io.WriteCloser
 	started bool
 	closed  bool
+	session string // omp session id (get_state / session_info_update / ready)
 
 	// active is the current turn's event channel. readLoop pushes to it and
 	// finishes the turn (closing both active and activeDone) on completion.
@@ -85,8 +86,9 @@ type Backend struct {
 	active     chan agentbackend.Event
 	activeDone chan struct{}
 
-	seq      atomic.Int64  // command id counter
-	ready    chan struct{} // closed when the ready frame is seen
+	stateCh  chan getStateData // get_state response payload (buffered 1)
+	seq      atomic.Int64      // command id counter
+	ready    chan struct{}     // closed when the ready frame is seen
 	startErr error
 }
 
@@ -98,7 +100,7 @@ func New(opts Options) *Backend {
 	if opts.HandshakeTimeout <= 0 {
 		opts.HandshakeTimeout = DefaultHandshakeTimeout
 	}
-	return &Backend{opts: opts, ready: make(chan struct{})}
+	return &Backend{opts: opts, ready: make(chan struct{}), stateCh: make(chan getStateData, 1)}
 }
 
 // Start spawns `omp --mode rpc` and waits for the ready handshake. Idempotent.
@@ -143,7 +145,6 @@ func (b *Backend) Start(ctx context.Context) error {
 	// Wait for the ready frame (or startErr).
 	select {
 	case <-b.ready:
-		return nil
 	case <-time.After(b.opts.HandshakeTimeout):
 		_ = b.Close(context.Background())
 		return fmt.Errorf("omp: timed out waiting for ready frame (is %q installed and configured?)", b.opts.Command)
@@ -151,6 +152,59 @@ func (b *Backend) Start(ctx context.Context) error {
 		_ = b.Close(context.Background())
 		return ctx.Err()
 	}
+	b.fetchSessionState(ctx)
+	return nil
+}
+
+// fetchSessionState asks the RPC host for its session id via get_state.
+// Best-effort: builds that do not implement the command ignore it and we move
+// on without an id rather than failing Start.
+func (b *Backend) fetchSessionState(ctx context.Context) {
+	b.mu.Lock()
+	have := b.session != ""
+	b.mu.Unlock()
+	if have {
+		return
+	}
+	id := fmt.Sprintf("req_%d", b.seq.Add(1))
+	if err := b.write(getStateCommand{ID: id, Type: "get_state"}); err != nil {
+		return
+	}
+	wait := 2 * time.Second
+	if b.opts.HandshakeTimeout > 0 && b.opts.HandshakeTimeout < wait {
+		wait = b.opts.HandshakeTimeout
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case data := <-b.stateCh:
+		b.captureSession(data.SessionID)
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+}
+
+func (b *Backend) captureSession(sid string) {
+	sid = strings.TrimSpace(sid)
+	if sid == "" {
+		return
+	}
+	b.mu.Lock()
+	b.session = sid
+	b.mu.Unlock()
+}
+
+// SessionID exposes the omp session id so the host can persist it for display
+// and GET /api/workspaces/:id/session.
+//
+// Resume note: omp's `--mode rpc` v1 protocol has no session/resume or
+// session/load handshake and niuniu does not persist omp's session file path,
+// so cross-process resume is not supported today: a respawned backend opens a
+// fresh session and the host overwrites workspaces.session_id with its id.
+func (b *Backend) SessionID() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.session
 }
 
 // buildEnv composes the child environment: the host environment (required for
@@ -200,6 +254,10 @@ func (b *Backend) dispatch(raw []byte) {
 	}
 	switch head.Type {
 	case "ready":
+		var rf readyFrame
+		if json.Unmarshal(raw, &rf) == nil {
+			b.captureSession(rf.SessionID)
+		}
 		select {
 		case <-b.ready:
 		default:
@@ -209,6 +267,8 @@ func (b *Backend) dispatch(raw []byte) {
 		b.handleResponse(raw)
 	case "extension_ui_request":
 		b.handleExtensionUI(raw)
+	case "session_info_update":
+		b.captureSessionInfo(raw)
 	case "agent_start", "turn_start", "message_start", "message_update", "message_end",
 		"tool_execution_start", "tool_execution_update", "tool_execution_end",
 		"agent_end", "turn_end", "auto_compaction_start", "auto_compaction_end",
@@ -218,7 +278,7 @@ func (b *Backend) dispatch(raw []byte) {
 	case "prompt_result", "extension_error", "available_commands_update",
 		"rpc_chunk", "subagent_lifecycle", "subagent_progress", "subagent_event",
 		"host_tool_call", "host_tool_cancel", "host_uri_request", "host_uri_cancel",
-		"command_output", "session_info_update", "config_update":
+		"command_output", "config_update":
 		// Non-critical / out-of-scope frames: ignored. host_tool_* and
 		// host_uri_* are not exercised because niuniu exposes its own MCP
 		// surface rather than omp host tools.
@@ -227,10 +287,41 @@ func (b *Backend) dispatch(raw []byte) {
 	}
 }
 
-// handleResponse processes a `response` frame, failing the active prompt on error.
+// captureSessionInfo pulls a session id out of a session_info_update frame
+// (top-level or nested under data).
+func (b *Backend) captureSessionInfo(raw []byte) {
+	var info struct {
+		SessionID string       `json:"sessionId"`
+		Data      getStateData `json:"data"`
+	}
+	if json.Unmarshal(raw, &info) != nil {
+		return
+	}
+	if info.SessionID != "" {
+		b.captureSession(info.SessionID)
+		return
+	}
+	b.captureSession(info.Data.SessionID)
+}
+
+// handleResponse processes a `response` frame, failing the active prompt on error
+// and harvesting the session id from get_state replies.
 func (b *Backend) handleResponse(raw []byte) {
 	var resp rpcResponse
 	if err := json.Unmarshal(raw, &resp); err != nil {
+		return
+	}
+	if resp.Command == "get_state" {
+		if resp.Success && len(resp.Data) > 0 {
+			var data getStateData
+			if json.Unmarshal(resp.Data, &data) == nil {
+				b.captureSession(data.SessionID)
+				select {
+				case b.stateCh <- data:
+				default:
+				}
+			}
+		}
 		return
 	}
 	if resp.Command != "prompt" {
@@ -250,6 +341,7 @@ func (b *Backend) handleSessionEvent(raw []byte) {
 	if err := json.Unmarshal(raw, &ev); err != nil {
 		return
 	}
+	b.captureSession(ev.SessionID)
 	switch ev.Type {
 	case "message_update":
 		if ev.AssistantMessageEvent != nil {

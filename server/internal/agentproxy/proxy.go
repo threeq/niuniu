@@ -436,11 +436,16 @@ type WorkspaceSession struct {
 	// (RPC over `omp --mode rpc`). Lazily created on the first omp turn; owned
 	// by the session. Guarded by s.mu.
 	ompBackend agentbackend.Backend
+	// ompSpawnMu serializes getOrStartOMPBackend (cached-check → Start → store)
+	// so concurrent entries cannot start two processes or write two session ids.
+	ompSpawnMu sync.Mutex
 
 	// gooseBackend is the reusable agentbackend.Backend driving goose workspaces
 	// (ACP over `goose acp`). Lazily created on the first goose turn; owned by
 	// the session. Guarded by s.mu.
 	gooseBackend agentbackend.Backend
+	// gooseSpawnMu serializes getOrStartGooseBackend.
+	gooseSpawnMu sync.Mutex
 
 	// cursorBackend is the reusable agentbackend.Backend driving cursor
 	// workspaces (ACP over `agent acp`). Lazily created on the first cursor turn;
@@ -486,6 +491,8 @@ type WorkspaceSession struct {
 	// niuniu's own agent (ACP over `niuniu-agent acp`). Lazily created on the
 	// first niuniu turn; owned by the session. Guarded by s.mu.
 	niuniuAgentBackend agentbackend.Backend
+	// niuniuAgentSpawnMu serializes getOrStartNiuniuAgentBackend.
+	niuniuAgentSpawnMu sync.Mutex
 	// niuniuAgg accumulates chunk-level text/thinking deltas for aggregated
 	// persistence (broadcasts stay per-delta for live streaming). Shared by
 	// the niuniu and cursor engines (both emit ACP chunk deltas). Touched

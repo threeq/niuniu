@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -360,6 +361,18 @@ func (h *AgentProxyHandler) ClearSession(c *gin.Context) {
 	session := h.proxy.GetSession(workspaceID)
 	if session != nil {
 		session.ClearSession(c.Request.Context())
+	} else {
+		// No live session (e.g. after a server restart): the persisted session
+		// id must still be cleared so the next turn starts a fresh conversation
+		// instead of resuming the old one.
+		if err := h.proxy.Q().UpdateSessionColumns(c.Request.Context(), store.UpdateSessionColumnsParams{
+			SessionID:     sql.NullString{Valid: false},
+			SessionStatus: sql.NullString{String: "idle", Valid: true},
+			ID:            workspaceID,
+		}); err != nil {
+			InternalError(c, fmt.Errorf("failed to clear session: %w", err))
+			return
+		}
 	}
 	c.Status(http.StatusNoContent)
 }

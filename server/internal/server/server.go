@@ -2159,6 +2159,10 @@ func (s *Server) BotMemoryAutoSvc() *service.BotMemoryAutoCapture { return s.bot
 // event-driven pipelines (e.g. automatic Bot memory extraction).
 func (s *Server) EventBus() *event.Bus { return s.eventBus }
 
+// AgentProxy exposes the in-memory agent proxy (tests use RemoveSession to
+// simulate a server restart for a workspace).
+func (s *Server) AgentProxy() *agentproxy.AgentProxy { return s.agentProxy }
+
 func (s *Server) Engine() *gin.Engine {
 	return s.engine
 }

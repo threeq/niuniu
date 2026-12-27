@@ -154,3 +154,44 @@ func TestBackendMissingBinary(t *testing.T) {
 	err := be.Start(ctx)
 	require.Error(t, err)
 }
+
+func TestSessionIDCapturedFromGetState(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	be := New(Options{Command: fakeOMPPath, Env: []string{"FAKE_OMP_SESSION_ID=omp-sess-42"}})
+	require.Equal(t, "", be.SessionID(), "session id must be empty before Start")
+	require.NoError(t, be.Start(ctx))
+	defer be.Close(ctx)
+	assert.Equal(t, "omp-sess-42", be.SessionID())
+}
+
+func TestSessionIDAcceptsReadyAndInfoFrames(t *testing.T) {
+	be := New(Options{Command: fakeOMPPath})
+	be.dispatch([]byte(`{"type":"session_info_update","sessionId":"sess-from-info"}`))
+	assert.Equal(t, "sess-from-info", be.SessionID())
+	be.dispatch([]byte(`{"type":"message_update","sessionId":"sess-from-event"}`))
+	assert.Equal(t, "sess-from-event", be.SessionID(), "event-carried sessionId must be captured")
+	be.dispatch([]byte(`{"type":"session_info_update","data":{"sessionId":"sess-from-data"}}`))
+	assert.Equal(t, "sess-from-data", be.SessionID())
+}
+
+func TestGetStateIgnoredLeavesSessionIDEmpty(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	be := New(Options{
+		Command:          fakeOMPPath,
+		Env:              []string{"FAKE_OMP_NO_GET_STATE=1"},
+		HandshakeTimeout: 500 * time.Millisecond,
+	})
+	require.NoError(t, be.Start(ctx), "a build without get_state must still start")
+	defer be.Close(ctx)
+	assert.Equal(t, "", be.SessionID())
+}
+
+func TestStartFailureLeavesSessionIDEmpty(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	be := New(Options{Command: "cmd-not-a-real-agent-xyz", HandshakeTimeout: time.Second})
+	require.Error(t, be.Start(ctx))
+	assert.Equal(t, "", be.SessionID())
+}

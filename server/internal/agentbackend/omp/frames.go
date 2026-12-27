@@ -32,6 +32,22 @@ type readyFrame struct {
 	SupportedProtocolVersions []int  `json:"supportedProtocolVersions,omitempty"`
 	MaxFrameBytes             int64  `json:"maxFrameBytes,omitempty"`
 	MaxReassembledFrameBytes  int64  `json:"maxReassembledFrameBytes,omitempty"`
+	// SessionID/SessionFile are emitted by some builds; tolerated when absent.
+	SessionID   string `json:"sessionId,omitempty"`
+	SessionFile string `json:"sessionFile,omitempty"`
+}
+
+// getStateCommand asks the RPC host for its current session state
+// (sessionId/sessionFile). Supported by omp's pi-lineage RPC surface; a build
+// that ignores it simply times out harmlessly during Start.
+type getStateCommand struct {
+	ID   string `json:"id"`
+	Type string `json:"type"` // "get_state"
+}
+
+type getStateData struct {
+	SessionID   string `json:"sessionId"`
+	SessionFile string `json:"sessionFile"`
 }
 
 // rpcResponse correlates to a command by id.
@@ -48,6 +64,9 @@ type rpcResponse struct {
 // sessionEvent is any AgentSessionEvent. Type discriminates.
 type sessionEvent struct {
 	Type string `json:"type"`
+	// SessionID/SessionFile may ride on events in some builds.
+	SessionID   string `json:"sessionId,omitempty"`
+	SessionFile string `json:"sessionFile,omitempty"`
 
 	// message_update streaming deltas.
 	AssistantMessageEvent *struct {

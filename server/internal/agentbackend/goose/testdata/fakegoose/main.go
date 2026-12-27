@@ -12,6 +12,10 @@
 // Env controls:
 //   - FAKE_GOOSE_DELAY_MS: delay before the initialize response (timeouts).
 //   - FAKE_GOOSE_FAIL_PROMPT=1: reject `session/prompt` with an error.
+//   - FAKE_GOOSE_FAIL_SESSION_NEW=1: reject `session/new` with an error.
+//   - FAKE_GOOSE_LOAD_SESSION=1: advertise agentCapabilities.loadSession and
+//     accept `session/load`.
+//   - FAKE_GOOSE_REJECT_LOAD=1: reject `session/load` even when advertised.
 package main
 
 import (
@@ -40,6 +44,9 @@ func main() {
 
 	failPrompt := os.Getenv("FAKE_GOOSE_FAIL_PROMPT") == "1"
 	failAfterPermission := os.Getenv("FAKE_GOOSE_FAIL_AFTER_PERMISSION") == "1"
+	loadSession := os.Getenv("FAKE_GOOSE_LOAD_SESSION") == "1"
+	rejectLoad := os.Getenv("FAKE_GOOSE_REJECT_LOAD") == "1"
+	failSessionNew := os.Getenv("FAKE_GOOSE_FAIL_SESSION_NEW") == "1"
 
 	for sc.Scan() {
 		var req struct {
@@ -60,11 +67,31 @@ func main() {
 		case "initialize":
 			w(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{
 				"protocolVersion":   "v1",
-				"agentCapabilities": map[string]any{"loadSession": false},
+				"agentCapabilities": map[string]any{"loadSession": loadSession},
 			}})
 		case "session/new":
+			if failSessionNew {
+				w(map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": map[string]any{"code": -32000, "message": "session/new failed"}})
+				continue
+			}
 			w(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{
 				"sessionId": sessionID,
+			}})
+		case "session/load":
+			if !loadSession || rejectLoad {
+				w(map[string]any{"jsonrpc": "2.0", "id": req.ID, "error": map[string]any{"code": -32000, "message": "session/load unsupported"}})
+				continue
+			}
+			var p struct {
+				SessionID string `json:"sessionId"`
+			}
+			_ = json.Unmarshal(req.Params, &p)
+			loaded := p.SessionID
+			if loaded == "" {
+				loaded = sessionID
+			}
+			w(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{
+				"sessionId": loaded,
 			}})
 		case "session/prompt":
 			if failPrompt {

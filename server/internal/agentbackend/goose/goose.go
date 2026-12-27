@@ -27,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -70,6 +71,14 @@ type Options struct {
 	// kanban / data / memory / document tools directly. May be nil.
 	McpServers []McpServer
 
+	// SessionID, when set, resumes an existing ACP session via `session/load`
+	// instead of creating a fresh one. ACP requires the agent to advertise
+	// `agentCapabilities.loadSession`; goose acp builds that do not advertise it
+	// fall back to `session/new` and expose the reason via ResumeError so the
+	// host can surface an explicit degrade banner. ResumeSessionID is an alias.
+	SessionID       string
+	ResumeSessionID string
+
 	// ResolvePermission bridges ACP session/request_permission notifications to
 	// the host UI. When nil, permission requests are auto-denied (fail closed).
 	// The host MUST return a decision; the backend writes it back as a reply.
@@ -94,13 +103,16 @@ type McpServer struct {
 type Backend struct {
 	opts Options
 
-	mu       sync.Mutex
-	cmd      *exec.Cmd
-	stdin    io.WriteCloser
-	started  bool
-	closed   bool
-	session  string // the ACP session id (set by Start)
-	turnID   string // the in-flight turn id (set by Prompt)
+	mu          sync.Mutex
+	cmd         *exec.Cmd
+	stdin       io.WriteCloser
+	started     bool
+	closed      bool
+	session     string // the ACP session id (set by Start)
+	turnID      string // the in-flight turn id (set by Prompt)
+	loadSession bool   // agentCapabilities.loadSession from initialize
+	resumed     bool   // Start reopened Options.SessionID via session/load
+	resumeErr   error  // why a requested resume fell back to session/new
 
 	// pending maps outbound request ids to the channel that receives their
 	// response. Requests are sent under mu; readLoop delivers into pending.
@@ -128,6 +140,9 @@ func New(opts Options) *Backend {
 	}
 	if opts.HandshakeTimeout <= 0 {
 		opts.HandshakeTimeout = DefaultHandshakeTimeout
+	}
+	if opts.SessionID == "" {
+		opts.SessionID = opts.ResumeSessionID
 	}
 	return &Backend{opts: opts, pending: make(map[int64]chan rpcResponse)}
 }
@@ -172,11 +187,38 @@ func (b *Backend) Start(ctx context.Context) error {
 
 	go b.readLoop(stdout)
 
-	// Handshake: initialize, then session/new. Both are plain request/response
-	// round-trips; a response to either is the "ready" signal.
+	// Handshake: initialize, then session/load (when resuming) or session/new.
+	// Both are plain request/response round-trips; a response to either is the
+	// "ready" signal.
 	if err := b.initialize(ctx); err != nil {
 		_ = b.Close(context.Background())
 		return err
+	}
+	if b.opts.SessionID != "" {
+		if err := b.resumeSession(ctx); err == nil {
+			b.mu.Lock()
+			b.resumed = true
+			b.mu.Unlock()
+			return nil
+		} else {
+			// A missing/unusable session is not a fatal start error: open a fresh
+			// session and let the host tell the user the prior context was not
+			// restored. A cancelled start context means the caller is going away.
+			if ctx.Err() != nil {
+				_ = b.Close(context.Background())
+				return err
+			}
+			slog.Warn("goose acp: session resume failed; starting a new session",
+				"sessionID", b.opts.SessionID, "workDir", b.opts.WorkDir, "err", err)
+			b.mu.Lock()
+			b.resumeErr = err
+			b.mu.Unlock()
+			if newErr := b.createSession(ctx); newErr != nil {
+				_ = b.Close(context.Background())
+				return fmt.Errorf("goose session/load failed: %v; session/new also failed: %w", err, newErr)
+			}
+			return nil
+		}
 	}
 	if err := b.createSession(ctx); err != nil {
 		_ = b.Close(context.Background())
@@ -210,8 +252,21 @@ func (b *Backend) initialize(ctx context.Context) error {
 	params.ClientCapabilities = map[string]any{}
 	params.ClientInfo.Name = "niuniu"
 	params.ClientInfo.Version = "1.0"
-	_, err := b.request(ctx, "initialize", params, b.opts.HandshakeTimeout)
-	return err
+	resp, err := b.request(ctx, "initialize", params, b.opts.HandshakeTimeout)
+	if err != nil {
+		return err
+	}
+	var result struct {
+		AgentCapabilities struct {
+			LoadSession bool `json:"loadSession"`
+		} `json:"agentCapabilities"`
+	}
+	if json.Unmarshal(resp, &result) == nil {
+		b.mu.Lock()
+		b.loadSession = result.AgentCapabilities.LoadSession
+		b.mu.Unlock()
+	}
+	return nil
 }
 
 // createSession performs `session/new`, rooted at the workspace dir, carrying
@@ -235,6 +290,74 @@ func (b *Backend) createSession(ctx context.Context) error {
 	b.session = result.SessionID
 	b.mu.Unlock()
 	return nil
+}
+
+// resumeSession reopens a persisted ACP session via `session/load`. Goose ACP
+// builds that do not advertise agentCapabilities.loadSession are rejected
+// before any wire request so the caller degrades cleanly to session/new.
+func (b *Backend) resumeSession(ctx context.Context) error {
+	b.mu.Lock()
+	supported := b.loadSession
+	b.mu.Unlock()
+	if !supported {
+		return errors.New("goose acp agent does not advertise loadSession")
+	}
+	resp, err := b.request(ctx, "session/load", loadSessionParams{
+		SessionID:  b.opts.SessionID,
+		Cwd:        b.opts.WorkDir,
+		McpServers: mcpServersParam(b.opts.McpServers),
+	}, b.opts.HandshakeTimeout)
+	if err != nil {
+		return err
+	}
+	var result struct {
+		SessionID string `json:"sessionId"`
+	}
+	_ = json.Unmarshal(resp, &result)
+	if result.SessionID == "" {
+		result.SessionID = b.opts.SessionID
+	}
+	b.mu.Lock()
+	b.session = result.SessionID
+	b.mu.Unlock()
+	return nil
+}
+
+// SessionID exposes the ACP session id so the host can persist it for display
+// and resume (the host emits a system/init carrying it to the normal capture
+// path). Empty before Start completes.
+func (b *Backend) SessionID() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.session
+}
+
+// Resumed reports whether Start reopened Options.SessionID via session/load.
+// False means no resume was requested or the requested session was unusable
+// (capability not advertised, missing session, runtime error) and Start opened
+// a new session.
+func (b *Backend) Resumed() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.resumed
+}
+
+// ResumeError returns the failure that made Start fall back to session/new, or
+// nil when no resume was requested or it succeeded.
+func (b *Backend) ResumeError() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.resumeErr
+}
+
+// ResumeFallbackBanner is the user-visible notice shown when a requested
+// session could not be resumed and a fresh session was opened instead.
+func ResumeFallbackBanner(err error) string {
+	msg := "上下文未恢复：上次 Goose 会话无法恢复（后端不支持 session/load 或会话已失效），已新建会话。"
+	if err != nil && strings.TrimSpace(err.Error()) != "" {
+		msg += "（" + err.Error() + "）"
+	}
+	return msg
 }
 
 // readLoop scans stdout JSON-RPC and dispatches responses vs notifications.

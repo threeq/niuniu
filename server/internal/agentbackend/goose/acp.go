@@ -63,6 +63,13 @@ type newSessionParams struct {
 	McpServers []any  `json:"mcpServers,omitempty"`
 }
 
+// loadSessionParams reopens a persisted ACP session (standard ACP session/load).
+type loadSessionParams struct {
+	SessionID  string `json:"sessionId"`
+	Cwd        string `json:"cwd"`
+	McpServers []any  `json:"mcpServers,omitempty"`
+}
+
 // promptParams delivers one user turn. Prompt is an array of content blocks
 // ([{type:"text", text:"..."}]).
 type promptParams struct {
