@@ -200,6 +200,7 @@ func (h *IMBotHandler) CreateOwnerChannel(c *gin.Context) {
 		ConnectionMode: b.ConnectionMode,
 		WebhookSecret:  b.WebhookSecret,
 		Credential:     b.Credential,
+		OwnerActorID:   b.OwnerActorID,
 	})
 	if err != nil {
 		h.mapErr(c, err)
