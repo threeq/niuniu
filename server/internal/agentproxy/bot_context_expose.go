@@ -11,6 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/niuniu-dev/niuniu/internal/event"
+	"github.com/niuniu-dev/niuniu/internal/store"
 )
 
 // BotContextData is the assembled Bot runtime context (SOUL, memories, task,
@@ -216,6 +219,10 @@ func (p *AgentProxy) RefreshBotContext(ctx context.Context, workspaceID int64) (
 		return res, nil
 	}
 	res.LiveSession = true
+	// Serialize the notify decision per session: concurrent asset/memory writes
+	// must not each enqueue a notice for the same or overlapping digest.
+	sess.botContextNotifyMu.Lock()
+	defer sess.botContextNotifyMu.Unlock()
 	if !sess.needsBotContextUpdate(res.Digest, changed) {
 		return res, nil
 	}
@@ -224,7 +231,7 @@ func (p *AgentProxy) RefreshBotContext(ctx context.Context, workspaceID int64) (
 		return res, nil
 	}
 	if sess.isLoopBusy() {
-		queued, queueID, qerr := sess.Enqueue(ctx, notice, "")
+		queued, queueID, qerr := sess.enqueueBotContextNotice(ctx, notice, res.Digest)
 		if qerr != nil {
 			return res, qerr
 		}
@@ -234,6 +241,8 @@ func (p *AgentProxy) RefreshBotContext(ctx context.Context, workspaceID int64) (
 			res.QueueID = queueID
 			return res, nil
 		}
+		// The loop ended between the busy check and the enqueue attempt: fall
+		// through to the pending-notice path so the update is not lost.
 	}
 	sess.setPendingBotContextNotice(notice)
 	sess.markBotContextNotified(res.Digest)
@@ -241,14 +250,89 @@ func (p *AgentProxy) RefreshBotContext(ctx context.Context, workspaceID int64) (
 	return res, nil
 }
 
+// enqueueBotContextNotice queues a bot-context-update notice for a busy loop,
+// coalescing multiple refreshes into the single tracked queue row: if this
+// session already has a queued notice row we update its content in place
+// (latest digest wins) instead of appending duplicates. Returns queued=false
+// when the loop is no longer busy (the caller then stores a pending notice).
+func (s *WorkspaceSession) enqueueBotContextNotice(ctx context.Context, notice, digest string) (bool, int64, error) {
+	// Hold queueGateMu so a loop that is releasing ownership cannot clear
+	// running and exit between our busy check and the insert.
+	s.queueGateMu.Lock()
+	defer s.queueGateMu.Unlock()
+	s.mu.Lock()
+	busy := s.running || s.autohostScheduledWait
+	existingID := s.queuedBotContextNoticeID
+	existingDigest := s.queuedBotContextNoticeDigest
+	s.mu.Unlock()
+	if !busy && !s.hasPendingFutureWakeup() {
+		return false, 0, nil
+	}
+	if existingID > 0 {
+		if existingDigest == digest {
+			return true, existingID, nil
+		}
+		// Still queued? Coalesce the pending turn onto the newest context.
+		if _, err := s.q.GetQueueItem(ctx, existingID); err == nil {
+			if uerr := s.q.UpdateQueueItemContent(ctx, store.UpdateQueueItemContentParams{
+				Content:     notice,
+				ID:          existingID,
+				WorkspaceID: s.workspaceID,
+			}); uerr != nil {
+				return false, 0, fmt.Errorf("update queued bot context notice: %w", uerr)
+			}
+			s.mu.Lock()
+			if s.queuedBotContextNoticeID == existingID {
+				s.queuedBotContextNoticeDigest = digest
+			}
+			s.mu.Unlock()
+			s.hub.Broadcast(s.workspaceID, NewOutputEvent(event.EventQueueUpdate, "", "", "system", s.workspaceID))
+			return true, existingID, nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return false, 0, err
+		}
+		// The row was already dequeued (the loop is processing the old notice):
+		// forget it and queue a fresh notice for the newer digest.
+		s.mu.Lock()
+		if s.queuedBotContextNoticeID == existingID {
+			s.queuedBotContextNoticeID = 0
+			s.queuedBotContextNoticeDigest = ""
+		}
+		s.mu.Unlock()
+	}
+	maxPos, err := s.q.GetMaxQueuePosition(ctx, s.workspaceID)
+	if err != nil {
+		return false, 0, fmt.Errorf("get max queue position: %w", err)
+	}
+	item, err := s.q.CreateQueueItem(ctx, store.CreateQueueItemParams{
+		WorkspaceID: s.workspaceID,
+		Content:     notice,
+		Position:    maxPos + 1000,
+		Source:      "user",
+	})
+	if err != nil {
+		return false, 0, fmt.Errorf("create bot context notice queue item: %w", err)
+	}
+	s.mu.Lock()
+	s.queuedBotContextNoticeID = item.ID
+	s.queuedBotContextNoticeDigest = digest
+	s.mu.Unlock()
+	slog.Info("agent bot context: queued update notice", "workspaceID", s.workspaceID, "queueId", item.ID, "digest", digest)
+	s.hub.Broadcast(s.workspaceID, NewOutputEvent(event.EventQueueUpdate, "", "", "system", s.workspaceID))
+	return true, item.ID, nil
+}
+
 func (s *WorkspaceSession) needsBotContextUpdate(digest string, changed bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if changed {
-		return true
+	// Digest identity is authoritative: the same digest must never produce a
+	// second live update notice, even when the generated files were rewritten
+	// (changed=true) or the instruction block was repaired after a local edit.
+	if digest != "" && s.lastBotContextDigest != "" && digest == s.lastBotContextDigest {
+		return false
 	}
 	if s.lastBotContextDigest == "" {
-		return digest != ""
+		return digest != "" || changed
 	}
 	return s.lastBotContextDigest != digest
 }

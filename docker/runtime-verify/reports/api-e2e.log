@@ -1,256 +1,228 @@
-=== RUN   TestStartAgent_UnsupportedPTYCliTypes
-2026/12/27 04:35:53 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/27 04:35:53 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/27 04:35:53 INFO cleanup_orphaned_data: completed
-2026/12/27 04:35:53 INFO drop_scene_imported_quick_actions: completed
-2026/12/27 04:35:53 INFO drop_scene_imported_agents: completed
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/27 04:35:53 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/27 04:35:53 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/27 04:35:53 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/27 04:35:53 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/27 04:35:53 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
-2026/12/27 04:35:53 INFO scene seeder: completed seeded=27 errors=false
-2026/12/27 04:35:53 ERROR failed to persist auth secret error="open /root/.niuniu/auth_secret: no such file or directory" path=/root/.niuniu/auth_secret
-2026/12/27 04:35:53 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
-2026/12/27 04:35:53 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
-2026/12/27 04:35:53 INFO recovered review timers for needs_review workspaces
-2026/12/27 04:35:53 INFO scheduler: recovery complete total=0 pastDueOnce=0
-2026/12/27 04:35:53 INFO scheduler: started
-2026/12/27 04:35:53 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
-2026/12/27 04:35:53 INFO seeded system providers count=4
-2026/12/27 04:35:53 INFO github source: reply dispatcher started
-2026/12/27 04:35:53 INFO imbot: connector manager started channels=0
-2026/12/27 04:35:53 INFO imbot: dispatcher started
-2026/12/27 04:35:53 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
-2026/12/27 04:35:53 INFO bot automation: service started
-=== RUN   TestStartAgent_UnsupportedPTYCliTypes/niuniu
-[GIN] 2026/12/27 - 04:35:53 |[90;43m 400 [0m|     423.456µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/agent/start"
-=== RUN   TestStartAgent_UnsupportedPTYCliTypes/dsh
-[GIN] 2026/12/27 - 04:35:53 |[90;43m 400 [0m|     164.541µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/2/agent/start"
---- PASS: TestStartAgent_UnsupportedPTYCliTypes (0.09s)
-    --- PASS: TestStartAgent_UnsupportedPTYCliTypes/niuniu (0.00s)
-    --- PASS: TestStartAgent_UnsupportedPTYCliTypes/dsh (0.00s)
 === RUN   TestBotMemoryAutoPipeline_NoManualMemoryAPICalls
-2026/12/27 04:35:53 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/27 04:35:53 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/27 04:35:53 INFO cleanup_orphaned_data: completed
-2026/12/27 04:35:53 INFO drop_scene_imported_quick_actions: completed
-2026/12/27 04:35:53 INFO drop_scene_imported_agents: completed
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/27 04:35:53 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/27 04:35:53 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/27 04:35:53 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/27 04:35:53 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/27 04:35:53 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
-2026/12/27 04:35:53 INFO scene seeder: completed seeded=27 errors=false
-2026/12/27 04:35:53 ERROR failed to persist auth secret error="open /root/.niuniu/auth_secret: no such file or directory" path=/root/.niuniu/auth_secret
-2026/12/27 04:35:53 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
-2026/12/27 04:35:53 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
-2026/12/27 04:35:53 INFO recovered review timers for needs_review workspaces
-2026/12/27 04:35:53 INFO scheduler: recovery complete total=0 pastDueOnce=0
-2026/12/27 04:35:53 INFO scheduler: started
-2026/12/27 04:35:53 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
-2026/12/27 04:35:53 INFO seeded system providers count=4
-2026/12/27 04:35:53 INFO github source: reply dispatcher started
-2026/12/27 04:35:53 INFO imbot: connector manager started channels=0
-2026/12/27 04:35:53 INFO imbot: dispatcher started
-2026/12/27 04:35:53 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
-2026/12/27 04:35:53 INFO bot automation: service started
-2026/12/27 04:35:53 WARN workspace.Create: generate .claude/settings.json failed workspace_id=1 error="niuniu-mcp binary not found in any search path"
-2026/12/27 04:35:53 WARN workspace.Create: generate .mcp.json failed workspace_id=1 error="niuniu-mcp binary not found in any search path"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|    3.184107ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots"
-2026/12/27 04:35:53 WARN workspace.Create: generate .claude/settings.json failed workspace_id=2 error="niuniu-mcp binary not found in any search path"
-2026/12/27 04:35:53 WARN workspace.Create: generate .mcp.json failed workspace_id=2 error="niuniu-mcp binary not found in any search path"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|     1.89249ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/tasks"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|    2.043156ms |       192.0.2.1 |[97;42m PATCH   [0m "/api/bots/1/tasks/1"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     138.665µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|     258.082µs |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/automations"
-2026/12/27 04:35:53 WARN workspace.Create: generate .claude/settings.json failed workspace_id=3 error="niuniu-mcp binary not found in any search path"
-2026/12/27 04:35:53 WARN workspace.Create: generate .mcp.json failed workspace_id=3 error="niuniu-mcp binary not found in any search path"
-2026/12/27 04:35:53 INFO deliver: started send loop workspaceID=3
-2026/12/27 04:35:53 INFO agent send: starting workspaceID=3
-2026/12/27 04:35:53 INFO agent: starting long-lived process workspaceID=3 workDir=/tmp/TestBotMemoryAutoPipeline_NoManualMemoryAPICalls2527906398/002/users/0/workspaces/3
-2026/12/27 04:35:53 INFO agent: found worktrees workspaceID=3 count=0
-2026/12/27 04:35:53 WARN agent: failed to backfill .claude/settings.json workspaceID=3 error="niuniu-mcp binary not found in any search path"
-2026/12/27 04:35:53 WARN agent: failed to generate MCP config for workspace workspaceID=3 error="niuniu-mcp binary not found in any search path"
-2026/12/27 04:35:53 WARN agent: .mcp.json not found after generation, starting without MCP tools workspaceID=3 mcpPath=/tmp/TestBotMemoryAutoPipeline_NoManualMemoryAPICalls2527906398/002/users/0/workspaces/3/.mcp.json
-2026/12/27 04:35:53 WARN agent: resolve KB dataset dirs failed workspaceID=3 error="invalid owner id 0"
-2026/12/27 04:35:53 INFO agent: injected bot runtime context workspaceID=3
-2026/12/27 04:35:53 INFO agent: launching workspaceID=3 workDir=/tmp/TestBotMemoryAutoPipeline_NoManualMemoryAPICalls2527906398/002/users/0/workspaces/3 command=echo args="[-p --verbose --output-format stream-json --input-format stream-json --include-partial-messages --permission-mode bypassPermissions test]" resume=false
-2026/12/27 04:35:53 INFO agent: process started workspaceID=3 pid=128
-2026/12/27 04:35:53 INFO agent send: writing to stdin workspaceID=3 contentLen=12
-2026/12/27 04:35:53 ERROR agent send: stdin write failed workspaceID=3 err="write |1: broken pipe"
-2026/12/27 04:35:53 ERROR agent sendLoop: send error workspaceID=3 err="stdin write: write |1: broken pipe"
-2026/12/27 04:35:53 INFO agent readLoop: started workspaceID=3
-2026/12/27 04:35:53 WARN agent readLoop: parse error workspaceID=3 err="invalid character 'p' in numeric literal"
-2026/12/27 04:35:53 INFO agent readLoop: exited workspaceID=3
-2026/12/27 04:35:53 WARN agent: process exited workspaceID=3 exitCode=0 stderr="" err=<nil>
-2026/12/27 04:35:53 INFO rollback: pushed failed message to queue front workspaceID=3
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|   10.154862ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/automations/1/trigger"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     316.332µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     247.373µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     275.499µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     155.999µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     215.374µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     241.291µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     134.333µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     451.623µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     887.703µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?query=smoke"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     8.82991ms |       127.0.0.1 |[97;42m PATCH   [0m "/mcp/workspaces/1/bot/memories/4"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     302.082µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/audit-events?limit=100"
---- PASS: TestBotMemoryAutoPipeline_NoManualMemoryAPICalls (0.31s)
+2026/12/27 04:42:02 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:42:02 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:42:02 INFO cleanup_orphaned_data: completed
+2026/12/27 04:42:02 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:42:02 INFO drop_scene_imported_agents: completed
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:42:02 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:42:02 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:42:02 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:42:02 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:42:02 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:42:02 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:42:02 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:42:02 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:42:02 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:42:02 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 04:42:02 ERROR failed to persist auth secret error="open /root/.niuniu/auth_secret: no such file or directory" path=/root/.niuniu/auth_secret
+2026/12/27 04:42:02 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 04:42:02 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 04:42:02 INFO recovered review timers for needs_review workspaces
+2026/12/27 04:42:02 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 04:42:02 INFO scheduler: started
+2026/12/27 04:42:02 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 04:42:02 INFO seeded system providers count=4
+2026/12/27 04:42:02 INFO github source: reply dispatcher started
+2026/12/27 04:42:02 INFO imbot: connector manager started channels=0
+2026/12/27 04:42:02 INFO imbot: dispatcher started
+2026/12/27 04:42:02 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 04:42:02 INFO bot automation: service started
+2026/12/27 04:42:02 WARN workspace.Create: generate .claude/settings.json failed workspace_id=1 error="niuniu-mcp binary not found in any search path"
+2026/12/27 04:42:02 WARN workspace.Create: generate .mcp.json failed workspace_id=1 error="niuniu-mcp binary not found in any search path"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|     1.50995ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots"
+2026/12/27 04:42:02 WARN workspace.Create: generate .claude/settings.json failed workspace_id=2 error="niuniu-mcp binary not found in any search path"
+2026/12/27 04:42:02 WARN workspace.Create: generate .mcp.json failed workspace_id=2 error="niuniu-mcp binary not found in any search path"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|    1.333618ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/tasks"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|    1.631867ms |       192.0.2.1 |[97;42m PATCH   [0m "/api/bots/1/tasks/1"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     110.208µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|     203.498µs |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/automations"
+2026/12/27 04:42:02 WARN workspace.Create: generate .claude/settings.json failed workspace_id=3 error="niuniu-mcp binary not found in any search path"
+2026/12/27 04:42:02 WARN workspace.Create: generate .mcp.json failed workspace_id=3 error="niuniu-mcp binary not found in any search path"
+2026/12/27 04:42:02 INFO deliver: started send loop workspaceID=3
+2026/12/27 04:42:02 INFO agent send: starting workspaceID=3
+2026/12/27 04:42:02 INFO agent: starting long-lived process workspaceID=3 workDir=/tmp/TestBotMemoryAutoPipeline_NoManualMemoryAPICalls3524160597/002/users/0/workspaces/3
+2026/12/27 04:42:02 INFO agent: found worktrees workspaceID=3 count=0
+2026/12/27 04:42:02 WARN agent: failed to backfill .claude/settings.json workspaceID=3 error="niuniu-mcp binary not found in any search path"
+2026/12/27 04:42:02 WARN agent: failed to generate MCP config for workspace workspaceID=3 error="niuniu-mcp binary not found in any search path"
+2026/12/27 04:42:02 WARN agent: .mcp.json not found after generation, starting without MCP tools workspaceID=3 mcpPath=/tmp/TestBotMemoryAutoPipeline_NoManualMemoryAPICalls3524160597/002/users/0/workspaces/3/.mcp.json
+2026/12/27 04:42:02 WARN agent: resolve KB dataset dirs failed workspaceID=3 error="invalid owner id 0"
+2026/12/27 04:42:02 INFO agent bot context: queued update notice workspaceID=3 queueId=1 digest=a5da6ea840273f508af098161c1017bb
+2026/12/27 04:42:02 INFO agent: injected bot runtime context workspaceID=3
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|    6.004427ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/automations/1/trigger"
+2026/12/27 04:42:02 INFO agent: launching workspaceID=3 workDir=/tmp/TestBotMemoryAutoPipeline_NoManualMemoryAPICalls3524160597/002/users/0/workspaces/3 command=echo args="[-p --verbose --output-format stream-json --input-format stream-json --include-partial-messages --permission-mode bypassPermissions test]" resume=false
+2026/12/27 04:42:02 INFO agent: process started workspaceID=3 pid=120
+2026/12/27 04:42:02 INFO agent send: writing to stdin workspaceID=3 contentLen=12
+2026/12/27 04:42:02 INFO agent readLoop: started workspaceID=3
+2026/12/27 04:42:02 WARN agent readLoop: parse error workspaceID=3 err="invalid character 'p' in numeric literal"
+2026/12/27 04:42:02 INFO agent readLoop: exited workspaceID=3
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     400.873µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
+2026/12/27 04:42:02 WARN agent: process exited workspaceID=3 exitCode=0 stderr="" err=<nil>
+2026/12/27 04:42:02 INFO agent send: turn complete workspaceID=3
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     531.163µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
+2026/12/27 04:42:02 INFO agent dequeue: got message from DB queue workspaceID=3 queueId=1
+2026/12/27 04:42:02 INFO agent sendLoop: processing queued message workspaceID=3 remaining=0
+2026/12/27 04:42:02 INFO agent send: starting workspaceID=3
+2026/12/27 04:42:02 INFO agent: starting long-lived process workspaceID=3 workDir=/tmp/TestBotMemoryAutoPipeline_NoManualMemoryAPICalls3524160597/002/users/0/workspaces/3
+2026/12/27 04:42:02 INFO agent: found worktrees workspaceID=3 count=0
+2026/12/27 04:42:02 WARN agent: failed to backfill .claude/settings.json workspaceID=3 error="niuniu-mcp binary not found in any search path"
+2026/12/27 04:42:02 WARN agent: failed to generate MCP config for workspace workspaceID=3 error="niuniu-mcp binary not found in any search path"
+2026/12/27 04:42:02 WARN agent: .mcp.json not found after generation, starting without MCP tools workspaceID=3 mcpPath=/tmp/TestBotMemoryAutoPipeline_NoManualMemoryAPICalls3524160597/002/users/0/workspaces/3/.mcp.json
+2026/12/27 04:42:02 WARN agent: resolve KB dataset dirs failed workspaceID=3 error="invalid owner id 0"
+2026/12/27 04:42:02 INFO agent: injected bot runtime context workspaceID=3
+2026/12/27 04:42:02 INFO agent: launching workspaceID=3 workDir=/tmp/TestBotMemoryAutoPipeline_NoManualMemoryAPICalls3524160597/002/users/0/workspaces/3 command=echo args="[-p --verbose --output-format stream-json --input-format stream-json --include-partial-messages --permission-mode bypassPermissions test]" resume=false
+2026/12/27 04:42:02 INFO agent: process started workspaceID=3 pid=121
+2026/12/27 04:42:02 INFO agent send: writing to stdin workspaceID=3 contentLen=1599
+2026/12/27 04:42:02 WARN agent: process exited workspaceID=3 exitCode=0 stderr="" err=<nil>
+2026/12/27 04:42:02 INFO agent readLoop: started workspaceID=3
+2026/12/27 04:42:02 WARN agent readLoop: read error workspaceID=3 err="read |0: file already closed"
+2026/12/27 04:42:02 INFO agent readLoop: exited workspaceID=3
+2026/12/27 04:42:02 INFO agent send: turn complete workspaceID=3
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     158.583µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     125.875µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|         116µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|         167µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     144.833µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     939.828µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?limit=200"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|    1.203869ms |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?query=smoke"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|   12.832599ms |       127.0.0.1 |[97;42m PATCH   [0m "/mcp/workspaces/1/bot/memories/3"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|      337.79µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/audit-events?limit=100"
+--- PASS: TestBotMemoryAutoPipeline_NoManualMemoryAPICalls (0.29s)
 === RUN   TestBotMemoryMCP_ToolsAuthScopeAndAudit
-2026/12/27 04:35:53 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/27 04:35:53 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/27 04:35:53 INFO cleanup_orphaned_data: completed
-2026/12/27 04:35:53 INFO drop_scene_imported_quick_actions: completed
-2026/12/27 04:35:53 INFO drop_scene_imported_agents: completed
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/27 04:35:53 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/27 04:35:53 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/27 04:35:53 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/27 04:35:53 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/27 04:35:53 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
-2026/12/27 04:35:53 INFO scene seeder: completed seeded=27 errors=false
-2026/12/27 04:35:53 ERROR failed to persist auth secret error="open /root/.niuniu/auth_secret: no such file or directory" path=/root/.niuniu/auth_secret
-2026/12/27 04:35:53 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
-2026/12/27 04:35:53 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
-2026/12/27 04:35:53 INFO recovered review timers for needs_review workspaces
-2026/12/27 04:35:53 INFO scheduler: recovery complete total=0 pastDueOnce=0
-2026/12/27 04:35:53 INFO scheduler: started
-2026/12/27 04:35:53 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
-2026/12/27 04:35:53 INFO seeded system providers count=4
-2026/12/27 04:35:53 INFO github source: reply dispatcher started
-2026/12/27 04:35:53 INFO imbot: connector manager started channels=0
-2026/12/27 04:35:53 INFO imbot: dispatcher started
-2026/12/27 04:35:53 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
-2026/12/27 04:35:53 INFO bot automation: service started
-2026/12/27 04:35:53 WARN workspace.Create: generate .claude/settings.json failed workspace_id=1 error="niuniu-mcp binary not found in any search path"
-2026/12/27 04:35:53 WARN workspace.Create: generate .mcp.json failed workspace_id=1 error="niuniu-mcp binary not found in any search path"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|    2.231654ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|    2.558569ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     375.206µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     254.832µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?query=smoke"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|    1.279868ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     155.666µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?scope=user"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|    1.151702ms |       127.0.0.1 |[97;42m PATCH   [0m "/mcp/workspaces/1/bot/memories/1"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|    1.204285ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories/1/supersede"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|      59.958µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories/1/chain"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|         155µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?query=smoke"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     915.829µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories/3/forget"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     131.041µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?query=smoke"
-[GIN] 2026/12/27 - 04:35:53 |[90;43m 400 [0m|     199.624µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
-[GIN] 2026/12/27 - 04:35:53 |[90;43m 409 [0m|     145.958µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories/2/forget"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|    1.015411ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories"
-[GIN] 2026/12/27 - 04:35:53 |[90;43m 403 [0m|     156.874µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories/4/forget"
-[GIN] 2026/12/27 - 04:35:53 |[90;43m 403 [0m|     154.249µs |       127.0.0.1 |[97;42m PATCH   [0m "/mcp/workspaces/1/bot/memories/4"
-[GIN] 2026/12/27 - 04:35:53 |[90;43m 400 [0m|      96.583µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
-[GIN] 2026/12/27 - 04:35:53 |[90;43m 400 [0m|      81.166µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|      956.12µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     137.749µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?query=PROJECT-SCOPED-MEMORY"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     182.958µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?scope=project&scope_id=1&query=PROJECT-SCOPED-MEMORY"
-2026/12/27 04:35:53 WARN workspace.Create: generate .claude/settings.json failed workspace_id=2 error="niuniu-mcp binary not found in any search path"
-2026/12/27 04:35:53 WARN workspace.Create: generate .mcp.json failed workspace_id=2 error="niuniu-mcp binary not found in any search path"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|    1.356451ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|      79.333µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/2/bot/memories"
-[GIN] 2026/12/27 - 04:35:53 |[90;43m 400 [0m|      86.499µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/2/bot/memories?scope=project&scope_id=1"
-[GIN] 2026/12/27 - 04:35:53 |[90;43m 404 [0m|      86.958µs |       127.0.0.1 |[97;42m PATCH   [0m "/mcp/workspaces/2/bot/memories/5"
-[GIN] 2026/12/27 - 04:35:53 |[90;43m 404 [0m|      78.833µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/2/bot/memories/5/forget"
-[GIN] 2026/12/27 - 04:35:53 |[90;43m 403 [0m|          25µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories"
-[GIN] 2026/12/27 - 04:35:53 |[90;43m 403 [0m|      68.333µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/3/bot/memories"
-[GIN] 2026/12/27 - 04:35:53 |[90;43m 403 [0m|      58.916µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/3/bot/memories"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|      92.916µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/audit-events?limit=100"
+2026/12/27 04:42:02 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:42:02 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:42:02 INFO cleanup_orphaned_data: completed
+2026/12/27 04:42:02 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:42:02 INFO drop_scene_imported_agents: completed
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:42:02 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:42:02 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:42:02 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:42:02 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:42:02 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:42:02 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:42:02 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:42:02 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:42:02 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:42:02 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 04:42:02 ERROR failed to persist auth secret error="open /root/.niuniu/auth_secret: no such file or directory" path=/root/.niuniu/auth_secret
+2026/12/27 04:42:02 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 04:42:02 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 04:42:02 INFO recovered review timers for needs_review workspaces
+2026/12/27 04:42:02 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 04:42:02 INFO scheduler: started
+2026/12/27 04:42:02 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 04:42:02 INFO seeded system providers count=4
+2026/12/27 04:42:02 INFO github source: reply dispatcher started
+2026/12/27 04:42:02 INFO imbot: connector manager started channels=0
+2026/12/27 04:42:02 INFO imbot: dispatcher started
+2026/12/27 04:42:02 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 04:42:02 INFO bot automation: service started
+2026/12/27 04:42:02 WARN workspace.Create: generate .claude/settings.json failed workspace_id=1 error="niuniu-mcp binary not found in any search path"
+2026/12/27 04:42:02 WARN workspace.Create: generate .mcp.json failed workspace_id=1 error="niuniu-mcp binary not found in any search path"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|    1.323493ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|     991.203µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     152.457µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     143.916µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?query=smoke"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|     966.453µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     143.083µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?scope=user"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|    1.005869ms |       127.0.0.1 |[97;42m PATCH   [0m "/mcp/workspaces/1/bot/memories/1"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|    1.044036ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories/1/supersede"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|      63.625µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories/1/chain"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     151.374µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?query=smoke"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     834.745µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories/3/forget"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     144.666µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?query=smoke"
+[GIN] 2026/12/27 - 04:42:02 |[90;43m 400 [0m|     114.916µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:42:02 |[90;43m 409 [0m|     146.291µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories/2/forget"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|     932.495µs |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories"
+[GIN] 2026/12/27 - 04:42:02 |[90;43m 403 [0m|     156.207µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories/4/forget"
+[GIN] 2026/12/27 - 04:42:02 |[90;43m 403 [0m|     156.791µs |       127.0.0.1 |[97;42m PATCH   [0m "/mcp/workspaces/1/bot/memories/4"
+[GIN] 2026/12/27 - 04:42:02 |[90;43m 400 [0m|       87.75µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:42:02 |[90;43m 400 [0m|      77.666µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|     855.496µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     123.958µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?query=PROJECT-SCOPED-MEMORY"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     167.333µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories?scope=project&scope_id=1&query=PROJECT-SCOPED-MEMORY"
+2026/12/27 04:42:02 WARN workspace.Create: generate .claude/settings.json failed workspace_id=2 error="niuniu-mcp binary not found in any search path"
+2026/12/27 04:42:02 WARN workspace.Create: generate .mcp.json failed workspace_id=2 error="niuniu-mcp binary not found in any search path"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|    1.127161ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|      75.417µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/2/bot/memories"
+[GIN] 2026/12/27 - 04:42:02 |[90;43m 400 [0m|      88.791µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/2/bot/memories?scope=project&scope_id=1"
+[GIN] 2026/12/27 - 04:42:02 |[90;43m 404 [0m|       86.75µs |       127.0.0.1 |[97;42m PATCH   [0m "/mcp/workspaces/2/bot/memories/5"
+[GIN] 2026/12/27 - 04:42:02 |[90;43m 404 [0m|      82.749µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/2/bot/memories/5/forget"
+[GIN] 2026/12/27 - 04:42:02 |[90;43m 403 [0m|      30.208µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/1/bot/memories"
+[GIN] 2026/12/27 - 04:42:02 |[90;43m 403 [0m|      71.291µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/workspaces/3/bot/memories"
+[GIN] 2026/12/27 - 04:42:02 |[90;43m 403 [0m|      64.791µs |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/3/bot/memories"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|      95.625µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/audit-events?limit=100"
 --- PASS: TestBotMemoryMCP_ToolsAuthScopeAndAudit (0.09s)
 === RUN   TestBotWorkspaceConfigFilesE2E_SOULAndMemoryLifecycle
-2026/12/27 04:35:53 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
-2026/12/27 04:35:53 INFO dropProjectLearningsTable: legacy project_learnings table dropped
-2026/12/27 04:35:53 INFO cleanup_orphaned_data: completed
-2026/12/27 04:35:53 INFO drop_scene_imported_quick_actions: completed
-2026/12/27 04:35:53 INFO drop_scene_imported_agents: completed
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
-2026/12/27 04:35:53 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
-2026/12/27 04:35:53 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
-2026/12/27 04:35:53 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
-2026/12/27 04:35:53 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
-2026/12/27 04:35:53 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
-2026/12/27 04:35:53 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
-2026/12/27 04:35:53 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
-2026/12/27 04:35:53 INFO scene seeder: completed seeded=27 errors=false
-2026/12/27 04:35:53 ERROR failed to persist auth secret error="open /root/.niuniu/auth_secret: no such file or directory" path=/root/.niuniu/auth_secret
-2026/12/27 04:35:53 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
-2026/12/27 04:35:53 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
-2026/12/27 04:35:53 INFO recovered review timers for needs_review workspaces
-2026/12/27 04:35:53 INFO scheduler: recovery complete total=0 pastDueOnce=0
-2026/12/27 04:35:53 INFO scheduler: started
-2026/12/27 04:35:53 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
-2026/12/27 04:35:53 INFO seeded system providers count=4
-2026/12/27 04:35:53 INFO github source: reply dispatcher started
-2026/12/27 04:35:53 INFO imbot: connector manager started channels=0
-2026/12/27 04:35:53 INFO imbot: dispatcher started
-2026/12/27 04:35:53 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
-2026/12/27 04:35:53 INFO bot automation: service started
-2026/12/27 04:35:53 WARN workspace.Create: generate .claude/settings.json failed workspace_id=1 error="niuniu-mcp binary not found in any search path"
-2026/12/27 04:35:53 WARN workspace.Create: generate .mcp.json failed workspace_id=1 error="niuniu-mcp binary not found in any search path"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|    1.732449ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|      65.791µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/files?q=SOUL"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|      53.875µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/files?q=MEMORY"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|    4.722057ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|    1.194869ms |       192.0.2.1 |[97;42m PATCH   [0m "/api/bots/1/memories/1"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     775.329µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/bots/1/memories/1"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 200 [0m|     636.788µs |       192.0.2.1 |[97;42m PATCH   [0m "/api/bots/1"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|     914.579µs |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/assets"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|    1.168619ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories"
-2026/12/27 04:35:53 WARN workspace.Create: generate .claude/settings.json failed workspace_id=2 error="niuniu-mcp binary not found in any search path"
-2026/12/27 04:35:53 WARN workspace.Create: generate .mcp.json failed workspace_id=2 error="niuniu-mcp binary not found in any search path"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|    1.568533ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/tasks"
-[GIN] 2026/12/27 - 04:35:53 |[97;42m 201 [0m|    1.849906ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories"
---- PASS: TestBotWorkspaceConfigFilesE2E_SOULAndMemoryLifecycle (0.08s)
+2026/12/27 04:42:02 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 04:42:02 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 04:42:02 INFO cleanup_orphaned_data: completed
+2026/12/27 04:42:02 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 04:42:02 INFO drop_scene_imported_agents: completed
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:42:02 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:42:02 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:42:02 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 04:42:02 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 04:42:02 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 04:42:02 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 04:42:02 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 04:42:02 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 04:42:02 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 04:42:02 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 04:42:02 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 04:42:02 ERROR failed to persist auth secret error="open /root/.niuniu/auth_secret: no such file or directory" path=/root/.niuniu/auth_secret
+2026/12/27 04:42:02 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 04:42:02 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 04:42:02 INFO recovered review timers for needs_review workspaces
+2026/12/27 04:42:02 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 04:42:02 INFO scheduler: started
+2026/12/27 04:42:02 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 04:42:02 INFO seeded system providers count=4
+2026/12/27 04:42:02 INFO github source: reply dispatcher started
+2026/12/27 04:42:02 INFO imbot: connector manager started channels=0
+2026/12/27 04:42:02 INFO imbot: dispatcher started
+2026/12/27 04:42:02 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 04:42:02 INFO bot automation: service started
+2026/12/27 04:42:02 WARN workspace.Create: generate .claude/settings.json failed workspace_id=1 error="niuniu-mcp binary not found in any search path"
+2026/12/27 04:42:02 WARN workspace.Create: generate .mcp.json failed workspace_id=1 error="niuniu-mcp binary not found in any search path"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|    1.408743ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|      58.833µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/files?q=SOUL"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|      41.083µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/files?q=MEMORY"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|     904.828µs |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     918.203µs |       192.0.2.1 |[97;42m PATCH   [0m "/api/bots/1/memories/1"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     684.747µs |       192.0.2.1 |[97;41m DELETE  [0m "/api/bots/1/memories/1"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 200 [0m|     562.122µs |       192.0.2.1 |[97;42m PATCH   [0m "/api/bots/1"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|     693.997µs |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/assets"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|     870.954µs |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories"
+2026/12/27 04:42:02 WARN workspace.Create: generate .claude/settings.json failed workspace_id=2 error="niuniu-mcp binary not found in any search path"
+2026/12/27 04:42:02 WARN workspace.Create: generate .mcp.json failed workspace_id=2 error="niuniu-mcp binary not found in any search path"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|     1.29091ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/tasks"
+[GIN] 2026/12/27 - 04:42:02 |[97;42m 201 [0m|    1.438242ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories"
+--- PASS: TestBotWorkspaceConfigFilesE2E_SOULAndMemoryLifecycle (0.07s)
 PASS
-ok  	github.com/niuniu-dev/niuniu/internal/api	0.649s
+ok  	github.com/niuniu-dev/niuniu/internal/api	0.505s
