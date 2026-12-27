@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '@/i18n';
 import type { Bot } from '@/types/bot';
+import { useAuthStore } from '@/stores/auth-store';
+import { useOrgStore } from '@/stores/org-store';
 
 const spies = vi.hoisted(() => ({
   createAsync: vi.fn(),
@@ -54,8 +56,8 @@ vi.mock('@/components/ui/select', () => ({
 vi.mock('@/lib/hooks/use-projects', () => ({
   useProjectsWithStats: () => ({
     projects: [
-      { id: 1, name: '项目 A' },
-      { id: 2, name: '项目 B' },
+      { id: 1, name: '项目 A', owner: { type: 'user', id: 1 } },
+      { id: 2, name: '项目 B', owner: { type: 'org', id: 10 } },
     ],
     isLoading: false,
   }),
@@ -83,6 +85,8 @@ function renderDialog(ui: React.ReactElement) {
 describe('BotFormDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useAuthStore.setState({ user: null });
+    useOrgStore.setState({ myOrgs: [] });
     spies.createAsync.mockResolvedValue({
       id: 9,
       owner_type: 'user',
@@ -194,6 +198,90 @@ describe('BotFormDialog', () => {
       },
       default_project_id: null,
     });
+  });
+
+  it('creates an org bot with the picked owner and only org-owned projects', async () => {
+    useAuthStore.setState({
+      user: { id: 1, username: 'u1', display_name: 'User 1', role: 'member' },
+    });
+    useOrgStore.setState({
+      myOrgs: [
+        {
+          id: 10,
+          slug: 'acme',
+          name: 'Acme',
+          description: '',
+          created_at: '',
+          updated_at: '',
+          role: 'owner',
+        },
+      ],
+    });
+    const BotFormDialog = await importDialog();
+    renderDialog(<BotFormDialog open onOpenChange={vi.fn()} />);
+
+    const ownerSelect = screen.getByLabelText('所有者');
+    fireEvent.change(ownerSelect, { target: { value: 'org:10' } });
+
+    await waitFor(() => {
+      expect(screen.queryByRole('checkbox', { name: '项目 A' })).not.toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: '项目 B' })).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '团队助手' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: '项目 B' }));
+    fireEvent.click(screen.getByRole('button', { name: '创建' }));
+
+    await waitFor(() => expect(spies.createAsync).toHaveBeenCalledTimes(1));
+    expect(spies.createAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: '团队助手',
+        owner: { type: 'org', id: 10 },
+        project_ids: [2],
+        default_project_id: 2,
+      }),
+    );
+  });
+
+  it('shows the owner read-only when editing and does not send owner on update', async () => {
+    const BotFormDialog = await importDialog();
+    const bot: Bot = {
+      id: 8,
+      owner_type: 'org',
+      owner_id: 10,
+      name: '团队 Bot',
+      description: '',
+      avatar: '',
+      default_project_id: null,
+      main_workspace_id: 50,
+      status: 'active',
+      settings: {},
+      created_at: '',
+      updated_at: '',
+    };
+    useOrgStore.setState({
+      myOrgs: [
+        {
+          id: 10,
+          slug: 'acme',
+          name: 'Acme',
+          description: '',
+          created_at: '',
+          updated_at: '',
+          role: 'member',
+        },
+      ],
+    });
+    spies.updateAsync.mockResolvedValue(bot);
+    renderDialog(<BotFormDialog open onOpenChange={vi.fn()} bot={bot} />);
+
+    expect(screen.queryByLabelText('所有者')).not.toBeInTheDocument();
+    expect(screen.getByText('Acme')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '新团队 Bot' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await waitFor(() => expect(spies.updateAsync).toHaveBeenCalledTimes(1));
+    expect(spies.updateAsync.mock.calls[0][0]).not.toHaveProperty('owner');
   });
 
   it('requires typing the Bot name to confirm deletion', async () => {

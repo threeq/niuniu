@@ -67,6 +67,9 @@
     "namePlaceholder": "e.g. Ops assistant",
     "descriptionLabel": "Description",
     "descriptionPlaceholder": "What does this bot do?",
+    "ownerHint": "An organization bot is shared with and usable by every member of the organization.",
+    "ownerImmutable": "A bot's owner cannot be changed after creation.",
+    "orgFallback": "Organization #{{id}}",
     "template": "Template",
     "templates": {
       "general": {

@@ -1,5 +1,6 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { getBotOwnerKey } from '@/lib/bot-api';
 import type { ScheduleOverview } from '@/types/schedule-overview';
 
 export const SCHEDULE_OVERVIEW_KEY = 'schedule-overview';
@@ -17,11 +18,14 @@ export function useScheduleOverview(
   id: number | string | undefined,
 ) {
   const enabled = id !== undefined && id !== '' && id !== 0 && id !== '0';
+  const botOwner = scope === 'bot' && id !== undefined ? getBotOwnerKey(id) : undefined;
   return useQuery({
     queryKey: scheduleOverviewQueryKey(scope, id),
     queryFn: () =>
       scope === 'bot'
-        ? api.get<ScheduleOverview>(`/bots/${id}/schedules/overview`)
+        ? api.get<ScheduleOverview>(`/bots/${id}/schedules/overview`, {
+            params: botOwner ? { owner: botOwner } : undefined,
+          })
         : api.get<ScheduleOverview>(`/workspaces/${id}/schedules/overview`),
     enabled,
     retry: 1,

@@ -57,69 +57,187 @@ import type {
   UpdateBotInput,
   UpdateBotTaskInput,
 } from '@/types/bot';
+import type { OwnerRef } from '@/types/org';
+
+/** Owner scope accepted by Bot APIs: "org:12", {type,id}, or omitted. */
+export type BotOwner = string | Pick<OwnerRef, 'type' | 'id'> | null | undefined;
+
+export function botOwnerKey(owner: BotOwner): string | undefined {
+  if (!owner) return undefined;
+  if (typeof owner === 'string') {
+    const trimmed = owner.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (!owner.type || !Number.isFinite(owner.id) || owner.id <= 0) return undefined;
+  return `${owner.type}:${owner.id}`;
+}
+
+// Bots returned by list/create/get/update are cached by id so subresource
+// calls made through hooks that only know the bot id can still attach the
+// right ?owner= scope. The backend independently resolves the owner from the
+// bot id when the param is absent, so a cache miss is safe.
+const botOwnerCache = new Map<string, string>();
+
+export function rememberBotOwner(
+  bot: Pick<Bot, 'id' | 'owner_type' | 'owner_id'> | null | undefined,
+): void {
+  if (!bot || !bot.owner_type || bot.owner_id == null) return;
+  botOwnerCache.set(String(bot.id), `${bot.owner_type}:${bot.owner_id}`);
+}
+
+export function rememberBotOwners(bots: readonly Bot[] | null | undefined): void {
+  if (!bots) return;
+  for (const bot of bots) rememberBotOwner(bot);
+}
+
+export function getBotOwnerKey(botId: number | string, owner?: BotOwner): string | undefined {
+  return botOwnerKey(owner) ?? botOwnerCache.get(String(botId));
+}
+
+export function clearBotOwnerCache(): void {
+  botOwnerCache.clear();
+}
+
+function ownerParams(
+  botId: number | string,
+  owner?: BotOwner,
+): Record<string, string> | undefined {
+  const key = getBotOwnerKey(botId, owner);
+  return key ? { owner: key } : undefined;
+}
+
+function mergeParams(
+  params: Record<string, string | number | boolean | undefined> | undefined,
+  botId: number | string,
+  owner?: BotOwner,
+): Record<string, string | number | boolean | undefined> | undefined {
+  const key = getBotOwnerKey(botId, owner);
+  if (!key) return params;
+  return { ...(params ?? {}), owner: key };
+}
+
+function ownerQs(botId: number | string, owner?: BotOwner): string {
+  const key = getBotOwnerKey(botId, owner);
+  return key ? `?owner=${encodeURIComponent(key)}` : '';
+}
 
 export const botApi = {
-  list: () => api.get<Bot[]>('/bots'),
-  get: (botId: number | string) => api.get<Bot>(`/bots/${botId}`),
-  create: (input: CreateBotInput) => api.post<Bot>('/bots', input),
-  update: (botId: number | string, input: UpdateBotInput) =>
-    api.patch<Bot>(`/bots/${botId}`, input),
-  remove: (botId: number | string) => api.delete<void>(`/bots/${botId}`),
+  list: async (owner?: BotOwner, options?: { scope?: 'all'; status?: string }) => {
+    const params: Record<string, string | undefined> = {};
+    const key = botOwnerKey(owner);
+    if (key) params.owner = key;
+    if (options?.scope) params.scope = options.scope;
+    if (options?.status) params.status = options.status;
+    const bots = await api.get<Bot[]>('/bots', {
+      params: Object.keys(params).length > 0 ? params : undefined,
+    });
+    rememberBotOwners(bots);
+    return bots;
+  },
+  get: async (botId: number | string, owner?: BotOwner) => {
+    const bot = await api.get<Bot>(`/bots/${botId}`, { params: ownerParams(botId, owner) });
+    rememberBotOwner(bot);
+    return bot;
+  },
+  create: async (input: CreateBotInput, owner?: BotOwner) => {
+    const ownerRef =
+      typeof owner === 'object' && owner && owner.type && owner.id > 0
+        ? { type: owner.type, id: owner.id }
+        : undefined;
+    const payload = ownerRef && !input.owner ? { ...input, owner: ownerRef } : input;
+    const bot = await api.post<Bot>('/bots', payload);
+    rememberBotOwner(bot);
+    return bot;
+  },
+  update: async (botId: number | string, input: UpdateBotInput, owner?: BotOwner) => {
+    const bot = await api.patch<Bot>(`/bots/${botId}${ownerQs(botId, owner)}`, input);
+    rememberBotOwner(bot);
+    return bot;
+  },
+  remove: (botId: number | string, owner?: BotOwner) =>
+    api.delete<void>(`/bots/${botId}${ownerQs(botId, owner)}`),
 
-  openMain: (botId: number | string) =>
-    api.post<BotMainOpenResponse>(`/bots/${botId}/main/open`, {}),
-  resetMain: (botId: number | string) =>
-    api.post<BotMainResetResponse>(`/bots/${botId}/main/reset`, {}),
+  openMain: async (botId: number | string, owner?: BotOwner) => {
+    const res = await api.post<BotMainOpenResponse>(
+      `/bots/${botId}/main/open${ownerQs(botId, owner)}`,
+      {},
+    );
+    rememberBotOwner(res.bot);
+    return res;
+  },
+  resetMain: async (botId: number | string, owner?: BotOwner) => {
+    const res = await api.post<BotMainResetResponse>(
+      `/bots/${botId}/main/reset${ownerQs(botId, owner)}`,
+      {},
+    );
+    rememberBotOwner(res.bot);
+    return res;
+  },
 
-  listProjects: (botId: number | string) =>
-    api.get<BotProject[]>(`/bots/${botId}/projects`),
-  addProject: (botId: number | string, projectId: number, isDefault = false) =>
-    api.post<BotProject>(`/bots/${botId}/projects`, {
+  listProjects: (botId: number | string, owner?: BotOwner) =>
+    api.get<BotProject[]>(`/bots/${botId}/projects`, { params: ownerParams(botId, owner) }),
+  addProject: (botId: number | string, projectId: number, isDefault = false, owner?: BotOwner) =>
+    api.post<BotProject>(`/bots/${botId}/projects${ownerQs(botId, owner)}`, {
       project_id: projectId,
       is_default: isDefault,
     }),
-  removeProject: (botId: number | string, projectId: number) =>
-    api.delete<void>(`/bots/${botId}/projects/${projectId}`),
-  setDefaultProject: (botId: number | string, projectId: number) =>
-    api.post<Bot>(`/bots/${botId}/projects/${projectId}/default`, {}),
+  removeProject: (botId: number | string, projectId: number, owner?: BotOwner) =>
+    api.delete<void>(`/bots/${botId}/projects/${projectId}${ownerQs(botId, owner)}`),
+  setDefaultProject: (botId: number | string, projectId: number, owner?: BotOwner) =>
+    api.post<Bot>(`/bots/${botId}/projects/${projectId}/default${ownerQs(botId, owner)}`, {}),
 
-  listTasks: (botId: number | string, includeArchived = false) =>
+  listTasks: (botId: number | string, includeArchived = false, owner?: BotOwner) =>
     api.get<BotTask[]>(`/bots/${botId}/tasks`, {
-      params: includeArchived ? { include_archived: 1 } : undefined,
+      params: mergeParams(includeArchived ? { include_archived: 1 } : undefined, botId, owner),
     }),
-  getTask: (botId: number | string, taskId: number | string) =>
-    api.get<BotTask>(`/bots/${botId}/tasks/${taskId}`),
-  createTask: (botId: number | string, input: CreateBotTaskInput) =>
+  getTask: (botId: number | string, taskId: number | string, owner?: BotOwner) =>
+    api.get<BotTask>(`/bots/${botId}/tasks/${taskId}`, { params: ownerParams(botId, owner) }),
+  createTask: (botId: number | string, input: CreateBotTaskInput, owner?: BotOwner) =>
     apiFetch<BotTask>(`/bots/${botId}/tasks`, {
       method: 'POST',
       body: JSON.stringify(input),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
-  updateTask: (botId: number | string, taskId: number | string, input: UpdateBotTaskInput) =>
+  updateTask: (
+    botId: number | string,
+    taskId: number | string,
+    input: UpdateBotTaskInput,
+    owner?: BotOwner,
+  ) =>
     apiFetch<BotTask>(`/bots/${botId}/tasks/${taskId}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
-  deleteTask: (botId: number | string, taskId: number | string) =>
-    api.delete<void>(`/bots/${botId}/tasks/${taskId}`),
-  archiveTask: (botId: number | string, taskId: number | string) =>
-    api.post<BotTask>(`/bots/${botId}/tasks/${taskId}/archive`, {}),
-  restoreTask: (botId: number | string, taskId: number | string) =>
-    api.post<BotTask>(`/bots/${botId}/tasks/${taskId}/restore`, {}),
-  startTask: (botId: number | string, taskId: number | string) =>
-    api.post<{ task: BotTask; run: BotRun }>(`/bots/${botId}/tasks/${taskId}/start`, {}),
+  deleteTask: (botId: number | string, taskId: number | string, owner?: BotOwner) =>
+    api.delete<void>(`/bots/${botId}/tasks/${taskId}${ownerQs(botId, owner)}`),
+  archiveTask: (botId: number | string, taskId: number | string, owner?: BotOwner) =>
+    api.post<BotTask>(`/bots/${botId}/tasks/${taskId}/archive${ownerQs(botId, owner)}`, {}),
+  restoreTask: (botId: number | string, taskId: number | string, owner?: BotOwner) =>
+    api.post<BotTask>(`/bots/${botId}/tasks/${taskId}/restore${ownerQs(botId, owner)}`, {}),
+  startTask: (botId: number | string, taskId: number | string, owner?: BotOwner) =>
+    api.post<{ task: BotTask; run: BotRun }>(
+      `/bots/${botId}/tasks/${taskId}/start${ownerQs(botId, owner)}`,
+      {},
+    ),
 
-  listRuns: (botId: number | string, taskId?: number | string) =>
+  listRuns: (botId: number | string, taskId?: number | string, owner?: BotOwner) =>
     api.get<BotRun[]>(`/bots/${botId}/runs`, {
-      params: taskId !== undefined ? { task_id: taskId } : undefined,
+      params: mergeParams(
+        taskId !== undefined ? { task_id: taskId } : undefined,
+        botId,
+        owner,
+      ),
     }),
 };
 
 export const botAssetApi = {
-  list: (botId: number | string) => api.get<BotAsset[]>(`/bots/${botId}/assets`),
-  get: (botId: number | string, assetId: number) =>
-    api.get<BotAsset>(`/bots/${botId}/assets/${assetId}`),
+  list: (botId: number | string, owner?: BotOwner) =>
+    api.get<BotAsset[]>(`/bots/${botId}/assets`, { params: ownerParams(botId, owner) }),
+  get: (botId: number | string, assetId: number, owner?: BotOwner) =>
+    api.get<BotAsset>(`/bots/${botId}/assets/${assetId}`, { params: ownerParams(botId, owner) }),
   create: (
     botId: number | string,
     input: {
@@ -131,46 +249,87 @@ export const botAssetApi = {
       eval_cases?: BotAssetEvalCase[];
       source_ref?: string;
     },
-  ) => api.post<BotAssetModifyResponse>(`/bots/${botId}/assets`, input),
+    owner?: BotOwner,
+  ) =>
+    apiFetch<BotAssetModifyResponse>(`/bots/${botId}/assets`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      params: ownerParams(botId, owner),
+    }),
   update: (
     botId: number | string,
     assetId: number,
     input: { content: string; summary?: string; base_version?: number },
-  ) => api.patch<BotAssetModifyResponse>(`/bots/${botId}/assets/${assetId}`, input),
-  listVersions: (botId: number | string, assetId: number) =>
-    api.get<BotAssetVersion[]>(`/bots/${botId}/assets/${assetId}/versions`),
-  diff: (botId: number | string, assetId: number, from: number, to: number) =>
+    owner?: BotOwner,
+  ) =>
+    apiFetch<BotAssetModifyResponse>(`/bots/${botId}/assets/${assetId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+      params: ownerParams(botId, owner),
+    }),
+  listVersions: (botId: number | string, assetId: number, owner?: BotOwner) =>
+    api.get<BotAssetVersion[]>(`/bots/${botId}/assets/${assetId}/versions`, {
+      params: ownerParams(botId, owner),
+    }),
+  diff: (botId: number | string, assetId: number, from: number, to: number, owner?: BotOwner) =>
     api.get<BotAssetDiffResponse>(`/bots/${botId}/assets/${assetId}/diff`, {
-      params: { from, to },
+      params: mergeParams({ from, to }, botId, owner),
     }),
-  rollback: (botId: number | string, assetId: number, version: number, summary?: string) =>
-    api.post<BotAssetModifyResponse>(`/bots/${botId}/assets/${assetId}/rollback`, {
-      version,
-      summary,
+  rollback: (
+    botId: number | string,
+    assetId: number,
+    version: number,
+    summary?: string,
+    owner?: BotOwner,
+  ) =>
+    apiFetch<BotAssetModifyResponse>(`/bots/${botId}/assets/${assetId}/rollback`, {
+      method: 'POST',
+      body: JSON.stringify({ version, summary }),
+      params: ownerParams(botId, owner),
     }),
-  promoteAutomation: (botId: number | string, assetId: number) =>
-    api.post<BotAutomationDraftPromotion>(`/bots/${botId}/assets/${assetId}/promote-automation`, {}),
-  listPending: (botId: number | string) =>
-    api.get<BotAssetVersion[]>(`/bots/${botId}/asset-versions/pending`),
-  approve: (botId: number | string, versionId: number) =>
-    api.post<BotAssetModifyResponse>(`/bots/${botId}/asset-versions/${versionId}/approve`, {}),
-  reject: (botId: number | string, versionId: number, reason?: string) =>
-    api.post<BotAssetVersion>(`/bots/${botId}/asset-versions/${versionId}/reject`, { reason }),
-  listAudit: (botId: number | string, limit = 100) =>
-    api.get<BotAuditEvent[]>(`/bots/${botId}/audit-events`, { params: { limit } }),
+  promoteAutomation: (botId: number | string, assetId: number, owner?: BotOwner) =>
+    api.post<BotAutomationDraftPromotion>(
+      `/bots/${botId}/assets/${assetId}/promote-automation${ownerQs(botId, owner)}`,
+      {},
+    ),
+  listPending: (botId: number | string, owner?: BotOwner) =>
+    api.get<BotAssetVersion[]>(`/bots/${botId}/asset-versions/pending`, {
+      params: ownerParams(botId, owner),
+    }),
+  approve: (botId: number | string, versionId: number, owner?: BotOwner) =>
+    api.post<BotAssetModifyResponse>(
+      `/bots/${botId}/asset-versions/${versionId}/approve${ownerQs(botId, owner)}`,
+      {},
+    ),
+  reject: (botId: number | string, versionId: number, reason?: string, owner?: BotOwner) =>
+    api.post<BotAssetVersion>(`/bots/${botId}/asset-versions/${versionId}/reject${ownerQs(botId, owner)}`, {
+      reason,
+    }),
+  listAudit: (botId: number | string, limit = 100, owner?: BotOwner) =>
+    api.get<BotAuditEvent[]>(`/bots/${botId}/audit-events`, {
+      params: mergeParams({ limit }, botId, owner),
+    }),
 };
 
-function memoryParams(params?: BotMemoryHubParams) {
+function memoryParams(
+  params?: BotMemoryHubParams,
+  botId?: number | string,
+  owner?: BotOwner,
+) {
   const query: Record<string, string | number | boolean | undefined> = {};
   if (params?.workspace_id !== undefined) query.workspace_id = params.workspace_id;
   if (params?.project_id !== undefined) query.project_id = params.project_id;
   if (params?.run_id !== undefined) query.run_id = params.run_id;
   if (params?.q) query.q = params.q;
+  if (botId !== undefined) {
+    const key = getBotOwnerKey(botId, owner);
+    if (key) query.owner = key;
+  }
   return Object.keys(query).length > 0 ? query : undefined;
 }
 
 export const botMemoryApi = {
-  list: (botId: number | string, params?: BotMemoryListParams) => {
+  list: (botId: number | string, params?: BotMemoryListParams, owner?: BotOwner) => {
     const query: Record<string, string | number | boolean | undefined> = {};
     if (params?.scope) query.scope = params.scope;
     if (params?.scope_id !== undefined) query.scope_id = params.scope_id;
@@ -179,6 +338,8 @@ export const botMemoryApi = {
     if (params?.include_deleted !== undefined) query.include_deleted = params.include_deleted;
     if (params?.include_superseded !== undefined) query.include_superseded = params.include_superseded;
     if (params?.limit !== undefined) query.limit = params.limit;
+    const key = getBotOwnerKey(botId, owner);
+    if (key) query.owner = key;
     return api.get<BotMemory[]>(`/bots/${botId}/memories`, {
       params: Object.keys(query).length > 0 ? query : undefined,
     });
@@ -192,72 +353,112 @@ export const botMemoryApi = {
       kind?: string;
       confidence?: number;
     },
+    owner?: BotOwner,
   ) =>
     apiFetch<BotMemoryWriteResponse>(`/bots/${botId}/memories`, {
       method: 'POST',
       body: JSON.stringify(input),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
-  update: (botId: number | string, memoryId: number, input: UpdateBotMemoryInput) =>
+  update: (botId: number | string, memoryId: number, input: UpdateBotMemoryInput, owner?: BotOwner) =>
     apiFetch<BotMemory>(`/bots/${botId}/memories/${memoryId}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
-  remove: (botId: number | string, memoryId: number, confirm = false) =>
-    api.delete<void>(`/bots/${botId}/memories/${memoryId}${confirm ? '?confirm=1' : ''}`),
-  restore: (botId: number | string, memoryId: number) =>
-    api.post<BotMemory>(`/bots/${botId}/memories/${memoryId}/restore`, {}),
-  runUpkeep: (botId: number | string) =>
-    api.post<BotMemoryUpkeepResult>(`/bots/${botId}/memory-upkeep/run`, {}),
-  listVersions: (botId: number | string) =>
-    api.get<BotMemoryVersion[]>(`/bots/${botId}/memory-versions`),
-  getVersion: (botId: number | string, versionId: number) =>
-    api.get<BotMemoryVersion>(`/bots/${botId}/memory-versions/${versionId}`),
-  diffVersion: (botId: number | string, versionId: number) =>
-    api.get<BotMemoryVersionDiff>(`/bots/${botId}/memory-versions/${versionId}/diff`),
-  undoVersion: (botId: number | string, versionId: number) =>
-    api.post<BotMemoryUpkeepResult>(`/bots/${botId}/memory-versions/${versionId}/undo`, {}),
+  remove: (botId: number | string, memoryId: number, confirm = false, owner?: BotOwner) => {
+    const query = new URLSearchParams();
+    if (confirm) query.set('confirm', '1');
+    const key = getBotOwnerKey(botId, owner);
+    if (key) query.set('owner', key);
+    const qs = query.toString();
+    return api.delete<void>(
+      `/bots/${botId}/memories/${memoryId}${qs ? `?${qs}` : ''}`,
+    );
+  },
+  restore: (botId: number | string, memoryId: number, owner?: BotOwner) =>
+    api.post<BotMemory>(
+      `/bots/${botId}/memories/${memoryId}/restore${ownerQs(botId, owner)}`,
+      {},
+    ),
+  runUpkeep: (botId: number | string, owner?: BotOwner) =>
+    api.post<BotMemoryUpkeepResult>(
+      `/bots/${botId}/memory-upkeep/run${ownerQs(botId, owner)}`,
+      {},
+    ),
+  listVersions: (botId: number | string, owner?: BotOwner) =>
+    api.get<BotMemoryVersion[]>(`/bots/${botId}/memory-versions`, {
+      params: ownerParams(botId, owner),
+    }),
+  getVersion: (botId: number | string, versionId: number, owner?: BotOwner) =>
+    api.get<BotMemoryVersion>(`/bots/${botId}/memory-versions/${versionId}`, {
+      params: ownerParams(botId, owner),
+    }),
+  diffVersion: (botId: number | string, versionId: number, owner?: BotOwner) =>
+    api.get<BotMemoryVersionDiff>(`/bots/${botId}/memory-versions/${versionId}/diff`, {
+      params: ownerParams(botId, owner),
+    }),
+  undoVersion: (botId: number | string, versionId: number, owner?: BotOwner) =>
+    api.post<BotMemoryUpkeepResult>(
+      `/bots/${botId}/memory-versions/${versionId}/undo${ownerQs(botId, owner)}`,
+      {},
+    ),
 
   // Layered memory center (issue #20).
-  overview: (botId: number | string, params?: BotMemoryHubParams) =>
+  overview: (botId: number | string, params?: BotMemoryHubParams, owner?: BotOwner) =>
     api.get<BotMemoryOverview>(`/bots/${botId}/memory/overview`, {
-      params: memoryParams(params),
+      params: memoryParams(params, botId, owner),
     }),
-  session: (botId: number | string, workspaceId?: number) =>
+  session: (botId: number | string, workspaceId?: number, owner?: BotOwner) =>
     api.get<BotSessionMemory>(`/bots/${botId}/memory/session`, {
-      params: workspaceId !== undefined ? { workspace_id: workspaceId } : undefined,
+      params: mergeParams(
+        workspaceId !== undefined ? { workspace_id: workspaceId } : undefined,
+        botId,
+        owner,
+      ),
     }),
   resetSession: (
     botId: number | string,
     input: { workspace_id?: number; targets: string[]; confirm: boolean },
+    owner?: BotOwner,
   ) =>
     apiFetch<BotSessionResetResult>(`/bots/${botId}/memory/session/reset`, {
       method: 'POST',
       body: JSON.stringify(input),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
-  agentNative: (botId: number | string, params?: BotMemoryHubParams) =>
+  agentNative: (botId: number | string, params?: BotMemoryHubParams, owner?: BotOwner) =>
     api.get<BotAgentNativeMemory>(`/bots/${botId}/memory/agent-native`, {
-      params: memoryParams(params),
+      params: memoryParams(params, botId, owner),
     }),
   deleteAgentNative: (
     botId: number | string,
     input: { workspace_id?: number; layer: 'user' | 'project'; id: string; confirm: boolean },
+    owner?: BotOwner,
   ) =>
     apiFetch<DeleteBotAgentMemoryResult>(`/bots/${botId}/memory/agent-native/delete`, {
       method: 'POST',
       body: JSON.stringify(input),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
-  local: (botId: number | string, params?: BotMemoryHubParams) =>
+  local: (botId: number | string, params?: BotMemoryHubParams, owner?: BotOwner) =>
     api.get<BotLocalMemory>(`/bots/${botId}/memory/local`, {
-      params: memoryParams(params),
+      params: memoryParams(params, botId, owner),
     }),
-  projectContext: (botId: number | string, params?: { project_id?: number; workspace_id?: number }) => {
+  projectContext: (
+    botId: number | string,
+    params?: { project_id?: number; workspace_id?: number },
+    owner?: BotOwner,
+  ) => {
     const query: Record<string, string | number | boolean | undefined> = {};
     if (params?.project_id !== undefined) query.project_id = params.project_id;
     if (params?.workspace_id !== undefined) query.workspace_id = params.workspace_id;
+    const key = getBotOwnerKey(botId, owner);
+    if (key) query.owner = key;
     return api.get<BotProjectMemoryContext>(`/bots/${botId}/memory/project`, {
       params: Object.keys(query).length > 0 ? query : undefined,
     });
@@ -265,37 +466,68 @@ export const botMemoryApi = {
 };
 
 export const botAutomationApi = {
-  list: (botId: number | string) => api.get<BotAutomation[]>(`/bots/${botId}/automations`),
-  get: (botId: number | string, automationId: number | string) =>
-    api.get<BotAutomation>(`/bots/${botId}/automations/${automationId}`),
-  create: (botId: number | string, input: CreateBotAutomationInput) =>
+  list: (botId: number | string, owner?: BotOwner) =>
+    api.get<BotAutomation[]>(`/bots/${botId}/automations`, { params: ownerParams(botId, owner) }),
+  get: (botId: number | string, automationId: number | string, owner?: BotOwner) =>
+    api.get<BotAutomation>(`/bots/${botId}/automations/${automationId}`, {
+      params: ownerParams(botId, owner),
+    }),
+  create: (botId: number | string, input: CreateBotAutomationInput, owner?: BotOwner) =>
     apiFetch<BotAutomation>(`/bots/${botId}/automations`, {
       method: 'POST',
       body: JSON.stringify(input),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
-  update: (botId: number | string, automationId: number | string, input: UpdateBotAutomationInput) =>
+  update: (
+    botId: number | string,
+    automationId: number | string,
+    input: UpdateBotAutomationInput,
+    owner?: BotOwner,
+  ) =>
     apiFetch<BotAutomation>(`/bots/${botId}/automations/${automationId}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
-  remove: (botId: number | string, automationId: number | string) =>
-    api.delete<void>(`/bots/${botId}/automations/${automationId}`),
-  enable: (botId: number | string, automationId: number | string) =>
-    api.post<BotAutomation>(`/bots/${botId}/automations/${automationId}/enable`, {}),
-  disable: (botId: number | string, automationId: number | string) =>
-    api.post<BotAutomation>(`/bots/${botId}/automations/${automationId}/disable`, {}),
-  trigger: (botId: number | string, automationId: number | string, input?: Record<string, unknown>) =>
+  remove: (botId: number | string, automationId: number | string, owner?: BotOwner) =>
+    api.delete<void>(`/bots/${botId}/automations/${automationId}${ownerQs(botId, owner)}`),
+  enable: (botId: number | string, automationId: number | string, owner?: BotOwner) =>
+    api.post<BotAutomation>(
+      `/bots/${botId}/automations/${automationId}/enable${ownerQs(botId, owner)}`,
+      {},
+    ),
+  disable: (botId: number | string, automationId: number | string, owner?: BotOwner) =>
+    api.post<BotAutomation>(
+      `/bots/${botId}/automations/${automationId}/disable${ownerQs(botId, owner)}`,
+      {},
+    ),
+  trigger: (
+    botId: number | string,
+    automationId: number | string,
+    input?: Record<string, unknown>,
+    owner?: BotOwner,
+  ) =>
     apiFetch<BotAutomationTriggerResponse>(`/bots/${botId}/automations/${automationId}/trigger`, {
       method: 'POST',
       body: JSON.stringify(input ?? {}),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
-  listRuns: (botId: number | string, automationId: number | string) =>
-    api.get<BotAutomationRun[]>(`/bots/${botId}/automations/${automationId}/runs`),
-  getRun: (botId: number | string, automationId: number | string, runId: number | string) =>
-    api.get<BotAutomationRun>(`/bots/${botId}/automations/${automationId}/runs/${runId}`),
+  listRuns: (botId: number | string, automationId: number | string, owner?: BotOwner) =>
+    api.get<BotAutomationRun[]>(`/bots/${botId}/automations/${automationId}/runs`, {
+      params: ownerParams(botId, owner),
+    }),
+  getRun: (
+    botId: number | string,
+    automationId: number | string,
+    runId: number | string,
+    owner?: BotOwner,
+  ) =>
+    api.get<BotAutomationRun>(`/bots/${botId}/automations/${automationId}/runs/${runId}`, {
+      params: ownerParams(botId, owner),
+    }),
 };
 
 
@@ -388,11 +620,13 @@ async function botBindingRequest<T>(
   botId: number | string,
   init: RequestInit & { method: string },
   suffix = '',
+  owner?: BotOwner,
 ): Promise<T> {
   const urlFor = (style: 'im' | 'legacy') =>
     `/bots/${botId}/${style === 'im' ? 'im/' : ''}bindings${suffix}`;
+  const params = ownerParams(botId, owner);
   const attempt = (style: 'im' | 'legacy') =>
-    apiFetch<T>(urlFor(style), { ...init, suppressError: true });
+    apiFetch<T>(urlFor(style), { ...init, params, suppressError: true });
 
   if (botBindingRouteStyle) {
     try {
@@ -415,37 +649,47 @@ async function botBindingRequest<T>(
 }
 
 export const botBindingApi = {
-  list: async (botId: number | string): Promise<BotChatBinding[]> => {
+  list: async (botId: number | string, owner?: BotOwner): Promise<BotChatBinding[]> => {
     const raw = await botBindingRequest<
       BotChatBinding[] | { items?: BotChatBinding[] }
-    >(botId, { method: 'GET' });
+    >(botId, { method: 'GET' }, '', owner);
     const items = Array.isArray(raw) ? raw : (raw?.items ?? []);
     return items.map((item) => normalizeBotChatBinding(item));
   },
-  create: async (botId: number | string, input: BotChatBindingInput): Promise<BotChatBinding> => {
-    const raw = await botBindingRequest<BotChatBinding>(botId, {
-      method: 'POST',
-      body: JSON.stringify(serializeBotChatBindingInput(input)),
-    });
+  create: async (
+    botId: number | string,
+    input: BotChatBindingInput,
+    owner?: BotOwner,
+  ): Promise<BotChatBinding> => {
+    const raw = await botBindingRequest<BotChatBinding>(
+      botId,
+      { method: 'POST', body: JSON.stringify(serializeBotChatBindingInput(input)) },
+      '',
+      owner,
+    );
     return normalizeBotChatBinding(raw);
   },
   update: async (
     botId: number | string,
     bindingId: number,
     input: Partial<BotChatBindingInput>,
+    owner?: BotOwner,
   ): Promise<BotChatBinding> => {
-    const raw = await botBindingRequest<BotChatBinding>(botId, {
-      method: 'PATCH',
-      body: JSON.stringify(serializeBotChatBindingInput(input)),
-    }, `/${bindingId}`);
+    const raw = await botBindingRequest<BotChatBinding>(
+      botId,
+      { method: 'PATCH', body: JSON.stringify(serializeBotChatBindingInput(input)) },
+      `/${bindingId}`,
+      owner,
+    );
     return normalizeBotChatBinding(raw);
   },
-  remove: (botId: number | string, bindingId: number): Promise<void> =>
-    botBindingRequest<void>(botId, { method: 'DELETE' }, `/${bindingId}`),
+  remove: (botId: number | string, bindingId: number, owner?: BotOwner): Promise<void> =>
+    botBindingRequest<void>(botId, { method: 'DELETE' }, `/${bindingId}`, owner),
 };
 
 export const botConnectorApi = {
-  list: (botId: number | string) => api.get<BotConnector[]>(`/bots/${botId}/connectors`),
+  list: (botId: number | string, owner?: BotOwner) =>
+    api.get<BotConnector[]>(`/bots/${botId}/connectors`, { params: ownerParams(botId, owner) }),
   create: (
     botId: number | string,
     input: {
@@ -459,24 +703,33 @@ export const botConnectorApi = {
       approval_mode?: string;
       enabled?: boolean;
     },
+    owner?: BotOwner,
   ) =>
     apiFetch<BotConnector>(`/bots/${botId}/connectors`, {
       method: 'POST',
       body: JSON.stringify(input),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
-  update: (botId: number | string, connectorId: number, input: Partial<BotConnector>) =>
+  update: (botId: number | string, connectorId: number, input: Partial<BotConnector>, owner?: BotOwner) =>
     apiFetch<BotConnector>(`/bots/${botId}/connectors/${connectorId}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
-  remove: (botId: number | string, connectorId: number) =>
-    api.delete<void>(`/bots/${botId}/connectors/${connectorId}`),
-  enable: (botId: number | string, connectorId: number) =>
-    api.post<BotConnector>(`/bots/${botId}/connectors/${connectorId}/enable`, {}),
-  disable: (botId: number | string, connectorId: number) =>
-    api.post<BotConnector>(`/bots/${botId}/connectors/${connectorId}/disable`, {}),
+  remove: (botId: number | string, connectorId: number, owner?: BotOwner) =>
+    api.delete<void>(`/bots/${botId}/connectors/${connectorId}${ownerQs(botId, owner)}`),
+  enable: (botId: number | string, connectorId: number, owner?: BotOwner) =>
+    api.post<BotConnector>(
+      `/bots/${botId}/connectors/${connectorId}/enable${ownerQs(botId, owner)}`,
+      {},
+    ),
+  disable: (botId: number | string, connectorId: number, owner?: BotOwner) =>
+    api.post<BotConnector>(
+      `/bots/${botId}/connectors/${connectorId}/disable${ownerQs(botId, owner)}`,
+      {},
+    ),
   call: (
     botId: number | string,
     input: {
@@ -485,17 +738,31 @@ export const botConnectorApi = {
       input?: Record<string, unknown>;
       source_type?: string;
     },
+    owner?: BotOwner,
   ) =>
     apiFetch<{ status: string; decision: { allowed: boolean; approval_request_id?: number } }>(
       `/bots/${botId}/connector-call`,
-      { method: 'POST', body: JSON.stringify(input), suppressError: true },
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+        suppressError: true,
+        params: ownerParams(botId, owner),
+      },
     ),
 };
 
 export const botSkillApi = {
-  list: (botId: number | string, params?: { scope?: string; project_id?: number; status?: string }) =>
+  list: (
+    botId: number | string,
+    params?: { scope?: string; project_id?: number; status?: string },
+    owner?: BotOwner,
+  ) =>
     api.get<BotAsset[]>(`/bots/${botId}/skills`, {
-      params: Object.keys(params ?? {}).length > 0 ? params : undefined,
+      params: mergeParams(
+        Object.keys(params ?? {}).length > 0 ? params : undefined,
+        botId,
+        owner,
+      ),
     }),
   create: (
     botId: number | string,
@@ -509,63 +776,81 @@ export const botSkillApi = {
       eval_cases?: BotAssetEvalCase[];
       enabled?: boolean;
     },
+    owner?: BotOwner,
   ) =>
     apiFetch<BotAssetModifyResponse>(`/bots/${botId}/skills`, {
       method: 'POST',
       body: JSON.stringify(input),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
   update: (
     botId: number | string,
     skillId: number,
     input: { content: string; summary?: string; base_version?: number },
+    owner?: BotOwner,
   ) =>
     apiFetch<BotAssetModifyResponse>(`/bots/${botId}/skills/${skillId}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
-  validate: (botId: number | string, skillId: number, content?: string) =>
+  validate: (botId: number | string, skillId: number, content?: string, owner?: BotOwner) =>
     apiFetch<BotSkillValidationResult>(`/bots/${botId}/skills/${skillId}/validate`, {
       method: 'POST',
       body: JSON.stringify(content != null ? { content } : {}),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
-  test: (botId: number | string, skillId: number, input?: Record<string, unknown>) =>
+  test: (
+    botId: number | string,
+    skillId: number,
+    input?: Record<string, unknown>,
+    owner?: BotOwner,
+  ) =>
     apiFetch<BotSkillTestResult>(`/bots/${botId}/skills/${skillId}/test`, {
       method: 'POST',
       body: JSON.stringify({ input }),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
-  enable: (botId: number | string, skillId: number) =>
-    api.post<BotAsset>(`/bots/${botId}/skills/${skillId}/enable`, {}),
-  disable: (botId: number | string, skillId: number) =>
-    api.post<BotAsset>(`/bots/${botId}/skills/${skillId}/disable`, {}),
-  listVersions: (botId: number | string, skillId: number) =>
-    api.get<BotAssetVersion[]>(`/bots/${botId}/skills/${skillId}/versions`),
-  rollback: (botId: number | string, skillId: number, version: number) =>
+  enable: (botId: number | string, skillId: number, owner?: BotOwner) =>
+    api.post<BotAsset>(`/bots/${botId}/skills/${skillId}/enable${ownerQs(botId, owner)}`, {}),
+  disable: (botId: number | string, skillId: number, owner?: BotOwner) =>
+    api.post<BotAsset>(`/bots/${botId}/skills/${skillId}/disable${ownerQs(botId, owner)}`, {}),
+  listVersions: (botId: number | string, skillId: number, owner?: BotOwner) =>
+    api.get<BotAssetVersion[]>(`/bots/${botId}/skills/${skillId}/versions`, {
+      params: ownerParams(botId, owner),
+    }),
+  rollback: (botId: number | string, skillId: number, version: number, owner?: BotOwner) =>
     apiFetch<BotAssetModifyResponse>(`/bots/${botId}/skills/${skillId}/rollback`, {
       method: 'POST',
       body: JSON.stringify({ version }),
       suppressError: true,
+      params: ownerParams(botId, owner),
     }),
 };
 
 export const botObservabilityApi = {
-  stats: (botId: number | string, params?: BotStatsParams) => {
+  stats: (botId: number | string, params?: BotStatsParams, owner?: BotOwner) => {
     const query: Record<string, string | number | undefined> = {};
     if (params?.project_id !== undefined) query.project_id = params.project_id;
     if (params?.since) query.since = params.since;
     if (params?.until) query.until = params.until;
     return api.get<BotStats>(`/bots/${botId}/stats`, {
-      params: Object.keys(query).length > 0 ? query : undefined,
+      params: mergeParams(
+        Object.keys(query).length > 0 ? query : undefined,
+        botId,
+        owner,
+      ),
     });
   },
-  evaluation: (botId: number | string, windowDays = 7) =>
+  evaluation: (botId: number | string, windowDays = 7, owner?: BotOwner) =>
     api.get<BotEvaluation>(`/bots/${botId}/evaluation`, {
-      params: { window_days: windowDays },
+      params: mergeParams({ window_days: windowDays }, botId, owner),
     }),
-  securityAudit: (botId: number | string, params?: BotSecurityAuditParams) => {
+  securityAudit: (botId: number | string, params?: BotSecurityAuditParams, owner?: BotOwner) => {
     const query: Record<string, string | number | undefined> = {};
     if (params?.category) query.category = params.category;
     if (params?.outcome) query.outcome = params.outcome;
@@ -575,21 +860,35 @@ export const botObservabilityApi = {
     if (params?.until) query.until = params.until;
     if (params?.limit !== undefined) query.limit = params.limit;
     return api.get<BotSecurityAudit>(`/bots/${botId}/security-audit`, {
-      params: Object.keys(query).length > 0 ? query : undefined,
+      params: mergeParams(
+        Object.keys(query).length > 0 ? query : undefined,
+        botId,
+        owner,
+      ),
     });
   },
 };
 
 export const botSafetyApi = {
-  state: (botId: number | string) => api.get<BotSafetyState>(`/bots/${botId}/safety`),
-  setKillSwitch: (botId: number | string, enabled: boolean, reason?: string) =>
-    api.post<BotKillSwitchResponse>(`/bots/${botId}/kill-switch`, { enabled, reason }),
-  pause: (botId: number | string, reason?: string) =>
-    api.post<BotSafetyActionResponse>(`/bots/${botId}/pause`, { reason }),
-  resume: (botId: number | string, reason?: string) =>
-    api.post<BotSafetyActionResponse>(`/bots/${botId}/resume`, { reason }),
-  stopAllAutomations: (botId: number | string, reason?: string) =>
-    api.post<BotStopAllAutomationsResponse>(`/bots/${botId}/automations/stop-all`, { reason }),
-  emergencyRollback: (botId: number | string, input?: BotEmergencyRollbackInput) =>
-    api.post<BotEmergencyRollbackResult>(`/bots/${botId}/emergency-rollback`, input ?? {}),
+  state: (botId: number | string, owner?: BotOwner) =>
+    api.get<BotSafetyState>(`/bots/${botId}/safety`, { params: ownerParams(botId, owner) }),
+  setKillSwitch: (botId: number | string, enabled: boolean, reason?: string, owner?: BotOwner) =>
+    api.post<BotKillSwitchResponse>(`/bots/${botId}/kill-switch${ownerQs(botId, owner)}`, {
+      enabled,
+      reason,
+    }),
+  pause: (botId: number | string, reason?: string, owner?: BotOwner) =>
+    api.post<BotSafetyActionResponse>(`/bots/${botId}/pause${ownerQs(botId, owner)}`, { reason }),
+  resume: (botId: number | string, reason?: string, owner?: BotOwner) =>
+    api.post<BotSafetyActionResponse>(`/bots/${botId}/resume${ownerQs(botId, owner)}`, { reason }),
+  stopAllAutomations: (botId: number | string, reason?: string, owner?: BotOwner) =>
+    api.post<BotStopAllAutomationsResponse>(
+      `/bots/${botId}/automations/stop-all${ownerQs(botId, owner)}`,
+      { reason },
+    ),
+  emergencyRollback: (botId: number | string, input?: BotEmergencyRollbackInput, owner?: BotOwner) =>
+    api.post<BotEmergencyRollbackResult>(
+      `/bots/${botId}/emergency-rollback${ownerQs(botId, owner)}`,
+      input ?? {},
+    ),
 };

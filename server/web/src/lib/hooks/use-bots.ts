@@ -36,7 +36,9 @@ function botTasksKey(botId: number | string, includeArchived: boolean) {
 export function useBots() {
   return useQuery({
     queryKey: ['bots'],
-    queryFn: () => botApi.list(),
+    // scope=all returns the caller's personal Bots plus every org they belong
+    // to (shared org Bots are visible to all org members).
+    queryFn: () => botApi.list(undefined, { scope: 'all' }),
     retry: 1,
     refetchInterval: 30_000,
   });

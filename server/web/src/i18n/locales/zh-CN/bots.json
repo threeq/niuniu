@@ -67,6 +67,9 @@
     "namePlaceholder": "例如：运营助手",
     "descriptionLabel": "简介",
     "descriptionPlaceholder": "这个 Bot 负责什么？",
+    "ownerHint": "组织 Bot 对组织内所有成员可见并可共同使用。",
+    "ownerImmutable": "Bot 创建后归属不可更改。",
+    "orgFallback": "组织 #{{id}}",
     "template": "模板",
     "templates": {
       "general": {

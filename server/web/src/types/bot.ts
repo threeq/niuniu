@@ -138,6 +138,7 @@ export interface CreateBotInput {
   status?: BotStatus;
   settings?: BotSettings;
   project_ids?: number[];
+  owner?: { type: 'user' | 'org'; id: number };
 }
 
 export interface UpdateBotInput {

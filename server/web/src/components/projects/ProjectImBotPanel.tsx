@@ -29,7 +29,7 @@ export function ProjectImBotPanel({ projectId }: Props) {
 
   const botsQ = useQuery({
     queryKey: ['bots'],
-    queryFn: () => botApi.list(),
+    queryFn: () => botApi.list(undefined, { scope: 'all' }),
     retry: false,
   });
 
