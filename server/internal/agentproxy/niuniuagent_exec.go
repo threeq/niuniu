@@ -52,16 +52,24 @@ func (s *WorkspaceSession) runNiuniuAgentBackendTurn(ctx context.Context, workDi
 	}
 
 	var lastErr string
+	var reply strings.Builder
 	for ev := range ch {
 		s.mu.Lock()
 		s.lastActivityAt = time.Now()
 		s.mu.Unlock()
+		if ev.Type == agentbackend.EventText {
+			reply.WriteString(ev.Text)
+		}
 		s.handleNiuniuEvent(ctx, ev, msgId) // delta-aware mapping: stream broadcast + aggregated persist
 		if ev.Type == agentbackend.EventError {
 			lastErr = ev.Error
 		}
 	}
-	s.signalGooseTurnDone(ctx, msgId, lastErr != "", lastErr)
+	result := strings.TrimSpace(reply.String())
+	if lastErr != "" {
+		result = lastErr
+	}
+	s.signalGooseTurnDone(ctx, msgId, lastErr != "", result)
 	return nil
 }
 

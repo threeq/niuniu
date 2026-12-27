@@ -431,6 +431,10 @@ func (s *BotService) createTaskWorkspace(
 	if noRepo {
 		repos = nil
 	}
+	cliType := botSettingsValue(bot.Settings, "cli_type")
+	if _, ok := ValidCliTypes[cliType]; !ok {
+		cliType = "claude"
+	}
 	result, err := s.workspaces.Create(ctx, CreateWorkspaceInput{
 		IssueID:        issuePtr,
 		ProjectID:      projectPtr,
@@ -440,6 +444,7 @@ func (s *BotService) createTaskWorkspace(
 		OwnerID:        in.Owner.ID,
 		CreatedBy:      in.CreatedBy,
 		NoRepo:         noRepo,
+		CliType:        cliType,
 		PermissionMode: botSettingsPermissionMode(bot.Settings),
 	})
 	if err != nil {

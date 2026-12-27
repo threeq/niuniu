@@ -77,6 +77,7 @@ func (s *EnvProviderService) Create(ctx context.Context, p store.EnvProvider) (s
 		ContextWindow: p.ContextWindow,
 		GroupName:     p.GroupName,
 		GroupPosition: s.nextGroupPosition(ctx, 0, p.GroupName, p.GroupPosition),
+		Enabled:       p.Enabled,
 		OwnerType:     p.OwnerType,
 		OwnerID:       p.OwnerID,
 	})

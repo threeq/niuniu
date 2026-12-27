@@ -140,6 +140,10 @@ func instructionFileForCLI(cliType string) string {
 	case "cursor":
 		// cursor-agent reads AGENTS.md, like Codex.
 		return "AGENTS.md"
+	case "niuniu", "dsh":
+		// niuniu-agent and DSH read AGENTS.md, matching the workspace
+		// instruction-file selection and agentproxy's managed-block writer.
+		return "AGENTS.md"
 	default:
 		return "CLAUDE.md"
 	}

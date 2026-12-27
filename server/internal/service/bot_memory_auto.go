@@ -575,6 +575,14 @@ func (c *BotMemoryAutoCapture) CaptureAutomationRunOutcome(ctx context.Context, 
 // turn's user message for a correction and, for the main conversation, records
 // a durable reflection; for task workspaces it records the task outcome.
 func (c *BotMemoryAutoCapture) CaptureWorkspaceAgentOutcome(ctx context.Context, workspaceID int64, success bool, result string) {
+	c.CaptureWorkspaceAgentOutcomeWithMessage(ctx, workspaceID, success, result, "")
+}
+
+// CaptureWorkspaceAgentOutcomeWithMessage is CaptureWorkspaceAgentOutcome with
+// the DB id of the user message that started the final turn supplied by the
+// agent_done/agent_failed event. Using that id avoids relying on agent_messages
+// timestamp/random-id ordering when several fast turns land in the same second.
+func (c *BotMemoryAutoCapture) CaptureWorkspaceAgentOutcomeWithMessage(ctx context.Context, workspaceID int64, success bool, result, userMessageID string) {
 	owner, bot, isMain, task, err := c.resolveWorkspaceBot(ctx, workspaceID)
 	if err != nil {
 		return
@@ -590,7 +598,17 @@ func (c *BotMemoryAutoCapture) CaptureWorkspaceAgentOutcome(ctx context.Context,
 		WorkspaceID: workspaceID,
 		Limit:       30,
 	})
-	userMsg := lastUserText(msgs)
+	var userMsg *store.AgentMessage
+	if userMessageID != "" {
+		if row, gerr := c.q.GetAgentMessage(ctx, userMessageID); gerr == nil &&
+			row.WorkspaceID == workspaceID && row.Role == "user" {
+			copied := row
+			userMsg = &copied
+		}
+	}
+	if userMsg == nil {
+		userMsg = lastUserText(msgs)
+	}
 	if userMsg != nil {
 		if _, cerr := c.captureUserCorrection(ctx, owner, bot, isMain, task, workspaceID, userMsg.ID, userMsg.Content); cerr != nil {
 			slog.Debug("bot memory auto: user correction capture failed",

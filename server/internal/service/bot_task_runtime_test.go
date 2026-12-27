@@ -501,3 +501,28 @@ func TestBotService_TerminalConnectionStatusSync(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, service.BotTaskStatusArchived, got.Status)
 }
+
+func TestBotService_TaskWorkspaceInheritsBotCliType(t *testing.T) {
+	for _, cliType := range []string{"claude", "codex", "qwen", "omp", "goose", "cursor", "niuniu", "dsh"} {
+		t.Run(cliType, func(t *testing.T) {
+			e := newBotRuntimeTestEnv(t)
+			bot := e.newBot(t, e.owner1, "cli-"+cliType, func(in *service.CreateBotInput) {
+				in.DefaultProjectID = int64Ptr(e.p1.ID)
+				in.Settings = `{"cli_type":"` + cliType + `"}`
+			})
+			mainWS, err := e.q.GetWorkspace(e.ctx, bot.MainWorkspaceID.Int64)
+			require.NoError(t, err)
+			assert.Equal(t, cliType, mainWS.CliType)
+
+			task, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
+				Owner: e.owner1, BotID: bot.ID, TaskType: service.BotTaskTypeAgent,
+				Title: "task-" + cliType, Source: service.BotTaskSourceBot, SourceRef: "chat:1",
+			})
+			require.NoError(t, err)
+			require.True(t, task.WorkspaceID.Valid)
+			taskWS, err := e.q.GetWorkspace(e.ctx, task.WorkspaceID.Int64)
+			require.NoError(t, err)
+			assert.Equal(t, cliType, taskWS.CliType, "task workspace must inherit Bot settings.cli_type")
+		})
+	}
+}
