@@ -145,11 +145,11 @@ func TestMcpServersParamShape(t *testing.T) {
 	got := mcpServersParam(servers)
 	require.Len(t, got, 1)
 	entry := got[0].(map[string]any)
+	assert.Equal(t, "stdio", entry["type"], "ACP McpServerStdio requires the type tag")
 	assert.Equal(t, "niuniu", entry["name"])
-	cfg := entry["config"].(map[string]any)
-	assert.Equal(t, "/bin/niuniu-mcp", cfg["command"])
-	assert.Equal(t, []string{"--api-base", "http://127.0.0.1:3000", "--workspace-id", "42"}, cfg["args"])
-	assert.Equal(t, map[string]string{"NIUNIU_MCP_TOKEN": "tok"}, cfg["env"])
+	assert.Equal(t, "/bin/niuniu-mcp", entry["command"])
+	assert.Equal(t, []string{"--api-base", "http://127.0.0.1:3000", "--workspace-id", "42"}, entry["args"])
+	assert.Equal(t, []any{map[string]any{"name": "NIUNIU_MCP_TOKEN", "value": "tok"}}, entry["env"])
 
 	// Empty → empty array (goose tolerates an empty mcpServers list).
 	assert.Empty(t, mcpServersParam(nil))

@@ -1,0 +1,337 @@
+=== RUN   TestRealCLISmoke
+=== RUN   TestRealCLISmoke/claude
+    real_cli_smoke_test.go:126: real claude CLI: /usr/local/bin/claude (2.1.358 (Claude Code))
+2026/12/27 05:02:31 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 05:02:31 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 05:02:31 INFO cleanup_orphaned_data: completed
+2026/12/27 05:02:31 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 05:02:31 INFO drop_scene_imported_agents: completed
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:31 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:31 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:31 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:31 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 05:02:31 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 05:02:31 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 05:02:31 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 05:02:31 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 05:02:31 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 05:02:31 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 05:02:31 INFO niuniu-agent CLI probe passed binary=/tmp/niuniu-runtimetest-3481468268/niuniu-agent
+2026/12/27 05:02:31 ERROR failed to persist auth secret error="open /tmp/TestRealCLISmokeclaude1618372466/001/.niuniu/auth_secret: no such file or directory" path=/tmp/TestRealCLISmokeclaude1618372466/001/.niuniu/auth_secret
+2026/12/27 05:02:31 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 05:02:31 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 05:02:31 INFO recovered review timers for needs_review workspaces
+2026/12/27 05:02:31 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 05:02:31 INFO scheduler: started
+2026/12/27 05:02:31 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 05:02:31 INFO seeded system providers count=4
+2026/12/27 05:02:31 INFO github source: reply dispatcher started
+2026/12/27 05:02:31 INFO imbot: connector manager started channels=0
+2026/12/27 05:02:31 INFO imbot: dispatcher started
+2026/12/27 05:02:31 INFO claude CLI probe passed (all required flags present)
+2026/12/27 05:02:31 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 05:02:31 INFO bot automation: service started
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 201 [0m|      84.625µs |       192.0.2.1 |[97;46m POST    [0m "/api/env-accounts?owner=user:1"
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 201 [0m|      89.167µs |       192.0.2.1 |[97;46m POST    [0m "/api/env-providers?owner=user:1"
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 201 [0m|    3.964143ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots?owner=user:1"
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 201 [0m|    1.120452ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 05:02:31 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRealCLISmokeclaude1618372466/004/users/1/workspaces/1
+2026/12/27 05:02:31 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 202 [0m|     193.499µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 05:02:31 INFO agent send: starting workspaceID=1
+2026/12/27 05:02:31 INFO agent: starting long-lived process workspaceID=1 workDir=/tmp/TestRealCLISmokeclaude1618372466/004/users/1/workspaces/1
+2026/12/27 05:02:31 INFO agent: found worktrees workspaceID=1 count=0
+2026/12/27 05:02:31 INFO agent: injected bot runtime context workspaceID=1
+2026/12/27 05:02:31 INFO agent: launching workspaceID=1 workDir=/tmp/TestRealCLISmokeclaude1618372466/004/users/1/workspaces/1 command=/usr/local/bin/claude args="[-p --verbose --output-format stream-json --input-format stream-json --include-partial-messages --mcp-config /tmp/TestRealCLISmokeclaude1618372466/004/users/1/workspaces/1/.mcp.json --permission-mode bypassPermissions --disallowedTools AskUserQuestion]" resume=false
+2026/12/27 05:02:31 INFO agent: process started workspaceID=1 pid=300
+2026/12/27 05:02:31 INFO agent send: writing to stdin workspaceID=1 contentLen=29
+2026/12/27 05:02:31 INFO agent readLoop: started workspaceID=1
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 200 [0m|     266.706µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+2026/12/27 05:02:31 INFO agent readLoop: message-level stream_event streamType=message_start inputTokens=10 outputTokens=1 workspaceID=1
+2026/12/27 05:02:31 INFO agent readLoop: message-level stream_event streamType=message_delta inputTokens=0 outputTokens=5 workspaceID=1
+2026/12/27 05:02:31 INFO agent readLoop: message-level stream_event streamType=message_stop inputTokens=0 outputTokens=0 workspaceID=1
+2026/12/27 05:02:31 INFO agent readLoop: message-level stream_event streamType=message_start inputTokens=10 outputTokens=1 workspaceID=1
+2026/12/27 05:02:31 INFO agent readLoop: message-level stream_event streamType=message_delta inputTokens=0 outputTokens=5 workspaceID=1
+2026/12/27 05:02:31 INFO agent readLoop: message-level stream_event streamType=message_stop inputTokens=0 outputTokens=0 workspaceID=1
+2026/12/27 05:02:31 INFO agent enqueue: message queued to DB workspaceID=1 queueId=1
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 201 [0m|    1.577158ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+2026/12/27 05:02:31 INFO agent readLoop: message-level stream_event streamType=message_start inputTokens=10 outputTokens=1 workspaceID=1
+2026/12/27 05:02:31 INFO agent readLoop: message-level stream_event streamType=message_delta inputTokens=0 outputTokens=5 workspaceID=1
+2026/12/27 05:02:31 INFO agent readLoop: message-level stream_event streamType=message_stop inputTokens=0 outputTokens=0 workspaceID=1
+2026/12/27 05:02:31 INFO agent readLoop: result inputTokens=30 outputTokens=15 cost=0.000315 workspaceID=1
+2026/12/27 05:02:31 INFO agent send: turn complete workspaceID=1
+2026/12/27 05:02:31 INFO agent dequeue: got message from DB queue workspaceID=1 queueId=1
+2026/12/27 05:02:31 INFO agent sendLoop: processing queued message workspaceID=1 remaining=0
+2026/12/27 05:02:31 INFO agent send: starting workspaceID=1
+2026/12/27 05:02:31 INFO agent send: writing to stdin workspaceID=1 contentLen=1422
+2026/12/27 05:02:31 INFO agent readLoop: message-level stream_event streamType=message_start inputTokens=10 outputTokens=1 workspaceID=1
+2026/12/27 05:02:31 INFO agent readLoop: message-level stream_event streamType=message_delta inputTokens=0 outputTokens=5 workspaceID=1
+2026/12/27 05:02:31 INFO agent readLoop: message-level stream_event streamType=message_stop inputTokens=0 outputTokens=0 workspaceID=1
+2026/12/27 05:02:31 INFO agent readLoop: result inputTokens=10 outputTokens=5 cost=0.00042 workspaceID=1
+2026/12/27 05:02:31 INFO agent send: turn complete workspaceID=1
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 200 [0m|     131.624µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+    real_cli_smoke_test.go:175: real claude: 4 mock request(s), advertised tool count=13 (Agent, Bash, Edit, ListAgents, Read, ReportFindings, ScheduleWakeup, Skill, ToolSearch, Workflow, ...(+3))
+    real_cli_smoke_test.go:177: real claude: request paths=[POST /v1/messages POST /v1/messages POST /v1/messages POST /v1/messages]
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 200 [0m|     422.915µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 200 [0m|       8.042µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 05:02:31 INFO scheduler: stopped
+=== RUN   TestRealCLISmoke/codex
+    real_cli_smoke_test.go:126: real codex CLI: /usr/local/bin/codex (codex-cli 0.180.0)
+2026/12/27 05:02:31 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 05:02:31 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 05:02:31 INFO cleanup_orphaned_data: completed
+2026/12/27 05:02:31 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 05:02:31 INFO drop_scene_imported_agents: completed
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:31 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:31 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:31 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:31 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 05:02:31 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 05:02:31 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 05:02:31 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 05:02:31 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 05:02:31 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 05:02:31 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 05:02:31 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 05:02:31 ERROR failed to persist auth secret error="open /tmp/TestRealCLISmokecodex1722305382/001/.niuniu/auth_secret: no such file or directory" path=/tmp/TestRealCLISmokecodex1722305382/001/.niuniu/auth_secret
+2026/12/27 05:02:31 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 05:02:31 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 05:02:31 INFO recovered review timers for needs_review workspaces
+2026/12/27 05:02:31 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 05:02:31 INFO scheduler: started
+2026/12/27 05:02:31 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 05:02:31 INFO seeded system providers count=4
+2026/12/27 05:02:31 INFO github source: reply dispatcher started
+2026/12/27 05:02:31 INFO imbot: connector manager started channels=0
+2026/12/27 05:02:31 INFO imbot: dispatcher started
+2026/12/27 05:02:31 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 05:02:31 INFO bot automation: service started
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 201 [0m|        61.5µs |       192.0.2.1 |[97;46m POST    [0m "/api/env-accounts?owner=user:1"
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 201 [0m|      67.958µs |       192.0.2.1 |[97;46m POST    [0m "/api/env-providers?owner=user:1"
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 201 [0m|    1.476492ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots?owner=user:1"
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 201 [0m|     960.412µs |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 05:02:31 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRealCLISmokecodex1722305382/004/users/1/workspaces/1
+2026/12/27 05:02:31 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 05:02:31 |[97;42m 202 [0m|     235.498µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 05:02:31 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 05:02:32 |[97;42m 200 [0m|     134.832µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+2026/12/27 05:02:32 INFO agent enqueue: message queued to DB workspaceID=1 queueId=1
+[GIN] 2026/12/27 - 05:02:32 |[97;42m 201 [0m|    1.619241ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+2026/12/27 05:02:32 INFO codex app-server: turn complete workspaceID=1
+2026/12/27 05:02:32 INFO agent dequeue: got message from DB queue workspaceID=1 queueId=1
+2026/12/27 05:02:32 INFO agent sendLoop: processing queued message workspaceID=1 remaining=0
+2026/12/27 05:02:32 INFO agent send: starting workspaceID=1
+2026/12/27 05:02:32 INFO codex app-server: turn complete workspaceID=1
+[GIN] 2026/12/27 - 05:02:32 |[97;42m 200 [0m|      12.333µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+    real_cli_smoke_test.go:175: real codex: 3 mock request(s), advertised tool count=134 (exec_command, write_stdin, list_mcp_resources, list_mcp_resource_templates, read_mcp_resource, message_user, message_user__request_user_input, apply_patch, view_image, list_agent_models, ...(+124))
+    real_cli_smoke_test.go:177: real codex: request paths=[POST /v1/responses POST /v1/responses POST /v1/responses]
+[GIN] 2026/12/27 - 05:02:32 |[97;42m 200 [0m|     153.666µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 05:02:32 |[97;42m 200 [0m|         8.5µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 05:02:32 INFO scheduler: stopped
+=== RUN   TestRealCLISmoke/qwen
+    real_cli_smoke_test.go:126: real qwen CLI: /usr/local/bin/qwen (0.32.0)
+2026/12/27 05:02:32 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 05:02:32 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 05:02:32 INFO cleanup_orphaned_data: completed
+2026/12/27 05:02:32 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 05:02:32 INFO drop_scene_imported_agents: completed
+2026/12/27 05:02:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:32 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 05:02:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:32 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 05:02:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:32 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 05:02:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:32 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 05:02:32 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 05:02:32 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 05:02:32 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 05:02:32 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 05:02:32 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 05:02:32 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 05:02:32 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 05:02:32 ERROR failed to persist auth secret error="open /tmp/TestRealCLISmokeqwen3350225173/001/.niuniu/auth_secret: no such file or directory" path=/tmp/TestRealCLISmokeqwen3350225173/001/.niuniu/auth_secret
+2026/12/27 05:02:32 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 05:02:32 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 05:02:32 INFO recovered review timers for needs_review workspaces
+2026/12/27 05:02:32 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 05:02:32 INFO scheduler: started
+2026/12/27 05:02:32 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 05:02:32 INFO seeded system providers count=4
+2026/12/27 05:02:32 INFO github source: reply dispatcher started
+2026/12/27 05:02:32 INFO imbot: connector manager started channels=0
+2026/12/27 05:02:32 INFO imbot: dispatcher started
+2026/12/27 05:02:32 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 05:02:32 INFO bot automation: service started
+[GIN] 2026/12/27 - 05:02:32 |[97;42m 201 [0m|     113.374µs |       192.0.2.1 |[97;46m POST    [0m "/api/env-accounts?owner=user:1"
+[GIN] 2026/12/27 - 05:02:32 |[97;42m 201 [0m|      82.833µs |       192.0.2.1 |[97;46m POST    [0m "/api/env-providers?owner=user:1"
+[GIN] 2026/12/27 - 05:02:32 |[97;42m 201 [0m|     1.68874ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots?owner=user:1"
+[GIN] 2026/12/27 - 05:02:32 |[97;42m 201 [0m|     984.995µs |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 05:02:32 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRealCLISmokeqwen3350225173/004/users/1/workspaces/1
+2026/12/27 05:02:32 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 05:02:32 |[97;42m 202 [0m|      191.79µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 05:02:32 INFO agent send: starting workspaceID=1
+2026/12/27 05:02:32 INFO agent one-shot: launching exec workspaceID=1 driver=qwen workDir=/tmp/TestRealCLISmokeqwen3350225173/004/users/1/workspaces/1 command=/usr/local/bin/qwen args="[--output-format stream-json --include-partial-messages --yolo]"
+[GIN] 2026/12/27 - 05:02:32 |[97;42m 200 [0m|     172.333µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+2026/12/27 05:02:33 INFO agent enqueue: message queued to DB workspaceID=1 queueId=1
+[GIN] 2026/12/27 - 05:02:33 |[97;42m 201 [0m|    1.730656ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+2026/12/27 05:02:33 INFO agent dequeue: got message from DB queue workspaceID=1 queueId=1
+2026/12/27 05:02:33 INFO agent sendLoop: processing queued message workspaceID=1 remaining=0
+2026/12/27 05:02:33 INFO agent send: starting workspaceID=1
+2026/12/27 05:02:33 INFO agent one-shot: launching exec workspaceID=1 driver=qwen workDir=/tmp/TestRealCLISmokeqwen3350225173/004/users/1/workspaces/1 command=/usr/local/bin/qwen args="[--output-format stream-json --include-partial-messages --resume 71967365-2326-4501-b1c1-823b0789dda2 --yolo]"
+[GIN] 2026/12/27 - 05:02:33 |[97;42m 200 [0m|     190.082µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 05:02:33 |[97;42m 200 [0m|      13.583µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+    real_cli_smoke_test.go:175: real qwen: 10 mock request(s), advertised tool count=10 (edit, glob, grep_search, read_file, run_shell_command, skill, tool_call, tool_search, write_file, respond_in_schema)
+    real_cli_smoke_test.go:177: real qwen: request paths=[GET /v1/models GET /props POST /v1/chat/completions POST /v1/chat/completions POST /v1/chat/completions POST /v1/chat/completions GET /v1/models GET /props POST /v1/chat/completions POST /v1/chat/completions]
+    real_cli_smoke_test.go:203: real qwen: bot_memory_write advertised via deferred-tool list
+[GIN] 2026/12/27 - 05:02:33 |[97;42m 200 [0m|     119.291µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 05:02:33 |[97;42m 200 [0m|       6.542µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 05:02:33 INFO scheduler: stopped
+=== RUN   TestRealCLISmoke/omp
+    real_cli_smoke_test.go:126: real omp CLI: /usr/local/bin/omp (omp/19.8.14)
+2026/12/27 05:02:33 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 05:02:33 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 05:02:34 INFO cleanup_orphaned_data: completed
+2026/12/27 05:02:34 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 05:02:34 INFO drop_scene_imported_agents: completed
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:34 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:34 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:34 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:34 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 05:02:34 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 05:02:34 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 05:02:34 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 05:02:34 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 05:02:34 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 05:02:34 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 05:02:34 ERROR failed to persist auth secret error="open /tmp/TestRealCLISmokeomp764437333/001/.niuniu/auth_secret: no such file or directory" path=/tmp/TestRealCLISmokeomp764437333/001/.niuniu/auth_secret
+2026/12/27 05:02:34 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 05:02:34 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 05:02:34 INFO recovered review timers for needs_review workspaces
+2026/12/27 05:02:34 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 05:02:34 INFO scheduler: started
+2026/12/27 05:02:34 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 05:02:34 INFO seeded system providers count=4
+2026/12/27 05:02:34 INFO github source: reply dispatcher started
+2026/12/27 05:02:34 INFO imbot: connector manager started channels=0
+2026/12/27 05:02:34 INFO imbot: dispatcher started
+2026/12/27 05:02:34 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 05:02:34 INFO bot automation: service started
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 201 [0m|      87.708µs |       192.0.2.1 |[97;46m POST    [0m "/api/env-accounts?owner=user:1"
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 201 [0m|      79.041µs |       192.0.2.1 |[97;46m POST    [0m "/api/env-providers?owner=user:1"
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 201 [0m|    1.527033ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots?owner=user:1"
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 201 [0m|     962.578µs |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 05:02:34 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRealCLISmokeomp764437333/004/users/1/workspaces/1
+2026/12/27 05:02:34 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 202 [0m|     172.374µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 05:02:34 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 200 [0m|     180.041µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 200 [0m|     123.874µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 200 [0m|     145.333µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 200 [0m|          14µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+    real_cli_smoke_test.go:175: real omp: 16 mock request(s), advertised tool count=11 (read, bash, edit, eval, glob, grep, task, wait, todo, web_search, ...(+1))
+    real_cli_smoke_test.go:177: real omp: request paths=[GET /v1/models GET / GET /.well-known/serviceinfo GET /live GET /v1/cluster/auth GET /version GET /v1/system/info POST /v1/chat/completions POST /v1/chat/completions POST /v1/chat/completions POST /v1/chat/completions POST /v1/chat/completions POST /v1/chat/completions POST /v1/chat/completions POST /v1/chat/completions POST /v1/chat/completions]
+    real_cli_smoke_test.go:209: real omp: niuniu MCP server exposed as bash tool group (mcp-niuniu)
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 200 [0m|        14.5µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 05:02:34 INFO scheduler: stopped
+=== RUN   TestRealCLISmoke/goose
+    real_cli_smoke_test.go:126: real goose CLI: /usr/local/bin/goose (goose-acp 1.64.0)
+2026/12/27 05:02:34 INFO backfillWorkspaceStats: seeded workspace_stats from existing data
+2026/12/27 05:02:34 INFO dropProjectLearningsTable: legacy project_learnings table dropped
+2026/12/27 05:02:34 INFO cleanup_orphaned_data: completed
+2026/12/27 05:02:34 INFO drop_scene_imported_quick_actions: completed
+2026/12/27 05:02:34 INFO drop_scene_imported_agents: completed
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:34 INFO migrateAllowOmpCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'omp'
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:34 INFO migrateAllowGooseCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'goose'
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:34 INFO migrateAllowCursorCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'cursor'
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=workspaces
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=projects
+2026/12/27 05:02:34 INFO migrateAllowNiuniuCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'niuniu'
+2026/12/27 05:02:34 INFO migrateAllowDshCLIType: workspaces.cli_type / projects.default_cli_type CHECK widened for 'dsh'
+2026/12/27 05:02:34 INFO migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'
+2026/12/27 05:02:34 INFO migrateBotAutomationRunWaitingHuman: bot_automation_runs.status widened for 'waiting_human'
+2026/12/27 05:02:34 WARN rebuildSQLiteWidenCheck: unexpected DDL; skipping table=bot_chat_bindings
+2026/12/27 05:02:34 INFO migrateBotChatBindingObservePurpose: bot_chat_bindings.purpose widened for 'observe'
+2026/12/27 05:02:34 INFO migrateBotMemorySourceType: bot_memories.source_type widened for 'claude_auto_memory'
+2026/12/27 05:02:34 INFO scene seeder: completed seeded=27 errors=false
+2026/12/27 05:02:34 ERROR failed to persist auth secret error="open /tmp/TestRealCLISmokegoose1959716865/001/.niuniu/auth_secret: no such file or directory" path=/tmp/TestRealCLISmokegoose1959716865/001/.niuniu/auth_secret
+2026/12/27 05:02:34 WARN invalid auth.token_expiry, using default 15m value="" error="time: invalid duration \"\""
+2026/12/27 05:02:34 WARN invalid auth.refresh_expiry, using default 168h value="" error="time: invalid duration \"\""
+2026/12/27 05:02:34 INFO recovered review timers for needs_review workspaces
+2026/12/27 05:02:34 INFO scheduler: recovery complete total=0 pastDueOnce=0
+2026/12/27 05:02:34 INFO scheduler: started
+2026/12/27 05:02:34 WARN integration master key forced to the plaintext file backend; local file-read protection is disabled on this host env=NIUNIU_INTEGRATION_KEYRING_BACKEND
+2026/12/27 05:02:34 INFO seeded system providers count=4
+2026/12/27 05:02:34 INFO github source: reply dispatcher started
+2026/12/27 05:02:34 INFO imbot: connector manager started channels=0
+2026/12/27 05:02:34 INFO imbot: dispatcher started
+2026/12/27 05:02:34 INFO imbot: proactive employee started trigger=message-driven min_messages=30 quiet_period=30m0s fallback_interval=30m0s
+2026/12/27 05:02:34 INFO bot automation: service started
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 201 [0m|      58.458µs |       192.0.2.1 |[97;46m POST    [0m "/api/env-accounts?owner=user:1"
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 201 [0m|      69.167µs |       192.0.2.1 |[97;46m POST    [0m "/api/env-providers?owner=user:1"
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 201 [0m|    1.495199ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots?owner=user:1"
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 201 [0m|    1.042286ms |       192.0.2.1 |[97;46m POST    [0m "/api/bots/1/memories?owner=user:1"
+2026/12/27 05:02:34 INFO SendMessage: workspace found workspaceID=1 path=/tmp/TestRealCLISmokegoose1959716865/004/users/1/workspaces/1
+2026/12/27 05:02:34 INFO deliver: started send loop workspaceID=1
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 202 [0m|     188.999µs |       192.0.2.1 |[97;46m POST    [0m "/api/workspaces/1/messages"
+2026/12/27 05:02:34 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 200 [0m|     177.666µs |       127.0.0.1 |[97;44m GET     [0m "/mcp/operation-functions"
+2026/12/27 05:02:34 INFO agent enqueue: message queued to DB workspaceID=1 queueId=1
+[GIN] 2026/12/27 - 05:02:34 |[97;42m 201 [0m|    1.632157ms |       127.0.0.1 |[97;46m POST    [0m "/mcp/workspaces/1/bot/memories"
+2026/12/27 05:02:34 INFO agent dequeue: got message from DB queue workspaceID=1 queueId=1
+2026/12/27 05:02:34 INFO agent sendLoop: processing queued message workspaceID=1 remaining=0
+2026/12/27 05:02:34 INFO agent send: starting workspaceID=1
+[GIN] 2026/12/27 - 05:02:35 |[97;42m 200 [0m|     271.373µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+    real_cli_smoke_test.go:175: real goose: 7 mock request(s), advertised tool count=123 (delegate, edit, extensionmanager__manage_extensions, extensionmanager__search_available_extensions, load, load_skill, niuniu__blackboard_list, niuniu__blackboard_read, niuniu__blackboard_write, niuniu__bot_asset_self_modify, ...(+113))
+    real_cli_smoke_test.go:177: real goose: request paths=[GET /v1/models GET /v1/models POST /v1/chat/completions POST /v1/chat/completions POST /v1/chat/completions POST /v1/chat/completions POST /v1/chat/completions]
+[GIN] 2026/12/27 - 05:02:35 |[97;42m 200 [0m|     133.249µs |       192.0.2.1 |[97;44m GET     [0m "/api/bots/1/memories?owner=user:1&limit=200"
+[GIN] 2026/12/27 - 05:02:35 |[97;42m 200 [0m|       8.292µs |       192.0.2.1 |[97;44m GET     [0m "/api/workspaces/1/session"
+2026/12/27 05:02:35 INFO scheduler: stopped
+=== RUN   TestRealCLISmoke/cursor
+    real_cli_smoke_test.go:126: real cursor CLI: /usr/local/bin/agent (2026.12.23-045d656)
+    real_cli_smoke_test.go:133: SKIP: real cursor CLI (2026.12.23-045d656) requires Cursor account auth (login/CURSOR_API_KEY) and cannot target the local mock provider; skipped, not counted as pass
+--- PASS: TestRealCLISmoke (4.30s)
+    --- PASS: TestRealCLISmoke/claude (0.44s)
+    --- PASS: TestRealCLISmoke/codex (0.57s)
+    --- PASS: TestRealCLISmoke/qwen (1.53s)
+    --- PASS: TestRealCLISmoke/omp (0.81s)
+    --- PASS: TestRealCLISmoke/goose (0.55s)
+    --- SKIP: TestRealCLISmoke/cursor (0.40s)
+PASS
+ok  	github.com/niuniu-dev/niuniu/internal/runtimetest	5.271s

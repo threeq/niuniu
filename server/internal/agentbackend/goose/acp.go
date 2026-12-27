@@ -46,10 +46,12 @@ type rpcNotification struct {
 
 // ---- Host→agent requests --------------------------------------------------
 
-// initializeParams is the ACP handshake. protocolVersion "v1".
+// initializeParams is the ACP handshake. protocolVersion is the ACP integer
+// protocol version (1); goose-acp rejects the legacy string "v1" with
+// "Invalid params".
 type initializeParams struct {
-	ProtocolVersion    string `json:"protocolVersion"`
-	ClientCapabilities any    `json:"clientCapabilities"`
+	ProtocolVersion    int `json:"protocolVersion"`
+	ClientCapabilities any `json:"clientCapabilities"`
 	ClientInfo         struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
@@ -109,6 +111,19 @@ type sessionUpdate struct {
 	TurnID    string            `json:"turnId,omitempty"`
 	Status    string            `json:"status,omitempty"` // running|awaiting_input|completed|error|cancelled
 	Events    []json.RawMessage `json:"events,omitempty"`
+
+	// Standard ACP session/update discriminator (goose >= 1.x, agent-client-
+	// protocol spec): {"sessionUpdate":"agent_message_chunk","content":{...}}.
+	// The legacy goose variant above used {"status":..., "events":[...]}.
+	SessionUpdate string          `json:"sessionUpdate,omitempty"`
+	Content       *contentUpdate  `json:"content,omitempty"`
+	ToolCallID    string          `json:"toolCallId,omitempty"`
+	Title         string          `json:"title,omitempty"`
+	Kind          string          `json:"kind,omitempty"`
+	RawInput      json.RawMessage `json:"rawInput,omitempty"`
+	RawOutput     json.RawMessage `json:"rawOutput,omitempty"`
+	Used          int64           `json:"used,omitempty"`
+	Size          int64           `json:"size,omitempty"`
 }
 
 // requestPermissionParams is the payload of a `session/request_permission`

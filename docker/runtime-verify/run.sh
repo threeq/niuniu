@@ -5,6 +5,11 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+for arg in "$@"; do
+  if [ "$arg" = "--real-cli" ]; then
+    exec bash "$SCRIPT_DIR/run-real-cli.sh"
+  fi
+done
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 IMAGE="${IMAGE:-niuniu-runtime-verify:local}"
 REPORT_DIR="${REPORT_DIR:-$SCRIPT_DIR/reports}"

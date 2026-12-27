@@ -1388,18 +1388,13 @@ func (s *WorkspaceService) generateWorkspaceAgentInstructions(ctx context.Contex
 		// surface to the qwen agent.
 		instructionFile = "QWEN.md"
 		worktreeInstructionFiles = []string{"QWEN.md", "CLAUDE.md"}
-	case "omp":
-		// Must stay in sync with agentproxy.kbInstructionFile and
-		// harness.instructionFileForCLI, which write the KB block and the board
-		// menu into OMP.md for omp workspaces. Without this case the primary file
-		// was CLAUDE.md while those two wrote OMP.md, so the agent read a file
-		// that carried neither section.
-		instructionFile = "OMP.md"
-		worktreeInstructionFiles = []string{"OMP.md", "CLAUDE.md"}
-	case "goose":
-		// Same sync requirement as omp (kbInstructionFile → GOOSE.md).
-		instructionFile = "GOOSE.md"
-		worktreeInstructionFiles = []string{"GOOSE.md", "CLAUDE.md"}
+	case "omp", "goose":
+		// omp (oh-my-pi) and goose read AGENTS.md as their project context
+		// file; neither reads a CLI-named OMP.md / GOOSE.md (verified by the
+		// real-CLI smoke suite). Must stay in sync with
+		// agentproxy.kbInstructionFile and harness.instructionFileForCLI.
+		instructionFile = "AGENTS.md"
+		worktreeInstructionFiles = []string{"AGENTS.md", "CLAUDE.md"}
 	case "cursor":
 		// cursor-agent reads AGENTS.md, the open cross-tool convention it shares
 		// with Codex.

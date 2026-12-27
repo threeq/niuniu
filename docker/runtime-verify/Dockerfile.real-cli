@@ -1,0 +1,80 @@
+# Optional image for the real-CLI smoke suite (task #36).
+#
+# The default runtime-verify image (Dockerfile) stays lean and never installs
+# external agent CLIs. This image additionally installs the real claude /
+# codex / qwen / omp / goose / cursor CLIs so the opt-in smoke tests can run
+# them against a LOCAL mock provider with no real API keys and no paid calls.
+#
+# Build: docker build -f docker/runtime-verify/Dockerfile.real-cli -t niuniu-real-cli-verify:local .
+FROM golang:1.25-bookworm
+
+ARG TARGETARCH
+ARG NODE_VERSION=22.24.0
+ARG CLAUDE_CODE_VERSION=2.1.358
+ARG CODEX_VERSION=0.180.0
+ARG QWEN_CODE_VERSION=0.32.0
+ARG OMP_VERSION=19.8.14
+ARG GOOSE_VERSION=1.64.0
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV GOTOOLCHAIN=local
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git \
+        ca-certificates \
+        curl \
+        xz-utils \
+        gcc \
+        libc6-dev \
+        procps \
+    && rm -rf /var/lib/apt/lists/*
+
+# Node 22 is required by @qwen-code/qwen-code (>=22); claude/codex run on it too.
+RUN set -eux; \
+    arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    case "$arch" in amd64) narch=x64 ;; arm64) narch=arm64 ;; *) echo "unsupported arch $arch"; exit 1 ;; esac; \
+    curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${narch}.tar.xz" -o /tmp/node.tar.xz; \
+    tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1; \
+    rm -f /tmp/node.tar.xz; \
+    node --version; npm --version
+
+# npm-distributed CLIs.
+RUN npm install -g --no-audit --no-fund \
+        "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+        "@openai/codex@${CODEX_VERSION}" \
+        "@qwen-code/qwen-code@${QWEN_CODE_VERSION}" \
+    && npm cache clean --force
+
+# omp (oh-my-pi) ships a native single-file binary.
+RUN set -eux; \
+    arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    case "$arch" in amd64) oarch=x64 ;; arm64) oarch=arm64 ;; *) echo "unsupported arch $arch"; exit 1 ;; esac; \
+    curl -fsSL "https://github.com/can1357/oh-my-pi/releases/download/v${OMP_VERSION}/omp-linux-${oarch}" -o /usr/local/bin/omp; \
+    chmod +x /usr/local/bin/omp
+
+# Goose ACP binary (the `goose acp` surface niuniu drives). The release ships a
+# standalone `goose-acp`; wrap it as `goose` so agentbackend.goose's
+# `goose acp` invocation works unchanged.
+RUN set -eux; \
+    arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
+    case "$arch" in amd64) garch=x86_64 ;; arm64) garch=aarch64 ;; *) echo "unsupported arch $arch"; exit 1 ;; esac; \
+    curl -fsSL "https://github.com/aaif-goose/goose/releases/download/v${GOOSE_VERSION}/goose-acp-${garch}-unknown-linux-gnu.tar.gz" -o /tmp/goose-acp.tar.gz; \
+    mkdir -p /tmp/goose-acp && tar -xzf /tmp/goose-acp.tar.gz -C /tmp/goose-acp; \
+    install -m 0755 /tmp/goose-acp/goose-acp /usr/local/bin/goose-acp; \
+    printf '#!/bin/sh\nif [ "$1" = "acp" ]; then shift; fi\nexec /usr/local/bin/goose-acp "$@"\n' > /usr/local/bin/goose; \
+    chmod +x /usr/local/bin/goose; \
+    rm -rf /tmp/goose-acp /tmp/goose-acp.tar.gz
+
+# Cursor CLI (`agent` / `cursor-agent`). It installs under a fixed HOME; link
+# the real binary into /usr/local/bin so tests with a temp HOME still find it.
+RUN set -eux; \
+    mkdir -p /opt/cursor-cli; \
+    HOME=/opt/cursor-cli curl -fsSL https://cursor.com/install -o /tmp/cursor-install.sh; \
+    HOME=/opt/cursor-cli bash /tmp/cursor-install.sh; \
+    bin="$(find /opt/cursor-cli/.local/share/cursor-agent/versions -name cursor-agent -type f | head -n1)"; \
+    test -n "$bin"; \
+    ln -sf "$bin" /usr/local/bin/agent; \
+    ln -sf "$bin" /usr/local/bin/cursor-agent; \
+    rm -f /tmp/cursor-install.sh
+
+WORKDIR /src

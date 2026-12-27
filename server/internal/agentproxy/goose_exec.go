@@ -140,11 +140,16 @@ func (s *WorkspaceSession) getOrStartGooseBackend(ctx context.Context, workDir s
 		}
 		switch e.Key {
 		case "OPENAI_BASE_URL":
+			// goose >= 1.x reads the standard OPENAI_* env vars for the openai
+			// provider (OPENAI_BASE_URL / OPENAI_API_KEY); keep the legacy
+			// GOOSE_PROVIDER__* triad for older builds.
 			envSlice = append(envSlice, "GOOSE_PROVIDER__TYPE=openai")
 			envSlice = append(envSlice, "GOOSE_PROVIDER__HOST="+e.Value)
+			envSlice = append(envSlice, "OPENAI_BASE_URL="+e.Value)
 			hasCustomEndpoint = true
 		case "OPENAI_API_KEY":
 			envSlice = append(envSlice, "GOOSE_PROVIDER__API_KEY="+e.Value)
+			envSlice = append(envSlice, "OPENAI_API_KEY="+e.Value)
 		case "OPENAI_MODEL":
 			if model == "" {
 				model = e.Value
