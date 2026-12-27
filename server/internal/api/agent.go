@@ -104,6 +104,10 @@ func (h *AgentHandler) Start(c *gin.Context) {
 	// Start agent
 	userID := c.GetInt64("auth_user_id")
 	if err := h.agentMgr.Start(c.Request.Context(), workspaceID, workspace.Path, req.Prompt, userID); err != nil {
+		if errors.Is(err, service.ErrAgentPTYUnsupported) {
+			RespondError(c, http.StatusBadRequest, "AGENT_PTY_UNSUPPORTED", err.Error())
+			return
+		}
 		InternalError(c, err)
 		return
 	}

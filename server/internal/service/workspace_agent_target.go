@@ -16,6 +16,11 @@ import (
 //	omp    → <ws>/.omp/agents/<name>.md         (same markdown format)
 //	goose  → <ws>/.goose/agents/<name>.md       (same markdown format)
 //	cursor → <ws>/.cursor/agents/<name>.md      (same markdown format)
+//	niuniu → <ws>/.niuniu-agent/agents/<name>.md (same markdown format)
+//
+// DSH has no workspace subagent file convention (its subagents are a native
+// runtime tool configured inside the isolated DSH_HOME), so it returns ok=false
+// and callers must skip rather than projecting into the Claude layout.
 //
 // render produces the file content from the source agent markdown plus the
 // authoritative name/description from the DB row.
@@ -28,51 +33,63 @@ type workspaceAgentTarget struct {
 // agentCliTypes is the set of CLIs that have a workspace subagent directory.
 // Used to clean every CLI's managed agents on each recompute so switching a
 // workspace's CliType doesn't leave stale niuniu-managed files behind.
-var agentCliTypes = []string{"claude", "qwen", "codex", "omp", "goose", "cursor"}
+var agentCliTypes = []string{"claude", "qwen", "codex", "omp", "goose", "cursor", "niuniu"}
 
-// workspaceAgentTargetFor returns the materialization target for a CLI type.
-// Unknown types fall back to the Claude layout (the historic default).
-func workspaceAgentTargetFor(cliType string) workspaceAgentTarget {
+// workspaceAgentTargetFor returns the materialization target for a CLI type and
+// whether the CLI supports workspace subagent projection at all. DSH returns
+// ok=false; unknown types fall back to the Claude layout (the historic default).
+func workspaceAgentTargetFor(cliType string) (workspaceAgentTarget, bool) {
 	switch cliType {
 	case "codex":
 		return workspaceAgentTarget{
 			dir:    filepath.Join(".codex", "agents"),
 			ext:    ".toml",
 			render: renderCodexAgentTOML,
-		}
+		}, true
 	case "qwen":
 		return workspaceAgentTarget{
 			dir:    filepath.Join(".qwen", "agents"),
 			ext:    ".md",
 			render: RewriteNiuniuAgentContent,
-		}
+		}, true
 	case "omp":
 		// omp agents are markdown (.omp/agents/*.md), like Claude's.
 		return workspaceAgentTarget{
 			dir:    filepath.Join(".omp", "agents"),
 			ext:    ".md",
 			render: RewriteNiuniuAgentContent,
-		}
+		}, true
 	case "goose":
 		// goose agents are markdown (.goose/agents/*.md), like Claude's.
 		return workspaceAgentTarget{
 			dir:    filepath.Join(".goose", "agents"),
 			ext:    ".md",
 			render: RewriteNiuniuAgentContent,
-		}
+		}, true
 	case "cursor":
 		// cursor subagents are markdown (.cursor/agents/*.md), like Claude's.
 		return workspaceAgentTarget{
 			dir:    filepath.Join(".cursor", "agents"),
 			ext:    ".md",
 			render: RewriteNiuniuAgentContent,
-		}
+		}, true
+	case "niuniu":
+		// niuniu-agent reads declarative custom subagent types from
+		// <cwd>/.niuniu-agent/agents/*.md (frontmatter name/description/tools/
+		// model, markdown body preamble). Same markdown format as Claude.
+		return workspaceAgentTarget{
+			dir:    filepath.Join(".niuniu-agent", "agents"),
+			ext:    ".md",
+			render: RewriteNiuniuAgentContent,
+		}, true
+	case "dsh":
+		return workspaceAgentTarget{}, false
 	default: // claude (and any unknown CLI) keep the historic layout.
 		return workspaceAgentTarget{
 			dir:    filepath.Join(".claude", "agents"),
 			ext:    ".md",
 			render: RewriteNiuniuAgentContent,
-		}
+		}, true
 	}
 }
 

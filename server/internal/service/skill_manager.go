@@ -1,31 +1,33 @@
 // Package service: cross-agent skill management (SkillsGate-style).
 //
 // A dedicated manager for Agent Skills (SKILL.md payloads) across the CLI
-// agents niuniu drives - claude / codex / qwen / omp / goose / cursor. Install and
+// agents niuniu drives - claude / codex / qwen / omp / goose / cursor /
+// niuniu. DSH is intentionally unsupported: its skill/plugin ecosystem lives
+// in the isolated DSH_HOME and is not projected into the workspace. Install and
 // enable are deliberately SEPARATE (issue #666):
 //
 //   - INSTALL (global)   <dataDir>/skills/<name>/        niuniu's store - on
-//                        disk but NOT agent-visible anywhere. A globally
-//                        installed skill is disabled by default so it never
-//                        bloats every agent's context.
+//     disk but NOT agent-visible anywhere. A globally
+//     installed skill is disabled by default so it never
+//     bloats every agent's context.
 //   - ENABLE (global)    ~/<agent-dir>/skills/<name>/    agent-visible in every
-//                        workspace of that agent.
+//     workspace of that agent.
 //   - ENABLE (workspace) <wsDir>/<agent-dir>/skills/     agent-visible in that
-//                        workspace only - what a scene does when it declares
-//                        the skill (and only then; scene enablement is scoped
-//                        to the workspace).
+//     workspace only - what a scene does when it declares
+//     the skill (and only then; scene enablement is scoped
+//     to the workspace).
 //
 // The catalog has two sources:
 //
 //   - builtin     the vendored skills embedded in the binary (builtin_skills/,
-//                 the same payloads scenes project) - full install / enable /
-//                 update / uninstall lifecycle via local file copies
+//     the same payloads scenes project) - full install / enable /
+//     update / uninstall lifecycle via local file copies
 //   - marketplace curated skill-type plugins (document-skills@anthropic-
-//                 agent-skills) installed through `claude plugin install`.
-//                 "Install" is the plugin install; "enable" flips the
-//                 enabledPlugins switch in the matching settings.json (home =
-//                 global scope, workspace dir = workspace scope), so a plugin
-//                 is likewise invisible until enabled.
+//     agent-skills) installed through `claude plugin install`.
+//     "Install" is the plugin install; "enable" flips the
+//     enabledPlugins switch in the matching settings.json (home =
+//     global scope, workspace dir = workspace scope), so a plugin
+//     is likewise invisible until enabled.
 //
 // niuniu-managed copies carry the .niuniu-managed marker (same contract as
 // scene-projected skills) so disable/uninstall never touches user-authored
@@ -51,27 +53,42 @@ import (
 
 // skillDirFor returns the skills directory (relative to an agent root - the
 // user home for the global scope, the workspace dir for the workspace scope)
-// for a CLI type. All six agents niuniu drives follow the same
-// ".<cli>/skills" convention for the open Agent Skills format.
-func skillDirFor(agent string) string {
+// for a CLI type, and whether that CLI supports workspace Agent Skills
+// projection at all. Most agents follow ".<cli>/skills"; niuniu-agent reads
+// ".niuniu-agent/skills" (project) and "~/.niuniu-agent/skills" (user).
+// DSH returns false: it has no workspace skill convention (docs/design:
+// Claude Skill / Plugin are not migrated to DSH), so callers must skip rather
+// than falling back to the Claude layout.
+func skillDirFor(agent string) (string, bool) {
 	switch agent {
 	case "codex":
-		return filepath.Join(".codex", "skills")
+		return filepath.Join(".codex", "skills"), true
 	case "qwen":
-		return filepath.Join(".qwen", "skills")
+		return filepath.Join(".qwen", "skills"), true
 	case "omp":
-		return filepath.Join(".omp", "skills")
+		return filepath.Join(".omp", "skills"), true
 	case "goose":
-		return filepath.Join(".goose", "skills")
+		return filepath.Join(".goose", "skills"), true
 	case "cursor":
-		return filepath.Join(".cursor", "skills")
+		return filepath.Join(".cursor", "skills"), true
+	case "niuniu":
+		return filepath.Join(".niuniu-agent", "skills"), true
+	case "dsh":
+		return "", false
 	default: // claude (and any unknown CLI) keep the historic layout.
-		return filepath.Join(".claude", "skills")
+		return filepath.Join(".claude", "skills"), true
 	}
 }
 
-// SkillAgents is the ordered set of agents the skill manager covers.
-var SkillAgents = []string{"claude", "codex", "qwen", "omp", "goose", "cursor"}
+// SkillAgents is the ordered set of agents the skill manager covers. DSH is
+// deliberately excluded — see skillDirFor.
+var SkillAgents = []string{"claude", "codex", "qwen", "omp", "goose", "cursor", "niuniu"}
+
+// unsupportedSkillAgents maps known CLI engines that have no Agent Skills
+// projection in this codebase to a capability-boundary error message.
+var unsupportedSkillAgents = map[string]string{
+	"dsh": "agent \"dsh\" does not support skills: DSH has no workspace Agent Skills projection",
+}
 
 // marketplaceSkillPlugins is the curated set of skill-type marketplace plugins
 // surfaced in the catalog. They are pure Agent Skills bundles (not
@@ -121,7 +138,7 @@ func splitSkillPlugins(decls []PluginDecl) (skills, rest []PluginDecl) {
 
 // SkillTarget identifies one enable location: an agent CLI at a scope.
 type SkillTarget struct {
-	Agent string `json:"agent"` // claude | codex | qwen | omp | goose
+	Agent string `json:"agent"` // claude | codex | qwen | omp | goose | cursor | niuniu
 	Scope string `json:"scope"` // global | workspace
 }
 
@@ -135,13 +152,13 @@ type SkillInstallState struct {
 
 // SkillInfo is one skill in the catalog, enriched with install/enable state.
 type SkillInfo struct {
-	Name         string              `json:"name"`
-	Description  string              `json:"description,omitempty"`
-	Version      string              `json:"version,omitempty"`
-	Source       string              `json:"source"` // builtin | marketplace | user
-	PluginSource string              `json:"plugin_source,omitempty"`
-	GlobalInstalled bool             `json:"global_installed"` // installed into the store / claude plugin cache (NOT yet enabled)
-	Installed    []SkillInstallState `json:"installed"`        // ENABLED locations
+	Name            string              `json:"name"`
+	Description     string              `json:"description,omitempty"`
+	Version         string              `json:"version,omitempty"`
+	Source          string              `json:"source"` // builtin | marketplace | user
+	PluginSource    string              `json:"plugin_source,omitempty"`
+	GlobalInstalled bool                `json:"global_installed"` // installed into the store / claude plugin cache (NOT yet enabled)
+	Installed       []SkillInstallState `json:"installed"`        // ENABLED locations
 }
 
 // SkillTargetRequest is the body for the enable / disable / workspace-install
@@ -346,7 +363,11 @@ func (m *SkillManager) List(ctx context.Context, workspaceID int64) []SkillInfo 
 			// matrix reflects the full state (a workspace may hold skill dirs
 			// for CLIs other than its current one after a CliType switch).
 			for _, agent := range SkillAgents {
-				scanOne(filepath.Join(wsDir, skillDirFor(agent)), agent, "workspace")
+				dir, ok := skillDirFor(agent)
+				if !ok {
+					continue
+				}
+				scanOne(filepath.Join(wsDir, dir), agent, "workspace")
 			}
 			// Marketplace plugin enabled for this workspace?
 			for i := range catalog {
@@ -652,7 +673,11 @@ func (m *SkillManager) targetSkillsDir(ctx context.Context, t SkillTarget, works
 			}
 			agent = ws.CliType
 		}
-		return filepath.Join(wsDir, skillDirFor(agent)), nil
+		dir, ok := skillDirFor(agent)
+		if !ok {
+			return "", fmt.Errorf("%s", unsupportedSkillAgents[agent])
+		}
+		return filepath.Join(wsDir, dir), nil
 	default:
 		return "", fmt.Errorf("invalid scope %q", t.Scope)
 	}
@@ -661,6 +686,9 @@ func (m *SkillManager) targetSkillsDir(ctx context.Context, t SkillTarget, works
 func (m *SkillManager) validateTarget(t SkillTarget, workspaceID int64) error {
 	if t.Agent == "" {
 		return fmt.Errorf("agent is required")
+	}
+	if msg, ok := unsupportedSkillAgents[t.Agent]; ok {
+		return fmt.Errorf("%s", msg)
 	}
 	known := false
 	for _, a := range SkillAgents {
@@ -683,11 +711,15 @@ func (m *SkillManager) validateTarget(t SkillTarget, workspaceID int64) error {
 
 // globalSkillsRoot returns <home>/<agent skills dir> for the global scope.
 func (m *SkillManager) globalSkillsRoot(agent string) (string, error) {
+	dir, ok := skillDirFor(agent)
+	if !ok {
+		return "", fmt.Errorf("%s", unsupportedSkillAgents[agent])
+	}
 	home, err := m.homeDir()
 	if err != nil {
 		return "", fmt.Errorf("user home dir: %w", err)
 	}
-	return filepath.Join(home, skillDirFor(agent)), nil
+	return filepath.Join(home, dir), nil
 }
 
 // settingsPath returns the settings.json path for an enable scope. root == ""
@@ -870,7 +902,11 @@ func SkillGlobalEnabled(agent, name string) bool {
 	if err != nil {
 		return false
 	}
-	_, err = os.Stat(filepath.Join(home, skillDirFor(agent), name, "SKILL.md"))
+	dir, ok := skillDirFor(agent)
+	if !ok {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(home, dir, name, "SKILL.md"))
 	return err == nil
 }
 

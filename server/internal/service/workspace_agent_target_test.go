@@ -9,21 +9,38 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func mustAgentTarget(t *testing.T, cliType string) workspaceAgentTarget {
+	t.Helper()
+	target, ok := workspaceAgentTargetFor(cliType)
+	require.Truef(t, ok, "cli %q should support workspace subagents", cliType)
+	return target
+}
+
 func TestWorkspaceAgentTargetFor(t *testing.T) {
-	claude := workspaceAgentTargetFor("claude")
+	claude := mustAgentTarget(t, "claude")
 	assert.Equal(t, filepath.Join(".claude", "agents"), claude.dir)
 	assert.Equal(t, ".md", claude.ext)
 
-	qwen := workspaceAgentTargetFor("qwen")
+	qwen := mustAgentTarget(t, "qwen")
 	assert.Equal(t, filepath.Join(".qwen", "agents"), qwen.dir)
 	assert.Equal(t, ".md", qwen.ext)
 
-	codex := workspaceAgentTargetFor("codex")
+	codex := mustAgentTarget(t, "codex")
 	assert.Equal(t, filepath.Join(".codex", "agents"), codex.dir)
 	assert.Equal(t, ".toml", codex.ext)
 
+	niuniu := mustAgentTarget(t, "niuniu")
+	assert.Equal(t, filepath.Join(".niuniu-agent", "agents"), niuniu.dir)
+	assert.Equal(t, ".md", niuniu.ext)
+
+	// DSH has no workspace subagent file layout: callers must skip rather
+	// than falling back to the Claude directory.
+	dsh, ok := workspaceAgentTargetFor("dsh")
+	assert.False(t, ok)
+	assert.Empty(t, dsh.dir)
+
 	// Unknown CLI falls back to the Claude layout.
-	unknown := workspaceAgentTargetFor("mystery")
+	unknown := mustAgentTarget(t, "mystery")
 	assert.Equal(t, claude.dir, unknown.dir)
 	assert.Equal(t, claude.ext, unknown.ext)
 }
@@ -32,7 +49,7 @@ func TestWorkspaceAgentTargetFor(t *testing.T) {
 // Claude materialization for the same input.
 func TestWorkspaceAgentTargetFor_QwenRendersMarkdown(t *testing.T) {
 	in := "---\nname: architect\ndescription: old\n---\n# Body\n"
-	qwen := workspaceAgentTargetFor("qwen")
+	qwen := mustAgentTarget(t, "qwen")
 	out := qwen.render(in, "niuniu-architect", "system designer")
 	assert.Equal(t, RewriteNiuniuAgentContent(in, "niuniu-architect", "system designer"), out)
 	assert.Contains(t, out, "name: niuniu-architect")
