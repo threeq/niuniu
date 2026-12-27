@@ -92,12 +92,16 @@ func (s *WorkspaceSession) runDSHBackendTurn(ctx context.Context, workDir, conte
 	}
 
 	var lastErr string
+	var reply strings.Builder
 	for ev := range ch {
 		s.mu.Lock()
 		s.lastActivityAt = time.Now() // steady output resets the watchdog clock
 		s.mu.Unlock()
 		// DSH also speaks chunk-level deltas (like niuniu/cursor), so use the
 		// delta-aware mapping: broadcast each chunk, persist aggregated blocks.
+		if ev.Type == agentbackend.EventText {
+			reply.WriteString(ev.Text)
+		}
 		s.handleNiuniuEvent(ctx, ev, msgId)
 		if ev.Type == agentbackend.EventError {
 			lastErr = ev.Error
@@ -106,7 +110,11 @@ func (s *WorkspaceSession) runDSHBackendTurn(ctx context.Context, workDir, conte
 	// Attribute this turn's bridge usage/switch events. Accounting is
 	// best-effort and must never turn a successful prompt into a failure.
 	s.ingestDSHTurn(ctx)
-	s.signalGooseTurnDone(ctx, msgId, lastErr != "", lastErr)
+	result := strings.TrimSpace(reply.String())
+	if lastErr != "" {
+		result = lastErr
+	}
+	s.signalGooseTurnDone(ctx, msgId, lastErr != "", result)
 	return nil
 }
 

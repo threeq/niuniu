@@ -574,7 +574,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 				continue
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			s.botMemoryAutoSvc.CaptureWorkspaceAgentOutcome(ctx, ev.WorkspaceId, ev.Type == event.EventAgentDone, ev.Content)
+			s.botMemoryAutoSvc.CaptureWorkspaceAgentOutcomeWithMessage(ctx, ev.WorkspaceId, ev.Type == event.EventAgentDone, ev.Content, ev.TurnUserMsgId)
 			cancel()
 		}
 	}()

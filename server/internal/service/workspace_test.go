@@ -787,3 +787,19 @@ func TestWorkspaceService_Create_PersistsLanguage(t *testing.T) {
 	require.Contains(t, string(claude), "## 用户语言 / User Language")
 	require.Contains(t, string(claude), "简体中文")
 }
+
+func TestWorkspaceService_GenerateWorkspaceAgentInstructions_NiuniuAndDSHUseAgentsMD(t *testing.T) {
+	for _, cliType := range []string{"niuniu", "dsh", "codex", "cursor"} {
+		t.Run(cliType, func(t *testing.T) {
+			ctx := context.Background()
+			svc := &WorkspaceService{q: store.New(setupTestDB(t))}
+			wsDir := t.TempDir()
+			svc.generateWorkspaceAgentInstructions(ctx, wsDir, cliType+"-ws", cliType, nil, true, "en")
+			data, err := os.ReadFile(filepath.Join(wsDir, "AGENTS.md"))
+			require.NoError(t, err, "expected AGENTS.md for %s", cliType)
+			require.Contains(t, string(data), "# Workspace: "+cliType+"-ws")
+			_, cle := os.Stat(filepath.Join(wsDir, "CLAUDE.md"))
+			require.True(t, os.IsNotExist(cle), "CLAUDE.md must not be the primary file for %s", cliType)
+		})
+	}
+}

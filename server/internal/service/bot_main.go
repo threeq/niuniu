@@ -233,7 +233,7 @@ func refreshBotMainWorkspaceInstructions(ws store.Workspace, botName string) {
 	}
 	fileName := "CLAUDE.md"
 	switch strings.ToLower(strings.TrimSpace(ws.CliType)) {
-	case "codex", "cursor":
+	case "codex", "cursor", "niuniu", "dsh":
 		fileName = "AGENTS.md"
 	case "qwen":
 		fileName = "QWEN.md"

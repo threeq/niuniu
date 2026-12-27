@@ -77,11 +77,12 @@ const (
 
 // OutputEvent is sent to SSE subscribers and persisted to DB.
 type OutputEvent struct {
-	Type                string              `json:"type"`      // see Event* constants
-	Content             string              `json:"content"`   // text/result/error content
-	MessageId           string              `json:"messageId"` // groups events within one assistant turn
-	Role                string              `json:"role"`      // "user" | "assistant" | "system"
-	Ts                  int64               `json:"ts"`        // unix ms
+	Type                string              `json:"type"`                    // see Event* constants
+	Content             string              `json:"content"`                 // text/result/error content
+	MessageId           string              `json:"messageId"`               // groups events within one assistant turn
+	TurnUserMsgId       string              `json:"turnUserMsgId,omitempty"` // DB id of the user message that started the turn that ended last
+	Role                string              `json:"role"`                    // "user" | "assistant" | "system"
+	Ts                  int64               `json:"ts"`                      // unix ms
 	WorkspaceId         int64               `json:"workspaceId"`
 	CostUsd             float64             `json:"costUsd,omitempty"`             // total cost (done events)
 	ToolName            string              `json:"toolName,omitempty"`            // tool name (tool_use/tool_result events)
