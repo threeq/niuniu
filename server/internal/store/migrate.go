@@ -461,7 +461,8 @@ func Migrate(db *sql.DB) {
 	if Driver == "postgres" {
 		var dummy int
 		err := w.QueryRowContext(context.Background(),
-			`SELECT 1 FROM pg_constraint WHERE conname = 'fk_workspaces_created_by'`).Scan(&dummy)
+			`SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
+			 WHERE con.conname = 'fk_workspaces_created_by' AND n.nspname = ANY(current_schemas(false))`).Scan(&dummy)
 		if err == sql.ErrNoRows {
 			if _, err := w.ExecContext(context.Background(),
 				`ALTER TABLE workspaces ADD CONSTRAINT fk_workspaces_created_by
@@ -478,7 +479,8 @@ func Migrate(db *sql.DB) {
 	if Driver == "postgres" {
 		var dummy int
 		err := w.QueryRowContext(context.Background(),
-			`SELECT 1 FROM pg_constraint WHERE conname = 'fk_issues_created_by'`).Scan(&dummy)
+			`SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
+			 WHERE con.conname = 'fk_issues_created_by' AND n.nspname = ANY(current_schemas(false))`).Scan(&dummy)
 		if err == sql.ErrNoRows {
 			if _, err := w.ExecContext(context.Background(),
 				`ALTER TABLE issues ADD CONSTRAINT fk_issues_created_by
@@ -4958,7 +4960,7 @@ func projectLearningsTableExists(db *sql.DB) bool {
 	var n int
 	if Driver == "postgres" {
 		_ = db.QueryRow(
-			`SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name='project_learnings'`).Scan(&n)
+			`SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ANY(current_schemas(false)) AND table_name='project_learnings'`).Scan(&n)
 	} else {
 		_ = db.QueryRow(
 			`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='project_learnings'`).Scan(&n)

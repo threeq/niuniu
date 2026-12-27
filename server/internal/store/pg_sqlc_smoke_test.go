@@ -655,14 +655,15 @@ func TestPGSmokeExternalIssues(t *testing.T) {
 // Catches PG-only failures (42P18 untyped params, 42601 syntax).
 
 func TestPGSmoke_ServerSettings(t *testing.T) {
-	_, q := pgtest.SetupPGDB(t)
+	raw, q := pgtest.SetupPGDB(t)
+	seed := seedPGSmoke(t, raw)
 	ctx := context.Background()
 
 	mustNoErr(t, "UpsertServerSetting", func() error {
 		return q.UpsertServerSetting(ctx, store.UpsertServerSettingParams{
 			Key:       "test.sample_ratio",
 			Value:     "30",
-			UpdatedBy: sql.NullInt64{Int64: 1, Valid: true},
+			UpdatedBy: sql.NullInt64{Int64: seed.UserID, Valid: true},
 		})
 	})
 	mustNoErr(t, "GetServerSetting", func() error {

@@ -490,7 +490,7 @@ func legacyTableExists(ctx context.Context, q queryRunner, table string) bool {
 	if store.Driver == "postgres" {
 		err = q.QueryRowContext(ctx,
 			`SELECT COUNT(*) FROM information_schema.tables
-			 WHERE table_schema = 'public' AND table_name = ?`, table).Scan(&n)
+			 WHERE table_schema = ANY(current_schemas(false)) AND table_name = ?`, table).Scan(&n)
 	} else {
 		err = q.QueryRowContext(ctx,
 			`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&n)

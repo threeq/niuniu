@@ -30,7 +30,7 @@ func tableExistsP7(db *sql.DB, table string) (bool, error) {
 	var err error
 	if store.Driver == "postgres" {
 		err = db.QueryRow(
-			"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='public' AND table_name=$1",
+			"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ANY(current_schemas(false)) AND table_name=$1",
 			table,
 		).Scan(&count)
 	} else {
@@ -248,7 +248,7 @@ func migrateDropLegacyPhase7Postgres(ctx context.Context, db *store.DB, raw *sql
 	var hasHarnessID int
 	if err := raw.QueryRowContext(ctx, `
 		SELECT COUNT(*) FROM information_schema.columns
-		WHERE table_schema = 'public' AND table_name = 'harness_runs'
+		WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'harness_runs'
 		  AND column_name = 'harness_id'`).Scan(&hasHarnessID); err != nil {
 		return fmt.Errorf("check harness_id column (pg): %w", err)
 	}
@@ -311,8 +311,8 @@ func migrateDropLegacyPhase7Postgres(ctx context.Context, db *store.DB, raw *sql
 			SELECT cc.constraint_name
 			FROM information_schema.check_constraints cc
 			JOIN information_schema.constraint_column_usage ccu
-			  ON cc.constraint_name = ccu.constraint_name
-			WHERE ccu.table_schema = 'public'
+			  ON cc.constraint_name = ccu.constraint_name AND cc.constraint_schema = ccu.constraint_schema
+			WHERE ccu.table_schema = ANY(current_schemas(false))
 			  AND ccu.table_name = 'workspace_agents'
 			  AND ccu.column_name = 'source'
 			LIMIT 1`).Scan(&constraintName)
