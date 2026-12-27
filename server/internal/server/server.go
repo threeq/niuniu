@@ -753,6 +753,28 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.agentProxy = agentproxy.NewAgentProxy(s.queries, s.cfg)
 	s.botAutomationSvc.SetMainChatDeliverer(s.agentProxy)
 	s.botSvc.SetMessageDeliverer(s.agentProxy)
+	// Stopping a Bot task cancels its live agent session (agentproxy Stop) and
+	// releases any pending permission / ask-user prompts for that workspace.
+	// Wired here as a callback so service does not depend on agentproxy.
+	s.botSvc.SetWorkspaceSessionStopper(func(ctx context.Context, workspaceID int64) error {
+		if s.agentProxy != nil {
+			if sess := s.agentProxy.GetSession(workspaceID); sess != nil {
+				if err := sess.Stop(ctx); err != nil {
+					return err
+				}
+			}
+		}
+		if s.agentMgr != nil {
+			_ = s.agentMgr.StopTerminal(ctx, workspaceID)
+		}
+		if s.permService != nil {
+			_ = s.permService.CancelByWorkspace(ctx, workspaceID, "session_end")
+		}
+		if s.askUserService != nil {
+			_ = s.askUserService.CancelByWorkspace(ctx, workspaceID, "session_end")
+		}
+		return nil
+	})
 	s.agentProxy.SetWorkspaceProvenanceRecorder(s.botAssetSvc)
 	s.agentProxy.SetServerSettings(s.serverSettingsSvc)
 	// Probe claude CLI availability in a goroutine so a slow / hanging CLI never

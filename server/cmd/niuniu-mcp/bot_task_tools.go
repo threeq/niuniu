@@ -90,7 +90,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 		mcp.NewTool("bot_task_list",
 			mcp.WithDescription("List this Bot's formal tasks (newest activity first) so the main conversation can report real task ids and statuses."),
 			mcp.WithString("task_type", mcp.Description("Filter by task type: agent | terminal")),
-			mcp.WithString("status", mcp.Description("Filter by status: queued | running | waiting_human | done | failed | archived")),
+			mcp.WithString("status", mcp.Description("Filter by status: queued | running | waiting_human | done | failed | cancelled | archived")),
 			mcp.WithBoolean("include_archived", mcp.Description("Include archived tasks")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -120,7 +120,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 	s.AddTool(
 		mcp.NewTool("bot_task_start",
 			mcp.WithDescription("Start an Agent task: creates a BotRun, launches the task workspace agent with the task title/description/instructions, "+
-				"and moves the task + run to running. Use this after bot_task_create (or for any queued/failed/done Agent task) so the task actually executes. "+
+				"and moves the task + run to running. Use this after bot_task_create (or for any queued/failed/done/cancelled Agent task) so the task actually executes. "+
 				"Terminal tasks are manual-only and cannot be auto-started. Returns the updated task and run."),
 			mcp.WithNumber("task_id", mcp.Description("Bot task id to start"), mcp.Required()),
 		),
@@ -131,6 +131,53 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 				return mcp.NewToolResultError("task_id is required"), nil
 			}
 			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/start", map[string]any{})
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			return mcp.NewToolResultText(string(data)), nil
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool("bot_task_stop",
+			mcp.WithDescription("Stop the current execution of a Bot task owned by this Bot (only available from the Bot main conversation). "+
+				"Cancels active BotRuns as cancelled, stops the task workspace's running agent session, and moves the task to cancelled so late agent outcomes cannot overwrite it. "+
+				"Idempotent: a queued task is marked cancelled; a task already done/failed/cancelled/archived with no active run is returned unchanged with stopped=false. "+
+				"Never stops the Bot main conversation or tasks owned by another Bot/Owner. "+
+				"Returns JSON: {task, stopped, cancelled_runs}."),
+			mcp.WithNumber("task_id", mcp.Description("Bot task id to stop"), mcp.Required()),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			args := req.GetArguments()
+			raw, ok := args["task_id"].(float64)
+			if !ok || raw <= 0 {
+				return mcp.NewToolResultError("task_id is required"), nil
+			}
+			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/stop", map[string]any{})
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			return mcp.NewToolResultText(string(data)), nil
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool("bot_task_delete",
+			mcp.WithDescription("Permanently delete a Bot task owned by this Bot (only available from the Bot main conversation). "+
+				"If the task is still running it is stopped first with the same flow as bot_task_stop (active run cancelled, agent session stopped). "+
+				"IRREVERSIBLE: ask the user to confirm before calling unless the user has already explicitly instructed you to delete this specific task. "+
+				"The task workspace directory and unmerged files are preserved; run history rows are kept with task_id set to null. "+
+				"Never deletes the Bot main conversation or tasks owned by another Bot/Owner. "+
+				"Returns JSON: {task_id, deleted}."),
+			mcp.WithNumber("task_id", mcp.Description("Bot task id to delete"), mcp.Required()),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			args := req.GetArguments()
+			raw, ok := args["task_id"].(float64)
+			if !ok || raw <= 0 {
+				return mcp.NewToolResultError("task_id is required"), nil
+			}
+			data, err := api.delete("/mcp/workspaces/" + wsid + "/bot/tasks/" + strconv.FormatInt(int64(raw), 10))
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}

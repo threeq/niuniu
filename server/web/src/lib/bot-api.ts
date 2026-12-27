@@ -52,6 +52,7 @@ import type {
   BotProject,
   BotRun,
   BotTask,
+  BotTaskStopResponse,
   CreateBotInput,
   CreateBotTaskInput,
   UpdateBotAutomationInput,
@@ -221,6 +222,11 @@ export const botApi = {
   startTask: (botId: number | string, taskId: number | string, owner?: BotOwner) =>
     api.post<{ task: BotTask; run: BotRun }>(
       `/bots/${botId}/tasks/${taskId}/start${ownerQs(botId, owner)}`,
+      {},
+    ),
+  stopTask: (botId: number | string, taskId: number | string, owner?: BotOwner) =>
+    api.post<BotTaskStopResponse>(
+      `/bots/${botId}/tasks/${taskId}/stop${ownerQs(botId, owner)}`,
       {},
     ),
 

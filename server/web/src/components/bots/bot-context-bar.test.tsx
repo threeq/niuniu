@@ -7,6 +7,8 @@ import type { Bot, BotTask } from '@/types/bot';
 
 const spies = vi.hoisted(() => ({
   updateBotAsync: vi.fn(),
+  updateTaskAsync: vi.fn(),
+  stopTaskAsync: vi.fn(),
 }));
 
 vi.mock('@tanstack/react-router', () => ({
@@ -43,8 +45,9 @@ vi.mock('@/lib/hooks/use-bots', () => ({
     data: [{ bot_id: 1, project_id: 3, is_default: true, role: 'member', created_at: '', project_name: '项目 A' }],
   }),
   useUpdateBot: () => ({ mutateAsync: spies.updateBotAsync, isPending: false }),
-  useUpdateBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateBotTask: () => ({ mutateAsync: spies.updateTaskAsync, isPending: false }),
   useStartBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useStopBotTask: () => ({ mutateAsync: spies.stopTaskAsync, isPending: false }),
   useDeleteBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
@@ -178,6 +181,22 @@ describe('BotContextBar', () => {
 
     const select = screen.getByLabelText('当前项目上下文') as HTMLSelectElement;
     expect(select.value).toBe('3');
+  });
+
+  it('routes the cancelled status choice through the stop endpoint', async () => {
+    spies.stopTaskAsync.mockResolvedValue({ task, stopped: true, cancelled_runs: 1 });
+    const BotContextBar = await importBar();
+    renderBar(<BotContextBar bot={bot} task={task} />);
+
+    const statusSelect = (screen.getAllByRole('combobox') as HTMLSelectElement[]).find((el) =>
+      Array.from(el.options).some((o) => o.value === 'cancelled'),
+    );
+    expect(statusSelect).toBeTruthy();
+    expect(Array.from(statusSelect!.options).map((o) => o.textContent)).toContain('已取消');
+
+    fireEvent.change(statusSelect!, { target: { value: 'cancelled' } });
+    expect(spies.stopTaskAsync).toHaveBeenCalledTimes(1);
+    expect(spies.updateTaskAsync).not.toHaveBeenCalled();
   });
 
   it('asks for confirmation before deleting a task', async () => {

@@ -135,6 +135,11 @@ func (s *BotService) HandleTaskAgentOutcome(ctx context.Context, ev event.Output
 	if err != nil || task.TaskType != BotTaskTypeAgent {
 		return
 	}
+	// A stopped task must not be overwritten by a late agent outcome from the
+	// cancelled session.
+	if task.Status == BotTaskStatusCancelled {
+		return
+	}
 	status := BotTaskStatusDone
 	runStatus := BotRunStatusDone
 	errMsg := ""
@@ -151,13 +156,20 @@ func (s *BotService) HandleTaskAgentOutcome(ctx context.Context, ev event.Output
 		output = output[:4000]
 	}
 	if task.Status != BotTaskStatusArchived {
-		if updated, uerr := s.q.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{
+		updated, uerr := s.q.UpdateBotTaskStatusIfActive(ctx, store.UpdateBotTaskStatusIfActiveParams{
 			Status: status, ID: task.ID,
-		}); uerr != nil {
-			slog.Warn("bot task manager: update task status failed", "task_id", task.ID, "error", uerr)
-		} else {
+		})
+		switch {
+		case uerr == nil:
 			task = updated
 			_ = s.q.TouchBotTask(ctx, task.ID)
+		case errors.Is(uerr, sql.ErrNoRows):
+			// The task was cancelled/archived between the read and the write.
+			if fresh, ferr := s.q.GetBotTask(ctx, task.ID); ferr == nil && fresh.Status == BotTaskStatusCancelled {
+				return
+			}
+		default:
+			slog.Warn("bot task manager: update task status failed", "task_id", task.ID, "error", uerr)
 		}
 	}
 
@@ -183,7 +195,7 @@ func (s *BotService) HandleTaskAgentOutcome(ctx context.Context, ev event.Output
 		}
 	}
 	if active != nil {
-		if _, ferr := s.q.FinishBotRun(ctx, store.FinishBotRunParams{
+		if _, ferr := s.q.FinishActiveBotRun(ctx, store.FinishActiveBotRunParams{
 			Status:              runStatus,
 			OutputSummary:       output,
 			Error:               errMsg,
@@ -193,11 +205,17 @@ func (s *BotService) HandleTaskAgentOutcome(ctx context.Context, ev event.Output
 			CacheCreationTokens: int64(ev.CacheCreationTokens),
 			CacheReadTokens:     int64(ev.CacheReadTokens),
 			ID:                  active.ID,
-		}); ferr != nil {
+		}); ferr != nil && !errors.Is(ferr, sql.ErrNoRows) {
 			slog.Warn("bot task manager: finish run failed", "run_id", active.ID, "error", ferr)
 		}
 	}
 	if s.notifier != nil {
+		if fresh, ferr := s.q.GetBotTask(ctx, task.ID); ferr == nil {
+			if fresh.Status == BotTaskStatusCancelled {
+				return
+			}
+			task = fresh
+		}
 		if bot, berr := s.q.GetBot(ctx, task.BotID); berr == nil {
 			owner := OwnerRef{Type: task.OwnerType, ID: task.OwnerID}
 			eventKind := "result_done"

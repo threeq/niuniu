@@ -37,6 +37,7 @@
       "waiting_human": "待人工处理",
       "done": "已完成",
       "failed": "失败",
+      "cancelled": "已取消",
       "archived": "已归档"
     },
     "type": {

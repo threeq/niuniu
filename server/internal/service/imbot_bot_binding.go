@@ -942,6 +942,8 @@ func botTaskProgressText(task store.BotTask, eventKind string) string {
 		statusLabel = "已完成"
 	case BotTaskStatusFailed:
 		statusLabel = "执行失败"
+	case BotTaskStatusCancelled:
+		statusLabel = "已停止"
 	case BotTaskStatusArchived:
 		statusLabel = "已归档"
 	}

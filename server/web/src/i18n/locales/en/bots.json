@@ -37,6 +37,7 @@
       "waiting_human": "Waiting for human",
       "done": "Done",
       "failed": "Failed",
+      "cancelled": "Cancelled",
       "archived": "Archived"
     },
     "type": {

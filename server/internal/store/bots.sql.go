@@ -253,6 +253,80 @@ func (q *Queries) DeleteBotTask(ctx context.Context, id int64) error {
 	return err
 }
 
+const detachBotRunsFromTask = `-- name: DetachBotRunsFromTask :exec
+UPDATE bot_runs
+SET task_id = NULL, updated_at = CURRENT_TIMESTAMP
+WHERE task_id = ?
+`
+
+func (q *Queries) DetachBotRunsFromTask(ctx context.Context, taskID sql.NullInt64) error {
+	_, err := q.db.ExecContext(ctx, detachBotRunsFromTask, taskID)
+	return err
+}
+
+const finishActiveBotRun = `-- name: FinishActiveBotRun :one
+UPDATE bot_runs
+SET status = ?, finished_at = CURRENT_TIMESTAMP,
+    started_at = COALESCE(started_at, CURRENT_TIMESTAMP),
+    output_summary = ?, error = ?, cost_usd = ?,
+    input_tokens = ?, output_tokens = ?,
+    cache_creation_tokens = ?, cache_read_tokens = ?,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = ? AND status NOT IN ('done', 'failed', 'cancelled')
+RETURNING id, bot_id, task_id, project_id, trigger_type, trigger_ref, status, started_at, finished_at, input_summary, output_summary, error, cost_usd, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, asset_version_digest, trace_id, created_at, updated_at
+`
+
+type FinishActiveBotRunParams struct {
+	Status              string  `json:"status"`
+	OutputSummary       string  `json:"output_summary"`
+	Error               string  `json:"error"`
+	CostUsd             float64 `json:"cost_usd"`
+	InputTokens         int64   `json:"input_tokens"`
+	OutputTokens        int64   `json:"output_tokens"`
+	CacheCreationTokens int64   `json:"cache_creation_tokens"`
+	CacheReadTokens     int64   `json:"cache_read_tokens"`
+	ID                  int64   `json:"id"`
+}
+
+func (q *Queries) FinishActiveBotRun(ctx context.Context, arg FinishActiveBotRunParams) (BotRun, error) {
+	row := q.db.QueryRowContext(ctx, finishActiveBotRun,
+		arg.Status,
+		arg.OutputSummary,
+		arg.Error,
+		arg.CostUsd,
+		arg.InputTokens,
+		arg.OutputTokens,
+		arg.CacheCreationTokens,
+		arg.CacheReadTokens,
+		arg.ID,
+	)
+	var i BotRun
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.TaskID,
+		&i.ProjectID,
+		&i.TriggerType,
+		&i.TriggerRef,
+		&i.Status,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.InputSummary,
+		&i.OutputSummary,
+		&i.Error,
+		&i.CostUsd,
+		&i.InputTokens,
+		&i.OutputTokens,
+		&i.CacheCreationTokens,
+		&i.CacheReadTokens,
+		&i.AssetVersionDigest,
+		&i.TraceID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const finishBotRun = `-- name: FinishBotRun :one
 UPDATE bot_runs
 SET status = ?, finished_at = CURRENT_TIMESTAMP,
@@ -1559,6 +1633,45 @@ type UpdateBotTaskStatusParams struct {
 
 func (q *Queries) UpdateBotTaskStatus(ctx context.Context, arg UpdateBotTaskStatusParams) (BotTask, error) {
 	row := q.db.QueryRowContext(ctx, updateBotTaskStatus, arg.Status, arg.ID)
+	var i BotTask
+	err := row.Scan(
+		&i.ID,
+		&i.BotID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.ProjectID,
+		&i.IssueID,
+		&i.WorkspaceID,
+		&i.TaskType,
+		&i.Title,
+		&i.Status,
+		&i.Source,
+		&i.SourceRef,
+		&i.CreatedBy,
+		&i.BotRunID,
+		&i.LastActivityAt,
+		&i.ArchivedAt,
+		&i.Metadata,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const updateBotTaskStatusIfActive = `-- name: UpdateBotTaskStatusIfActive :one
+UPDATE bot_tasks
+SET status = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+WHERE id = ? AND status NOT IN ('cancelled', 'archived')
+RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
+`
+
+type UpdateBotTaskStatusIfActiveParams struct {
+	Status string `json:"status"`
+	ID     int64  `json:"id"`
+}
+
+func (q *Queries) UpdateBotTaskStatusIfActive(ctx context.Context, arg UpdateBotTaskStatusIfActiveParams) (BotTask, error) {
+	row := q.db.QueryRowContext(ctx, updateBotTaskStatusIfActive, arg.Status, arg.ID)
 	var i BotTask
 	err := row.Scan(
 		&i.ID,

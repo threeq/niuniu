@@ -30,6 +30,7 @@ export const BOT_TASK_STATUS_FILTERS: readonly BotTaskStatusFilter[] = [
   'waiting_human',
   'done',
   'failed',
+  'cancelled',
 ];
 
 export function sortTasksByRecentActivity(tasks: readonly BotTask[]): BotTask[] {
@@ -67,6 +68,8 @@ export function botTaskStatusBadgeClass(status: string): string {
       return 'bg-success/15 text-success';
     case 'failed':
       return 'bg-destructive/15 text-destructive-text';
+    case 'cancelled':
+      return 'bg-muted text-muted-foreground line-through';
     case 'queued':
       return 'bg-muted text-muted-foreground';
     default:

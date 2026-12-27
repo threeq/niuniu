@@ -994,6 +994,37 @@ func migrateIMBotBotFirst(db *sql.DB) {
 	}
 }
 
+// migrateBotTaskCancelledStatus widens bot_tasks.status CHECK to admit
+// 'cancelled' so a stopped task has an explicit terminal state that late agent
+// events cannot overwrite. Postgres swaps the named CHECK in place; SQLite has
+// no ALTER-CHECK so the table is rebuilt from its stored DDL.
+func migrateBotTaskCancelledStatus(db *sql.DB) {
+	const (
+		oldEnum = "('queued','running','waiting_human','done','failed','archived')"
+		newEnum = "('queued','running','waiting_human','done','failed','cancelled','archived')"
+	)
+	w := Wrap(db)
+	if migrationApplied(w, "bot_task_status_cancelled_v1") {
+		return
+	}
+	if Driver == "postgres" {
+		stmts := []string{
+			`ALTER TABLE bot_tasks DROP CONSTRAINT IF EXISTS bot_tasks_status_check`,
+			`ALTER TABLE bot_tasks ADD CONSTRAINT bot_tasks_status_check CHECK (status IN ('queued','running','waiting_human','done','failed','cancelled','archived'))`,
+		}
+		for _, s := range stmts {
+			if _, err := db.Exec(s); err != nil {
+				slog.Warn("migrateBotTaskCancelledStatus (pg): step failed", "error", err)
+				return
+			}
+		}
+	} else if err := rebuildSQLiteWidenCheck(db, "bot_tasks", oldEnum, newEnum); err != nil {
+		slog.Warn("migrateBotTaskCancelledStatus (sqlite): rebuild failed", "error", err)
+		return
+	}
+	markMigration(w, "bot_task_status_cancelled_v1")
+}
+
 // migrateBotChatBindingPurposeObserve widens bot_chat_bindings.purpose CHECK to
 // admit 'observe'. Dual-driver; idempotent via the schema DDL check on SQLite
 // and marker on both.
@@ -1751,6 +1782,7 @@ func migrateBotChatBindingsBotFirst(db *sql.DB) {
 // the schema files (CREATE TABLE IF NOT EXISTS) before Migrate runs, so this
 // pass is idempotent on fresh installs and upgrades alike.
 func migrateBots(db *sql.DB) {
+	migrateBotTaskCancelledStatus(db)
 	// Automation approval state machine (waiting_human): persist the pending
 	// approval request id and the resumable workflow context on the run row.
 	addColumnIfNotExists(db, "bot_automation_runs", "approval_request_id", fkType()+" DEFAULT NULL")

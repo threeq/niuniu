@@ -29,6 +29,7 @@ const (
 	BotTaskStatusWaitingHuman = "waiting_human"
 	BotTaskStatusDone         = "done"
 	BotTaskStatusFailed       = "failed"
+	BotTaskStatusCancelled    = "cancelled"
 	BotTaskStatusArchived     = "archived"
 
 	BotTaskSourceUser       = "user"
@@ -130,16 +131,17 @@ type BotTaskNotifier interface {
 // BotService owns Bot CRUD, project association, project resolution and the
 // base task/run API reused by later task and automation phases.
 type BotService struct {
-	q          *store.Queries
-	db         *store.DB
-	authz      *Authz
-	workspaces *WorkspaceService
-	dataDir    string
-	notifier   BotTaskNotifier
-	deliverer  MessageDeliverer
-	memoryAuto *BotMemoryAutoCapture
-	usageHook  func(ctx context.Context, taskID int64)
-	refresher  BotContextRefresher
+	q              *store.Queries
+	db             *store.DB
+	authz          *Authz
+	workspaces     *WorkspaceService
+	dataDir        string
+	notifier       BotTaskNotifier
+	deliverer      MessageDeliverer
+	sessionStopper WorkspaceSessionStopper
+	memoryAuto     *BotMemoryAutoCapture
+	usageHook      func(ctx context.Context, taskID int64)
+	refresher      BotContextRefresher
 
 	taskStartMu  sync.Mutex
 	taskAutoOnce sync.Once
@@ -173,6 +175,17 @@ func (s *BotService) SetTaskNotifier(n BotTaskNotifier) { s.notifier = n }
 
 // SetMessageDeliverer wires the agent delivery path used to start Agent tasks.
 func (s *BotService) SetMessageDeliverer(d MessageDeliverer) { s.deliverer = d }
+
+// WorkspaceSessionStopper stops the live agent/terminal session running in a
+// workspace. Wired to agentproxy from server.go so this package does not
+// depend on a concrete session runtime at construction time.
+type WorkspaceSessionStopper func(ctx context.Context, workspaceID int64) error
+
+// SetWorkspaceSessionStopper wires the callback used to stop a task
+// workspace's running session when a task is stopped or deleted.
+func (s *BotService) SetWorkspaceSessionStopper(fn WorkspaceSessionStopper) {
+	s.sessionStopper = fn
+}
 
 // SetMemoryAuto wires the Bot automatic memory extraction pipeline so task and
 // run terminal outcomes feed bot_memories without a manual API call.
@@ -276,7 +289,7 @@ func (s *BotService) NoteTerminalConnection(ctx context.Context, workspaceID int
 	if err != nil || task.TaskType != BotTaskTypeTerminal {
 		return
 	}
-	if task.Status == BotTaskStatusArchived {
+	if task.Status == BotTaskStatusArchived || task.Status == BotTaskStatusCancelled {
 		return
 	}
 	switch {
@@ -478,7 +491,7 @@ func IsValidBotTaskType(s string) bool {
 func IsValidBotTaskStatus(s string) bool {
 	switch s {
 	case BotTaskStatusQueued, BotTaskStatusRunning, BotTaskStatusWaitingHuman,
-		BotTaskStatusDone, BotTaskStatusFailed, BotTaskStatusArchived:
+		BotTaskStatusDone, BotTaskStatusFailed, BotTaskStatusCancelled, BotTaskStatusArchived:
 		return true
 	}
 	return false
@@ -1913,7 +1926,16 @@ func (s *BotService) SetBotTaskWorkspace(ctx context.Context, owner OwnerRef, bo
 	return updated, nil
 }
 
+// DeleteBotTask removes a Bot task record. A task that still has an active
+// run (or is running/waiting_human) is stopped first: its agent session is
+// terminated and active runs are finished as cancelled, matching StopBotTask.
+// The task workspace directory is intentionally preserved (unmerged work is
+// never deleted implicitly); bot_runs.task_id is SET NULL by the schema FK so
+// run history stays auditable. Late agent events after deletion find no task
+// row and are ignored.
 func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, taskID int64) error {
+	s.taskStartMu.Lock()
+	defer s.taskStartMu.Unlock()
 	bot, err := s.getBotForOwner(ctx, owner, botID)
 	if err != nil {
 		return err
@@ -1922,13 +1944,49 @@ func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, t
 	if err != nil {
 		return err
 	}
+	if task.WorkspaceID.Valid && bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == task.WorkspaceID.Int64 {
+		return ErrBotMainWorkspaceUsed
+	}
+	runs, err := s.q.ListBotRunsByBotAndTask(ctx, store.ListBotRunsByBotAndTaskParams{
+		BotID:  bot.ID,
+		TaskID: sql.NullInt64{Int64: task.ID, Valid: true},
+	})
+	if err != nil {
+		return err
+	}
+	hasActiveRun := false
+	for _, r := range runs {
+		if !IsTerminalBotRunStatus(r.Status) {
+			hasActiveRun = true
+			break
+		}
+	}
+	stopped := false
+	cancelledRuns := 0
+	if hasActiveRun || task.Status == BotTaskStatusRunning || task.Status == BotTaskStatusWaitingHuman {
+		res, serr := s.stopBotTaskLocked(ctx, owner, bot, task)
+		if serr != nil {
+			return serr
+		}
+		task = res.Task
+		stopped = res.Stopped
+		cancelledRuns = res.CancelledRuns
+	}
 	if err := s.q.DeleteBotTask(ctx, taskID); err != nil {
+		return err
+	}
+	// Mirror the schema FK ON DELETE SET NULL explicitly so run history stays
+	// detached from the removed task even on connections with FK enforcement
+	// disabled.
+	if err := s.q.DetachBotRunsFromTask(ctx, sql.NullInt64{Int64: taskID, Valid: true}); err != nil {
 		return err
 	}
 	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventTaskDelete, BotAssetActorOwner,
 		"task", "", nil, "task", "", 0, BotAuditOutcomeAllowed, "", map[string]any{
 			"task_id": task.ID, "task_type": task.TaskType, "title": task.Title,
 			"project_id": nullableBotInt64(task.ProjectID), "status": task.Status,
+			"workspace_id": nullableBotInt64(task.WorkspaceID),
+			"stopped":      stopped, "cancelled_runs": cancelledRuns,
 		})
 	return nil
 }
