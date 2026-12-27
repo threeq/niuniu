@@ -98,6 +98,7 @@ func newTransferEnv(t *testing.T) *transferEnv {
 	im.SetInbound(deliverer, nil)
 	im.SetBotService(base.svc)
 	base.svc.SetTaskNotifier(im)
+	base.svc.SetMessageDeliverer(deliverer)
 	return &transferEnv{botTestEnv: base, imbot: im, adapter: adapter, deliverer: deliverer, bus: bus}
 }
 
@@ -159,6 +160,38 @@ func (e *transferEnv) auditTypes(botID int64) []store.BotAuditEvent {
 		return nil
 	}
 	return rows
+}
+
+func deliverCallsTo(d *bindingDeliverer, wsID int64) []bindingDeliverCall {
+	var out []bindingDeliverCall
+	for _, c := range d.snapshot() {
+		if c.WorkspaceID == wsID {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func waitDeliverCalls(t *testing.T, d *bindingDeliverer, wsID int64, n int, substr string) []bindingDeliverCall {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		calls := deliverCallsTo(d, wsID)
+		if len(calls) >= n {
+			if substr == "" {
+				return calls
+			}
+			for _, c := range calls {
+				if strings.Contains(c.Content, substr) {
+					return calls
+				}
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	calls := deliverCallsTo(d, wsID)
+	t.Fatalf("expected >=%d deliveries to workspace %d containing %q; calls=%+v", n, wsID, substr, calls)
+	return nil
 }
 
 func waitTransferPush(t *testing.T, a *transferAdapter, n int, substr string) {
@@ -828,18 +861,344 @@ func TestIMTransfer_MainConversationCreatedTaskInheritsOriginAndPolicy(t *testin
 	assert.Contains(t, task.Metadata, `"binding_id":`+bindingItoa(b.ID))
 	assert.Contains(t, task.Metadata, `"sender_name":"Inherit User"`)
 	assert.Contains(t, task.Metadata, `"reply_policy":"final_only"`)
+	// Task created from an IM-triggered main conversation is marked delegated:
+	// the main conversation (not the subtask) is the only IM speaker.
+	assert.Contains(t, task.Metadata, `"delegated":true`)
+	assert.Contains(t, task.Metadata, `"main_workspace_id":`+bindingItoa(bot.MainWorkspaceID.Int64))
 
 	d := e.newDispatcher(t, e.adapter)
-	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "任务完成回传主对话来源", WorkspaceId: task.WorkspaceID.Int64, Ts: 8501})
-	waitTransferOutboundText(t, e.adapter, "任务完成回传主对话来源")
-	_, replies, _ := e.adapter.snapshot()
-	require.NotEmpty(t, replies)
-	found := false
-	for _, r := range replies {
-		if r.messageExtID == "om_inherit" && strings.Contains(r.text, "任务完成回传主对话来源") {
-			found = true
-		}
+	// Completing the subtask must NOT push a direct task_result to IM; it feeds
+	// the result back into the main conversation and restores the origin.
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "子任务完成内容", WorkspaceId: task.WorkspaceID.Int64, Ts: 8501})
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && len(e.deliverer.snapshot()) < 2 {
+		time.Sleep(5 * time.Millisecond)
 	}
-	assert.True(t, found, "task result must anchor to the main-conversation source message: %+v", replies)
+	calls := e.deliverer.snapshot()
+	require.Len(t, calls, 2, "delegated task result must be delivered back to the main conversation")
+	assert.Equal(t, bot.MainWorkspaceID.Int64, calls[1].WorkspaceID)
+	assert.Contains(t, calls[1].Content, "子任务完成内容")
+	assert.Contains(t, calls[1].Content, "主对话转出的任务")
+	settle()
+	pushes, replies, _ := e.adapter.snapshot()
+	assert.Empty(t, pushes, "delegated subtask result must not be pushed directly to IM")
+	assert.Empty(t, replies, "delegated subtask result must not be pushed directly to IM")
+
+	// The main conversation's own reply is the single IM message, anchored to
+	// the main-conversation source message.
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "任务完成回传主对话来源", WorkspaceId: bot.MainWorkspaceID.Int64, Ts: 8502})
+	waitTransferOutboundText(t, e.adapter, "任务完成回传主对话来源")
+	settle()
+	pushes, replies, _ = e.adapter.snapshot()
+	assert.Empty(t, pushes)
+	require.Len(t, replies, 1)
+	assert.Equal(t, "om_inherit", replies[0].messageExtID)
+	assert.Contains(t, replies[0].text, "任务完成回传主对话来源")
+	assert.NotContains(t, replies[0].text, "#"+bindingItoa(task.ID)+" ")
+
+	// Duplicate redelivery of the subtask completion is idempotent (no second
+	// feedback delivery and no direct IM push).
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "子任务完成内容", WorkspaceId: task.WorkspaceID.Int64, Ts: 8501})
+	settle()
+	assert.Len(t, e.deliverer.snapshot(), 2)
+	pushes, replies, _ = e.adapter.snapshot()
+	assert.Empty(t, pushes)
+	assert.Len(t, replies, 1)
 	d.Stop()
+}
+
+func TestIMTransfer_MainDelegatedTaskAndMainReplySingleIM(t *testing.T) {
+	for _, order := range []string{"task_first", "main_first"} {
+		t.Run(order, func(t *testing.T) {
+			e := newTransferEnv(t)
+			bot := e.newBot(t, e.owner1, "牛夫人", func(in *service.CreateBotInput) {
+				in.DefaultProjectID = int64Ptr(e.p1.ID)
+				in.ProjectIDs = []int64{e.p1.ID}
+			})
+			ch := e.channel(t, e.owner1, "order-ch")
+			e.binding(t, e.owner1, bot.ID, service.CreateBotChatBindingInput{
+				ChannelID: ch.ID, ExternalChatID: "oc_" + order,
+				Purpose: service.BotChatBindingPurposeMain,
+			})
+			e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
+				ChannelID: ch.ID, ChatExtID: "oc_" + order, ActorExtID: "u1",
+				MessageExtID: "om_" + order, EventID: "evt_" + order,
+				Text: "帮我安排牛小牛做任务", Kind: "message",
+			})
+			task, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
+				Owner: e.owner1, BotID: bot.ID, ProjectID: int64Ptr(e.p1.ID),
+				TaskType: service.BotTaskTypeAgent, Title: "牛小牛",
+				Source:    service.BotTaskSourceBot,
+				SourceRef: "workspace:" + bindingItoa(bot.MainWorkspaceID.Int64),
+			})
+			require.NoError(t, err)
+			_, _, err = e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, task.ID)
+			require.NoError(t, err)
+
+			d := e.newDispatcher(t, e.adapter)
+			defer d.Stop()
+			taskEv := event.OutputEvent{
+				Type: event.EventAgentDone, Content: "子任务结果：修复完成",
+				WorkspaceId: task.WorkspaceID.Int64, Ts: 9001,
+			}
+			mainEv := event.OutputEvent{
+				Type: event.EventAgentDone, Content: "牛夫人的最终回复",
+				WorkspaceId: bot.MainWorkspaceID.Int64, Ts: 9002,
+			}
+
+			if order == "task_first" {
+				e.bus.Publish(taskEv)
+				waitDeliverCalls(t, e.deliverer, bot.MainWorkspaceID.Int64, 2, "子任务结果：修复完成")
+				settle()
+				pushes, replies, _ := e.adapter.snapshot()
+				assert.Empty(t, pushes, "task-first: delegated task must not push directly")
+				assert.Empty(t, replies, "task-first: delegated task must not push directly")
+				e.bus.Publish(mainEv)
+			} else {
+				e.bus.Publish(mainEv)
+				waitTransferOutboundText(t, e.adapter, "牛夫人的最终回复")
+				e.bus.Publish(taskEv)
+				waitDeliverCalls(t, e.deliverer, bot.MainWorkspaceID.Int64, 2, "子任务结果：修复完成")
+			}
+			settle()
+			pushes, replies, _ := e.adapter.snapshot()
+			require.Equal(t, 1, len(pushes)+len(replies), "exactly one IM message, got pushes=%+v replies=%+v", pushes, replies)
+			texts := make([]string, 0, 1)
+			for _, p := range pushes {
+				texts = append(texts, p.Text)
+			}
+			for _, r := range replies {
+				texts = append(texts, r.text)
+			}
+			assert.Contains(t, texts[0], "牛夫人的最终回复")
+			assert.NotContains(t, texts[0], "#"+bindingItoa(task.ID)+" 牛小牛")
+		})
+	}
+}
+
+func TestIMTransfer_MainDelegatedFeedbackAfterMainEndsAndRestart(t *testing.T) {
+	e := newTransferEnv(t)
+	bot := e.newBot(t, e.owner1, "restart-feedback-bot", func(in *service.CreateBotInput) {
+		in.DefaultProjectID = int64Ptr(e.p1.ID)
+		in.ProjectIDs = []int64{e.p1.ID}
+	})
+	ch := e.channel(t, e.owner1, "restart-feedback-ch")
+	e.binding(t, e.owner1, bot.ID, service.CreateBotChatBindingInput{
+		ChannelID: ch.ID, ExternalChatID: "oc_restart_fb",
+		Purpose: service.BotChatBindingPurposeMain,
+	})
+	e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
+		ChannelID: ch.ID, ChatExtID: "oc_restart_fb", ActorExtID: "u1",
+		MessageExtID: "om_restart_fb", EventID: "evt-restart-fb",
+		Text: "建任务", Kind: "message",
+	})
+	task, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
+		Owner: e.owner1, BotID: bot.ID, ProjectID: int64Ptr(e.p1.ID),
+		TaskType: service.BotTaskTypeAgent, Title: "牛小牛",
+		Source:    service.BotTaskSourceBot,
+		SourceRef: "workspace:" + bindingItoa(bot.MainWorkspaceID.Int64),
+	})
+	require.NoError(t, err)
+	_, _, err = e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, task.ID)
+	require.NoError(t, err)
+
+	d := e.newDispatcher(t, e.adapter)
+	mainWS := bot.MainWorkspaceID.Int64
+	// Main turn ends right after starting the task.
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "已创建任务", WorkspaceId: mainWS, Ts: 9101})
+	waitTransferOutboundText(t, e.adapter, "已创建任务")
+	settle()
+	pushes, replies, _ := e.adapter.snapshot()
+	require.Equal(t, 1, len(pushes)+len(replies))
+
+	// Task finishes later: no direct task_result; feedback delivered to main.
+	taskEv := event.OutputEvent{Type: event.EventAgentDone, Content: "修复完成详情", WorkspaceId: task.WorkspaceID.Int64, Ts: 9102}
+	e.bus.Publish(taskEv)
+	calls := waitDeliverCalls(t, e.deliverer, mainWS, 2, "修复完成详情")
+	last := calls[len(calls)-1]
+	assert.Contains(t, last.Content, "牛小牛")
+	assert.Contains(t, last.Content, "修复完成详情")
+	settle()
+	pushes, replies, _ = e.adapter.snapshot()
+	assert.Empty(t, pushes)
+	require.Len(t, replies, 1, "no direct task_result before main replies")
+
+	// Restart: a fresh service/dispatcher recovers the restored pending origin,
+	// dedupes the replayed task event persistently, and sends the main reply.
+	d.Stop()
+	adapter2 := &transferAdapter{}
+	im2 := service.NewIMBotService(e.q, e.db, nil, service.NewAuthz(e.q, e.db), map[imbot.ChannelType]imbot.ChannelAdapter{
+		imbot.ChannelLark: adapter2,
+	})
+	im2.SetInbound(e.deliverer, nil)
+	im2.SetBotService(e.svc)
+	d2 := service.NewIMBotDispatcher(e.bus, e.q, im2, map[imbot.ChannelType]imbot.ChannelAdapter{
+		imbot.ChannelLark: adapter2,
+	})
+	d2.Start()
+	defer d2.Stop()
+
+	e.bus.Publish(taskEv)
+	settle()
+	assert.Len(t, deliverCallsTo(e.deliverer, mainWS), 2, "replayed task event must not re-deliver feedback after restart")
+	pushes, replies, _ = adapter2.snapshot()
+	assert.Empty(t, pushes)
+	assert.Empty(t, replies)
+
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "任务已完成：修复完成详情", WorkspaceId: mainWS, Ts: 9103})
+	waitTransferPush(t, adapter2, 1, "任务已完成")
+	settle()
+	pushes, replies, _ = adapter2.snapshot()
+	assert.Empty(t, pushes)
+	require.Len(t, replies, 1)
+	assert.Equal(t, "om_restart_fb", replies[0].messageExtID)
+	assert.Contains(t, replies[0].text, "任务已完成")
+
+	// Duplicate main completion after the origin was consumed is a no-op.
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "任务已完成：修复完成详情", WorkspaceId: mainWS, Ts: 9103})
+	settle()
+	pushes, replies, _ = adapter2.snapshot()
+	assert.Empty(t, pushes)
+	assert.Len(t, replies, 1)
+}
+
+func TestIMTransfer_MainDelegatedOutcomeOnceProgressSuppressedAndInteractionsReachable(t *testing.T) {
+	e := newTransferEnv(t)
+	bot := e.newBot(t, e.owner1, "delegated-interaction-bot", func(in *service.CreateBotInput) {
+		in.DefaultProjectID = int64Ptr(e.p1.ID)
+		in.ProjectIDs = []int64{e.p1.ID}
+	})
+	ch := e.channel(t, e.owner1, "delegated-interaction-ch")
+	b := e.binding(t, e.owner1, bot.ID, service.CreateBotChatBindingInput{
+		ChannelID: ch.ID, ExternalChatID: "oc_delegated_int",
+		Purpose: service.BotChatBindingPurposeMain,
+	})
+	e.setReplyPolicy(t, b.ID, service.BotReplyPolicyProgressAndFinal)
+	e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
+		ChannelID: ch.ID, ChatExtID: "oc_delegated_int", ActorExtID: "u1",
+		MessageExtID: "om_delegated_int", EventID: "evt-delegated-int",
+		Text: "建任务并执行", Kind: "message",
+	})
+	task, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
+		Owner: e.owner1, BotID: bot.ID, ProjectID: int64Ptr(e.p1.ID),
+		TaskType: service.BotTaskTypeAgent, Title: "交互任务",
+		Source:    service.BotTaskSourceBot,
+		SourceRef: "workspace:" + bindingItoa(bot.MainWorkspaceID.Int64),
+	})
+	require.NoError(t, err)
+	_, _, err = e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, task.ID)
+	require.NoError(t, err)
+	task, err = e.q.GetBotTask(e.ctx, task.ID)
+	require.NoError(t, err)
+
+	// Progress events for delegated subtasks are suppressed (never direct IM).
+	e.imbot.NotifyBotTaskProgress(e.ctx, e.owner1, bot, task, "status_changed")
+	settle()
+	pushes, replies, _ := e.adapter.snapshot()
+	assert.Empty(t, pushes)
+	assert.Empty(t, replies)
+
+	d := e.newDispatcher(t, e.adapter)
+	defer d.Stop()
+	// Permission requests remain reachable so the task cannot deadlock.
+	e.bus.Publish(event.OutputEvent{
+		Type: event.EventPermissionRequest, WorkspaceId: task.WorkspaceID.Int64, Ts: 9201,
+		PermissionRequest: &event.PermissionRequestData{RequestID: 4242, ToolName: "Bash"},
+	})
+	waitTransferPush(t, e.adapter, 1, "允许吗")
+	pushes, replies, _ = e.adapter.snapshot()
+	require.Len(t, pushes, 1)
+	assert.Equal(t, "oc_delegated_int", pushes[0].ChatExtID)
+	require.Len(t, pushes[0].Buttons, 3)
+
+	// Dispatcher and task outcome manager both report the same terminal turn:
+	// one feedback delivery to main, no direct task_result to IM.
+	taskEv := event.OutputEvent{Type: event.EventAgentDone, Content: "交互后最终结果", WorkspaceId: task.WorkspaceID.Int64, Ts: 9202}
+	e.bus.Publish(taskEv)
+	done := make(chan struct{})
+	go func() {
+		e.svc.HandleTaskAgentOutcome(e.ctx, taskEv)
+		close(done)
+	}()
+	<-done
+	waitDeliverCalls(t, e.deliverer, bot.MainWorkspaceID.Int64, 2, "交互后最终结果")
+	settle()
+	calls := deliverCallsTo(e.deliverer, bot.MainWorkspaceID.Int64)
+	assert.Len(t, calls, 2, "terminal outcome must be fed back exactly once")
+	pushes, replies, _ = e.adapter.snapshot()
+	assert.Equal(t, 1, len(pushes)+len(replies), "only the interaction card may reach IM; no task_result duplicate")
+}
+
+func TestIMTransfer_MainDelegatedFeedbackPreservesPendingOriginFIFO(t *testing.T) {
+	e := newTransferEnv(t)
+	bot := e.newBot(t, e.owner1, "fifo-bot", func(in *service.CreateBotInput) {
+		in.DefaultProjectID = int64Ptr(e.p1.ID)
+		in.ProjectIDs = []int64{e.p1.ID}
+	})
+	ch := e.channel(t, e.owner1, "fifo-ch")
+	e.binding(t, e.owner1, bot.ID, service.CreateBotChatBindingInput{
+		ChannelID: ch.ID, ExternalChatID: "oc_fifo",
+		Purpose: service.BotChatBindingPurposeMain,
+	})
+	e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
+		ChannelID: ch.ID, ChatExtID: "oc_fifo", ActorExtID: "u1",
+		MessageExtID: "om_fifo_a", EventID: "evt-fifo-a", Text: "消息 A", Kind: "message",
+	})
+	e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
+		ChannelID: ch.ID, ChatExtID: "oc_fifo", ActorExtID: "u1",
+		MessageExtID: "om_fifo_b", EventID: "evt-fifo-b", Text: "消息 B", Kind: "message",
+	})
+	require.Len(t, deliverCallsTo(e.deliverer, bot.MainWorkspaceID.Int64), 2)
+
+	// The delegated task inherits the oldest pending origin (turn A).
+	task, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
+		Owner: e.owner1, BotID: bot.ID, ProjectID: int64Ptr(e.p1.ID),
+		TaskType: service.BotTaskTypeAgent, Title: "FIFO 子任务",
+		Source:    service.BotTaskSourceBot,
+		SourceRef: "workspace:" + bindingItoa(bot.MainWorkspaceID.Int64),
+	})
+	require.NoError(t, err)
+	assert.Contains(t, task.Metadata, `"external_message_id":"om_fifo_a"`)
+	assert.Contains(t, task.Metadata, `"delegated":true`)
+
+	d := e.newDispatcher(t, e.adapter)
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "FIFO 子任务结果", WorkspaceId: task.WorkspaceID.Int64, Ts: 9301})
+	waitDeliverCalls(t, e.deliverer, bot.MainWorkspaceID.Int64, 3, "FIFO 子任务结果")
+	settle()
+	pushes, replies, _ := e.adapter.snapshot()
+	assert.Empty(t, pushes)
+	assert.Empty(t, replies)
+	d.Stop()
+
+	// Simulate a restart with three pending origins ([A, B, feedback-A]); the
+	// persisted FIFO must recover in order without overwriting entries.
+	adapter2 := &transferAdapter{}
+	im2 := service.NewIMBotService(e.q, e.db, nil, service.NewAuthz(e.q, e.db), map[imbot.ChannelType]imbot.ChannelAdapter{
+		imbot.ChannelLark: adapter2,
+	})
+	im2.SetInbound(e.deliverer, nil)
+	im2.SetBotService(e.svc)
+	d2 := service.NewIMBotDispatcher(e.bus, e.q, im2, map[imbot.ChannelType]imbot.ChannelAdapter{
+		imbot.ChannelLark: adapter2,
+	})
+	d2.Start()
+	defer d2.Stop()
+
+	// Turn A reply, turn B reply, then the feedback turn's reply are routed in
+	// FIFO order without overwriting each other's origins.
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "回复 A", WorkspaceId: bot.MainWorkspaceID.Int64, Ts: 9302})
+	waitTransferPush(t, adapter2, 1, "回复 A")
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "回复 B", WorkspaceId: bot.MainWorkspaceID.Int64, Ts: 9303})
+	waitTransferPush(t, adapter2, 2, "回复 B")
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "结果回复 A", WorkspaceId: bot.MainWorkspaceID.Int64, Ts: 9304})
+	waitTransferPush(t, adapter2, 3, "结果回复 A")
+	settle()
+	_, replies, _ = adapter2.snapshot()
+	require.Len(t, replies, 3)
+	assert.Equal(t, "om_fifo_a", replies[0].messageExtID)
+	assert.Contains(t, replies[0].text, "回复 A")
+	assert.Equal(t, "om_fifo_b", replies[1].messageExtID)
+	assert.Contains(t, replies[1].text, "回复 B")
+	assert.Equal(t, "om_fifo_a", replies[2].messageExtID)
+	assert.Contains(t, replies[2].text, "结果回复 A")
 }

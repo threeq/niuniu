@@ -113,7 +113,7 @@ IM 接入已收敛为 Bot 第一公民：**渠道连接归 Owner，会话绑定�
 
 - 接口：`GET/POST/PATCH/DELETE /api/bots/:id/im/bindings`（兼容别名 `/api/bots/:id/bindings`）。
 - 字段：`channel_id`、`external_chat_id`、`external_thread_id`、`purpose`、`trigger_mode`、`reply_policy`、`default_project_id`、`allowlist`、`status`（`pending|active|disabled`，与 `enabled` 同步）、`external_chat_name`、`external_chat_type`（`p2p|group`）、`last_message_at`、`paired_by`、`paired_at`、`owner_actor_id`。
-- `purpose`：`main`（进入 Bot 主对话，回复只回来源 chat/thread，不再广播）、`task`（创建 Bot 任务，`metadata.im_origin` 记录来源与 reply_policy 快照）、`observe`（群观察者，见 §2.7.4）、`notify`（只接收主动推送/审批/结果通知，可多个，忽略普通入站消息）。
+- `purpose`：`main`（进入 Bot 主对话，回复只回来源 chat/thread，不再广播；主对话委派的子任务结果回传主对话统一对外回复）、`task`（创建 Bot 任务，`metadata.im_origin` 记录来源与 reply_policy 快照）、`observe`（群观察者，见 §2.7.4）、`notify`（只接收主动推送/审批/结果通知，可多个，忽略普通入站消息）。
 - 约束：同一 `bot+channel+chat+thread` 仅一条 active 非 notify 绑定，重复返回 `409 BOT_CHAT_BINDING_DUPLICATE`；不能绑定其他 Owner 的渠道（`403 FORBIDDEN`）。
 - 入站项目解析顺序：显式指定（事件 metadata 或 `/project` 命令）→ 绑定 `default_project_id` → Bot 默认项目 → 澄清卡片。
 
@@ -135,8 +135,10 @@ IM 接入已收敛为 Bot 第一公民：**渠道连接归 Owner，会话绑定�
 #### 2.7.5 结果回传 reply_policy 与出站队列
 
 - IM 触发的任务/运行在元数据中保留 `im_origin`（channel_id、chat_id、thread_id、external_message_id、binding_id、sender_id、sender_name、reply_policy 快照）。
-- 任务完成/失败自动回传原 chat/thread（平台支持时优先回复原消息或用原 thread，否则回落原 chat）；`reply_policy`：`final_only`（默认，仅最终结果/失败）、`progress_and_final`（创建回执 + 关键进展 + 最终结果）、`none`（不回传）；绑定后续修改不影响已创建任务。
-- 主对话回复按来源定点发送（`bot_workspace_provenance.source_ref` 的 `im:origin:<b64>`），多 chat 绑定同一 Bot 不串台；WebUI 发起回合不回传 IM；重启后待回复来源仍可恢复。
+- 任务来源区分两类：
+  - **直接 IM task 绑定任务**（`purpose=task` 入站创建）：任务完成/失败自动回传原 chat/thread（平台支持时优先回复原消息或用原 thread，否则回落原 chat）；`reply_policy`：`final_only`（默认，仅最终结果/失败）、`progress_and_final`（创建回执 + 关键进展 + 最终结果）、`none`（不回传）；绑定后续修改不影响已创建任务。
+  - **IM 触发的主对话委派子任务**（主对话通过 `bot_task_create`/`bot_task_start` 创建，`im_origin.delegated=true`、记录 `main_workspace_id`）：主对话是 IM 对外的唯一发声者。子任务不直接向 IM origin 发送 `task_result` / `task_progress` / 任务完成消息（结果仍保留在任务/Run 记录与 Bot UI）；交互类事件（permission / ask_user / 审批回调）仍直达原 chat/thread 以保证任务不卡死。子任务完成/失败时，服务端把结果回传到主对话 workspace 并恢复/追加对应 origin（FIFO，不覆盖其他 pending origin），由主对话统一发送一条 `main_reply`；主对话先结束或子任务先完成均只产生一条结果回复，事件/回调重复投递按幂等键与持久化标记去重。
+- 主对话回复按来源定点发送（`bot_workspace_provenance.source_ref` 的 `im:origin:<b64>` / `im:queue:<b64>` 队列），多 chat 绑定同一 Bot 不串台；WebUI 发起回合不回传 IM；重启后待回复来源队列仍可恢复。
 - 出站队列（`IMBotOutboundQueue`）提供幂等键、按 chat 串行、可重试错误指数退避（默认 3 次）、永久 4xx 不重试、目标每次重校验归属、发送前凭据脱敏（`[已脱敏]`）、成功/失败审计（`outbound_send` / `outbound_failed`）。
 
 #### 2.7.6 主动发消息与审批
@@ -211,7 +213,7 @@ cd server/web && pnpm lint && pnpm build
   - 数据模型/迁移：`server/internal/store/bot_first_migration_test.go`、`server/internal/store/imbot_convergence_migration_test.go`、`server/internal/store/bot_first_schema_test.go`、`server/internal/store/bot_observe_schema_test.go`（双库 `make schema-diff`）。
   - 入站路由/多 Bot 群/白名单/pending：`server/internal/service/imbot_convergence_e2e_test.go`、`server/internal/service/imbot_bot_first_test.go`、`server/internal/api/bot_first_im_e2e_test.go`。
   - observe 模式/平台降级/旧能力收拢：`server/internal/service/bot_observe_test.go`、`server/internal/api/bot_observe_e2e_test.go`。
-  - 结果回传/reply_policy/主对话定点/出站队列：`server/internal/service/imbot_transfer_test.go`。
+  - 结果回传/reply_policy/主对话定点/委派子任务回传/出站队列：`server/internal/service/imbot_transfer_test.go`。
   - 主动发消息/审批回调/自动化动作：`server/internal/service/bot_im_send_test.go`、`server/internal/service/bot_automation_im_test.go`、`server/internal/api/bot_im_send_e2e_test.go`、`server/cmd/niuniu-mcp/bot_im_tools_test.go`。
   - 旧项目级 IM API 下线与 Owner 接入：`server/internal/api/bot_im_convergence_e2e_test.go`。
   - 前端：`server/web/src/pages/settings/imbot-settings/*.test.tsx`、`server/web/src/components/bots/bot-connections-panel.test.tsx`、`server/web/src/components/projects/ProjectImBotPanel.test.tsx`。

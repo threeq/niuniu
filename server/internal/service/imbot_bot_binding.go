@@ -718,6 +718,153 @@ func botTaskResultKey(task store.BotTask, eventKind, turnRef, content string, or
 	return fmt.Sprintf("task-result:%d:%s:%s:%s", task.ID, phase, turnRef, origin.targetKey())
 }
 
+const delegatedFeedbackMetadataKey = "im_delegated_feedback_key"
+
+// routeDelegatedTaskResult hands a delegated subtask's terminal outcome back
+// to the Bot main conversation that created it. The main conversation is the
+// only IM speaker: no direct task_result/task_progress is sent to the origin.
+// The origin is restored (FIFO) on the main workspace so the main turn's reply
+// routes back to the originating chat/thread/binding, exactly once even when
+// the dispatcher and the task-outcome notifier both report the same turn.
+func (s *IMBotService) routeDelegatedTaskResult(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, origin BotIMOrigin, eventKind, content, turnRef string) {
+	if s == nil || s.bots == nil || s.q == nil {
+		return
+	}
+	if !origin.Delegated {
+		return
+	}
+	if bot.OwnerType != task.OwnerType || bot.OwnerID != task.OwnerID {
+		return
+	}
+	if s.resolveTaskReplyPolicy(ctx, owner, bot, task, origin) == BotReplyPolicyNone {
+		return
+	}
+	mainWSID := origin.MainWorkspaceID
+	if bot.MainWorkspaceID.Valid {
+		if mainWSID == 0 {
+			mainWSID = bot.MainWorkspaceID.Int64
+		}
+		if mainWSID != bot.MainWorkspaceID.Int64 {
+			return
+		}
+	}
+	if mainWSID <= 0 {
+		return
+	}
+	ws, err := s.q.GetWorkspace(ctx, mainWSID)
+	if err != nil || ws.OwnerType != owner.Type || ws.OwnerID != owner.ID {
+		return
+	}
+	key := "delegated-feedback:" + botTaskResultKey(task, eventKind, turnRef, content, origin)
+
+	s.delegatedMu.Lock()
+	defer s.delegatedMu.Unlock()
+	if s.delegatedFeedback == nil {
+		s.delegatedFeedback = map[string]time.Time{}
+	}
+	if at, ok := s.delegatedFeedback[key]; ok && time.Since(at) < outboundDedupTTL {
+		return
+	}
+	if taskHasDelegatedFeedbackKey(task, key) {
+		s.delegatedFeedback[key] = time.Now()
+		return
+	}
+
+	text := delegatedTaskFeedbackText(task, eventKind, content)
+	if text == "" {
+		return
+	}
+	if s.deliverer == nil {
+		slog.Warn("imbot: delegated task feedback skipped; no main-conversation deliverer wired",
+			"bot", bot.ID, "task", task.ID, "workspace", mainWSID)
+		return
+	}
+	// Restore the origin before delivery so the main turn's reply always has a
+	// target; append preserves other pending origins (FIFO).
+	s.pushMainOrigin(ctx, mainWSID, origin)
+	if _, _, derr := s.deliverer.Deliver(ctx, mainWSID, ws.Path, text, ""); derr != nil {
+		s.removePendingMainOriginEntry(ctx, mainWSID, origin)
+		slog.Warn("imbot: delegated task feedback deliver failed",
+			"bot", bot.ID, "task", task.ID, "workspace", mainWSID, "error", derr)
+		return
+	}
+	s.delegatedFeedback[key] = time.Now()
+	s.markDelegatedFeedbackKey(ctx, task, key)
+}
+
+func delegatedTaskFeedbackText(task store.BotTask, eventKind, content string) string {
+	label := strings.TrimSpace(task.Title)
+	if label == "" {
+		label = "任务"
+	}
+	outcome := "已完成"
+	if botTaskResultPhase(eventKind) == "failed" || task.Status == BotTaskStatusFailed {
+		outcome = "执行失败"
+	}
+	body := strings.TrimSpace(content)
+	if body == "" {
+		if outcome == "执行失败" {
+			body = "任务执行失败。"
+		} else {
+			body = "任务已完成。"
+		}
+	}
+	if r := []rune(body); len(r) > 4000 {
+		body = string(r[:4000]) + "\n…（内容较长，完整结果请到牛牛查看）"
+	}
+	return fmt.Sprintf("【子任务结果回传】\n任务 #%d「%s」%s。\n\n结果：\n%s\n\n请根据以上子任务结果，向用户发送一条简洁的最终回复。",
+		task.ID, label, outcome, body)
+}
+
+func taskHasDelegatedFeedbackKey(task store.BotTask, key string) bool {
+	raw := strings.TrimSpace(task.Metadata)
+	if raw == "" {
+		return false
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+		return false
+	}
+	rawKey, ok := obj[delegatedFeedbackMetadataKey]
+	if !ok || len(rawKey) == 0 {
+		return false
+	}
+	var got string
+	if err := json.Unmarshal(rawKey, &got); err != nil {
+		return false
+	}
+	return got == key
+}
+
+func (s *IMBotService) markDelegatedFeedbackKey(ctx context.Context, task store.BotTask, key string) {
+	if s == nil || s.db == nil || task.ID <= 0 {
+		return
+	}
+	fresh := task
+	if cur, err := s.q.GetBotTask(ctx, task.ID); err == nil {
+		fresh = cur
+	}
+	obj := map[string]json.RawMessage{}
+	if raw := strings.TrimSpace(fresh.Metadata); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+			obj = map[string]json.RawMessage{}
+		}
+	}
+	encodedKey, err := json.Marshal(key)
+	if err != nil {
+		return
+	}
+	obj[delegatedFeedbackMetadataKey] = encodedKey
+	b, err := json.Marshal(obj)
+	if err != nil {
+		return
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE bot_tasks SET metadata = ? WHERE id = ?`, string(b), task.ID); err != nil {
+		slog.Warn("imbot: mark delegated feedback failed", "task", task.ID, "error", err)
+	}
+}
+
 // SendBotBindingMessage pushes a plain notification to every enabled notify
 // binding of the Bot. Returns the number of successful pushes.
 func (s *IMBotService) SendBotBindingMessage(ctx context.Context, owner OwnerRef, botID int64, text string, buttons []imbot.Button) (int, error) {
@@ -836,6 +983,28 @@ func (s *IMBotService) NotifyBotTaskProgress(ctx context.Context, owner OwnerRef
 		if policy == BotReplyPolicyNone {
 			return
 		}
+		if origin.Delegated {
+			// Subtasks delegated by an IM-triggered main conversation never
+			// report directly to IM (neither progress nor result): their result
+			// is routed back into the main conversation so it can reply once.
+			final := task.Status == BotTaskStatusDone || task.Status == BotTaskStatusFailed ||
+				botTaskResultPhase(eventKind) != ""
+			if !final {
+				return
+			}
+			phaseKind := eventKind
+			if botTaskResultPhase(phaseKind) == "" {
+				if task.Status == BotTaskStatusFailed {
+					phaseKind = "result_failed"
+				} else {
+					phaseKind = "result_done"
+				}
+			}
+			content := s.latestTaskRunOutcome(ctx, task)
+			turnRef := fmt.Sprintf("status:%s:%d", task.Status, task.UpdatedAt.UnixNano())
+			s.routeDelegatedTaskResult(ctx, owner, bot, task, origin, phaseKind, content, turnRef)
+			return
+		}
 		final := task.Status == BotTaskStatusDone || task.Status == BotTaskStatusFailed ||
 			botTaskResultPhase(eventKind) != ""
 		if !final {
@@ -886,6 +1055,10 @@ func (s *IMBotService) NotifyBotTaskOutcome(ctx context.Context, owner OwnerRef,
 		return
 	}
 	if origin, ok := taskIMOrigin(task); ok {
+		if origin.Delegated {
+			s.routeDelegatedTaskResult(ctx, owner, bot, task, origin, eventKind, content, turnRef)
+			return
+		}
 		if err := s.sendBotTaskOriginResult(ctx, owner, bot, task, origin, eventKind, content, turnRef, "task_result", false); err != nil {
 			slog.Warn("imbot: bot task outcome notification failed", "bot", bot.ID, "task", task.ID, "error", err)
 		}

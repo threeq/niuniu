@@ -25,7 +25,7 @@ type IMBotDispatcher struct {
 	svc      *IMBotService
 	adapters map[imbot.ChannelType]imbot.ChannelAdapter
 
-	mu   sync.Mutex
+	mu sync.Mutex
 	// ch/stop/done are guarded by mu.
 	ch   chan event.OutputEvent
 	stop chan struct{}
@@ -170,6 +170,14 @@ func (d *IMBotDispatcher) handleBotWorkspaceEvent(ctx context.Context, ev event.
 			if ev.Type == event.EventAgentDone || ev.Type == event.EventAgentFailed {
 				policy := d.svc.resolveTaskReplyPolicy(ctx, owner, bot, task, origin)
 				if policy == BotReplyPolicyNone {
+					return true
+				}
+				if origin.Delegated {
+					// A task delegated by an IM-triggered main conversation must
+					// not push its result to IM directly: the main conversation is
+					// the single outward speaker. Feed the result back into it so
+					// its reply is the only IM message.
+					d.svc.routeDelegatedTaskResult(ctx, owner, bot, task, origin, eventKind, ev.Content, eventTurnRef(ev))
 					return true
 				}
 				key := botTaskResultKey(task, eventKind, eventTurnRef(ev), ev.Content, origin)

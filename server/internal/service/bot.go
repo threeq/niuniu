@@ -1416,13 +1416,17 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	}
 	// A task created from a Bot main conversation that was started by an IM
 	// message inherits that turn's server-recorded origin (and reply policy
-	// snapshot) so its result is reported back to the originating chat/thread.
+	// snapshot). It is marked as delegated by the main conversation: the main
+	// conversation is the only IM speaker, so the subtask result is fed back to
+	// it instead of being pushed to the IM origin directly.
 	if _, hasOrigin := taskIMOrigin(store.BotTask{Metadata: metadata, SourceRef: in.SourceRef}); !hasOrigin && s.db != nil {
 		if wsID, ok := parseWorkspaceSourceRef(in.SourceRef); ok && bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == wsID {
 			if origin, ok := loadPendingIMOrigin(ctx, s.db, wsID); ok {
 				if origin.ReplyPolicy == "" {
 					origin.ReplyPolicy = defaultBotReplyPolicy
 				}
+				origin.Delegated = true
+				origin.MainWorkspaceID = wsID
 				if withOrigin, oerr := attachIMOrigin(metadata, origin); oerr == nil {
 					metadata = withOrigin
 				}

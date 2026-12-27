@@ -92,6 +92,15 @@ type IMBotService struct {
 	outboundMu   sync.Mutex
 	outbound     *IMBotOutboundQueue
 
+	// delegatedMu guards delegatedFeedback: dedupe keys of subtask results
+	// already handed back to the Bot main conversation. A delegated subtask's
+	// result is routed into the main conversation (the single IM speaker)
+	// instead of being pushed to the IM origin directly; both the event
+	// dispatcher and the task outcome notifier may report the same terminal
+	// turn, so the key collapses them into one feedback delivery.
+	delegatedMu       sync.Mutex
+	delegatedFeedback map[string]time.Time
+
 	// policy is the server-side Bot policy engine used to gate proactive IM
 	// sends triggered by external content. Optional; nil fails closed for
 	// untrusted sources.
