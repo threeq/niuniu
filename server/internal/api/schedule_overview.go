@@ -59,13 +59,32 @@ func (h *ScheduleOverviewHandler) BotOverview(c *gin.Context) {
 		InternalError(c, errors.New("schedule overview service unavailable"))
 		return
 	}
-	owner, _, ok := h.resolveOwner(c, false)
-	if !ok {
-		return
-	}
 	botID, ok := parseBotIDParam(c, "id")
 	if !ok {
 		return
+	}
+	var owner service.OwnerRef
+	if uid := c.GetInt64("auth_user_id"); uid > 0 && strings.TrimSpace(c.Query("owner")) == "" {
+		if botOwner, found := lookupBotOwner(c.Request.Context(), h.DB, botID); found {
+			if h.Authz != nil {
+				if err := h.Authz.CanAccessOwner(c.Request.Context(), uid, botOwner); err != nil {
+					if errors.Is(err, service.ErrForbidden) {
+						RespondError(c, http.StatusNotFound, "BOT_NOT_FOUND", "bot not found")
+						return
+					}
+					writeAuthzError(c, err)
+					return
+				}
+			}
+			owner = botOwner
+		}
+	}
+	if owner.Type == "" {
+		var ok bool
+		owner, _, ok = h.resolveOwner(c, false)
+		if !ok {
+			return
+		}
 	}
 	overview, err := h.Svc.OverviewForBot(c.Request.Context(), owner, botID)
 	if err != nil {

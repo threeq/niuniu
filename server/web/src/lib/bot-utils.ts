@@ -1,4 +1,23 @@
 import type { BotStatus, BotTask, BotTaskStatus, BotTaskType } from '@/types/bot';
+import type { OwnerRef } from '@/types/org';
+
+export function botOwnerRef(bot: { owner_type: string; owner_id: number }): OwnerRef {
+  return {
+    type: bot.owner_type === 'org' ? 'org' : 'user',
+    id: bot.owner_id,
+  };
+}
+
+/** Filter a project list down to the projects owned by `owner`. */
+export function projectsForOwner<T extends { owner?: OwnerRef }>(
+  projects: readonly T[],
+  owner: OwnerRef,
+): T[] {
+  if (!owner || owner.id <= 0) return [...projects];
+  return projects.filter(
+    (p) => !p.owner || (p.owner.type === owner.type && p.owner.id === owner.id),
+  );
+}
 
 export type BotTaskTypeFilter = 'all' | BotTaskType;
 export type BotTaskStatusFilter = 'all' | BotTaskStatus;

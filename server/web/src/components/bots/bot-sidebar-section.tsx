@@ -22,9 +22,14 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useBotTasks, useBots } from '@/lib/hooks/use-bots';
+import { groupByOwner } from '@/lib/owner-group';
+import { OwnerGroupSection } from '@/components/shared/owner-group-section';
+import { useAuthStore } from '@/stores/auth-store';
+import { useOrgStore } from '@/stores/org-store';
 import {
   BOT_TASK_STATUS_FILTERS,
   BOT_TASK_TYPE_FILTERS,
+  botOwnerRef,
   filterBotTasks,
   type BotTaskStatusFilter,
   type BotTaskTypeFilter,
@@ -102,6 +107,8 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { data: bots, isLoading } = useBots();
+  const currentUserId = useAuthStore((s) => s.user?.id ?? 0);
+  const myOrgs = useOrgStore((s) => s.myOrgs);
   const [sectionCollapsed, setSectionCollapsed] = useState(false);
   const [botExpansion, setBotExpansion] = useState<Record<string, boolean>>({});
   const [createOpen, setCreateOpen] = useState(false);
@@ -122,6 +129,18 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
           (bot.description ?? '').toLowerCase().includes(query),
       )
     : list;
+
+  const ownerGroups = useMemo(
+    () =>
+      myOrgs.length === 0
+        ? null
+        : groupByOwner(
+            visibleBots.map((bot) => ({ bot, owner: botOwnerRef(bot) })),
+            currentUserId,
+            myOrgs,
+          ),
+    [visibleBots, currentUserId, myOrgs],
+  );
 
   const isBotExpanded = (botId: number) => {
     const key = String(botId);
@@ -199,6 +218,33 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
             </div>
           ) : visibleBots.length === 0 ? (
             <p className="px-1 py-2 text-xs text-muted-foreground">{t('sidebar.noMatch')}</p>
+          ) : ownerGroups ? (
+            <div className="flex flex-col gap-0.5">
+              {ownerGroups.map((group) => (
+                <OwnerGroupSection
+                  key={group.key}
+                  ownerKey={group.key}
+                  label={group.label || t('common:ownerFilter.personal')}
+                  icon={group.ownerType}
+                  count={group.items.length}
+                  storageKey={`bots:${group.key}`}
+                >
+                  {group.items.map(({ bot }) => (
+                    <BotSidebarItem
+                      key={bot.id}
+                      bot={bot}
+                      expanded={isBotExpanded(bot.id)}
+                      activeBotId={activeBotId}
+                      currentPathname={pathname}
+                      search={search}
+                      onToggle={() => toggleBot(bot.id)}
+                      onEdit={() => setEditBot(bot)}
+                      onNewTask={(type) => setCreateTaskState({ bot, type })}
+                    />
+                  ))}
+                </OwnerGroupSection>
+              ))}
+            </div>
           ) : (
             visibleBots.map((bot) => (
               <BotSidebarItem

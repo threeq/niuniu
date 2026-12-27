@@ -296,9 +296,21 @@ func toBotRunResponse(r store.BotRun) BotRunResponse {
 	}
 }
 
+func lookupBotOwner(ctx context.Context, db *sql.DB, botID int64) (service.OwnerRef, bool) {
+	if db == nil || botID <= 0 {
+		return service.OwnerRef{}, false
+	}
+	bot, err := store.Wrap(db).Queries().GetBot(ctx, botID)
+	if err != nil || bot.OwnerType == "" {
+		return service.OwnerRef{}, false
+	}
+	return service.OwnerRef{Type: bot.OwnerType, ID: bot.OwnerID}, true
+}
+
 func (h *BotHandler) resolveOwner(c *gin.Context, forWrite bool) (service.OwnerRef, int64, bool) {
 	uid := c.GetInt64("auth_user_id")
 	owner := service.OwnerRef{Type: "user", ID: uid}
+	autoResolved := false
 	if raw := strings.TrimSpace(c.Query("owner")); raw != "" {
 		f, err := ParseOwnerFilter(c, h.DB)
 		if err != nil {
@@ -306,6 +318,17 @@ func (h *BotHandler) resolveOwner(c *gin.Context, forWrite bool) (service.OwnerR
 			return service.OwnerRef{}, 0, false
 		}
 		owner = service.OwnerRef{Type: f.Type, ID: f.ID}
+	} else if uid > 0 && strings.HasPrefix(c.Request.URL.Path, "/api/bots/") {
+		if id, err := strconv.ParseInt(c.Param("id"), 10, 64); err == nil && id > 0 {
+			// No explicit owner scope: resolve the Bot's actual owner from its id so
+			// every /api/bots/:id* subresource works for shared org Bots without the
+			// caller having to repeat ?owner=. Authz still runs against that owner.
+			// Auth-disabled (single-user, uid=0) keeps the legacy personal default.
+			if botOwner, ok := lookupBotOwner(c.Request.Context(), h.DB, id); ok {
+				owner = botOwner
+				autoResolved = true
+			}
+		}
 	}
 	if uid > 0 && h.Authz != nil {
 		var err error
@@ -315,6 +338,11 @@ func (h *BotHandler) resolveOwner(c *gin.Context, forWrite bool) (service.OwnerR
 			err = h.Authz.CanAccessOwner(c.Request.Context(), uid, owner)
 		}
 		if err != nil {
+			// An auto-resolved owner must not reveal that a foreign Bot exists.
+			if autoResolved && errors.Is(err, service.ErrForbidden) {
+				RespondError(c, http.StatusNotFound, "BOT_NOT_FOUND", "bot not found")
+				return service.OwnerRef{}, 0, false
+			}
 			writeAuthzError(c, err)
 			return service.OwnerRef{}, 0, false
 		}
@@ -646,14 +674,26 @@ type createBotRequest struct {
 }
 
 func (h *BotHandler) List(c *gin.Context) {
-	owner, _, ok := h.resolveOwner(c, false)
-	if !ok {
-		return
-	}
-	bots, err := h.svc.ListBots(c.Request.Context(), owner, service.BotListFilter{Status: c.Query("status")})
-	if err != nil {
-		writeBotError(c, err)
-		return
+	var bots []store.Bot
+	if strings.EqualFold(strings.TrimSpace(c.Query("scope")), "all") && strings.TrimSpace(c.Query("owner")) == "" {
+		uid := c.GetInt64("auth_user_id")
+		var err error
+		bots, err = h.svc.ListAccessibleBots(c.Request.Context(), uid, service.BotListFilter{Status: c.Query("status")})
+		if err != nil {
+			writeBotError(c, err)
+			return
+		}
+	} else {
+		owner, _, ok := h.resolveOwner(c, false)
+		if !ok {
+			return
+		}
+		var err error
+		bots, err = h.svc.ListBots(c.Request.Context(), owner, service.BotListFilter{Status: c.Query("status")})
+		if err != nil {
+			writeBotError(c, err)
+			return
+		}
 	}
 	resp := make([]BotResponse, 0, len(bots))
 	for _, b := range bots {

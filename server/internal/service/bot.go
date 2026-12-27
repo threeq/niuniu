@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 
@@ -753,6 +754,36 @@ func (s *BotService) ListBots(ctx context.Context, owner OwnerRef, filter BotLis
 
 func (s *BotService) GetBot(ctx context.Context, owner OwnerRef, id int64) (store.Bot, error) {
 	return s.getBotForOwner(ctx, owner, id)
+}
+
+// ListAccessibleBots lists every Bot the caller can access: their personal
+// space plus every organization they belong to (any membership role — shared
+// org Bots are intentionally open to all org members). Used by
+// GET /api/bots?scope=all; cross-owner isolation is preserved because the
+// owner set is derived solely from the caller's own membership rows.
+func (s *BotService) ListAccessibleBots(ctx context.Context, userID int64, filter BotListFilter) ([]store.Bot, error) {
+	if userID <= 0 {
+		return s.ListBots(ctx, OwnerRef{Type: "user", ID: 0}, filter)
+	}
+	orgIDs, err := s.q.ListOrgIDsForUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(orgIDs, func(i, j int) bool { return orgIDs[i] < orgIDs[j] })
+	owners := make([]OwnerRef, 0, len(orgIDs)+1)
+	owners = append(owners, OwnerRef{Type: "user", ID: userID})
+	for _, id := range orgIDs {
+		owners = append(owners, OwnerRef{Type: "org", ID: id})
+	}
+	out := make([]store.Bot, 0)
+	for _, owner := range owners {
+		bots, err := s.ListBots(ctx, owner, filter)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, bots...)
+	}
+	return out, nil
 }
 
 type CreateBotInput struct {

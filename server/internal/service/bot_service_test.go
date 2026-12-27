@@ -22,12 +22,12 @@ type botTestEnv struct {
 	wsSvc   *service.WorkspaceService
 	dataDir string
 	ctx     context.Context
-	owner1 service.OwnerRef
-	owner2 service.OwnerRef
-	p1     store.Project
-	p2     store.Project
-	p3     store.Project
-	other  store.Project
+	owner1  service.OwnerRef
+	owner2  service.OwnerRef
+	p1      store.Project
+	p2      store.Project
+	p3      store.Project
+	other   store.Project
 }
 
 func newBotTestEnv(t *testing.T) *botTestEnv {
@@ -624,6 +624,72 @@ func TestBotService_MainWorkspaceUnique(t *testing.T) {
 	assert.ErrorIs(t, err, service.ErrBotMainWorkspaceManaged)
 	_, err = e.svc.UpdateBot(e.ctx, e.owner1, b2.ID, service.UpdateBotInput{ClearMainWorkspace: true})
 	assert.ErrorIs(t, err, service.ErrBotMainWorkspaceManaged)
+}
+
+func TestBotService_OrgSharedBotsAndOwnerProjectMatching(t *testing.T) {
+	e := newBotTestEnv(t)
+	for _, stmt := range []string{
+		`INSERT INTO users (id, username, password_hash, role) VALUES (1,'u1','x','member')`,
+		`INSERT INTO users (id, username, password_hash, role) VALUES (2,'u2','x','member')`,
+		`INSERT INTO users (id, username, password_hash, role) VALUES (3,'u3','x','member')`,
+		`INSERT INTO organizations (id, slug, name, created_by) VALUES (10,'org-a','Org A',1)`,
+		`INSERT INTO organizations (id, slug, name, created_by) VALUES (11,'org-b','Org B',3)`,
+		`INSERT INTO org_members (org_id, user_id, role) VALUES (10,1,'owner')`,
+		`INSERT INTO org_members (org_id, user_id, role) VALUES (10,2,'member')`,
+		`INSERT INTO org_members (org_id, user_id, role) VALUES (11,3,'owner')`,
+	} {
+		_, err := e.db.Exec(stmt)
+		require.NoError(t, err, stmt)
+	}
+	orgA := service.OwnerRef{Type: "org", ID: 10}
+	orgB := service.OwnerRef{Type: "org", ID: 11}
+	orgProject, err := e.q.CreateProject(e.ctx, store.CreateProjectParams{
+		Name: "org-project", OwnerType: "org", OwnerID: 10,
+	})
+	require.NoError(t, err)
+
+	// Org Bot accepts an org project and rejects a mismatched personal project.
+	_, err = e.svc.CreateBot(e.ctx, service.CreateBotInput{
+		Owner: orgA, Name: "bad", DefaultProjectID: int64Ptr(e.p1.ID),
+	})
+	assert.ErrorIs(t, err, service.ErrBotOwnerMismatch)
+	orgBot, err := e.svc.CreateBot(e.ctx, service.CreateBotInput{
+		Owner: orgA, Name: "org-bot", DefaultProjectID: int64Ptr(orgProject.ID),
+		ProjectIDs: []int64{orgProject.ID},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "org", orgBot.OwnerType)
+	assert.Equal(t, int64(10), orgBot.OwnerID)
+
+	// A plain org member sees the org Bot via ListAccessibleBots and can write.
+	u2Bot, err := e.svc.CreateBot(e.ctx, service.CreateBotInput{Owner: e.owner2, Name: "u2-personal"})
+	require.NoError(t, err)
+	u1Bot, err := e.svc.CreateBot(e.ctx, service.CreateBotInput{Owner: e.owner1, Name: "u1-personal"})
+	require.NoError(t, err)
+	orgBBot, err := e.svc.CreateBot(e.ctx, service.CreateBotInput{Owner: orgB, Name: "orgB-bot"})
+	require.NoError(t, err)
+
+	accessible, err := e.svc.ListAccessibleBots(e.ctx, 2, service.BotListFilter{})
+	require.NoError(t, err)
+	ids := make(map[int64]bool, len(accessible))
+	for _, b := range accessible {
+		ids[b.ID] = true
+	}
+	assert.True(t, ids[orgBot.ID], "org member must see shared org bot")
+	assert.True(t, ids[u2Bot.ID], "member must see own personal bot")
+	assert.False(t, ids[u1Bot.ID], "member must not see another user's personal bot")
+	assert.False(t, ids[orgBBot.ID], "member must not see another org's bot")
+
+	// Cross-org caller cannot access org A's bot.
+	_, err = e.svc.GetBot(e.ctx, orgA, orgBot.ID)
+	require.NoError(t, err)
+	_, err = e.svc.GetBot(e.ctx, service.OwnerRef{Type: "user", ID: 3}, orgBot.ID)
+	assert.ErrorIs(t, err, service.ErrBotNotFound)
+
+	// Auth-disabled / uid 0 fallback keeps legacy personal scope.
+	legacy, err := e.svc.ListAccessibleBots(e.ctx, 0, service.BotListFilter{})
+	require.NoError(t, err)
+	assert.Empty(t, legacy)
 }
 
 func floatPtr(v float64) *float64 { return &v }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { HelpCircle, Loader2, Trash2 } from 'lucide-react';
+import { Building2, HelpCircle, Loader2, Trash2, User } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -45,9 +45,19 @@ import {
   useSetBotDefaultProject,
   useUpdateBot,
 } from '@/lib/hooks/use-bots';
-import { BOT_TEMPLATES, botTemplateById, type BotTemplateId } from '@/lib/bot-utils';
+import {
+  BOT_TEMPLATES,
+  botOwnerRef,
+  botTemplateById,
+  projectsForOwner,
+  type BotTemplateId,
+} from '@/lib/bot-utils';
+import { OwnerPicker } from '@/components/shared/owner-picker';
 import { CLI_TYPES, isCliType, type CliType } from '@/lib/cli-types';
 import { parseBotSettings, type Bot, type BotStatus } from '@/types/bot';
+import { useAuthStore } from '@/stores/auth-store';
+import { useOrgStore } from '@/stores/org-store';
+import type { OwnerRef } from '@/types/org';
 import { api } from '@/lib/api';
 import type { EnvProvider } from '@/types/api';
 
@@ -73,6 +83,9 @@ export function BotFormDialog({
 }: BotFormDialogProps) {
   const { t } = useTranslation('bots');
   const isEdit = !!bot;
+  const currentUserId = useAuthStore((s) => s.user?.id ?? 0);
+  const myOrgs = useOrgStore((s) => s.myOrgs);
+  const [owner, setOwner] = useState<OwnerRef>({ type: 'user', id: currentUserId });
   const { projects } = useProjectsWithStats('active');
   const { data: linkedProjects } = useBotProjects(open && isEdit ? bot.id : undefined);
   const createBot = useCreateBot();
@@ -123,6 +136,7 @@ export function BotFormDialog({
       setSoul(settings.soul ?? '');
       setStatus(bot.status ?? 'active');
       setDefaultProjectId(bot.default_project_id ?? null);
+      setOwner(botOwnerRef(bot));
       setSoulTouched(true);
     } else {
       const tpl = botTemplateById(initialTemplate);
@@ -136,9 +150,10 @@ export function BotFormDialog({
       setStatus('active');
       setSelectedProjects([]);
       setDefaultProjectId(null);
+      setOwner({ type: 'user', id: currentUserId });
       setSoulTouched(false);
     }
-  }, [open, bot, initialTemplate, t]);
+  }, [open, bot, initialTemplate, t, currentUserId]);
 
   useEffect(() => {
     if (!open) return;
@@ -175,10 +190,26 @@ export function BotFormDialog({
     setDefaultProjectId((prev) => (prev === nextDefault ? prev : nextDefault));
   }, [open, bot, linkedProjects]);
 
-  const projectOptions = useMemo(() => projects ?? [], [projects]);
+  const projectOptions = useMemo(
+    () => projectsForOwner(projects ?? [], owner),
+    [projects, owner],
+  );
   const busy = saving || createBot.isPending || updateBot.isPending || deleteBot.isPending;
   const deleteConfirmMatches =
     !!bot && deleteConfirmName.trim() !== '' && deleteConfirmName.trim() === bot.name.trim();
+  const ownerLabel =
+    owner.type === 'org'
+      ? (myOrgs.find((o) => o.id === owner.id)?.name ?? t('form.orgFallback', { id: owner.id }))
+      : t('common:ownerFilter.personal');
+  const OwnerIcon = owner.type === 'org' ? Building2 : User;
+
+  const handleOwnerChange = (next: OwnerRef) => {
+    setOwner(next);
+    if (!bot) {
+      setSelectedProjects([]);
+      setDefaultProjectId(null);
+    }
+  };
 
   const handleTemplateChange = (value: string) => {
     const next = botTemplateById(value);
@@ -253,6 +284,7 @@ export function BotFormDialog({
             defaultProjectId !== null && selectedProjects.includes(defaultProjectId)
               ? defaultProjectId
               : undefined,
+          ...(owner.id > 0 ? { owner: { type: owner.type, id: owner.id } } : {}),
         });
         toast.success(t('form.createSuccess'));
         onSaved?.(created);
@@ -292,6 +324,24 @@ export function BotFormDialog({
             <DialogDescription>{t('form.description')}</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+            {isEdit ? (
+              <div className="flex flex-col gap-1.5">
+                <Label>{t('common:ownerFilter.label')}</Label>
+                <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-foreground">
+                  <OwnerIcon className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                  <span className="truncate">{ownerLabel}</span>
+                </div>
+                <p className="text-xs text-muted-foreground">{t('form.ownerImmutable')}</p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1">
+                <OwnerPicker value={owner} onChange={handleOwnerChange} userId={currentUserId} />
+                {myOrgs.length > 0 && (
+                  <p className="text-xs text-muted-foreground">{t('form.ownerHint')}</p>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="bot-name">{t('form.name')}</Label>
               <Input

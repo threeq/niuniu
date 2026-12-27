@@ -37,7 +37,7 @@ export function ImBotSettings() {
 
   const { data: bots = [] } = useQuery({
     queryKey: ['bots'],
-    queryFn: () => botApi.list(),
+    queryFn: () => botApi.list(undefined, { scope: 'all' }),
   });
 
   // Org labels come from the caller's own org list, which does not cover a

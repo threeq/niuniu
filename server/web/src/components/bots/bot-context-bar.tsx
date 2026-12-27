@@ -30,6 +30,7 @@ import {
   useUpdateBotTask,
 } from '@/lib/hooks/use-bots';
 import { parseBotSettings, type Bot, type BotTask, type BotTaskStatus } from '@/types/bot';
+import { botOwnerRef, projectsForOwner } from '@/lib/bot-utils';
 import {
   BotAvatar,
   BotTaskChangesBadge,
@@ -70,12 +71,12 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
 
   const projectOptions = useMemo(() => {
     const map = new Map<number, string>();
-    (allProjects ?? []).forEach((p) => map.set(p.id, p.name));
+    projectsForOwner(allProjects ?? [], botOwnerRef(bot)).forEach((p) => map.set(p.id, p.name));
     (botProjects ?? []).forEach((bp) => {
       if (!map.has(bp.project_id)) map.set(bp.project_id, bp.project_name || `#${bp.project_id}`);
     });
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
-  }, [allProjects, botProjects]);
+  }, [allProjects, botProjects, bot]);
 
   const contextProjectOptions = useMemo(() => {
     if (botProjects && botProjects.length > 0) {

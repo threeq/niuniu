@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '@/i18n';
 import type { Bot, BotTask } from '@/types/bot';
+import { useAuthStore } from '@/stores/auth-store';
+import { useOrgStore } from '@/stores/org-store';
 
 const routerMock = vi.hoisted(() => ({
   pathname: '/workspaces',
@@ -129,6 +131,8 @@ describe('BotSidebarSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
+    useAuthStore.setState({ user: null });
+    useOrgStore.setState({ myOrgs: [] });
     routerMock.pathname = '/workspaces';
     dataMock.bots = [
       makeBot(1, '运营助手'),
@@ -266,6 +270,37 @@ describe('BotSidebarSection', () => {
     expect(within(bot1).getByRole('link', { name: /running-task/ })).toBeInTheDocument();
     expect(within(bot1).getByRole('link', { name: /done-task/ })).toBeInTheDocument();
     expect(within(bot1).queryByRole('link', { name: /queued-task/ })).not.toBeInTheDocument();
+  });
+
+  it('groups personal and shared organization bots by owner', async () => {
+    useAuthStore.setState({
+      user: { id: 1, username: 'u1', display_name: 'User 1', role: 'member' },
+    });
+    useOrgStore.setState({
+      myOrgs: [
+        {
+          id: 10,
+          slug: 'acme',
+          name: 'Acme',
+          description: '',
+          created_at: '',
+          updated_at: '',
+          role: 'member',
+        },
+      ],
+    });
+    dataMock.bots = [
+      makeBot(1, '个人 Bot', { owner_type: 'user', owner_id: 1 }),
+      makeBot(3, '组织 Bot', { owner_type: 'org', owner_id: 10 }),
+    ];
+    dataMock.tasksByBot = { '1': [], '3': [] };
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+
+    expect(screen.getByText('个人')).toBeInTheDocument();
+    expect(screen.getByText('Acme')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '个人 Bot' })).toHaveAttribute('href', '/bots/1');
+    expect(screen.getByRole('link', { name: '组织 Bot' })).toHaveAttribute('href', '/bots/3');
   });
 
   it('shows the empty state with a create action when there are no bots', async () => {
