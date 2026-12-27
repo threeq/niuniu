@@ -178,10 +178,17 @@ SET session_id = ?, session_status = ?, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?;
 
 -- name: GetProjectIDForWorkspace :one
-SELECT c.project_id FROM workspaces w
-JOIN issues i ON w.issue_id = i.id
-JOIN columns c ON i.column_id = c.id
-WHERE w.id = ?;
+-- Resolve the workspace's owning project:
+--   1) workspace -> issue -> column -> project (normal issue workspace)
+--   2) bot_tasks.project_id (Bot-created task workspace; issue_id is NULL)
+-- Returns no rows when the workspace has no linked project.
+SELECT COALESCE(c.project_id, bt.project_id) AS project_id
+FROM workspaces w
+LEFT JOIN issues i ON w.issue_id = i.id
+LEFT JOIN columns c ON i.column_id = c.id
+LEFT JOIN bot_tasks bt ON bt.workspace_id = w.id
+WHERE w.id = ?
+  AND COALESCE(c.project_id, bt.project_id) IS NOT NULL;
 
 -- name: CountSchedulesByWorkspace :many
 SELECT workspace_id, COUNT(*) AS count

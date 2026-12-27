@@ -1115,7 +1115,12 @@ func (s *WorkspaceService) Create(ctx context.Context, input CreateWorkspaceInpu
 	// regenerates the same config with a live session token as a safety net.
 	if s.mcpGen != nil {
 		configDir := ""
+		projectID, _ := s.q.GetProjectIDForWorkspace(ctx, workspace.ID)
+		if projectID == 0 && input.ProjectID != nil && *input.ProjectID > 0 {
+			projectID = *input.ProjectID
+		}
 		opts := config.MCPGenerateOptions{
+			ProjectID:   projectID,
 			WorkspaceID: workspace.ID,
 			InboxDir:    filepath.Join(wsDir, ".team", "inboxes"),
 		}

@@ -239,18 +239,12 @@ func (p *SceneProjector) collectEmailAccounts(ctx context.Context, wsID, userID 
 	return out
 }
 
-// projectIDForWorkspace resolves a workspace to its owning project via the
-// workspace → issue → column → project chain (1:1). Returns false when the
-// workspace has no issue/column/project (e.g. studio or schedule workspaces).
+// projectIDForWorkspace resolves a workspace to its owning project (issue →
+// column → project, falling back to bot_tasks.project_id for Bot task
+// workspaces). Returns false when the workspace has no linked project.
 func (p *SceneProjector) projectIDForWorkspace(ctx context.Context, wsID int64) (int64, bool) {
-	var pid int64
-	err := p.db.QueryRowContext(ctx, `
-		SELECT c.project_id
-		FROM workspaces w
-		JOIN issues i ON i.id = w.issue_id
-		JOIN columns c ON c.id = i.column_id
-		WHERE w.id = ?`, wsID).Scan(&pid)
-	if err != nil {
+	pid, err := p.q.GetProjectIDForWorkspace(ctx, wsID)
+	if err != nil || pid <= 0 {
 		return 0, false
 	}
 	return pid, true

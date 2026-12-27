@@ -142,10 +142,12 @@ func (s *WorkspaceService) UpdateMCPServers(ctx context.Context, wsID int64, ser
 	configDir := "" // multi-account removed: host ~/.claude/
 	owner := OwnerRef{Type: ws.OwnerType, ID: ws.OwnerID}
 	wsDir := owner.WorkspacePath(s.dataDir, ws.ID)
+	projectID, _ := s.q.GetProjectIDForWorkspace(ctx, ws.ID)
 	if ws.CliType == "codex" {
 		var res *MCPGenerateResult
 		if s.mcpGen != nil {
 			res, err = s.mcpGen.GenerateCodexConfigTomlWithExtras(wsDir, config.MCPGenerateOptions{
+				ProjectID:   projectID,
 				WorkspaceID: ws.ID,
 				InboxDir:    filepath.Join(wsDir, ".team", "inboxes"),
 			}, servers, configDir)
@@ -179,6 +181,7 @@ func (s *WorkspaceService) UpdateMCPServers(ctx context.Context, wsID int64, ser
 	var res *MCPGenerateResult
 	if s.mcpGen != nil {
 		res, err = s.mcpGen.Generate(wsDir, config.MCPGenerateOptions{
+			ProjectID:   projectID,
 			WorkspaceID: ws.ID,
 		}, servers, configDir)
 		if err != nil {

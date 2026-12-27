@@ -64,11 +64,13 @@ func newOpenAPIDraftTestServer(t *testing.T) (*gin.Engine, *service.ExternalProv
 	}
 
 	// Minimal tables the MCP-path scoping walks: workspace -> issue -> column ->
-	// project, then project_external_sources.
+	// project (falling back to bot_tasks.project_id), then
+	// project_external_sources.
 	for _, ddl := range []string{
 		`CREATE TABLE workspaces (id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE issues (id INTEGER PRIMARY KEY, column_id INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE columns (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE TABLE bot_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id INTEGER, project_id INTEGER)`,
 		`CREATE TABLE project_external_sources (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			project_id INTEGER NOT NULL,
