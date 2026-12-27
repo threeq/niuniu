@@ -115,6 +115,7 @@ export interface ImBotPendingChat {
   external_chat_name?: string;
   external_chat_type?: string;
   external_thread_id?: string;
+  actor_ext_id?: string;
   channel_name?: string;
   channel_type?: ImBotChannelType;
   last_message_at?: string | null;

@@ -666,6 +666,16 @@ func (s *BotService) UpdateBotChatBinding(ctx context.Context, owner OwnerRef, b
 	if err != nil {
 		return store.BotChatBinding{}, err
 	}
+	if in.OwnerActorID != nil {
+		if actor := strings.TrimSpace(*in.OwnerActorID); actor != "" {
+			// Propagate an explicit Owner actor to the channel when unset so both
+			// binding and channel scope agree on the Owner identity.
+			_ = s.q.SetIMBotChannelOwnerActor(ctx, store.SetIMBotChannelOwnerActorParams{
+				OwnerActorID: actor,
+				ID:           cur.ChannelID,
+			})
+		}
+	}
 	if purpose == BotChatBindingPurposeObserve {
 		if observeConfig != "" {
 			if serr := s.saveBotObserveConfigRow(ctx, bot.ID, row.ID, observeConfig); serr != nil {
@@ -685,6 +695,8 @@ func (s *BotService) UpdateBotChatBinding(ctx context.Context, owner OwnerRef, b
 		"trigger_mode":       row.TriggerMode,
 		"reply_policy":       row.ReplyPolicy,
 		"enabled":            row.Enabled != 0,
+		"owner_actor_id":     row.OwnerActorID,
+		"allowlist":          DecodeBotChatBindingAllowlist(row.Allowlist),
 	})
 	return row, nil
 }

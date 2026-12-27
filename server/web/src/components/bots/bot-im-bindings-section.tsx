@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ExternalLink, Pencil, Plug, Plus, Trash2, UserCheck } from 'lucide-react';
+import { Copy, ExternalLink, Pencil, Plug, Plus, Trash2, UserCheck, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { botApi, botBindingApi } from '@/lib/bot-api';
+import { copyTextToClipboard } from '@/lib/copy-to-clipboard';
 import { imbotOwnerApi } from '@/lib/imbot-api';
 import type {
   BotChatBinding,
@@ -21,6 +22,7 @@ import type {
   BotChatBindingReplyPolicy,
   BotChatBindingStatus,
   BotChatBindingTriggerMode,
+  BotKnownActor,
 } from '@/types/bot';
 import type { ImBotChannel, ImBotPendingChat } from '@/types/imbot';
 import { ConnectionErrorAlert } from './bot-connection-shared';
@@ -32,6 +34,177 @@ import {
   type ConnectionTranslate,
 } from './bot-connection-utils';
 import { ImAllowlistEditor } from './im-allowlist-editor';
+
+function knownActorSuggestions(actors: BotKnownActor[] | undefined) {
+  if (!actors || actors.length === 0) return undefined;
+  return actors.map((actor) => ({
+    id: actor.actor_ext_id,
+    label: actor.actor_name || undefined,
+  }));
+}
+
+function BindingKnownActorsPanel({
+  botId,
+  botIdStr,
+  binding,
+  pending,
+  onSetOwner,
+  onAddAllowlist,
+  onRemoveAllowlist,
+}: {
+  botId: number | string;
+  botIdStr: string;
+  binding: BotChatBinding;
+  pending: boolean;
+  onSetOwner: (actorId: string) => void;
+  onAddAllowlist: (actorId: string) => void;
+  onRemoveAllowlist: (actorId: string) => void;
+}) {
+  const { t, i18n } = useTranslation('bots');
+  const translate = t as unknown as ConnectionTranslate;
+  const [copying, setCopying] = useState<string | null>(null);
+  const q = useQuery({
+    queryKey: ['bot-known-actors', botIdStr, 'binding', binding.id],
+    queryFn: () => botBindingApi.knownActors(botId, binding.id),
+    retry: false,
+  });
+
+  const copyActor = (actorId: string) => {
+    setCopying(actorId);
+    void copyTextToClipboard(actorId)
+      .then((ok) => {
+        if (ok) toast.success(t('connection.copied'));
+        else toast.error(t('connection.copyFailed'));
+      })
+      .finally(() => setCopying(null));
+  };
+
+  return (
+    <div
+      className="flex flex-col gap-1.5 rounded border bg-muted/30 p-2"
+      data-testid={`known-actors-${binding.id}`}
+    >
+      <p className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+        <Users className="h-3.5 w-3.5" aria-hidden="true" />
+        {t('connection.knownActors')}
+      </p>
+      {q.isLoading ? (
+        <p className="text-xs text-muted-foreground">{t('connection.loading')}</p>
+      ) : q.isError ? (
+        <ConnectionErrorAlert message={botConnectionErrorMessage(translate, q.error)} />
+      ) : (q.data ?? []).length === 0 ? (
+        <p className="text-xs text-muted-foreground">{t('connection.knownActorsEmpty')}</p>
+      ) : (
+        <div className="flex flex-col gap-1">
+          {(q.data ?? []).map((actor) => {
+            const actorId = actor.actor_ext_id;
+            const lastSeen = actor.last_seen_at
+              ? formatRelativeTime(actor.last_seen_at, i18n.language)
+              : t('connection.never');
+            const sources = actor.sources?.length
+              ? actor.sources
+              : [];
+            return (
+              <div
+                key={actorId}
+                className="flex flex-col gap-1 rounded border bg-card p-1.5"
+                data-testid={`known-actor-${actorId}`}
+              >
+                <div className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    {actor.actor_name && (
+                      <span className="block truncate text-xs font-medium text-foreground">
+                        {actor.actor_name}
+                      </span>
+                    )}
+                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <span className="truncate font-mono">{actorId}</span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-5 w-5 shrink-0"
+                        disabled={copying === actorId}
+                        aria-label={t('connection.copyActorId')}
+                        onClick={() => copyActor(actorId)}
+                      >
+                        <Copy className="h-3 w-3" aria-hidden="true" />
+                      </Button>
+                    </span>
+                  </div>
+                  <Badge
+                    variant={
+                      actor.is_owner ? 'default' : actor.allowed ? 'secondary' : 'outline'
+                    }
+                  >
+                    {actor.is_owner
+                      ? t('connection.knownActorOwner')
+                      : actor.allowed
+                        ? t('connection.knownActorAllowed')
+                        : t('connection.knownActorUnauthorized')}
+                  </Badge>
+                </div>
+                <div className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                  {sources.map((source) => (
+                    <Badge
+                      key={source}
+                      variant="outline"
+                      className={
+                        source === 'audit_denied' ? 'border-destructive/40 text-destructive-text' : undefined
+                      }
+                    >
+                      {t(`connection.source.${source}`, { defaultValue: source })}
+                    </Badge>
+                  ))}
+                  <span>
+                    {t('connection.lastActive')}: {lastSeen}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {!actor.is_owner && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="h-6 text-xs"
+                      disabled={pending}
+                      onClick={() => onSetOwner(actorId)}
+                    >
+                      {t('connection.knownActorSetOwner')}
+                    </Button>
+                  )}
+                  {!actor.allowed && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-6 text-xs"
+                      disabled={pending}
+                      onClick={() => onAddAllowlist(actorId)}
+                    >
+                      {t('connection.knownActorAddToAllowlist')}
+                    </Button>
+                  )}
+                  {actor.allowed && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 text-xs"
+                      disabled={pending}
+                      onClick={() => onRemoveAllowlist(actorId)}
+                    >
+                      {t('connection.knownActorRemoveFromAllowlist')}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const PURPOSES: BotChatBindingPurpose[] = ['main', 'task', 'observe', 'notify'];
 const TRIGGER_MODES: BotChatBindingTriggerMode[] = ['mention', 'always', 'observe'];
@@ -137,6 +310,8 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
   const [allowlist, setAllowlist] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [sectionError, setSectionError] = useState<string | null>(null);
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [expandedKnownId, setExpandedKnownId] = useState<number | null>(null);
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editPurpose, setEditPurpose] = useState<BotChatBindingPurpose>('main');
@@ -173,6 +348,7 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
       botBindingApi.create(botId, input),
     onSuccess: async () => {
       toast.success(t('connection.bindingCreated'));
+      setShowCreateForm(false);
       setChannelId('');
       setChatTarget(ALL_CHATS);
       setPurpose('main');
@@ -184,6 +360,88 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
       await invalidateAll();
     },
     onError: (err) => fail(err, setFormError),
+  });
+
+  const updateActorAccess = useMutation({
+    mutationFn: ({
+      bindingId,
+      input,
+    }: {
+      bindingId: number;
+      input: Parameters<typeof botBindingApi.update>[2];
+    }) => botBindingApi.update(botId, bindingId, input),
+    onSuccess: async (_row, vars) => {
+      toast.success(t('connection.bindingUpdated'));
+      setSectionError(null);
+      await invalidateAll();
+      await qc.invalidateQueries({ queryKey: ['bot-known-actors', botIdStr, 'binding', vars.bindingId] });
+      await qc.invalidateQueries({ queryKey: ['bot-known-actors', botIdStr, 'channel'] });
+    },
+    onError: (err) => fail(err, setSectionError),
+  });
+
+  const collapseCreateForm = () => {
+    setShowCreateForm(false);
+    setFormError(null);
+  };
+
+  const setBindingOwner = (binding: BotChatBinding, actorId: string) => {
+    updateActorAccess.mutate({
+      bindingId: binding.id,
+      input: { owner_actor_id: actorId },
+    });
+  };
+
+  const addBindingAllowlist = (binding: BotChatBinding, actorId: string) => {
+    const next = Array.from(new Set([...binding.allowlist, actorId]));
+    if (editingId === binding.id) setEditAllowlist(next);
+    updateActorAccess.mutate({ bindingId: binding.id, input: { allowlist: next } });
+  };
+
+  const removeBindingAllowlist = (binding: BotChatBinding, actorId: string) => {
+    const next = binding.allowlist.filter((entry) => entry !== actorId);
+    if (editingId === binding.id) setEditAllowlist(next);
+    updateActorAccess.mutate({ bindingId: binding.id, input: { allowlist: next } });
+  };
+
+  const editKnownActorsQ = useQuery({
+    queryKey: ['bot-known-actors', botIdStr, 'binding', editingId],
+    queryFn: () => botBindingApi.knownActors(botId, editingId as number),
+    enabled: editingId != null,
+    retry: false,
+  });
+  const createChatExtId = chatTarget !== ALL_CHATS ? chatTarget : '';
+  const createKnownActorsQ = useQuery({
+    queryKey: ['bot-known-actors', botIdStr, 'channel', channelId, createChatExtId],
+    queryFn: () =>
+      botBindingApi.knownChannelActors(botId, {
+        channelId: Number(channelId),
+        chatExtId: createChatExtId,
+      }),
+    enabled: showCreateForm && Number(channelId) > 0,
+    retry: false,
+  });
+  const approvingRequest = useMemo(
+    () => (approvingId != null ? pendingRequests.find((r) => r.id === approvingId) : undefined),
+    [approvingId, pendingRequests],
+  );
+  const approveChatExtId =
+    approvingRequest?.chat_ext_id || approvingRequest?.external_chat_id || '';
+  const approveKnownActorsQ = useQuery({
+    queryKey: [
+      'bot-known-actors',
+      botIdStr,
+      'channel',
+      approvingRequest?.channel_id ?? 0,
+      approveChatExtId,
+    ],
+    queryFn: () =>
+      botBindingApi.knownChannelActors(botId, {
+        channelId: approvingRequest?.channel_id ?? 0,
+        chatExtId: approveChatExtId,
+      }),
+    enabled: approvingRequest != null && (approvingRequest.channel_id ?? 0) > 0,
+    retry: false,
   });
 
   const updateBinding = useMutation({
@@ -477,6 +735,30 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
                           {chatExt}
                           {req.channel_id ? ` · ${channelName(req.channel_id)}` : ''}
                         </p>
+                        {req.actor_ext_id ? (
+                          <p
+                            className="flex items-center gap-1 truncate text-muted-foreground"
+                            data-testid={`pending-actor-${req.id}`}
+                          >
+                            <span>{t('connection.actorId')}:</span>
+                            <span className="truncate font-mono">{req.actor_ext_id}</span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-5 w-5 shrink-0"
+                              aria-label={t('connection.copyActorId')}
+                              onClick={() => {
+                                void copyTextToClipboard(req.actor_ext_id as string).then((ok) => {
+                                  if (ok) toast.success(t('connection.copied'));
+                                  else toast.error(t('connection.copyFailed'));
+                                });
+                              }}
+                            >
+                              <Copy className="h-3 w-3" aria-hidden="true" />
+                            </Button>
+                          </p>
+                        ) : null}
                       </div>
                       <Button
                         type="button"
@@ -580,10 +862,16 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
                             </SelectContent>
                           </Select>
                         </div>
+                        {req.actor_ext_id && (
+                          <p className="text-xs text-muted-foreground">
+                            {t('connection.approveOwnerHint', { actor: req.actor_ext_id })}
+                          </p>
+                        )}
                         <ImAllowlistEditor
                           value={approveAllowlist}
                           onChange={setApproveAllowlist}
                           disabled={approveRequest.isPending}
+                          suggestions={knownActorSuggestions(approveKnownActorsQ.data)}
                         />
                         {approveError && <ConnectionErrorAlert message={approveError} />}
                         <div className="flex gap-1.5">
@@ -653,6 +941,19 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
                       onCheckedChange={() => toggleBinding.mutate(b)}
                       aria-label={t('connection.toggle')}
                     />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 gap-1 px-1.5 text-xs"
+                      aria-expanded={expandedKnownId === b.id}
+                      onClick={() =>
+                        setExpandedKnownId(expandedKnownId === b.id ? null : b.id)
+                      }
+                    >
+                      <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t('connection.knownActors')}
+                    </Button>
                     <Button
                       type="button"
                       variant="ghost"
@@ -762,6 +1063,7 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
                         value={editAllowlist}
                         onChange={setEditAllowlist}
                         disabled={updateBinding.isPending}
+                        suggestions={knownActorSuggestions(editKnownActorsQ.data)}
                       />
                       {editError && <ConnectionErrorAlert message={editError} />}
                       <div className="flex gap-1.5">
@@ -810,13 +1112,54 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
                       </span>
                     </div>
                   )}
+
+                  {expandedKnownId === b.id && (
+                    <BindingKnownActorsPanel
+                      botId={botId}
+                      botIdStr={botIdStr}
+                      binding={b}
+                      pending={updateActorAccess.isPending}
+                      onSetOwner={(actorId) => setBindingOwner(b, actorId)}
+                      onAddAllowlist={(actorId) => addBindingAllowlist(b, actorId)}
+                      onRemoveAllowlist={(actorId) => removeBindingAllowlist(b, actorId)}
+                    />
+                  )}
                 </div>
               );
             })
           )}
 
-          <div className="flex flex-col gap-1.5 rounded-md border border-dashed p-2">
-            <p className="text-xs font-medium text-foreground">{t('connection.newBinding')}</p>
+          {!showCreateForm ? (
+            <div>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="h-8 gap-1 text-xs"
+                aria-expanded={false}
+                onClick={() => setShowCreateForm(true)}
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('connection.newBinding')}
+              </Button>
+            </div>
+          ) : (
+          <div
+            className="flex flex-col gap-1.5 rounded-md border border-dashed p-2"
+            data-testid="new-binding-form"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-medium text-foreground">{t('connection.newBinding')}</p>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="h-7 text-xs"
+                onClick={collapseCreateForm}
+              >
+                {t('connection.cancel')}
+              </Button>
+            </div>
             {channelsQ.isLoading ? (
               <p className="text-xs text-muted-foreground">{t('connection.loading')}</p>
             ) : channels.length === 0 ? (
@@ -949,6 +1292,7 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
                   value={allowlist}
                   onChange={setAllowlist}
                   disabled={createBinding.isPending}
+                  suggestions={knownActorSuggestions(createKnownActorsQ.data)}
                 />
                 {formError && <ConnectionErrorAlert message={formError} />}
                 <div className="flex justify-end">
@@ -967,6 +1311,7 @@ export function BotImBindingsSection({ botId }: { botId: number | string }) {
               </>
             )}
           </div>
+          )}
         </>
       )}
     </section>
