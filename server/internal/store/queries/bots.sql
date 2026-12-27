@@ -128,6 +128,12 @@ SET status = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMES
 WHERE id = ?
 RETURNING *;
 
+-- name: UpdateBotTaskStatusIfActive :one
+UPDATE bot_tasks
+SET status = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+WHERE id = ? AND status NOT IN ('cancelled', 'archived')
+RETURNING *;
+
 -- name: ArchiveBotTask :one
 UPDATE bot_tasks
 SET status = 'archived', archived_at = CURRENT_TIMESTAMP,
@@ -158,6 +164,11 @@ RETURNING *;
 UPDATE bot_tasks
 SET last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?;
+
+-- name: DetachBotRunsFromTask :exec
+UPDATE bot_runs
+SET task_id = NULL, updated_at = CURRENT_TIMESTAMP
+WHERE task_id = ?;
 
 -- name: DeleteBotTask :exec
 DELETE FROM bot_tasks WHERE id = ?;
@@ -208,6 +219,17 @@ SET status = ?, finished_at = CURRENT_TIMESTAMP,
     cache_creation_tokens = ?, cache_read_tokens = ?,
     updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
+RETURNING *;
+
+-- name: FinishActiveBotRun :one
+UPDATE bot_runs
+SET status = ?, finished_at = CURRENT_TIMESTAMP,
+    started_at = COALESCE(started_at, CURRENT_TIMESTAMP),
+    output_summary = ?, error = ?, cost_usd = ?,
+    input_tokens = ?, output_tokens = ?,
+    cache_creation_tokens = ?, cache_read_tokens = ?,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = ? AND status NOT IN ('done', 'failed', 'cancelled')
 RETURNING *;
 
 -- name: UpdateBotRun :one

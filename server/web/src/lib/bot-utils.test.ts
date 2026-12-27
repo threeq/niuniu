@@ -8,6 +8,9 @@ import {
   taskInstructions,
 } from './bot-utils';
 import type { BotTask } from '@/types/bot';
+import enBots from '@/i18n/locales/en/bots.json';
+import zhCNBots from '@/i18n/locales/zh-CN/bots.json';
+import zhTWBots from '@/i18n/locales/zh-TW/bots.json';
 
 function makeTask(overrides: Partial<BotTask> = {}): BotTask {
   return {
@@ -89,6 +92,21 @@ describe('bot-utils', () => {
     expect(botTemplateById('ops').id).toBe('ops');
     expect(botTemplateById('unknown').id).toBe('general');
     expect(botTemplateById(undefined).id).toBe('general');
+  });
+
+  it('filters cancelled tasks and gives them a neutral badge', () => {
+    const tasks = [
+      makeTask({ id: 1, title: 'stopped', status: 'cancelled' }),
+      makeTask({ id: 2, title: 'running', status: 'running' }),
+    ];
+    const stopped = filterBotTasks(tasks, 'all', 'cancelled');
+    expect(stopped.map((t) => t.title)).toEqual(['stopped']);
+    expect(stopped[0].status).toBe('cancelled');
+    expect(botTaskStatusBadgeClass('cancelled')).toContain('bg-muted');
+    expect(botTaskStatusBadgeClass('cancelled')).not.toContain('text-brand');
+    expect(zhCNBots.status.task.cancelled).toBe('已取消');
+    expect(enBots.status.task.cancelled).toBe('Cancelled');
+    expect(zhTWBots.status.task.cancelled).toBe('已取消');
   });
 
   it('keeps task type badges neutral and distinct from the running status color', () => {

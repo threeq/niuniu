@@ -22,6 +22,7 @@ const (
 	BotAuditEventBotConfigUpdate   = "bot_config_update"
 	BotAuditEventTaskCreate        = "task_create"
 	BotAuditEventTaskUpdate        = "task_update"
+	BotAuditEventTaskStop          = "task_stop"
 	BotAuditEventTaskDelete        = "task_delete"
 	BotAuditEventAutomationCreate  = "automation_create"
 	BotAuditEventAutomationUpdate  = "automation_update"

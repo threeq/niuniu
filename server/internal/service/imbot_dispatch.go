@@ -233,6 +233,11 @@ func (d *IMBotDispatcher) handleBotWorkspaceEvent(ctx context.Context, ev event.
 	}
 	wsRef := sql.NullInt64{Int64: ev.WorkspaceId, Valid: true}
 	if task, terr := d.q.GetBotTaskByWorkspace(ctx, wsRef); terr == nil {
+		// A stopped task consumes late agent outcomes without overwriting its
+		// cancelled status or pushing a stale result to IM bindings.
+		if task.Status == BotTaskStatusCancelled {
+			return true
+		}
 		bot, berr := d.q.GetBot(ctx, task.BotID)
 		if berr != nil || bot.OwnerType != task.OwnerType || bot.OwnerID != task.OwnerID {
 			return false
@@ -241,13 +246,19 @@ func (d *IMBotDispatcher) handleBotWorkspaceEvent(ctx context.Context, ev event.
 		eventKind := ""
 		switch ev.Type {
 		case event.EventAgentDone:
-			if updated, uerr := d.q.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{Status: BotTaskStatusDone, ID: task.ID}); uerr == nil {
+			updated, uerr := d.q.UpdateBotTaskStatusIfActive(ctx, store.UpdateBotTaskStatusIfActiveParams{Status: BotTaskStatusDone, ID: task.ID})
+			if uerr == nil {
 				task = updated
+			} else if fresh, ferr := d.q.GetBotTask(ctx, task.ID); ferr == nil && fresh.Status == BotTaskStatusCancelled {
+				return true
 			}
 			eventKind = "result_done"
 		case event.EventAgentFailed:
-			if updated, uerr := d.q.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{Status: BotTaskStatusFailed, ID: task.ID}); uerr == nil {
+			updated, uerr := d.q.UpdateBotTaskStatusIfActive(ctx, store.UpdateBotTaskStatusIfActiveParams{Status: BotTaskStatusFailed, ID: task.ID})
+			if uerr == nil {
 				task = updated
+			} else if fresh, ferr := d.q.GetBotTask(ctx, task.ID); ferr == nil && fresh.Status == BotTaskStatusCancelled {
+				return true
 			}
 			eventKind = "result_failed"
 		}

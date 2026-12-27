@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -141,4 +142,155 @@ func TestBotTaskMCP_ProjectClarification(t *testing.T) {
 	var tasks []api.BotTaskResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &tasks))
 	assert.Empty(t, tasks, "clarification must not persist a task")
+}
+
+// TestBotTaskMCP_StopAndDeleteLifecycle verifies stopping and deleting Bot
+// tasks from the main conversation (MCP) and REST: queued stop is idempotent,
+// running stop cancels the active run, delete stops a running task first,
+// run history is retained with task_id NULL, the workspace is preserved, and
+// cross-bot / non-main-workspace callers are denied.
+func TestBotTaskMCP_StopAndDeleteLifecycle(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	srv, db := testutil.SetupTestServer(t)
+	q := store.New(db)
+	ctx := context.Background()
+	project, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "stop-project", OwnerType: "user", OwnerID: 0})
+	require.NoError(t, err)
+	h := srv.Engine()
+
+	w := botReq(t, h, http.MethodPost, "/api/bots",
+		`{"name":"stop-bot","default_project_id":`+itoa(project.ID)+`,"project_ids":[`+itoa(project.ID)+`]}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var bot api.BotResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
+	require.NotNil(t, bot.MainWorkspaceID)
+	mainID := *bot.MainWorkspaceID
+	token := mintMCPToken(t, db, mainID)
+
+	createTask := func(title string) api.BotTaskResponse {
+		t.Helper()
+		w := mcpBotReq(t, h, http.MethodPost, "/mcp/workspaces/"+itoa(mainID)+"/bot/tasks", token,
+			`{"title":"`+title+`","task_type":"agent","project_id":`+itoa(project.ID)+`}`)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var task api.BotTaskResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &task))
+		require.NotNil(t, task.WorkspaceID)
+		return task
+	}
+
+	// 1. Stopping a queued task marks it cancelled; repeating is idempotent.
+	task1 := createTask("queued task")
+	w = mcpBotReq(t, h, http.MethodPost, "/mcp/workspaces/"+itoa(mainID)+"/bot/tasks/"+itoa(task1.ID)+"/stop", token, `{}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var stopRes api.BotTaskStopResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &stopRes))
+	assert.True(t, stopRes.Stopped)
+	assert.Equal(t, 0, stopRes.CancelledRuns)
+	assert.Equal(t, "cancelled", stopRes.Task.Status)
+
+	w = mcpBotReq(t, h, http.MethodPost, "/mcp/workspaces/"+itoa(mainID)+"/bot/tasks/"+itoa(task1.ID)+"/stop", token, `{}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &stopRes))
+	assert.False(t, stopRes.Stopped)
+	assert.Equal(t, "cancelled", stopRes.Task.Status)
+
+	// 2. REST stop on a running task cancels its active run.
+	task2 := createTask("running task")
+	_, err = db.Exec(`UPDATE bot_tasks SET status = 'running' WHERE id = ?`, task2.ID)
+	require.NoError(t, err)
+	var run2ID int64
+	require.NoError(t, db.QueryRow(`INSERT INTO bot_runs (bot_id, task_id, project_id, trigger_type, status, input_summary)
+		VALUES (?, ?, ?, 'bot', 'running', 'run2') RETURNING id`, bot.ID, task2.ID, project.ID).Scan(&run2ID))
+
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(task2.ID)+"/stop", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &stopRes))
+	assert.True(t, stopRes.Stopped)
+	assert.Equal(t, 1, stopRes.CancelledRuns)
+	assert.Equal(t, "cancelled", stopRes.Task.Status)
+	var runStatus, runError string
+	require.NoError(t, db.QueryRow(`SELECT status, error FROM bot_runs WHERE id = ?`, run2ID).Scan(&runStatus, &runError))
+	assert.Equal(t, "cancelled", runStatus)
+	assert.Contains(t, runError, "stopped")
+
+	// 3. MCP delete of a cancelled task removes the record, keeps the run row
+	// with task_id NULL, and preserves the task workspace.
+	task2WS := *task2.WorkspaceID
+	w = mcpBotReq(t, h, http.MethodDelete, "/mcp/workspaces/"+itoa(mainID)+"/bot/tasks/"+itoa(task2.ID), token, "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var delRes api.BotTaskDeleteResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &delRes))
+	assert.True(t, delRes.Deleted)
+	assert.Equal(t, task2.ID, delRes.TaskID)
+
+	w = mcpBotReq(t, h, http.MethodGet, "/mcp/workspaces/"+itoa(mainID)+"/bot/tasks/"+itoa(task2.ID), token, "")
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+	assert.Equal(t, "BOT_TASK_NOT_FOUND", decodeErrorCode(t, w))
+	var nullTaskID sql.NullInt64
+	require.NoError(t, db.QueryRow(`SELECT task_id, status FROM bot_runs WHERE id = ?`, run2ID).Scan(&nullTaskID, &runStatus))
+	assert.False(t, nullTaskID.Valid)
+	assert.Equal(t, "cancelled", runStatus)
+	var wsCount int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM workspaces WHERE id = ?`, task2WS).Scan(&wsCount))
+	assert.Equal(t, 1, wsCount, "task workspace must be preserved on delete")
+
+	// 4. MCP delete of a running task stops it first (one stop flow).
+	task3 := createTask("delete running")
+	_, err = db.Exec(`UPDATE bot_tasks SET status = 'running' WHERE id = ?`, task3.ID)
+	require.NoError(t, err)
+	var run3ID int64
+	require.NoError(t, db.QueryRow(`INSERT INTO bot_runs (bot_id, task_id, project_id, trigger_type, status, input_summary)
+		VALUES (?, ?, ?, 'bot', 'running', 'run3') RETURNING id`, bot.ID, task3.ID, project.ID).Scan(&run3ID))
+	w = mcpBotReq(t, h, http.MethodDelete, "/mcp/workspaces/"+itoa(mainID)+"/bot/tasks/"+itoa(task3.ID), token, "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.NoError(t, db.QueryRow(`SELECT task_id, status, error FROM bot_runs WHERE id = ?`, run3ID).Scan(&nullTaskID, &runStatus, &runError))
+	assert.False(t, nullTaskID.Valid)
+	assert.Equal(t, "cancelled", runStatus)
+	assert.Contains(t, runError, "stopped")
+
+	// 5. REST DELETE still works on a cancelled/queued task.
+	w = botReq(t, h, http.MethodDelete, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(task1.ID), "")
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	w = mcpBotReq(t, h, http.MethodGet, "/mcp/workspaces/"+itoa(mainID)+"/bot/tasks/"+itoa(task1.ID), token, "")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+
+	// 6. Task workspaces cannot stop/delete (main conversation only), and a
+	// token for another workspace is rejected.
+	task4 := createTask("permission target")
+	taskToken := mintMCPToken(t, db, *task4.WorkspaceID)
+	w = mcpBotReq(t, h, http.MethodPost, "/mcp/workspaces/"+itoa(*task4.WorkspaceID)+"/bot/tasks/"+itoa(task4.ID)+"/stop", taskToken, `{}`)
+	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	assert.Equal(t, "BOT_TASK_MAIN_CHAT_ONLY", decodeErrorCode(t, w))
+	w = mcpBotReq(t, h, http.MethodDelete, "/mcp/workspaces/"+itoa(*task4.WorkspaceID)+"/bot/tasks/"+itoa(task4.ID), taskToken, "")
+	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	assert.Equal(t, "BOT_TASK_MAIN_CHAT_ONLY", decodeErrorCode(t, w))
+
+	otherWS, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{Name: "other", Path: "/tmp/other", Status: "created", OwnerType: "user", OwnerID: 0})
+	require.NoError(t, err)
+	otherToken := mintMCPToken(t, db, otherWS.ID)
+	w = mcpBotReq(t, h, http.MethodPost, "/mcp/workspaces/"+itoa(mainID)+"/bot/tasks/"+itoa(task4.ID)+"/stop", otherToken, `{}`)
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Equal(t, "BOT_TASK_WORKSPACE_MISMATCH", decodeErrorCode(t, w))
+	w = mcpBotReq(t, h, http.MethodDelete, "/mcp/workspaces/"+itoa(mainID)+"/bot/tasks/"+itoa(task4.ID), otherToken, "")
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Equal(t, "BOT_TASK_WORKSPACE_MISMATCH", decodeErrorCode(t, w))
+
+	// 7. Cross-Bot task ids are not found (Bot derived server-side).
+	w = botReq(t, h, http.MethodPost, "/api/bots",
+		`{"name":"other-bot","default_project_id":`+itoa(project.ID)+`,"project_ids":[`+itoa(project.ID)+`]}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var otherBot api.BotResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &otherBot))
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(otherBot.ID)+"/tasks",
+		`{"task_type":"agent","title":"other bot task","project_id":`+itoa(project.ID)+`}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var otherTask api.BotTaskResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &otherTask))
+
+	w = mcpBotReq(t, h, http.MethodPost, "/mcp/workspaces/"+itoa(mainID)+"/bot/tasks/"+itoa(otherTask.ID)+"/stop", token, `{}`)
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+	assert.Equal(t, "BOT_TASK_NOT_FOUND", decodeErrorCode(t, w))
+	w = mcpBotReq(t, h, http.MethodDelete, "/mcp/workspaces/"+itoa(mainID)+"/bot/tasks/"+itoa(otherTask.ID), token, "")
+	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+	assert.Equal(t, "BOT_TASK_NOT_FOUND", decodeErrorCode(t, w))
 }

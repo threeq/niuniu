@@ -137,7 +137,7 @@ func classifyBotAuditEvent(ev store.BotAuditEvent) string {
 		return BotAuditCategoryUnauthorized
 	}
 	switch et {
-	case BotAuditEventTaskCreate, BotAuditEventTaskUpdate, BotAuditEventTaskDelete,
+	case BotAuditEventTaskCreate, BotAuditEventTaskUpdate, BotAuditEventTaskStop, BotAuditEventTaskDelete,
 		BotAuditEventBotConfigUpdate, BotAuditEventAutomationCreate, BotAuditEventAutomationUpdate,
 		BotAuditEventAutomationDelete, BotAuditEventAutomationEnable, BotAuditEventAutomationDisable,
 		BotAuditEventAssetCreate, BotAuditEventAssetUpdate, BotAuditEventAssetRollback,

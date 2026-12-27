@@ -1758,12 +1758,12 @@ func (s *BotAutomationService) markAutomationTaskFailed(ctx context.Context, tas
 	if task == nil {
 		return
 	}
-	if updated, err := s.q.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{
+	if updated, err := s.q.UpdateBotTaskStatusIfActive(ctx, store.UpdateBotTaskStatusIfActiveParams{
 		Status: BotTaskStatusFailed,
 		ID:     task.ID,
 	}); err == nil {
 		*task = updated
-	} else {
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		slog.Warn("bot automation: mark task failed failed", "task_id", task.ID, "error", err)
 	}
 }
@@ -2108,6 +2108,11 @@ func (s *BotAutomationService) syncAutomationRunFromTaskEvent(ctx context.Contex
 	if err != nil || task.TaskType != BotTaskTypeAgent {
 		return
 	}
+	// A stopped task ignores late agent outcomes so the cancelled state and
+	// automation usage are not overwritten by a stale result.
+	if task.Status == BotTaskStatusCancelled {
+		return
+	}
 	runID := botTaskAutomationRunID(task)
 	if runID <= 0 {
 		return
@@ -2131,12 +2136,18 @@ func (s *BotAutomationService) syncAutomationRunFromTaskEvent(ctx context.Contex
 		}
 	}
 	if task.Status != BotTaskStatusArchived {
-		if _, uerr := s.q.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{
+		if _, uerr := s.q.UpdateBotTaskStatusIfActive(ctx, store.UpdateBotTaskStatusIfActiveParams{
 			Status: taskStatus,
 			ID:     task.ID,
 		}); uerr != nil {
-			slog.Warn("bot automation: update task status from agent event failed",
-				"task_id", task.ID, "status", taskStatus, "error", uerr)
+			if errors.Is(uerr, sql.ErrNoRows) {
+				if fresh, ferr := s.q.GetBotTask(ctx, task.ID); ferr == nil && fresh.Status == BotTaskStatusCancelled {
+					return
+				}
+			} else {
+				slog.Warn("bot automation: update task status from agent event failed",
+					"task_id", task.ID, "status", taskStatus, "error", uerr)
+			}
 		}
 	}
 	details := map[string]any{}

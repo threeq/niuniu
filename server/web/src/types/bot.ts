@@ -8,6 +8,7 @@ export type BotTaskStatus =
   | 'waiting_human'
   | 'done'
   | 'failed'
+  | 'cancelled'
   | 'archived';
 
 export type BotTaskSource = 'user' | 'bot' | 'automation' | 'im';
@@ -106,6 +107,12 @@ export interface BotRun {
   trace_id: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface BotTaskStopResponse {
+  task: BotTask;
+  stopped: boolean;
+  cancelled_runs: number;
 }
 
 /** Shape returned by GET /workspaces/:id — only the fields the Bot pages need. */

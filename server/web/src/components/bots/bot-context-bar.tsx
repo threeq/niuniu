@@ -26,6 +26,7 @@ import {
   useBotProjects,
   useDeleteBotTask,
   useStartBotTask,
+  useStopBotTask,
   useUpdateBot,
   useUpdateBotTask,
 } from '@/lib/hooks/use-bots';
@@ -51,6 +52,7 @@ const TASK_STATUSES: BotTaskStatus[] = [
   'waiting_human',
   'done',
   'failed',
+  'cancelled',
   'archived',
 ];
 
@@ -63,6 +65,7 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
   const { projects: allProjects } = useProjectsWithStats('active');
   const updateTask = useUpdateBotTask(bot.id, task?.id ?? '');
   const startTask = useStartBotTask(bot.id, task?.id ?? '');
+  const stopTask = useStopBotTask(bot.id, task?.id ?? '');
   const deleteTask = useDeleteBotTask(bot.id);
   const updateBot = useUpdateBot(bot.id);
   const settings = parseBotSettings(bot.settings);
@@ -96,7 +99,11 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
   const handleStatusChange = async (status: BotTaskStatus) => {
     if (!task) return;
     try {
-      await updateTask.mutateAsync({ status });
+      if (status === 'cancelled') {
+        await stopTask.mutateAsync();
+      } else {
+        await updateTask.mutateAsync({ status });
+      }
       toast.success(t('context.taskUpdated'));
     } catch (err) {
       toast.error(`${t('context.taskUpdateFailed')}: ${err instanceof Error ? err.message : String(err)}`);
@@ -144,8 +151,12 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
   const canStartTask =
     !!task &&
     task.task_type === 'agent' &&
-    (task.status === 'queued' || task.status === 'failed' || task.status === 'done');
-  const busy = updateTask.isPending || startTask.isPending || deleteTask.isPending;
+    (task.status === 'queued' ||
+      task.status === 'failed' ||
+      task.status === 'done' ||
+      task.status === 'cancelled');
+  const busy =
+    updateTask.isPending || startTask.isPending || stopTask.isPending || deleteTask.isPending;
 
   const handleStartTask = async () => {
     if (!task) return;

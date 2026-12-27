@@ -2582,7 +2582,7 @@ CREATE TABLE IF NOT EXISTS bot_tasks (
     workspace_id     BIGINT UNIQUE REFERENCES workspaces(id) ON DELETE SET NULL,
     task_type        TEXT NOT NULL DEFAULT 'agent' CHECK (task_type IN ('agent','terminal')),
     title            TEXT NOT NULL DEFAULT '',
-    status           TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','waiting_human','done','failed','archived')),
+    status           TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','waiting_human','done','failed','cancelled','archived')),
     source           TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user','bot','automation','im')),
     source_ref       TEXT NOT NULL DEFAULT '',
     created_by       BIGINT DEFAULT NULL,

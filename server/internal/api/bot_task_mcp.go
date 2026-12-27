@@ -313,3 +313,115 @@ func (h *BotHandler) MCPBotStartTask(c *gin.Context) {
 		Run:  toBotRunResponse(run),
 	})
 }
+
+// BotTaskStopResponse is returned by task-stop endpoints: the updated task
+// (status cancelled when stopped) plus how many active runs were cancelled.
+type BotTaskStopResponse struct {
+	Task          BotTaskResponse `json:"task"`
+	Stopped       bool            `json:"stopped"`
+	CancelledRuns int             `json:"cancelled_runs"`
+}
+
+// BotTaskDeleteResponse is returned by the MCP delete endpoint.
+type BotTaskDeleteResponse struct {
+	TaskID  int64 `json:"task_id"`
+	Deleted bool  `json:"deleted"`
+}
+
+// StopTask POST /api/bots/:id/tasks/:taskId/stop
+// Stops the current run of a task: cancels active BotRuns, stops the task
+// workspace's live session, and moves the task to cancelled. Idempotent for
+// tasks that are already terminal.
+func (h *BotHandler) StopTask(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	taskID, ok := parseBotIDParam(c, "taskId")
+	if !ok {
+		return
+	}
+	res, err := h.svc.StopBotTask(c.Request.Context(), owner, botID, taskID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, BotTaskStopResponse{
+		Task:          h.taskResponse(c.Request.Context(), res.Task),
+		Stopped:       res.Stopped,
+		CancelledRuns: res.CancelledRuns,
+	})
+}
+
+// MCPBotStopTask POST /mcp/workspaces/:id/bot/tasks/:taskId/stop
+// Stops a task from the Bot main conversation. Bot and Owner are derived
+// server-side from the authenticated workspace; only tasks owned by this Bot
+// can be stopped.
+func (h *BotHandler) MCPBotStopTask(c *gin.Context) {
+	wsID, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if !mcpWorkspaceMatchesToken(c, wsID) {
+		return
+	}
+	taskID, ok := parseBotIDParam(c, "taskId")
+	if !ok {
+		return
+	}
+	owner, bot, ws, err := h.svc.ResolveBotForWorkspace(c.Request.Context(), wsID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	if !bot.MainWorkspaceID.Valid || bot.MainWorkspaceID.Int64 != ws.ID {
+		writeBotError(c, service.ErrBotTaskMainChatOnly)
+		return
+	}
+	res, err := h.svc.StopBotTask(c.Request.Context(), owner, bot.ID, taskID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, BotTaskStopResponse{
+		Task:          h.taskResponse(c.Request.Context(), res.Task),
+		Stopped:       res.Stopped,
+		CancelledRuns: res.CancelledRuns,
+	})
+}
+
+// MCPBotDeleteTask DELETE /mcp/workspaces/:id/bot/tasks/:taskId
+// Deletes a task from the Bot main conversation. If the task is still running
+// it is stopped first (same flow as MCPBotStopTask). Bot and Owner are derived
+// server-side from the authenticated workspace.
+func (h *BotHandler) MCPBotDeleteTask(c *gin.Context) {
+	wsID, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if !mcpWorkspaceMatchesToken(c, wsID) {
+		return
+	}
+	taskID, ok := parseBotIDParam(c, "taskId")
+	if !ok {
+		return
+	}
+	owner, bot, ws, err := h.svc.ResolveBotForWorkspace(c.Request.Context(), wsID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	if !bot.MainWorkspaceID.Valid || bot.MainWorkspaceID.Int64 != ws.ID {
+		writeBotError(c, service.ErrBotTaskMainChatOnly)
+		return
+	}
+	if err := h.svc.DeleteBotTask(c.Request.Context(), owner, bot.ID, taskID); err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, BotTaskDeleteResponse{TaskID: taskID, Deleted: true})
+}
