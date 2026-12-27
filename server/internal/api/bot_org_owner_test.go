@@ -112,6 +112,13 @@ func setupOrgBotRouter(t *testing.T) (*gin.Engine, *sql.DB, *store.Queries) {
 	g.GET("/bots/:id/automations", h.ListAutomations)
 	g.POST("/bots/:id/automations", h.CreateAutomation)
 	g.GET("/bots/:id/stats", h.BotStats)
+	g.GET("/bots/:id/im/bindings", h.ListBindings)
+	g.POST("/bots/:id/im/bindings", h.CreateBinding)
+	g.GET("/bots/:id/im/bindings/:bindingId", h.GetBinding)
+	g.PATCH("/bots/:id/im/bindings/:bindingId", h.UpdateBinding)
+	g.DELETE("/bots/:id/im/bindings/:bindingId", h.DeleteBinding)
+	g.GET("/bots/:id/im/bindings/:bindingId/known-actors", h.ListBindingKnownActors)
+	g.GET("/bots/:id/im/known-actors", h.ListKnownActors)
 	return r, db, q
 }
 

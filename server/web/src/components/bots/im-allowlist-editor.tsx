@@ -11,14 +11,25 @@ interface Props {
   disabled?: boolean;
   inputId?: string;
   ariaLabel?: string;
+  suggestions?: Array<{ id: string; label?: string }>;
 }
 
 // Allowlist editor shared by the Bot IM binding form and the pending chat
 // request approval form. Owner is always allowed; an empty list means only the
 // Owner may trigger the Bot (mirrors the backend allowlist semantics).
-export function ImAllowlistEditor({ value, onChange, disabled, inputId, ariaLabel }: Props) {
+export function ImAllowlistEditor({
+  value,
+  onChange,
+  disabled,
+  inputId,
+  ariaLabel,
+  suggestions,
+}: Props) {
   const { t } = useTranslation('bots');
   const [draft, setDraft] = useState('');
+  const remainingSuggestions = (suggestions ?? []).filter(
+    (item) => item.id && !value.includes(item.id),
+  );
 
   const addEntries = () => {
     const entries = parseListInput(draft);
@@ -55,6 +66,29 @@ export function ImAllowlistEditor({ value, onChange, disabled, inputId, ariaLabe
           ))
         )}
       </div>
+      {remainingSuggestions.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" data-testid="allowlist-suggestions">
+          <span className="text-xs text-muted-foreground">
+            {t('connection.knownActorsPick')}
+          </span>
+          {remainingSuggestions.map((item) => (
+            <Button
+              key={item.id}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-6 gap-1 px-1.5 text-xs"
+              disabled={disabled}
+              onClick={() => onChange(Array.from(new Set([...value, item.id])))}
+            >
+              <Plus className="h-3 w-3" aria-hidden="true" />
+              <span className="max-w-40 truncate">
+                {item.label ? `${item.label} · ${item.id}` : item.id}
+              </span>
+            </Button>
+          ))}
+        </div>
+      )}
       <div className="flex items-center gap-1.5">
         <Input
           id={inputId}
@@ -84,6 +118,9 @@ export function ImAllowlistEditor({ value, onChange, disabled, inputId, ariaLabe
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">{t('connection.allowlistHint')}</p>
+      {value.length === 0 && (
+        <p className="text-xs text-muted-foreground">{t('connection.allowlistEmptyHint')}</p>
+      )}
     </div>
   );
 }

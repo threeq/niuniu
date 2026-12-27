@@ -580,6 +580,7 @@ export interface BotChatBinding {
   last_message_at?: string | null;
   default_project_id: number | null;
   allowlist: string[];
+  owner_actor_id?: string;
   enabled: boolean;
   created_at: string;
   updated_at: string;
@@ -596,8 +597,18 @@ export interface BotChatBindingInput {
   reply_policy?: BotChatBindingReplyPolicy;
   default_project_id?: number | null;
   allowlist?: string[];
+  owner_actor_id?: string;
   enabled?: boolean;
   status?: BotChatBindingStatus;
+}
+
+export interface BotKnownActor {
+  actor_ext_id: string;
+  actor_name?: string;
+  last_seen_at?: string | null;
+  sources: string[];
+  is_owner: boolean;
+  allowed: boolean;
 }
 
 export interface BotSkillValidationResult {

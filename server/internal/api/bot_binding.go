@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -12,27 +13,27 @@ import (
 )
 
 type BotChatBindingResponse struct {
-	ID               int64      `json:"id"`
-	BotID            int64      `json:"bot_id"`
-	ChannelID        int64      `json:"channel_id"`
-	ExternalChatID   string     `json:"external_chat_id"`
-	ExternalThreadID string     `json:"external_thread_id"`
-	Purpose          string     `json:"purpose"`
-	DefaultProjectID *int64     `json:"default_project_id"`
-	Allowlist        []string   `json:"allowlist"`
-	Enabled          bool       `json:"enabled"`
-	Status           string     `json:"status"`
-	TriggerMode      string     `json:"trigger_mode"`
-	ReplyPolicy      string     `json:"reply_policy"`
-	ExternalChatName string     `json:"external_chat_name"`
-	ExternalChatType string     `json:"external_chat_type"`
-	LastMessageAt    *time.Time `json:"last_message_at"`
-	PairedBy         *int64     `json:"paired_by"`
-	PairedAt         *time.Time `json:"paired_at"`
-	OwnerActorID     string     `json:"owner_actor_id"`
+	ID               int64           `json:"id"`
+	BotID            int64           `json:"bot_id"`
+	ChannelID        int64           `json:"channel_id"`
+	ExternalChatID   string          `json:"external_chat_id"`
+	ExternalThreadID string          `json:"external_thread_id"`
+	Purpose          string          `json:"purpose"`
+	DefaultProjectID *int64          `json:"default_project_id"`
+	Allowlist        []string        `json:"allowlist"`
+	Enabled          bool            `json:"enabled"`
+	Status           string          `json:"status"`
+	TriggerMode      string          `json:"trigger_mode"`
+	ReplyPolicy      string          `json:"reply_policy"`
+	ExternalChatName string          `json:"external_chat_name"`
+	ExternalChatType string          `json:"external_chat_type"`
+	LastMessageAt    *time.Time      `json:"last_message_at"`
+	PairedBy         *int64          `json:"paired_by"`
+	PairedAt         *time.Time      `json:"paired_at"`
+	OwnerActorID     string          `json:"owner_actor_id"`
 	ObserveConfig    json.RawMessage `json:"observe_config,omitempty"`
-	CreatedAt        time.Time  `json:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at"`
+	CreatedAt        time.Time       `json:"created_at"`
+	UpdatedAt        time.Time       `json:"updated_at"`
 }
 
 func toBotChatBindingResponse(b store.BotChatBinding) BotChatBindingResponse {
@@ -243,6 +244,93 @@ func (h *BotHandler) UpdateBinding(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, h.bindingResponse(c, owner, row))
+}
+
+type BotKnownActorResponse struct {
+	ActorExtID string     `json:"actor_ext_id"`
+	ActorName  string     `json:"actor_name,omitempty"`
+	LastSeenAt *time.Time `json:"last_seen_at"`
+	Sources    []string   `json:"sources"`
+	IsOwner    bool       `json:"is_owner"`
+	Allowed    bool       `json:"allowed"`
+}
+
+func toBotKnownActorsResponse(items []service.BotKnownActor) []BotKnownActorResponse {
+	resp := make([]BotKnownActorResponse, 0, len(items))
+	for _, item := range items {
+		sources := item.Sources
+		if sources == nil {
+			sources = []string{}
+		}
+		resp = append(resp, BotKnownActorResponse{
+			ActorExtID: item.ActorExtID,
+			ActorName:  item.ActorName,
+			LastSeenAt: item.LastSeenAt,
+			Sources:    sources,
+			IsOwner:    item.IsOwner,
+			Allowed:    item.Allowed,
+		})
+	}
+	return resp
+}
+
+// ListBindingKnownActors handles GET /api/bots/:id/im/bindings/:bindingId/known-actors.
+func (h *BotHandler) ListBindingKnownActors(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	bindingID, ok := parseBotIDParam(c, "bindingId")
+	if !ok {
+		return
+	}
+	items, err := h.svc.ListBotKnownActors(c.Request.Context(), owner, botID, service.BotKnownActorFilter{
+		BindingID: bindingID,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": toBotKnownActorsResponse(items)})
+}
+
+// ListKnownActors handles GET /api/bots/:id/im/known-actors?channel_id=&chat_ext_id=&thread_ext_id=.
+func (h *BotHandler) ListKnownActors(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	channelID, err := strconv.ParseInt(strings.TrimSpace(c.Query("channel_id")), 10, 64)
+	if err != nil || channelID <= 0 {
+		BadRequest(c, "invalid channel_id")
+		return
+	}
+	chatExtID := strings.TrimSpace(c.Query("chat_ext_id"))
+	if chatExtID == "" {
+		chatExtID = strings.TrimSpace(c.Query("external_chat_id"))
+	}
+	threadExtID := strings.TrimSpace(c.Query("thread_ext_id"))
+	if threadExtID == "" {
+		threadExtID = strings.TrimSpace(c.Query("external_thread_id"))
+	}
+	items, err := h.svc.ListBotKnownActors(c.Request.Context(), owner, botID, service.BotKnownActorFilter{
+		ChannelID:   channelID,
+		ChatExtID:   chatExtID,
+		ThreadExtID: threadExtID,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": toBotKnownActorsResponse(items)})
 }
 
 func (h *BotHandler) DeleteBinding(c *gin.Context) {

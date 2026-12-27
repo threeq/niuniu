@@ -7,6 +7,7 @@ import type {
   BotAutomationRun,
   BotChatBinding,
   BotChatBindingInput,
+  BotKnownActor,
   BotConnector,
   BotConnectorKind,
   BotSkillTestResult,
@@ -592,6 +593,7 @@ function normalizeBotChatBinding(raw: Partial<BotChatBinding> & {
     last_message_at: raw.last_message_at ?? null,
     default_project_id: raw.default_project_id ?? null,
     allowlist,
+    owner_actor_id: raw.owner_actor_id ?? '',
     enabled,
     created_at: raw.created_at ?? '',
     updated_at: raw.updated_at ?? '',
@@ -648,6 +650,26 @@ async function botBindingRequest<T>(
   }
 }
 
+function normalizeBotKnownActor(raw: Partial<BotKnownActor>): BotKnownActor {
+  return {
+    actor_ext_id: raw.actor_ext_id ?? '',
+    actor_name: raw.actor_name ?? '',
+    last_seen_at: raw.last_seen_at ?? null,
+    sources: Array.isArray(raw.sources)
+      ? raw.sources.filter((v): v is string => typeof v === 'string')
+      : [],
+    is_owner: Boolean(raw.is_owner),
+    allowed: Boolean(raw.allowed),
+  };
+}
+
+function normalizeBotKnownActorsPayload(
+  raw: BotKnownActor[] | { items?: BotKnownActor[] } | null | undefined,
+): BotKnownActor[] {
+  const items = Array.isArray(raw) ? raw : (raw?.items ?? []);
+  return items.map((item) => normalizeBotKnownActor(item));
+}
+
 export const botBindingApi = {
   list: async (botId: number | string, owner?: BotOwner): Promise<BotChatBinding[]> => {
     const raw = await botBindingRequest<
@@ -685,6 +707,39 @@ export const botBindingApi = {
   },
   remove: (botId: number | string, bindingId: number, owner?: BotOwner): Promise<void> =>
     botBindingRequest<void>(botId, { method: 'DELETE' }, `/${bindingId}`, owner),
+  knownActors: async (
+    botId: number | string,
+    bindingId: number,
+    owner?: BotOwner,
+  ): Promise<BotKnownActor[]> => {
+    const raw = await botBindingRequest<BotKnownActor[] | { items?: BotKnownActor[] }>(
+      botId,
+      { method: 'GET' },
+      `/${bindingId}/known-actors`,
+      owner,
+    );
+    return normalizeBotKnownActorsPayload(raw);
+  },
+  knownChannelActors: async (
+    botId: number | string,
+    filter: { channelId: number; chatExtId?: string; threadExtId?: string },
+    owner?: BotOwner,
+  ): Promise<BotKnownActor[]> => {
+    const params = mergeParams(
+      {
+        channel_id: filter.channelId,
+        chat_ext_id: filter.chatExtId || undefined,
+        thread_ext_id: filter.threadExtId || undefined,
+      },
+      botId,
+      owner,
+    );
+    const raw = await apiFetch<BotKnownActor[] | { items?: BotKnownActor[] }>(
+      `/bots/${botId}/im/known-actors`,
+      { method: 'GET', params, suppressError: true },
+    );
+    return normalizeBotKnownActorsPayload(raw);
+  },
 };
 
 export const botConnectorApi = {

@@ -5,7 +5,7 @@ import { I18nextProvider } from 'react-i18next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n from '@/i18n';
 import { ApiError } from '@/lib/api';
-import type { Bot, BotAsset, BotAssetVersion, BotChatBinding, BotConnector } from '@/types/bot';
+import type { Bot, BotAsset, BotAssetVersion, BotChatBinding, BotConnector, BotKnownActor } from '@/types/bot';
 import type { ImBotChannel, ImBotPendingChat } from '@/types/imbot';
 
 const mock = vi.hoisted(() => ({
@@ -17,10 +17,14 @@ const mock = vi.hoisted(() => ({
   connectors: [] as BotConnector[],
   skills: [] as BotAsset[],
   versions: {} as Record<number, BotAssetVersion[]>,
+  knownActors: [] as BotKnownActor[],
+  knownChannelActors: [] as BotKnownActor[],
   listBindings: vi.fn(),
   createBinding: vi.fn(),
   updateBinding: vi.fn(),
   removeBinding: vi.fn(),
+  listKnownActors: vi.fn(),
+  listKnownChannelActors: vi.fn(),
   listChannels: vi.fn(),
   listChatRequests: vi.fn(),
   approveChatRequest: vi.fn(),
@@ -63,6 +67,8 @@ vi.mock('@/lib/bot-api', () => ({
     create: mock.createBinding,
     update: mock.updateBinding,
     remove: mock.removeBinding,
+    knownActors: mock.listKnownActors,
+    knownChannelActors: mock.listKnownChannelActors,
   },
   botConnectorApi: {
     list: mock.listConnectors,
@@ -131,6 +137,18 @@ function makeBinding(overrides: Partial<BotChatBinding> = {}): BotChatBinding {
     enabled: true,
     created_at: '2026-12-20T00:00:00Z',
     updated_at: '2026-12-20T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function makeKnownActor(overrides: Partial<BotKnownActor> = {}): BotKnownActor {
+  return {
+    actor_ext_id: 'ou_actor',
+    actor_name: '',
+    last_seen_at: '2026-12-20T08:00:00Z',
+    sources: ['observe'],
+    is_owner: false,
+    allowed: false,
     ...overrides,
   };
 }
@@ -290,7 +308,11 @@ describe('BotConnectionsPanel', () => {
     mock.connectors = [];
     mock.skills = [];
     mock.versions = {};
+    mock.knownActors = [];
+    mock.knownChannelActors = [];
     mock.listBindings.mockImplementation(() => Promise.resolve(mock.bindings));
+    mock.listKnownActors.mockImplementation(() => Promise.resolve(mock.knownActors));
+    mock.listKnownChannelActors.mockImplementation(() => Promise.resolve(mock.knownChannelActors));
     mock.listChannels.mockImplementation(() => Promise.resolve(mock.channels));
     mock.listChatRequests.mockImplementation(() => Promise.resolve(mock.requests));
     mock.getBot.mockImplementation(() => Promise.resolve(mock.bot));
@@ -360,6 +382,7 @@ describe('BotConnectionsPanel', () => {
     mock.bindings = [makeBinding()];
     await renderPanel();
     const section = screen.getByTestId('bot-im-bindings');
+    fireEvent.click(await within(section).findByRole('button', { name: '新建绑定' }));
 
     expect(await within(section).findByRole('option', { name: /团队飞书 · 飞书 \/ Lark · 在线/ })).toBeInTheDocument();
     expect(within(section).getByRole('option', { name: /备用飞书 · 飞书 \/ Lark · 离线/ })).toBeInTheDocument();
@@ -389,6 +412,7 @@ describe('BotConnectionsPanel', () => {
     ];
     await renderPanel();
     const section = screen.getByTestId('bot-im-bindings');
+    fireEvent.click(await within(section).findByRole('button', { name: '新建绑定' }));
     await within(section).findByRole('option', { name: /备用机器人/ });
 
     fireEvent.change(selectWithOption(section, '备用机器人'), { target: { value: '9' } });
@@ -535,6 +559,175 @@ describe('BotConnectionsPanel', () => {
     );
   });
 
+  it('shows the known actors panel with sender IDs, statuses, sources and copy actions', async () => {
+    mock.channels = [makeChannel()];
+    mock.bindings = [makeBinding({ owner_actor_id: 'ou_owner', allowlist: ['alice'] })];
+    mock.knownActors = [
+      makeKnownActor({
+        actor_ext_id: 'ou_owner',
+        actor_name: '群主',
+        is_owner: true,
+        allowed: false,
+        sources: ['observe'],
+      }),
+      makeKnownActor({
+        actor_ext_id: 'wxid_denied',
+        is_owner: false,
+        allowed: false,
+        sources: ['audit_denied'],
+        last_seen_at: '2026-12-19T08:00:00Z',
+      }),
+      makeKnownActor({
+        actor_ext_id: 'alice',
+        actor_name: 'Alice',
+        is_owner: false,
+        allowed: true,
+        sources: ['chat_request', 'observe'],
+        last_seen_at: '2026-12-18T08:00:00Z',
+      }),
+    ];
+    await renderPanel();
+    const card = await screen.findByTestId('binding-1');
+    const toggle = within(card).getByRole('button', { name: '已知成员' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    const panel = await within(card).findByTestId('known-actors-1');
+    const ownerRow = await within(panel).findByTestId('known-actor-ou_owner');
+    expect(within(ownerRow).getByText('群主')).toBeInTheDocument();
+    expect(within(ownerRow).getByText('Owner')).toBeInTheDocument();
+    expect(within(ownerRow).getByText('群观察')).toBeInTheDocument();
+    expect(within(ownerRow).queryByRole('button', { name: '设为 Owner' })).not.toBeInTheDocument();
+
+    const deniedRow = within(panel).getByTestId('known-actor-wxid_denied');
+    expect(within(deniedRow).getByText('未授权')).toBeInTheDocument();
+    expect(within(deniedRow).getByText('被拒绝')).toBeInTheDocument();
+    expect(within(deniedRow).getByRole('button', { name: '设为 Owner' })).toBeInTheDocument();
+    expect(within(deniedRow).getByRole('button', { name: '加入白名单' })).toBeInTheDocument();
+
+    const allowedRow = within(panel).getByTestId('known-actor-alice');
+    expect(within(allowedRow).getByText('已允许')).toBeInTheDocument();
+    expect(within(allowedRow).getByText('会话请求')).toBeInTheDocument();
+    expect(within(allowedRow).getByRole('button', { name: '移出白名单' })).toBeInTheDocument();
+    expect(within(panel).getAllByRole('button', { name: '复制发送者 ID' })).toHaveLength(3);
+
+    fireEvent.click(toggle);
+    expect(within(card).queryByTestId('known-actors-1')).not.toBeInTheDocument();
+  });
+
+  it('sets a known actor as Owner through the binding PATCH', async () => {
+    mock.channels = [makeChannel()];
+    mock.bindings = [makeBinding({ owner_actor_id: 'ou_owner', allowlist: ['alice'] })];
+    mock.knownActors = [
+      makeKnownActor({ actor_ext_id: 'wxid_denied', is_owner: false, allowed: false }),
+    ];
+    await renderPanel();
+    const card = await screen.findByTestId('binding-1');
+    fireEvent.click(within(card).getByRole('button', { name: '已知成员' }));
+    const row = await within(card).findByTestId('known-actor-wxid_denied');
+    fireEvent.click(within(row).getByRole('button', { name: '设为 Owner' }));
+    await waitFor(() =>
+      expect(mock.updateBinding).toHaveBeenCalledWith(1, 1, { owner_actor_id: 'wxid_denied' }),
+    );
+  });
+
+  it('adds and removes known actors from the allowlist through the binding PATCH', async () => {
+    mock.channels = [makeChannel()];
+    mock.bindings = [makeBinding({ allowlist: ['alice'] })];
+    mock.knownActors = [
+      makeKnownActor({ actor_ext_id: 'wxid_denied', allowed: false }),
+      makeKnownActor({ actor_ext_id: 'alice', allowed: true }),
+    ];
+    await renderPanel();
+    const card = await screen.findByTestId('binding-1');
+    fireEvent.click(within(card).getByRole('button', { name: '已知成员' }));
+    const deniedRow = await within(card).findByTestId('known-actor-wxid_denied');
+    fireEvent.click(within(deniedRow).getByRole('button', { name: '加入白名单' }));
+    await waitFor(() =>
+      expect(mock.updateBinding).toHaveBeenCalledWith(1, 1, {
+        allowlist: ['alice', 'wxid_denied'],
+      }),
+    );
+    mock.updateBinding.mockClear();
+    const aliceRow = within(card).getByTestId('known-actor-alice');
+    await waitFor(() =>
+      expect(within(aliceRow).getByRole('button', { name: '移出白名单' })).not.toBeDisabled(),
+    );
+    fireEvent.click(within(aliceRow).getByRole('button', { name: '移出白名单' }));
+    await waitFor(() =>
+      expect(mock.updateBinding).toHaveBeenCalledWith(1, 1, { allowlist: [] }),
+    );
+  });
+
+  it('shows the pending request actor_ext_id with copy and owner hint', async () => {
+    mock.channels = [makeChannel()];
+    mock.requests = [makeRequest({ id: 11, actor_ext_id: 'wxid_pending' })];
+    await renderPanel();
+    const reqCard = await screen.findByTestId('pending-request-11');
+    const actorLine = within(reqCard).getByTestId('pending-actor-11');
+    expect(actorLine).toHaveTextContent('wxid_pending');
+    expect(
+      within(actorLine).getByRole('button', { name: '复制发送者 ID' }),
+    ).toBeInTheDocument();
+    fireEvent.click(within(reqCard).getByRole('button', { name: '批准' }));
+    expect(
+      within(reqCard).getByText(/wxid_pending 将设为该绑定的 Owner/),
+    ).toBeInTheDocument();
+  });
+
+  it('suggests known actors in the binding edit allowlist editor', async () => {
+    mock.channels = [makeChannel()];
+    mock.bindings = [makeBinding({ allowlist: [] })];
+    mock.knownActors = [
+      makeKnownActor({
+        actor_ext_id: 'wxid_new',
+        actor_name: '新成员',
+        sources: ['audit_denied'],
+      }),
+    ];
+    await renderPanel();
+    const card = await screen.findByTestId('binding-1');
+    fireEvent.click(within(card).getByRole('button', { name: '编辑' }));
+    expect(
+      await within(card).findByText(
+        '空名单仅允许 Owner。可从已知成员中点选加入，或把实际发送者「设为 Owner」。',
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(await within(card).findByRole('button', { name: /新成员 · wxid_new/ }));
+    expect(within(card).getByRole('button', { name: '移除 wxid_new' })).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect(mock.updateBinding).toHaveBeenCalledWith(
+        1,
+        1,
+        expect.objectContaining({ allowlist: ['wxid_new'] }),
+      ),
+    );
+  });
+
+  it('keeps the new binding form collapsed until toggled, and collapses on cancel or submit', async () => {
+    mock.channels = [makeChannel()];
+    await renderPanel();
+    const section = screen.getByTestId('bot-im-bindings');
+    expect(within(section).queryByTestId('new-binding-form')).not.toBeInTheDocument();
+
+    fireEvent.click(await within(section).findByRole('button', { name: '新建绑定' }));
+    expect(within(section).getByTestId('new-binding-form')).toBeInTheDocument();
+    fireEvent.click(within(section).getByRole('button', { name: '取消' }));
+    expect(within(section).queryByTestId('new-binding-form')).not.toBeInTheDocument();
+
+    fireEvent.click(within(section).getByRole('button', { name: '新建绑定' }));
+    await within(section).findByRole('option', { name: /团队飞书/ });
+    fireEvent.change(selectWithOption(section, '团队飞书'), { target: { value: '7' } });
+    fireEvent.click(within(section).getByRole('button', { name: '添加' }));
+    await waitFor(() => expect(mock.createBinding).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(within(section).queryByTestId('new-binding-form')).not.toBeInTheDocument(),
+    );
+    expect(within(section).getByRole('button', { name: '新建绑定' })).toBeInTheDocument();
+  });
+
   it('shows a clear multi-Bot group error from the server', async () => {
     mock.channels = [makeChannel()];
     mock.createBinding.mockRejectedValueOnce(
@@ -544,6 +737,7 @@ describe('BotConnectionsPanel', () => {
     );
     await renderPanel();
     const section = screen.getByTestId('bot-im-bindings');
+    fireEvent.click(await within(section).findByRole('button', { name: '新建绑定' }));
     await within(section).findByRole('option', { name: /团队飞书/ });
 
     fireEvent.change(selectWithOption(section, '团队飞书'), { target: { value: '7' } });
@@ -559,10 +753,14 @@ describe('BotConnectionsPanel', () => {
 
   it('shows empty states when there are no channel connections or bindings', async () => {
     await renderPanel();
+    expect(await screen.findByText('暂无 IM 绑定。')).toBeInTheDocument();
+    expect(
+      screen.queryByText('还没有渠道连接，请先在「设置 → IM 接入」新建连接。'),
+    ).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: '新建绑定' }));
     expect(
       await screen.findByText('还没有渠道连接，请先在「设置 → IM 接入」新建连接。'),
     ).toBeInTheDocument();
-    expect(screen.getByText('暂无 IM 绑定。')).toBeInTheDocument();
   });
 
   it('shows a no-permission state when IM bindings are forbidden', async () => {

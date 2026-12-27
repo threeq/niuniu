@@ -831,6 +831,10 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/im/bindings/:bindingId", s.botHandler.GetBinding)
 		bots.PATCH("/:id/im/bindings/:bindingId", s.botHandler.UpdateBinding)
 		bots.DELETE("/:id/im/bindings/:bindingId", s.botHandler.DeleteBinding)
+		// Known IM senders for a binding or channel/chat scope (task #42).
+		bots.GET("/:id/im/bindings/:bindingId/known-actors", s.botHandler.ListBindingKnownActors)
+		bots.GET("/:id/bindings/:bindingId/known-actors", s.botHandler.ListBindingKnownActors)
+		bots.GET("/:id/im/known-actors", s.botHandler.ListKnownActors)
 		// Bot-scoped onboarding tokens.
 		bots.GET("/:id/im/onboarding-tokens", s.botHandler.ListBotOnboardingTokens)
 		bots.POST("/:id/im/onboarding-tokens", s.botHandler.CreateBotOnboardingToken)
