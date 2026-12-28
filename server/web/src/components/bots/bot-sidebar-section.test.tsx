@@ -20,19 +20,20 @@ vi.mock('@tanstack/react-router', () => ({
     params,
     className,
     title,
+    ...rest
   }: {
     children: React.ReactNode;
     to?: string;
     params?: Record<string, string | number>;
     className?: string;
     title?: string;
-  }) => {
+  } & React.AnchorHTMLAttributes<HTMLAnchorElement>) => {
     const href =
       to && params
         ? Object.entries(params).reduce((acc, [k, v]) => acc.replace(`$${k}`, String(v)), to)
         : to ?? '#';
     return (
-      <a href={href} className={className} title={title}>
+      <a href={href} className={className} title={title} {...rest}>
         {children}
       </a>
     );
@@ -137,9 +138,12 @@ async function openBotMenu(bot: HTMLElement) {
   return screen.findByRole('menu');
 }
 
+function getSearchToggle(bot: HTMLElement) {
+  return within(bot).getByRole('button', { name: '搜索 / 筛选' });
+}
+
 async function openFilters(bot: HTMLElement) {
-  const menu = await openBotMenu(bot);
-  fireEvent.click(within(menu).getByRole('menuitem', { name: /搜索 \/ 筛选/ }));
+  fireEvent.click(getSearchToggle(bot));
   return within(bot).findByTestId(/bot-task-filters-/);
 }
 
@@ -214,24 +218,34 @@ describe('BotSidebarSection', () => {
     expect(screen.getByTestId('bot-status-dot-1')).toHaveAttribute('data-status', 'active');
   });
 
-  it('keeps row actions directly on the bot row and reveals them on hover/focus-within', async () => {
+  it('keeps row actions directly on the bot row with enlarged click targets and reveals them on hover/focus-within', async () => {
     const BotSidebarSection = await importSection();
     renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
 
     const newTask = within(bot1).getByRole('button', { name: '新建任务' });
+    const searchToggle = getSearchToggle(bot1);
+    const menuButton = within(bot1).getByRole('button', { name: 'Bot 操作' });
     expect(newTask).toBeInTheDocument();
     const actions = within(bot1).getByTestId('bot-row-actions-1');
     expect(actions.className).toContain('opacity-0');
     expect(actions.className).toContain('group-hover/botrow:opacity-100');
     expect(actions.className).toContain('group-focus-within/botrow:opacity-100');
     expect(actions).toContainElement(newTask);
+    expect(actions).toContainElement(searchToggle);
+    expect(actions).toContainElement(menuButton);
+
+    for (const button of [newTask, searchToggle, menuButton]) {
+      expect(button.className).toContain('h-7');
+      expect(button.className).toContain('w-7');
+      expect(button.querySelector('svg')).toHaveClass('h-4', 'w-4');
+    }
 
     fireEvent.click(newTask);
     expect(screen.getByRole('heading', { name: '新建任务' })).toBeInTheDocument();
   });
 
-  it('hides search/filter UI by default and toggles it from the overflow menu', async () => {
+  it('hides search/filter UI by default and toggles it from the direct search button', async () => {
     const BotSidebarSection = await importSection();
     renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
@@ -240,21 +254,31 @@ describe('BotSidebarSection', () => {
     expect(within(bot1).queryByRole('button', { name: 'Terminal' })).not.toBeInTheDocument();
     expect(within(bot1).queryByRole('textbox', { name: '搜索任务' })).not.toBeInTheDocument();
 
-    const menu = await openBotMenu(bot1);
-    // New task is a hover `+` on the row, never inside the overflow menu.
-    expect(within(menu).queryByRole('menuitem', { name: '新建任务' })).not.toBeInTheDocument();
-    expect(within(menu).getByRole('menuitem', { name: '编辑 Bot' })).toBeInTheDocument();
-    expect(within(menu).getByRole('menuitem', { name: '显示已归档任务' })).toBeInTheDocument();
-    fireEvent.click(within(menu).getByRole('menuitem', { name: /搜索 \/ 筛选/ }));
+    const searchToggle = getSearchToggle(bot1);
+    expect(searchToggle).toHaveAttribute('aria-expanded', 'false');
 
+    fireEvent.click(searchToggle);
     const filters = await within(bot1).findByTestId('bot-task-filters-1');
     expect(within(filters).getByRole('textbox', { name: '搜索任务' })).toBeInTheDocument();
     expect(within(filters).getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
 
-    // Menu toggle again collapses the filter panel.
-    await openBotMenu(bot1);
-    fireEvent.click(screen.getByRole('menuitem', { name: /搜索 \/ 筛选/ }));
+    // Active filter toggle stays highlighted/visible and collapses the panel on second click.
+    expect(searchToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(searchToggle.className).toContain('bg-brand-soft');
+    expect(searchToggle.className).toContain('text-brand');
+    expect(within(bot1).getByTestId('bot-row-actions-1').className).toContain('opacity-100');
+
+    fireEvent.click(searchToggle);
     expect(within(bot1).queryByTestId('bot-task-filters-1')).not.toBeInTheDocument();
+    expect(searchToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(searchToggle.className).not.toContain('bg-brand-soft');
+
+    const menu = await openBotMenu(bot1);
+    // New task and search live directly on the row, never duplicated in the overflow menu.
+    expect(within(menu).queryByRole('menuitem', { name: '新建任务' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: /搜索 \/ 筛选/ })).not.toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: '编辑 Bot' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: '显示已归档任务' })).toBeInTheDocument();
   });
 
   it('filters tasks by type and local search inside the filter panel', async () => {
@@ -362,11 +386,23 @@ describe('BotSidebarSection', () => {
     expect(within(agentRow).queryByRole('img', { name: 'Terminal' })).not.toBeInTheDocument();
   });
 
-  it('highlights the active main conversation and active task', async () => {
+  it('highlights the active bot row, main conversation, and active task', async () => {
     routerMock.pathname = '/bots/1/tasks/13';
     const BotSidebarSection = await importSection();
     const { unmount } = renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
+
+    const activeRow = within(bot1).getByTestId('bot-row-1');
+    expect(activeRow.className).toContain('bg-brand-soft');
+    expect(activeRow).toHaveAttribute('data-active', 'true');
+    expect(within(bot1).getByTestId('bot-row-accent-1')).toBeInTheDocument();
+    expect(within(bot1).getByRole('link', { name: /运营助手/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    const inactiveRow = screen.getByTestId('bot-row-2');
+    expect(inactiveRow.className).not.toContain('bg-brand-soft');
+    expect(screen.getByRole('link', { name: /客服 Bot/ })).not.toHaveAttribute('aria-current');
 
     const mainLink = within(bot1).getByRole('link', { name: /主对话/ });
     expect(mainLink.className).not.toContain('bg-brand-soft');
@@ -378,6 +414,7 @@ describe('BotSidebarSection', () => {
     routerMock.pathname = '/bots/1';
     renderSection(<BotSidebarSection />);
     const freshBot1 = screen.getByTestId('bot-item-1');
+    expect(within(freshBot1).getByTestId('bot-row-1').className).toContain('bg-brand-soft');
     expect(within(freshBot1).getByRole('link', { name: /主对话/ }).className).toContain(
       'bg-brand-soft',
     );
