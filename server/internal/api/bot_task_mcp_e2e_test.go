@@ -147,8 +147,9 @@ func TestBotTaskMCP_ProjectClarification(t *testing.T) {
 // TestBotTaskMCP_StopAndDeleteLifecycle verifies stopping and deleting Bot
 // tasks from the main conversation (MCP) and REST: queued stop is idempotent,
 // running stop cancels the active run, delete stops a running task first,
-// run history is retained with task_id NULL, the workspace is preserved, and
-// cross-bot / non-main-workspace callers are denied.
+// run history is retained with task_id NULL, the task-exclusive workspace is
+// cleaned up (while the Bot main workspace survives), and cross-bot /
+// non-main-workspace callers are denied.
 func TestBotTaskMCP_StopAndDeleteLifecycle(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	srv, db := testutil.SetupTestServer(t)
@@ -214,7 +215,7 @@ func TestBotTaskMCP_StopAndDeleteLifecycle(t *testing.T) {
 	assert.Contains(t, runError, "stopped")
 
 	// 3. MCP delete of a cancelled task removes the record, keeps the run row
-	// with task_id NULL, and preserves the task workspace.
+	// with task_id NULL, and cleans up the task-exclusive workspace.
 	task2WS := *task2.WorkspaceID
 	w = mcpBotReq(t, h, http.MethodDelete, "/mcp/workspaces/"+itoa(mainID)+"/bot/tasks/"+itoa(task2.ID), token, "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -232,7 +233,9 @@ func TestBotTaskMCP_StopAndDeleteLifecycle(t *testing.T) {
 	assert.Equal(t, "cancelled", runStatus)
 	var wsCount int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM workspaces WHERE id = ?`, task2WS).Scan(&wsCount))
-	assert.Equal(t, 1, wsCount, "task workspace must be preserved on delete")
+	assert.Equal(t, 0, wsCount, "task-exclusive workspace must be removed on delete")
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM workspaces WHERE id = ?`, mainID).Scan(&wsCount))
+	assert.Equal(t, 1, wsCount, "Bot main workspace must be preserved")
 
 	// 4. MCP delete of a running task stops it first (one stop flow).
 	task3 := createTask("delete running")
@@ -248,11 +251,14 @@ func TestBotTaskMCP_StopAndDeleteLifecycle(t *testing.T) {
 	assert.Equal(t, "cancelled", runStatus)
 	assert.Contains(t, runError, "stopped")
 
-	// 5. REST DELETE still works on a cancelled/queued task.
+	// 5. REST DELETE still works on a cancelled/queued task and cleans its workspace.
+	task1WS := *task1.WorkspaceID
 	w = botReq(t, h, http.MethodDelete, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(task1.ID), "")
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	w = mcpBotReq(t, h, http.MethodGet, "/mcp/workspaces/"+itoa(mainID)+"/bot/tasks/"+itoa(task1.ID), token, "")
 	assert.Equal(t, http.StatusNotFound, w.Code)
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM workspaces WHERE id = ?`, task1WS).Scan(&wsCount))
+	assert.Equal(t, 0, wsCount, "REST delete must clean up the task workspace")
 
 	// 6. Task workspaces cannot stop/delete (main conversation only), and a
 	// token for another workspace is rejected.

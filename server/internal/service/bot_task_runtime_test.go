@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/niuniu-dev/niuniu/internal/config"
@@ -434,18 +436,33 @@ func TestBotService_ProjectTaskWorkspaceUsesProjectWorktrees(t *testing.T) {
 	_, err = e.svc.SetBotTaskWorkspace(e.ctx, e.owner1, bot.ID, otherTask.ID, int64Ptr(ws.ID))
 	assert.ErrorIs(t, err, service.ErrBotWorkspaceInUse)
 	// Switch the task project to p1 so availability check passes and the
-	// project-mismatch guard is reached on the p1 workspace? Use a workspace
-	// built for p2 instead: create a p2 workspace without worktrees is allowed,
-	// so assert mismatch by pointing a p1 task at a worktree-backed workspace
-	// after freeing the original link.
+	// project-mismatch guard is reached on a fresh p1 workspace.
+	p1Other, err := e.wsSvc.Create(e.ctx, service.CreateWorkspaceInput{
+		ProjectID: int64Ptr(e.p1.ID), Name: "p1-other",
+		Repos:     []service.RepoBranch{{RepoID: repo.ID, Branch: "main"}},
+		OwnerType: e.owner1.Type, OwnerID: e.owner1.ID,
+	})
+	require.NoError(t, err)
 	require.NoError(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, task.ID))
 	mismatchTask, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
 		Owner: e.owner1, BotID: bot.ID, TaskType: service.BotTaskTypeTerminal,
 		Title: "mismatch", ProjectID: int64Ptr(e.p2.ID),
 	})
 	require.NoError(t, err)
-	_, err = e.svc.SetBotTaskWorkspace(e.ctx, e.owner1, bot.ID, mismatchTask.ID, int64Ptr(ws.ID))
+	_, err = e.svc.SetBotTaskWorkspace(e.ctx, e.owner1, bot.ID, mismatchTask.ID, int64Ptr(p1Other.Workspace.ID))
 	assert.ErrorIs(t, err, service.ErrBotWorkspaceProjectMismatch)
+
+	// DeleteBotTask cleaned up the task's worktree, branch, workspace row and directory.
+	_, err = e.q.GetWorkspace(e.ctx, ws.ID)
+	assert.ErrorIs(t, err, sql.ErrNoRows)
+	remainingWorktrees, err := e.q.ListWorktrees(e.ctx, ws.ID)
+	require.NoError(t, err)
+	assert.Empty(t, remainingWorktrees)
+	assert.NoDirExists(t, ws.Path)
+	wantBranch := fmt.Sprintf("ws-%d/main", ws.ID)
+	branchOut, err := exec.Command("git", "-C", repoDir, "branch", "--list", wantBranch).CombinedOutput()
+	require.NoError(t, err, string(branchOut))
+	assert.Empty(t, strings.TrimSpace(string(branchOut)), "task workspace branch must be deleted")
 }
 
 func TestWorkspaceService_SidebarExcludesNilDBBotTaskQuery(t *testing.T) {

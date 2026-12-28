@@ -46,6 +46,7 @@ Ops Bot 相关表与入口已硬删除（`ops_bots` 等五张表与 `im_bot_chat
 - 任务可关联 `issue_id`（必须属于同一项目，否则 `ISSUE_PROJECT_MISMATCH`）。
 - 可见性：任务始终出现在 Bot 任务列表；绑定项目的任务同时出现在 `GET /api/projects/:id/bot-tasks`，两侧指向同一 workspace，状态实时同步。
 - 归档 / 恢复：`POST /api/bots/:id/tasks/:taskId/archive|restore`；删除任务保留既有 Run 记录与审计。Bot 不能静默删除用户任务。
+- 删除任务（REST `DELETE /api/bots/:id/tasks/:taskId`、MCP `bot_task_delete`）：先停止运行中的 Run / 会话，再清理该任务独占的自动创建 workspace（git worktree、分支、磁盘目录与 workspace 行，释放磁盘空间），并解除 Run 与任务关联（`task_id=NULL`）。Bot 主对话 workspace 与 issue 共享项目 workspace 不删除；手动关联 / 复用（非任务自动创建）的 workspace 仅解除任务关联，不销毁工作区。清理失败时任务行保留以便重试，返回明确错误，并在 `task_delete` 审计事件中记录 `workspace_cleanup`（`deleted` / `skipped` / `failed`）与原因。
 
 ### 2.4 记忆
 

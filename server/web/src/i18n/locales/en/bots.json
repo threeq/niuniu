@@ -182,7 +182,7 @@
     "archive": "Archive",
     "deleteTask": "Delete task",
     "deleteTaskConfirmTitle": "Delete this task?",
-    "deleteTaskConfirmDesc": "The task record and its workspace link will be removed. This cannot be undone.",
+    "deleteTaskConfirmDesc": "The task record will be removed and its task-exclusive workspace (worktrees, branches and directory on disk) will be cleaned up to free disk space. The Bot main conversation and issue-shared workspaces are preserved. This cannot be undone.",
     "deleteTaskConfirmAction": "Delete",
     "deleteTaskSuccess": "Task deleted",
     "taskUpdated": "Task updated",

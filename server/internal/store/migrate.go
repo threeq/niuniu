@@ -1838,8 +1838,12 @@ func migrateBotMemoryTrust(db *sql.DB) {
 // the schema files (CREATE TABLE IF NOT EXISTS) before Migrate runs, so this
 // pass is idempotent on fresh installs and upgrades alike.
 func migrateBots(db *sql.DB) {
+	// Whether the task workspace was auto-provisioned for the task (1) or
+	// linked/reused (0). DeleteBotTask only destroys task-owned workspaces.
+	addColumnIfNotExists(db, "bot_tasks", "workspace_owned", "INTEGER NOT NULL DEFAULT 0")
 	migrateBotTaskCancelledStatus(db)
 	migrateBotTaskIMOriginDelegated(db)
+	migrateBotTaskWorkspaceOwned(db)
 	// Automation approval state machine (waiting_human): persist the pending
 	// approval request id and the resumable workflow context on the run row.
 	addColumnIfNotExists(db, "bot_automation_runs", "approval_request_id", fkType()+" DEFAULT NULL")

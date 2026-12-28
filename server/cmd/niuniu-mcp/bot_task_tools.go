@@ -166,7 +166,10 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			mcp.WithDescription("Permanently delete a Bot task owned by this Bot (only available from the Bot main conversation). "+
 				"If the task is still running it is stopped first with the same flow as bot_task_stop (active run cancelled, agent session stopped). "+
 				"IRREVERSIBLE: ask the user to confirm before calling unless the user has already explicitly instructed you to delete this specific task. "+
-				"The task workspace directory and unmerged files are preserved; run history rows are kept with task_id set to null. "+
+				"Deleting a task also removes its task-exclusive workspace to free disk space: git worktrees and branches, the workspace directory, and the workspace record. "+
+				"The Bot main conversation workspace and issue-linked shared project workspaces are preserved; manually linked/reused workspaces are detached but not deleted. "+
+				"If workspace cleanup fails, an error is returned and the task record is kept so deletion can be retried. "+
+				"Run history rows are kept with task_id set to null. "+
 				"Never deletes the Bot main conversation or tasks owned by another Bot/Owner. "+
 				"Returns JSON: {task_id, deleted}."),
 			mcp.WithNumber("task_id", mcp.Description("Bot task id to delete"), mcp.Required()),

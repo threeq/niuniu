@@ -227,7 +227,7 @@ func TestBotService_StopBotTask_IsolatesTasksAndRejectsUnauthorized(t *testing.T
 	assert.ErrorIs(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, task3.ID), service.ErrBotMainWorkspaceUsed)
 }
 
-func TestBotService_DeleteBotTask_StopsRunningAndRetainsHistory(t *testing.T) {
+func TestBotService_DeleteBotTask_StopsRunningAndCleansTaskWorkspace(t *testing.T) {
 	e := newBotTestEnv(t)
 	deliverer := &recordingDeliverer{}
 	e.svc.SetMessageDeliverer(deliverer)
@@ -270,11 +270,17 @@ func TestBotService_DeleteBotTask_StopsRunningAndRetainsHistory(t *testing.T) {
 	assert.Equal(t, service.BotRunStatusCancelled, status)
 	assert.Contains(t, errText, "stopped")
 
-	// Workspace record + directory are preserved (unmerged work is not deleted).
-	gotWS, err := e.q.GetWorkspace(e.ctx, wsID)
-	require.NoError(t, err)
-	assert.Equal(t, ws.Path, gotWS.Path)
-	assert.DirExists(t, ws.Path)
+	// Task-exclusive workspace record + directory are cleaned up to free disk.
+	_, err = e.q.GetWorkspace(e.ctx, wsID)
+	assert.ErrorIs(t, err, sql.ErrNoRows)
+	assert.NoDirExists(t, ws.Path)
+
+	// Audit records the workspace cleanup outcome.
+	var auditDetails string
+	require.NoError(t, e.db.QueryRow(`SELECT details FROM bot_audit_events
+		WHERE bot_id = ? AND event_type = ? ORDER BY id DESC LIMIT 1`,
+		bot.ID, service.BotAuditEventTaskDelete).Scan(&auditDetails))
+	assert.Contains(t, auditDetails, `"workspace_cleanup":"deleted"`)
 
 	// Late agent events after delete must be ignored (no error, no row recreated).
 	e.svc.HandleTaskAgentOutcome(e.ctx, event.OutputEvent{
@@ -291,11 +297,14 @@ func TestBotService_DeleteBotTask_StopsRunningAndRetainsHistory(t *testing.T) {
 	// Deleting an already-deleted task is not found (idempotent surface).
 	assert.ErrorIs(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, task.ID), service.ErrBotTaskNotFound)
 
-	// Completed task delete does not stop a session; history kept with task_id NULL.
+	// Completed task delete does not stop a session; history kept with task_id
+	// NULL and the task workspace is cleaned up.
 	doneTask, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
 		Owner: e.owner1, BotID: bot.ID, ProjectID: int64Ptr(e.p1.ID),
 		TaskType: service.BotTaskTypeAgent, Title: "已完成任务", Source: service.BotTaskSourceBot,
 	})
+	require.NoError(t, err)
+	doneWS, err := e.q.GetWorkspace(e.ctx, doneTask.WorkspaceID.Int64)
 	require.NoError(t, err)
 	_, doneRun, err := e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, doneTask.ID)
 	require.NoError(t, err)
@@ -307,14 +316,27 @@ func TestBotService_DeleteBotTask_StopsRunningAndRetainsHistory(t *testing.T) {
 	require.NoError(t, e.db.QueryRow(`SELECT task_id, status FROM bot_runs WHERE id = ?`, doneRun.ID).Scan(&taskID, &status))
 	assert.False(t, taskID.Valid)
 	assert.Equal(t, service.BotRunStatusDone, status)
+	_, err = e.q.GetWorkspace(e.ctx, doneWS.ID)
+	assert.ErrorIs(t, err, sql.ErrNoRows)
+	assert.NoDirExists(t, doneWS.Path)
 
-	// A queued task delete does not emit a stop transition.
+	// A queued task delete does not emit a stop transition and frees its workspace.
 	queuedTask, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
 		Owner: e.owner1, BotID: bot.ID, ProjectID: int64Ptr(e.p1.ID),
 		TaskType: service.BotTaskTypeAgent, Title: "排队任务", Source: service.BotTaskSourceBot,
 	})
 	require.NoError(t, err)
+	queuedWS, err := e.q.GetWorkspace(e.ctx, queuedTask.WorkspaceID.Int64)
+	require.NoError(t, err)
 	require.NoError(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, queuedTask.ID))
 	_, err = e.q.GetBotTask(e.ctx, queuedTask.ID)
 	assert.True(t, errors.Is(err, sql.ErrNoRows))
+	_, err = e.q.GetWorkspace(e.ctx, queuedWS.ID)
+	assert.ErrorIs(t, err, sql.ErrNoRows)
+	assert.NoDirExists(t, queuedWS.Path)
+
+	// Bot main workspace remains untouched.
+	mainWS, err := e.q.GetWorkspace(e.ctx, bot.MainWorkspaceID.Int64)
+	require.NoError(t, err)
+	assert.DirExists(t, mainWS.Path)
 }

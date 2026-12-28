@@ -37,6 +37,10 @@ const (
 	BotTaskSourceAutomation = "automation"
 	BotTaskSourceIM         = "im"
 
+	BotTaskWorkspaceCleanupDeleted = "deleted"
+	BotTaskWorkspaceCleanupSkipped = "skipped"
+	BotTaskWorkspaceCleanupFailed  = "failed"
+
 	BotRunStatusQueued       = "queued"
 	BotRunStatusRunning      = "running"
 	BotRunStatusWaitingHuman = "waiting_human"
@@ -1528,22 +1532,29 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 			}
 		}
 	}
+	// Only workspaces auto-provisioned for this task are destroyed with it on
+	// delete; manually linked/reused workspaces keep their owner.
+	var workspaceOwned int64
+	if createdWorkspaceID > 0 {
+		workspaceOwned = 1
+	}
 
 	task, err := s.q.CreateBotTask(ctx, store.CreateBotTaskParams{
-		BotID:       bot.ID,
-		OwnerType:   bot.OwnerType,
-		OwnerID:     bot.OwnerID,
-		ProjectID:   projectID,
-		IssueID:     issueID,
-		WorkspaceID: workspaceID,
-		TaskType:    taskType,
-		Title:       title,
-		Status:      BotTaskStatusQueued,
-		Source:      source,
-		SourceRef:   in.SourceRef,
-		CreatedBy:   createdBy,
-		BotRunID:    botRunID,
-		Metadata:    metadata,
+		BotID:          bot.ID,
+		OwnerType:      bot.OwnerType,
+		OwnerID:        bot.OwnerID,
+		ProjectID:      projectID,
+		IssueID:        issueID,
+		WorkspaceID:    workspaceID,
+		WorkspaceOwned: workspaceOwned,
+		TaskType:       taskType,
+		Title:          title,
+		Status:         BotTaskStatusQueued,
+		Source:         source,
+		SourceRef:      in.SourceRef,
+		CreatedBy:      createdBy,
+		BotRunID:       botRunID,
+		Metadata:       metadata,
 	})
 	if err != nil {
 		if createdWorkspaceID > 0 && s.workspaces != nil {
@@ -1920,7 +1931,9 @@ func (s *BotService) SetBotTaskWorkspace(ctx context.Context, owner OwnerRef, bo
 		}
 		ws = sql.NullInt64{Int64: *workspaceID, Valid: true}
 	}
-	updated, err := s.q.SetBotTaskWorkspace(ctx, store.SetBotTaskWorkspaceParams{WorkspaceID: ws, ID: taskID})
+	updated, err := s.q.SetBotTaskWorkspace(ctx, store.SetBotTaskWorkspaceParams{
+		WorkspaceID: ws, WorkspaceOwned: 0, ID: taskID,
+	})
 	if err != nil {
 		return store.BotTask{}, err
 	}
@@ -1933,10 +1946,16 @@ func (s *BotService) SetBotTaskWorkspace(ctx context.Context, owner OwnerRef, bo
 // DeleteBotTask removes a Bot task record. A task that still has an active
 // run (or is running/waiting_human) is stopped first: its agent session is
 // terminated and active runs are finished as cancelled, matching StopBotTask.
-// The task workspace directory is intentionally preserved (unmerged work is
-// never deleted implicitly); bot_runs.task_id is SET NULL by the schema FK so
-// run history stays auditable. Late agent events after deletion find no task
-// row and are ignored.
+//
+// A task-exclusive workspace auto-provisioned for this task is also deleted
+// (worktrees/branches, on-disk directory and workspace row) to free disk space.
+// The Bot main workspace, issue-linked shared workspaces and manually
+// linked/reused workspaces are never destroyed (only the task link is removed).
+// Workspace cleanup runs before the task row is removed: if it fails the task
+// and workspace rows remain so DeleteBotTask can be retried, and the failure is
+// recorded in the task_delete audit event. bot_runs.task_id is SET NULL by the
+// schema FK so run history stays auditable. Late agent events after deletion
+// find no task row and are ignored.
 func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, taskID int64) error {
 	s.taskStartMu.Lock()
 	defer s.taskStartMu.Unlock()
@@ -1948,8 +1967,13 @@ func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, t
 	if err != nil {
 		return err
 	}
-	if task.WorkspaceID.Valid && bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == task.WorkspaceID.Int64 {
-		return ErrBotMainWorkspaceUsed
+	if task.WorkspaceID.Valid {
+		if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == task.WorkspaceID.Int64 {
+			return ErrBotMainWorkspaceUsed
+		}
+		if err := s.ensureWorkspaceNotMain(ctx, task.WorkspaceID.Int64); err != nil {
+			return err
+		}
 	}
 	runs, err := s.q.ListBotRunsByBotAndTask(ctx, store.ListBotRunsByBotAndTaskParams{
 		BotID:  bot.ID,
@@ -1976,6 +2000,39 @@ func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, t
 		stopped = res.Stopped
 		cancelledRuns = res.CancelledRuns
 	}
+
+	cleanupStatus := BotTaskWorkspaceCleanupSkipped
+	cleanupReason := "no_workspace"
+	var cleanupWS *store.Workspace
+	if task.WorkspaceID.Valid {
+		ws, werr := s.q.GetWorkspace(ctx, task.WorkspaceID.Int64)
+		switch {
+		case errors.Is(werr, sql.ErrNoRows):
+			cleanupReason = "workspace_missing"
+		case werr != nil:
+			s.auditBotTaskDelete(ctx, bot, task, stopped, cancelledRuns,
+				BotTaskWorkspaceCleanupFailed, "workspace_load_failed", werr.Error(), BotAuditOutcomeDenied)
+			return fmt.Errorf("load task workspace %d: %w", task.WorkspaceID.Int64, werr)
+		case ws.IssueID.Valid:
+			cleanupReason = "issue_shared"
+		case task.WorkspaceOwned == 0:
+			cleanupReason = "not_task_owned"
+		default:
+			cleanupWS = &ws
+		}
+	}
+	if cleanupWS != nil {
+		if derr := s.deleteBotWorkspace(ctx, *cleanupWS); derr != nil {
+			slog.Warn("bot task delete: workspace cleanup failed",
+				"bot_id", bot.ID, "task_id", task.ID, "workspace_id", cleanupWS.ID, "error", derr)
+			s.auditBotTaskDelete(ctx, bot, task, stopped, cancelledRuns,
+				BotTaskWorkspaceCleanupFailed, "workspace_delete_failed", derr.Error(), BotAuditOutcomeDenied)
+			return fmt.Errorf("delete task workspace %d: %w", cleanupWS.ID, derr)
+		}
+		cleanupStatus = BotTaskWorkspaceCleanupDeleted
+		cleanupReason = ""
+	}
+
 	if err := s.q.DeleteBotTask(ctx, taskID); err != nil {
 		return err
 	}
@@ -1985,14 +2042,35 @@ func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, t
 	if err := s.q.DetachBotRunsFromTask(ctx, sql.NullInt64{Int64: taskID, Valid: true}); err != nil {
 		return err
 	}
-	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventTaskDelete, BotAssetActorOwner,
-		"task", "", nil, "task", "", 0, BotAuditOutcomeAllowed, "", map[string]any{
-			"task_id": task.ID, "task_type": task.TaskType, "title": task.Title,
-			"project_id": nullableBotInt64(task.ProjectID), "status": task.Status,
-			"workspace_id": nullableBotInt64(task.WorkspaceID),
-			"stopped":      stopped, "cancelled_runs": cancelledRuns,
-		})
+	s.auditBotTaskDelete(ctx, bot, task, stopped, cancelledRuns,
+		cleanupStatus, cleanupReason, "", BotAuditOutcomeAllowed)
 	return nil
+}
+
+func (s *BotService) auditBotTaskDelete(
+	ctx context.Context,
+	bot store.Bot,
+	task store.BotTask,
+	stopped bool,
+	cancelledRuns int,
+	workspaceCleanup, workspaceCleanupReason, cleanupError, outcome string,
+) {
+	details := map[string]any{
+		"task_id": task.ID, "task_type": task.TaskType, "title": task.Title,
+		"project_id": nullableBotInt64(task.ProjectID), "status": task.Status,
+		"workspace_id":             nullableBotInt64(task.WorkspaceID),
+		"stopped":                  stopped,
+		"cancelled_runs":           cancelledRuns,
+		"workspace_cleanup":        workspaceCleanup,
+		"workspace_cleanup_reason": workspaceCleanupReason,
+	}
+	reason := ""
+	if cleanupError != "" {
+		reason = "workspace cleanup failed: " + cleanupError
+		details["workspace_cleanup_error"] = cleanupError
+	}
+	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventTaskDelete, BotAssetActorOwner,
+		"task", "", nil, "task", "", 0, outcome, reason, details)
 }
 
 type CreateBotRunInput struct {

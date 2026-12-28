@@ -86,9 +86,9 @@ UPDATE bot_projects SET is_default = 1 WHERE bot_id = ? AND project_id = ?;
 -- name: CreateBotTask :one
 INSERT INTO bot_tasks (
     bot_id, owner_type, owner_id, project_id, issue_id, workspace_id,
-    task_type, title, status, source, source_ref, created_by, bot_run_id,
-    metadata
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    workspace_owned, task_type, title, status, source, source_ref,
+    created_by, bot_run_id, metadata
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetBotTask :one
@@ -150,7 +150,8 @@ RETURNING *;
 
 -- name: SetBotTaskWorkspace :one
 UPDATE bot_tasks
-SET workspace_id = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+SET workspace_id = ?, workspace_owned = ?,
+    last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
 RETURNING *;
 

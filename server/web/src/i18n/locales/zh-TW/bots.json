@@ -182,7 +182,7 @@
     "archive": "歸檔",
     "deleteTask": "刪除任務",
     "deleteTaskConfirmTitle": "刪除這個任務？",
-    "deleteTaskConfirmDesc": "將同時刪除任務記錄及其工作區關聯，此操作不可撤銷。",
+    "deleteTaskConfirmDesc": "將刪除任務記錄，並清理該任務獨占的工作區目錄與磁碟空間（含 worktree 與分支）。Bot 主對話與 Issue 共享工作區不會被刪除；此操作不可撤銷。",
     "deleteTaskConfirmAction": "刪除",
     "deleteTaskSuccess": "任務已刪除",
     "taskUpdated": "任務已更新",
