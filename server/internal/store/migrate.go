@@ -1839,6 +1839,7 @@ func migrateBotMemoryTrust(db *sql.DB) {
 // pass is idempotent on fresh installs and upgrades alike.
 func migrateBots(db *sql.DB) {
 	migrateBotTaskCancelledStatus(db)
+	migrateBotTaskIMOriginDelegated(db)
 	// Automation approval state machine (waiting_human): persist the pending
 	// approval request id and the resumable workflow context on the run row.
 	addColumnIfNotExists(db, "bot_automation_runs", "approval_request_id", fkType()+" DEFAULT NULL")
