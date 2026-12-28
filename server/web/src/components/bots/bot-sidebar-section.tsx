@@ -437,6 +437,7 @@ function BotSidebarItem({
     });
   }, [tasks, typeFilter, statusFilters, localQuery, query]);
 
+  const isBotActive = activeBotId === String(bot.id);
   const isMainActive = currentPathname === `/bots/${bot.id}`;
   const totalTasks = (tasks ?? []).filter((task) => task.status !== 'archived').length;
   const activeTaskCount = (tasks ?? []).filter(
@@ -487,7 +488,21 @@ function BotSidebarItem({
 
   return (
     <div className="rounded-md" data-testid={`bot-item-${bot.id}`}>
-      <div className="group/botrow flex items-center gap-1 rounded-md px-1 py-1 transition-colors hover:bg-accent">
+      <div
+        className={cn(
+          'group/botrow relative flex items-center gap-1 rounded-md px-1 py-1 transition-colors',
+          isBotActive ? 'bg-brand-soft hover:bg-brand-soft' : 'hover:bg-accent',
+        )}
+        data-testid={`bot-row-${bot.id}`}
+        data-active={isBotActive ? 'true' : undefined}
+      >
+        {isBotActive && (
+          <span
+            className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-brand"
+            aria-hidden="true"
+            data-testid={`bot-row-accent-${bot.id}`}
+          />
+        )}
         <button
           type="button"
           onClick={onToggle}
@@ -507,11 +522,12 @@ function BotSidebarItem({
           params={{ id: String(bot.id) }}
           className="min-w-0 flex-1"
           title={bot.name}
+          aria-current={isBotActive ? 'true' : undefined}
         >
           <span
             className={cn(
               'block truncate text-sm font-medium',
-              activeBotId === String(bot.id) ? 'text-brand' : 'text-foreground',
+              isBotActive ? 'text-brand' : 'text-foreground',
             )}
           >
             {bot.name}
@@ -523,39 +539,51 @@ function BotSidebarItem({
         <div
           className={cn(
             'flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/botrow:opacity-100 group-focus-within/botrow:opacity-100',
-            menuOpen && 'opacity-100',
+            (menuOpen || filtersOpen) && 'opacity-100',
           )}
           data-testid={`bot-row-actions-${bot.id}`}
         >
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={() => onNewTask('agent')}
             aria-label={t('sidebar.newTask')}
             title={t('sidebar.newTask')}
-            className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
           >
-            <Plus className="h-3 w-3" aria-hidden="true" />
-          </button>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setFiltersOpen((v) => !v)}
+            aria-label={t('sidebar.searchFilter')}
+            title={t('sidebar.searchFilter')}
+            aria-expanded={filtersOpen}
+            aria-pressed={filtersOpen}
+            className={cn(
+              'h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground',
+              filtersOpen && 'bg-brand-soft text-brand hover:bg-brand-soft hover:text-brand',
+            )}
+          >
+            <Search className="h-4 w-4" aria-hidden="true" />
+          </Button>
           <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
             <DropdownMenuTrigger asChild>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon"
                 aria-label={t('sidebar.botMenu')}
                 title={t('sidebar.botMenu')}
-                className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
               >
-                <MoreHorizontal className="h-3 w-3" aria-hidden="true" />
-              </button>
+                <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+              </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-40 p-1">
-              <DropdownMenuItem
-                className="gap-2 py-1 text-xs"
-                onSelect={() => setFiltersOpen((v) => !v)}
-              >
-                <Search className="h-3 w-3" aria-hidden="true" />
-                <span className="flex-1">{t('sidebar.searchFilter')}</span>
-                {filtersOpen && <Check className="h-3 w-3" aria-hidden="true" />}
-              </DropdownMenuItem>
               <DropdownMenuItem className="gap-2 py-1 text-xs" onSelect={onEdit}>
                 <Pencil className="h-3 w-3" aria-hidden="true" />
                 {t('sidebar.editBot')}
