@@ -6,8 +6,6 @@
     "expand": "展開 Bot",
     "collapse": "收起 Bot",
     "mainConversation": "主對話",
-    "tasks": "任務 ({{count}})",
-    "tasksTitle": "任務",
     "noTasks": "暫無任務",
     "noMatch": "無匹配任務",
     "empty": "還沒有 Bot",
@@ -15,15 +13,27 @@
     "createFirst": "建立 Bot",
     "filterType": "按型別篩選",
     "filterStatus": "按狀態篩選",
-    "filterAll": "全部",
     "filterAllCount": "全部 ({{count}})",
     "filterStatusAll": "全部狀態",
+    "searchFilter": "搜尋 / 篩選",
+    "searchTasks": "搜尋任務",
+    "searchTasksPlaceholder": "搜尋任務標題…",
+    "clearSearch": "清空搜尋",
+    "activeTasks": "{{count}} 個工作",
     "newTask": "新建任務",
     "openBot": "開啟 Bot",
     "botMenu": "Bot 操作",
     "showArchived": "顯示已歸檔任務",
     "hideArchived": "隱藏已歸檔任務",
-    "loading": "正在載入 Bot…"
+    "loading": "正在載入 Bot…",
+    "time": {
+      "justNow": "剛剛",
+      "minutes": "{{count}} 分鐘前",
+      "hours": "{{count}} 小時前",
+      "yesterday": "昨天",
+      "days": "{{count}} 天前",
+      "months": "{{count}} 個月前"
+    }
   },
   "status": {
     "bot": {
