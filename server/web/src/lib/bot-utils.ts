@@ -163,3 +163,21 @@ export function taskSuggestedCommands(task: BotTask): string[] {
 export function buildBotTaskRoute(botId: number | string, taskId: number | string) {
   return { to: '/bots/$id/tasks/$taskId', params: { id: String(botId), taskId: String(taskId) } } as const;
 }
+
+type TranslateFn = (key: string, options?: Record<string, unknown>) => string;
+
+export function formatBotTaskTimeAgo(iso: string | null | undefined, t: TranslateFn): string {
+  if (!iso) return '';
+  const then = Date.parse(iso);
+  if (!Number.isFinite(then)) return '';
+  // Clamp future timestamps (clock skew) to "just now" instead of negatives.
+  const minutes = Math.floor(Math.max(0, Date.now() - then) / 60000);
+  if (minutes < 1) return t('sidebar.time.justNow');
+  if (minutes < 60) return t('sidebar.time.minutes', { count: minutes });
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return t('sidebar.time.hours', { count: hours });
+  const days = Math.floor(hours / 24);
+  if (days === 1) return t('sidebar.time.yesterday');
+  if (days < 30) return t('sidebar.time.days', { count: days });
+  return t('sidebar.time.months', { count: Math.floor(days / 30) });
+}

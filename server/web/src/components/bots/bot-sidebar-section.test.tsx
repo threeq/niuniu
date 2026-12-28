@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '@/i18n';
@@ -18,18 +19,20 @@ vi.mock('@tanstack/react-router', () => ({
     to,
     params,
     className,
+    title,
   }: {
     children: React.ReactNode;
     to?: string;
     params?: Record<string, string | number>;
     className?: string;
+    title?: string;
   }) => {
     const href =
       to && params
         ? Object.entries(params).reduce((acc, [k, v]) => acc.replace(`$${k}`, String(v)), to)
         : to ?? '#';
     return (
-      <a href={href} className={className}>
+      <a href={href} className={className} title={title}>
         {children}
       </a>
     );
@@ -127,6 +130,19 @@ function renderSection(ui: React.ReactElement) {
   return render(<I18nextProvider i18n={i18n}>{ui}</I18nextProvider>);
 }
 
+async function openBotMenu(bot: HTMLElement) {
+  const user = userEvent.setup();
+  const trigger = within(bot).getByRole('button', { name: 'Bot 操作' });
+  await user.click(trigger);
+  return screen.findByRole('menu');
+}
+
+async function openFilters(bot: HTMLElement) {
+  const menu = await openBotMenu(bot);
+  fireEvent.click(within(menu).getByRole('menuitem', { name: /搜索 \/ 筛选/ }));
+  return within(bot).findByTestId(/bot-task-filters-/);
+}
+
 describe('BotSidebarSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -152,12 +168,12 @@ describe('BotSidebarSection', () => {
     };
   });
 
-  it('renders the bot group with main conversation pinned before the sorted task list', async () => {
+  it('renders the bot group with main conversation pinned before the sorted single-line task list', async () => {
     const BotSidebarSection = await importSection();
     renderSection(<BotSidebarSection />);
 
     expect(screen.getByTestId('bot-sidebar-section')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '运营助手' })).toHaveAttribute('href', '/bots/1');
+    expect(screen.getByRole('link', { name: /运营助手/ })).toHaveAttribute('href', '/bots/1');
     const bot1 = screen.getByTestId('bot-item-1');
     expect(within(bot1).getByRole('link', { name: /主对话/ })).toHaveAttribute('href', '/bots/1');
     expect(within(bot1).getByRole('link', { name: /newest-agent/ })).toHaveAttribute(
@@ -177,45 +193,127 @@ describe('BotSidebarSection', () => {
     expect(olderIdx).toBeGreaterThan(newestIdx);
   });
 
-  it('filters tasks by type using the all/agent/terminal toggle', async () => {
+  it('shows concise bot row subtitle and status dot', async () => {
+    dataMock.bots = [
+      makeBot(1, '运营助手', { description: '负责日常运营的任务助理' }),
+      makeBot(2, '暂停的 Bot', { status: 'paused' }),
+      makeBot(3, '有任务的 Bot'),
+    ];
+    dataMock.tasksByBot = {
+      '1': [],
+      '2': [],
+      '3': [makeTask(31, 'active-task', { status: 'running' })],
+    };
     const BotSidebarSection = await importSection();
     renderSection(<BotSidebarSection />);
 
+    expect(screen.getByText('负责日常运营的任务助理')).toBeInTheDocument();
+    expect(screen.getByText('已暂停')).toBeInTheDocument();
+    expect(screen.getByText('1 个工作')).toBeInTheDocument();
+    expect(screen.getByTestId('bot-status-dot-2')).toHaveAttribute('data-status', 'paused');
+    expect(screen.getByTestId('bot-status-dot-1')).toHaveAttribute('data-status', 'active');
+  });
+
+  it('keeps row actions directly on the bot row and reveals them on hover/focus-within', async () => {
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
+
+    const newTask = within(bot1).getByRole('button', { name: '新建任务' });
+    expect(newTask).toBeInTheDocument();
+    const actions = within(bot1).getByTestId('bot-row-actions-1');
+    expect(actions.className).toContain('opacity-0');
+    expect(actions.className).toContain('group-hover/botrow:opacity-100');
+    expect(actions.className).toContain('group-focus-within/botrow:opacity-100');
+    expect(actions).toContainElement(newTask);
+
+    fireEvent.click(newTask);
+    expect(screen.getByRole('heading', { name: '新建任务' })).toBeInTheDocument();
+  });
+
+  it('hides search/filter UI by default and toggles it from the overflow menu', async () => {
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+
+    expect(within(bot1).queryByTestId('bot-task-filters-1')).not.toBeInTheDocument();
+    expect(within(bot1).queryByRole('button', { name: 'Terminal' })).not.toBeInTheDocument();
+    expect(within(bot1).queryByRole('textbox', { name: '搜索任务' })).not.toBeInTheDocument();
+
+    const menu = await openBotMenu(bot1);
+    // New task is a hover `+` on the row, never inside the overflow menu.
+    expect(within(menu).queryByRole('menuitem', { name: '新建任务' })).not.toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: '编辑 Bot' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: '显示已归档任务' })).toBeInTheDocument();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /搜索 \/ 筛选/ }));
+
+    const filters = await within(bot1).findByTestId('bot-task-filters-1');
+    expect(within(filters).getByRole('textbox', { name: '搜索任务' })).toBeInTheDocument();
+    expect(within(filters).getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
+
+    // Menu toggle again collapses the filter panel.
+    await openBotMenu(bot1);
+    fireEvent.click(screen.getByRole('menuitem', { name: /搜索 \/ 筛选/ }));
+    expect(within(bot1).queryByTestId('bot-task-filters-1')).not.toBeInTheDocument();
+  });
+
+  it('filters tasks by type and local search inside the filter panel', async () => {
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+    const filters = await openFilters(bot1);
+
     expect(within(bot1).getByRole('link', { name: /older-agent/ })).toBeInTheDocument();
-    fireEvent.click(within(bot1).getByRole('button', { name: 'Terminal' }));
+    fireEvent.click(within(filters).getByRole('button', { name: 'Terminal' }));
     expect(within(bot1).queryByRole('link', { name: /older-agent/ })).not.toBeInTheDocument();
     expect(within(bot1).queryByRole('link', { name: /newest-agent/ })).not.toBeInTheDocument();
     expect(within(bot1).getByRole('link', { name: /recent-terminal/ })).toBeInTheDocument();
 
-    fireEvent.click(within(bot1).getByRole('button', { name: /^全部/ }));
+    fireEvent.click(within(filters).getByRole('button', { name: /^全部/ }));
     expect(within(bot1).getByRole('link', { name: /newest-agent/ })).toBeInTheDocument();
+
+    const search = within(filters).getByRole('textbox', { name: '搜索任务' });
+    fireEvent.change(search, { target: { value: 'newest' } });
+    expect(within(bot1).getByRole('link', { name: /newest-agent/ })).toBeInTheDocument();
+    expect(within(bot1).queryByRole('link', { name: /older-agent/ })).not.toBeInTheDocument();
+
+    fireEvent.click(within(filters).getByRole('button', { name: '清空搜索' }));
+    expect(search).toHaveValue('');
+    expect(within(bot1).getByRole('link', { name: /older-agent/ })).toBeInTheDocument();
   });
 
-  it('opens the create-session dialog from the new bot button', async () => {
-    const BotSidebarSection = await importSection();
-    renderSection(<BotSidebarSection />);
-    fireEvent.click(screen.getByRole('button', { name: '新建 Bot' }));
-    expect(screen.getByRole('heading', { name: '创建 Bot' })).toBeInTheDocument();
-  });
-
-  it('opens the task creation dialog from a bot task header', async () => {
-    const BotSidebarSection = await importSection();
-    renderSection(<BotSidebarSection />);
-    fireEvent.click(screen.getAllByRole('button', { name: '新建任务' })[0]);
-    expect(screen.getByRole('heading', { name: '新建任务' })).toBeInTheDocument();
-  });
-
-  it('collapses and expands a bot group', async () => {
+  it('shows compact status icons: spinner while running, check when done', async () => {
+    dataMock.tasksByBot = {
+      '1': [
+        makeTask(21, 'running-task', { status: 'running' }),
+        makeTask(22, 'done-task', { status: 'done' }),
+        makeTask(23, 'waiting-task', { status: 'waiting_human' }),
+        makeTask(24, 'failed-task', { status: 'failed' }),
+      ],
+      '2': [],
+    };
     const BotSidebarSection = await importSection();
     renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
-    expect(within(bot1).getByRole('link', { name: /主对话/ })).toBeInTheDocument();
-    fireEvent.click(within(bot1).getByRole('button', { name: '收起 Bot' }));
-    expect(within(bot1).queryByRole('link', { name: /主对话/ })).not.toBeInTheDocument();
+
+    const runningRow = within(bot1).getByRole('link', { name: /running-task/ });
+    const runningIcon = within(runningRow).getByTestId('task-status-icon-running');
+    expect(runningIcon).toHaveAttribute('aria-label', '运行中');
+    expect(runningIcon.querySelector('svg')).toHaveClass('animate-spin');
+
+    const doneRow = within(bot1).getByRole('link', { name: /done-task/ });
+    const doneIcon = within(doneRow).getByTestId('task-status-icon-done');
+    expect(doneIcon).toHaveAttribute('aria-label', '已完成');
+    expect(doneIcon.querySelector('svg')).toHaveClass('lucide-check');
+
+    expect(within(bot1).getByTestId('task-status-icon-waiting_human')).toHaveAttribute(
+      'aria-label',
+      '待人工处理',
+    );
+    expect(within(bot1).getByTestId('task-status-icon-failed')).toHaveAttribute('aria-label', '失败');
   });
 
-  it('shows one aggregated code-change badge per task when the workspace has changes', async () => {
+  it('shows a lightweight git changes indicator only for tasks with changes', async () => {
     dataMock.tasksByBot = {
       '1': [
         makeTask(21, 'dirty-task', { task_type: 'agent', status: 'running', changes_count: 4, ahead_count: 2 }),
@@ -230,28 +328,111 @@ describe('BotSidebarSection', () => {
     const dirtyLink = within(bot1).getByRole('link', { name: /dirty-task/ });
     const badge = within(dirtyLink).getByTestId('bot-task-changes');
     expect(badge).toHaveAttribute('title', '4 个未提交代码变更');
-    expect(badge).toHaveTextContent('4 变更');
-    expect(within(dirtyLink).getByText('运行中')).toBeInTheDocument();
-    // A clean task shows no change indicator.
+    expect(badge).toHaveTextContent('4');
     const cleanLink = within(bot1).getByRole('link', { name: /clean-task/ });
     expect(within(cleanLink).queryByTestId('bot-task-changes')).not.toBeInTheDocument();
+  });
+
+  it('shows relative time and a terminal type icon on single-line task rows', async () => {
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    const yesterday = new Date(Date.now() - 26 * 60 * 60 * 1000).toISOString();
+    dataMock.tasksByBot = {
+      '1': [
+        makeTask(21, 'terminal-task', {
+          task_type: 'terminal',
+          status: 'done',
+          last_activity_at: twoHoursAgo,
+        }),
+        makeTask(22, 'agent-task', { last_activity_at: yesterday }),
+      ],
+      '2': [],
+    };
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+
+    const terminalRow = within(bot1).getByRole('link', { name: /terminal-task/ });
+    expect(within(terminalRow).getByText('2 小时前')).toBeInTheDocument();
+    expect(within(terminalRow).getByRole('img', { name: 'Terminal' })).toBeInTheDocument();
+    // No permanent text status/type badge or long date.
+    expect(within(terminalRow).queryByText('已完成')).not.toBeInTheDocument();
+
+    const agentRow = within(bot1).getByRole('link', { name: /agent-task/ });
+    expect(within(agentRow).getByText('昨天')).toBeInTheDocument();
+    expect(within(agentRow).queryByRole('img', { name: 'Terminal' })).not.toBeInTheDocument();
+  });
+
+  it('highlights the active main conversation and active task', async () => {
+    routerMock.pathname = '/bots/1/tasks/13';
+    const BotSidebarSection = await importSection();
+    const { unmount } = renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+
+    const mainLink = within(bot1).getByRole('link', { name: /主对话/ });
+    expect(mainLink.className).not.toContain('bg-brand-soft');
+
+    const taskLink = within(bot1).getByRole('link', { name: /newest-agent/ });
+    expect(taskLink.className).toContain('bg-accent');
+    unmount();
+
+    routerMock.pathname = '/bots/1';
+    renderSection(<BotSidebarSection />);
+    const freshBot1 = screen.getByTestId('bot-item-1');
+    expect(within(freshBot1).getByRole('link', { name: /主对话/ }).className).toContain(
+      'bg-brand-soft',
+    );
+  });
+
+  it('collapses and expands a bot group', async () => {
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+    expect(within(bot1).getByRole('link', { name: /主对话/ })).toBeInTheDocument();
+    fireEvent.click(within(bot1).getByRole('button', { name: '收起 Bot' }));
+    expect(within(bot1).queryByRole('link', { name: /主对话/ })).not.toBeInTheDocument();
   });
 
   it('persists the selected type/status/archived filters per Bot', async () => {
     const BotSidebarSection = await importSection();
     const first = renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
-    fireEvent.click(within(bot1).getByRole('button', { name: 'Terminal' }));
-    fireEvent.click(within(bot1).getByRole('button', { name: /^显示已归档任务/ }));
+    let filters = await openFilters(bot1);
+    fireEvent.click(within(filters).getByRole('button', { name: 'Terminal' }));
+    fireEvent.click(within(filters).getByRole('button', { name: /^显示已归档任务/ }));
     first.unmount();
 
     renderSection(<BotSidebarSection />);
     const remounted = screen.getByTestId('bot-item-1');
-    expect(within(remounted).getByRole('button', { name: 'Terminal' })).toHaveAttribute(
+    filters = await openFilters(remounted);
+    expect(within(filters).getByRole('button', { name: 'Terminal' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    expect(within(remounted).getByRole('button', { name: /^隐藏已归档任务/ })).toBeInTheDocument();
+    expect(within(filters).getByRole('button', { name: /^隐藏已归档任务/ })).toBeInTheDocument();
+
+    const menu = await openBotMenu(remounted);
+    // Menu reflects the same archived state as the panel.
+    expect(within(menu).getByRole('menuitem', { name: '隐藏已归档任务' })).toBeInTheDocument();
+  });
+
+  it('toggles archived tasks from the overflow menu', async () => {
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+    const menu = await openBotMenu(bot1);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '显示已归档任务' }));
+
+    const reopened = await openBotMenu(bot1);
+    expect(within(reopened).getByRole('menuitem', { name: '隐藏已归档任务' })).toBeInTheDocument();
+  });
+
+  it('opens the edit bot dialog from the overflow menu', async () => {
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+    const menu = await openBotMenu(bot1);
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '编辑 Bot' }));
+    expect(await screen.findByRole('heading', { name: '编辑 Bot：运营助手' })).toBeInTheDocument();
   });
 
   it('combines multiple persisted status filters', async () => {
@@ -272,7 +453,24 @@ describe('BotSidebarSection', () => {
     expect(within(bot1).queryByRole('link', { name: /queued-task/ })).not.toBeInTheDocument();
   });
 
-  it('groups personal and shared organization bots by owner', async () => {
+  it('applies the parent search prop to bots and task titles', async () => {
+    const BotSidebarSection = await importSection();
+    const { unmount } = renderSection(<BotSidebarSection search="客服" />);
+    expect(screen.getByRole('link', { name: /客服 Bot/ })).toBeInTheDocument();
+    expect(screen.queryByTestId('bot-item-1')).not.toBeInTheDocument();
+    unmount();
+
+    dataMock.bots = [
+      makeBot(1, 'agent 运营助手'),
+      makeBot(2, '客服 Bot'),
+    ];
+    renderSection(<BotSidebarSection search="agent" />);
+    const bot1 = screen.getByTestId('bot-item-1');
+    expect(within(bot1).getByRole('link', { name: /newest-agent/ })).toBeInTheDocument();
+    expect(within(bot1).queryByRole('link', { name: /recent-terminal/ })).not.toBeInTheDocument();
+  });
+
+  it('groups personal and shared organization bots by owner, but skips headers for a single owner', async () => {
     useAuthStore.setState({
       user: { id: 1, username: 'u1', display_name: 'User 1', role: 'member' },
     });
@@ -295,12 +493,19 @@ describe('BotSidebarSection', () => {
     ];
     dataMock.tasksByBot = { '1': [], '3': [] };
     const BotSidebarSection = await importSection();
-    renderSection(<BotSidebarSection />);
+    const { unmount } = renderSection(<BotSidebarSection />);
 
     expect(screen.getByText('个人')).toBeInTheDocument();
     expect(screen.getByText('Acme')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '个人 Bot' })).toHaveAttribute('href', '/bots/1');
-    expect(screen.getByRole('link', { name: '组织 Bot' })).toHaveAttribute('href', '/bots/3');
+    expect(screen.getByRole('link', { name: /个人 Bot/ })).toHaveAttribute('href', '/bots/1');
+    expect(screen.getByRole('link', { name: /组织 Bot/ })).toHaveAttribute('href', '/bots/3');
+    unmount();
+
+    // Personal-only bots need no owner group header even when the user belongs to an org.
+    dataMock.bots = [makeBot(1, '个人 Bot', { owner_type: 'user', owner_id: 1 })];
+    renderSection(<BotSidebarSection />);
+    expect(screen.queryByText('个人')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /个人 Bot/ })).toHaveAttribute('href', '/bots/1');
   });
 
   it('shows the empty state with a create action when there are no bots', async () => {
@@ -309,6 +514,13 @@ describe('BotSidebarSection', () => {
     renderSection(<BotSidebarSection />);
     expect(screen.getByText('还没有 Bot')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '创建 Bot' }));
+    expect(screen.getByRole('heading', { name: '创建 Bot' })).toBeInTheDocument();
+  });
+
+  it('opens the create-session dialog from the new bot button', async () => {
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+    fireEvent.click(screen.getByRole('button', { name: '新建 Bot' }));
     expect(screen.getByRole('heading', { name: '创建 Bot' })).toBeInTheDocument();
   });
 });
