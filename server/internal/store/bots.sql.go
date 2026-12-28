@@ -16,7 +16,7 @@ UPDATE bot_tasks
 SET status = 'archived', archived_at = CURRENT_TIMESTAMP,
     last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
+RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
 `
 
 func (q *Queries) ArchiveBotTask(ctx context.Context, id int64) (BotTask, error) {
@@ -30,6 +30,7 @@ func (q *Queries) ArchiveBotTask(ctx context.Context, id int64) (BotTask, error)
 		&i.ProjectID,
 		&i.IssueID,
 		&i.WorkspaceID,
+		&i.WorkspaceOwned,
 		&i.TaskType,
 		&i.Title,
 		&i.Status,
@@ -170,27 +171,28 @@ func (q *Queries) CreateBotRun(ctx context.Context, arg CreateBotRunParams) (Bot
 const createBotTask = `-- name: CreateBotTask :one
 INSERT INTO bot_tasks (
     bot_id, owner_type, owner_id, project_id, issue_id, workspace_id,
-    task_type, title, status, source, source_ref, created_by, bot_run_id,
-    metadata
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
+    workspace_owned, task_type, title, status, source, source_ref,
+    created_by, bot_run_id, metadata
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
 `
 
 type CreateBotTaskParams struct {
-	BotID       int64         `json:"bot_id"`
-	OwnerType   string        `json:"owner_type"`
-	OwnerID     int64         `json:"owner_id"`
-	ProjectID   sql.NullInt64 `json:"project_id"`
-	IssueID     sql.NullInt64 `json:"issue_id"`
-	WorkspaceID sql.NullInt64 `json:"workspace_id"`
-	TaskType    string        `json:"task_type"`
-	Title       string        `json:"title"`
-	Status      string        `json:"status"`
-	Source      string        `json:"source"`
-	SourceRef   string        `json:"source_ref"`
-	CreatedBy   sql.NullInt64 `json:"created_by"`
-	BotRunID    sql.NullInt64 `json:"bot_run_id"`
-	Metadata    string        `json:"metadata"`
+	BotID          int64         `json:"bot_id"`
+	OwnerType      string        `json:"owner_type"`
+	OwnerID        int64         `json:"owner_id"`
+	ProjectID      sql.NullInt64 `json:"project_id"`
+	IssueID        sql.NullInt64 `json:"issue_id"`
+	WorkspaceID    sql.NullInt64 `json:"workspace_id"`
+	WorkspaceOwned int64         `json:"workspace_owned"`
+	TaskType       string        `json:"task_type"`
+	Title          string        `json:"title"`
+	Status         string        `json:"status"`
+	Source         string        `json:"source"`
+	SourceRef      string        `json:"source_ref"`
+	CreatedBy      sql.NullInt64 `json:"created_by"`
+	BotRunID       sql.NullInt64 `json:"bot_run_id"`
+	Metadata       string        `json:"metadata"`
 }
 
 func (q *Queries) CreateBotTask(ctx context.Context, arg CreateBotTaskParams) (BotTask, error) {
@@ -201,6 +203,7 @@ func (q *Queries) CreateBotTask(ctx context.Context, arg CreateBotTaskParams) (B
 		arg.ProjectID,
 		arg.IssueID,
 		arg.WorkspaceID,
+		arg.WorkspaceOwned,
 		arg.TaskType,
 		arg.Title,
 		arg.Status,
@@ -219,6 +222,7 @@ func (q *Queries) CreateBotTask(ctx context.Context, arg CreateBotTaskParams) (B
 		&i.ProjectID,
 		&i.IssueID,
 		&i.WorkspaceID,
+		&i.WorkspaceOwned,
 		&i.TaskType,
 		&i.Title,
 		&i.Status,
@@ -592,7 +596,7 @@ func (q *Queries) GetBotRunForOwner(ctx context.Context, arg GetBotRunForOwnerPa
 }
 
 const getBotTask = `-- name: GetBotTask :one
-SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at FROM bot_tasks WHERE id = ?
+SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at FROM bot_tasks WHERE id = ?
 `
 
 func (q *Queries) GetBotTask(ctx context.Context, id int64) (BotTask, error) {
@@ -606,6 +610,7 @@ func (q *Queries) GetBotTask(ctx context.Context, id int64) (BotTask, error) {
 		&i.ProjectID,
 		&i.IssueID,
 		&i.WorkspaceID,
+		&i.WorkspaceOwned,
 		&i.TaskType,
 		&i.Title,
 		&i.Status,
@@ -623,7 +628,7 @@ func (q *Queries) GetBotTask(ctx context.Context, id int64) (BotTask, error) {
 }
 
 const getBotTaskByWorkspace = `-- name: GetBotTaskByWorkspace :one
-SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at FROM bot_tasks WHERE workspace_id = ?
+SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at FROM bot_tasks WHERE workspace_id = ?
 `
 
 func (q *Queries) GetBotTaskByWorkspace(ctx context.Context, workspaceID sql.NullInt64) (BotTask, error) {
@@ -637,6 +642,7 @@ func (q *Queries) GetBotTaskByWorkspace(ctx context.Context, workspaceID sql.Nul
 		&i.ProjectID,
 		&i.IssueID,
 		&i.WorkspaceID,
+		&i.WorkspaceOwned,
 		&i.TaskType,
 		&i.Title,
 		&i.Status,
@@ -654,7 +660,7 @@ func (q *Queries) GetBotTaskByWorkspace(ctx context.Context, workspaceID sql.Nul
 }
 
 const getBotTaskForOwner = `-- name: GetBotTaskForOwner :one
-SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at FROM bot_tasks WHERE id = ? AND owner_type = ? AND owner_id = ?
+SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at FROM bot_tasks WHERE id = ? AND owner_type = ? AND owner_id = ?
 `
 
 type GetBotTaskForOwnerParams struct {
@@ -674,6 +680,7 @@ func (q *Queries) GetBotTaskForOwner(ctx context.Context, arg GetBotTaskForOwner
 		&i.ProjectID,
 		&i.IssueID,
 		&i.WorkspaceID,
+		&i.WorkspaceOwned,
 		&i.TaskType,
 		&i.Title,
 		&i.Status,
@@ -939,7 +946,7 @@ func (q *Queries) ListBotRunsByBotAndTask(ctx context.Context, arg ListBotRunsBy
 }
 
 const listBotTasksByBot = `-- name: ListBotTasksByBot :many
-SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at FROM bot_tasks
+SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at FROM bot_tasks
 WHERE bot_id = ?
 ORDER BY last_activity_at DESC, id DESC
 `
@@ -961,6 +968,7 @@ func (q *Queries) ListBotTasksByBot(ctx context.Context, botID int64) ([]BotTask
 			&i.ProjectID,
 			&i.IssueID,
 			&i.WorkspaceID,
+			&i.WorkspaceOwned,
 			&i.TaskType,
 			&i.Title,
 			&i.Status,
@@ -988,7 +996,7 @@ func (q *Queries) ListBotTasksByBot(ctx context.Context, botID int64) ([]BotTask
 }
 
 const listBotTasksByBotForOwner = `-- name: ListBotTasksByBotForOwner :many
-SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at FROM bot_tasks
+SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at FROM bot_tasks
 WHERE bot_id = ? AND owner_type = ? AND owner_id = ?
 ORDER BY last_activity_at DESC, id DESC
 `
@@ -1016,6 +1024,7 @@ func (q *Queries) ListBotTasksByBotForOwner(ctx context.Context, arg ListBotTask
 			&i.ProjectID,
 			&i.IssueID,
 			&i.WorkspaceID,
+			&i.WorkspaceOwned,
 			&i.TaskType,
 			&i.Title,
 			&i.Status,
@@ -1043,7 +1052,7 @@ func (q *Queries) ListBotTasksByBotForOwner(ctx context.Context, arg ListBotTask
 }
 
 const listBotTasksByProject = `-- name: ListBotTasksByProject :many
-SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at FROM bot_tasks
+SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at FROM bot_tasks
 WHERE project_id = ?
 ORDER BY last_activity_at DESC, id DESC
 `
@@ -1065,6 +1074,7 @@ func (q *Queries) ListBotTasksByProject(ctx context.Context, projectID sql.NullI
 			&i.ProjectID,
 			&i.IssueID,
 			&i.WorkspaceID,
+			&i.WorkspaceOwned,
 			&i.TaskType,
 			&i.Title,
 			&i.Status,
@@ -1205,7 +1215,7 @@ UPDATE bot_tasks
 SET status = ?, archived_at = NULL,
     last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
+RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
 `
 
 type RestoreBotTaskParams struct {
@@ -1224,6 +1234,7 @@ func (q *Queries) RestoreBotTask(ctx context.Context, arg RestoreBotTaskParams) 
 		&i.ProjectID,
 		&i.IssueID,
 		&i.WorkspaceID,
+		&i.WorkspaceOwned,
 		&i.TaskType,
 		&i.Title,
 		&i.Status,
@@ -1258,7 +1269,7 @@ const setBotTaskRun = `-- name: SetBotTaskRun :one
 UPDATE bot_tasks
 SET bot_run_id = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
+RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
 `
 
 type SetBotTaskRunParams struct {
@@ -1277,6 +1288,7 @@ func (q *Queries) SetBotTaskRun(ctx context.Context, arg SetBotTaskRunParams) (B
 		&i.ProjectID,
 		&i.IssueID,
 		&i.WorkspaceID,
+		&i.WorkspaceOwned,
 		&i.TaskType,
 		&i.Title,
 		&i.Status,
@@ -1295,18 +1307,20 @@ func (q *Queries) SetBotTaskRun(ctx context.Context, arg SetBotTaskRunParams) (B
 
 const setBotTaskWorkspace = `-- name: SetBotTaskWorkspace :one
 UPDATE bot_tasks
-SET workspace_id = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+SET workspace_id = ?, workspace_owned = ?,
+    last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
+RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
 `
 
 type SetBotTaskWorkspaceParams struct {
-	WorkspaceID sql.NullInt64 `json:"workspace_id"`
-	ID          int64         `json:"id"`
+	WorkspaceID    sql.NullInt64 `json:"workspace_id"`
+	WorkspaceOwned int64         `json:"workspace_owned"`
+	ID             int64         `json:"id"`
 }
 
 func (q *Queries) SetBotTaskWorkspace(ctx context.Context, arg SetBotTaskWorkspaceParams) (BotTask, error) {
-	row := q.db.QueryRowContext(ctx, setBotTaskWorkspace, arg.WorkspaceID, arg.ID)
+	row := q.db.QueryRowContext(ctx, setBotTaskWorkspace, arg.WorkspaceID, arg.WorkspaceOwned, arg.ID)
 	var i BotTask
 	err := row.Scan(
 		&i.ID,
@@ -1316,6 +1330,7 @@ func (q *Queries) SetBotTaskWorkspace(ctx context.Context, arg SetBotTaskWorkspa
 		&i.ProjectID,
 		&i.IssueID,
 		&i.WorkspaceID,
+		&i.WorkspaceOwned,
 		&i.TaskType,
 		&i.Title,
 		&i.Status,
@@ -1575,7 +1590,7 @@ UPDATE bot_tasks
 SET title = ?, project_id = ?, issue_id = ?, metadata = ?,
     last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
+RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
 `
 
 type UpdateBotTaskParams struct {
@@ -1603,6 +1618,7 @@ func (q *Queries) UpdateBotTask(ctx context.Context, arg UpdateBotTaskParams) (B
 		&i.ProjectID,
 		&i.IssueID,
 		&i.WorkspaceID,
+		&i.WorkspaceOwned,
 		&i.TaskType,
 		&i.Title,
 		&i.Status,
@@ -1623,7 +1639,7 @@ const updateBotTaskStatus = `-- name: UpdateBotTaskStatus :one
 UPDATE bot_tasks
 SET status = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
+RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
 `
 
 type UpdateBotTaskStatusParams struct {
@@ -1642,6 +1658,7 @@ func (q *Queries) UpdateBotTaskStatus(ctx context.Context, arg UpdateBotTaskStat
 		&i.ProjectID,
 		&i.IssueID,
 		&i.WorkspaceID,
+		&i.WorkspaceOwned,
 		&i.TaskType,
 		&i.Title,
 		&i.Status,
@@ -1662,7 +1679,7 @@ const updateBotTaskStatusIfActive = `-- name: UpdateBotTaskStatusIfActive :one
 UPDATE bot_tasks
 SET status = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 WHERE id = ? AND status NOT IN ('cancelled', 'archived')
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
+RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, metadata, created_at, updated_at
 `
 
 type UpdateBotTaskStatusIfActiveParams struct {
@@ -1681,6 +1698,7 @@ func (q *Queries) UpdateBotTaskStatusIfActive(ctx context.Context, arg UpdateBot
 		&i.ProjectID,
 		&i.IssueID,
 		&i.WorkspaceID,
+		&i.WorkspaceOwned,
 		&i.TaskType,
 		&i.Title,
 		&i.Status,

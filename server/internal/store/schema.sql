@@ -2558,6 +2558,7 @@ CREATE TABLE IF NOT EXISTS bot_tasks (
     project_id       INTEGER DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
     issue_id         INTEGER DEFAULT NULL REFERENCES issues(id) ON DELETE SET NULL,
     workspace_id     INTEGER UNIQUE REFERENCES workspaces(id) ON DELETE SET NULL,
+    workspace_owned  INTEGER NOT NULL DEFAULT 0,
     task_type        TEXT NOT NULL DEFAULT 'agent' CHECK (task_type IN ('agent','terminal')),
     title            TEXT NOT NULL DEFAULT '',
     status           TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','waiting_human','done','failed','cancelled','archived')),

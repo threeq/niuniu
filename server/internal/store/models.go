@@ -459,6 +459,7 @@ type BotTask struct {
 	ProjectID      sql.NullInt64 `json:"project_id"`
 	IssueID        sql.NullInt64 `json:"issue_id"`
 	WorkspaceID    sql.NullInt64 `json:"workspace_id"`
+	WorkspaceOwned int64         `json:"workspace_owned"`
 	TaskType       string        `json:"task_type"`
 	Title          string        `json:"title"`
 	Status         string        `json:"status"`
