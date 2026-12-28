@@ -192,6 +192,11 @@ IM 接入已收敛为 Bot 第一公民：**渠道连接归 Owner，会话绑定�
 - 双 schema：`server/internal/store/schema.sql` 与 `schema_postgres.sql` 必须同步；`make schema-diff` 必须输出 `OK: no table-level drift detected between SQLite and PostgreSQL schemas`。
 - 升级迁移测试：`server/internal/store/bot_schema_test.go`（SQLite 预 Bot 数据库升级后表、索引、触发器、约束与旧数据保留）。
 - PostgreSQL 验证：`server/internal/store/bot_schema_pg_test.go` 提供静态契约检查（双 schema 一致性、Bot 表/约束/延迟 FK/审计触发器、Ops 表已移除）与真实 PG 约束集成测试（需要 Docker 或 `NIUNIU_TEST_PG_DSN`，否则自动跳过）。
+- **历史委派任务 delegated 回填（任务 #47）**：服务启动 `store.Migrate` → `migrateBotTaskIMOriginDelegated`（`schema_migrations` 标记 `bot_task_im_origin_delegated_backfill_v1`，SQLite / PostgreSQL 通用，一次性幂等）。
+  - 扫描 `bot_tasks.metadata` 含 `im_origin` 的任务，保留其余 metadata 与 `im_origin` 原有字段（含 `external_message_id` 等旧字段及未知字段）；仅当任务来源为 Bot 主对话委派（`source_ref` 为 `workspace:<id>` 且等于该任务所属 Bot 的 `main_workspace_id`；`source_ref` 为空时可依据 metadata 中的 `source_ref`/`workspace_ref`/`main_workspace_id`/`source_workspace_id` 等工作区证据判定，非空但非主对话的 `source_ref` 如 `im:...` 一律不标记）且 `im_origin.delegated` 不为 true 时，写入 `im_origin.delegated=true` 与 `im_origin.main_workspace_id=<id>`。
+  - 直接 IM task 绑定任务、其他 workspace 来源任务、无 `im_origin` 的普通任务、缺少主工作区的 Bot 任务均保持原样；已是 `delegated` 的任务跳过；已完成/已取消的历史任务仅补标记、不发送/重发任何消息，不修改 run 输出或删除数据；重复启动无副作用。
+  - 升级时仍处于 `running` / `waiting_human` 的旧委派任务，回填后其后续结果/失败自动走 §2.7.5 的委派路径（回传主对话统一回复，不再直接推 IM）。
+
 - 迁移注意：迁移新增列的索引写在 `migrate.go`，不要写入 schema 文件；所有 SQL 注释使用 ASCII。
 
 ## 6. 验证命令
@@ -210,7 +215,7 @@ cd server/web && pnpm lint && pnpm build
 - 全链路：`server/internal/api/bot_full_chain_e2e_test.go`（Bot → 主对话 → 多项目 → Agent/Terminal 任务 → 记忆 → 自进化与回滚 → 自动化 → IM → Connector/Skill → 审计与 Kill switch）。
 - 安全回归：`server/internal/api/bot_security_regression_e2e_test.go`、`server/internal/service/bot_security_logging_test.go`。
 - IM 收敛验收（#22–#28）：
-  - 数据模型/迁移：`server/internal/store/bot_first_migration_test.go`、`server/internal/store/imbot_convergence_migration_test.go`、`server/internal/store/bot_first_schema_test.go`、`server/internal/store/bot_observe_schema_test.go`（双库 `make schema-diff`）。
+  - 数据模型/迁移：`server/internal/store/bot_first_migration_test.go`、`server/internal/store/imbot_convergence_migration_test.go`、`server/internal/store/bot_first_schema_test.go`、`server/internal/store/bot_observe_schema_test.go`、`server/internal/store/migrate_bot_task_delegated_test.go`（历史委派任务回填，双库，`make schema-diff`）。
   - 入站路由/多 Bot 群/白名单/pending：`server/internal/service/imbot_convergence_e2e_test.go`、`server/internal/service/imbot_bot_first_test.go`、`server/internal/api/bot_first_im_e2e_test.go`。
   - observe 模式/平台降级/旧能力收拢：`server/internal/service/bot_observe_test.go`、`server/internal/api/bot_observe_e2e_test.go`。
   - 结果回传/reply_policy/主对话定点/委派子任务回传/出站队列：`server/internal/service/imbot_transfer_test.go`。
