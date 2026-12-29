@@ -121,6 +121,8 @@ type BotTaskResponse struct {
 	Contract       json.RawMessage        `json:"contract,omitempty"`
 	Result         json.RawMessage        `json:"result,omitempty"`
 	LatestProgress *BotTaskMessageSummary `json:"latest_progress,omitempty"`
+	AutoStart      bool                   `json:"auto_start"`
+	ParentTaskID   *int64                 `json:"parent_task_id,omitempty"`
 	CreatedAt      time.Time              `json:"created_at"`
 	UpdatedAt      time.Time              `json:"updated_at"`
 }
@@ -233,6 +235,8 @@ func toBotTaskResponse(t store.BotTask) BotTaskResponse {
 		Metadata:       rawJSONOrEmpty(t.Metadata),
 		Contract:       taskContractRaw(t.Metadata),
 		Result:         service.TaskResultFromMetadata(t.Metadata),
+		AutoStart:      t.AutoStart != 0,
+		ParentTaskID:   nullableInt64(t.ParentTaskID),
 		CreatedAt:      t.CreatedAt,
 		UpdatedAt:      t.UpdatedAt,
 	}
@@ -579,6 +583,24 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusConflict, "BOT_TASK_ARCHIVED", err.Error())
 	case errors.Is(err, service.ErrBotTaskStartUnavailable):
 		RespondError(c, http.StatusServiceUnavailable, "BOT_TASK_START_UNAVAILABLE", err.Error())
+	case errors.Is(err, service.ErrBotTaskDependencySelf):
+		RespondError(c, http.StatusBadRequest, "BOT_TASK_DEPENDENCY_SELF", err.Error())
+	case errors.Is(err, service.ErrBotTaskDependencyNotFound):
+		RespondError(c, http.StatusNotFound, "BOT_TASK_DEPENDENCY_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrBotTaskDependencyCrossBot):
+		RespondError(c, http.StatusForbidden, "BOT_TASK_DEPENDENCY_CROSS_BOT", err.Error())
+	case errors.Is(err, service.ErrBotTaskDependencyCycle):
+		RespondError(c, http.StatusConflict, "BOT_TASK_DEPENDENCY_CYCLE", err.Error())
+	case errors.Is(err, service.ErrBotTaskDependencyTooMany):
+		RespondError(c, http.StatusBadRequest, "BOT_TASK_DEPENDENCY_TOO_MANY", err.Error())
+	case errors.Is(err, service.ErrBotTaskDependencyLocked):
+		RespondError(c, http.StatusConflict, "BOT_TASK_DEPENDENCY_LOCKED", err.Error())
+	case errors.Is(err, service.ErrBotTaskInvalidOnFailure):
+		RespondError(c, http.StatusBadRequest, "BOT_TASK_INVALID_ON_FAILURE", err.Error())
+	case errors.Is(err, service.ErrBotTaskDependenciesUnsatisfied):
+		RespondError(c, http.StatusConflict, "BOT_TASK_DEPENDENCIES_UNSATISFIED", err.Error())
+	case errors.Is(err, service.ErrBotTaskNotRetryable):
+		RespondError(c, http.StatusConflict, "BOT_TASK_NOT_RETRYABLE", err.Error())
 	case errors.Is(err, service.ErrBotTaskMessageEmpty):
 		RespondError(c, http.StatusBadRequest, "BOT_TASK_MESSAGE_EMPTY", err.Error())
 	case errors.Is(err, service.ErrBotTaskMessageTooLong):
@@ -1018,6 +1040,8 @@ type createBotTaskRequest struct {
 	Acceptance   service.BotTaskStringList `json:"acceptance"`
 	Artifacts    service.BotTaskStringList `json:"artifacts"`
 	ParentTaskID *int64                    `json:"parent_task_id"`
+	DependsOn    []int64                   `json:"depends_on"`
+	AutoStart    *bool                     `json:"auto_start"`
 	// Host paths are never accepted for task workspaces. Terminal tasks are
 	// either provisioned in an owner-controlled workspace (project worktree or
 	// Bot sandbox) or linked by workspace_id to an already validated workspace.
@@ -1109,6 +1133,8 @@ func (h *BotHandler) CreateTask(c *gin.Context) {
 		Acceptance:            req.Acceptance,
 		Artifacts:             req.Artifacts,
 		ParentTaskID:          req.ParentTaskID,
+		DependsOn:             req.DependsOn,
+		AutoStart:             req.AutoStart,
 	})
 	if err != nil {
 		writeBotError(c, err)

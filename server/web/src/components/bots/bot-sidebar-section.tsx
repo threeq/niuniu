@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Circle,
   CircleDashed,
+  CircleSlash,
   Clock,
   House,
   Loader2,
@@ -347,6 +348,9 @@ function BotTaskStatusIcon({ status }: { status: string }) {
     case 'waiting_human':
       icon = <Clock className="h-3 w-3 shrink-0 text-warning" aria-hidden="true" />;
       break;
+    case 'blocked':
+      icon = <CircleSlash className="h-3 w-3 shrink-0 text-warning" aria-hidden="true" />;
+      break;
     case 'failed':
       icon = <XCircle className="h-3 w-3 shrink-0 text-destructive-text" aria-hidden="true" />;
       break;
@@ -441,7 +445,11 @@ function BotSidebarItem({
   const isMainActive = currentPathname === `/bots/${bot.id}`;
   const totalTasks = (tasks ?? []).filter((task) => task.status !== 'archived').length;
   const activeTaskCount = (tasks ?? []).filter(
-    (task) => task.status === 'queued' || task.status === 'running' || task.status === 'waiting_human',
+    (task) =>
+      task.status === 'queued' ||
+      task.status === 'running' ||
+      task.status === 'waiting_human' ||
+      task.status === 'blocked',
   ).length;
   const subtitle =
     bot.status !== 'active'

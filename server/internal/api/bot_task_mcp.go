@@ -29,6 +29,8 @@ type mcpBotCreateTaskRequest struct {
 	Acceptance        service.BotTaskStringList `json:"acceptance"`
 	Artifacts         service.BotTaskStringList `json:"artifacts"`
 	ParentTaskID      *int64                    `json:"parent_task_id"`
+	DependsOn         []int64                   `json:"depends_on"`
+	AutoStart         *bool                     `json:"auto_start"`
 }
 
 func mcpWorkspaceMatchesToken(c *gin.Context, wsID int64) bool {
@@ -136,6 +138,8 @@ func (h *BotHandler) MCPBotCreateTask(c *gin.Context) {
 		Acceptance:        req.Acceptance,
 		Artifacts:         req.Artifacts,
 		ParentTaskID:      req.ParentTaskID,
+		DependsOn:         req.DependsOn,
+		AutoStart:         req.AutoStart,
 	})
 	if err != nil {
 		writeBotError(c, err)

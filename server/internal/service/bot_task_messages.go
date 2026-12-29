@@ -1159,6 +1159,10 @@ func (s *BotService) ReportTaskResult(ctx context.Context, workspaceID int64, in
 	s.auditTaskMessage(ctx, bot, task, "task", BotTaskMessageKindResult, BotAuditOutcomeAllowed, "", map[string]any{
 		"message_id": msg.MessageID.String, "status": status,
 	})
+	if terminal {
+		// A tool-reported terminal result is a DAG terminal outcome too.
+		s.reconcileTaskDependentsBestEffort(ctx, owner, bot, task.ID)
+	}
 	return msg, nil
 }
 

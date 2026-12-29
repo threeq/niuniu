@@ -28,6 +28,7 @@ export const BOT_TASK_STATUS_FILTERS: readonly BotTaskStatusFilter[] = [
   'queued',
   'running',
   'waiting_human',
+  'blocked',
   'done',
   'failed',
   'cancelled',
@@ -63,6 +64,7 @@ export function botTaskStatusBadgeClass(status: string): string {
     case 'running':
       return 'bg-info/15 text-info';
     case 'waiting_human':
+    case 'blocked':
       return 'bg-warning/15 text-warning';
     case 'done':
       return 'bg-success/15 text-success';

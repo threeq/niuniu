@@ -28,6 +28,14 @@ func (s *BotService) StartTaskAutomation(ctx context.Context, bus *event.Bus) {
 			if bus != nil {
 				ch = bus.Subscribe()
 			}
+			// Restart recovery: reconcile persisted DAG state immediately so
+			// ready tasks and blocked dependents are resumed without waiting for
+			// the first ticker tick.
+			c0, cancel0 := context.WithTimeout(context.Background(), 30*time.Second)
+			if _, err := s.ReconcileBotTaskDAG(c0); err != nil {
+				slog.Warn("bot task manager: startup DAG reconcile failed", "error", err)
+			}
+			cancel0()
 			ticker := time.NewTicker(5 * time.Second)
 			defer ticker.Stop()
 			for {
@@ -60,65 +68,16 @@ func (s *BotService) StartTaskAutomation(ctx context.Context, bus *event.Bus) {
 	})
 }
 
-// AutoStartQueuedAgentTasks starts queued Agent tasks created by Bot or
-// automation sources (workspace present, Bot active). It returns how many
-// tasks were started.
+// AutoStartQueuedAgentTasks reconciles the Bot task DAG and starts up to the
+// concurrency limit of ready auto-start Agent tasks. It returns how many tasks
+// were started. Retained as the entry point for existing callers/tests; the
+// full DAG scheduler is ReconcileBotTaskDAG.
 func (s *BotService) AutoStartQueuedAgentTasks(ctx context.Context) (int, error) {
-	if s.deliverer == nil || s.db == nil {
-		return 0, nil
-	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT t.id, t.bot_id, t.owner_type, t.owner_id
-		FROM bot_tasks t
-		JOIN bots b ON b.id = t.bot_id
-		WHERE t.task_type = ?
-		  AND t.status = ?
-		  AND t.workspace_id IS NOT NULL
-		  AND t.source IN (?, ?)
-		  AND b.status = ?
-		ORDER BY t.created_at ASC
-		LIMIT 10`,
-		BotTaskTypeAgent, BotTaskStatusQueued, BotTaskSourceBot, BotTaskSourceAutomation, BotStatusActive)
+	res, err := s.ReconcileBotTaskDAG(ctx)
 	if err != nil {
-		return 0, err
+		return res.Started, err
 	}
-	type candidate struct {
-		taskID, botID int64
-		ownerType     string
-		ownerID       int64
-	}
-	var candidates []candidate
-	for rows.Next() {
-		var c candidate
-		if err := rows.Scan(&c.taskID, &c.botID, &c.ownerType, &c.ownerID); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		candidates = append(candidates, c)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return 0, err
-	}
-	rows.Close()
-
-	started := 0
-	for _, c := range candidates {
-		_, _, serr := s.StartBotTask(ctx, OwnerRef{Type: c.ownerType, ID: c.ownerID}, c.botID, c.taskID)
-		switch {
-		case serr == nil:
-			started++
-		case errors.Is(serr, ErrBotTaskAlreadyRunning),
-			errors.Is(serr, ErrBotKillSwitchEnabled),
-			errors.Is(serr, ErrBotPolicyBotInactive),
-			errors.Is(serr, ErrBotTaskArchived):
-			// Expected races/policy blocks — not errors worth logging.
-		default:
-			slog.Warn("bot task manager: auto-start task failed",
-				"task_id", c.taskID, "bot_id", c.botID, "error", serr)
-		}
-	}
-	return started, nil
+	return res.Started, nil
 }
 
 // HandleTaskAgentOutcome writes an agent turn completion/failure back to the
@@ -255,5 +214,10 @@ func (s *BotService) HandleTaskAgentOutcome(ctx context.Context, ev event.Output
 				slog.Warn("bot task manager: deliver result to main failed", "task_id", task.ID, "error", derr)
 			}
 		}
+	}
+	if berr == nil {
+		// Terminal outcome may unblock (done / continue) or block (failed with
+		// on_failure=block) downstream DAG tasks.
+		s.reconcileTaskDependentsBestEffort(ctx, OwnerRef{Type: task.OwnerType, ID: task.OwnerID}, bot, task.ID)
 	}
 }

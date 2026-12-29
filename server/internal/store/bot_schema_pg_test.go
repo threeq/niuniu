@@ -20,6 +20,7 @@ var botSchemaTables = []string{
 	"bot_tasks",
 	"bot_runs",
 	"bot_task_messages",
+	"bot_task_dependencies",
 	"bot_automations",
 	"bot_automation_runs",
 	"bot_workflow_runs",

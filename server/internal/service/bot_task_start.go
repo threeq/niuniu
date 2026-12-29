@@ -31,6 +31,31 @@ func (s *BotService) StartBotTask(ctx context.Context, owner OwnerRef, botID, ta
 	if task.Status == BotTaskStatusArchived {
 		return store.BotTask{}, store.BotRun{}, ErrBotTaskArchived
 	}
+	// DAG guard (task #54): never start a task whose dependencies are not yet
+	// satisfied. A queued task is parked in blocked until the scheduler (or a
+	// dependency update/retry) makes it ready.
+	if task.TaskType == BotTaskTypeAgent {
+		deps, derr := s.q.ListBotTaskDependenciesByTask(ctx, taskID)
+		if derr != nil {
+			return store.BotTask{}, store.BotRun{}, derr
+		}
+		if len(deps) > 0 {
+			allTasks, terr := s.q.ListBotTasksByBot(ctx, bot.ID)
+			if terr != nil {
+				return store.BotTask{}, store.BotRun{}, terr
+			}
+			state := evaluateTaskDependencies(deps, taskStatusMap(allTasks))
+			if !state.Satisfied {
+				if task.Status == BotTaskStatusQueued {
+					if updated, changed, uerr := s.transitionTaskStatusIfIn(ctx, task, []string{BotTaskStatusQueued, BotTaskStatusBlocked}, BotTaskStatusBlocked); uerr == nil && changed {
+						s.recordTaskStatusMessage(ctx, updated, BotTaskStatusQueued, BotTaskStatusBlocked, 0)
+						task = updated
+					}
+				}
+				return task, store.BotRun{}, ErrBotTaskDependenciesUnsatisfied
+			}
+		}
+	}
 	if !task.WorkspaceID.Valid {
 		return store.BotTask{}, store.BotRun{}, ErrBotInvalidWorkspace
 	}

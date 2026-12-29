@@ -10,8 +10,10 @@ import (
 
 func TestMigrateBotTaskCancelledStatus_ExistingDB(t *testing.T) {
 	const (
-		oldEnum = "('queued','running','waiting_human','done','failed','archived')"
-		newEnum = "('queued','running','waiting_human','done','failed','cancelled','archived')"
+		// Current schema enum (includes 'blocked' from task #54) downgraded to
+		// a legacy enum that lacks 'cancelled' (and 'blocked').
+		currentEnum = "('queued','running','waiting_human','blocked','done','failed','cancelled','archived')"
+		oldEnum     = "('queued','running','waiting_human','done','failed','archived')"
 	)
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -21,7 +23,7 @@ func TestMigrateBotTaskCancelledStatus_ExistingDB(t *testing.T) {
 	Driver = "sqlite"
 
 	// Simulate a legacy database whose bot_tasks.status CHECK lacks 'cancelled'.
-	legacySchema := strings.Replace(Schema, newEnum, oldEnum, 1)
+	legacySchema := strings.Replace(Schema, currentEnum, oldEnum, 1)
 	if legacySchema == Schema {
 		t.Fatal("test setup: could not downgrade bot_tasks status CHECK in schema")
 	}

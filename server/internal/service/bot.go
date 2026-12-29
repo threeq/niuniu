@@ -28,6 +28,7 @@ const (
 	BotTaskStatusQueued       = "queued"
 	BotTaskStatusRunning      = "running"
 	BotTaskStatusWaitingHuman = "waiting_human"
+	BotTaskStatusBlocked      = "blocked"
 	BotTaskStatusDone         = "done"
 	BotTaskStatusFailed       = "failed"
 	BotTaskStatusCancelled    = "cancelled"
@@ -150,6 +151,9 @@ type BotService struct {
 
 	taskStartMu  sync.Mutex
 	taskAutoOnce sync.Once
+
+	taskMaxConcurrentPerBot   int
+	taskMaxConcurrentPerOwner int
 
 	taskMsgMu   sync.Mutex
 	taskMsgHits map[string][]time.Time
@@ -501,7 +505,7 @@ func IsValidBotTaskType(s string) bool {
 
 func IsValidBotTaskStatus(s string) bool {
 	switch s {
-	case BotTaskStatusQueued, BotTaskStatusRunning, BotTaskStatusWaitingHuman,
+	case BotTaskStatusQueued, BotTaskStatusRunning, BotTaskStatusWaitingHuman, BotTaskStatusBlocked,
 		BotTaskStatusDone, BotTaskStatusFailed, BotTaskStatusCancelled, BotTaskStatusArchived:
 		return true
 	}
@@ -1135,6 +1139,9 @@ func (s *BotService) DeleteBot(ctx context.Context, owner OwnerRef, id int64) er
 	if _, derr := s.db.ExecContext(ctx, `DELETE FROM bot_task_messages WHERE bot_id = ?`, id); derr != nil {
 		return derr
 	}
+	if _, derr := s.db.ExecContext(ctx, `DELETE FROM bot_task_dependencies WHERE bot_id = ?`, id); derr != nil {
+		return derr
+	}
 	if _, derr := s.db.ExecContext(ctx, `DELETE FROM bot_runs WHERE bot_id = ?`, id); derr != nil {
 		return derr
 	}
@@ -1413,6 +1420,14 @@ type CreateBotTaskInput struct {
 	Acceptance   BotTaskStringList
 	Artifacts    BotTaskStringList
 	ParentTaskID *int64
+
+	// DAG scheduling fields (task #54). DependsOn lists upstream tasks that
+	// must finish before this task may run (same Bot/Owner only). AutoStart
+	// controls whether the scheduler may start the task once dependencies are
+	// satisfied; nil defaults to true for Bot/automation Agent tasks and false
+	// otherwise (manual UI tasks stay manual).
+	DependsOn []int64
+	AutoStart *bool
 }
 
 func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (store.BotTask, error) {
@@ -1453,6 +1468,35 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	metadata, err = s.applyTaskContractToMetadata(ctx, in, bot, metadata)
 	if err != nil {
 		return store.BotTask{}, err
+	}
+	// Validate DAG parent/dependencies before provisioning a workspace so a bad
+	// graph never leaves orphan resources behind.
+	var parentTaskID sql.NullInt64
+	if in.ParentTaskID != nil && *in.ParentTaskID > 0 {
+		if err := s.validateTaskContractParent(ctx, in.Owner, bot.ID, in.ParentTaskID); err != nil {
+			return store.BotTask{}, err
+		}
+		parentTaskID = sql.NullInt64{Int64: *in.ParentTaskID, Valid: true}
+	} else if contract := TaskContractFromMetadata(metadata); contract != nil && contract.ParentTaskID != nil && *contract.ParentTaskID > 0 {
+		parentTaskID = sql.NullInt64{Int64: *contract.ParentTaskID, Valid: true}
+	}
+	dependsOn, err := s.normalizeAndValidateNewDependencies(ctx, in.Owner, bot.ID, in.DependsOn)
+	if err != nil {
+		return store.BotTask{}, err
+	}
+	autoStart := int64(0)
+	if taskType == BotTaskTypeAgent {
+		if in.AutoStart != nil {
+			if *in.AutoStart {
+				autoStart = 1
+			}
+		} else if source == BotTaskSourceBot || source == BotTaskSourceAutomation {
+			autoStart = 1
+		}
+	}
+	initialStatus := BotTaskStatusQueued
+	if len(dependsOn) > 0 {
+		initialStatus = BotTaskStatusBlocked
 	}
 	// A task created from a Bot main conversation that was started by an IM
 	// message inherits that turn's server-recorded origin (and reply policy
@@ -1585,11 +1629,13 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		WorkspaceOwned: workspaceOwned,
 		TaskType:       taskType,
 		Title:          title,
-		Status:         BotTaskStatusQueued,
+		Status:         initialStatus,
 		Source:         source,
 		SourceRef:      in.SourceRef,
 		CreatedBy:      createdBy,
 		BotRunID:       botRunID,
+		AutoStart:      autoStart,
+		ParentTaskID:   parentTaskID,
 		Metadata:       metadata,
 	})
 	if err != nil {
@@ -1604,6 +1650,17 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	actor := BotAssetActorOwner
 	if source == BotTaskSourceBot || source == BotTaskSourceAutomation {
 		actor = BotAssetActorBot
+	}
+	if len(dependsOn) > 0 {
+		if derr := s.insertTaskDependencies(ctx, task, dependsOn, BotTaskDepOnFailureBlock, "bot"); derr != nil {
+			// Roll back the freshly created task + workspace so a failed
+			// dependency write never leaves an untracked task behind.
+			_ = s.q.DeleteBotTask(ctx, task.ID)
+			if createdWorkspaceID > 0 && s.workspaces != nil {
+				_ = s.workspaces.Delete(context.Background(), createdWorkspaceID)
+			}
+			return store.BotTask{}, derr
+		}
 	}
 	if task.WorkspaceID.Valid {
 		provenanceSource := BotAssetSourceFromTaskSource(task.Source, task.SourceRef, task.Metadata)
@@ -1808,6 +1865,7 @@ type UpdateBotTaskInput struct {
 	IssueID   *int64
 	Status    *string
 	Metadata  *string
+	AutoStart *bool
 }
 
 func (s *BotService) UpdateBotTask(ctx context.Context, owner OwnerRef, botID, taskID int64, in UpdateBotTaskInput) (store.BotTask, error) {
@@ -1879,6 +1937,16 @@ func (s *BotService) UpdateBotTask(ctx context.Context, owner OwnerRef, botID, t
 	if err != nil {
 		return store.BotTask{}, err
 	}
+	if in.AutoStart != nil && updated.TaskType == BotTaskTypeAgent {
+		val := int64(0)
+		if *in.AutoStart {
+			val = 1
+		}
+		updated, err = qtx.SetBotTaskAutoStart(ctx, store.SetBotTaskAutoStartParams{AutoStart: val, ID: cur.ID})
+		if err != nil {
+			return store.BotTask{}, err
+		}
+	}
 	if in.Status != nil {
 		status := *in.Status
 		switch {
@@ -1930,6 +1998,10 @@ func (s *BotService) UpdateBotTask(ctx context.Context, owner OwnerRef, botID, t
 			}
 		}
 		s.notifyTaskUsage(ctx, updated.ID)
+		// A manual/API terminal status change feeds the DAG scheduler as well.
+		if updated.Status == BotTaskStatusDone || updated.Status == BotTaskStatusFailed || updated.Status == BotTaskStatusCancelled {
+			s.reconcileTaskDependentsBestEffort(ctx, owner, bot, updated.ID)
+		}
 	}
 	return updated, nil
 }
@@ -2070,6 +2142,19 @@ func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, t
 	}
 
 	if err := s.q.DeleteBotTask(ctx, taskID); err != nil {
+		return err
+	}
+	// Mirror the schema FK ON DELETE CASCADE explicitly so dependencies are
+	// removed even on connections with FK enforcement disabled. Removing the
+	// task also drops edges where it was an upstream dependency; any downstream
+	// task waiting on it is reconciled by the scheduler.
+	if err := s.q.DeleteBotTaskDependenciesForTask(ctx, store.DeleteBotTaskDependenciesForTaskParams{
+		TaskID: taskID, DependsOnTaskID: taskID,
+	}); err != nil {
+		return err
+	}
+	// Clear real parent links explicitly for DBs without FK enforcement.
+	if _, err := s.db.ExecContext(ctx, `UPDATE bot_tasks SET parent_task_id = NULL WHERE parent_task_id = ?`, taskID); err != nil {
 		return err
 	}
 	// Mirror the schema FK ON DELETE CASCADE explicitly so task messages are
