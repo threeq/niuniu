@@ -132,6 +132,7 @@ func newBotGroupMCPEnv(t *testing.T) *botGroupMCPEnv {
 	mcpGroup.GET("/workspaces/:id/bot/groups/:groupId/members", handler.MCPBotGroupMembers)
 	mcpGroup.GET("/workspaces/:id/bot/groups/:groupId/messages", handler.MCPBotGroupMessages)
 	mcpGroup.POST("/workspaces/:id/bot/groups/:groupId/messages", handler.MCPBotGroupSend)
+	mcpGroup.POST("/workspaces/:id/bot/groups/:groupId/messages/:messageId/retry", handler.MCPBotGroupRetryDelivery)
 
 	return &botGroupMCPEnv{
 		engine: r, db: db, q: q, botSvc: botSvc, groupSvc: groupSvc, deliverer: deliverer,

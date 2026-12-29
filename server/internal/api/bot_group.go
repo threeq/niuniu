@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -219,6 +220,12 @@ func writeBotGroupError(c *gin.Context, err error) {
 		RespondError(c, http.StatusBadRequest, "BOT_GROUP_SENSITIVE", err.Error())
 	case errors.Is(err, service.ErrBotGroupBotArchived):
 		RespondError(c, http.StatusBadRequest, "BOT_GROUP_BOT_ARCHIVED", err.Error())
+	case errors.Is(err, service.ErrBotGroupBotPaused):
+		RespondError(c, http.StatusConflict, "BOT_GROUP_BOT_PAUSED", err.Error())
+	case errors.Is(err, service.ErrBotGroupDeliveryRetryLimit):
+		RespondError(c, http.StatusTooManyRequests, "BOT_GROUP_RETRY_LIMIT", err.Error())
+	case errors.Is(err, service.ErrBotGroupNothingToRetry):
+		RespondError(c, http.StatusConflict, "BOT_GROUP_NOTHING_TO_RETRY", err.Error())
 	case errors.Is(err, service.ErrBotGroupNameRequired),
 		errors.Is(err, service.ErrBotGroupNameInvalid),
 		errors.Is(err, service.ErrBotGroupDescriptionInvalid),
@@ -599,4 +606,43 @@ func (h *BotGroupHandler) ListMessages(c *gin.Context) {
 		resp = append(resp, toBotGroupMessageResponse(m))
 	}
 	c.JSON(http.StatusOK, resp)
+}
+
+type retryBotGroupDeliveryRequest struct {
+	TargetBotID *int64 `json:"target_bot_id"`
+}
+
+// RetryDelivery re-delivers a persisted group message to its failed/skipped
+// targets. An optional target_bot_id narrows the retry to one target; already
+// delivered targets are never re-delivered.
+func (h *BotGroupHandler) RetryDelivery(c *gin.Context) {
+	owner, uid, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	id, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	messageID, ok := parseBotIDParam(c, "messageId")
+	if !ok {
+		return
+	}
+	var req retryBotGroupDeliveryRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		BadRequest(c, err.Error())
+		return
+	}
+	res, err := h.svc.RetryBotGroupDelivery(c.Request.Context(), service.BotGroupRetryDeliveryInput{
+		Owner:       owner,
+		GroupID:     id,
+		MessageID:   messageID,
+		TargetBotID: req.TargetBotID,
+		ActorUserID: uid,
+	})
+	if err != nil {
+		writeBotGroupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
 }

@@ -1371,6 +1371,23 @@
     "targetLabel": "傳送目標",
     "broadcastOption": "僅記錄（不喚醒 Bot）",
     "messageSent": "訊息已傳送",
+    "deliveryFailed": "投遞失敗",
+    "deliveryTargetFailed": "{{name}}：{{reason}}",
+    "deliveryRetry": "重試投遞",
+    "deliveryRetrying": "重試中…",
+    "deliveryRetrySuccess": "已重新投遞",
+    "deliveryRetryFailed": "重試投遞失敗：{{detail}}",
+    "deliveryRetryCount": "已重試 {{count}} 次",
+    "deliveryReason": {
+      "delivery_failed": "投遞失敗",
+      "target_paused": "目標 Bot 已暫停",
+      "target_archived": "目標 Bot 已歸檔",
+      "target_main_workspace_unavailable": "目標 Bot 主工作區不可用",
+      "target_workspace_lookup_failed": "目標工作區查詢失敗",
+      "target_owner_mismatch": "目標 Bot 不屬於同一 Owner",
+      "deliverer_unavailable": "投遞通道不可用",
+      "workspace_path_missing": "目標工作區路徑缺失"
+    },
     "actionFailed": "操作失敗：{{detail}}"
   },
   "messages": {

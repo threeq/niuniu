@@ -1357,10 +1357,21 @@ export interface BotGroupMessageDelivery {
   reason?: string;
   workspace_id?: number;
   error?: string;
+  retry_count?: number;
+  last_retry_at?: string;
+  at?: string;
 }
 
 export interface BotGroupMessageSendResult extends BotGroupMessage {
   broadcast: boolean;
   to_bot_ids: number[];
   deliveries: BotGroupMessageDelivery[];
+}
+
+export interface BotGroupRetryDeliveryResult {
+  message_id: number;
+  group_id: number;
+  deliveries: BotGroupMessageDelivery[];
+  retried: BotGroupMessageDelivery[];
+  skipped_bot_ids?: number[];
 }

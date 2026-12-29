@@ -1,6 +1,8 @@
 package api
 
 import (
+	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -166,4 +168,40 @@ func (h *BotGroupHandler) MCPBotGroupMessages(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, messages)
+}
+
+type mcpBotGroupRetryRequest struct {
+	TargetBotID *int64 `json:"target_bot_id"`
+}
+
+// MCPBotGroupRetryDelivery POST /mcp/workspaces/:id/bot/groups/:groupId/messages/:messageId/retry
+// Retries delivery of a persisted group message for a member Bot. Bot and
+// Owner are derived from the MCP workspace token.
+func (h *BotGroupHandler) MCPBotGroupRetryDelivery(c *gin.Context) {
+	wsID, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if !mcpWorkspaceMatchesToken(c, wsID) {
+		return
+	}
+	groupID, ok := parsePositiveIDParam(c, "groupId")
+	if !ok {
+		return
+	}
+	messageID, ok := parsePositiveIDParam(c, "messageId")
+	if !ok {
+		return
+	}
+	var req mcpBotGroupRetryRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		BadRequest(c, err.Error())
+		return
+	}
+	_, _, res, err := h.svc.RetryBotGroupDeliveryForWorkspace(c.Request.Context(), wsID, groupID, messageID, req.TargetBotID)
+	if err != nil {
+		writeBotGroupError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
 }

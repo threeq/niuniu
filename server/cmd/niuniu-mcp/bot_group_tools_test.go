@@ -36,6 +36,7 @@ func TestBotGroupTools_RegisteredAndForwarded(t *testing.T) {
 	s, fake := newBotGroupToolsTestServer(t)
 	for _, name := range []string{
 		"bot_group_list", "bot_group_members", "bot_group_send", "bot_group_messages",
+		"bot_group_retry_delivery",
 	} {
 		if s.GetTool(name) == nil {
 			t.Fatalf("tool %q is not registered", name)
@@ -154,5 +155,43 @@ func TestBotGroupTools_RegisteredAndForwarded(t *testing.T) {
 	}
 	if q.Get("limit") != "5" || q.Get("since_id") != "2" || q.Get("before_id") != "9" {
 		t.Fatalf("unexpected query: %s", got.Query)
+	}
+
+	// Retry delivery validates required args and forwards optional target.
+	res = callBotTaskTool(t, s, "bot_group_retry_delivery", map[string]any{"group_id": float64(7)})
+	if !res.IsError {
+		t.Fatalf("bot_group_retry_delivery without message_id should error")
+	}
+	res = callBotTaskTool(t, s, "bot_group_retry_delivery", map[string]any{
+		"group_id": float64(7), "message_id": float64(33), "target_bot_id": float64(3),
+	})
+	if res.IsError {
+		t.Fatalf("bot_group_retry_delivery error: %+v", res.Content)
+	}
+	got = last()
+	if got.Method != http.MethodPost || got.Path != "/mcp/workspaces/42/bot/groups/7/messages/33/retry" {
+		t.Fatalf("retry forwarded to %s %s", got.Method, got.Path)
+	}
+	body = map[string]any{}
+	if err := json.Unmarshal([]byte(got.Body), &body); err != nil {
+		t.Fatalf("decode retry body: %v", err)
+	}
+	if body["target_bot_id"] != float64(3) {
+		t.Fatalf("target_bot_id not forwarded: %+v", body)
+	}
+	// Omit target_bot_id retries all failed targets.
+	res = callBotTaskTool(t, s, "bot_group_retry_delivery", map[string]any{
+		"group_id": float64(7), "message_id": float64(33),
+	})
+	if res.IsError {
+		t.Fatalf("bot_group_retry_delivery retry-all error: %+v", res.Content)
+	}
+	got = last()
+	body = map[string]any{}
+	if err := json.Unmarshal([]byte(got.Body), &body); err != nil {
+		t.Fatalf("decode retry-all body: %v", err)
+	}
+	if _, ok := body["target_bot_id"]; ok {
+		t.Fatalf("retry-all should omit target_bot_id: %+v", body)
 	}
 }

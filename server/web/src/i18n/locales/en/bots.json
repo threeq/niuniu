@@ -1371,6 +1371,23 @@
     "targetLabel": "Target bot",
     "broadcastOption": "Record only (do not wake a bot)",
     "messageSent": "Message sent",
+    "deliveryFailed": "Delivery failed",
+    "deliveryTargetFailed": "{{name}}: {{reason}}",
+    "deliveryRetry": "Retry delivery",
+    "deliveryRetrying": "Retrying…",
+    "deliveryRetrySuccess": "Delivery retried",
+    "deliveryRetryFailed": "Retry delivery failed: {{detail}}",
+    "deliveryRetryCount": "Retried {{count}} times",
+    "deliveryReason": {
+      "delivery_failed": "Delivery failed",
+      "target_paused": "Target Bot is paused",
+      "target_archived": "Target Bot is archived",
+      "target_main_workspace_unavailable": "Target Bot main workspace unavailable",
+      "target_workspace_lookup_failed": "Target workspace lookup failed",
+      "target_owner_mismatch": "Target Bot belongs to another owner",
+      "deliverer_unavailable": "Delivery channel unavailable",
+      "workspace_path_missing": "Target workspace path is missing"
+    },
     "actionFailed": "Action failed: {{detail}}"
   },
   "messages": {

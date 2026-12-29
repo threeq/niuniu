@@ -188,4 +188,37 @@ func registerBotGroupTools(s *server.MCPServer, api *apiClient, wsid string) {
 			return mcp.NewToolResultText(string(data)), nil
 		},
 	)
+
+	s.AddTool(
+		mcp.NewTool("bot_group_retry_delivery",
+			mcp.WithDescription("Retry delivery of a persisted group message to targets whose delivery failed or was skipped. "+
+				"Already delivered targets are never re-delivered. Omit target_bot_id to retry every non-delivered target; "+
+				"pass target_bot_id to retry one target. Paused/archived targets return a clear error. "+
+				"Retries per target are capped (configurable via group settings delivery_max_retries)."),
+			mcp.WithNumber("group_id", mcp.Description("Discussion group id"), mcp.Required()),
+			mcp.WithNumber("message_id", mcp.Description("Group message id to retry delivery for"), mcp.Required()),
+			mcp.WithNumber("target_bot_id", mcp.Description("Optional single target Bot id to retry")),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			args := req.GetArguments()
+			groupID := optionalIDArgFlexible(args, "group_id")
+			if groupID <= 0 {
+				return mcp.NewToolResultError("group_id is required"), nil
+			}
+			messageID := optionalIDArgFlexible(args, "message_id")
+			if messageID <= 0 {
+				return mcp.NewToolResultError("message_id is required"), nil
+			}
+			payload := map[string]any{}
+			if v := optionalIDArgFlexible(args, "target_bot_id"); v > 0 {
+				payload["target_bot_id"] = v
+			}
+			path := base + "/" + strconv.FormatInt(groupID, 10) + "/messages/" + strconv.FormatInt(messageID, 10) + "/retry"
+			data, err := api.post(path, payload)
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			return mcp.NewToolResultText(string(data)), nil
+		},
+	)
 }
