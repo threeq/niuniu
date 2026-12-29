@@ -241,6 +241,7 @@
   "rail": {
     "overview": "Bot 概览",
     "tasks": "任务",
+    "messages": "消息",
     "memory": "记忆",
     "schedules": "定时任务",
     "schedulesDesc": "统一查看 Bot 自动化、工作区日程、托管任务、Agent 原生定时任务与项目/系统计划。",
@@ -1311,5 +1312,30 @@
     "otherSourceInstructionsDesc": "工作区根目录的 CLAUDE.md / AGENTS.md / .niuniu-agent/inject.md，会在 Agent 会话启动时加载。",
     "otherEmptySource": "未发现文件",
     "projectEditDesc": "修改项目统一记忆的标题、类型与内容。"
+  },
+  "messages": {
+    "loading": "正在加载消息…",
+    "empty": "暂无消息",
+    "send": "发送",
+    "sendFailed": "发送失败",
+    "hint": "发送追加指令或回答任务提问",
+    "instructionPlaceholder": "输入追加指令…",
+    "answerPlaceholder": "输入对任务提问的回答…",
+    "kindLabel": "消息类型",
+    "closedHint": "任务已结束，不能再发送消息。",
+    "pendingQuestionHint": "任务正在等待回答，回复将作为回答投递回任务。",
+    "kind": {
+      "instruction": "主对话指令",
+      "answer": "主对话回答",
+      "progress": "任务进度",
+      "question": "任务提问",
+      "result": "任务结果",
+      "status": "状态事件"
+    },
+    "sender": {
+      "main": "主对话",
+      "task": "任务",
+      "system": "系统"
+    }
   }
 }

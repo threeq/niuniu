@@ -135,6 +135,7 @@ func (s *BotService) stopBotTaskLocked(ctx context.Context, owner OwnerRef, bot 
 				"workspace_id": nullableBotInt64(task.WorkspaceID), "cancelled_runs": cancelledRuns,
 			})
 		if previousStatus != updated.Status {
+			s.recordTaskStatusMessage(ctx, updated, previousStatus, updated.Status, 0)
 			if s.notifier != nil {
 				s.notifier.NotifyBotTaskProgress(ctx, owner, bot, updated, "status_changed")
 			}

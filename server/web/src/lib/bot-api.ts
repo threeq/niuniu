@@ -52,8 +52,10 @@ import type {
   BotProject,
   BotRun,
   BotTask,
+  BotTaskMessage,
   BotTaskStopResponse,
   CreateBotInput,
+  SendBotTaskMessageInput,
   CreateBotTaskInput,
   UpdateBotAutomationInput,
   UpdateBotInput,
@@ -229,6 +231,27 @@ export const botApi = {
       `/bots/${botId}/tasks/${taskId}/stop${ownerQs(botId, owner)}`,
       {},
     ),
+  listTaskMessages: (
+    botId: number | string,
+    taskId: number | string,
+    sinceId?: number,
+    owner?: BotOwner,
+  ) =>
+    api.get<BotTaskMessage[]>(`/bots/${botId}/tasks/${taskId}/messages`, {
+      params: mergeParams(sinceId ? { since_id: sinceId } : undefined, botId, owner),
+    }),
+  sendTaskMessage: (
+    botId: number | string,
+    taskId: number | string,
+    input: SendBotTaskMessageInput,
+    owner?: BotOwner,
+  ) =>
+    apiFetch<BotTaskMessage>(`/bots/${botId}/tasks/${taskId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      suppressError: true,
+      params: ownerParams(botId, owner),
+    }),
 
   listRuns: (botId: number | string, taskId?: number | string, owner?: BotOwner) =>
     api.get<BotRun[]>(`/bots/${botId}/runs`, {

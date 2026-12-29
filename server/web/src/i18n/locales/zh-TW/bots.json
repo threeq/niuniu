@@ -241,6 +241,7 @@
   "rail": {
     "overview": "Bot 概覽",
     "tasks": "任務",
+    "messages": "訊息",
     "memory": "記憶",
     "schedules": "定時任務",
     "schedulesDesc": "統一檢視 Bot 自動化、工作區排程、託管任務、Agent 原生定時任務與專案/系統計劃。",
@@ -1311,5 +1312,30 @@
     "otherSourceInstructionsDesc": "工作區根目錄的 CLAUDE.md / AGENTS.md / .niuniu-agent/inject.md，會在 Agent 會話啟動時載入。",
     "otherEmptySource": "未發現檔案",
     "projectEditDesc": "修改專案統一記憶的標題、型別與內容。"
+  },
+  "messages": {
+    "loading": "正在載入訊息…",
+    "empty": "暫無訊息",
+    "send": "傳送",
+    "sendFailed": "傳送失敗",
+    "hint": "傳送追加指令或回答任務提問",
+    "instructionPlaceholder": "輸入追加指令…",
+    "answerPlaceholder": "輸入對任務提問的回答…",
+    "kindLabel": "訊息型別",
+    "closedHint": "任務已結束，不能再傳送訊息。",
+    "pendingQuestionHint": "任務正在等待回答，回覆將作為回答投遞回任務。",
+    "kind": {
+      "instruction": "主對話指令",
+      "answer": "主對話回答",
+      "progress": "任務進度",
+      "question": "任務提問",
+      "result": "任務結果",
+      "status": "狀態事件"
+    },
+    "sender": {
+      "main": "主對話",
+      "task": "任務",
+      "system": "系統"
+    }
   }
 }

@@ -252,6 +252,7 @@ func main() {
 		registerBotAssetTools(s, api, wsid)
 		// Formal Bot task creation/listing from the Bot main conversation.
 		registerBotTaskTools(s, api, wsid)
+		registerBotTaskMessageTools(s, api, wsid)
 		// Proactive Bot IM send + binding discovery (bot_send_im_message /
 		// send_im_message / bot_im_bindings_list).
 		registerBotIMTools(s, api, wsid)

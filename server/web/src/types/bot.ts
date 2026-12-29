@@ -71,6 +71,9 @@ export interface BotTask {
   last_activity_at: string;
   archived_at: string | null;
   metadata: BotTaskMetadata;
+  contract?: BotTaskContract | null;
+  result?: Record<string, unknown> | null;
+  latest_progress?: BotTaskMessageSummary | null;
   /** Aggregated uncommitted changes across all worktrees of the task workspace. */
   changes_count?: number;
   ahead_count?: number;
@@ -78,11 +81,67 @@ export interface BotTask {
   updated_at: string;
 }
 
+export interface BotTaskContract {
+  goal?: string;
+  context_refs?: unknown;
+  constraints?: string[];
+  acceptance?: string[];
+  artifacts?: string[];
+  parent_task_id?: number | null;
+}
+
 export interface BotTaskMetadata {
   description?: string;
   instructions?: string;
   suggested_commands?: string[];
+  task_contract?: BotTaskContract;
+  task_result?: Record<string, unknown>;
   [key: string]: unknown;
+}
+
+export type BotTaskMessageKind =
+  | 'instruction'
+  | 'progress'
+  | 'question'
+  | 'answer'
+  | 'result'
+  | 'status';
+
+export type BotTaskMessageSenderRole = 'main' | 'task' | 'system';
+
+export interface BotTaskMessage {
+  id: number;
+  bot_id: number;
+  owner_type: string;
+  owner_id: number;
+  task_id: number;
+  task_run_id: number | null;
+  kind: BotTaskMessageKind;
+  sender_role: BotTaskMessageSenderRole;
+  content: string;
+  payload: Record<string, unknown>;
+  message_id?: string | null;
+  thread_id?: string | null;
+  parent_message_id?: string | null;
+  idempotency_key?: string;
+  delivered_at?: string | null;
+  read_at?: string | null;
+  created_at: string;
+}
+
+export interface BotTaskMessageSummary {
+  id: number;
+  kind: BotTaskMessageKind;
+  sender_role: BotTaskMessageSenderRole;
+  content: string;
+  created_at: string;
+}
+
+export interface SendBotTaskMessageInput {
+  kind?: 'instruction' | 'answer';
+  text: string;
+  payload?: Record<string, unknown>;
+  idempotency_key?: string;
 }
 
 export interface BotRun {

@@ -2603,6 +2603,33 @@ CREATE INDEX IF NOT EXISTS idx_bot_runs_task ON bot_runs(task_id);
 CREATE INDEX IF NOT EXISTS idx_bot_runs_project_created ON bot_runs(project_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_bot_runs_trace ON bot_runs(trace_id);
 
+-- Bot task message channel (task #52): structured task<->main conversation
+-- timeline. Kinds: instruction/answer (main -> task), progress/question/result
+-- (task -> main), status (system state events). Messages cascade-delete with
+-- the task; idempotency_key is unique per task when non-empty.
+CREATE TABLE IF NOT EXISTS bot_task_messages (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    bot_id            INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type        TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id          INTEGER NOT NULL DEFAULT 0,
+    task_id           INTEGER NOT NULL REFERENCES bot_tasks(id) ON DELETE CASCADE,
+    task_run_id       INTEGER DEFAULT NULL REFERENCES bot_runs(id) ON DELETE SET NULL,
+    kind              TEXT NOT NULL CHECK (kind IN ('instruction','progress','question','answer','result','status')),
+    sender_role       TEXT NOT NULL CHECK (sender_role IN ('main','task','system')),
+    content           TEXT NOT NULL DEFAULT '',
+    payload           TEXT NOT NULL DEFAULT '{}',
+    message_id        TEXT DEFAULT NULL,
+    thread_id         TEXT DEFAULT NULL,
+    parent_message_id TEXT DEFAULT NULL,
+    idempotency_key   TEXT NOT NULL DEFAULT '',
+    delivered_at      TIMESTAMP DEFAULT NULL,
+    read_at           TIMESTAMP DEFAULT NULL,
+    created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_task_messages_task ON bot_task_messages(task_id, id);
+CREATE INDEX IF NOT EXISTS idx_bot_task_messages_bot_task_created ON bot_task_messages(bot_id, task_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_task_messages_idempotency ON bot_task_messages(task_id, idempotency_key) WHERE idempotency_key <> '';
+
 -- Bot automations: schedule/event/manual triggers with validated specs and
 -- bounded execution records (design 2026-12-23 section 8 and 10.1).
 CREATE TABLE IF NOT EXISTS bot_automations (

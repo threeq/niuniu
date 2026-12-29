@@ -89,6 +89,7 @@ func (s *BotService) StartBotTask(ctx context.Context, owner OwnerRef, botID, ta
 	if err != nil {
 		return store.BotTask{}, store.BotRun{}, err
 	}
+	previousStatus := task.Status
 	task, err = s.q.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{
 		Status: BotTaskStatusRunning,
 		ID:     taskID,
@@ -115,6 +116,7 @@ func (s *BotService) StartBotTask(ctx context.Context, owner OwnerRef, botID, ta
 		}
 		return task, run, fmt.Errorf("start bot task agent: %w", derr)
 	}
+	s.recordTaskStatusMessage(ctx, task, previousStatus, BotTaskStatusRunning, run.ID)
 	return task, run, nil
 }
 
@@ -144,6 +146,10 @@ func botTaskStartPrompt(task store.BotTask) string {
 		sb.WriteString("\n额外提示：\n")
 		sb.WriteString(p)
 		sb.WriteString("\n")
+	}
+	if contract := TaskContractFromMetadata(task.Metadata); contract != nil {
+		RenderBotTaskContract(&sb, contract)
+		sb.WriteString("\n执行时可通过 bot_task_progress 汇报进度、通过 bot_task_ask_main 向主对话提问，并用 bot_task_report_result 上报结构化结果。")
 	}
 	sb.WriteString("\n请在当前任务 workspace 中完成任务，必要时汇报进度与最终结果。")
 	return sb.String()

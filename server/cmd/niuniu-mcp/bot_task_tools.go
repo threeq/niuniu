@@ -9,6 +9,7 @@ import (
 	"context"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -31,6 +32,12 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			mcp.WithString("prompt_template_key", mcp.Description("Optional prompt_template asset key used to render the task instructions")),
 			mcp.WithObject("template_input", mcp.Description("Template variables available as {{input.<key>}} when rendering prompt_template_key")),
 			mcp.WithBoolean("sandbox", mcp.Description("Terminal tasks only: use the Bot isolated sandbox when no project resolves")),
+			mcp.WithString("goal", mcp.Description("Structured Task Contract goal (stored in metadata.task_contract and rendered into the task start prompt)")),
+			mcp.WithArray("context_refs", mcp.Description("Context references for the task: strings or objects pointing at parent conversation/messages/memories/files/issues")),
+			mcp.WithArray("constraints", mcp.Description("Constraints the task must respect (string array)")),
+			mcp.WithArray("acceptance", mcp.Description("Acceptance criteria for the task (string array)")),
+			mcp.WithArray("artifacts", mcp.Description("Expected artifacts/deliverables (string array)")),
+			mcp.WithNumber("parent_task_id", mcp.Description("Optional parent task id (reserved for multi-task DAG scheduling)")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
@@ -64,6 +71,20 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			}
 			if v, ok := args["sandbox"].(bool); ok && v {
 				payload["sandbox"] = true
+			}
+			if v, ok := args["goal"].(string); ok && strings.TrimSpace(v) != "" {
+				payload["goal"] = v
+			}
+			if v, ok := args["context_refs"]; ok && v != nil {
+				payload["context_refs"] = v
+			}
+			for _, key := range []string{"constraints", "acceptance", "artifacts"} {
+				if list := stringListArg(args[key]); len(list) > 0 {
+					payload[key] = list
+				}
+			}
+			if v, ok := args["parent_task_id"].(float64); ok && v > 0 {
+				payload["parent_task_id"] = int64(v)
 			}
 			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/tasks", payload)
 			if err != nil {
@@ -206,4 +227,26 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			return mcp.NewToolResultText(string(data)), nil
 		},
 	)
+}
+
+// stringListArg normalises an MCP array/string argument into a string slice.
+func stringListArg(v any) []string {
+	switch t := v.(type) {
+	case string:
+		if strings.TrimSpace(t) == "" {
+			return nil
+		}
+		return []string{strings.TrimSpace(t)}
+	case []string:
+		return t
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, item := range t {
+			if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+				out = append(out, strings.TrimSpace(s))
+			}
+		}
+		return out
+	}
+	return nil
 }

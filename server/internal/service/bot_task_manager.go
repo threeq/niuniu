@@ -140,6 +140,8 @@ func (s *BotService) HandleTaskAgentOutcome(ctx context.Context, ev event.Output
 	if task.Status == BotTaskStatusCancelled {
 		return
 	}
+	previousStatus := task.Status
+	toolStatus, toolReported := taskResultReportedByTool(task)
 	status := BotTaskStatusDone
 	runStatus := BotRunStatusDone
 	errMsg := ""
@@ -155,6 +157,7 @@ func (s *BotService) HandleTaskAgentOutcome(ctx context.Context, ev event.Output
 	if len(output) > 4000 {
 		output = output[:4000]
 	}
+	alreadyReported := toolReported && toolStatus == status && previousStatus == status
 	if task.Status != BotTaskStatusArchived {
 		updated, uerr := s.q.UpdateBotTaskStatusIfActive(ctx, store.UpdateBotTaskStatusIfActiveParams{
 			Status: status, ID: task.ID,
@@ -194,7 +197,9 @@ func (s *BotService) HandleTaskAgentOutcome(ctx context.Context, ev event.Output
 			}
 		}
 	}
+	var outcomeRunID sql.NullInt64
 	if active != nil {
+		outcomeRunID = sql.NullInt64{Int64: active.ID, Valid: true}
 		if _, ferr := s.q.FinishActiveBotRun(ctx, store.FinishActiveBotRunParams{
 			Status:              runStatus,
 			OutputSummary:       output,
@@ -208,24 +213,46 @@ func (s *BotService) HandleTaskAgentOutcome(ctx context.Context, ev event.Output
 		}); ferr != nil && !errors.Is(ferr, sql.ErrNoRows) {
 			slog.Warn("bot task manager: finish run failed", "run_id", active.ID, "error", ferr)
 		}
+	} else if task.BotRunID.Valid {
+		outcomeRunID = task.BotRunID
 	}
-	if s.notifier != nil {
-		if fresh, ferr := s.q.GetBotTask(ctx, task.ID); ferr == nil {
-			if fresh.Status == BotTaskStatusCancelled {
-				return
-			}
-			task = fresh
+	if fresh, ferr := s.q.GetBotTask(ctx, task.ID); ferr == nil {
+		if fresh.Status == BotTaskStatusCancelled {
+			return
 		}
-		if bot, berr := s.q.GetBot(ctx, task.BotID); berr == nil {
-			owner := OwnerRef{Type: task.OwnerType, ID: task.OwnerID}
-			eventKind := "result_done"
-			if status == BotTaskStatusFailed {
-				eventKind = "result_failed"
+		task = fresh
+	}
+	recordedOutcome := false
+	if !alreadyReported {
+		s.recordTaskStatusMessage(ctx, task, previousStatus, status, outcomeRunID.Int64)
+		recordedOutcome = s.recordTaskOutcomeResult(ctx, task, outcomeRunID, status, output, errMsg, eventTurnRef(ev))
+	}
+	alreadyReported = alreadyReported || (previousStatus == status && !recordedOutcome)
+	bot, berr := s.q.GetBot(ctx, task.BotID)
+	if !alreadyReported && s.notifier != nil && berr == nil {
+		owner := OwnerRef{Type: task.OwnerType, ID: task.OwnerID}
+		eventKind := "result_done"
+		if status == BotTaskStatusFailed {
+			eventKind = "result_failed"
+		}
+		if outcomeNotifier, ok := s.notifier.(botTaskOutcomeNotifier); ok {
+			outcomeNotifier.NotifyBotTaskOutcome(ctx, owner, bot, task, eventKind, ev.Content, eventTurnRef(ev))
+		} else {
+			s.notifier.NotifyBotTaskProgress(ctx, owner, bot, task, "status_changed")
+		}
+	}
+	if !alreadyReported && berr == nil {
+		// Non-IM tasks get the terminal result delivered into the main
+		// conversation as well (IM-origin tasks keep their existing #46 path
+		// through the notifier so the main conversation stays the only IM
+		// speaker).
+		if _, hasOrigin := taskIMOrigin(task); !hasOrigin {
+			summary := output
+			if strings.TrimSpace(summary) == "" && status == BotTaskStatusFailed {
+				summary = errMsg
 			}
-			if outcomeNotifier, ok := s.notifier.(botTaskOutcomeNotifier); ok {
-				outcomeNotifier.NotifyBotTaskOutcome(ctx, owner, bot, task, eventKind, ev.Content, eventTurnRef(ev))
-			} else {
-				s.notifier.NotifyBotTaskProgress(ctx, owner, bot, task, "status_changed")
+			if derr := s.deliverTaskResultToMain(ctx, OwnerRef{Type: task.OwnerType, ID: task.OwnerID}, bot, task, status, summary); derr != nil {
+				slog.Warn("bot task manager: deliver result to main failed", "task_id", task.ID, "error", derr)
 			}
 		}
 	}
