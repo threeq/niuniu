@@ -7,6 +7,8 @@ import (
 	"errors"
 	"math"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/niuniu-dev/niuniu/internal/store"
@@ -73,10 +75,41 @@ type BotGroupService struct {
 	q     *store.Queries
 	db    *store.DB
 	authz *Authz
+
+	bots      *BotService
+	deliverer MessageDeliverer
+
+	commMu   sync.Mutex
+	commHits map[string][]time.Time
+	commLast map[string]time.Time
+	commNow  func() time.Time
 }
 
 func NewBotGroupService(q *store.Queries, db *sql.DB, authz *Authz) *BotGroupService {
-	return &BotGroupService{q: q, db: store.Wrap(db), authz: authz}
+	return &BotGroupService{
+		q: q, db: store.Wrap(db), authz: authz,
+		commHits: map[string][]time.Time{},
+		commLast: map[string]time.Time{},
+		commNow:  time.Now,
+	}
+}
+
+// SetBotService wires the Bot service used to resolve workspace -> Bot/Owner
+// and to provision a target Bot's main workspace for group message delivery.
+func (s *BotGroupService) SetBotService(b *BotService) { s.bots = b }
+
+// SetMessageDeliverer wires the agent delivery path used to wake a target
+// Bot's main conversation when a group message names it explicitly.
+func (s *BotGroupService) SetMessageDeliverer(d MessageDeliverer) { s.deliverer = d }
+
+// SetCommNowFunc overrides the clock used for group rate limiting/cooldowns.
+// Exposed for deterministic tests; nil restores time.Now.
+func (s *BotGroupService) SetCommNowFunc(fn func() time.Time) {
+	if fn == nil {
+		s.commNow = time.Now
+		return
+	}
+	s.commNow = fn
 }
 
 func IsValidBotGroupStatus(s string) bool {

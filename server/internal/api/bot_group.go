@@ -39,18 +39,18 @@ type BotGroupResponse struct {
 }
 
 type BotGroupMemberResponse struct {
-	ID           int64     `json:"id"`
-	GroupID      int64     `json:"group_id"`
-	BotID        int64     `json:"bot_id"`
-	BotName      string    `json:"bot_name"`
-	BotAvatar    string    `json:"bot_avatar"`
-	BotStatus    string    `json:"bot_status"`
-	OwnerType    string    `json:"owner_type"`
-	OwnerID      int64     `json:"owner_id"`
-	Role         string    `json:"role"`
-	Enabled      bool      `json:"enabled"`
-	JoinedAt     time.Time `json:"joined_at"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID        int64     `json:"id"`
+	GroupID   int64     `json:"group_id"`
+	BotID     int64     `json:"bot_id"`
+	BotName   string    `json:"bot_name"`
+	BotAvatar string    `json:"bot_avatar"`
+	BotStatus string    `json:"bot_status"`
+	OwnerType string    `json:"owner_type"`
+	OwnerID   int64     `json:"owner_id"`
+	Role      string    `json:"role"`
+	Enabled   bool      `json:"enabled"`
+	JoinedAt  time.Time `json:"joined_at"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type BotGroupMessageResponse struct {
@@ -203,6 +203,13 @@ func writeBotGroupError(c *gin.Context, err error) {
 	case errors.Is(err, service.ErrBotGroupSenderNotMember),
 		errors.Is(err, service.ErrBotGroupTargetNotMember):
 		RespondError(c, http.StatusForbidden, "BOT_GROUP_MEMBER_REQUIRED", err.Error())
+	case errors.Is(err, service.ErrBotGroupNotBotWorkspace):
+		RespondError(c, http.StatusForbidden, "BOT_GROUP_BOT_WORKSPACE_REQUIRED", err.Error())
+	case errors.Is(err, service.ErrBotGroupHopLimit),
+		errors.Is(err, service.ErrBotGroupRateLimited),
+		errors.Is(err, service.ErrBotGroupRoundLimit),
+		errors.Is(err, service.ErrBotGroupTargetCooldown):
+		RespondError(c, http.StatusTooManyRequests, "BOT_GROUP_RATE_LIMITED", err.Error())
 	case errors.Is(err, service.ErrForbidden):
 		RespondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
 	case errors.Is(err, service.ErrBotInvalidOwner):
@@ -210,19 +217,22 @@ func writeBotGroupError(c *gin.Context, err error) {
 	case errors.Is(err, service.ErrBotGroupSensitiveSettings),
 		errors.Is(err, service.ErrBotGroupSensitiveMetadata):
 		RespondError(c, http.StatusBadRequest, "BOT_GROUP_SENSITIVE", err.Error())
+	case errors.Is(err, service.ErrBotGroupBotArchived):
+		RespondError(c, http.StatusBadRequest, "BOT_GROUP_BOT_ARCHIVED", err.Error())
 	case errors.Is(err, service.ErrBotGroupNameRequired),
 		errors.Is(err, service.ErrBotGroupNameInvalid),
 		errors.Is(err, service.ErrBotGroupDescriptionInvalid),
 		errors.Is(err, service.ErrBotGroupInvalidStatus),
 		errors.Is(err, service.ErrBotGroupInvalidSettings),
 		errors.Is(err, service.ErrBotGroupInvalidRole),
-		errors.Is(err, service.ErrBotGroupBotArchived),
 		errors.Is(err, service.ErrBotGroupMessageEmpty),
 		errors.Is(err, service.ErrBotGroupMessageTooLong),
 		errors.Is(err, service.ErrBotGroupMessageInvalidSender),
 		errors.Is(err, service.ErrBotGroupMessageInvalidKind),
 		errors.Is(err, service.ErrBotGroupMessageInvalidTarget),
 		errors.Is(err, service.ErrBotGroupMessageSelfTarget),
+		errors.Is(err, service.ErrBotGroupInvalidThread),
+		errors.Is(err, service.ErrBotGroupInvalidReplyTo),
 		errors.Is(err, service.ErrBotGroupInvalidMetadata),
 		errors.Is(err, service.ErrBotGroupInvalidIdempotency):
 		RespondError(c, http.StatusBadRequest, "BAD_REQUEST", err.Error())

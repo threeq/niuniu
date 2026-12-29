@@ -173,6 +173,33 @@ IM 接入已收敛为 Bot 第一公民：**渠道连接归 Owner，会话绑定�
 - `call_skill` 执行：结构化 Skill（JSON 含 `steps` / `instructions` / `inputs` / `outputs`）不再只向主对话投递渲染文本，而是在工作流执行上下文中逐步执行：`instruction` 步骤渲染模板，`tool` 步骤经 `EvaluateToolCall` 策略门禁后调用工具执行器（未注入执行器时返回策略允许的结果信封），`connector` 步骤经 Connector 策略与授权调用，嵌套 `call_skill` 递归执行并做环路/深度限制；输入按 `inputs` 声明做必填 / 类型 / 枚举校验并补默认值，`outputs` 模板基于步骤输出渲染并持久化。Legacy 纯文本 Skill 仍按单步骤执行并保留向主对话投递的兼容行为。
 - Eval 回归：`BotAssetEvalCase` 支持 `mode`（`auto`/`template`/`skill`/`workflow`/`model`）、`input` / `input_vars` / `event`、`expect_contains` / `must_not_contain` / `expect_regex` / `must_not_match` / `expect_valid_json`、`timeout_sec`。默认评估器会真实渲染候选资产（`{{input.*}}` / `{{event.*}}`）、校验结构化 Skill 与工作流 action_spec（只校验不派发副作用）；`model` 模式通过沙箱化 one-shot 调用模型，受月预算（`ModelBudgetService`）、单用例超时、单次评估模型调用上限与输出上限约束。SelfModify / CreateSkill / UpdateAsset 失败时保留旧版本、写入 `status=failed` 版本与 diff（`/diff` 可查看非 applied 版本），评估报告写入版本 `eval_result`、审计 `details.eval_report` 与 `POST /api/bots/:id/assets/:assetId/evaluate`。
 
+### 2.9 Bot 讨论组通信（Bot↔Bot，任务 #53）
+
+- **数据与权限**：讨论组/成员/消息/审计表由任务 #51 提供（`bot_groups` / `bot_group_members` / `bot_group_messages` / `bot_group_audit_events`），组管理（建组、增删成员、改设置）仅通过 Owner REST/UI（`/api/bot-groups`）。仅同 Owner/Org 的 Bot 可入组；跨 Owner 读写按 404 隐匿拒绝。
+- **MCP 端点**（均以 workspace token 鉴权，Bot/Owner 由服务端从 `ResolveBotForWorkspace` 解析，绝不信任模型自报身份）：
+  - `GET /mcp/workspaces/:id/bot/groups` → `bot_group_list`：列出当前 Bot 所属讨论组（id/name/description/status/role/member_count）。
+  - `GET /mcp/workspaces/:id/bot/groups/:groupId/members` → `bot_group_members`：仅本组启用成员可读；返回其他 Bot 的 id/name/description/role/status/capabilities，不返回跨 Owner Bot。
+  - `POST /mcp/workspaces/:id/bot/groups/:groupId/messages` → `bot_group_send`：参数 `group_id`、`text`，可选 `to_bot_id` / `to_bot_ids` / `mentions`（合并去重）、`reply_to`、`thread_id`、`kind`（message|delegate）、`idempotency_key`。发送 Bot 必须是该组启用成员；目标 Bot 必须属于同组、同 Owner 且不能是自己。返回 `message_id`、`thread_id`、`hop`、`broadcast`、`duplicated`、`to_bot_ids`、`deliveries`。
+  - `GET /mcp/workspaces/:id/bot/groups/:groupId/messages` → `bot_group_messages`：仅本组启用成员可读；支持 `limit`（默认 50，最大 200）、`since_id`（升序增量）、`before_id`（游标分页）；无 `since_id` 时返回按时间升序的最近消息，含 `thread_id`/`hop`。
+- **广播 vs 指定投递（防互刷核心语义）**：
+  - 未指定任何目标（无 `to_bot_id`/`to_bot_ids`/`mentions`）= 广播：只写入组历史，**不唤醒、不投递任何 Bot**。
+  - 显式指定目标：消息只落库一条（多目标去重后写入 `metadata.to_bot_ids`），并向每个目标 Bot 的主对话 workspace 通过现有 `deliverer.Deliver` 投递结构化消息（含组 id/name、发送者 Bot id/name、消息 id/thread、被指定标记、正文，以及“用 `bot_group_send` 回复到该组/线程、不要调用 `bot_send_im_message`”的提示）。
+  - 投递不记录/伪造 IM origin（不写 `bot_workspace_provenance` 的 `im:origin:`），不触发任何外部 IM 出站；目标主对话的回复只留在主对话内，需要回到讨论组时由 Bot 调用 `bot_group_send`。
+  - 幂等：同一 `idempotency_key` 在组内唯一（DB 唯一索引 + 服务端串行化）；重复调用返回已有消息（`duplicated=true`）且**不重复投递**，已投递结果从 `metadata.deliveries` 还原。
+- **目标不可用语义（不丢消息）**：
+  - 目标 Bot 暂停（paused）：消息仍落库，投递结果 `status=skipped, reason=target_paused`，不唤醒。
+  - 目标 Bot 归档（archived）：写入阶段直接拒绝 `400 BOT_GROUP_BOT_ARCHIVED`（发送方收到明确错误，消息不落库）。
+  - 目标 Bot 无主 workspace 时尝试按需创建；创建失败或 deliverer 返回错误：消息仍落库，投递结果 `status=failed`（带 `reason`/`error`），并写审计。
+  - 成员被移出组或 Bot 被删除后：其后续 `bot_group_list/members/messages/send` 全部被拒（403 `BOT_GROUP_MEMBER_REQUIRED` 或跨 Owner 404）并写审计。
+- **防循环 / 限频 / 轮次与审计**（默认值，可在组 `settings` 中通过同名键覆盖并做安全钳制）：
+  - `max_hops`（默认 8，上限 32）：沿 `reply_to` 父链推导 `metadata.hop`（根消息为 0），超过上限拒绝 `429 BOT_GROUP_RATE_LIMITED` 并审计 `reason=hop_limit`；`hop` 不接受调用方自报。
+  - `messages_per_minute`（组级默认 60）、`sender_messages_per_minute`（组内单 Bot 默认 20）、`deliveries_per_minute`（组级投递默认 30）：超限拒绝并审计 `reason=rate_limited`。
+  - `max_bot_messages_per_round`（默认 12）：同一组内自最近一条用户消息以来累计 Bot 消息数达到上限后拒绝 `reason=round_limit`；用户消息后可继续。
+  - `sender_target_cooldown_seconds`（默认 5 秒；0 关闭）：同一 sender→target 冷却期内拒绝 `reason=target_cooldown`；不同目标不受影响。
+  - 单条正文上限 32 KiB（#51 校验）；`metadata` 不得含凭据模式。
+  - 审计写入 `bot_group_audit_events`：`bot_group.message_sent`（allowed）、`bot_group.message_denied`（denied）、`bot_group.message_delivered`（allowed）、`bot_group.message_delivery_failed`（denied/跳过），含 `group_id`/`bot_id`/`message_id`/`target_bot_id`/结果/原因，**不包含消息正文**，仅 Owner 可按组查询。
+- **MCP 工具实现与测试**：`server/cmd/niuniu-mcp/bot_group_tools.go`（`bot_group_list` / `bot_group_members` / `bot_group_send` / `bot_group_messages`）；服务层 `server/internal/service/bot_group_comm.go`（复用 #51 `PostBotGroupMessage` 权限/校验，不绕过）；API `server/internal/api/bot_group_mcp.go`。测试：`server/internal/service/bot_group_comm_test.go`、`server/internal/api/bot_group_mcp_test.go`、`server/cmd/niuniu-mcp/bot_group_tools_test.go`。
+
 ## 3. 可观测性与应急
 
 - 统计：`GET /api/bots/:id/stats`（成功率、耗时、成本、token、失败原因、项目维度）。
@@ -248,6 +275,10 @@ cd server/web && pnpm lint && pnpm build
 | `BOT_CHAT_BINDING_MULTI_BOT_ALWAYS` | 多 Bot 群中非 notify 绑定设置 `trigger_mode=always` | 改为 `mention` 或 `observe` |
 | `BOT_CHAT_REQUEST_ALREADY_DECIDED` | 待审批会话请求已批准/拒绝 | 读取最新状态，不要重复审批 |
 | `BOT_IM_SEND_DENIED` / `BOT_IM_SEND_NO_TARGET` / `BOT_IM_SEND_RATE_LIMITED` | 主动发送越权/无目标/限频 | 只能发本 Bot active 绑定；检查绑定/额度/审批 |
+| `BOT_GROUP_NOT_FOUND` / `BOT_GROUP_MEMBER_REQUIRED` | 讨论组不存在/跨 Owner（404），或当前 Bot 不是该组启用成员（403） | 由 Owner 在设置中将 Bot 加入同 Owner 讨论组；跨 Owner 不可见 |
+| `BOT_GROUP_BOT_WORKSPACE_REQUIRED` | 调用 MCP 讨论组工具的 workspace 不属于任何 Bot | 仅在 Bot 主对话/任务 workspace 的 MCP 会话中调用 |
+| `BOT_GROUP_RATE_LIMITED` | 讨论组消息超出 hop/限频/轮次/冷却限制（429） | 等待冷却或降低 Bot 间消息频率；检查组 `settings` 覆盖值 |
+| `BOT_GROUP_BOT_ARCHIVED` | 向已归档 Bot 发送或已归档 Bot 发言（400） | 恢复 Bot 为 active 后再发送 |
 | `BOT_OBSERVE_CONFIG_INVALID` / `BOT_OBSERVE_CONFIG_REQUIRES_OBSERVE_BINDING` | observe 配置非法或绑定不是 observe | 使用 `purpose=observe` 绑定并修正配置 |
 | `CHANNEL_CAPABILITY_UNSUPPORTED` | 平台不支持接收全量群消息 | 接受降级为仅 @ 触发，或改用支持平台 |
 | `IMBOT_ONBOARDING_TOKEN_INVALID` / `IMBOT_ONBOARDING_TOKEN_NOT_FOUND` | 一次性接入 token 过期/已用/不存在 | 重新生成接入链接 |
