@@ -243,6 +243,7 @@
     "overview": "Bot overview",
     "tasks": "Tasks",
     "messages": "Messages",
+    "dependencies": "Task dependencies",
     "memory": "Memory",
     "schedules": "Scheduled tasks",
     "schedulesDesc": "Unified view of Bot automations, workspace schedules, managed tasks, Agent-native schedules and project/system jobs.",
@@ -1396,5 +1397,35 @@
       "task": "Task",
       "system": "System"
     }
+  },
+  "dag": {
+    "loading": "Loading dependencies...",
+    "empty": "No task dependencies",
+    "emptyHint": "This task has no upstream or downstream dependencies.",
+    "upstream": "Upstream dependencies",
+    "downstream": "Downstream tasks",
+    "noUpstream": "No upstream dependencies",
+    "noDownstream": "No downstream tasks",
+    "onFailure": "On failure",
+    "onFailurePolicy": {
+      "block": "Block downstream",
+      "continue": "Continue"
+    },
+    "blockedReason": {
+      "blocked": "Task is blocked",
+      "upstream_failed": "Blocked: upstream task failed",
+      "upstream_cancelled": "Blocked: upstream task was cancelled",
+      "upstream_archived": "Blocked: upstream task was archived",
+      "waiting_dependencies": "Waiting for upstream dependencies",
+      "pending_schedule": "Dependencies satisfied; waiting to be scheduled"
+    },
+    "blockedBy": "Blocked by:",
+    "waitingOn": "Waiting on:",
+    "blockingUpstream": "Blocking",
+    "resultSummary": "Result summary",
+    "latestProgress": "Latest progress",
+    "expand": "Expand",
+    "collapse": "Collapse",
+    "openTask": "Open task #{{id}}"
   }
 }

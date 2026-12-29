@@ -135,6 +135,27 @@ describe('bot-api owner scoping', () => {
     });
   });
 
+  it('requests the bot task plan with an optional focus task and owner scope', async () => {
+    const { botApi, rememberBotOwner, clearBotOwnerCache } = await importApi();
+    clearBotOwnerCache();
+    rememberBotOwner(makeBot({ id: 5, owner_type: 'org', owner_id: 10 }));
+    apiMock.get.mockResolvedValueOnce({ bot_id: 5, tasks: [] });
+
+    await botApi.getTaskPlan(5, 9);
+
+    expect(apiMock.get).toHaveBeenCalledWith('/bots/5/task-plan', {
+      params: { task_id: 9, owner: 'org:10' },
+    });
+
+    vi.clearAllMocks();
+    apiMock.get.mockResolvedValueOnce({ bot_id: 5, tasks: [] });
+    await botApi.getTaskPlan(5, undefined, 'org:99');
+
+    expect(apiMock.get).toHaveBeenCalledWith('/bots/5/task-plan', {
+      params: { owner: 'org:99' },
+    });
+  });
+
   it('sends the selected owner on create (body owner or owner argument)', async () => {
     const { botApi, clearBotOwnerCache } = await importApi();
     clearBotOwnerCache();

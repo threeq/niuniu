@@ -60,6 +60,7 @@ import type {
   BotRun,
   BotTask,
   BotTaskMessage,
+  BotTaskPlanStatus,
   BotTaskStopResponse,
   CreateBotInput,
   SendBotTaskMessageInput,
@@ -238,6 +239,18 @@ export const botApi = {
       `/bots/${botId}/tasks/${taskId}/stop${ownerQs(botId, owner)}`,
       {},
     ),
+  getTaskPlan: (
+    botId: number | string,
+    taskId?: number | string,
+    owner?: BotOwner,
+  ) =>
+    api.get<BotTaskPlanStatus>(`/bots/${botId}/task-plan`, {
+      params: mergeParams(
+        taskId !== undefined && taskId !== '' ? { task_id: taskId } : undefined,
+        botId,
+        owner,
+      ),
+    }),
   listTaskMessages: (
     botId: number | string,
     taskId: number | string,

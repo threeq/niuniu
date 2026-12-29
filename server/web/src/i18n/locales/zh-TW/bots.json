@@ -243,6 +243,7 @@
     "overview": "Bot 概覽",
     "tasks": "任務",
     "messages": "訊息",
+    "dependencies": "任務依賴",
     "memory": "記憶",
     "schedules": "定時任務",
     "schedulesDesc": "統一檢視 Bot 自動化、工作區排程、託管任務、Agent 原生定時任務與專案/系統計劃。",
@@ -1396,5 +1397,35 @@
       "task": "任務",
       "system": "系統"
     }
+  },
+  "dag": {
+    "loading": "正在載入依賴…",
+    "empty": "暫無任務依賴",
+    "emptyHint": "此任務沒有上游或下游依賴。",
+    "upstream": "上游依賴",
+    "downstream": "下游任務",
+    "noUpstream": "暫無上游依賴",
+    "noDownstream": "暫無下游任務",
+    "onFailure": "失敗策略",
+    "onFailurePolicy": {
+      "block": "阻塞下游",
+      "continue": "繼續執行"
+    },
+    "blockedReason": {
+      "blocked": "任務已阻塞",
+      "upstream_failed": "已阻塞：上游任務失敗",
+      "upstream_cancelled": "已阻塞：上游任務已取消",
+      "upstream_archived": "已阻塞：上游任務已歸檔",
+      "waiting_dependencies": "正在等待上游依賴完成",
+      "pending_schedule": "依賴已滿足，等待排程"
+    },
+    "blockedBy": "阻塞上游：",
+    "waitingOn": "等待上游：",
+    "blockingUpstream": "阻塞中",
+    "resultSummary": "結果摘要",
+    "latestProgress": "最新進度",
+    "expand": "展開",
+    "collapse": "收起",
+    "openTask": "開啟任務 #{{id}}"
   }
 }
