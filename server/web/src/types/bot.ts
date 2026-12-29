@@ -1291,3 +1291,24 @@ export interface UpdateBotGroupInput {
   status?: BotGroupStatus;
   settings?: Record<string, unknown>;
 }
+
+export interface SendBotGroupMessageInput {
+  content: string;
+  to_bot_id?: number;
+  mentions?: number[];
+}
+
+export interface BotGroupMessageDelivery {
+  bot_id: number;
+  bot_name?: string;
+  status: 'delivered' | 'skipped' | 'failed';
+  reason?: string;
+  workspace_id?: number;
+  error?: string;
+}
+
+export interface BotGroupMessageSendResult extends BotGroupMessage {
+  broadcast: boolean;
+  to_bot_ids: number[];
+  deliveries: BotGroupMessageDelivery[];
+}

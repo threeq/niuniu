@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -18,7 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func setupBotGroupRouter(t *testing.T) (*gin.Engine, *sql.DB, *store.Queries) {
+func setupBotGroupRouter(t *testing.T) (*gin.Engine, *sql.DB, *store.Queries, *service.BotGroupService) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	db, q := testutil.SetupDBRaw(t)
@@ -32,12 +33,17 @@ func setupBotGroupRouter(t *testing.T) (*gin.Engine, *sql.DB, *store.Queries) {
 		`INSERT INTO org_members (org_id, user_id, role) VALUES (10,1,'owner')`,
 		`INSERT INTO org_members (org_id, user_id, role) VALUES (10,2,'member')`,
 		`INSERT INTO org_members (org_id, user_id, role) VALUES (11,3,'owner')`,
-		`INSERT INTO bots (id, owner_type, owner_id, name, status) VALUES (1,'user',1,'bot-u1-a','active')`,
-		`INSERT INTO bots (id, owner_type, owner_id, name, status) VALUES (2,'user',1,'bot-u1-b','active')`,
-		`INSERT INTO bots (id, owner_type, owner_id, name, status) VALUES (3,'user',2,'bot-u2','active')`,
-		`INSERT INTO bots (id, owner_type, owner_id, name, status) VALUES (4,'org',10,'bot-org-a','active')`,
+		`INSERT INTO workspaces (id, name, path, status, owner_type, owner_id) VALUES (101,'main-1','/tmp/main-101','created','user',1)`,
+		`INSERT INTO workspaces (id, name, path, status, owner_type, owner_id) VALUES (102,'main-2','/tmp/main-102','created','user',1)`,
+		`INSERT INTO workspaces (id, name, path, status, owner_type, owner_id) VALUES (103,'main-3','/tmp/main-103','created','user',2)`,
+		`INSERT INTO workspaces (id, name, path, status, owner_type, owner_id) VALUES (104,'main-4','/tmp/main-104','created','org',10)`,
+		`INSERT INTO bots (id, owner_type, owner_id, name, status, main_workspace_id) VALUES (1,'user',1,'bot-u1-a','active',101)`,
+		`INSERT INTO bots (id, owner_type, owner_id, name, status, main_workspace_id) VALUES (2,'user',1,'bot-u1-b','active',102)`,
+		`INSERT INTO bots (id, owner_type, owner_id, name, status, main_workspace_id) VALUES (3,'user',2,'bot-u2','active',103)`,
+		`INSERT INTO bots (id, owner_type, owner_id, name, status, main_workspace_id) VALUES (4,'org',10,'bot-org-a','active',104)`,
 		`INSERT INTO bots (id, owner_type, owner_id, name, status) VALUES (5,'org',11,'bot-org-b','active')`,
 		`INSERT INTO bots (id, owner_type, owner_id, name, status) VALUES (6,'user',1,'bot-u1-archived','archived')`,
+		`INSERT INTO bots (id, owner_type, owner_id, name, status) VALUES (7,'user',1,'bot-u1-outsider','active')`,
 	} {
 		_, err := db.Exec(stmt)
 		require.NoError(t, err, stmt)
@@ -69,7 +75,8 @@ func setupBotGroupRouter(t *testing.T) (*gin.Engine, *sql.DB, *store.Queries) {
 	g.POST("/bot-groups/:id/members", h.AddMember)
 	g.DELETE("/bot-groups/:id/members/:botId", h.RemoveMember)
 	g.GET("/bot-groups/:id/messages", h.ListMessages)
-	return r, db, q
+	g.POST("/bot-groups/:id/messages", h.PostMessage)
+	return r, db, q, svc
 }
 
 func groupReq(t *testing.T, r *gin.Engine, method, path, uid, body string) *httptest.ResponseRecorder {
@@ -85,7 +92,7 @@ func groupReq(t *testing.T, r *gin.Engine, method, path, uid, body string) *http
 }
 
 func TestBotGroupHandler_CRUDAndOwnerIsolation(t *testing.T) {
-	r, _, _ := setupBotGroupRouter(t)
+	r, _, _, _ := setupBotGroupRouter(t)
 
 	// Owner 1 creates a group without ?owner (defaults to personal user:1).
 	w := groupReq(t, r, http.MethodPost, "/api/bot-groups", "1",
@@ -155,7 +162,7 @@ func TestBotGroupHandler_CRUDAndOwnerIsolation(t *testing.T) {
 }
 
 func TestBotGroupHandler_MembersAndOrgScope(t *testing.T) {
-	r, db, _ := setupBotGroupRouter(t)
+	r, db, _, _ := setupBotGroupRouter(t)
 
 	// Create group as user 1.
 	w := groupReq(t, r, http.MethodPost, "/api/bot-groups", "1", `{"name":"g1"}`)
@@ -252,7 +259,7 @@ func TestBotGroupHandler_MembersAndOrgScope(t *testing.T) {
 }
 
 func TestBotGroupHandler_MessagesHistory(t *testing.T) {
-	r, db, q := setupBotGroupRouter(t)
+	r, db, q, _ := setupBotGroupRouter(t)
 	authz := service.NewAuthz(q, db)
 	svc := service.NewBotGroupService(q, db, authz)
 	ctx := context.Background()
@@ -329,4 +336,150 @@ func TestBotGroupHandler_MessagesHistory(t *testing.T) {
 	assert.Equal(t, 0, n)
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM bot_group_members WHERE group_id = ?`, group.ID).Scan(&n))
 	assert.Equal(t, 0, n)
+}
+
+type apiDeliverCall struct {
+	workspaceID int64
+	workDir     string
+	content     string
+	attachments string
+}
+
+type apiRecordingDeliverer struct {
+	mu    sync.Mutex
+	calls []apiDeliverCall
+	err   error
+}
+
+func (d *apiRecordingDeliverer) Deliver(_ context.Context, workspaceID int64, workDir, content, attachments string) (bool, int64, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.err != nil {
+		return false, 0, d.err
+	}
+	d.calls = append(d.calls, apiDeliverCall{
+		workspaceID: workspaceID, workDir: workDir, content: content, attachments: attachments,
+	})
+	return true, 0, nil
+}
+
+func (d *apiRecordingDeliverer) snapshot() []apiDeliverCall {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([]apiDeliverCall, len(d.calls))
+	copy(out, d.calls)
+	return out
+}
+
+func TestBotGroupHandler_PostMessage(t *testing.T) {
+	r, db, _, svc := setupBotGroupRouter(t)
+	deliverer := &apiRecordingDeliverer{}
+	svc.SetMessageDeliverer(deliverer)
+
+	w := groupReq(t, r, http.MethodPost, "/api/bot-groups", "1", `{"name":"owner-send","settings":{"sender_target_cooldown_seconds":0}}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var group api.BotGroupResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &group))
+	messagesPath := "/api/bot-groups/" + itoa(group.ID) + "/messages"
+
+	w = groupReq(t, r, http.MethodPost, "/api/bot-groups/"+itoa(group.ID)+"/members", "1", `{"bot_id":1}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	w = groupReq(t, r, http.MethodPost, "/api/bot-groups/"+itoa(group.ID)+"/members", "1", `{"bot_id":2}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+
+	// Empty / whitespace-only content rejected.
+	w = groupReq(t, r, http.MethodPost, messagesPath, "1", `{"content":"   "}`)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, "BAD_REQUEST", decodeErrorCode(t, w))
+
+	// Over-length content rejected.
+	longContent, err := json.Marshal(map[string]any{"content": strings.Repeat("a", 32*1024+1)})
+	require.NoError(t, err)
+	w = groupReq(t, r, http.MethodPost, messagesPath, "1", string(longContent))
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, "BAD_REQUEST", decodeErrorCode(t, w))
+
+	// Broadcast with spoofed sender fields: sender_type is forced to user and
+	// no Bot is woken.
+	w = groupReq(t, r, http.MethodPost, messagesPath, "1",
+		`{"content":"owner broadcast","sender_type":"bot","sender_bot_id":1,"sender_user_id":99}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var broadcast api.BotGroupPostMessageResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &broadcast))
+	assert.Equal(t, "user", broadcast.SenderType)
+	assert.Nil(t, broadcast.SenderBotID)
+	require.NotNil(t, broadcast.SenderUserID)
+	assert.Equal(t, int64(1), *broadcast.SenderUserID)
+	assert.Nil(t, broadcast.ToBotID)
+	assert.True(t, broadcast.Broadcast)
+	assert.Empty(t, broadcast.ToBotIDs)
+	assert.Empty(t, broadcast.Deliveries)
+	assert.Empty(t, deliverer.snapshot(), "broadcast must not wake any Bot")
+
+	var persistedSenderType string
+	var persistedSenderBotID sql.NullInt64
+	require.NoError(t, db.QueryRow(
+		`SELECT sender_type, sender_bot_id FROM bot_group_messages WHERE id = ?`, broadcast.ID,
+	).Scan(&persistedSenderType, &persistedSenderBotID))
+	assert.Equal(t, "user", persistedSenderType)
+	assert.False(t, persistedSenderBotID.Valid)
+
+	// Explicit to_bot_id wakes and delivers to that Bot.
+	w = groupReq(t, r, http.MethodPost, messagesPath, "1", `{"content":"owner to bot 1","to_bot_id":1}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var targeted api.BotGroupPostMessageResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &targeted))
+	assert.Equal(t, "user", targeted.SenderType)
+	require.NotNil(t, targeted.ToBotID)
+	assert.Equal(t, int64(1), *targeted.ToBotID)
+	assert.Equal(t, "bot-u1-a", targeted.ToBotName)
+	assert.False(t, targeted.Broadcast)
+	assert.Equal(t, []int64{1}, targeted.ToBotIDs)
+	require.Len(t, targeted.Deliveries, 1)
+	assert.Equal(t, int64(1), targeted.Deliveries[0].BotID)
+	assert.Equal(t, service.BotGroupDeliveryStatusDelivered, targeted.Deliveries[0].Status)
+	assert.Equal(t, int64(101), targeted.Deliveries[0].WorkspaceID)
+	calls := deliverer.snapshot()
+	require.Len(t, calls, 1)
+	assert.Equal(t, int64(101), calls[0].workspaceID)
+	assert.Contains(t, calls[0].content, "owner to bot 1")
+	assert.Contains(t, calls[0].content, "Owner #1")
+
+	// Mentions without to_bot_id wakes the mentioned member Bot.
+	w = groupReq(t, r, http.MethodPost, messagesPath, "1", `{"content":"owner mentions bot 2","mentions":[2]}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var mentioned api.BotGroupPostMessageResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &mentioned))
+	require.NotNil(t, mentioned.ToBotID)
+	assert.Equal(t, int64(2), *mentioned.ToBotID)
+	require.Len(t, mentioned.Deliveries, 1)
+	assert.Equal(t, int64(2), mentioned.Deliveries[0].BotID)
+	assert.Equal(t, service.BotGroupDeliveryStatusDelivered, mentioned.Deliveries[0].Status)
+	assert.Len(t, deliverer.snapshot(), 2)
+
+	// Target must be an active member of the group.
+	w = groupReq(t, r, http.MethodPost, messagesPath, "1", `{"content":"outsider","to_bot_id":7}`)
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Equal(t, "BOT_GROUP_MEMBER_REQUIRED", decodeErrorCode(t, w))
+	w = groupReq(t, r, http.MethodPost, messagesPath, "1", `{"content":"cross owner bot","to_bot_id":3}`)
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Equal(t, "BOT_GROUP_MEMBER_REQUIRED", decodeErrorCode(t, w))
+	w = groupReq(t, r, http.MethodPost, messagesPath, "1", `{"content":"bad target","to_bot_id":0}`)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+
+	// Cross-owner access rejected: implicit 404, explicit owner 403.
+	w = groupReq(t, r, http.MethodPost, messagesPath, "2", `{"content":"hijack"}`)
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	w = groupReq(t, r, http.MethodPost, messagesPath+"?owner=user:1", "2", `{"content":"hijack"}`)
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Len(t, deliverer.snapshot(), 2)
+
+	// Posted user message appears in the history listing.
+	w = groupReq(t, r, http.MethodGet, messagesPath, "1", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var history []api.BotGroupMessageResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &history))
+	require.Len(t, history, 3)
+	assert.Equal(t, "owner mentions bot 2", history[0].Content)
+	assert.Equal(t, "user", history[0].SenderType)
 }

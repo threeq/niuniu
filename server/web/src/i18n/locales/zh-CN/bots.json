@@ -1363,7 +1363,13 @@
     "updateSuccess": "讨论组已更新",
     "deleteSuccess": "讨论组已删除",
     "memberAdded": "已添加成员",
-    "memberRemoved": "已移除成员",
+        "memberRemoved": "已移除成员",
+    "send": "发送",
+    "messageInputLabel": "发送消息",
+    "messagePlaceholder": "输入要发送给讨论组的消息…",
+    "targetLabel": "发送目标",
+    "broadcastOption": "仅记录（不唤醒 Bot）",
+    "messageSent": "消息已发送",
     "actionFailed": "操作失败：{{detail}}"
   },
   "messages": {

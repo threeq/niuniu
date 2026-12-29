@@ -485,6 +485,84 @@ func (h *BotGroupHandler) RemoveMember(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+type postBotGroupMessageRequest struct {
+	Content  string  `json:"content"`
+	ToBotID  *int64  `json:"to_bot_id"`
+	Mentions []int64 `json:"mentions"`
+}
+
+type BotGroupPostMessageResponse struct {
+	BotGroupMessageResponse
+	Broadcast  bool                              `json:"broadcast"`
+	ToBotIDs   []int64                           `json:"to_bot_ids"`
+	Deliveries []service.BotGroupMessageDelivery `json:"deliveries"`
+}
+
+// PostMessage lets the authenticated owner post into a group as sender_type=user.
+// Sender fields are never read from the request body, so a client cannot
+// impersonate a bot or system sender. Explicit targets wake member Bots;
+// untargeted messages persist history only.
+func (h *BotGroupHandler) PostMessage(c *gin.Context) {
+	owner, uid, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	id, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	var req postBotGroupMessageRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	res, err := h.svc.SendOwnerBotGroupMessage(c.Request.Context(), owner, uid, service.BotGroupOwnerSendInput{
+		GroupID:  id,
+		Content:  req.Content,
+		ToBotID:  req.ToBotID,
+		Mentions: req.Mentions,
+	})
+	if err != nil {
+		writeBotGroupError(c, err)
+		return
+	}
+	resp := BotGroupPostMessageResponse{
+		BotGroupMessageResponse: BotGroupMessageResponse{
+			ID:              res.Message.ID,
+			GroupID:         res.Message.GroupID,
+			SenderType:      res.Message.SenderType,
+			SenderBotID:     nullableInt64(res.Message.SenderBotID),
+			SenderUserID:    nullableInt64(res.Message.SenderUserID),
+			ToBotID:         nullableInt64(res.Message.ToBotID),
+			Kind:            res.Message.Kind,
+			ParentMessageID: nullableInt64(res.Message.ParentMessageID),
+			Content:         res.Message.Content,
+			Metadata:        rawJSONOrEmpty(res.Message.Metadata),
+			CreatedAt:       res.Message.CreatedAt,
+		},
+		Broadcast:  res.Broadcast,
+		ToBotIDs:   res.ToBotIDs,
+		Deliveries: res.Deliveries,
+	}
+	if resp.ToBotIDs == nil {
+		resp.ToBotIDs = []int64{}
+	}
+	if resp.Deliveries == nil {
+		resp.Deliveries = []service.BotGroupMessageDelivery{}
+	}
+	if resp.ToBotID != nil {
+		if members, merr := h.svc.ListBotGroupMembers(c.Request.Context(), owner, id); merr == nil {
+			for _, m := range members {
+				if m.BotID == *resp.ToBotID {
+					resp.ToBotName = m.BotName
+					break
+				}
+			}
+		}
+	}
+	c.JSON(http.StatusCreated, resp)
+}
+
 func (h *BotGroupHandler) ListMessages(c *gin.Context) {
 	owner, _, ok := h.resolveOwner(c, false)
 	if !ok {
