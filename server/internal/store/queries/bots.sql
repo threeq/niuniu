@@ -87,8 +87,8 @@ UPDATE bot_projects SET is_default = 1 WHERE bot_id = ? AND project_id = ?;
 INSERT INTO bot_tasks (
     bot_id, owner_type, owner_id, project_id, issue_id, workspace_id,
     workspace_owned, task_type, title, status, source, source_ref,
-    created_by, bot_run_id, metadata
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    created_by, bot_run_id, auto_start, parent_task_id, metadata
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetBotTask :one
@@ -159,6 +159,18 @@ RETURNING *;
 UPDATE bot_tasks
 SET bot_run_id = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
+RETURNING *;
+
+-- name: SetBotTaskAutoStart :one
+UPDATE bot_tasks
+SET auto_start = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+WHERE id = ?
+RETURNING *;
+
+-- name: UpdateBotTaskStatusIfIn :one
+UPDATE bot_tasks
+SET status = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+WHERE id = ? AND status IN (?, ?)
 RETURNING *;
 
 -- name: TouchBotTask :exec

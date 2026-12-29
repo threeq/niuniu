@@ -45,6 +45,7 @@
       "queued": "Queued",
       "running": "Running",
       "waiting_human": "Waiting for human",
+      "blocked": "Blocked",
       "done": "Done",
       "failed": "Failed",
       "cancelled": "Cancelled",

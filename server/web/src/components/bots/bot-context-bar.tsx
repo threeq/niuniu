@@ -50,6 +50,7 @@ const TASK_STATUSES: BotTaskStatus[] = [
   'queued',
   'running',
   'waiting_human',
+  'blocked',
   'done',
   'failed',
   'cancelled',

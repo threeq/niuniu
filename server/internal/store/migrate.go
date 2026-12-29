@@ -982,6 +982,55 @@ func migrateIMBotBotFirst(db *sql.DB) {
 	}
 }
 
+// migrateBotTaskBlockedStatus widens bot_tasks.status CHECK to admit
+// 'blocked' for DAG tasks waiting on dependencies or blocked by an upstream
+// failure (task #54). Postgres swaps the named CHECK in place; SQLite rebuilds
+// the table from its stored DDL.
+func migrateBotTaskBlockedStatus(db *sql.DB) {
+	const (
+		oldEnum = "('queued','running','waiting_human','done','failed','cancelled','archived')"
+		newEnum = "('queued','running','waiting_human','blocked','done','failed','cancelled','archived')"
+	)
+	w := Wrap(db)
+	if migrationApplied(w, "bot_task_status_blocked_v1") {
+		return
+	}
+	if Driver == "postgres" {
+		stmts := []string{
+			`ALTER TABLE bot_tasks DROP CONSTRAINT IF EXISTS bot_tasks_status_check`,
+			`ALTER TABLE bot_tasks ADD CONSTRAINT bot_tasks_status_check CHECK (status IN ('queued','running','waiting_human','blocked','done','failed','cancelled','archived'))`,
+		}
+		for _, stmt := range stmts {
+			if _, err := db.Exec(stmt); err != nil {
+				slog.Warn("migrateBotTaskBlockedStatus (pg): step failed", "error", err)
+				return
+			}
+		}
+	} else if err := rebuildSQLiteWidenCheck(db, "bot_tasks", oldEnum, newEnum); err != nil {
+		slog.Warn("migrateBotTaskBlockedStatus (sqlite): rebuild failed", "error", err)
+		return
+	}
+	markMigration(w, "bot_task_status_blocked_v1")
+}
+
+// migrateBotTaskAutoStartBackfill preserves the pre-DAG auto-start behavior
+// for existing Agent tasks created by Bot/automation sources: they were
+// auto-started by the 5s sweep, so mark them auto_start=1 once the column
+// exists. Manual UI tasks stay manual (auto_start=0).
+func migrateBotTaskAutoStartBackfill(db *sql.DB) {
+	w := Wrap(db)
+	if migrationApplied(w, "bot_task_auto_start_backfill_v1") {
+		return
+	}
+	if _, err := execMigration(db, `UPDATE bot_tasks
+		SET auto_start = 1
+		WHERE task_type = 'agent' AND source IN ('bot','automation') AND auto_start = 0`); err != nil {
+		slog.Warn("migrateBotTaskAutoStartBackfill: update failed", "error", err)
+		return
+	}
+	markMigration(w, "bot_task_auto_start_backfill_v1")
+}
+
 // migrateBotTaskCancelledStatus widens bot_tasks.status CHECK to admit
 // 'cancelled' so a stopped task has an explicit terminal state that late agent
 // events cannot overwrite. Postgres swaps the named CHECK in place; SQLite has
@@ -1841,7 +1890,15 @@ func migrateBots(db *sql.DB) {
 	// Whether the task workspace was auto-provisioned for the task (1) or
 	// linked/reused (0). DeleteBotTask only destroys task-owned workspaces.
 	addColumnIfNotExists(db, "bot_tasks", "workspace_owned", "INTEGER NOT NULL DEFAULT 0")
+	// DAG scheduling fields (task #54): auto_start controls whether the DAG
+	// scheduler may auto-start the task once dependencies are satisfied, and
+	// parent_task_id records the real task parent link (previously metadata
+	// only). Fresh DBs get both columns from the schema files.
+	addColumnIfNotExists(db, "bot_tasks", "auto_start", "INTEGER NOT NULL DEFAULT 0")
+	addColumnIfNotExists(db, "bot_tasks", "parent_task_id", fkType()+" DEFAULT NULL")
 	migrateBotTaskCancelledStatus(db)
+	migrateBotTaskBlockedStatus(db)
+	migrateBotTaskAutoStartBackfill(db)
 	migrateBotTaskIMOriginDelegated(db)
 	migrateBotTaskWorkspaceOwned(db)
 	// Automation approval state machine (waiting_human): persist the pending
@@ -1869,6 +1926,8 @@ func migrateBots(db *sql.DB) {
 		`CREATE INDEX IF NOT EXISTS idx_bot_runs_task ON bot_runs(task_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_runs_project_created ON bot_runs(project_id, created_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_runs_trace ON bot_runs(trace_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_task_dependencies_bot ON bot_task_dependencies(bot_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_task_dependencies_depends_on ON bot_task_dependencies(depends_on_task_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_task_messages_task ON bot_task_messages(task_id, id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_task_messages_bot_task_created ON bot_task_messages(bot_id, task_id, created_at)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_task_messages_idempotency ON bot_task_messages(task_id, idempotency_key) WHERE idempotency_key <> ''`,

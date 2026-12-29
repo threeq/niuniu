@@ -2508,13 +2508,15 @@ CREATE TABLE IF NOT EXISTS bot_tasks (
     workspace_owned  INTEGER NOT NULL DEFAULT 0,
     task_type        TEXT NOT NULL DEFAULT 'agent' CHECK (task_type IN ('agent','terminal')),
     title            TEXT NOT NULL DEFAULT '',
-    status           TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','waiting_human','done','failed','cancelled','archived')),
+    status           TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','waiting_human','blocked','done','failed','cancelled','archived')),
     source           TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user','bot','automation','im')),
     source_ref       TEXT NOT NULL DEFAULT '',
     created_by       BIGINT DEFAULT NULL,
     bot_run_id       BIGINT DEFAULT NULL,
     last_activity_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     archived_at      TIMESTAMPTZ DEFAULT NULL,
+    auto_start       INTEGER NOT NULL DEFAULT 0 CHECK (auto_start IN (0,1)),
+    parent_task_id   BIGINT DEFAULT NULL REFERENCES bot_tasks(id) ON DELETE SET NULL,
     metadata         TEXT NOT NULL DEFAULT '{}',
     created_at       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -2573,6 +2575,27 @@ CREATE TABLE IF NOT EXISTS bot_task_messages (
 CREATE INDEX IF NOT EXISTS idx_bot_task_messages_task ON bot_task_messages(task_id, id);
 CREATE INDEX IF NOT EXISTS idx_bot_task_messages_bot_task_created ON bot_task_messages(bot_id, task_id, created_at);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_task_messages_idempotency ON bot_task_messages(task_id, idempotency_key) WHERE idempotency_key <> '';
+
+-- Bot task DAG dependencies (task #54): task_id depends on depends_on_task_id.
+-- on_failure controls downstream handling when the upstream terminates with
+-- failed/cancelled: block (default) marks dependents blocked; continue lets
+-- dependents proceed. Self-dependency is rejected; cycles are rejected by the
+-- service layer. Dependencies cascade-delete with either task.
+CREATE TABLE IF NOT EXISTS bot_task_dependencies (
+    id                 BIGSERIAL PRIMARY KEY,
+    bot_id             BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type         TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id           BIGINT NOT NULL DEFAULT 0,
+    task_id            BIGINT NOT NULL REFERENCES bot_tasks(id) ON DELETE CASCADE,
+    depends_on_task_id BIGINT NOT NULL REFERENCES bot_tasks(id) ON DELETE CASCADE,
+    on_failure         TEXT NOT NULL DEFAULT 'block' CHECK (on_failure IN ('block','continue')),
+    created_by         TEXT NOT NULL DEFAULT '',
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(task_id, depends_on_task_id),
+    CHECK (task_id <> depends_on_task_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_task_dependencies_bot ON bot_task_dependencies(bot_id);
+CREATE INDEX IF NOT EXISTS idx_bot_task_dependencies_depends_on ON bot_task_dependencies(depends_on_task_id);
 
 -- Deferred FK: bot_tasks.bot_run_id references bot_runs, which is created
 -- after bot_tasks to avoid a forward reference.

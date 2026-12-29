@@ -200,6 +200,37 @@ IM 接入已收敛为 Bot 第一公民：**渠道连接归 Owner，会话绑定�
   - 审计写入 `bot_group_audit_events`：`bot_group.message_sent`（allowed）、`bot_group.message_denied`（denied）、`bot_group.message_delivered`（allowed）、`bot_group.message_delivery_failed`（denied/跳过），含 `group_id`/`bot_id`/`message_id`/`target_bot_id`/结果/原因，**不包含消息正文**，仅 Owner 可按组查询。
 - **MCP 工具实现与测试**：`server/cmd/niuniu-mcp/bot_group_tools.go`（`bot_group_list` / `bot_group_members` / `bot_group_send` / `bot_group_messages`）；服务层 `server/internal/service/bot_group_comm.go`（复用 #51 `PostBotGroupMessage` 权限/校验，不绕过）；API `server/internal/api/bot_group_mcp.go`。测试：`server/internal/service/bot_group_comm_test.go`、`server/internal/api/bot_group_mcp_test.go`、`server/cmd/niuniu-mcp/bot_group_tools_test.go`。
 
+### 2.10 Bot 驱动多任务 DAG 调度（任务 #54）
+
+Bot 可以自己拆解任务、声明依赖并由服务端调度器自动推进，无需人工手工编排。
+
+**数据模型**
+- `bot_task_dependencies`：`id, bot_id, owner_type, owner_id, task_id FK, depends_on_task_id FK, on_failure ('block'|'continue', 默认 block), created_by, created_at`，`UNIQUE(task_id, depends_on_task_id)` 且 `CHECK (task_id <> depends_on_task_id)`；任务删除时级联清理其作为下游与上游的依赖。SQLite / PostgreSQL 双 schema 同步，升级迁移 `migrateBotTaskBlockedStatus` / `migrateBotTaskAutoStartBackfill`（幂等，`schema_migrations` 标记）。
+- `bot_tasks` 新增 `auto_start`（0/1，默认 0）、`parent_task_id`（自引用 FK，ON DELETE SET NULL），状态枚举新增 `blocked`。
+- 状态机：`queued → running → done|failed`；`running ↔ waiting_human`；新任务若有依赖则为 `blocked`，依赖全部满足后由调度器提升为 `queued`，再由 `auto_start` 决定自动启动；`queued/blocked` 可被取消为 `cancelled`；`failed/cancelled` 可通过重试回到 `queued`（依赖不满足时为 `blocked`）；`archived` 为归档终态。`done/failed/cancelled/archived` 不允许修改依赖。
+- 依赖满足规则：上游 `done` 视为满足；上游 `failed`/`cancelled` 且边 `on_failure=continue` 视为满足；`on_failure=block` 则将下游置为 `blocked` 并通知主对话（`blocked_reason=upstream_failed|upstream_cancelled`）；上游仍为进行中/等待中时下游 `blocked_reason=waiting_dependencies`。自依赖、跨 Bot/Owner 依赖与环（DFS 检测，节点上限 5000）在创建/更新时拒绝。
+- `auto_start` 语义：创建时未显式指定则 Bot/automation 来源的 Agent 任务默认为 true，手动（user）与 Terminal 任务默认为 false（保持既有手动任务不自动启动的行为）；显式 `auto_start=false` 的任务即使依赖满足也停留在 `queued`，可手动 `bot_task_start`。
+
+**MCP 工具（仅主对话 workspace；服务端从 token 解析 Bot/Owner）**
+- `bot_task_create` 扩展参数：`depends_on: [task_id...]`（同 Bot/Owner，有依赖时初始 `blocked`）、`parent_task_id`、`auto_start`。
+- `bot_task_update_dependencies(task_id, depends_on=[...], on_failure?)`：动态替换依赖（传空数组清空依赖；省略 `depends_on` 时仅更新现有边的 `on_failure`）；环/自依赖/跨 Bot 拒绝；运行中/完成/归档任务返回 `BOT_TASK_DEPENDENCY_LOCKED`。
+- `bot_task_cancel_subtree(task_id)`：BFS 取消该任务及所有传递下游，运行中任务复用 `bot_task_stop` 语义（取消 active run、停止 workspace 会话），已完成/已失败等终态任务跳过，幂等。
+- `bot_task_retry(task_id)`：仅 `failed`/`cancelled` 可重试；依赖满足时重置为 `queued` 并创建新 run（保留历史 run）；依赖未满足时重置为 `blocked` 并返回空 run；受 Kill switch、Bot active 与并发上限约束（并发已满时保持 `queued` 由调度器稍后启动）。
+- `bot_task_plan_status(?task_id)`：返回 Bot 全部任务节点（状态、`depends_on` 边与 `on_failure`、`dependents`、`blocked`/`blocked_reason`/`waiting_on`/`blocked_by`、`ready`、最新 `result` 与 `latest_progress`）及 `ready_task_ids / blocked_task_ids / running_task_ids / status_counts`，供 Bot 自主决策与重规划。
+- 对应 REST：`POST /api/bots/:id/tasks/:taskId/dependencies|cancel-subtree|retry`、`GET /api/bots/:id/task-plan`；MCP：`POST /mcp/workspaces/:id/bot/tasks/:taskId/dependencies|cancel-subtree|retry`、`GET /mcp/workspaces/:id/bot/task-plan`。
+
+**调度器与服务端语义**
+- 调度入口 `ReconcileBotTaskDAG`：服务启动时立即执行一次（重启恢复，纯 DB 状态驱动，无内存调度状态），之后由 `StartTaskAutomation` 每 5 秒扫描；任务终态（done/failed/cancelled，含 `bot_task_report_result` 与手动状态变更）及 `StopBotTask` / `RetryBotTask` / `UpdateBotTaskDependencies` 会同步触发相关下游重算。
+- 并发上限：每 Bot 默认 4、每 Owner 默认 16 个并行（`running`/`waiting_human`）任务，可通过 `BotService.SetTaskConcurrencyLimits(perBot, perOwner)` 配置；Kill switch 生效或 Bot 非 active 时不启动。
+- 幂等与竞态：`StartBotTask` 沿用 `taskStartMu` 串行化并拒绝已有活跃 run 的任务；状态迁移使用条件更新 `status IN ('queued','blocked')`；重复事件/扫描不会重复创建 run 或重复发送阻塞通知（`metadata.dag_blocked_signal` 去重）。
+- 通知：下游被上游失败/取消阻塞时，通过既有任务结果回传通道通知 Bot 主对话（IM 场景遵守 #46/#52：主对话是唯一 IM 发声者，不直接向 IM 发送）。
+- 边界：只有 Agent 任务参与自动调度（Terminal 任务保持手动）；`bot_task_start` 对依赖未满足的任务返回 `BOT_TASK_DEPENDENCIES_UNSATISFIED` 并将 `queued` 任务置为 `blocked`，不会启动 agent。
+
+**验证证据**
+- store：`server/internal/store/bot_task_dependency_schema_test.go`（约束、唯一、自依赖、级联、索引、新列）、`server/internal/store/migrate_bot_task_blocked_test.go`（旧库升级 + `auto_start` 回填 + 幂等）、`make schema-diff` 无漂移、`bot_schema_pg_test.go` 覆盖新表。
+- service：`server/internal/service/bot_task_dag_test.go`（菱形/fan-out/fan-in、上游失败阻塞+通知+continue、动态依赖/环/跨 Bot/锁定、取消子树、重试、auto_start=false、并发上限、幂等并发扫描、重启恢复）。
+- API/MCP：`server/internal/api/bot_task_dag_e2e_test.go`（MCP 创建/计划/依赖/重试/取消子树/越权隔离/REST）、`server/cmd/niuniu-mcp/bot_task_dag_tools_test.go`（工具注册与参数转发）。
+
 ## 3. 可观测性与应急
 
 - 统计：`GET /api/bots/:id/stats`（成功率、耗时、成本、token、失败原因、项目维度）。
@@ -283,3 +314,8 @@ cd server/web && pnpm lint && pnpm build
 | `CHANNEL_CAPABILITY_UNSUPPORTED` | 平台不支持接收全量群消息 | 接受降级为仅 @ 触发，或改用支持平台 |
 | `IMBOT_ONBOARDING_TOKEN_INVALID` / `IMBOT_ONBOARDING_TOKEN_NOT_FOUND` | 一次性接入 token 过期/已用/不存在 | 重新生成接入链接 |
 | `PROJECT_IM_API_DEPRECATED` | 项目级 IM 写/路由 API 已下线（410） | 按响应中的 migration 指引迁移到 Owner 渠道 / Bot 绑定 / chat-requests |
+| `BOT_TASK_DEPENDENCY_CYCLE` / `BOT_TASK_DEPENDENCY_SELF` | 依赖形成环或自依赖 | 调整 `depends_on`，先查看 `bot_task_plan_status` |
+| `BOT_TASK_DEPENDENCY_CROSS_BOT` / `BOT_TASK_DEPENDENCY_NOT_FOUND` | 依赖跨 Bot/Owner 或不存在 | 仅允许同一 Bot/Owner 的任务互相依赖 |
+| `BOT_TASK_DEPENDENCY_LOCKED` | 试图修改运行中/已完成/归档任务的依赖 | 仅可修改 queued/blocked/failed/cancelled 任务 |
+| `BOT_TASK_DEPENDENCIES_UNSATISFIED` | 依赖未满足时尝试启动任务 | 等待上游完成，或调整依赖 / 重试上游 / 取消子树 |
+| `BOT_TASK_NOT_RETRYABLE` | 非 failed/cancelled 任务重试 | 仅失败或已取消任务可重试 |

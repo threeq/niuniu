@@ -523,9 +523,23 @@ type BotTask struct {
 	BotRunID       sql.NullInt64 `json:"bot_run_id"`
 	LastActivityAt time.Time     `json:"last_activity_at"`
 	ArchivedAt     sql.NullTime  `json:"archived_at"`
+	AutoStart      int64         `json:"auto_start"`
+	ParentTaskID   sql.NullInt64 `json:"parent_task_id"`
 	Metadata       string        `json:"metadata"`
 	CreatedAt      time.Time     `json:"created_at"`
 	UpdatedAt      time.Time     `json:"updated_at"`
+}
+
+type BotTaskDependency struct {
+	ID              int64     `json:"id"`
+	BotID           int64     `json:"bot_id"`
+	OwnerType       string    `json:"owner_type"`
+	OwnerID         int64     `json:"owner_id"`
+	TaskID          int64     `json:"task_id"`
+	DependsOnTaskID int64     `json:"depends_on_task_id"`
+	OnFailure       string    `json:"on_failure"`
+	CreatedBy       string    `json:"created_by"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 type BotTaskMessage struct {

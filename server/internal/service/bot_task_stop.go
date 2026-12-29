@@ -38,16 +38,24 @@ type BotTaskStopResult struct {
 // conditional updates that exclude cancelled tasks and terminal runs.
 func (s *BotService) StopBotTask(ctx context.Context, owner OwnerRef, botID, taskID int64) (BotTaskStopResult, error) {
 	s.taskStartMu.Lock()
-	defer s.taskStartMu.Unlock()
 	bot, err := s.getBotForOwner(ctx, owner, botID)
 	if err != nil {
+		s.taskStartMu.Unlock()
 		return BotTaskStopResult{}, err
 	}
 	task, err := s.getTaskForBot(ctx, owner, botID, taskID)
 	if err != nil {
+		s.taskStartMu.Unlock()
 		return BotTaskStopResult{}, err
 	}
-	return s.stopBotTaskLocked(ctx, owner, bot, task)
+	res, serr := s.stopBotTaskLocked(ctx, owner, bot, task)
+	s.taskStartMu.Unlock()
+	if serr == nil && res.Stopped {
+		// Cancelling an upstream task may unblock (continue) or block (block)
+		// downstream DAG tasks.
+		s.reconcileTaskDependentsBestEffort(ctx, owner, bot, res.Task.ID)
+	}
+	return res, serr
 }
 
 // stopBotTaskLocked implements StopBotTask; the caller holds taskStartMu so it
@@ -79,7 +87,8 @@ func (s *BotService) stopBotTaskLocked(ctx context.Context, owner OwnerRef, bot 
 	previousStatus := task.Status
 	activeStatus := previousStatus == BotTaskStatusQueued ||
 		previousStatus == BotTaskStatusRunning ||
-		previousStatus == BotTaskStatusWaitingHuman
+		previousStatus == BotTaskStatusWaitingHuman ||
+		previousStatus == BotTaskStatusBlocked
 	if len(activeRuns) == 0 && !activeStatus {
 		return BotTaskStopResult{Task: task}, nil
 	}

@@ -6,6 +6,7 @@ export type BotTaskStatus =
   | 'queued'
   | 'running'
   | 'waiting_human'
+  | 'blocked'
   | 'done'
   | 'failed'
   | 'cancelled'
@@ -74,6 +75,8 @@ export interface BotTask {
   contract?: BotTaskContract | null;
   result?: Record<string, unknown> | null;
   latest_progress?: BotTaskMessageSummary | null;
+  auto_start?: boolean;
+  parent_task_id?: number | null;
   /** Aggregated uncommitted changes across all worktrees of the task workspace. */
   changes_count?: number;
   ahead_count?: number;
