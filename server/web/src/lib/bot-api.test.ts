@@ -191,4 +191,28 @@ describe('bot-api owner scoping', () => {
       expect.objectContaining({ method: 'GET', params: { owner: 'org:10' } }),
     );
   });
+
+  it('posts bot group delivery retry with optional target and owner', async () => {
+    const { botGroupApi } = await importApi();
+    apiMock.post.mockResolvedValueOnce({
+      message_id: 12,
+      group_id: 3,
+      deliveries: [],
+      retried: [],
+    });
+    await botGroupApi.retryDelivery(3, 12, 7, 'org:10');
+    expect(apiMock.post).toHaveBeenCalledWith(
+      '/bot-groups/3/messages/12/retry?owner=org%3A10',
+      { target_bot_id: 7 },
+    );
+
+    apiMock.post.mockResolvedValueOnce({
+      message_id: 12,
+      group_id: 3,
+      deliveries: [],
+      retried: [],
+    });
+    await botGroupApi.retryDelivery(3, 12);
+    expect(apiMock.post).toHaveBeenLastCalledWith('/bot-groups/3/messages/12/retry', {});
+  });
 });

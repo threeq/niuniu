@@ -10,6 +10,7 @@ import type {
   BotGroupMember,
   BotGroupMessage,
   BotGroupMessageSendResult,
+  BotGroupRetryDeliveryResult,
   CreateBotGroupInput,
   SendBotGroupMessageInput,
   UpdateBotGroupInput,
@@ -1033,5 +1034,15 @@ export const botGroupApi = {
     api.post<BotGroupMessageSendResult>(
       `/bot-groups/${groupId}/messages${groupOwnerQs(owner)}`,
       input,
+    ),
+  retryDelivery: (
+    groupId: number | string,
+    messageId: number | string,
+    targetBotId?: number,
+    owner?: string,
+  ) =>
+    api.post<BotGroupRetryDeliveryResult>(
+      `/bot-groups/${groupId}/messages/${messageId}/retry${groupOwnerQs(owner)}`,
+      targetBotId ? { target_bot_id: targetBotId } : {},
     ),
 };

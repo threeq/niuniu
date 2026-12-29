@@ -34,6 +34,7 @@ import {
   useCreateBotGroup,
   useDeleteBotGroup,
   useRemoveBotGroupMember,
+  useRetryBotGroupDelivery,
   useSendBotGroupMessage,
   useUpdateBotGroup,
 } from '@/lib/hooks/use-bots';
@@ -49,6 +50,25 @@ function formatTime(value: string): string {
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return value;
   return d.toLocaleString();
+}
+
+interface MessageDeliveryView {
+  bot_id: number;
+  bot_name?: string;
+  status: string;
+  reason?: string;
+  retry_count?: number;
+}
+
+function messageDeliveries(metadata: Record<string, unknown> | undefined): MessageDeliveryView[] {
+  const raw = metadata?.deliveries;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (d): d is MessageDeliveryView =>
+      !!d &&
+      typeof d === 'object' &&
+      typeof (d as { bot_id?: unknown }).bot_id === 'number',
+  );
 }
 
 export function BotGroupsSettings() {
@@ -74,6 +94,7 @@ export function BotGroupsSettings() {
   const addMember = useAddBotGroupMember(selected?.id ?? '', ownerKey);
   const removeMember = useRemoveBotGroupMember(selected?.id ?? '', ownerKey);
   const sendMessage = useSendBotGroupMessage(selected?.id ?? '', ownerKey);
+  const retryDelivery = useRetryBotGroupDelivery(selected?.id ?? '', ownerKey);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<BotGroup | null>(null);
@@ -84,6 +105,7 @@ export function BotGroupsSettings() {
   const [memberToAdd, setMemberToAdd] = useState('');
   const [messageContent, setMessageContent] = useState('');
   const [messageTarget, setMessageTarget] = useState('');
+  const [retryingMessageId, setRetryingMessageId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -210,6 +232,36 @@ export function BotGroupsSettings() {
       toast.success(t('groups.messageSent'));
     } catch (err) {
       toast.error(t('groups.actionFailed', { detail: errorText(err) }));
+    }
+  };
+
+  const deliveryReasonText = (reason?: string): string => {
+    if (!reason) return '';
+    const key = `groups.deliveryReason.${reason}`;
+    const translated = t(key);
+    return translated === key ? reason : translated;
+  };
+
+  const handleRetryDelivery = async (messageId: number) => {
+    setRetryingMessageId(messageId);
+    try {
+      const res = await retryDelivery.mutateAsync({ messageId });
+      await messagesQuery.refetch();
+      const stillFailed = (res?.deliveries ?? []).filter((d) => d.status !== 'delivered');
+      if (stillFailed.length > 0) {
+        const first = stillFailed[0];
+        toast.error(
+          t('groups.deliveryRetryFailed', {
+            detail: deliveryReasonText(first.reason) || first.error || '',
+          }),
+        );
+      } else {
+        toast.success(t('groups.deliveryRetrySuccess'));
+      }
+    } catch (err) {
+      toast.error(t('groups.deliveryRetryFailed', { detail: errorText(err) }));
+    } finally {
+      setRetryingMessageId(null);
     }
   };
 
@@ -436,26 +488,63 @@ export function BotGroupsSettings() {
                     <p className="text-sm text-warm-text-muted">{t('groups.noMessages')}</p>
                   )}
                   <div className="flex max-h-80 flex-col gap-2 overflow-auto">
-                    {(messagesQuery.data ?? []).map((msg) => (
-                      <div
-                        key={msg.id}
-                        className="rounded-md border border-warm-border p-2 text-sm"
-                        data-testid={`group-message-${msg.id}`}
-                      >
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-warm-text-muted">
-                          <span className="font-medium text-warm-text">
-                            {msg.sender_bot_name || t(`groups.sender${msg.sender_type === 'bot' ? 'Bot' : msg.sender_type === 'user' ? 'User' : 'System'}`)}
-                          </span>
-                          <span>
-                            {msg.to_bot_id
-                              ? t('groups.toBot', { name: msg.to_bot_name || `#${msg.to_bot_id}` })
-                              : t('groups.broadcast')}
-                          </span>
-                          <span className="ml-auto">{formatTime(msg.created_at)}</span>
+                    {(messagesQuery.data ?? []).map((msg) => {
+                      const failedDeliveries = messageDeliveries(msg.metadata).filter(
+                        (d) => d.status !== 'delivered',
+                      );
+                      const retrying = retryingMessageId === msg.id;
+                      return (
+                        <div
+                          key={msg.id}
+                          className="rounded-md border border-warm-border p-2 text-sm"
+                          data-testid={`group-message-${msg.id}`}
+                        >
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-warm-text-muted">
+                            <span className="font-medium text-warm-text">
+                              {msg.sender_bot_name || t(`groups.sender${msg.sender_type === 'bot' ? 'Bot' : msg.sender_type === 'user' ? 'User' : 'System'}`)}
+                            </span>
+                            <span>
+                              {msg.to_bot_id
+                                ? t('groups.toBot', { name: msg.to_bot_name || `#${msg.to_bot_id}` })
+                                : t('groups.broadcast')}
+                            </span>
+                            <span className="ml-auto">{formatTime(msg.created_at)}</span>
+                          </div>
+                          <p className="mt-1 whitespace-pre-wrap break-words text-warm-text">{msg.content}</p>
+                          {failedDeliveries.length > 0 && (
+                            <div
+                              className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-2 py-1.5 text-xs text-destructive-text"
+                              data-testid={`group-message-delivery-failed-${msg.id}`}
+                            >
+                              <span className="font-medium">{t('groups.deliveryFailed')}</span>
+                              {failedDeliveries.map((d) => (
+                                <span key={d.bot_id}>
+                                  {t('groups.deliveryTargetFailed', {
+                                    name: d.bot_name || `#${d.bot_id}`,
+                                    reason: deliveryReasonText(d.reason),
+                                  })}
+                                  {d.retry_count && d.retry_count > 0
+                                    ? ` · ${t('groups.deliveryRetryCount', { count: d.retry_count })}`
+                                    : ''}
+                                </span>
+                              ))}
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="ml-auto"
+                                disabled={retrying}
+                                onClick={() => void handleRetryDelivery(msg.id)}
+                                data-testid={`retry-delivery-${msg.id}`}
+                              >
+                                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                                {retrying ? t('groups.deliveryRetrying') : t('groups.deliveryRetry')}
+                              </Button>
+                            </div>
+                          )}
                         </div>
-                        <p className="mt-1 whitespace-pre-wrap break-words text-warm-text">{msg.content}</p>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                   <div className="flex flex-col gap-2 border-t border-warm-border pt-2" data-testid="group-message-composer">
                     <div>

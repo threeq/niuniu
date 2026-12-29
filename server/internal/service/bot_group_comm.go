@@ -25,10 +25,12 @@ const (
 	BotGroupDeliveryStatusSkipped   = "skipped"
 	BotGroupDeliveryStatusFailed    = "failed"
 
-	BotGroupAuditMessageSent           = "bot_group.message_sent"
-	BotGroupAuditMessageDenied         = "bot_group.message_denied"
-	BotGroupAuditMessageDelivered      = "bot_group.message_delivered"
-	BotGroupAuditMessageDeliveryFailed = "bot_group.message_delivery_failed"
+	BotGroupAuditMessageSent                = "bot_group.message_sent"
+	BotGroupAuditMessageDenied              = "bot_group.message_denied"
+	BotGroupAuditMessageDelivered           = "bot_group.message_delivered"
+	BotGroupAuditMessageDeliveryFailed      = "bot_group.message_delivery_failed"
+	BotGroupAuditMessageDeliveryRetried     = "bot_group.message_delivery_retried"
+	BotGroupAuditMessageDeliveryRetryFailed = "bot_group.message_delivery_retry_failed"
 
 	botGroupCommDefaultMaxHops             = 8
 	botGroupCommMaxHopsCap                 = 32
@@ -38,17 +40,24 @@ const (
 	botGroupCommDefaultCooldownSeconds     = 5
 	botGroupCommDefaultMaxBotRoundMessages = 12
 	botGroupCommMaxThreadIDRunes           = 128
+
+	// BotGroupDeliveryMaxRetries is the default per-target retry cap applied
+	// when a group has no explicit delivery_max_retries setting.
+	BotGroupDeliveryMaxRetries    = 3
+	botGroupDeliveryMaxRetriesCap = 10
 )
 
 var (
-	ErrBotGroupHopLimit        = errors.New("bot group message hop limit exceeded")
-	ErrBotGroupRateLimited     = errors.New("bot group message rate limit exceeded")
-	ErrBotGroupRoundLimit      = errors.New("bot group bot message round limit exceeded")
-	ErrBotGroupTargetCooldown  = errors.New("bot group target cooldown active")
-	ErrBotGroupBotPaused       = errors.New("bot is paused")
-	ErrBotGroupInvalidThread   = errors.New("invalid bot group thread id")
-	ErrBotGroupInvalidReplyTo  = errors.New("invalid bot group reply target")
-	ErrBotGroupNotBotWorkspace = errors.New("workspace does not belong to a bot")
+	ErrBotGroupHopLimit           = errors.New("bot group message hop limit exceeded")
+	ErrBotGroupRateLimited        = errors.New("bot group message rate limit exceeded")
+	ErrBotGroupRoundLimit         = errors.New("bot group bot message round limit exceeded")
+	ErrBotGroupTargetCooldown     = errors.New("bot group target cooldown active")
+	ErrBotGroupBotPaused          = errors.New("bot is paused")
+	ErrBotGroupInvalidThread      = errors.New("invalid bot group thread id")
+	ErrBotGroupInvalidReplyTo     = errors.New("invalid bot group reply target")
+	ErrBotGroupNotBotWorkspace    = errors.New("workspace does not belong to a bot")
+	ErrBotGroupDeliveryRetryLimit = errors.New("bot group delivery retry limit reached")
+	ErrBotGroupNothingToRetry     = errors.New("bot group message has no failed delivery to retry")
 )
 
 // BotGroupMembershipGroup is a group the calling Bot belongs to.
@@ -101,6 +110,31 @@ type BotGroupMessageDelivery struct {
 	Reason      string `json:"reason,omitempty"`
 	WorkspaceID int64  `json:"workspace_id,omitempty"`
 	Error       string `json:"error,omitempty"`
+	RetryCount  int    `json:"retry_count,omitempty"`
+	LastRetryAt string `json:"last_retry_at,omitempty"`
+	At          string `json:"at,omitempty"`
+}
+
+// BotGroupRetryDeliveryInput is the owner/bot-scoped retry request. When
+// TargetBotID is nil every non-delivered target of the message is retried;
+// already delivered targets are never re-delivered.
+type BotGroupRetryDeliveryInput struct {
+	Owner       OwnerRef
+	GroupID     int64
+	MessageID   int64
+	TargetBotID *int64
+	ActorUserID int64
+	ActorBotID  int64
+}
+
+// BotGroupRetryDeliveryResult reports the updated delivery list plus the
+// outcomes attempted in this call.
+type BotGroupRetryDeliveryResult struct {
+	MessageID     int64                     `json:"message_id"`
+	GroupID       int64                     `json:"group_id"`
+	Deliveries    []BotGroupMessageDelivery `json:"deliveries"`
+	Retried       []BotGroupMessageDelivery `json:"retried"`
+	SkippedBotIDs []int64                   `json:"skipped_bot_ids,omitempty"`
 }
 
 // BotGroupSendResult is returned to the sending Bot.
@@ -150,6 +184,7 @@ type botGroupCommConfig struct {
 	SenderPerMinute        int
 	Cooldown               time.Duration
 	MaxBotMessagesPerRound int
+	DeliveryMaxRetries     int
 }
 
 func intSettingFromJSON(raw string, key string) (int, bool) {
@@ -191,9 +226,13 @@ func botGroupCommConfigFromSettings(settings string) botGroupCommConfig {
 		SenderPerMinute:        botGroupCommDefaultSenderPerMinute,
 		Cooldown:               botGroupCommDefaultCooldownSeconds * time.Second,
 		MaxBotMessagesPerRound: botGroupCommDefaultMaxBotRoundMessages,
+		DeliveryMaxRetries:     BotGroupDeliveryMaxRetries,
 	}
 	if v, ok := intSettingFromJSON(settings, "max_hops"); ok {
 		cfg.MaxHops = clampInt(v, cfg.MaxHops, 1, botGroupCommMaxHopsCap)
+	}
+	if v, ok := intSettingFromJSON(settings, "delivery_max_retries"); ok {
+		cfg.DeliveryMaxRetries = clampInt(v, cfg.DeliveryMaxRetries, 1, botGroupDeliveryMaxRetriesCap)
 	}
 	if v, ok := intSettingFromJSON(settings, "messages_per_minute"); ok {
 		cfg.MessagesPerMinute = clampInt(v, cfg.MessagesPerMinute, 1, 600)
@@ -294,6 +333,9 @@ func botGroupMetaDeliveryList(raw string) []BotGroupMessageDelivery {
 		Reason      string `json:"reason"`
 		WorkspaceID int64  `json:"workspace_id"`
 		Error       string `json:"error"`
+		RetryCount  int    `json:"retry_count"`
+		LastRetryAt string `json:"last_retry_at"`
+		At          string `json:"at"`
 	}
 	b, err := json.Marshal(rawList)
 	if err != nil {
@@ -307,6 +349,7 @@ func botGroupMetaDeliveryList(raw string) []BotGroupMessageDelivery {
 		out = append(out, BotGroupMessageDelivery{
 			BotID: s.BotID, BotName: s.BotName, Status: s.Status,
 			Reason: s.Reason, WorkspaceID: s.WorkspaceID, Error: s.Error,
+			RetryCount: s.RetryCount, LastRetryAt: s.LastRetryAt, At: s.At,
 		})
 	}
 	return out
@@ -1032,6 +1075,7 @@ func (s *BotGroupService) persistMessageDeliveries(ctx context.Context, msgID in
 		return
 	}
 	stored := make([]map[string]any, 0, len(deliveries))
+	now := s.commNowTime().UTC().Format(time.RFC3339)
 	for _, d := range deliveries {
 		item := map[string]any{
 			"bot_id": d.BotID,
@@ -1049,7 +1093,17 @@ func (s *BotGroupService) persistMessageDeliveries(ctx context.Context, msgID in
 		if d.Error != "" {
 			item["error"] = d.Error
 		}
-		item["at"] = s.commNowTime().UTC().Format(time.RFC3339)
+		if d.RetryCount > 0 {
+			item["retry_count"] = d.RetryCount
+		}
+		if d.LastRetryAt != "" {
+			item["last_retry_at"] = d.LastRetryAt
+		}
+		if d.At != "" {
+			item["at"] = d.At
+		} else {
+			item["at"] = now
+		}
 		stored = append(stored, item)
 	}
 	meta["deliveries"] = stored

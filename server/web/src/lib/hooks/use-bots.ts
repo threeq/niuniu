@@ -859,3 +859,14 @@ export function useSendBotGroupMessage(groupId: number | string, owner?: string)
     },
   });
 }
+
+export function useRetryBotGroupDelivery(groupId: number | string, owner?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ messageId, targetBotId }: { messageId: number; targetBotId?: number }) =>
+      botGroupApi.retryDelivery(groupId, messageId, targetBotId, owner),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: botGroupKey(groupId) });
+    },
+  });
+}

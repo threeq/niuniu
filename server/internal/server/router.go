@@ -322,6 +322,7 @@ func (s *Server) setupRoutes() {
 		mcpGroup.GET("/workspaces/:id/bot/groups/:groupId/members", s.botGroupHandler.MCPBotGroupMembers)
 		mcpGroup.GET("/workspaces/:id/bot/groups/:groupId/messages", s.botGroupHandler.MCPBotGroupMessages)
 		mcpGroup.POST("/workspaces/:id/bot/groups/:groupId/messages", s.botGroupHandler.MCPBotGroupSend)
+		mcpGroup.POST("/workspaces/:id/bot/groups/:groupId/messages/:messageId/retry", s.botGroupHandler.MCPBotGroupRetryDelivery)
 		mcpGroup.GET("/workspaces/:id/bot/projects", s.botHandler.MCPBotListProjects)
 		// One-call Bot overview + per-project progress (token-efficient main chat).
 		mcpGroup.GET("/workspaces/:id/bot/overview", s.botHandler.MCPBotOverview)
@@ -1016,6 +1017,7 @@ func (s *Server) setupRoutes() {
 		botGroups.DELETE("/:id/members/:botId", s.botGroupHandler.RemoveMember)
 		botGroups.GET("/:id/messages", s.botGroupHandler.ListMessages)
 		botGroups.POST("/:id/messages", s.botGroupHandler.PostMessage)
+		botGroups.POST("/:id/messages/:messageId/retry", s.botGroupHandler.RetryDelivery)
 	}
 
 	// Project routes

@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
+import { toast } from 'sonner';
 import i18n from '@/i18n';
 import type { Bot, BotGroup, BotGroupMember, BotGroupMessage } from '@/types/bot';
 
@@ -18,6 +19,7 @@ const state = vi.hoisted(() => ({
   addMember: vi.fn(),
   removeMember: vi.fn(),
   sendMessage: vi.fn(),
+  retryDelivery: vi.fn(),
   refetchMessages: vi.fn(),
 }));
 
@@ -51,6 +53,7 @@ vi.mock('@/lib/hooks/use-bots', () => ({
   useAddBotGroupMember: () => ({ mutateAsync: state.addMember, isPending: false }),
   useRemoveBotGroupMember: () => ({ mutateAsync: state.removeMember, isPending: false }),
   useSendBotGroupMessage: () => ({ mutateAsync: state.sendMessage, isPending: false }),
+  useRetryBotGroupDelivery: () => ({ mutateAsync: state.retryDelivery, isPending: false }),
 }));
 
 function makeGroup(overrides: Partial<BotGroup> = {}): BotGroup {
@@ -179,6 +182,12 @@ describe('BotGroupsSettings', () => {
       }),
     );
     state.refetchMessages.mockResolvedValue({ data: state.messages['1'] });
+    state.retryDelivery.mockResolvedValue({
+      message_id: 103,
+      group_id: 1,
+      deliveries: [{ bot_id: 2, bot_name: '客服助手', status: 'delivered' }],
+      retried: [{ bot_id: 2, bot_name: '客服助手', status: 'delivered' }],
+    });
   });
 
   it('lists groups, members and read-only messages, and only offers same-owner active bots', async () => {
@@ -298,5 +307,98 @@ describe('BotGroupsSettings', () => {
     await waitFor(() => expect(state.sendMessage).toHaveBeenCalled());
     expect(state.refetchMessages).not.toHaveBeenCalled();
     expect(input).toHaveValue('会失败的消息');
+  });
+
+  it('shows failed delivery reason and retries delivery from the message list', async () => {
+    state.messages = {
+      '1': [
+        makeMessage(),
+        makeMessage({
+          id: 103,
+          to_bot_id: 2,
+          to_bot_name: '客服助手',
+          content: '请协助处理',
+          metadata: {
+            deliveries: [
+              {
+                bot_id: 2,
+                bot_name: '客服助手',
+                status: 'failed',
+                reason: 'delivery_failed',
+                retry_count: 1,
+              },
+            ],
+          },
+        }),
+      ],
+    };
+    await renderSettings();
+    expect(screen.queryByTestId('group-message-delivery-failed-100')).not.toBeInTheDocument();
+    const failedBox = screen.getByTestId('group-message-delivery-failed-103');
+    expect(failedBox).toHaveTextContent('投递失败');
+    expect(failedBox).toHaveTextContent('客服助手：投递失败');
+    expect(failedBox).toHaveTextContent('已重试 1 次');
+
+    fireEvent.click(screen.getByTestId('retry-delivery-103'));
+    await waitFor(() => expect(state.retryDelivery).toHaveBeenCalledWith({ messageId: 103 }));
+    expect(state.refetchMessages).toHaveBeenCalled();
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  });
+
+  it('shows failure feedback when retrying delivery fails', async () => {
+    state.messages = {
+      '1': [
+        makeMessage({
+          id: 103,
+          to_bot_id: 2,
+          to_bot_name: '客服助手',
+          metadata: {
+            deliveries: [
+              { bot_id: 2, bot_name: '客服助手', status: 'skipped', reason: 'target_paused' },
+            ],
+          },
+        }),
+      ],
+    };
+    state.retryDelivery.mockRejectedValueOnce(new Error('target bot is paused'));
+    await renderSettings();
+    const failedBox = screen.getByTestId('group-message-delivery-failed-103');
+    expect(failedBox).toHaveTextContent('目标 Bot 已暂停');
+
+    fireEvent.click(screen.getByTestId('retry-delivery-103'));
+    await waitFor(() => expect(state.retryDelivery).toHaveBeenCalledWith({ messageId: 103 }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('重试投递失败：target bot is paused'),
+    );
+    expect(screen.getByTestId('retry-delivery-103')).not.toBeDisabled();
+  });
+
+  it('keeps the failure marker and reports when retry still fails', async () => {
+    state.messages = {
+      '1': [
+        makeMessage({
+          id: 103,
+          to_bot_id: 2,
+          to_bot_name: '客服助手',
+          metadata: {
+            deliveries: [
+              { bot_id: 2, bot_name: '客服助手', status: 'failed', reason: 'delivery_failed' },
+            ],
+          },
+        }),
+      ],
+    };
+    state.retryDelivery.mockResolvedValueOnce({
+      message_id: 103,
+      group_id: 1,
+      deliveries: [{ bot_id: 2, bot_name: '客服助手', status: 'failed', reason: 'delivery_failed', retry_count: 1 }],
+      retried: [{ bot_id: 2, bot_name: '客服助手', status: 'failed', reason: 'delivery_failed', retry_count: 1 }],
+    });
+    await renderSettings();
+    fireEvent.click(screen.getByTestId('retry-delivery-103'));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('重试投递失败：投递失败'),
+    );
+    expect(state.refetchMessages).toHaveBeenCalled();
   });
 });

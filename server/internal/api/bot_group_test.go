@@ -76,6 +76,7 @@ func setupBotGroupRouter(t *testing.T) (*gin.Engine, *sql.DB, *store.Queries, *s
 	g.DELETE("/bot-groups/:id/members/:botId", h.RemoveMember)
 	g.GET("/bot-groups/:id/messages", h.ListMessages)
 	g.POST("/bot-groups/:id/messages", h.PostMessage)
+	g.POST("/bot-groups/:id/messages/:messageId/retry", h.RetryDelivery)
 	return r, db, q, svc
 }
 

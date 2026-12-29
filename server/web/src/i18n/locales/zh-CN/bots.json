@@ -1370,6 +1370,23 @@
     "targetLabel": "发送目标",
     "broadcastOption": "仅记录（不唤醒 Bot）",
     "messageSent": "消息已发送",
+    "deliveryFailed": "投递失败",
+    "deliveryTargetFailed": "{{name}}：{{reason}}",
+    "deliveryRetry": "重试投递",
+    "deliveryRetrying": "重试中…",
+    "deliveryRetrySuccess": "已重新投递",
+    "deliveryRetryFailed": "重试投递失败：{{detail}}",
+    "deliveryRetryCount": "已重试 {{count}} 次",
+    "deliveryReason": {
+      "delivery_failed": "投递失败",
+      "target_paused": "目标 Bot 已暂停",
+      "target_archived": "目标 Bot 已归档",
+      "target_main_workspace_unavailable": "目标 Bot 主工作区不可用",
+      "target_workspace_lookup_failed": "目标工作区查询失败",
+      "target_owner_mismatch": "目标 Bot 不属于同一 Owner",
+      "deliverer_unavailable": "投递通道不可用",
+      "workspace_path_missing": "目标工作区路径缺失"
+    },
     "actionFailed": "操作失败：{{detail}}"
   },
   "messages": {
