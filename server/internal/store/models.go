@@ -528,6 +528,26 @@ type BotTask struct {
 	UpdatedAt      time.Time     `json:"updated_at"`
 }
 
+type BotTaskMessage struct {
+	ID              int64          `json:"id"`
+	BotID           int64          `json:"bot_id"`
+	OwnerType       string         `json:"owner_type"`
+	OwnerID         int64          `json:"owner_id"`
+	TaskID          int64          `json:"task_id"`
+	TaskRunID       sql.NullInt64  `json:"task_run_id"`
+	Kind            string         `json:"kind"`
+	SenderRole      string         `json:"sender_role"`
+	Content         string         `json:"content"`
+	Payload         string         `json:"payload"`
+	MessageID       sql.NullString `json:"message_id"`
+	ThreadID        sql.NullString `json:"thread_id"`
+	ParentMessageID sql.NullString `json:"parent_message_id"`
+	IdempotencyKey  string         `json:"idempotency_key"`
+	DeliveredAt     sql.NullTime   `json:"delivered_at"`
+	ReadAt          sql.NullTime   `json:"read_at"`
+	CreatedAt       time.Time      `json:"created_at"`
+}
+
 type BotWorkflowRun struct {
 	ID              int64         `json:"id"`
 	AutomationID    sql.NullInt64 `json:"automation_id"`

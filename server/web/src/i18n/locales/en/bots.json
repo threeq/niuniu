@@ -241,6 +241,7 @@
   "rail": {
     "overview": "Bot overview",
     "tasks": "Tasks",
+    "messages": "Messages",
     "memory": "Memory",
     "schedules": "Scheduled tasks",
     "schedulesDesc": "Unified view of Bot automations, workspace schedules, managed tasks, Agent-native schedules and project/system jobs.",
@@ -1363,5 +1364,30 @@
     "memberAdded": "Member added",
     "memberRemoved": "Member removed",
     "actionFailed": "Action failed: {{detail}}"
+  },
+  "messages": {
+    "loading": "Loading messages...",
+    "empty": "No messages yet",
+    "send": "Send",
+    "sendFailed": "Failed to send",
+    "hint": "Send an instruction or answer a task question",
+    "instructionPlaceholder": "Write an instruction...",
+    "answerPlaceholder": "Answer the task question...",
+    "kindLabel": "Message kind",
+    "closedHint": "This task is finished; no more messages can be sent.",
+    "pendingQuestionHint": "The task is waiting for an answer; your reply will be delivered back as an answer.",
+    "kind": {
+      "instruction": "Main instruction",
+      "answer": "Main answer",
+      "progress": "Task progress",
+      "question": "Task question",
+      "result": "Task result",
+      "status": "Status event"
+    },
+    "sender": {
+      "main": "Main",
+      "task": "Task",
+      "system": "System"
+    }
   }
 }

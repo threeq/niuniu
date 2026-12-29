@@ -109,6 +109,9 @@ func TestBotSchema_UpgradeMigrationIndexes(t *testing.T) {
 		"idx_bot_runs_task",
 		"idx_bot_runs_project_created",
 		"idx_bot_runs_trace",
+		"idx_bot_task_messages_task",
+		"idx_bot_task_messages_bot_task_created",
+		"idx_bot_task_messages_idempotency",
 		"idx_bot_memories_scope",
 		"idx_bot_memories_dedup",
 		"idx_bot_memories_superseded",
@@ -129,6 +132,9 @@ func TestBotSchema_UpgradeMigrationIndexes(t *testing.T) {
 		"idx_bot_runs_task",
 		"idx_bot_runs_project_created",
 		"idx_bot_runs_trace",
+		"idx_bot_task_messages_task",
+		"idx_bot_task_messages_bot_task_created",
+		"idx_bot_task_messages_idempotency",
 		"idx_bot_memories_scope",
 		"idx_bot_memories_dedup",
 		"idx_bot_memories_superseded",
@@ -159,7 +165,7 @@ func TestBotSchema_UpgradeFromPreBotDB(t *testing.T) {
 		"bot_safety_controls", "bot_memory_versions", "bot_audit_events",
 		"bot_asset_versions", "bot_assets", "bot_connectors",
 		"bot_chat_bindings", "bot_memories", "bot_automation_runs",
-		"bot_automations", "bot_runs", "bot_tasks", "bot_projects", "bots",
+		"bot_automations", "bot_task_messages", "bot_runs", "bot_tasks", "bot_projects", "bots",
 	}
 	for _, table := range allBotTables {
 		if _, err := db.Exec(`DROP TABLE IF EXISTS ` + table); err != nil {
@@ -195,6 +201,9 @@ func TestBotSchema_UpgradeFromPreBotDB(t *testing.T) {
 		"idx_bot_runs_task",
 		"idx_bot_runs_project_created",
 		"idx_bot_runs_trace",
+		"idx_bot_task_messages_task",
+		"idx_bot_task_messages_bot_task_created",
+		"idx_bot_task_messages_idempotency",
 		"idx_bot_automations_bot",
 		"idx_bot_automations_owner",
 		"idx_bot_automations_enabled_next",

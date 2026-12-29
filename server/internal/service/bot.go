@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
@@ -149,6 +150,12 @@ type BotService struct {
 
 	taskStartMu  sync.Mutex
 	taskAutoOnce sync.Once
+
+	taskMsgMu   sync.Mutex
+	taskMsgHits map[string][]time.Time
+	taskMsgNow  func() time.Time
+
+	taskMetaMu sync.Mutex
 }
 
 // SetContextRefresher wires the workspace context refresher so Bot creation,
@@ -209,7 +216,7 @@ func (s *BotService) notifyTaskUsage(ctx context.Context, taskID int64) {
 }
 
 func NewBotService(q *store.Queries, db *sql.DB, authz *Authz) *BotService {
-	return &BotService{q: q, db: store.Wrap(db), authz: authz}
+	return &BotService{q: q, db: store.Wrap(db), authz: authz, taskMsgNow: time.Now}
 }
 
 // SetWorkspaceService wires the workspace service used for Bot main
@@ -1125,6 +1132,9 @@ func (s *BotService) DeleteBot(ctx context.Context, owner OwnerRef, id int64) er
 	// Delete task/run rows explicitly as well as relying on FK cascade: older
 	// SQLite databases may have foreign_keys disabled, and the Bot task rows
 	// are part of the Bot lifecycle the owner expects removed with it.
+	if _, derr := s.db.ExecContext(ctx, `DELETE FROM bot_task_messages WHERE bot_id = ?`, id); derr != nil {
+		return derr
+	}
 	if _, derr := s.db.ExecContext(ctx, `DELETE FROM bot_runs WHERE bot_id = ?`, id); derr != nil {
 		return derr
 	}
@@ -1393,6 +1403,16 @@ type CreateBotTaskInput struct {
 	// Sandbox forces an unbound Terminal task to use the owner-isolated Bot
 	// sandbox instead of resolving a default project.
 	Sandbox bool
+
+	// Structured Task Contract fields (task #52). Stored in
+	// metadata.task_contract and rendered into the task start prompt. All
+	// optional so existing callers keep working unchanged.
+	Goal         string
+	ContextRefs  json.RawMessage
+	Constraints  BotTaskStringList
+	Acceptance   BotTaskStringList
+	Artifacts    BotTaskStringList
+	ParentTaskID *int64
 }
 
 func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (store.BotTask, error) {
@@ -1427,6 +1447,10 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		return store.BotTask{}, ErrBotInvalidSource
 	}
 	metadata, err := NormalizeBotMetadata(in.Metadata)
+	if err != nil {
+		return store.BotTask{}, err
+	}
+	metadata, err = s.applyTaskContractToMetadata(ctx, in, bot, metadata)
 	if err != nil {
 		return store.BotTask{}, err
 	}
@@ -2046,6 +2070,11 @@ func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, t
 	}
 
 	if err := s.q.DeleteBotTask(ctx, taskID); err != nil {
+		return err
+	}
+	// Mirror the schema FK ON DELETE CASCADE explicitly so task messages are
+	// removed even on connections with FK enforcement disabled.
+	if err := s.q.DeleteBotTaskMessagesByTask(ctx, taskID); err != nil {
 		return err
 	}
 	// Mirror the schema FK ON DELETE SET NULL explicitly so run history stays

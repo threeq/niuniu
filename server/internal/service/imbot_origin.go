@@ -673,3 +673,59 @@ func botTaskResultPhase(eventKind string) string {
 	}
 	return ""
 }
+
+// RestoreTaskMainOrigin re-queues a task's IM origin on the main conversation
+// workspace (deduped by target) so a main-conversation turn triggered by a
+// task progress/question/answer can route its reply back to the original IM
+// chat. Never sends to IM directly; the main conversation remains the sole IM
+// speaker (#46).
+func (s *IMBotService) RestoreTaskMainOrigin(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask) {
+	if s == nil || s.bots == nil || s.q == nil {
+		return
+	}
+	if bot.OwnerType != task.OwnerType || bot.OwnerID != task.OwnerID {
+		return
+	}
+	origin, ok := taskIMOrigin(task)
+	if !ok || !origin.HasTarget() {
+		return
+	}
+	if s.resolveTaskReplyPolicy(ctx, owner, bot, task, origin) == BotReplyPolicyNone {
+		return
+	}
+	mainWSID := origin.MainWorkspaceID
+	if bot.MainWorkspaceID.Valid {
+		if mainWSID == 0 {
+			mainWSID = bot.MainWorkspaceID.Int64
+		}
+		if mainWSID != bot.MainWorkspaceID.Int64 {
+			return
+		}
+	}
+	if mainWSID <= 0 {
+		return
+	}
+	ws, err := s.q.GetWorkspace(ctx, mainWSID)
+	if err != nil || ws.OwnerType != owner.Type || ws.OwnerID != owner.ID {
+		return
+	}
+	s.originMu.Lock()
+	if s.originQueues == nil {
+		s.originQueues = map[int64][]BotIMOrigin{}
+	}
+	q, ok := s.originQueues[mainWSID]
+	if !ok {
+		q = loadPendingIMOriginQueue(ctx, s.db, mainWSID)
+		if len(q) > 0 {
+			s.originQueues[mainWSID] = q
+		}
+	}
+	for _, existing := range q {
+		if existing.targetKey() == origin.targetKey() {
+			s.originMu.Unlock()
+			return
+		}
+	}
+	s.originMu.Unlock()
+	s.pushMainOrigin(ctx, mainWSID, origin)
+}

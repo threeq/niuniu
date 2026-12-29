@@ -12,17 +12,23 @@ import (
 )
 
 type mcpBotCreateTaskRequest struct {
-	Title             string          `json:"title" binding:"required"`
-	TaskType          string          `json:"task_type"`
-	ProjectID         *int64          `json:"project_id"`
-	ProjectName       string          `json:"project_name"`
-	IssueID           *int64          `json:"issue_id"`
-	Description       string          `json:"description"`
-	Instructions      string          `json:"instructions"`
-	PromptTemplateKey string          `json:"prompt_template_key"`
-	TemplateInput     map[string]any  `json:"template_input"`
-	Sandbox           bool            `json:"sandbox"`
-	Metadata          json.RawMessage `json:"metadata"`
+	Title             string                    `json:"title" binding:"required"`
+	TaskType          string                    `json:"task_type"`
+	ProjectID         *int64                    `json:"project_id"`
+	ProjectName       string                    `json:"project_name"`
+	IssueID           *int64                    `json:"issue_id"`
+	Description       string                    `json:"description"`
+	Instructions      string                    `json:"instructions"`
+	PromptTemplateKey string                    `json:"prompt_template_key"`
+	TemplateInput     map[string]any            `json:"template_input"`
+	Sandbox           bool                      `json:"sandbox"`
+	Metadata          json.RawMessage           `json:"metadata"`
+	Goal              string                    `json:"goal"`
+	ContextRefs       json.RawMessage           `json:"context_refs"`
+	Constraints       service.BotTaskStringList `json:"constraints"`
+	Acceptance        service.BotTaskStringList `json:"acceptance"`
+	Artifacts         service.BotTaskStringList `json:"artifacts"`
+	ParentTaskID      *int64                    `json:"parent_task_id"`
 }
 
 func mcpWorkspaceMatchesToken(c *gin.Context, wsID int64) bool {
@@ -124,6 +130,12 @@ func (h *BotHandler) MCPBotCreateTask(c *gin.Context) {
 		PromptTemplateKey: req.PromptTemplateKey,
 		TemplateInput:     req.TemplateInput,
 		Sandbox:           req.Sandbox,
+		Goal:              req.Goal,
+		ContextRefs:       req.ContextRefs,
+		Constraints:       req.Constraints,
+		Acceptance:        req.Acceptance,
+		Artifacts:         req.Artifacts,
+		ParentTaskID:      req.ParentTaskID,
 	})
 	if err != nil {
 		writeBotError(c, err)

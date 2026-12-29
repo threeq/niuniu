@@ -113,10 +113,16 @@ type BotTaskResponse struct {
 	Metadata       json.RawMessage `json:"metadata"`
 	// Aggregated across all worktrees of the task workspace (one task-level
 	// code-change indicator instead of per-project/per-repo breakdowns).
-	ChangesCount int       `json:"changes_count"`
-	AheadCount   int       `json:"ahead_count"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ChangesCount int `json:"changes_count"`
+	AheadCount   int `json:"ahead_count"`
+	// Structured Task Contract (metadata.task_contract), terminal result
+	// summary (metadata.task_result) and newest progress/question/result
+	// message are exposed for the main conversation and task page (task #52).
+	Contract       json.RawMessage        `json:"contract,omitempty"`
+	Result         json.RawMessage        `json:"result,omitempty"`
+	LatestProgress *BotTaskMessageSummary `json:"latest_progress,omitempty"`
+	CreatedAt      time.Time              `json:"created_at"`
+	UpdatedAt      time.Time              `json:"updated_at"`
 }
 
 type BotRunResponse struct {
@@ -225,9 +231,23 @@ func toBotTaskResponse(t store.BotTask) BotTaskResponse {
 		LastActivityAt: t.LastActivityAt,
 		ArchivedAt:     nullableTime(t.ArchivedAt),
 		Metadata:       rawJSONOrEmpty(t.Metadata),
+		Contract:       taskContractRaw(t.Metadata),
+		Result:         service.TaskResultFromMetadata(t.Metadata),
 		CreatedAt:      t.CreatedAt,
 		UpdatedAt:      t.UpdatedAt,
 	}
+}
+
+func taskContractRaw(metadata string) json.RawMessage {
+	c := service.TaskContractFromMetadata(metadata)
+	if c == nil {
+		return nil
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 // taskResponse enriches a single task response with the aggregated git
@@ -263,6 +283,18 @@ func (h *BotHandler) taskResponses(ctx context.Context, tasks []store.BotTask) [
 			if g, ok := git[t.WorkspaceID.Int64]; ok {
 				row.ChangesCount = g.ChangesCount
 				row.AheadCount = g.AheadCount
+			}
+		}
+		if h.svc != nil {
+			if msg := h.svc.LatestTaskProgress(ctx, t); msg != nil {
+				summary := BotTaskMessageSummary{
+					ID:         msg.ID,
+					Kind:       msg.Kind,
+					SenderRole: msg.SenderRole,
+					Content:    msg.Content,
+					CreatedAt:  msg.CreatedAt,
+				}
+				row.LatestProgress = &summary
 			}
 		}
 		resp = append(resp, row)
@@ -547,6 +579,30 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusConflict, "BOT_TASK_ARCHIVED", err.Error())
 	case errors.Is(err, service.ErrBotTaskStartUnavailable):
 		RespondError(c, http.StatusServiceUnavailable, "BOT_TASK_START_UNAVAILABLE", err.Error())
+	case errors.Is(err, service.ErrBotTaskMessageEmpty):
+		RespondError(c, http.StatusBadRequest, "BOT_TASK_MESSAGE_EMPTY", err.Error())
+	case errors.Is(err, service.ErrBotTaskMessageTooLong):
+		RespondError(c, http.StatusBadRequest, "BOT_TASK_MESSAGE_TOO_LONG", err.Error())
+	case errors.Is(err, service.ErrBotTaskMessageInvalidKind):
+		RespondError(c, http.StatusBadRequest, "BOT_TASK_MESSAGE_INVALID_KIND", err.Error())
+	case errors.Is(err, service.ErrBotTaskMessageInvalidPayload):
+		RespondError(c, http.StatusBadRequest, "BOT_TASK_MESSAGE_INVALID_PAYLOAD", err.Error())
+	case errors.Is(err, service.ErrBotTaskMessageInvalidStatus):
+		RespondError(c, http.StatusBadRequest, "BOT_TASK_MESSAGE_INVALID_STATUS", err.Error())
+	case errors.Is(err, service.ErrBotTaskMessageInvalidContextRefs):
+		RespondError(c, http.StatusBadRequest, "BOT_TASK_CONTRACT_INVALID_CONTEXT_REFS", err.Error())
+	case errors.Is(err, service.ErrBotTaskMessageInvalidParent):
+		RespondError(c, http.StatusBadRequest, "BOT_TASK_CONTRACT_INVALID_PARENT", err.Error())
+	case errors.Is(err, service.ErrBotTaskMessageTaskClosed):
+		RespondError(c, http.StatusConflict, "BOT_TASK_MESSAGE_TASK_CLOSED", err.Error())
+	case errors.Is(err, service.ErrBotTaskMessageRateLimited):
+		RespondError(c, http.StatusTooManyRequests, "BOT_TASK_MESSAGE_RATE_LIMITED", err.Error())
+	case errors.Is(err, service.ErrBotTaskMessageUnavailable):
+		RespondError(c, http.StatusServiceUnavailable, "BOT_TASK_MESSAGE_UNAVAILABLE", err.Error())
+	case errors.Is(err, service.ErrBotTaskTaskWorkspaceOnly):
+		RespondError(c, http.StatusForbidden, "BOT_TASK_TASK_WORKSPACE_ONLY", err.Error())
+	case errors.Is(err, service.ErrBotTaskMessageNoWorkspace):
+		RespondError(c, http.StatusConflict, "BOT_TASK_MESSAGE_NO_WORKSPACE", err.Error())
 	case errors.Is(err, service.ErrBotManagementMainChatOnly):
 		RespondError(c, http.StatusForbidden, "BOT_MANAGEMENT_MAIN_CHAT_ONLY", err.Error())
 	case errors.Is(err, service.ErrBotManagementUntrustedDenied), errors.Is(err, service.ErrBotManagementApprovalDenied):
@@ -955,6 +1011,13 @@ type createBotTaskRequest struct {
 	PromptTemplateKey     string          `json:"prompt_template_key"`
 	TemplateInput         map[string]any  `json:"template_input"`
 	Sandbox               bool            `json:"sandbox"`
+	// Structured Task Contract (task #52); optional and backward compatible.
+	Goal         string                    `json:"goal"`
+	ContextRefs  json.RawMessage           `json:"context_refs"`
+	Constraints  service.BotTaskStringList `json:"constraints"`
+	Acceptance   service.BotTaskStringList `json:"acceptance"`
+	Artifacts    service.BotTaskStringList `json:"artifacts"`
+	ParentTaskID *int64                    `json:"parent_task_id"`
 	// Host paths are never accepted for task workspaces. Terminal tasks are
 	// either provisioned in an owner-controlled workspace (project worktree or
 	// Bot sandbox) or linked by workspace_id to an already validated workspace.
@@ -1040,6 +1103,12 @@ func (h *BotHandler) CreateTask(c *gin.Context) {
 		PromptTemplateKey:     req.PromptTemplateKey,
 		TemplateInput:         req.TemplateInput,
 		Sandbox:               req.Sandbox,
+		Goal:                  req.Goal,
+		ContextRefs:           req.ContextRefs,
+		Constraints:           req.Constraints,
+		Acceptance:            req.Acceptance,
+		Artifacts:             req.Artifacts,
+		ParentTaskID:          req.ParentTaskID,
 	})
 	if err != nil {
 		writeBotError(c, err)

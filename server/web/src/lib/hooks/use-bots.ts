@@ -16,6 +16,7 @@ import type {
   BotSessionResetTarget,
   UpdateBotMemoryInput,
   BotStatsParams,
+  SendBotTaskMessageInput,
   CreateBotAutomationInput,
   UpdateBotAutomationInput,
   CreateBotInput,
@@ -89,6 +90,34 @@ export function useBotTask(
     enabled: botId !== undefined && botId !== '' && taskId !== undefined && taskId !== '',
     retry: 1,
     refetchInterval: 10_000,
+  });
+}
+
+export function useBotTaskMessages(
+  botId: number | string | undefined,
+  taskId: number | string | undefined,
+  options: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: ['bot-task-messages', String(botId ?? ''), String(taskId ?? '')],
+    queryFn: () => botApi.listTaskMessages(botId!, taskId!),
+    enabled:
+      botId !== undefined && botId !== '' && taskId !== undefined && taskId !== '' &&
+      options.enabled !== false,
+    retry: 1,
+    refetchInterval: 5_000,
+  });
+}
+
+export function useSendBotTaskMessage(botId: number | string, taskId: number | string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SendBotTaskMessageInput) => botApi.sendTaskMessage(botId, taskId, input),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bot-task-messages', String(botId), String(taskId)] });
+      qc.invalidateQueries({ queryKey: ['bot-task', String(botId), String(taskId)] });
+      qc.invalidateQueries({ queryKey: ['bot-tasks', String(botId)] });
+    },
   });
 }
 

@@ -11,6 +11,7 @@ import {
   FlaskConical,
   GitBranch,
   ListTodo,
+  MessageSquare,
   Plug,
   RefreshCw,
   ShieldAlert,
@@ -61,11 +62,13 @@ import { BotStatsPanel } from './bot-stats-panel';
 import { BotEvaluationPanel } from './bot-evaluation-panel';
 import { BotSecurityPanel } from './bot-security-panel';
 import { CreateBotTaskDialog } from './create-bot-task-dialog';
+import { BotTaskMessagesPanel } from './bot-task-messages-panel';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 type RailPanel =
   | 'overview'
   | 'tasks'
+  | 'messages'
   | 'memory'
   | 'schedules'
   | 'automation'
@@ -86,7 +89,7 @@ interface BotRightRailProps {
   embedded?: boolean;
 }
 
-export function BotRightRail({ bot, isMain = false, className, embedded = false }: BotRightRailProps) {
+export function BotRightRail({ bot, isMain = false, currentTask, className, embedded = false }: BotRightRailProps) {
   const { t } = useTranslation('bots');
   const navigate = useNavigate();
   const [panel, setPanel] = useState<RailPanel>(null);
@@ -126,6 +129,9 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
   }> = [
     { id: 'overview', icon: BotIcon, labelKey: 'rail.overview' },
     { id: 'tasks', icon: ListTodo, labelKey: 'rail.tasks' },
+    ...(currentTask
+      ? [{ id: 'messages' as const, icon: MessageSquare, labelKey: 'rail.messages' }]
+      : []),
     { id: 'memory', icon: Brain, labelKey: 'rail.memory' },
     { id: 'schedules', icon: AlarmClock, labelKey: 'rail.schedules' },
     { id: 'automation', icon: CalendarClock, labelKey: 'rail.automation' },
@@ -354,6 +360,24 @@ export function BotRightRail({ bot, isMain = false, className, embedded = false 
               ))
             )}
           </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet open={panel === 'messages'} onOpenChange={(open) => setPanel(open ? 'messages' : null)}>
+        <SheetContent side="right" className="flex w-full flex-col gap-3 overflow-hidden sm:w-4/5 sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>{t('rail.messages')}</SheetTitle>
+            <SheetDescription>{currentTask?.title ?? ''}</SheetDescription>
+          </SheetHeader>
+          {currentTask && (
+            <div className="min-h-0 flex-1">
+              <BotTaskMessagesPanel
+                botId={bot.id}
+                taskId={currentTask.id}
+                taskStatus={currentTask.status}
+              />
+            </div>
+          )}
         </SheetContent>
       </Sheet>
 

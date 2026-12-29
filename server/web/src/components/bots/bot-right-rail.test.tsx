@@ -26,6 +26,8 @@ vi.mock('@/lib/hooks/use-bots', () => ({
   useBotTasks: () => ({ data: railData.tasks }),
   useBotRuns: () => ({ data: railData.runs }),
   useResetBotMain: () => noopMutation(),
+  useBotTaskMessages: () => ({ data: [], isLoading: false }),
+  useSendBotTaskMessage: () => noopMutation(),
   useBotAssets: () => ({ data: railData.assets, isLoading: false }),
   useBotAssetVersions: () => ({ data: [], isLoading: false }),
   useBotPendingAssetVersions: () => ({ data: [] }),
@@ -245,6 +247,35 @@ describe('BotRightRail', () => {
     fireEvent.click(screen.getByRole('button', { name: '自动化' }));
     await waitFor(() => expect(screen.getByTestId('bot-automations-panel')).toBeInTheDocument());
     expect(screen.getByText('每日巡检')).toBeInTheDocument();
+  });
+
+  it('shows the task message timeline entry when a current task is present', async () => {
+    const BotRightRail = await importRail();
+    const task: BotTask = {
+      id: 9,
+      bot_id: 1,
+      owner_type: 'user',
+      owner_id: 1,
+      project_id: 3,
+      issue_id: null,
+      workspace_id: 20,
+      task_type: 'agent',
+      title: '消息通道任务',
+      status: 'running',
+      source: 'bot',
+      source_ref: '',
+      created_by: 1,
+      bot_run_id: null,
+      last_activity_at: '2026-12-20T00:00:00Z',
+      archived_at: null,
+      metadata: {},
+      created_at: '2026-12-20T00:00:00Z',
+      updated_at: '2026-12-20T00:00:00Z',
+    };
+    renderRail(<BotRightRail bot={bot} currentTask={task} />);
+    fireEvent.click(screen.getByRole('button', { name: '消息' }));
+    await waitFor(() => expect(screen.getByTestId('task-messages-panel')).toBeInTheDocument());
+    expect(screen.getByText('暂无消息')).toBeInTheDocument();
   });
 
   it('lists tasks in the tasks panel', async () => {
