@@ -223,6 +223,7 @@ type Server struct {
 	// Handlers
 	projectHandler           *api.ProjectHandler
 	botHandler               *api.BotHandler
+	botGroupHandler          *api.BotGroupHandler
 	repositoryHandler        *api.RepositoryHandler
 	issueChecklistHandler    *api.IssueChecklistHandler
 	issueCommentHandler      *api.IssueCommentHandler
@@ -855,6 +856,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.projectHandler.DB = db
 	s.botHandler = api.NewBotHandler(s.botSvc, authz)
 	s.botHandler.DB = db
+	s.botGroupHandler = api.NewBotGroupHandler(service.NewBotGroupService(s.queries, db, authz), authz)
+	s.botGroupHandler.DB = db
 	s.botHandler.Proxy = s.agentProxy
 	s.botHandler.Memories = s.botMemorySvc
 	s.botHandler.Context = s.botContextSvc

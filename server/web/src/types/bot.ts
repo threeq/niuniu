@@ -1168,3 +1168,64 @@ export interface DeleteBotAgentMemoryResult {
   audit_event_id?: number;
 }
 
+
+export type BotGroupStatus = 'active' | 'archived';
+
+export interface BotGroup {
+  id: number;
+  owner_type: string;
+  owner_id: number;
+  name: string;
+  description: string;
+  status: BotGroupStatus;
+  settings: Record<string, unknown>;
+  created_by: number | null;
+  member_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BotGroupMember {
+  id: number;
+  group_id: number;
+  bot_id: number;
+  bot_name: string;
+  bot_avatar: string;
+  bot_status: BotStatus;
+  owner_type: string;
+  owner_id: number;
+  role: 'member' | 'moderator';
+  enabled: boolean;
+  joined_at: string;
+  created_at: string;
+}
+
+export interface BotGroupMessage {
+  id: number;
+  group_id: number;
+  sender_type: 'bot' | 'user' | 'system';
+  sender_bot_id: number | null;
+  sender_bot_name: string;
+  sender_user_id: number | null;
+  to_bot_id: number | null;
+  to_bot_name: string;
+  kind: 'message' | 'delegate';
+  parent_message_id: number | null;
+  content: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface CreateBotGroupInput {
+  name: string;
+  description?: string;
+  settings?: Record<string, unknown>;
+  owner?: { type: string; id: number };
+}
+
+export interface UpdateBotGroupInput {
+  name?: string;
+  description?: string;
+  status?: BotGroupStatus;
+  settings?: Record<string, unknown>;
+}

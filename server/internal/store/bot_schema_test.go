@@ -154,6 +154,7 @@ func TestBotSchema_UpgradeFromPreBotDB(t *testing.T) {
 
 	// Simulate a pre-Bot database without any Bot tables, indexes or triggers.
 	allBotTables := []string{
+		"bot_group_audit_events", "bot_group_messages", "bot_group_members", "bot_groups",
 		"bot_workflow_steps", "bot_workflow_runs",
 		"bot_safety_controls", "bot_memory_versions", "bot_audit_events",
 		"bot_asset_versions", "bot_assets", "bot_connectors",
@@ -223,6 +224,12 @@ func TestBotSchema_UpgradeFromPreBotDB(t *testing.T) {
 		"idx_bot_audit_events_owner",
 		"idx_bot_memory_versions_bot",
 		"idx_bot_safety_controls_owner",
+		"idx_bot_groups_owner",
+		"idx_bot_group_members_bot",
+		"idx_bot_group_messages_group_id",
+		"idx_bot_group_messages_idempotency",
+		"idx_bot_group_audit_events_owner",
+		"idx_bot_group_audit_events_group",
 	} {
 		var name string
 		if err := db.QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name=?`, idx).Scan(&name); err != nil {

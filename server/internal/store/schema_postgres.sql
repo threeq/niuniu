@@ -3024,3 +3024,70 @@ DROP TRIGGER IF EXISTS trg_bot_audit_events_append_only ON bot_audit_events;
 CREATE TRIGGER trg_bot_audit_events_append_only
 BEFORE UPDATE OR DELETE ON bot_audit_events
 FOR EACH ROW EXECUTE FUNCTION bot_audit_events_append_only();
+
+-- ============================================================
+-- Bot discussion groups (W1 Bot<->Bot collaboration). Mirrors the
+-- SQLite DDL in schema.sql. Groups are owner-scoped; every member bot
+-- must share the group owner.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS bot_groups (
+    id          BIGSERIAL PRIMARY KEY,
+    owner_type  TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id    BIGINT NOT NULL DEFAULT 0,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    created_by  BIGINT DEFAULT NULL,
+    status      TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
+    settings    TEXT NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(owner_type, owner_id, name)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_groups_owner ON bot_groups(owner_type, owner_id);
+
+CREATE TABLE IF NOT EXISTS bot_group_members (
+    id         BIGSERIAL PRIMARY KEY,
+    group_id   BIGINT NOT NULL REFERENCES bot_groups(id) ON DELETE CASCADE,
+    bot_id     BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('member','moderator')),
+    enabled    INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    joined_at  TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(group_id, bot_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_group_members_bot ON bot_group_members(bot_id);
+
+CREATE TABLE IF NOT EXISTS bot_group_messages (
+    id                BIGSERIAL PRIMARY KEY,
+    group_id          BIGINT NOT NULL REFERENCES bot_groups(id) ON DELETE CASCADE,
+    sender_type       TEXT NOT NULL DEFAULT 'bot' CHECK (sender_type IN ('bot','user','system')),
+    sender_bot_id     BIGINT DEFAULT NULL REFERENCES bots(id) ON DELETE SET NULL,
+    sender_user_id    BIGINT DEFAULT NULL,
+    to_bot_id         BIGINT DEFAULT NULL REFERENCES bots(id) ON DELETE SET NULL,
+    kind              TEXT NOT NULL DEFAULT 'message' CHECK (kind IN ('message','delegate')),
+    parent_message_id BIGINT DEFAULT NULL REFERENCES bot_group_messages(id) ON DELETE SET NULL,
+    content           TEXT NOT NULL,
+    metadata          TEXT NOT NULL DEFAULT '{}',
+    idempotency_key   TEXT NOT NULL DEFAULT '',
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_group_messages_group_id ON bot_group_messages(group_id, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_group_messages_idempotency ON bot_group_messages(group_id, idempotency_key) WHERE idempotency_key <> '';
+
+CREATE TABLE IF NOT EXISTS bot_group_audit_events (
+    id            BIGSERIAL PRIMARY KEY,
+    owner_type    TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id      BIGINT NOT NULL DEFAULT 0,
+    group_id      BIGINT NOT NULL DEFAULT 0,
+    actor_type    TEXT NOT NULL DEFAULT 'owner' CHECK (actor_type IN ('owner','bot','system')),
+    actor_user_id BIGINT DEFAULT NULL,
+    actor_bot_id  BIGINT DEFAULT NULL,
+    event_type    TEXT NOT NULL,
+    outcome       TEXT NOT NULL DEFAULT 'allowed' CHECK (outcome IN ('allowed','denied')),
+    bot_id        BIGINT DEFAULT NULL,
+    reason        TEXT NOT NULL DEFAULT '',
+    details       TEXT NOT NULL DEFAULT '{}',
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_group_audit_events_owner ON bot_group_audit_events(owner_type, owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_group_audit_events_group ON bot_group_audit_events(group_id, created_at DESC);

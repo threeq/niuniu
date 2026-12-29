@@ -1894,6 +1894,12 @@ func migrateBots(db *sql.DB) {
 		`CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_bot ON bot_automation_dead_letters(bot_id, created_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_owner ON bot_automation_dead_letters(owner_type, owner_id)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_automation_dead_letters_idempotency ON bot_automation_dead_letters(automation_id, idempotency_key) WHERE idempotency_key <> ''`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_groups_owner ON bot_groups(owner_type, owner_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_group_members_bot ON bot_group_members(bot_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_group_messages_group_id ON bot_group_messages(group_id, id DESC)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_group_messages_idempotency ON bot_group_messages(group_id, idempotency_key) WHERE idempotency_key <> ''`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_group_audit_events_owner ON bot_group_audit_events(owner_type, owner_id, created_at DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bot_group_audit_events_group ON bot_group_audit_events(group_id, created_at DESC)`,
 	}
 	for _, stmt := range indexes {
 		if _, err := execMigration(db, stmt); err != nil {

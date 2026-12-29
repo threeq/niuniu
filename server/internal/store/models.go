@@ -322,6 +322,60 @@ type BotConnector struct {
 	UpdatedAt         time.Time `json:"updated_at"`
 }
 
+type BotGroup struct {
+	ID          int64         `json:"id"`
+	OwnerType   string        `json:"owner_type"`
+	OwnerID     int64         `json:"owner_id"`
+	Name        string        `json:"name"`
+	Description string        `json:"description"`
+	CreatedBy   sql.NullInt64 `json:"created_by"`
+	Status      string        `json:"status"`
+	Settings    string        `json:"settings"`
+	CreatedAt   time.Time     `json:"created_at"`
+	UpdatedAt   time.Time     `json:"updated_at"`
+}
+
+type BotGroupAuditEvent struct {
+	ID          int64         `json:"id"`
+	OwnerType   string        `json:"owner_type"`
+	OwnerID     int64         `json:"owner_id"`
+	GroupID     int64         `json:"group_id"`
+	ActorType   string        `json:"actor_type"`
+	ActorUserID sql.NullInt64 `json:"actor_user_id"`
+	ActorBotID  sql.NullInt64 `json:"actor_bot_id"`
+	EventType   string        `json:"event_type"`
+	Outcome     string        `json:"outcome"`
+	BotID       sql.NullInt64 `json:"bot_id"`
+	Reason      string        `json:"reason"`
+	Details     string        `json:"details"`
+	CreatedAt   time.Time     `json:"created_at"`
+}
+
+type BotGroupMember struct {
+	ID        int64     `json:"id"`
+	GroupID   int64     `json:"group_id"`
+	BotID     int64     `json:"bot_id"`
+	Role      string    `json:"role"`
+	Enabled   int64     `json:"enabled"`
+	JoinedAt  time.Time `json:"joined_at"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type BotGroupMessage struct {
+	ID              int64         `json:"id"`
+	GroupID         int64         `json:"group_id"`
+	SenderType      string        `json:"sender_type"`
+	SenderBotID     sql.NullInt64 `json:"sender_bot_id"`
+	SenderUserID    sql.NullInt64 `json:"sender_user_id"`
+	ToBotID         sql.NullInt64 `json:"to_bot_id"`
+	Kind            string        `json:"kind"`
+	ParentMessageID sql.NullInt64 `json:"parent_message_id"`
+	Content         string        `json:"content"`
+	Metadata        string        `json:"metadata"`
+	IdempotencyKey  string        `json:"idempotency_key"`
+	CreatedAt       time.Time     `json:"created_at"`
+}
+
 type BotMemory struct {
 	ID            int64         `json:"id"`
 	BotID         int64         `json:"bot_id"`

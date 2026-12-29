@@ -1,0 +1,239 @@
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { I18nextProvider } from 'react-i18next';
+import i18n from '@/i18n';
+import type { Bot, BotGroup, BotGroupMember, BotGroupMessage } from '@/types/bot';
+
+const state = vi.hoisted(() => ({
+  groups: [] as BotGroup[],
+  bots: [] as Bot[],
+  members: {} as Record<string, BotGroupMember[]>,
+  messages: {} as Record<string, BotGroupMessage[]>,
+  isLoading: false,
+  groupsError: null as Error | null,
+  refetch: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  remove: vi.fn(),
+  addMember: vi.fn(),
+  removeMember: vi.fn(),
+}));
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+vi.mock('@/lib/hooks/use-bots', () => ({
+  useBotGroups: () => ({
+    data: state.groups,
+    isLoading: state.isLoading,
+    isError: !!state.groupsError,
+    error: state.groupsError,
+    refetch: state.refetch,
+  }),
+  useBots: () => ({ data: state.bots, isLoading: false }),
+  useBotGroupMembers: (groupId: unknown) => ({
+    data: state.members[String(groupId)] ?? [],
+    isLoading: false,
+    isError: false,
+    error: null,
+  }),
+  useBotGroupMessages: (groupId: unknown) => ({
+    data: state.messages[String(groupId)] ?? [],
+    isLoading: false,
+    isError: false,
+    error: null,
+  }),
+  useCreateBotGroup: () => ({ mutateAsync: state.create, isPending: false }),
+  useUpdateBotGroup: () => ({ mutateAsync: state.update, isPending: false }),
+  useDeleteBotGroup: () => ({ mutateAsync: state.remove, isPending: false }),
+  useAddBotGroupMember: () => ({ mutateAsync: state.addMember, isPending: false }),
+  useRemoveBotGroupMember: () => ({ mutateAsync: state.removeMember, isPending: false }),
+}));
+
+function makeGroup(overrides: Partial<BotGroup> = {}): BotGroup {
+  return {
+    id: 1,
+    owner_type: 'user',
+    owner_id: 0,
+    name: '运营协作组',
+    description: '日常运营协作',
+    status: 'active',
+    settings: {},
+    created_by: null,
+    member_count: 1,
+    created_at: '2026-12-29T00:00:00Z',
+    updated_at: '2026-12-29T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function makeBot(overrides: Partial<Bot> = {}): Bot {
+  return {
+    id: 1,
+    owner_type: 'user',
+    owner_id: 0,
+    name: '运营助手',
+    description: '',
+    avatar: '',
+    default_project_id: null,
+    main_workspace_id: null,
+    status: 'active',
+    settings: {},
+    created_at: '',
+    updated_at: '',
+    ...overrides,
+  };
+}
+
+function makeMember(overrides: Partial<BotGroupMember> = {}): BotGroupMember {
+  return {
+    id: 10,
+    group_id: 1,
+    bot_id: 1,
+    bot_name: '运营助手',
+    bot_avatar: '',
+    bot_status: 'active',
+    owner_type: 'user',
+    owner_id: 0,
+    role: 'member',
+    enabled: true,
+    joined_at: '',
+    created_at: '',
+    ...overrides,
+  };
+}
+
+function makeMessage(overrides: Partial<BotGroupMessage> = {}): BotGroupMessage {
+  return {
+    id: 100,
+    group_id: 1,
+    sender_type: 'bot',
+    sender_bot_id: 1,
+    sender_bot_name: '运营助手',
+    sender_user_id: null,
+    to_bot_id: null,
+    to_bot_name: '',
+    kind: 'message',
+    parent_message_id: null,
+    content: '大家好，同步一下进度',
+    metadata: {},
+    created_at: '2026-12-29T01:02:03Z',
+    ...overrides,
+  };
+}
+
+async function renderSettings() {
+  const { BotGroupsSettings } = await import('./bot-groups-settings');
+  return render(
+    <I18nextProvider i18n={i18n}>
+      <BotGroupsSettings />
+    </I18nextProvider>,
+  );
+}
+
+describe('BotGroupsSettings', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.groups = [makeGroup()];
+    state.bots = [
+      makeBot({ id: 1, name: '运营助手' }),
+      makeBot({ id: 2, name: '客服助手' }),
+      makeBot({ id: 3, name: '外部 Bot', owner_type: 'user', owner_id: 9 }),
+      makeBot({ id: 4, name: '归档 Bot', status: 'archived' }),
+    ];
+    state.members = {
+      '1': [makeMember()],
+    };
+    state.messages = {
+      '1': [
+        makeMessage(),
+        makeMessage({
+          id: 101,
+          sender_bot_name: '运营助手',
+          to_bot_id: 2,
+          to_bot_name: '客服助手',
+          content: '请协助处理',
+          kind: 'delegate',
+        }),
+      ],
+    };
+    state.isLoading = false;
+    state.groupsError = null;
+    state.refetch.mockResolvedValue({ data: state.groups });
+    state.create.mockResolvedValue(makeGroup({ id: 7, name: '新讨论组' }));
+    state.update.mockResolvedValue(makeGroup({ name: '已更新组' }));
+    state.remove.mockResolvedValue(undefined);
+    state.addMember.mockResolvedValue(makeMember({ id: 11, bot_id: 2, bot_name: '客服助手' }));
+    state.removeMember.mockResolvedValue(undefined);
+  });
+
+  it('lists groups, members and read-only messages, and only offers same-owner active bots', async () => {
+    await renderSettings();
+    expect(screen.getByTestId('group-item-1')).toHaveTextContent('运营协作组');
+    expect(screen.getByTestId('group-detail')).toHaveTextContent('日常运营协作');
+    expect(screen.getByTestId('group-member-1')).toHaveTextContent('运营助手');
+    expect(screen.getByTestId('group-message-100')).toHaveTextContent('大家好，同步一下进度');
+    expect(screen.getByTestId('group-message-100')).toHaveTextContent('组内广播');
+    expect(screen.getByTestId('group-message-101')).toHaveTextContent('发送给 客服助手');
+
+    const select = screen.getByLabelText('选择同 Owner 的 Bot') as HTMLSelectElement;
+    const optionNames = Array.from(select.options).map((o) => o.textContent);
+    expect(optionNames).toContain('客服助手');
+    expect(optionNames).not.toContain('外部 Bot');
+    expect(optionNames).not.toContain('归档 Bot');
+  });
+
+  it('adds and removes members', async () => {
+    await renderSettings();
+    const select = screen.getByLabelText('选择同 Owner 的 Bot');
+    fireEvent.change(select, { target: { value: '2' } });
+    fireEvent.click(screen.getByTestId('add-member-button'));
+    await waitFor(() => expect(state.addMember).toHaveBeenCalledWith({ botId: 2 }));
+
+    fireEvent.click(screen.getByRole('button', { name: '移除 运营助手' }));
+    await waitFor(() => expect(state.removeMember).toHaveBeenCalledWith(1));
+  });
+
+  it('creates a group through the dialog', async () => {
+    await renderSettings();
+    fireEvent.click(screen.getByTestId('create-group-button'));
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '新讨论组' } });
+    fireEvent.change(screen.getByLabelText('描述'), { target: { value: '协作说明' } });
+    fireEvent.click(screen.getByTestId('save-group-button'));
+    await waitFor(() =>
+      expect(state.create).toHaveBeenCalledWith({
+        name: '新讨论组',
+        description: '协作说明',
+        owner: undefined,
+      }),
+    );
+  });
+
+  it('edits and deletes the selected group', async () => {
+    await renderSettings();
+    fireEvent.click(screen.getByRole('button', { name: /编辑/ }));
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '已更新组' } });
+    fireEvent.click(screen.getByTestId('save-group-button'));
+    await waitFor(() =>
+      expect(state.update).toHaveBeenCalledWith({ name: '已更新组', description: '日常运营协作' }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /删除/ }));
+    fireEvent.click(screen.getByRole('button', { name: '确认删除' }));
+    await waitFor(() =>
+      expect(state.remove).toHaveBeenCalledWith({ groupId: 1, owner: 'user:0' }),
+    );
+  });
+
+  it('shows empty and error states', async () => {
+    state.groups = [];
+    const { unmount } = await renderSettings();
+    expect(screen.getByText('还没有 Bot 讨论组')).toBeInTheDocument();
+    unmount();
+
+    state.groupsError = new Error('boom');
+    await renderSettings();
+    expect(screen.getByText(/加载讨论组失败/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(state.refetch).toHaveBeenCalled();
+  });
+});

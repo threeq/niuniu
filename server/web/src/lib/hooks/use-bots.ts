@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   botApi,
   botAssetApi,
+  botGroupApi,
   botAutomationApi,
   botMemoryApi,
   botObservabilityApi,
@@ -18,6 +19,8 @@ import type {
   CreateBotAutomationInput,
   UpdateBotAutomationInput,
   CreateBotInput,
+  CreateBotGroupInput,
+  UpdateBotGroupInput,
   CreateBotTaskInput,
   UpdateBotInput,
   UpdateBotTaskInput,
@@ -725,5 +728,93 @@ export function useEmergencyBotRollback(botId: number | string) {
   return useMutation({
     mutationFn: (input?: BotEmergencyRollbackInput) => botSafetyApi.emergencyRollback(botId, input),
     onSuccess: () => invalidateBotObservabilityQueries(qc, botId),
+  });
+}
+
+const BOT_GROUPS_KEY = ['bot-groups'] as const;
+
+function botGroupKey(groupId: number | string) {
+  return ['bot-groups', String(groupId)] as const;
+}
+
+export function useBotGroups() {
+  return useQuery({
+    queryKey: BOT_GROUPS_KEY,
+    queryFn: () => botGroupApi.list({ scope: 'all' }),
+    retry: 1,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useBotGroupMembers(groupId: number | string | undefined, owner?: string) {
+  return useQuery({
+    queryKey: [...botGroupKey(groupId ?? ''), 'members', owner ?? ''],
+    queryFn: () => botGroupApi.listMembers(groupId!, owner),
+    enabled: groupId !== undefined && groupId !== '',
+    retry: 1,
+  });
+}
+
+export function useBotGroupMessages(groupId: number | string | undefined, owner?: string) {
+  return useQuery({
+    queryKey: [...botGroupKey(groupId ?? ''), 'messages', owner ?? ''],
+    queryFn: () => botGroupApi.listMessages(groupId!, owner, { limit: 50 }),
+    enabled: groupId !== undefined && groupId !== '',
+    retry: 1,
+  });
+}
+
+export function useCreateBotGroup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateBotGroupInput) => botGroupApi.create(input),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: BOT_GROUPS_KEY });
+    },
+  });
+}
+
+export function useUpdateBotGroup(groupId: number | string, owner?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateBotGroupInput) => botGroupApi.update(groupId, input, owner),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: BOT_GROUPS_KEY });
+      qc.invalidateQueries({ queryKey: botGroupKey(groupId) });
+    },
+  });
+}
+
+export function useDeleteBotGroup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ groupId, owner }: { groupId: number | string; owner?: string }) =>
+      botGroupApi.remove(groupId, owner),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: BOT_GROUPS_KEY });
+    },
+  });
+}
+
+export function useAddBotGroupMember(groupId: number | string, owner?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ botId, role }: { botId: number; role?: 'member' | 'moderator' }) =>
+      botGroupApi.addMember(groupId, botId, owner, role ?? 'member'),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: BOT_GROUPS_KEY });
+      qc.invalidateQueries({ queryKey: botGroupKey(groupId) });
+    },
+  });
+}
+
+export function useRemoveBotGroupMember(groupId: number | string, owner?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (botId: number) => botGroupApi.removeMember(groupId, botId, owner),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: BOT_GROUPS_KEY });
+      qc.invalidateQueries({ queryKey: botGroupKey(groupId) });
+    },
   });
 }
