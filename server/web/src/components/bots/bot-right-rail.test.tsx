@@ -17,6 +17,7 @@ const railData = vi.hoisted(() => ({
   assets: [] as unknown[],
   memories: [] as unknown[],
   automations: [] as unknown[],
+  taskPlan: undefined as unknown,
 }));
 
 const noopMutation = () => ({ mutateAsync: vi.fn(), isPending: false });
@@ -27,6 +28,7 @@ vi.mock('@/lib/hooks/use-bots', () => ({
   useBotRuns: () => ({ data: railData.runs }),
   useResetBotMain: () => noopMutation(),
   useBotTaskMessages: () => ({ data: [], isLoading: false }),
+  useBotTaskPlan: () => ({ data: railData.taskPlan, isLoading: false }),
   useSendBotTaskMessage: () => noopMutation(),
   useBotAssets: () => ({ data: railData.assets, isLoading: false }),
   useBotAssetVersions: () => ({ data: [], isLoading: false }),
@@ -150,6 +152,7 @@ describe('BotRightRail', () => {
     railData.assets = [];
     railData.memories = [];
     railData.automations = [];
+    railData.taskPlan = undefined;
   });
 
   it('offers overview and placeholder navigation entries', async () => {
@@ -307,5 +310,59 @@ describe('BotRightRail', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '任务' }));
     await waitFor(() => expect(screen.getByText('生成周报草稿')).toBeInTheDocument());
+  });
+
+  it('opens the task dependency panel for the current task', async () => {
+    railData.taskPlan = {
+      bot_id: 1,
+      tasks: [
+        {
+          task_id: 9,
+          id: 9,
+          title: '消息通道任务',
+          task_type: 'agent',
+          status: 'done',
+          auto_start: false,
+          depends_on: [],
+          depends_on_task_ids: [],
+          dependents: [],
+          dependencies_satisfied: true,
+          ready: false,
+          blocked: false,
+          last_activity_at: '2026-12-20T00:00:00Z',
+        },
+      ],
+      edges: [],
+      ready_task_ids: [],
+      blocked_task_ids: [],
+      running_task_ids: [],
+      status_counts: {},
+    };
+    const BotRightRail = await importRail();
+    const task: BotTask = {
+      id: 9,
+      bot_id: 1,
+      owner_type: 'user',
+      owner_id: 1,
+      project_id: 3,
+      issue_id: null,
+      workspace_id: 20,
+      task_type: 'agent',
+      title: '消息通道任务',
+      status: 'done',
+      source: 'bot',
+      source_ref: '',
+      created_by: 1,
+      bot_run_id: null,
+      last_activity_at: '2026-12-20T00:00:00Z',
+      archived_at: null,
+      metadata: {},
+      created_at: '2026-12-20T00:00:00Z',
+      updated_at: '2026-12-20T00:00:00Z',
+    };
+    renderRail(<BotRightRail bot={bot} currentTask={task} />);
+    fireEvent.click(screen.getByRole('button', { name: '任务依赖' }));
+    await waitFor(() => expect(screen.getByTestId('task-dag-empty')).toBeInTheDocument());
+    expect(screen.getByText('暂无任务依赖')).toBeInTheDocument();
   });
 });

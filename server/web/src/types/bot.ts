@@ -140,6 +140,58 @@ export interface BotTaskMessageSummary {
   created_at: string;
 }
 
+export interface BotTaskDependencyView {
+  id?: number;
+  task_id: number;
+  depends_on_task_id: number;
+  on_failure: 'block' | 'continue' | string;
+  status?: BotTaskStatus | string;
+  title?: string;
+}
+
+export interface BotTaskPlanProgress {
+  id: number;
+  kind: BotTaskMessageKind;
+  sender_role: BotTaskMessageSenderRole;
+  content: string;
+  created_at: string;
+}
+
+export interface BotTaskPlanNode {
+  task_id: number;
+  id: number;
+  title: string;
+  task_type: BotTaskType;
+  status: BotTaskStatus;
+  auto_start: boolean;
+  parent_task_id?: number | null;
+  depends_on: BotTaskDependencyView[];
+  depends_on_task_ids: number[];
+  dependents: number[];
+  dependencies_satisfied: boolean;
+  ready: boolean;
+  blocked: boolean;
+  blocked_reason?: string;
+  waiting_on?: number[];
+  blocked_by?: number[];
+  result?: unknown;
+  latest_progress?: BotTaskPlanProgress | null;
+  bot_run_id?: number | null;
+  workspace_id?: number | null;
+  last_activity_at: string;
+}
+
+export interface BotTaskPlanStatus {
+  bot_id: number;
+  focus_task_id?: number | null;
+  tasks: BotTaskPlanNode[];
+  edges: BotTaskDependencyView[];
+  ready_task_ids: number[];
+  blocked_task_ids: number[];
+  running_task_ids: number[];
+  status_counts: Record<string, number>;
+}
+
 export interface SendBotTaskMessageInput {
   kind?: 'instruction' | 'answer';
   text: string;

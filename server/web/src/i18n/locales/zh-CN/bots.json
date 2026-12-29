@@ -243,6 +243,7 @@
     "overview": "Bot 概览",
     "tasks": "任务",
     "messages": "消息",
+    "dependencies": "任务依赖",
     "memory": "记忆",
     "schedules": "定时任务",
     "schedulesDesc": "统一查看 Bot 自动化、工作区日程、托管任务、Agent 原生定时任务与项目/系统计划。",
@@ -1396,5 +1397,35 @@
       "task": "任务",
       "system": "系统"
     }
+  },
+  "dag": {
+    "loading": "正在加载依赖…",
+    "empty": "暂无任务依赖",
+    "emptyHint": "该任务没有上游或下游依赖。",
+    "upstream": "上游依赖",
+    "downstream": "下游任务",
+    "noUpstream": "暂无上游依赖",
+    "noDownstream": "暂无下游任务",
+    "onFailure": "失败策略",
+    "onFailurePolicy": {
+      "block": "阻塞下游",
+      "continue": "继续执行"
+    },
+    "blockedReason": {
+      "blocked": "任务已阻塞",
+      "upstream_failed": "已阻塞：上游任务失败",
+      "upstream_cancelled": "已阻塞：上游任务已取消",
+      "upstream_archived": "已阻塞：上游任务已归档",
+      "waiting_dependencies": "正在等待上游依赖完成",
+      "pending_schedule": "依赖已满足，等待调度"
+    },
+    "blockedBy": "阻塞上游：",
+    "waitingOn": "等待上游：",
+    "blockingUpstream": "阻塞中",
+    "resultSummary": "结果摘要",
+    "latestProgress": "最新进度",
+    "expand": "展开",
+    "collapse": "收起",
+    "openTask": "打开任务 #{{id}}"
   }
 }

@@ -1,4 +1,10 @@
-import type { BotStatus, BotTask, BotTaskStatus, BotTaskType } from '@/types/bot';
+import type {
+  BotStatus,
+  BotTask,
+  BotTaskPlanNode,
+  BotTaskStatus,
+  BotTaskType,
+} from '@/types/bot';
 import type { OwnerRef } from '@/types/org';
 
 export function botOwnerRef(bot: { owner_type: string; owner_id: number }): OwnerRef {
@@ -182,4 +188,64 @@ export function formatBotTaskTimeAgo(iso: string | null | undefined, t: Translat
   if (days === 1) return t('sidebar.time.yesterday');
   if (days < 30) return t('sidebar.time.days', { count: days });
   return t('sidebar.time.months', { count: Math.floor(days / 30) });
+}
+
+function rawResultText(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) {
+    return value.map(rawResultText).filter(Boolean).join('; ');
+  }
+  if (typeof value === 'object') {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+/** Extracts a human-readable summary from metadata.task_result or another result payload. */
+export function botTaskResultSummary(result: unknown): string {
+  if (result === null || result === undefined) return '';
+  if (typeof result === 'string') return result.trim();
+  if (typeof result !== 'object' || Array.isArray(result)) return rawResultText(result);
+  const obj = result as Record<string, unknown>;
+  for (const key of [
+    'summary',
+    'output',
+    'result',
+    'content',
+    'message',
+    'text',
+    'error',
+    'error_summary',
+  ]) {
+    const value = obj[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  const text = rawResultText(obj);
+  return text === '{}' || text === '[]' ? '' : text;
+}
+
+export interface BotTaskUpstreamSummary {
+  text: string;
+  kind: 'result' | 'progress' | null;
+}
+
+/** Resolves an upstream task summary: structured result first, then the latest progress/result message. */
+export function botTaskUpstreamSummary(node: BotTaskPlanNode | undefined): BotTaskUpstreamSummary {
+  if (!node) return { text: '', kind: null };
+  const result = botTaskResultSummary(node.result);
+  if (result) return { text: result, kind: 'result' };
+  const progress = node.latest_progress;
+  if (progress && typeof progress.content === 'string' && progress.content.trim()) {
+    return {
+      text: progress.content.trim(),
+      kind: progress.kind === 'result' ? 'result' : 'progress',
+    };
+  }
+  return { text: '', kind: null };
 }

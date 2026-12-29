@@ -94,6 +94,19 @@ export function useBotTask(
   });
 }
 
+export function useBotTaskPlan(
+  botId: number | string | undefined,
+  taskId?: number | string,
+) {
+  return useQuery({
+    queryKey: ['bot-task-plan', String(botId ?? ''), String(taskId ?? '')],
+    queryFn: () => botApi.getTaskPlan(botId!, taskId),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+    refetchInterval: 10_000,
+  });
+}
+
 export function useBotTaskMessages(
   botId: number | string | undefined,
   taskId: number | string | undefined,

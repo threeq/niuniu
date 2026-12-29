@@ -16,6 +16,7 @@ import {
   RefreshCw,
   ShieldAlert,
   SquarePen,
+  Workflow,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -63,12 +64,14 @@ import { BotEvaluationPanel } from './bot-evaluation-panel';
 import { BotSecurityPanel } from './bot-security-panel';
 import { CreateBotTaskDialog } from './create-bot-task-dialog';
 import { BotTaskMessagesPanel } from './bot-task-messages-panel';
+import { BotTaskDagPanel } from './bot-task-dag-panel';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 type RailPanel =
   | 'overview'
   | 'tasks'
   | 'messages'
+  | 'dependencies'
   | 'memory'
   | 'schedules'
   | 'automation'
@@ -130,7 +133,10 @@ export function BotRightRail({ bot, isMain = false, currentTask, className, embe
     { id: 'overview', icon: BotIcon, labelKey: 'rail.overview' },
     { id: 'tasks', icon: ListTodo, labelKey: 'rail.tasks' },
     ...(currentTask
-      ? [{ id: 'messages' as const, icon: MessageSquare, labelKey: 'rail.messages' }]
+      ? [
+          { id: 'messages' as const, icon: MessageSquare, labelKey: 'rail.messages' },
+          { id: 'dependencies' as const, icon: Workflow, labelKey: 'rail.dependencies' },
+        ]
       : []),
     { id: 'memory', icon: Brain, labelKey: 'rail.memory' },
     { id: 'schedules', icon: AlarmClock, labelKey: 'rail.schedules' },
@@ -377,6 +383,18 @@ export function BotRightRail({ bot, isMain = false, currentTask, className, embe
                 taskStatus={currentTask.status}
               />
             </div>
+          )}
+        </SheetContent>
+      </Sheet>
+
+      <Sheet open={panel === 'dependencies'} onOpenChange={(open) => setPanel(open ? 'dependencies' : null)}>
+        <SheetContent side="right" className="flex w-full flex-col gap-3 overflow-y-auto sm:w-4/5 sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>{t('rail.dependencies')}</SheetTitle>
+            <SheetDescription>{currentTask?.title ?? ''}</SheetDescription>
+          </SheetHeader>
+          {currentTask && (
+            <BotTaskDagPanel botId={bot.id} taskId={currentTask.id} />
           )}
         </SheetContent>
       </Sheet>
