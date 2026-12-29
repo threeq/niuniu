@@ -795,7 +795,8 @@ func (s *BotService) startQueuedTaskWithInstruction(ctx context.Context, owner O
 		return task, run, err
 	}
 	_ = s.q.TouchBotTask(ctx, task.ID)
-	prompt := botTaskStartPrompt(task) + "\n\n" + envelope
+	upstreamContext := s.buildTaskUpstreamContext(ctx, owner, task)
+	prompt := botTaskStartPrompt(task, upstreamContext) + "\n\n" + envelope
 	if _, _, derr := s.deliverer.Deliver(ctx, ws.ID, ws.Path, prompt, ""); derr != nil {
 		errText := "start agent: " + derr.Error()
 		_, _ = s.q.FinishBotRun(ctx, store.FinishBotRunParams{
