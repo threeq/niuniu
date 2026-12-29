@@ -1003,7 +1003,7 @@ func (s *Server) setupRoutes() {
 	}
 
 	// Bot discussion groups (W1 Bot<->Bot collaboration): owner-scoped group
-	// CRUD, membership and read-only message history.
+	// CRUD, membership, owner message posting and message history.
 	botGroups := api.Group("/bot-groups")
 	{
 		botGroups.GET("", s.botGroupHandler.List)
@@ -1015,6 +1015,7 @@ func (s *Server) setupRoutes() {
 		botGroups.POST("/:id/members", s.botGroupHandler.AddMember)
 		botGroups.DELETE("/:id/members/:botId", s.botGroupHandler.RemoveMember)
 		botGroups.GET("/:id/messages", s.botGroupHandler.ListMessages)
+		botGroups.POST("/:id/messages", s.botGroupHandler.PostMessage)
 	}
 
 	// Project routes

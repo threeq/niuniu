@@ -21,6 +21,7 @@ import type {
   UpdateBotAutomationInput,
   CreateBotInput,
   CreateBotGroupInput,
+  SendBotGroupMessageInput,
   UpdateBotGroupInput,
   CreateBotTaskInput,
   UpdateBotInput,
@@ -843,6 +844,17 @@ export function useRemoveBotGroupMember(groupId: number | string, owner?: string
     mutationFn: (botId: number) => botGroupApi.removeMember(groupId, botId, owner),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: BOT_GROUPS_KEY });
+      qc.invalidateQueries({ queryKey: botGroupKey(groupId) });
+    },
+  });
+}
+
+export function useSendBotGroupMessage(groupId: number | string, owner?: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SendBotGroupMessageInput) =>
+      botGroupApi.sendMessage(groupId, input, owner),
+    onSuccess: () => {
       qc.invalidateQueries({ queryKey: botGroupKey(groupId) });
     },
   });

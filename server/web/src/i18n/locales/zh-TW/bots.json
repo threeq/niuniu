@@ -1364,6 +1364,12 @@
     "deleteSuccess": "討論組已刪除",
     "memberAdded": "已加入成員",
     "memberRemoved": "已移除成員",
+    "send": "傳送",
+    "messageInputLabel": "傳送訊息",
+    "messagePlaceholder": "輸入要傳送給討論組的訊息…",
+    "targetLabel": "傳送目標",
+    "broadcastOption": "僅記錄（不喚醒 Bot）",
+    "messageSent": "訊息已傳送",
     "actionFailed": "操作失敗：{{detail}}"
   },
   "messages": {

@@ -1363,7 +1363,13 @@
     "updateSuccess": "Group updated",
     "deleteSuccess": "Group deleted",
     "memberAdded": "Member added",
-    "memberRemoved": "Member removed",
+        "memberRemoved": "Member removed",
+    "send": "Send",
+    "messageInputLabel": "Send message",
+    "messagePlaceholder": "Write a message to the group...",
+    "targetLabel": "Target bot",
+    "broadcastOption": "Record only (do not wake a bot)",
+    "messageSent": "Message sent",
     "actionFailed": "Action failed: {{detail}}"
   },
   "messages": {

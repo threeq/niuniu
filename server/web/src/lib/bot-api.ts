@@ -9,7 +9,9 @@ import type {
   BotGroup,
   BotGroupMember,
   BotGroupMessage,
+  BotGroupMessageSendResult,
   CreateBotGroupInput,
+  SendBotGroupMessageInput,
   UpdateBotGroupInput,
   BotChatBindingInput,
   BotKnownActor,
@@ -1027,4 +1029,9 @@ export const botGroupApi = {
       params: Object.keys(params).length > 0 ? params : undefined,
     });
   },
+  sendMessage: (groupId: number | string, input: SendBotGroupMessageInput, owner?: string) =>
+    api.post<BotGroupMessageSendResult>(
+      `/bot-groups/${groupId}/messages${groupOwnerQs(owner)}`,
+      input,
+    ),
 };

@@ -17,6 +17,8 @@ const state = vi.hoisted(() => ({
   remove: vi.fn(),
   addMember: vi.fn(),
   removeMember: vi.fn(),
+  sendMessage: vi.fn(),
+  refetchMessages: vi.fn(),
 }));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -41,12 +43,14 @@ vi.mock('@/lib/hooks/use-bots', () => ({
     isLoading: false,
     isError: false,
     error: null,
+    refetch: state.refetchMessages,
   }),
   useCreateBotGroup: () => ({ mutateAsync: state.create, isPending: false }),
   useUpdateBotGroup: () => ({ mutateAsync: state.update, isPending: false }),
   useDeleteBotGroup: () => ({ mutateAsync: state.remove, isPending: false }),
   useAddBotGroupMember: () => ({ mutateAsync: state.addMember, isPending: false }),
   useRemoveBotGroupMember: () => ({ mutateAsync: state.removeMember, isPending: false }),
+  useSendBotGroupMessage: () => ({ mutateAsync: state.sendMessage, isPending: false }),
 }));
 
 function makeGroup(overrides: Partial<BotGroup> = {}): BotGroup {
@@ -164,6 +168,17 @@ describe('BotGroupsSettings', () => {
     state.remove.mockResolvedValue(undefined);
     state.addMember.mockResolvedValue(makeMember({ id: 11, bot_id: 2, bot_name: '客服助手' }));
     state.removeMember.mockResolvedValue(undefined);
+    state.sendMessage.mockResolvedValue(
+      makeMessage({
+        id: 102,
+        sender_type: 'user',
+        sender_bot_id: null,
+        sender_bot_name: '',
+        sender_user_id: 1,
+        content: 'Owner 消息',
+      }),
+    );
+    state.refetchMessages.mockResolvedValue({ data: state.messages['1'] });
   });
 
   it('lists groups, members and read-only messages, and only offers same-owner active bots', async () => {
@@ -235,5 +250,53 @@ describe('BotGroupsSettings', () => {
     expect(screen.getByText(/加载讨论组失败/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
     expect(state.refetch).toHaveBeenCalled();
+  });
+
+  it('sends a broadcast message without waking a bot and refreshes messages', async () => {
+    await renderSettings();
+    const input = screen.getByTestId('group-message-input');
+    const sendButton = screen.getByTestId('send-group-message-button');
+    expect(sendButton).toBeDisabled();
+
+    fireEvent.change(input, { target: { value: '  Owner 消息  ' } });
+    expect(sendButton).not.toBeDisabled();
+    fireEvent.click(sendButton);
+
+    await waitFor(() => expect(state.sendMessage).toHaveBeenCalledWith({ content: 'Owner 消息' }));
+    expect(state.refetchMessages).toHaveBeenCalled();
+    await waitFor(() => expect(input).toHaveValue(''));
+  });
+
+  it('sends a targeted message to a selected member bot', async () => {
+    state.members = {
+      '1': [makeMember(), makeMember({ id: 12, bot_id: 2, bot_name: '客服助手' })],
+    };
+    await renderSettings();
+    const targetSelect = screen.getByLabelText('发送目标') as HTMLSelectElement;
+    const optionNames = Array.from(targetSelect.options).map((o) => o.textContent);
+    expect(optionNames).toContain('仅记录（不唤醒 Bot）');
+    expect(optionNames).toContain('客服助手');
+    expect(optionNames).not.toContain('外部 Bot');
+
+    fireEvent.change(screen.getByTestId('group-message-input'), { target: { value: '请处理' } });
+    fireEvent.change(targetSelect, { target: { value: '2' } });
+    fireEvent.click(screen.getByTestId('send-group-message-button'));
+
+    await waitFor(() =>
+      expect(state.sendMessage).toHaveBeenCalledWith({ content: '请处理', to_bot_id: 2 }),
+    );
+    expect(state.refetchMessages).toHaveBeenCalled();
+  });
+
+  it('keeps the composer when sending fails', async () => {
+    state.sendMessage.mockRejectedValueOnce(new Error('network'));
+    await renderSettings();
+    const input = screen.getByTestId('group-message-input');
+    fireEvent.change(input, { target: { value: '会失败的消息' } });
+    fireEvent.click(screen.getByTestId('send-group-message-button'));
+
+    await waitFor(() => expect(state.sendMessage).toHaveBeenCalled());
+    expect(state.refetchMessages).not.toHaveBeenCalled();
+    expect(input).toHaveValue('会失败的消息');
   });
 });

@@ -5,6 +5,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Send,
   Trash2,
   UserMinus,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ import {
   useCreateBotGroup,
   useDeleteBotGroup,
   useRemoveBotGroupMember,
+  useSendBotGroupMessage,
   useUpdateBotGroup,
 } from '@/lib/hooks/use-bots';
 import type { BotGroup } from '@/types/bot';
@@ -71,6 +73,7 @@ export function BotGroupsSettings() {
   const deleteGroup = useDeleteBotGroup();
   const addMember = useAddBotGroupMember(selected?.id ?? '', ownerKey);
   const removeMember = useRemoveBotGroupMember(selected?.id ?? '', ownerKey);
+  const sendMessage = useSendBotGroupMessage(selected?.id ?? '', ownerKey);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<BotGroup | null>(null);
@@ -79,6 +82,8 @@ export function BotGroupsSettings() {
   const [owner, setOwner] = useState<OwnerRef>({ type: 'user', id: currentUserId });
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [memberToAdd, setMemberToAdd] = useState('');
+  const [messageContent, setMessageContent] = useState('');
+  const [messageTarget, setMessageTarget] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -111,6 +116,17 @@ export function BotGroupsSettings() {
       setMemberToAdd('');
     }
   }, [candidateBots, memberToAdd]);
+
+  useEffect(() => {
+    setMessageContent('');
+    setMessageTarget('');
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (messageTarget && !members.some((m) => String(m.bot_id) === messageTarget)) {
+      setMessageTarget('');
+    }
+  }, [members, messageTarget]);
 
   const openCreate = () => {
     setEditing(null);
@@ -176,6 +192,22 @@ export function BotGroupsSettings() {
     try {
       await removeMember.mutateAsync(botId);
       toast.success(t('groups.memberRemoved'));
+    } catch (err) {
+      toast.error(t('groups.actionFailed', { detail: errorText(err) }));
+    }
+  };
+
+  const handleSendMessage = async () => {
+    const content = messageContent.trim();
+    if (!content) return;
+    try {
+      await sendMessage.mutateAsync({
+        content,
+        ...(messageTarget ? { to_bot_id: Number(messageTarget) } : {}),
+      });
+      setMessageContent('');
+      await messagesQuery.refetch();
+      toast.success(t('groups.messageSent'));
     } catch (err) {
       toast.error(t('groups.actionFailed', { detail: errorText(err) }));
     }
@@ -424,6 +456,54 @@ export function BotGroupsSettings() {
                         <p className="mt-1 whitespace-pre-wrap break-words text-warm-text">{msg.content}</p>
                       </div>
                     ))}
+                  </div>
+                  <div className="flex flex-col gap-2 border-t border-warm-border pt-2" data-testid="group-message-composer">
+                    <div>
+                      <label htmlFor="bot-group-message-content" className="text-xs text-warm-text-muted">
+                        {t('groups.messageInputLabel')}
+                      </label>
+                      <Textarea
+                        id="bot-group-message-content"
+                        aria-label={t('groups.messageInputLabel')}
+                        value={messageContent}
+                        placeholder={t('groups.messagePlaceholder')}
+                        onChange={(e) => setMessageContent(e.target.value)}
+                        rows={2}
+                        className="mt-1"
+                        data-testid="group-message-input"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <div className="min-w-0 flex-1">
+                        <label htmlFor="bot-group-message-target" className="text-xs text-warm-text-muted">
+                          {t('groups.targetLabel')}
+                        </label>
+                        <select
+                          id="bot-group-message-target"
+                          aria-label={t('groups.targetLabel')}
+                          value={messageTarget}
+                          onChange={(e) => setMessageTarget(e.target.value)}
+                          className="mt-1 w-full rounded-md border border-warm-border bg-warm-surface px-2 py-1.5 text-sm text-warm-text"
+                        >
+                          <option value="">{t('groups.broadcastOption')}</option>
+                          {members.map((member) => (
+                            <option key={member.bot_id} value={String(member.bot_id)}>
+                              {member.bot_name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!messageContent.trim() || sendMessage.isPending}
+                        onClick={() => void handleSendMessage()}
+                        data-testid="send-group-message-button"
+                      >
+                        <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                        {t('groups.send')}
+                      </Button>
+                    </div>
                   </div>
                 </section>
               </div>
