@@ -6,6 +6,11 @@ import type {
   BotAutomationDraftPromotion,
   BotAutomationRun,
   BotChatBinding,
+  BotGroup,
+  BotGroupMember,
+  BotGroupMessage,
+  CreateBotGroupInput,
+  UpdateBotGroupInput,
   BotChatBindingInput,
   BotKnownActor,
   BotConnector,
@@ -952,4 +957,51 @@ export const botSafetyApi = {
       `/bots/${botId}/emergency-rollback${ownerQs(botId, owner)}`,
       input ?? {},
     ),
+};
+
+function groupOwnerQs(owner?: string): string {
+  return owner ? `?owner=${encodeURIComponent(owner)}` : '';
+}
+
+export const botGroupApi = {
+  list: (options?: { scope?: 'all'; status?: string; owner?: string }) => {
+    const params: Record<string, string | undefined> = {};
+    if (options?.scope) params.scope = options.scope;
+    if (options?.status) params.status = options.status;
+    if (options?.owner) params.owner = options.owner;
+    return api.get<BotGroup[]>('/bot-groups', {
+      params: Object.keys(params).length > 0 ? params : undefined,
+    });
+  },
+  get: (groupId: number | string, owner?: string) =>
+    api.get<BotGroup>(`/bot-groups/${groupId}${groupOwnerQs(owner)}`),
+  create: (input: CreateBotGroupInput) => api.post<BotGroup>('/bot-groups', input),
+  update: (groupId: number | string, input: UpdateBotGroupInput, owner?: string) =>
+    api.patch<BotGroup>(`/bot-groups/${groupId}${groupOwnerQs(owner)}`, input),
+  remove: (groupId: number | string, owner?: string) =>
+    api.delete<void>(`/bot-groups/${groupId}${groupOwnerQs(owner)}`),
+  listMembers: (groupId: number | string, owner?: string) =>
+    api.get<BotGroupMember[]>(`/bot-groups/${groupId}/members`, {
+      params: owner ? { owner } : undefined,
+    }),
+  addMember: (groupId: number | string, botId: number, owner?: string, role: 'member' | 'moderator' = 'member') =>
+    api.post<BotGroupMember>(`/bot-groups/${groupId}/members${groupOwnerQs(owner)}`, {
+      bot_id: botId,
+      role,
+    }),
+  removeMember: (groupId: number | string, botId: number, owner?: string) =>
+    api.delete<void>(`/bot-groups/${groupId}/members/${botId}${groupOwnerQs(owner)}`),
+  listMessages: (
+    groupId: number | string,
+    owner?: string,
+    options?: { limit?: number; before_id?: number },
+  ) => {
+    const params: Record<string, string | number | undefined> = {};
+    if (owner) params.owner = owner;
+    if (options?.limit !== undefined) params.limit = options.limit;
+    if (options?.before_id !== undefined) params.before_id = options.before_id;
+    return api.get<BotGroupMessage[]>(`/bot-groups/${groupId}/messages`, {
+      params: Object.keys(params).length > 0 ? params : undefined,
+    });
+  },
 };

@@ -12,6 +12,10 @@ import (
 
 var botSchemaTables = []string{
 	"bots",
+	"bot_groups",
+	"bot_group_members",
+	"bot_group_messages",
+	"bot_group_audit_events",
 	"bot_projects",
 	"bot_tasks",
 	"bot_runs",

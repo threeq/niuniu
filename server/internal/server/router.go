@@ -979,6 +979,21 @@ func (s *Server) setupRoutes() {
 		bots.POST("/:id/emergency-rollback", s.botHandler.EmergencyRollback)
 	}
 
+	// Bot discussion groups (W1 Bot<->Bot collaboration): owner-scoped group
+	// CRUD, membership and read-only message history.
+	botGroups := api.Group("/bot-groups")
+	{
+		botGroups.GET("", s.botGroupHandler.List)
+		botGroups.POST("", s.botGroupHandler.Create)
+		botGroups.GET("/:id", s.botGroupHandler.Get)
+		botGroups.PATCH("/:id", s.botGroupHandler.Update)
+		botGroups.DELETE("/:id", s.botGroupHandler.Delete)
+		botGroups.GET("/:id/members", s.botGroupHandler.ListMembers)
+		botGroups.POST("/:id/members", s.botGroupHandler.AddMember)
+		botGroups.DELETE("/:id/members/:botId", s.botGroupHandler.RemoveMember)
+		botGroups.GET("/:id/messages", s.botGroupHandler.ListMessages)
+	}
+
 	// Project routes
 	projects := api.Group("/projects")
 	{

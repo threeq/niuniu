@@ -3092,3 +3092,72 @@ WHEN EXISTS (SELECT 1 FROM bots WHERE id = OLD.bot_id)
 BEGIN
     SELECT RAISE(ABORT, 'bot_audit_events is append-only');
 END;
+
+-- ============================================================
+-- Bot discussion groups (W1 Bot<->Bot collaboration). Groups are
+-- owner-scoped (same Owner/Org only): every member bot must share the
+-- group owner. Messages are persisted here; delivery/wakeup for explicit
+-- targets (to_bot_id) is handled by later Bot collaboration tasks, while
+-- broadcast messages (to_bot_id NULL) only write group history.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS bot_groups (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_type  TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id    INTEGER NOT NULL DEFAULT 0,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    created_by  INTEGER DEFAULT NULL,
+    status      TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
+    settings    TEXT NOT NULL DEFAULT '{}',
+    created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(owner_type, owner_id, name)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_groups_owner ON bot_groups(owner_type, owner_id);
+
+CREATE TABLE IF NOT EXISTS bot_group_members (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id   INTEGER NOT NULL REFERENCES bot_groups(id) ON DELETE CASCADE,
+    bot_id     INTEGER NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('member','moderator')),
+    enabled    INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    joined_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(group_id, bot_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_group_members_bot ON bot_group_members(bot_id);
+
+CREATE TABLE IF NOT EXISTS bot_group_messages (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id          INTEGER NOT NULL REFERENCES bot_groups(id) ON DELETE CASCADE,
+    sender_type       TEXT NOT NULL DEFAULT 'bot' CHECK (sender_type IN ('bot','user','system')),
+    sender_bot_id     INTEGER DEFAULT NULL REFERENCES bots(id) ON DELETE SET NULL,
+    sender_user_id    INTEGER DEFAULT NULL,
+    to_bot_id         INTEGER DEFAULT NULL REFERENCES bots(id) ON DELETE SET NULL,
+    kind              TEXT NOT NULL DEFAULT 'message' CHECK (kind IN ('message','delegate')),
+    parent_message_id INTEGER DEFAULT NULL REFERENCES bot_group_messages(id) ON DELETE SET NULL,
+    content           TEXT NOT NULL,
+    metadata          TEXT NOT NULL DEFAULT '{}',
+    idempotency_key   TEXT NOT NULL DEFAULT '',
+    created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_group_messages_group_id ON bot_group_messages(group_id, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_group_messages_idempotency ON bot_group_messages(group_id, idempotency_key) WHERE idempotency_key <> '';
+
+CREATE TABLE IF NOT EXISTS bot_group_audit_events (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_type    TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id      INTEGER NOT NULL DEFAULT 0,
+    group_id      INTEGER NOT NULL DEFAULT 0,
+    actor_type    TEXT NOT NULL DEFAULT 'owner' CHECK (actor_type IN ('owner','bot','system')),
+    actor_user_id INTEGER DEFAULT NULL,
+    actor_bot_id  INTEGER DEFAULT NULL,
+    event_type    TEXT NOT NULL,
+    outcome       TEXT NOT NULL DEFAULT 'allowed' CHECK (outcome IN ('allowed','denied')),
+    bot_id        INTEGER DEFAULT NULL,
+    reason        TEXT NOT NULL DEFAULT '',
+    details       TEXT NOT NULL DEFAULT '{}',
+    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_bot_group_audit_events_owner ON bot_group_audit_events(owner_type, owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bot_group_audit_events_group ON bot_group_audit_events(group_id, created_at DESC);

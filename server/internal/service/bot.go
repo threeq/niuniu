@@ -1131,6 +1131,18 @@ func (s *BotService) DeleteBot(ctx context.Context, owner OwnerRef, id int64) er
 	if _, derr := s.db.ExecContext(ctx, `DELETE FROM bot_tasks WHERE bot_id = ?`, id); derr != nil {
 		return derr
 	}
+	// Explicitly remove discussion-group memberships and detach group message
+	// references so older SQLite databases without foreign_keys enabled cannot
+	// leave dangling member rows or stale bot references.
+	if _, derr := s.db.ExecContext(ctx, `DELETE FROM bot_group_members WHERE bot_id = ?`, id); derr != nil {
+		return derr
+	}
+	if _, derr := s.db.ExecContext(ctx, `UPDATE bot_group_messages SET sender_bot_id = NULL WHERE sender_bot_id = ?`, id); derr != nil {
+		return derr
+	}
+	if _, derr := s.db.ExecContext(ctx, `UPDATE bot_group_messages SET to_bot_id = NULL WHERE to_bot_id = ?`, id); derr != nil {
+		return derr
+	}
 	if err := s.q.DeleteBot(ctx, id); err != nil {
 		return err
 	}

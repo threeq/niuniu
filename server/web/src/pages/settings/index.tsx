@@ -14,6 +14,7 @@ import {
   Layers,
   Library,
   Menu,
+  MessagesSquare,
   MonitorCog,
   Plug,
   Settings2,
@@ -55,13 +56,14 @@ import { ShareSettings } from './share-settings'
 import { ProjectBlueprintsSettings } from './project-blueprints-settings'
 import { ImBotSettings } from './imbot-settings'
 import { BotsSettings } from './bots-settings'
+import { BotGroupsSettings } from './bot-groups-settings'
 import { SecurityTab } from './security/security-tab'
 import { useOrgStore } from '@/stores/org-store'
 import { useAuthStore } from '@/stores/auth-store'
 import { useConfigStore } from '@/stores/config-store'
 import { useLicenseStore } from '@/stores/license-store'
 
-type SettingsTab = 'general' | 'users' | 'security' | 'env' | 'providers' | 'models' | 'capability' | 'provider-usage' | 'git-identity' | 'mobile-access' | 'system-deps' | 'skills' | 'integrations' | 'license' | 'orchestration' | 'share' | 'blueprints' | 'imbot' | 'bots' | 'harness' | 'workspace-cleanup' | 'about' | 'claude' | 'scenes' | 'agents'
+type SettingsTab = 'general' | 'users' | 'security' | 'env' | 'providers' | 'models' | 'capability' | 'provider-usage' | 'git-identity' | 'mobile-access' | 'system-deps' | 'skills' | 'integrations' | 'license' | 'orchestration' | 'share' | 'blueprints' | 'imbot' | 'bots' | 'bot-groups' | 'harness' | 'workspace-cleanup' | 'about' | 'claude' | 'scenes' | 'agents'
 
 interface TabVisibilityCtx {
   authEnabled: boolean
@@ -94,6 +96,7 @@ const tabs: { id: SettingsTab; labelKey: string; icon?: LucideIcon; visible?: (c
   { id: 'blueprints', labelKey: 'tabs.blueprints', icon: Boxes },
   { id: 'imbot', labelKey: 'tabs.imbot', icon: Bot },
   { id: 'bots', labelKey: 'tabs.bots', icon: Bot },
+  { id: 'bot-groups', labelKey: 'tabs.botGroups', icon: MessagesSquare },
   { id: 'harness', labelKey: 'tabs.harness', icon: ClipboardCheck },
   { id: 'workspace-cleanup', labelKey: 'tabs.workspaceCleanup', icon: Trash2 },
   { id: 'about', labelKey: 'tabs.about', icon: Info },
@@ -104,7 +107,7 @@ const tabs: { id: SettingsTab; labelKey: string; icon?: LucideIcon; visible?: (c
 const navGroups: { id: string; labelKey: string; tabIds: SettingsTab[] }[] = [
   { id: 'personal', labelKey: 'groups.personal', tabIds: ['general', 'security'] },
   { id: 'team', labelKey: 'groups.team', tabIds: ['users'] },
-  { id: 'agents', labelKey: 'groups.agents', tabIds: ['claude', 'skills', 'integrations', 'orchestration', 'share', 'blueprints', 'imbot', 'bots', 'harness', 'scenes', 'agents'] },
+  { id: 'agents', labelKey: 'groups.agents', tabIds: ['claude', 'skills', 'integrations', 'orchestration', 'share', 'blueprints', 'imbot', 'bots', 'bot-groups', 'harness', 'scenes', 'agents'] },
   { id: 'system', labelKey: 'groups.system', tabIds: ['system-deps', 'env', 'providers', 'models', 'capability', 'provider-usage', 'git-identity', 'workspace-cleanup', 'license', 'about'] },
 ]
 
@@ -382,6 +385,7 @@ export function SettingsPage({ children, orgsActive = false }: SettingsPageProps
                 {activeTab === 'blueprints' && <ProjectBlueprintsSettings />}
                 {activeTab === 'imbot' && <ImBotSettings />}
                 {activeTab === 'bots' && <BotsSettings />}
+                {activeTab === 'bot-groups' && <BotGroupsSettings />}
                 {activeTab === 'harness' && <HarnessSettings />}
                 {activeTab === 'workspace-cleanup' && <WorkspaceCleanupSettings />}
                 {activeTab === 'about' && <AboutSettings />}
