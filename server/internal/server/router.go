@@ -311,6 +311,13 @@ func (s *Server) setupRoutes() {
 		mcpGroup.POST("/workspaces/:id/bot/task/progress", s.botHandler.MCPBotTaskProgress)
 		mcpGroup.POST("/workspaces/:id/bot/task/question", s.botHandler.MCPBotTaskAskMain)
 		mcpGroup.POST("/workspaces/:id/bot/task/result", s.botHandler.MCPBotTaskReportResult)
+		// Bot<->Bot discussion group communication (task #53): discovery,
+		// member roster, send (broadcast or targeted delivery) and history.
+		// Bot and owner are derived from the MCP workspace token.
+		mcpGroup.GET("/workspaces/:id/bot/groups", s.botGroupHandler.MCPBotGroupList)
+		mcpGroup.GET("/workspaces/:id/bot/groups/:groupId/members", s.botGroupHandler.MCPBotGroupMembers)
+		mcpGroup.GET("/workspaces/:id/bot/groups/:groupId/messages", s.botGroupHandler.MCPBotGroupMessages)
+		mcpGroup.POST("/workspaces/:id/bot/groups/:groupId/messages", s.botGroupHandler.MCPBotGroupSend)
 		mcpGroup.GET("/workspaces/:id/bot/projects", s.botHandler.MCPBotListProjects)
 		// One-call Bot overview + per-project progress (token-efficient main chat).
 		mcpGroup.GET("/workspaces/:id/bot/overview", s.botHandler.MCPBotOverview)

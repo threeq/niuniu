@@ -856,7 +856,10 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.projectHandler.DB = db
 	s.botHandler = api.NewBotHandler(s.botSvc, authz)
 	s.botHandler.DB = db
-	s.botGroupHandler = api.NewBotGroupHandler(service.NewBotGroupService(s.queries, db, authz), authz)
+	botGroupSvc := service.NewBotGroupService(s.queries, db, authz)
+	botGroupSvc.SetBotService(s.botSvc)
+	botGroupSvc.SetMessageDeliverer(s.agentProxy)
+	s.botGroupHandler = api.NewBotGroupHandler(botGroupSvc, authz)
 	s.botGroupHandler.DB = db
 	s.botHandler.Proxy = s.agentProxy
 	s.botHandler.Memories = s.botMemorySvc
