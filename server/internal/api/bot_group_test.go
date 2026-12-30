@@ -53,6 +53,10 @@ func setupBotGroupRouter(t *testing.T) (*gin.Engine, *sql.DB, *store.Queries, *s
 	svc := service.NewBotGroupService(q, db, authz)
 	h := api.NewBotGroupHandler(svc, authz)
 	h.DB = db
+	botSvc := service.NewBotService(q, db, authz)
+	botH := api.NewBotHandler(botSvc, authz)
+	botH.DB = db
+	botH.Groups = svc
 
 	r := gin.New()
 	g := r.Group("/api")
@@ -77,6 +81,7 @@ func setupBotGroupRouter(t *testing.T) (*gin.Engine, *sql.DB, *store.Queries, *s
 	g.GET("/bot-groups/:id/messages", h.ListMessages)
 	g.POST("/bot-groups/:id/messages", h.PostMessage)
 	g.POST("/bot-groups/:id/messages/:messageId/retry", h.RetryDelivery)
+	g.GET("/bots/:id/groups", botH.ListForBot)
 	return r, db, q, svc
 }
 
@@ -483,4 +488,107 @@ func TestBotGroupHandler_PostMessage(t *testing.T) {
 	require.Len(t, history, 3)
 	assert.Equal(t, "owner mentions bot 2", history[0].Content)
 	assert.Equal(t, "user", history[0].SenderType)
+}
+
+func TestBotHandler_ListGroupsForBot(t *testing.T) {
+	r, _, _, _ := setupBotGroupRouter(t)
+
+	// User 1 creates two groups and adds bots.
+	createGroup := func(uid, body string) api.BotGroupResponse {
+		w := groupReq(t, r, http.MethodPost, "/api/bot-groups", uid, body)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var g api.BotGroupResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &g))
+		return g
+	}
+	g1 := createGroup("1", `{"name":"g1"}`)
+	g2 := createGroup("1", `{"name":"g2"}`)
+	addMember := func(uid string, groupID, botID int64) {
+		w := groupReq(t, r, http.MethodPost, "/api/bot-groups/"+itoa(groupID)+"/members", uid,
+			`{"bot_id":`+itoa(botID)+`}`)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	}
+	addMember("1", g1.ID, 1)
+	addMember("1", g1.ID, 2)
+	addMember("1", g2.ID, 1)
+
+	// Bot 1 is in both groups, newest first, with member counts and the same
+	// fields as GET /api/bot-groups.
+	w := groupReq(t, r, http.MethodGet, "/api/bots/1/groups", "1", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var groups []api.BotGroupResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &groups))
+	require.Len(t, groups, 2)
+	assert.Equal(t, g2.ID, groups[0].ID)
+	assert.Equal(t, g1.ID, groups[1].ID)
+	assert.Equal(t, int64(1), groups[0].MemberCount)
+	assert.Equal(t, int64(2), groups[1].MemberCount)
+	assert.Equal(t, "g1", groups[1].Name)
+	assert.Equal(t, "user", groups[1].OwnerType)
+	assert.Equal(t, int64(1), groups[1].OwnerID)
+	assert.Equal(t, "active", groups[1].Status)
+	assert.NotNil(t, groups[1].Settings)
+
+	// Bot with no groups returns an empty JSON array, not null.
+	w = groupReq(t, r, http.MethodGet, "/api/bots/7/groups", "1", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "[]", strings.TrimSpace(w.Body.String()))
+
+	// Cross-owner implicit access is concealed as 404; explicit owner is 403.
+	w = groupReq(t, r, http.MethodGet, "/api/bots/1/groups", "2", "")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Equal(t, "BOT_NOT_FOUND", decodeErrorCode(t, w))
+	w = groupReq(t, r, http.MethodGet, "/api/bots/1/groups?owner=user:1", "2", "")
+	assert.Equal(t, http.StatusForbidden, w.Code)
+
+	// Foreign or missing Bot -> 404; malformed id -> 400.
+	w = groupReq(t, r, http.MethodGet, "/api/bots/3/groups", "1", "")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Equal(t, "BOT_NOT_FOUND", decodeErrorCode(t, w))
+	w = groupReq(t, r, http.MethodGet, "/api/bots/9999/groups", "1", "")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	assert.Equal(t, "BOT_NOT_FOUND", decodeErrorCode(t, w))
+	w = groupReq(t, r, http.MethodGet, "/api/bots/abc/groups", "1", "")
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+
+	// Org owner: user 2 is a member of org 10 and can read its Bot's groups;
+	// user 3 is not a member and is denied.
+	w = groupReq(t, r, http.MethodPost, "/api/bot-groups", "1",
+		`{"owner":{"type":"org","id":10},"name":"org-g"}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var orgGroup api.BotGroupResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &orgGroup))
+	addMember("1", orgGroup.ID, 4)
+
+	w = groupReq(t, r, http.MethodGet, "/api/bots/4/groups", "2", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var orgGroups []api.BotGroupResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &orgGroups))
+	require.Len(t, orgGroups, 1)
+	assert.Equal(t, orgGroup.ID, orgGroups[0].ID)
+	assert.Equal(t, "org", orgGroups[0].OwnerType)
+	assert.Equal(t, int64(10), orgGroups[0].OwnerID)
+	assert.Equal(t, int64(1), orgGroups[0].MemberCount)
+
+	w = groupReq(t, r, http.MethodGet, "/api/bots/4/groups", "3", "")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+	w = groupReq(t, r, http.MethodGet, "/api/bots/4/groups?owner=org:10", "3", "")
+	assert.Equal(t, http.StatusForbidden, w.Code)
+
+	// Removing membership drops the group from the listing.
+	w = groupReq(t, r, http.MethodDelete, "/api/bot-groups/"+itoa(g1.ID)+"/members/1", "1", "")
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	w = groupReq(t, r, http.MethodGet, "/api/bots/1/groups", "1", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	groups = nil
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &groups))
+	require.Len(t, groups, 1)
+	assert.Equal(t, g2.ID, groups[0].ID)
+
+	// Deleting a group drops it from the listing too.
+	w = groupReq(t, r, http.MethodDelete, "/api/bot-groups/"+itoa(g2.ID), "1", "")
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	w = groupReq(t, r, http.MethodGet, "/api/bots/1/groups", "1", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "[]", strings.TrimSpace(w.Body.String()))
 }

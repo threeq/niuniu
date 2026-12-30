@@ -160,6 +160,61 @@ func (s *BotGroupService) ListBotGroups(ctx context.Context, owner OwnerRef, fil
 	})
 }
 
+// BotGroupWithMemberCount is a group plus the number of members it has.
+type BotGroupWithMemberCount struct {
+	Group       store.BotGroup
+	MemberCount int64
+}
+
+// ListBotGroupsForBot lists the groups the Bot is an enabled member of,
+// scoped to the Bot's owner. A Bot outside the owner (or missing) is reported
+// as ErrBotGroupBotNotFound, matching GET /api/bots/:id semantics.
+func (s *BotGroupService) ListBotGroupsForBot(ctx context.Context, owner OwnerRef, botID int64) ([]BotGroupWithMemberCount, error) {
+	if err := normalizeOwner(owner); err != nil {
+		return nil, err
+	}
+	if botID <= 0 {
+		return nil, ErrBotGroupBotNotFound
+	}
+	if _, err := s.q.GetBotForOwner(ctx, store.GetBotForOwnerParams{
+		ID:        botID,
+		OwnerType: owner.Type,
+		OwnerID:   owner.ID,
+	}); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrBotGroupBotNotFound
+		}
+		return nil, err
+	}
+	rows, err := s.q.ListBotGroupsForBot(ctx, store.ListBotGroupsForBotParams{
+		BotID:     botID,
+		OwnerType: owner.Type,
+		OwnerID:   owner.ID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]BotGroupWithMemberCount, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, BotGroupWithMemberCount{
+			Group: store.BotGroup{
+				ID:          r.ID,
+				OwnerType:   r.OwnerType,
+				OwnerID:     r.OwnerID,
+				Name:        r.Name,
+				Description: r.Description,
+				CreatedBy:   r.CreatedBy,
+				Status:      r.Status,
+				Settings:    r.Settings,
+				CreatedAt:   r.CreatedAt,
+				UpdatedAt:   r.UpdatedAt,
+			},
+			MemberCount: r.MemberCount,
+		})
+	}
+	return out, nil
+}
+
 // ListAccessibleBotGroups lists groups for the caller's personal space plus
 // every organization they belong to. Mirrors BotService.ListAccessibleBots.
 func (s *BotGroupService) ListAccessibleBotGroups(ctx context.Context, userID int64, filter BotGroupListFilter) ([]store.BotGroup, error) {

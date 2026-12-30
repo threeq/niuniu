@@ -464,3 +464,93 @@ func TestBotGroupService_ListAccessibleAndOrgOwner(t *testing.T) {
 	_, err = e.svc.GetBotGroup(e.ctx, service.OwnerRef{Type: "user", ID: 2}, orgGroup.ID)
 	assert.True(t, errors.Is(err, service.ErrBotGroupNotFound))
 }
+
+func TestBotGroupService_ListBotGroupsForBot(t *testing.T) {
+	e := newBotGroupTestEnv(t)
+	botA := e.newBot(t, e.owner1, "bot-a", "")
+	botB := e.newBot(t, e.owner1, "bot-b", "")
+	botC := e.newBot(t, e.owner1, "bot-c", "")
+	foreignBot := e.newBot(t, e.owner2, "bot-foreign", "")
+
+	g1 := e.newGroup(t, e.owner1, "g1")
+	g2 := e.newGroup(t, e.owner1, "g2")
+	foreignGroup := e.newGroup(t, e.owner2, "foreign-g")
+
+	_, err := e.svc.AddBotGroupMember(e.ctx, e.owner1, g1.ID, service.AddBotGroupMemberInput{BotID: botA.ID})
+	require.NoError(t, err)
+	_, err = e.svc.AddBotGroupMember(e.ctx, e.owner1, g1.ID, service.AddBotGroupMemberInput{BotID: botB.ID})
+	require.NoError(t, err)
+	_, err = e.svc.AddBotGroupMember(e.ctx, e.owner1, g2.ID, service.AddBotGroupMemberInput{BotID: botA.ID})
+	require.NoError(t, err)
+
+	// Bot A belongs to both groups, newest first, with member counts.
+	groups, err := e.svc.ListBotGroupsForBot(e.ctx, e.owner1, botA.ID)
+	require.NoError(t, err)
+	require.Len(t, groups, 2)
+	assert.Equal(t, g2.ID, groups[0].Group.ID)
+	assert.Equal(t, int64(1), groups[0].MemberCount)
+	assert.Equal(t, g1.ID, groups[1].Group.ID)
+	assert.Equal(t, int64(2), groups[1].MemberCount)
+	assert.Equal(t, "g1", groups[1].Group.Name)
+
+	// Bot with no groups returns an empty slice.
+	none, err := e.svc.ListBotGroupsForBot(e.ctx, e.owner1, botC.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, none)
+	assert.Empty(t, none)
+
+	// Cross-owner bot is concealed as not found.
+	_, err = e.svc.ListBotGroupsForBot(e.ctx, e.owner2, botA.ID)
+	assert.ErrorIs(t, err, service.ErrBotGroupBotNotFound)
+	_, err = e.svc.ListBotGroupsForBot(e.ctx, e.owner1, foreignBot.ID)
+	assert.ErrorIs(t, err, service.ErrBotGroupBotNotFound)
+	_, err = e.svc.ListBotGroupsForBot(e.ctx, e.owner1, 999999)
+	assert.ErrorIs(t, err, service.ErrBotGroupBotNotFound)
+	_, err = e.svc.ListBotGroupsForBot(e.ctx, e.owner1, 0)
+	assert.ErrorIs(t, err, service.ErrBotGroupBotNotFound)
+
+	// Cross-owner groups never leak even if a membership row points at them.
+	_, err = e.db.Exec(`INSERT INTO bot_group_members (group_id, bot_id, role, enabled) VALUES (?, ?, 'member', 1)`, foreignGroup.ID, botA.ID)
+	require.NoError(t, err)
+	groups, err = e.svc.ListBotGroupsForBot(e.ctx, e.owner1, botA.ID)
+	require.NoError(t, err)
+	require.Len(t, groups, 2)
+	_, err = e.db.Exec(`DELETE FROM bot_group_members WHERE group_id = ? AND bot_id = ?`, foreignGroup.ID, botA.ID)
+	require.NoError(t, err)
+
+	// Removing a member removes the group from the Bot's list.
+	require.NoError(t, e.svc.RemoveBotGroupMember(e.ctx, e.owner1, g1.ID, botA.ID, nil))
+	groups, err = e.svc.ListBotGroupsForBot(e.ctx, e.owner1, botA.ID)
+	require.NoError(t, err)
+	require.Len(t, groups, 1)
+	assert.Equal(t, g2.ID, groups[0].Group.ID)
+
+	// Disabled membership rows are excluded.
+	_, err = e.db.Exec(`UPDATE bot_group_members SET enabled = 0 WHERE group_id = ? AND bot_id = ?`, g2.ID, botA.ID)
+	require.NoError(t, err)
+	groups, err = e.svc.ListBotGroupsForBot(e.ctx, e.owner1, botA.ID)
+	require.NoError(t, err)
+	assert.Empty(t, groups)
+	_, err = e.db.Exec(`UPDATE bot_group_members SET enabled = 1 WHERE group_id = ? AND bot_id = ?`, g2.ID, botA.ID)
+	require.NoError(t, err)
+
+	// Deleting the group removes it from the Bot's list.
+	require.NoError(t, e.svc.DeleteBotGroup(e.ctx, e.owner1, g2.ID, nil))
+	groups, err = e.svc.ListBotGroupsForBot(e.ctx, e.owner1, botA.ID)
+	require.NoError(t, err)
+	assert.Empty(t, groups)
+
+	// Org-owned bots and groups work under the org owner.
+	orgBot := e.newBot(t, e.orgOwner, "org-bot", "")
+	orgGroup := e.newGroup(t, e.orgOwner, "org-group")
+	_, err = e.svc.AddBotGroupMember(e.ctx, e.orgOwner, orgGroup.ID, service.AddBotGroupMemberInput{BotID: orgBot.ID})
+	require.NoError(t, err)
+	orgGroups, err := e.svc.ListBotGroupsForBot(e.ctx, e.orgOwner, orgBot.ID)
+	require.NoError(t, err)
+	require.Len(t, orgGroups, 1)
+	assert.Equal(t, orgGroup.ID, orgGroups[0].Group.ID)
+	assert.Equal(t, int64(1), orgGroups[0].MemberCount)
+	// Personal-owner lookup cannot see the org Bot.
+	_, err = e.svc.ListBotGroupsForBot(e.ctx, e.owner1, orgBot.ID)
+	assert.ErrorIs(t, err, service.ErrBotGroupBotNotFound)
+}

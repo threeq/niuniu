@@ -864,6 +864,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	botGroupSvc.SetMessageDeliverer(s.agentProxy)
 	s.botGroupHandler = api.NewBotGroupHandler(botGroupSvc, authz)
 	s.botGroupHandler.DB = db
+	s.botHandler.Groups = botGroupSvc
 	s.botHandler.Proxy = s.agentProxy
 	s.botHandler.Memories = s.botMemorySvc
 	s.botHandler.Context = s.botContextSvc

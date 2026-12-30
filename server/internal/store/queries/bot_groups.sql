@@ -26,6 +26,16 @@ SELECT * FROM bot_groups
 WHERE owner_type = ? AND owner_id = ? AND status = ?
 ORDER BY created_at DESC, id DESC;
 
+-- name: ListBotGroupsForBot :many
+SELECT g.id, g.owner_type, g.owner_id, g.name, g.description, g.created_by,
+       g.status, g.settings, g.created_at, g.updated_at,
+       (SELECT COUNT(*) FROM bot_group_members cm WHERE cm.group_id = g.id) AS member_count
+FROM bot_group_members m
+JOIN bot_groups g ON g.id = m.group_id
+WHERE m.bot_id = ? AND m.enabled = 1
+  AND g.owner_type = ? AND g.owner_id = ?
+ORDER BY g.created_at DESC, g.id DESC;
+
 -- name: UpdateBotGroup :one
 UPDATE bot_groups
 SET name = ?, description = ?, status = ?, settings = ?, updated_at = CURRENT_TIMESTAMP

@@ -713,6 +713,72 @@ func (q *Queries) ListBotGroupsByOwnerAndStatus(ctx context.Context, arg ListBot
 	return items, nil
 }
 
+const listBotGroupsForBot = `-- name: ListBotGroupsForBot :many
+SELECT g.id, g.owner_type, g.owner_id, g.name, g.description, g.created_by,
+       g.status, g.settings, g.created_at, g.updated_at,
+       (SELECT COUNT(*) FROM bot_group_members cm WHERE cm.group_id = g.id) AS member_count
+FROM bot_group_members m
+JOIN bot_groups g ON g.id = m.group_id
+WHERE m.bot_id = ? AND m.enabled = 1
+  AND g.owner_type = ? AND g.owner_id = ?
+ORDER BY g.created_at DESC, g.id DESC
+`
+
+type ListBotGroupsForBotParams struct {
+	BotID     int64  `json:"bot_id"`
+	OwnerType string `json:"owner_type"`
+	OwnerID   int64  `json:"owner_id"`
+}
+
+type ListBotGroupsForBotRow struct {
+	ID          int64         `json:"id"`
+	OwnerType   string        `json:"owner_type"`
+	OwnerID     int64         `json:"owner_id"`
+	Name        string        `json:"name"`
+	Description string        `json:"description"`
+	CreatedBy   sql.NullInt64 `json:"created_by"`
+	Status      string        `json:"status"`
+	Settings    string        `json:"settings"`
+	CreatedAt   time.Time     `json:"created_at"`
+	UpdatedAt   time.Time     `json:"updated_at"`
+	MemberCount int64         `json:"member_count"`
+}
+
+func (q *Queries) ListBotGroupsForBot(ctx context.Context, arg ListBotGroupsForBotParams) ([]ListBotGroupsForBotRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBotGroupsForBot, arg.BotID, arg.OwnerType, arg.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBotGroupsForBotRow{}
+	for rows.Next() {
+		var i ListBotGroupsForBotRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.Name,
+			&i.Description,
+			&i.CreatedBy,
+			&i.Status,
+			&i.Settings,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.MemberCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const removeAllBotGroupMembersForBot = `-- name: RemoveAllBotGroupMembersForBot :exec
 DELETE FROM bot_group_members WHERE bot_id = ?
 `
