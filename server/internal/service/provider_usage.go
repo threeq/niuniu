@@ -63,7 +63,7 @@ type RateLimitEpisode struct {
 	ProviderID       int64      `json:"provider_id"`
 	ProviderName     string     `json:"provider_name"`
 	ProviderPlatform string     `json:"provider_platform"`
-	WorkspaceID      *int64     `json:"workspace_id"`
+	WorkspaceID      *int64     `json:"session_id"`
 	TriggeredAt      time.Time  `json:"triggered_at"`
 	ResetAt          time.Time  `json:"reset_at"`
 	ResumedAt        *time.Time `json:"resumed_at"`

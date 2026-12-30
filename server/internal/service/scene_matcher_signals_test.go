@@ -10,7 +10,6 @@ import (
 func feats() *WorkspaceFeatures {
 	return &WorkspaceFeatures{
 		BoundCredentials: map[string]bool{},
-		LabelTerms:       map[string]int{},
 	}
 }
 
@@ -89,37 +88,6 @@ func TestSignal_TemplateKind(t *testing.T) {
 func TestSignal_TemplateKind_EmptyWorkspace(t *testing.T) {
 	f := feats()
 	assert.False(t, signalTemplateKind(context.Background(), f, map[string]any{"kind": "qa-flow"}))
-}
-
-func TestSignal_LabelTermFrequency_MatchesSubstring(t *testing.T) {
-	f := feats()
-	f.LabelTerms["客服反馈"] = 3
-	f.LabelTerms["bug"] = 5
-	assert.True(t, signalLabelTermFrequency(context.Background(), f, map[string]any{
-		"terms":     []any{"客服"},
-		"min_count": 1,
-	}))
-}
-
-func TestSignal_LabelTermFrequency_MinCount(t *testing.T) {
-	f := feats()
-	f.LabelTerms["support-ticket"] = 2
-	assert.True(t, signalLabelTermFrequency(context.Background(), f, map[string]any{
-		"terms":     []any{"support"},
-		"min_count": 2,
-	}))
-	assert.False(t, signalLabelTermFrequency(context.Background(), f, map[string]any{
-		"terms":     []any{"support"},
-		"min_count": 5,
-	}))
-}
-
-func TestSignal_LabelTermFrequency_EmptyTermsReturnFalse(t *testing.T) {
-	f := feats()
-	f.LabelTerms["x"] = 1
-	assert.False(t, signalLabelTermFrequency(context.Background(), f, map[string]any{
-		"terms": []any{},
-	}))
 }
 
 func TestSignal_OrgHasMemberCount_UserOwnerReturnsFalse(t *testing.T) {

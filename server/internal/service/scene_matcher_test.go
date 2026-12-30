@@ -10,24 +10,24 @@ import (
 
 func TestLanguageFromFilename(t *testing.T) {
 	cases := map[string]string{
-		"main.go":           "go",
-		"app.ts":            "typescript",
-		"comp.tsx":          "typescript",
-		"script.js":         "javascript",
-		"util.py":           "python",
-		"lib.rs":            "rust",
-		"Main.java":         "java",
-		"Service.kt":        "kotlin",
-		"app.rb":            "ruby",
-		"index.php":         "php",
-		"prog.cs":           "csharp",
-		"View.swift":        "swift",
-		"util.c":            "c",
-		"engine.cpp":        "cpp",
-		"README.md":         "",
-		"package.json":      "",
-		"image.png":         "",
-		"":                  "",
+		"main.go":      "go",
+		"app.ts":       "typescript",
+		"comp.tsx":     "typescript",
+		"script.js":    "javascript",
+		"util.py":      "python",
+		"lib.rs":       "rust",
+		"Main.java":    "java",
+		"Service.kt":   "kotlin",
+		"app.rb":       "ruby",
+		"index.php":    "php",
+		"prog.cs":      "csharp",
+		"View.swift":   "swift",
+		"util.c":       "c",
+		"engine.cpp":   "cpp",
+		"README.md":    "",
+		"package.json": "",
+		"image.png":    "",
+		"":             "",
 	}
 	for name, want := range cases {
 		assert.Equal(t, want, languageFromFilename(name), "name=%q", name)
@@ -58,26 +58,6 @@ func TestTopNLanguages_Empty(t *testing.T) {
 	assert.Empty(t, got)
 }
 
-func TestTokenizeInto(t *testing.T) {
-	out := map[string]int{}
-	tokenizeInto("Customer support ticket — 客服 工单", out)
-	assert.Equal(t, 1, out["customer"])
-	assert.Equal(t, 1, out["support"])
-	assert.Equal(t, 1, out["ticket"])
-	assert.Equal(t, 1, out["客服"])
-	assert.Equal(t, 1, out["工单"])
-}
-
-func TestTokenizeInto_FiltersTooShort(t *testing.T) {
-	out := map[string]int{}
-	tokenizeInto("a b ab abc", out)
-	// length<2 filtered (single ascii chars)
-	assert.NotContains(t, out, "a")
-	assert.NotContains(t, out, "b")
-	assert.Equal(t, 1, out["ab"])
-	assert.Equal(t, 1, out["abc"])
-}
-
 func TestScanLanguageExtensions_RealDir(t *testing.T) {
 	dir := t.TempDir()
 	// Create a couple of files in language-distinguishing extensions.
@@ -93,12 +73,6 @@ func TestScanLanguageExtensions_RealDir(t *testing.T) {
 	assert.Equal(t, 2, counts["go"])
 	assert.Equal(t, 1, counts["typescript"])
 	assert.Zero(t, counts["javascript"], "node_modules must be skipped")
-}
-
-func TestUtf8RuneCount(t *testing.T) {
-	assert.Equal(t, 0, utf8RuneCount(""))
-	assert.Equal(t, 3, utf8RuneCount("abc"))
-	assert.Equal(t, 2, utf8RuneCount("客服"))
 }
 
 // mustMkdir is a tiny test helper. (mustWrite already exists in

@@ -265,6 +265,7 @@ func (h *ExternalCredentialHandler) Create(c *gin.Context) {
 // patchBody — PATCH /me/external-credentials/:id accepts any subset of:
 //   - alias  : rename the credential
 //   - config : replace the encrypted auth payload (re-enter token, etc.)
+//
 // Either alone, or both together. Empty PATCH is a no-op (200).
 type patchBody struct {
 	Alias  *string        `json:"alias,omitempty"`

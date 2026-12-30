@@ -41,9 +41,6 @@ var unmarkAllowedPreviousStatuses = map[string]struct{}{
 type SessionOpsService struct {
 	q  *store.Queries
 	ws *SessionService
-	// kanbanSvc is retained for issue-domain wiring but session completion no
-	// longer writes issue lifecycle (Issue domain removed).
-	kanbanSvc *KanbanService
 	// bus is optional (nil in tests). When set, MarkSessionDone publishes a
 	// session_completed event so downstream automation can advance.
 	bus *event.Bus
@@ -56,9 +53,6 @@ type SessionOpsService struct {
 	floorMu         sync.Mutex
 	floorInFlight   map[int64]struct{}
 
-	// execEvents is optional (nil in tests). Legacy issue execution timeline.
-	execEvents *ExecEventService
-
 	// gitIdentity resolves per-(user, repository) commit signatures.
 	gitIdentity *GitIdentityService
 
@@ -66,15 +60,12 @@ type SessionOpsService struct {
 	checkpoints *CheckpointService
 }
 
-// SetExecEventService wires the legacy execution-timeline recorder. Optional.
-func (s *SessionOpsService) SetExecEventService(e *ExecEventService) { s.execEvents = e }
-
 // SetCheckpointService wires the hidden-ref checkpoint recorder used by the
 // floor gate. Optional / nil-safe.
 func (s *SessionOpsService) SetCheckpointService(c *CheckpointService) { s.checkpoints = c }
 
-func NewSessionOpsService(q *store.Queries, ws *SessionService, kanbanSvc *KanbanService, bus *event.Bus) *SessionOpsService {
-	return &SessionOpsService{q: q, ws: ws, kanbanSvc: kanbanSvc, bus: bus}
+func NewSessionOpsService(q *store.Queries, ws *SessionService, bus *event.Bus) *SessionOpsService {
+	return &SessionOpsService{q: q, ws: ws, bus: bus}
 }
 
 // publishSessionCompleted emits a session_completed event (legacy payload shape
@@ -84,9 +75,8 @@ func (s *SessionOpsService) publishSessionCompleted(sessionID int64, success boo
 		return
 	}
 	payload, err := json.Marshal(event.WorkspaceCompletedEvent{
-		WorkspaceID: sessionID,
-		IssueID:     0,
-		Success:     success,
+		SessionID: sessionID,
+		Success:   success,
 	})
 	if err != nil {
 		slog.Error("marshal session_completed event", "error", err, "sessionID", sessionID)

@@ -198,7 +198,7 @@ type ConnectionStartResult struct {
 	OwnerType     string                    `json:"owner_type"`
 	OwnerID       int64                     `json:"owner_id"`
 	ProjectID     int64                     `json:"project_id"`
-	WorkspaceID   int64                     `json:"workspace_id,omitempty"`
+	WorkspaceID   int64                     `json:"session_id,omitempty"`
 	Operations    []ConnectionOperationView `json:"operations"`
 	NeedsAdmin    bool                      `json:"needs_admin,omitempty"`
 	Detail        string                    `json:"detail,omitempty"`

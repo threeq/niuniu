@@ -65,7 +65,7 @@ func (f *fakeRouter) RouteInProject(_ context.Context, _ service.OwnerRef, _ int
 		return service.PlanTarget{}, f.err
 	}
 	return service.PlanTarget{
-		IssueID:     f.lastIssueID,
+		SessionID:   f.lastIssueID,
 		WorkspaceID: f.lastWorkspaceID,
 		IsNew:       true,
 	}, nil

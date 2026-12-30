@@ -95,7 +95,6 @@ func TestSeedDefaultAgents_SelfHealing(t *testing.T) {
 	assert.Equal(t, 7, len(agents), "should create 6 defaults + 1 custom")
 }
 
-
 func TestSeedDefaultAgents_AgentDescriptionsNotEmpty(t *testing.T) {
 	svc, q, ctx := setupAgentSeedTest(t)
 
@@ -107,4 +106,3 @@ func TestSeedDefaultAgents_AgentDescriptionsNotEmpty(t *testing.T) {
 		assert.NotEmpty(t, a.Description, "agent %s should have a description", a.Name)
 	}
 }
-

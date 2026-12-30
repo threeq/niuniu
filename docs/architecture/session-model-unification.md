@@ -1238,6 +1238,72 @@ SELECT COUNT(*) FROM sessions s WHERE s.bot_id IS NOT NULL AND s.project_id IS N
   清理 25 个 staging legacy 文件、完成 `bot_automation_spec`/旧 overview 字段与前端/Mobile 适配、
   `bot*.go`/`dispatch`/`managed_task` 残余旧字段收敛、MCP 工具 finalize 与文档/Swagger 重生成。
 
+### Phase 3 实现备注（2026-12-31）
+
+- **旧域彻底下线**：
+  - 删除全部 25 个 `internal/store/staging_legacy_*.go`，以及 `internal/{completion,intake,githubsource,webhooksource}` 四个包
+    （`completion` 的策略解析折叠进 `agentproxy/autohost_policy.go`，读取 `sessions.metadata.autohost`）；
+  - 删除旧域 service 文件：`kanban.go`、`label.go`、`issue_*`（4）、`epic_execution.go`、`completion.go`、`task_brief.go`、
+    `intake*.go`（5）、`imbot_intake.go`、`github_*`/`email_*`/`imap_verify.go` 之外的外部 Issue/Intake 适配
+    （`github_reply.go`、`github_source.go`、`email_source.go`、`email_parse.go`、`webhook_source.go`）、
+    `ai_native_*.go`、`gate_spec_executor.go`、`exit_gate.go`、`orchestration_*.go`、`plan_router.go`、`run.go`、
+    `ops_loop.go`、`prompt_gen.go` 的列编排部分、`mission_control.go`；
+  - 删除旧域 API handler / 路由（旧 Issue/Column/Label/Intake/Completion/External-Source/Webhook 入口、`CreateForIssue`、
+    `GetByIssue`、`ListAssignableUsers` 等），`api/prompt_gen.go` 仅保留通用 `GeneratePrompt` / `OptimizePrompt`；
+  - `cmd/niuniu-mcp` 无遗留 Issue/Intake 工具；`bot_task_*`/`list_sessions`/`send_session_message` 参数统一 `session_id`；
+    保留通用 credential / external-proxy / data-source / KB / connection 绑定（`project_external_sources` 表与
+    `ExternalSourceService` 仅服务通用集成链路，`imap_verify.go` 保留给 office-mail scene credential 校验）。
+- **Session 语义重写**：
+  - `bot_overview.go`：`BotProjectProgress` 改为 `total_sessions/open_sessions/completed_sessions/sessions_by_status/
+    sessions_by_kind/active_sessions/recent_sessions`（`BotSessionBrief`）；`BotOverviewProfile.main_session_id`；
+    `BotOverviewTask` 去掉重复的 `issue_id/workspace_id`，使用 `parent_session_id`；`BotOverviewRun.session_id`；
+    MCP `bot_overview`/`bot_project_progress` 描述同步；
+  - `dispatch_service.go`：`RouteInProject`/`CreatePlanInProject` 直接创建 agent Session（`ProjectID`/`GoalCondition`/
+    `ParentSessionID`）；`DeleteTask` 按 project 校验后删除 Session；移除 Issue/Column/PlanRouter 依赖；
+  - `memory_orchestrator.go`：维护任务直接创建项目内 Session（`Source=automation`、`PermissionMode=autohost`），
+    通过 `MessageDeliverer` 启动，`MemoryMaintResult.session_id`；
+  - `project.go`：`Create` 直接走 `ProjectService`（不再依赖 Kanban；同名冲突返回 `ErrProjectNameExists`），
+    删除 completion/intake 默认值回填；项目统计仅保留 `Ws []ProjectWsStats`（按 session 状态）；
+  - `project_blueprint.go` + `api/project_blueprint.go`：blueprint 内容仅保留 `scenes`（解码忽略历史 `columns`），
+    CRUD/DTO 去除列字段；内置模板保留 slug/名称/场景快照；
+  - `floor_gate.go`：session 级 project floor 校验，仅检查 `projects.floor_command`，移除 `column_gate_specs` / issue
+    `exec_status` 写入；失败落 session `attention` + `status_reason`，重试计数存 `sessions.metadata.floor_retry_count`；
+  - `scene_matcher.go`/`scene_matcher_signals.go`：移除看板 label/title 特征与 `kanban.label_term_frequency` 信号；
+  - `harness.go`：`IsSpecBoundAsFloor` 恒 false（列级 gate 绑定已删除）；
+  - `ask_user.go`/`session_ops.go`：移除 issue exec 投影与 `ExecEventService`；`NewSessionOpsService` 去掉 kanban 参数；
+  - `server.go` 装配清理约 40 处旧域 service/Epic/Orchestration/RunService/Intake/GitHub/Email wiring；
+    `config.go` 删除 `Orchestration`/`Intake` 配置与默认值；`schedule_overview` 移除 github/email poll 系统任务；
+    保留 `NewCheckRunnerExec` 供 project floor command 执行。
+- **命名收敛（不兼容）**：
+  - API/service 所有 `json:"workspace_id"` / `task_id` / `workspace_ids` / `task_ids` / `main_workspace_id"` 字段改为
+    `session_id(s)` / `main_session_id`；查询参数 `workspace_id=` 改为 `session_id=`（git-ops/skills/worktree/bot memory hub）；
+    `WorkspaceCompletedEvent` 改为 `{session_id, success}`；`imbot_origin` metadata 键 `main_session_id`；
+    `BotTriggerSpec.SessionID`（`session_id`）；`session_dag` `depends_on_session_ids`；MCP inbox payload `session_id`；
+    agent CLI 会话 ID 字段统一 `agent_session_id` 以避免与新 `session_id` 冲突；
+  - 删除 `Authz.CanAccessIssue`、`SessionService.GetWorkspacesByIssue` 等旧域 shim；主对话提示词改为
+    `session_id` / `list_sessions` / `send_session_message`。
+- **测试**：
+  - 删除旧域测试（staging/legacy fixtures、旧 blueprint 列测试、Intake/Issue fixtures 等）；
+  - 重写 `project_blueprint_test.go`（scenes-only CRUD/backfill/默认值）、`memory_orchestrator_test.go`（Session 维护流程）、
+    bot overview / blueprint handler / admin settings / scene matcher 等测试；新增 `agentproxy/autohost_policy_test.go`；
+  - 全量 JSON/query 命名断言更新为 `session_id`。
+- **验证**：
+  - `go build ./...`、`go vet ./...` 通过；`make schema-diff` → `OK: no table-level drift detected`；
+  - `scripts/pg-upgrade-verify.sh`、`scripts/pg-session-upgrade-verify.sh` 全部 `ALL CHECKS PASSED`；
+  - `go test ./internal/config ./internal/store ./internal/api ./internal/server ./cmd/niuniu-mcp ./internal/agentproxy` 全部通过；
+  - `go test ./internal/service` 仅剩已知环境性基线失败（`TestClaudeConfigList*` 依赖宿主 Playwright 配置；
+    `TestOperationFunction*` 沙箱 fence 在本机 abort trap），与本次改动无关；Phase 2 遗留失败
+    （Project stats、VideoProject、RunDueCleanup、Org/Completion 用例）已随旧域删除/重写消除。
+- **剩余 Phase 4+**：
+  - Phase 4 Web 前端：删除 issue/kanban/intake/completion 组件与路由；workspace→session 页面/侧栏/hooks/api/types/i18n；
+    对接新的 `session_id` JSON 字段、scenes-only blueprint、session 级 floor/cleanup 状态；项目详情改分组 Session 列表；
+  - Phase 5 Mobile：删除 issue 组件/接口，workspace→session 类型/卡片/列表/创建，项目页分组会话；
+  - Phase 6 文档/MCP finalize：`make docs` 重生成 Swagger/OpenAPI；`docs/operations/intake-*` 与旧 epic/intake 设计文档归档；
+    `CLAUDE.md`、`docs/architecture/workspace-model.md`（标记 superseded）更新；§3.4 全量 E2E/安全回归；
+  - 可选后续清理：审计/日志 details map 中剩余 `workspace_id`/`task_id` 键、`bot_task_*` 工具名是否最终更名、
+    `project_external_sources` 是否在 connection/capability 之外彻底下线、旧 `GetIssueDefaultRepos`/`IssueDefaultRepo`
+    命名与 `agentproxy.ClassifyIssueForKickoff` 未使用辅助的清理。
+
 ---
 
 ## 附录 A：表分类速查（按字母序）

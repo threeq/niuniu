@@ -14,32 +14,22 @@ import (
 )
 
 // memory_orchestrator.go drives automatic project-memory maintenance through an
-// AGENT TASK rather than direct DB writes. Both the manual "run once" button and
-// the per-project schedule funnel through the same flow:
+// AGENT SESSION rather than direct DB writes. Both the manual "run once" button
+// and the per-project schedule funnel through the same flow:
 //
-//  1. create a maintenance issue (title + prompt) on the project's board;
-//  2. start a STANDALONE workspace for that issue (autohost) and deliver the
-//     prompt as the kickoff — this uses the kanban's standalone-issue run path
-//     (EpicExecutionService.EnsureWorkspaceForIssue), so it needs NO special
-//     column. The agent uses niuniu-mcp's reversible memory tools to evolve/
-//     correct the library;
-//  3. leave the issue + workspace in place (visible to the user — no auto
-//     cleanup), and a lightweight background poll backfills the run log with the
-//     workspace's token/cost consumption once it finishes.
+//  1. create a maintenance Session under the project (title + goal condition);
+//  2. start the session's agent (autohost) and deliver the prompt as kickoff;
+//  3. leave the session in place (visible to the user — no auto cleanup), and a
+//     lightweight background poll backfills the run log with the session's
+//     token/cost consumption once it finishes.
 //
-// This replaces the former bespoke staleness engine (shallow-clone + claude -p
-// judge writing the DB directly): every memory change goes through the agent and
-// niuniu-mcp, so it is auditable and reversible. Projects without a repository are
-// skipped (nothing to reconcile against); the per-project schedule defaults OFF
-// (empty cron) — a user opts in per project, or triggers a single run manually.
+// Projects without a repository are skipped (nothing to reconcile against); the
+// per-project schedule defaults OFF (empty cron).
 
-// MemoryMaintIssueTitle is the title of the auto-created maintenance issue.
+// MemoryMaintIssueTitle is the title of the auto-created maintenance session.
 const MemoryMaintIssueTitle = "项目看板记忆库整理"
 
-// memoryMaintPrompt is the issue detail / kickoff handed to the maintenance
-// agent. It runs inside a workspace that already has the project's repos checked
-// out and niuniu-mcp wired, so it can read the code and call the reversible
-// memory tools directly.
+// memoryMaintPrompt is the goal/kickoff handed to the maintenance agent.
 const memoryMaintPrompt = `你是本项目的记忆库维护代理。请整理本看板项目的记忆库，使其与项目当前代码保持一致。
 
 工作空间已检出本项目的全部仓库，并已接入 niuniu-mcp，可直接读写项目记忆库。
@@ -56,63 +46,89 @@ const memoryMaintPrompt = `你是本项目的记忆库维护代理。请整理�
 务必保守：仅当当前代码明确与记忆冲突时才修改或删除；无法确认时保持原样。`
 
 // MaintBoard is the minimal surface the memory-maintenance orchestrator drives.
-// Production wires it to the real Kanban / Workspace / Epic-execution services
-// (NewMemoryMaintBoard); tests inject a fake to exercise the full flow without a
-// live agent.
+// Production wires it to SessionService / MessageDeliverer; tests inject a fake
+// to exercise the full flow without a live agent.
 type MaintBoard interface {
-	// Columns returns the project's columns ordered by position (the issue is
-	// created in the first one).
-	Columns(ctx context.Context, projectID int64) ([]store.Column, error)
-	// CreateIssue creates an issue in the given column and returns its id.
-	CreateIssue(ctx context.Context, columnID int64, title, detail string) (int64, error)
-	// StartIssueStandalone creates+runs a workspace for the issue in autohost mode
-	// and delivers prompt as the kickoff, WITHOUT requiring any special column.
-	// Returns the workspace id.
-	StartIssueStandalone(ctx context.Context, issueID, callerUserID int64, prompt string) (int64, error)
+	// CreateMaintSession creates a maintenance session under projectID and
+	// returns its id.
+	CreateMaintSession(ctx context.Context, projectID int64, title, prompt string, callerUserID int64) (int64, error)
+	// StartMaintSession starts the session's agent and delivers prompt.
+	StartMaintSession(ctx context.Context, sessionID int64, prompt string) error
 	// HasRepository reports whether the project has at least one attached repo.
 	HasRepository(ctx context.Context, projectID int64) (bool, error)
-	// WorkspaceProgress reports a workspace's run state and accumulated
-	// consumption: running (agent session active), cost (USD), turns and the
-	// number of recorded interactions (0 until the agent has actually run).
-	WorkspaceProgress(ctx context.Context, workspaceID int64) (running bool, costUSD float64, turns, interactions int64, err error)
+	// SessionProgress reports a session's run state and accumulated
+	// consumption: running (agent active), cost (USD), turns and the number of
+	// recorded interactions (0 until the agent has actually run).
+	SessionProgress(ctx context.Context, sessionID int64) (running bool, costUSD float64, turns, interactions int64, err error)
 }
 
 // ErrNoRepository means the project has no attached repository, so there is no
 // code to reconcile the memory against.
 var ErrNoRepository = errors.New("project has no repository")
 
-// memoryMaintBoard is the production MaintBoard, adapting the existing Kanban,
-// Workspace and Epic-execution services plus a few read queries.
+// memoryMaintBoard is the production MaintBoard.
 type memoryMaintBoard struct {
-	kanban *KanbanService
-	ws     *SessionService
-	q      *store.Queries
-	epic   *EpicExecutionService
+	ws        *SessionService
+	q         *store.Queries
+	deliverer MessageDeliverer
 }
 
 // NewMemoryMaintBoard builds the production MaintBoard.
-func NewMemoryMaintBoard(kanban *KanbanService, ws *SessionService, q *store.Queries, epic *EpicExecutionService) MaintBoard {
-	return &memoryMaintBoard{kanban: kanban, ws: ws, q: q, epic: epic}
+func NewMemoryMaintBoard(ws *SessionService, q *store.Queries, deliverer MessageDeliverer) MaintBoard {
+	return &memoryMaintBoard{ws: ws, q: q, deliverer: deliverer}
 }
 
-func (b *memoryMaintBoard) Columns(ctx context.Context, projectID int64) ([]store.Column, error) {
-	return b.q.ListColumnsByProject(ctx, projectID)
-}
-
-func (b *memoryMaintBoard) CreateIssue(ctx context.Context, columnID int64, title, detail string) (int64, error) {
-	d, err := b.kanban.CreateIssue(ctx, columnID, title, detail, 0, 0, "", "", "", 0, nil, "", 0, nil, nil, 0)
+func (b *memoryMaintBoard) CreateMaintSession(ctx context.Context, projectID int64, title, prompt string, callerUserID int64) (int64, error) {
+	proj, err := b.q.GetProject(ctx, projectID)
 	if err != nil {
 		return 0, err
 	}
-	return d.ID, nil
-}
-
-func (b *memoryMaintBoard) StartIssueStandalone(ctx context.Context, issueID, callerUserID int64, prompt string) (int64, error) {
-	ws, err := b.epic.StartStandaloneIssueWithPrompt(ctx, issueID, callerUserID, prompt)
+	repoRows, err := b.q.ListProjectRepositories(ctx, projectID)
 	if err != nil {
 		return 0, err
 	}
-	return ws.ID, nil
+	repos := make([]RepoBranch, 0, len(repoRows))
+	for _, r := range repoRows {
+		branch := strings.TrimSpace(r.ProjectDefaultBranch)
+		if branch == "" {
+			branch = strings.TrimSpace(r.RepoDefaultBranch.String)
+		}
+		repos = append(repos, RepoBranch{RepoID: r.RepositoryID, Branch: branch, Base: branch})
+	}
+	var createdBy *int64
+	if callerUserID > 0 {
+		createdBy = &callerUserID
+	}
+	pid := projectID
+	result, err := b.ws.Create(ctx, CreateSessionInput{
+		ProjectID:      &pid,
+		Kind:           SessionKindAgent,
+		Name:           title,
+		GoalCondition:  prompt,
+		Source:         "automation",
+		SourceRef:      "memory-maintenance",
+		Repos:          repos,
+		OwnerType:      proj.OwnerType,
+		OwnerID:        proj.OwnerID,
+		CreatedBy:      createdBy,
+		PermissionMode: "autohost",
+	})
+	if err != nil {
+		return 0, err
+	}
+	return result.Workspace.ID, nil
+}
+
+func (b *memoryMaintBoard) StartMaintSession(ctx context.Context, sessionID int64, prompt string) error {
+	if b.deliverer == nil {
+		return errors.New("memory maintenance: agent deliverer not wired")
+	}
+	sess, err := b.q.GetSession(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	_, _, err = b.deliverer.Deliver(ctx, sessionID, sess.Path, prompt, "")
+	return err
 }
 
 func (b *memoryMaintBoard) HasRepository(ctx context.Context, projectID int64) (bool, error) {
@@ -123,13 +139,13 @@ func (b *memoryMaintBoard) HasRepository(ctx context.Context, projectID int64) (
 	return len(repos) > 0, nil
 }
 
-func (b *memoryMaintBoard) WorkspaceProgress(ctx context.Context, workspaceID int64) (bool, float64, int64, int64, error) {
-	w, err := b.q.GetSession(ctx, workspaceID)
+func (b *memoryMaintBoard) SessionProgress(ctx context.Context, sessionID int64) (bool, float64, int64, int64, error) {
+	w, err := b.q.GetSession(ctx, sessionID)
 	if err != nil {
 		return false, 0, 0, 0, err
 	}
 	running := w.AgentRuntimeStatus.Valid && w.AgentRuntimeStatus.String == "running"
-	sum, err := b.q.GetSessionCostSummary(ctx, workspaceID)
+	sum, err := b.q.GetSessionCostSummary(ctx, sessionID)
 	if err != nil {
 		return running, 0, 0, 0, err
 	}
@@ -138,8 +154,8 @@ func (b *memoryMaintBoard) WorkspaceProgress(ctx context.Context, workspaceID in
 
 // MemoryMaintConfig tunes the background completion poll.
 type MemoryMaintConfig struct {
-	Poll    time.Duration // how often to re-check the workspace
-	Timeout time.Duration // stop polling (consumption stays at last-seen) after this
+	Poll    time.Duration
+	Timeout time.Duration
 }
 
 // DefaultMemoryMaintConfig: check every 15s, give the agent up to 30 minutes.
@@ -148,15 +164,14 @@ func DefaultMemoryMaintConfig() MemoryMaintConfig {
 }
 
 // MemoryMaintResult summarizes one maintenance run; it is the JSON detail stored
-// in the run log (and backfilled when the workspace finishes).
+// in the run log (and backfilled when the session finishes).
 type MemoryMaintResult struct {
-	IssueID     int64   `json:"issue_id"`
-	WorkspaceID int64   `json:"workspace_id"`
-	Completed   bool    `json:"completed"`
-	TimedOut    bool    `json:"timed_out"`
-	CostUSD     float64 `json:"cost_usd"`
-	Turns       int64   `json:"turns"`
-	Error       string  `json:"error,omitempty"`
+	SessionID int64   `json:"session_id"`
+	Completed bool    `json:"completed"`
+	TimedOut  bool    `json:"timed_out"`
+	CostUSD   float64 `json:"cost_usd"`
+	Turns     int64   `json:"turns"`
+	Error     string  `json:"error,omitempty"`
 }
 
 // StartMemoryMaintenanceOnce is the manual "run once" trigger. trigger="manual".
@@ -164,11 +179,8 @@ func (s *MemoryService) StartMemoryMaintenanceOnce(ctx context.Context, board Ma
 	return s.beginMaintenance(ctx, board, projectID, "manual", callerUserID)
 }
 
-// beginMaintenance runs the synchronous prelude — repo check, issue creation, run
-// log — then spawns the standalone workspace + completion poll in the background.
-// The synchronous part is fast (so "no repository" surfaces as an error and the
-// issue appears immediately); the workspace start + poll outlive the caller. It
-// never auto-deletes: the issue and workspace stay visible (A1).
+// beginMaintenance runs the synchronous prelude — repo check, session creation,
+// run log — then spawns the session start + completion poll in the background.
 func (s *MemoryService) beginMaintenance(ctx context.Context, board MaintBoard, projectID int64, trigger string, callerUserID int64) (MemoryMaintResult, error) {
 	var res MemoryMaintResult
 
@@ -180,64 +192,49 @@ func (s *MemoryService) beginMaintenance(ctx context.Context, board MaintBoard, 
 		return res, ErrNoRepository
 	}
 
-	cols, err := board.Columns(ctx, projectID)
+	sessionID, err := board.CreateMaintSession(ctx, projectID, MemoryMaintIssueTitle, memoryMaintPrompt, callerUserID)
 	if err != nil {
 		return res, err
 	}
-	if len(cols) == 0 {
-		return res, errors.New("project has no columns")
-	}
-
-	issueID, err := board.CreateIssue(ctx, cols[0].ID, MemoryMaintIssueTitle, memoryMaintPrompt)
-	if err != nil {
-		return res, err
-	}
-	res.IssueID = issueID
+	res.SessionID = sessionID
 	runID := s.recordMaintRun(ctx, projectID, trigger, res)
 
-	// Start the workspace + poll for completion out of band: a worktree can take
-	// seconds to create and the agent runs for minutes. Detached context so the
-	// run outlives the HTTP request.
-	go s.driveMaintenance(context.Background(), board, projectID, issueID, runID, callerUserID, DefaultMemoryMaintConfig())
+	go s.driveMaintenance(context.Background(), board, projectID, sessionID, runID, callerUserID, DefaultMemoryMaintConfig())
 	return res, nil
 }
 
-// driveMaintenance starts the standalone workspace for the maintenance issue,
-// then polls until the agent finishes (or the timeout), backfilling the run log
-// with the workspace id and its token/cost consumption (B2). It is synchronous
-// and side-effect-complete, so tests can call it directly.
-func (s *MemoryService) driveMaintenance(ctx context.Context, board MaintBoard, projectID, issueID, runID, callerUserID int64, cfg MemoryMaintConfig) {
+// driveMaintenance starts the maintenance session, then polls until the agent
+// finishes (or the timeout), backfilling the run log with the session id and its
+// token/cost consumption.
+func (s *MemoryService) driveMaintenance(ctx context.Context, board MaintBoard, projectID, sessionID, runID, callerUserID int64, cfg MemoryMaintConfig) {
 	defer func() {
 		if r := recover(); r != nil {
-			slog.Error("memory maintenance drive panicked", "projectID", projectID, "issueID", issueID, "recover", r)
+			slog.Error("memory maintenance drive panicked", "projectID", projectID, "sessionID", sessionID, "recover", r)
 		}
 	}()
 
-	res := MemoryMaintResult{IssueID: issueID}
-	wsID, err := board.StartIssueStandalone(ctx, issueID, callerUserID, memoryMaintPrompt)
-	if err != nil {
-		slog.Warn("memory maintenance: start standalone workspace failed", "projectID", projectID, "issueID", issueID, "error", err)
+	res := MemoryMaintResult{SessionID: sessionID}
+	if err := board.StartMaintSession(ctx, sessionID, memoryMaintPrompt); err != nil {
+		slog.Warn("memory maintenance: start session failed", "projectID", projectID, "sessionID", sessionID, "error", err)
 		res.Error = err.Error()
 		s.updateMaintRun(ctx, runID, res)
 		return
 	}
-	res.WorkspaceID = wsID
-	s.updateMaintRun(ctx, runID, res) // mark started (workspace visible)
-	slog.Info("memory maintenance: started", "projectID", projectID, "issueID", issueID, "workspaceID", wsID)
+	s.updateMaintRun(ctx, runID, res)
+	slog.Info("memory maintenance: started", "projectID", projectID, "sessionID", sessionID)
 
-	completed, cost, turns := pollWorkspaceDone(ctx, board, wsID, cfg)
+	completed, cost, turns := pollSessionDone(ctx, board, sessionID, cfg)
 	res.Completed = completed
 	res.TimedOut = !completed
 	res.CostUSD = cost
 	res.Turns = turns
 	s.updateMaintRun(ctx, runID, res)
-	slog.Info("memory maintenance: finished", "projectID", projectID, "workspaceID", wsID, "completed", completed, "costUSD", cost)
+	slog.Info("memory maintenance: finished", "projectID", projectID, "sessionID", sessionID, "completed", completed, "costUSD", cost)
 }
 
-// pollWorkspaceDone polls a workspace until its agent has run and gone idle
-// (interactions>0 && !running) or the timeout elapses. It returns whether it
-// completed and the last-seen consumption (so a timeout still reports cost).
-func pollWorkspaceDone(ctx context.Context, board MaintBoard, wsID int64, cfg MemoryMaintConfig) (bool, float64, int64) {
+// pollSessionDone polls a session until its agent has run and gone idle
+// (interactions>0 && !running) or the timeout elapses.
+func pollSessionDone(ctx context.Context, board MaintBoard, sessionID int64, cfg MemoryMaintConfig) (bool, float64, int64) {
 	if cfg.Poll <= 0 {
 		cfg.Poll = DefaultMemoryMaintConfig().Poll
 	}
@@ -251,7 +248,7 @@ func pollWorkspaceDone(ctx context.Context, board MaintBoard, wsID int64, cfg Me
 	var cost float64
 	var turns int64
 	for {
-		running, c, t, interactions, err := board.WorkspaceProgress(ctx, wsID)
+		running, c, t, interactions, err := board.SessionProgress(ctx, sessionID)
 		if err == nil {
 			cost, turns = c, t
 			if !running && interactions > 0 {
@@ -268,10 +265,6 @@ func pollWorkspaceDone(ctx context.Context, board MaintBoard, wsID int64, cfg Me
 	}
 }
 
-// recordMaintRun appends a run to memory_sweep_runs (user-visible log) and returns
-// its id for later backfill. The per-memory changes happen inside the agent
-// (invisible here), so scanned/auto_deleted/queued stay 0; the outcome and
-// consumption live in the JSON detail.
 func (s *MemoryService) recordMaintRun(ctx context.Context, projectID int64, trigger string, res MemoryMaintResult) int64 {
 	detail := ""
 	if b, err := json.Marshal(res); err == nil {
@@ -292,7 +285,6 @@ func (s *MemoryService) recordMaintRun(ctx context.Context, projectID int64, tri
 	return row.ID
 }
 
-// updateMaintRun backfills a run's JSON detail (workspace id + consumption).
 func (s *MemoryService) updateMaintRun(ctx context.Context, runID int64, res MemoryMaintResult) {
 	if runID == 0 {
 		return
@@ -306,9 +298,7 @@ func (s *MemoryService) updateMaintRun(ctx context.Context, runID int64, res Mem
 	}
 }
 
-// MemoryMaintEnabled reports whether automatic maintenance is enabled for a
-// project. The schedule doubles as the on/off switch: a non-empty cron means
-// enabled, empty means disabled (the default for new projects).
+// MemoryMaintEnabled reports whether automatic maintenance is enabled for a project.
 func (s *MemoryService) MemoryMaintEnabled(ctx context.Context, projectID int64) (bool, error) {
 	p, err := s.q.GetProject(ctx, projectID)
 	if err != nil {
@@ -318,10 +308,7 @@ func (s *MemoryService) MemoryMaintEnabled(ctx context.Context, projectID int64)
 }
 
 // StartMemoryMaintenanceScheduler launches a background goroutine that, once an
-// hour, runs maintenance for every active project whose own cron schedule is due
-// (read fresh each cycle). "Due" is computed from the last recorded run, so it
-// survives restarts. Returns immediately; stops when ctx is done. A nil board
-// disables the scheduler.
+// hour, runs maintenance for every active project whose own cron schedule is due.
 func (s *MemoryService) StartMemoryMaintenanceScheduler(ctx context.Context, board MaintBoard) {
 	if board == nil {
 		return
@@ -340,7 +327,6 @@ func (s *MemoryService) StartMemoryMaintenanceScheduler(ctx context.Context, boa
 	}()
 }
 
-// runDueMaintenance runs one due-check cycle over all active projects.
 func (s *MemoryService) runDueMaintenance(ctx context.Context, board MaintBoard) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -358,9 +344,6 @@ func (s *MemoryService) runDueMaintenance(ctx context.Context, board MaintBoard)
 	}
 }
 
-// maybeRunProjectMaintenance runs maintenance for one project if it is enabled,
-// has a repository, and its schedule is due. Each project is isolated by its own
-// panic recovery.
 func (s *MemoryService) maybeRunProjectMaintenance(ctx context.Context, board MaintBoard, p store.Project, now time.Time) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -370,11 +353,11 @@ func (s *MemoryService) maybeRunProjectMaintenance(ctx context.Context, board Ma
 
 	expr := strings.TrimSpace(p.MemorySweepCron)
 	if expr == "" {
-		return // disabled (default OFF)
+		return
 	}
 	repos, err := s.q.ListProjectRepositories(ctx, p.ID)
 	if err != nil || len(repos) == 0 {
-		return // repo-less project: nothing to reconcile against
+		return
 	}
 	sched, perr := cron.ParseStandard(expr)
 	if perr != nil {
@@ -383,7 +366,7 @@ func (s *MemoryService) maybeRunProjectMaintenance(ctx context.Context, board Ma
 	}
 	runs, rErr := s.q.ListMemorySweepRunsForProject(ctx, store.ListMemorySweepRunsForProjectParams{ProjectID: p.ID, Limit: 5})
 	if rErr == nil && !cronDue(sched, runs, now) {
-		return // not yet due per the project's schedule
+		return
 	}
 	if _, err := s.beginMaintenance(ctx, board, p.ID, "schedule", 0); err != nil {
 		slog.Warn("scheduled memory maintenance failed", "projectID", p.ID, "error", err)

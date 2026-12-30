@@ -33,8 +33,8 @@ type AskUserHandler struct {
 // decoded from the JSON column so the frontend does not double-parse.
 type askUserRequestDTO struct {
 	ID          int64                   `json:"id"`
-	WorkspaceID int64                   `json:"workspace_id"`
-	SessionID   string                  `json:"session_id"`
+	WorkspaceID int64                   `json:"session_id"`
+	SessionID   string                  `json:"agent_session_id"`
 	Questions   []event.AskUserQuestion `json:"questions"`
 	RequestedAt int64                   `json:"requested_at"` // unix ms
 	ExpiresAt   int64                   `json:"expires_at"`   // unix ms

@@ -27,13 +27,13 @@ import (
 
 // AccountUsage is the response shape returned to API consumers.
 type AccountUsage struct {
-	Source           string        `json:"source"`             // "live" | "cache"
+	Source           string        `json:"source"` // "live" | "cache"
 	FetchedAt        time.Time     `json:"fetched_at"`
 	NextRefreshAfter time.Time     `json:"next_refresh_after"`
-	Shared           bool          `json:"shared"`                       // true in team mode
-	SubscriptionType string        `json:"subscription_type,omitempty"`  // optional, from credentials
-	RateLimitTier    string        `json:"rate_limit_tier,omitempty"`    // optional, from credentials
-	DataSourcePaths  []string      `json:"data_source_paths"`            // dirs we actually walked
+	Shared           bool          `json:"shared"`                      // true in team mode
+	SubscriptionType string        `json:"subscription_type,omitempty"` // optional, from credentials
+	RateLimitTier    string        `json:"rate_limit_tier,omitempty"`   // optional, from credentials
+	DataSourcePaths  []string      `json:"data_source_paths"`           // dirs we actually walked
 	Windows          []UsageWindow `json:"windows"`
 }
 
@@ -277,9 +277,9 @@ func (c *usageCache) nextRefreshAfter(now time.Time) time.Time {
 // single source of truth for "when does my 5h window reset" — there is no
 // other way to obtain this without calling Anthropic's blocked /usage endpoint.
 type rateLimitObservation struct {
-	ResetsAt    time.Time
-	CapturedAt  time.Time
-	Status      string // "allowed" | "allowed_warning" | "rejected"
+	ResetsAt   time.Time
+	CapturedAt time.Time
+	Status     string // "allowed" | "allowed_warning" | "rejected"
 }
 
 // ----- top-level Service -----
@@ -287,8 +287,8 @@ type rateLimitObservation struct {
 // ClaudeUsageService composes per-account JSONL aggregation + cache + tier
 // credentials + agentproxy rate_limit_event capture.
 type ClaudeUsageService struct {
-	shared   bool
-	now      func() time.Time
+	shared bool
+	now    func() time.Time
 
 	caches sync.Map // accountID(int64) -> *usageCache
 	rlObs  sync.Map // accountID(int64) -> *accountRateLimitObservations
@@ -506,4 +506,3 @@ func (s *ClaudeUsageService) refreshLocked(ctx context.Context, accountID int64,
 	cache.putWithJitter(usage, now, cacheBaseTTL, cacheJitter)
 	return nil
 }
-

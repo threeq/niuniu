@@ -18,7 +18,7 @@ func NewWorktreeHandler(svc *service.WorktreeService) *WorktreeHandler {
 }
 
 func (h *WorktreeHandler) List(c *gin.Context) {
-	wsID, _ := strconv.ParseInt(c.Query("workspace_id"), 10, 64)
+	wsID, _ := strconv.ParseInt(c.Query("session_id"), 10, 64)
 	repoID, _ := strconv.ParseInt(c.Query("repo_id"), 10, 64)
 
 	repos, err := h.svc.List(c.Request.Context(), wsID, repoID)

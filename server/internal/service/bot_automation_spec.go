@@ -61,12 +61,12 @@ func botAutomationEventCategory(kind string) string {
 // BotTriggerSpec is the parsed trigger_spec JSON. Type may be "event",
 // "webhook", "manual" or "all"; an empty spec disables event triggering.
 type BotTriggerSpec struct {
-	Type        string   `json:"type,omitempty"`
-	Events      []string `json:"events,omitempty"`
-	EventTypes  []string `json:"event_types,omitempty"`
-	Categories  []string `json:"categories,omitempty"`
-	ProjectID   int64    `json:"project_id,omitempty"`
-	WorkspaceID int64    `json:"workspace_id,omitempty"`
+	Type       string   `json:"type,omitempty"`
+	Events     []string `json:"events,omitempty"`
+	EventTypes []string `json:"event_types,omitempty"`
+	Categories []string `json:"categories,omitempty"`
+	ProjectID  int64    `json:"project_id,omitempty"`
+	SessionID  int64    `json:"session_id,omitempty"`
 }
 
 // ParseBotTriggerSpec validates and normalizes a trigger_spec JSON value.
@@ -119,7 +119,7 @@ func ParseBotTriggerSpec(raw string) (BotTriggerSpec, error) {
 		}
 	}
 	spec.Categories = cats
-	if spec.ProjectID < 0 || spec.WorkspaceID < 0 {
+	if spec.ProjectID < 0 || spec.SessionID < 0 {
 		return BotTriggerSpec{}, fmt.Errorf("%w: filter ids must be positive", ErrBotAutomationInvalidTrigger)
 	}
 	return spec, nil
@@ -149,7 +149,7 @@ func validateBotEventPattern(pattern string) error {
 
 // MarshalJSON returns a compact canonical representation.
 func (s BotTriggerSpec) MarshalJSON() ([]byte, error) {
-	if s.Type == "" && len(s.Events) == 0 && len(s.Categories) == 0 && s.ProjectID == 0 && s.WorkspaceID == 0 {
+	if s.Type == "" && len(s.Events) == 0 && len(s.Categories) == 0 && s.ProjectID == 0 && s.SessionID == 0 {
 		return []byte("{}"), nil
 	}
 	type alias BotTriggerSpec
@@ -166,7 +166,7 @@ func (s BotTriggerSpec) HasEventTrigger() bool {
 }
 
 // Matches reports whether a domain event kind satisfies the trigger filters.
-func (s BotTriggerSpec) Matches(kind string, projectID, workspaceID int64) bool {
+func (s BotTriggerSpec) Matches(kind string, projectID, sessionID int64) bool {
 	if !s.HasEventTrigger() {
 		return false
 	}
@@ -177,7 +177,7 @@ func (s BotTriggerSpec) Matches(kind string, projectID, workspaceID int64) bool 
 	if s.ProjectID != 0 && projectID != s.ProjectID {
 		return false
 	}
-	if s.WorkspaceID != 0 && workspaceID != s.WorkspaceID {
+	if s.SessionID != 0 && sessionID != s.SessionID {
 		return false
 	}
 	hasFilter := len(s.Events) > 0 || len(s.Categories) > 0

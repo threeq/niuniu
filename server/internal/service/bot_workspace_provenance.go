@@ -83,24 +83,6 @@ func parseAutomationRunRef(ref string) int64 {
 	return id
 }
 
-func botAssetSourceFromIssueExternal(externalSource string) string {
-	s := strings.ToLower(strings.TrimSpace(externalSource))
-	if s == "" {
-		return ""
-	}
-	switch {
-	case strings.Contains(s, "im"):
-		return BotAssetSourceExternalIM
-	case strings.Contains(s, "email") || strings.Contains(s, "mail"):
-		return BotAssetSourceExternalEmail
-	case strings.Contains(s, "github"), strings.Contains(s, "webhook"),
-		strings.Contains(s, "ci"), strings.Contains(s, "web"):
-		return BotAssetSourceExternalWeb
-	default:
-		return BotAssetSourceToolOutput
-	}
-}
-
 // recordBotWorkspaceProvenance persists the server-observed trigger source for
 // a workspace. Only server-derived values may reach this function.
 func recordBotWorkspaceProvenance(ctx context.Context, db *store.DB, workspaceID int64, sourceType, sourceRef string) error {
@@ -153,8 +135,7 @@ func deriveBotWorkspaceSource(ctx context.Context, q *store.Queries, db *store.D
 	if workspaceID <= 0 {
 		return BotAssetSourceToolOutput, ""
 	}
-	ws, err := q.GetSession(ctx, workspaceID)
-	if err != nil {
+	if _, err := q.GetSession(ctx, workspaceID); err != nil {
 		return BotAssetSourceToolOutput, ""
 	}
 
@@ -203,14 +184,6 @@ func deriveBotWorkspaceSource(ctx context.Context, q *store.Queries, db *store.D
 		return source, ref
 	} else if !errors.Is(terr, sql.ErrNoRows) {
 		return BotAssetSourceToolOutput, ""
-	}
-
-	if ws.ProjectID.Valid {
-		if issue, ierr := q.GetIssue(ctx, ws.ProjectID.Int64); ierr == nil && issue.ExternalSource.Valid {
-			if source := botAssetSourceFromIssueExternal(issue.ExternalSource.String); source != "" {
-				return source, issue.ExternalID.String
-			}
-		}
 	}
 
 	return BotAssetSourceUserMessage, fmt.Sprintf("workspace:%d", workspaceID)

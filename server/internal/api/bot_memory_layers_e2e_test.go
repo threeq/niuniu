@@ -156,13 +156,13 @@ func TestBotMemoryLayersE2E_AllLayersAndConfirmedReset(t *testing.T) {
 
 	// Reset without confirmation -> 400 + code.
 	w = botReq(t, h, http.MethodPost, base+"/memory-layers/reset",
-		`{"layer":"session","target":"all","workspace_id":`+itoa(ws.ID)+`}`)
+		`{"layer":"session","target":"all","session_id":`+itoa(ws.ID)+`}`)
 	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 	assert.Equal(t, "BOT_MEMORY_RESET_CONFIRM_REQUIRED", decodeErrorCode(t, w))
 
 	// Reset confirmed -> files removed.
 	w = botReq(t, h, http.MethodPost, base+"/memory-layers/reset",
-		`{"layer":"session","target":"all","workspace_id":`+itoa(ws.ID)+`,"confirm":true}`)
+		`{"layer":"session","target":"all","session_id":`+itoa(ws.ID)+`,"confirm":true}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var resetRes service.ResetBotMemoryLayerResult
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resetRes))
@@ -173,7 +173,7 @@ func TestBotMemoryLayersE2E_AllLayersAndConfirmedReset(t *testing.T) {
 
 	// Native reset confirmed.
 	w = botReq(t, h, http.MethodPost, base+"/memory-layers/reset",
-		`{"layer":"agent_native","target":"project","workspace_id":`+itoa(ws.ID)+`,"confirm":true}`)
+		`{"layer":"agent_native","target":"project","session_id":`+itoa(ws.ID)+`,"confirm":true}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	_, statErr = os.Stat(filepath.Join(ws.Path, ".niuniu-agent", "memory"))
 	assert.True(t, os.IsNotExist(statErr))
@@ -204,7 +204,7 @@ func TestBotMemoryLayersE2E_AllLayersAndConfirmedReset(t *testing.T) {
 	var otherBot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &otherBot))
 	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(otherBot.ID)+"/memory-layers/reset",
-		`{"layer":"session","target":"all","workspace_id":`+itoa(ws.ID)+`,"confirm":true}`)
+		`{"layer":"session","target":"all","session_id":`+itoa(ws.ID)+`,"confirm":true}`)
 	require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 	assert.Equal(t, "BOT_MEMORY_RESET_INVALID_WORKSPACE", decodeErrorCode(t, w))
 }

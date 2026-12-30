@@ -28,7 +28,7 @@ type PinnedMessageHandler struct {
 // pinnedMessageDTO is the wire shape for a single pinned message.
 type pinnedMessageDTO struct {
 	ID          int64  `json:"id"`
-	WorkspaceID int64  `json:"workspace_id"`
+	WorkspaceID int64  `json:"session_id"`
 	MessageID   string `json:"message_id"`
 	Role        string `json:"role"`
 	Preview     string `json:"preview"`
@@ -109,9 +109,9 @@ func (h *PinnedMessageHandler) Create(c *gin.Context) {
 	}
 	row, err := store.New(h.DB).CreateSessionPinnedMessage(c.Request.Context(), store.CreateSessionPinnedMessageParams{
 		SessionID: wsID,
-		MessageID:   b.MessageID,
-		Role:        b.Role,
-		Preview:     preview,
+		MessageID: b.MessageID,
+		Role:      b.Role,
+		Preview:   preview,
 	})
 	if err != nil {
 		InternalError(c, err)
@@ -134,7 +134,7 @@ func (h *PinnedMessageHandler) Delete(c *gin.Context) {
 	// Scoped by workspace_id so a pin id from another workspace can't be
 	// deleted even though the caller passed an authorized :id.
 	if err := store.New(h.DB).DeleteSessionPinnedMessage(c.Request.Context(), store.DeleteSessionPinnedMessageParams{
-		ID:          pinID,
+		ID:        pinID,
 		SessionID: wsID,
 	}); err != nil {
 		InternalError(c, err)

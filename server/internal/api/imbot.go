@@ -334,26 +334,7 @@ type addChatBody struct {
 	ChatName  string `json:"chat_name"`
 }
 
-
 // --- chats ---
-
-
-type patchChatBody struct {
-	BindMode      string `json:"bind_mode"`
-	PinnedIssueID *int64 `json:"pinned_issue_id"`
-	ActiveIssueID *int64 `json:"active_issue_id"`
-	Status        string `json:"status"`
-	// AgentMode switches the Agent-employee initiative level (issue #664):
-	// "command" acts only when addressed, "observe" also records chatter and
-	// periodically analyzes it. Omitted/empty preserves the current mode.
-	AgentMode string `json:"agent_mode"`
-	// IntakeMode switches this chat's intake mode (design §6.9):
-	// "inherit" | "off" | "observe" | "auto". Omitted/empty preserves the
-	// current mode.
-	IntakeMode string `json:"intake_mode"`
-}
-
-
 
 // ─── Owner-level bot + pending-chat endpoints (shared-bot / multi-project) ────
 // These mount under /api/imbot/bots... and /api/imbot/pending-chats and are
@@ -545,15 +526,9 @@ func (h *IMBotHandler) TestBot(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
-
-
-
 type approveChatBody struct {
 	ProjectID int64 `json:"project_id" binding:"required"`
 }
-
-
-
 
 // ─── AI-onboarding endpoints (Epic #555 T3) ──────────────────────────────────
 
@@ -621,7 +596,6 @@ func (h *IMBotHandler) SubmitOnboardingCredential(c *gin.Context) {
 	// Never echo any submitted value — only return the new channel id.
 	c.JSON(http.StatusOK, gin.H{"ok": true, "channel_id": channelID})
 }
-
 
 // WechatLoginStart handles POST /api/imbot/onboarding/:token/wechat/login/start.
 // Token-authenticated (mounted outside the auth group). It kicks off the WeChat
@@ -706,11 +680,6 @@ func (h *IMBotHandler) mcpReadAccess(c *gin.Context) (projectID, uid int64, ok b
 	}
 	return projectID, uid, true
 }
-
-
-
-
-
 
 // Webhook is the optional public inbound entry (design §5.2), mounted WITHOUT
 // auth (external platforms call it). It answers the URL-verification challenge,

@@ -1,8 +1,8 @@
 package service_test
 
 import (
-	"database/sql"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -23,7 +23,7 @@ func TestInbox_SendAndRead(t *testing.T) {
 	svc := service.NewInboxService(rootDir, q, bus)
 
 	ctx := context.Background()
-	ws, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "t", Path: "/tmp/t", OwnerType: "user", ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "t", Path: "/tmp/t", OwnerType: "user", ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestInbox_RejectsImpostorPath(t *testing.T) {
 	q := niutest.SetupDB(t)
 	svc := service.NewInboxService(t.TempDir(), q, event.NewBus())
 	ctx := context.Background()
-	ws, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "t", Path: "/tmp/t", OwnerType: "user", ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "t", Path: "/tmp/t", OwnerType: "user", ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestInbox_PublishesEvent(t *testing.T) {
 	bus := event.NewBus()
 	svc := service.NewInboxService(t.TempDir(), q, bus)
 	ctx := context.Background()
-	ws, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "t", Path: "/tmp/t", OwnerType: "user", ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "t", Path: "/tmp/t", OwnerType: "user", ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}

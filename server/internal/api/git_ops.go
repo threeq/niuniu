@@ -45,7 +45,7 @@ type GitStatusResponse struct {
 func (h *GitOpsHandler) GetStatus(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
-		BadRequest(c, "invalid workspace ID")
+		BadRequest(c, "invalid session ID")
 		return
 	}
 	repoID, err := strconv.ParseInt(c.Param("repo_id"), 10, 64)
@@ -122,12 +122,12 @@ func (h *GitOpsHandler) GetRepoStatus(c *gin.Context) {
 		}
 	}
 
-	// Parse optional workspace_id from query param
+	// Parse optional session_id from query param
 	var workspaceID int64
-	if wsIDStr := c.Query("workspace_id"); wsIDStr != "" {
+	if wsIDStr := c.Query("session_id"); wsIDStr != "" {
 		workspaceID, err = strconv.ParseInt(wsIDStr, 10, 64)
 		if err != nil {
-			BadRequest(c, "invalid workspace ID")
+			BadRequest(c, "invalid session ID")
 			return
 		}
 	}
@@ -185,7 +185,7 @@ func (h *GitOpsHandler) GetRepoStatus(c *gin.Context) {
 func (h *GitOpsHandler) GetLog(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
-		BadRequest(c, "invalid workspace ID")
+		BadRequest(c, "invalid session ID")
 		return
 	}
 	repoID, err := strconv.ParseInt(c.Param("repo_id"), 10, 64)
@@ -233,7 +233,7 @@ type CommitRequest struct {
 func (h *GitOpsHandler) Commit(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
-		BadRequest(c, "invalid workspace ID")
+		BadRequest(c, "invalid session ID")
 		return
 	}
 	repoID, err := strconv.ParseInt(c.Param("repo_id"), 10, 64)
@@ -271,7 +271,7 @@ func (h *GitOpsHandler) Commit(c *gin.Context) {
 func (h *GitOpsHandler) Pull(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
-		BadRequest(c, "invalid workspace ID")
+		BadRequest(c, "invalid session ID")
 		return
 	}
 	repoID, err := strconv.ParseInt(c.Param("repo_id"), 10, 64)
@@ -303,7 +303,7 @@ func (h *GitOpsHandler) Pull(c *gin.Context) {
 func (h *GitOpsHandler) Push(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
-		BadRequest(c, "invalid workspace ID")
+		BadRequest(c, "invalid session ID")
 		return
 	}
 	repoID, err := strconv.ParseInt(c.Param("repo_id"), 10, 64)
@@ -335,7 +335,7 @@ func (h *GitOpsHandler) Push(c *gin.Context) {
 func (h *GitOpsHandler) Fetch(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
-		BadRequest(c, "invalid workspace ID")
+		BadRequest(c, "invalid session ID")
 		return
 	}
 	repoID, err := strconv.ParseInt(c.Param("repo_id"), 10, 64)
@@ -373,7 +373,7 @@ type BranchesResponse struct {
 func (h *GitOpsHandler) GetFileContent(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
-		BadRequest(c, "invalid workspace ID")
+		BadRequest(c, "invalid session ID")
 		return
 	}
 	repoID, err := strconv.ParseInt(c.Param("repo_id"), 10, 64)
@@ -423,7 +423,7 @@ type FileContentResponse struct {
 func (h *GitOpsHandler) GetFileDiff(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
-		BadRequest(c, "invalid workspace ID")
+		BadRequest(c, "invalid session ID")
 		return
 	}
 	repoID, err := strconv.ParseInt(c.Param("repo_id"), 10, 64)
@@ -458,7 +458,7 @@ func (h *GitOpsHandler) GetFileDiff(c *gin.Context) {
 func (h *GitOpsHandler) GetBranches(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
-		BadRequest(c, "invalid workspace ID")
+		BadRequest(c, "invalid session ID")
 		return
 	}
 	repoID, err := strconv.ParseInt(c.Param("repo_id"), 10, 64)

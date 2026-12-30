@@ -39,7 +39,7 @@ type BotAutomationRunResponse struct {
 	OwnerType           string          `json:"owner_type"`
 	OwnerID             int64           `json:"owner_id"`
 	ProjectID           *int64          `json:"project_id"`
-	TaskID              *int64          `json:"task_id"`
+	TaskID              *int64          `json:"session_id"`
 	TriggerType         string          `json:"trigger_type"`
 	TriggerRef          string          `json:"trigger_ref"`
 	IdempotencyKey      string          `json:"idempotency_key"`

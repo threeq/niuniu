@@ -303,9 +303,6 @@ func TestProjectService_ListWithStats(t *testing.T) {
 			}
 		}
 
-		// Legacy issue stats were removed with the Issue domain.
-		assert.Empty(t, statsProject.Issues)
-
 		// Workspace stats: running=1
 		require.Len(t, statsProject.Ws, 1)
 		assert.Equal(t, "running", statsProject.Ws[0].Status)
@@ -319,7 +316,6 @@ func TestProjectService_ListWithStats(t *testing.T) {
 				break
 			}
 		}
-		assert.Empty(t, emptyProject.Issues)
 		assert.Empty(t, emptyProject.Ws)
 	})
 }

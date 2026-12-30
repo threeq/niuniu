@@ -30,11 +30,6 @@ type SessionHandler struct {
 	// allowlist. Optional; nil makes CreateFromDirectory 500 (mis-wired server).
 	RepoSvc *service.RepositoryService
 	Perm    *service.PermissionService
-	// Kanban creates the issue that backs a directly-created workspace. A
-	// workspace is ALWAYS bound to an issue: when the caller creates from a
-	// project without picking one, the handler creates it here and then runs
-	// the exact same creation path.
-	Kanban *service.KanbanService
 	// Bots handles Bot task lifecycle (start/stop/retry/DAG) for /api/sessions/:id/*.
 	Bots *service.BotService
 }
@@ -49,8 +44,6 @@ type CreateWorkspaceOwnerRequest struct {
 }
 
 type CreateWorkspaceRequest struct {
-	// IssueID is deprecated (Issue domain removed); ignored when empty.
-	IssueID *int64 `json:"issue_id"`
 	// Canonical Session fields.
 	Kind            string          `json:"kind,omitempty"`
 	BotID           *int64          `json:"bot_id,omitempty"`
@@ -63,10 +56,9 @@ type CreateWorkspaceRequest struct {
 	SourceRef       string          `json:"source_ref,omitempty"`
 	AutoStart       bool            `json:"auto_start,omitempty"`
 	IsTemporary     bool            `json:"is_temporary,omitempty"`
-	// ProjectID lets the SPA create a project-scoped workspace without binding
-	// it to a specific issue. When set, used to prefill any project-default
-	// scenes (see SessionService.Create scene-layer prefill). Ignored if
-	// IssueID is also set — issue's project takes precedence.
+	// ProjectID lets the SPA create a project-scoped session. When set, used to
+	// prefill any project-default scenes (see SessionService.Create scene-layer
+	// prefill).
 	ProjectID  *int64                       `json:"project_id,omitempty"`
 	Name       string                       `json:"name"`
 	Repos      []RepoBranchRequest          `json:"repos"`
@@ -375,7 +367,7 @@ func (h *SessionHandler) SearchContent(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	q := c.Query("q")
 	if userID <= 0 || strings.TrimSpace(q) == "" {
-		c.JSON(http.StatusOK, gin.H{"workspace_ids": []int64{}})
+		c.JSON(http.StatusOK, gin.H{"session_ids": []int64{}})
 		return
 	}
 	ids, err := h.Svc.SearchWorkspaceIDsByUserContent(c.Request.Context(), userID, q)
@@ -386,7 +378,7 @@ func (h *SessionHandler) SearchContent(c *gin.Context) {
 	if ids == nil {
 		ids = []int64{}
 	}
-	c.JSON(http.StatusOK, gin.H{"workspace_ids": ids})
+	c.JSON(http.StatusOK, gin.H{"session_ids": ids})
 }
 
 // Overview returns the cross-workspace dashboard payload (cost roll-ups,
@@ -947,129 +939,6 @@ func writeRepoCreateError(c *gin.Context, err error) {
 	}
 }
 
-// CreateForIssue creates a new workspace for an issue
-// @Summary      Create a workspace for an issue
-// @Description  Create a new workspace for a specific issue
-// @Tags         Workspaces
-// @Accept       json
-// @Produce      json
-// @Param        id       path      string                  true  "Issue ID"
-// @Param        request  body      CreateWorkspaceRequest  true  "Workspace details"
-// @Success      201     {object}  CreateWorkspaceResponse
-// @Failure      400     {object}  Error
-// @Failure      500     {object}  Error
-// @Router       /issues/{id}/workspace [post]
-func (h *SessionHandler) CreateForIssue(c *gin.Context) {
-	userID := c.GetInt64("auth_user_id")
-	var req CreateWorkspaceRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		BadRequest(c, err.Error())
-		return
-	}
-
-	// Override issue_id with URL param (convert string to int64 pointer)
-	issueID, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	if err != nil {
-		BadRequest(c, "invalid issue ID")
-		return
-	}
-
-	// Resolve owner from the issue's project (issues inherit owner from their project).
-	// Falls back to caller's personal space when h.Q is unavailable (test wiring).
-	owner := service.OwnerRef{Type: "user", ID: userID}
-	if h.Q != nil {
-		issue, err := h.Q.GetIssue(c.Request.Context(), issueID)
-		if err != nil {
-			BadRequest(c, "issue not found")
-			return
-		}
-		col, err := h.Q.GetColumn(c.Request.Context(), issue.ColumnID)
-		if err != nil {
-			BadRequest(c, "issue column not found")
-			return
-		}
-		proj, err := h.Q.GetProject(c.Request.Context(), col.ProjectID)
-		if err != nil {
-			BadRequest(c, "issue project not found")
-			return
-		}
-		owner = service.OwnerRef{Type: proj.OwnerType, ID: proj.OwnerID}
-	}
-
-	if userID > 0 && h.Authz != nil {
-		if err := h.Authz.EnsureOwnerWritable(c.Request.Context(), userID, owner); err != nil {
-			writeAuthzError(c, err)
-			return
-		}
-	}
-
-	// Convert request repos to service format
-	repos := make([]service.RepoBranch, len(req.Repos))
-	for i, r := range req.Repos {
-		repos[i] = service.RepoBranch{
-			RepoID: r.RepoID,
-			Branch: r.Branch,
-		}
-	}
-
-	var createdByPtrForIssue *int64
-	if userID > 0 {
-		createdByPtrForIssue = &userID
-	}
-	result, err := h.Svc.Create(c.Request.Context(), service.CreateSessionInput{
-		IssueID:    &issueID,
-		Name:       req.Name,
-		Repos:      repos,
-		OwnerType:  owner.Type,
-		OwnerID:    owner.ID,
-		CreatedBy:  createdByPtrForIssue,
-		MCPServers: req.MCPServers,
-		CliType:    req.CliType,
-		Language:   c.GetHeader("X-Niuniu-Language"),
-	})
-	if err != nil {
-		if errors.Is(err, service.ErrInvalidCliType) {
-			BadRequest(c, err.Error())
-			return
-		}
-		InternalError(c, err)
-		return
-	}
-
-	// Build response
-	successRepos := make([]CreateWorkspaceSuccessRepo, len(result.Repos))
-	for i, r := range result.Repos {
-		successRepos[i] = CreateWorkspaceSuccessRepo{
-			ID:           fmt.Sprintf("%d-repo-%d", result.Workspace.ID, r.RepositoryID),
-			RepositoryID: strconv.FormatInt(r.RepositoryID, 10),
-			WorktreePath: r.WorktreePath,
-			Branch:       r.Branch,
-		}
-	}
-	errors := make([]CreateWorkspaceErrorEntry, len(result.Errors))
-	for i, e := range result.Errors {
-		errors[i] = CreateWorkspaceErrorEntry{
-			RepositoryID: e.RepositoryID,
-			Error:        e.Error,
-		}
-	}
-
-	var respIssueID *string
-	if result.Workspace.ProjectID.Valid {
-		idStr := strconv.FormatInt(result.Workspace.ProjectID.Int64, 10)
-		respIssueID = &idStr
-	}
-
-	c.JSON(http.StatusCreated, CreateWorkspaceResponse{
-		ID:      strconv.FormatInt(result.Workspace.ID, 10),
-		IssueID: respIssueID,
-		Path:    result.Workspace.Path,
-		Status:  result.Workspace.Status,
-		Repos:   successRepos,
-		Errors:  errors,
-	})
-}
-
 // @Summary      Delete a workspace
 // @Description  Delete a workspace and all its worktrees. Use ?force=true to skip change checks.
 // @Tags         Workspaces
@@ -1626,55 +1495,6 @@ func (h *SessionHandler) SetEnvProvider(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"env_provider_id": pid, "env_provider_group": ""})
 }
 
-// GetByIssue returns the workspace linked to an issue
-// @Summary      Get workspace by issue
-// @Description  Get workspace linked to a specific issue
-// @Tags         Workspaces
-// @Accept       json
-// @Produce      json
-// @Param        id   path      string  true  "Issue ID"
-// @Success      200  {object}  WorkspaceResponse
-// @Failure      404  {object}  Error
-// @Failure      500  {object}  Error
-// @Router       /issues/{id}/workspace [get]
-func (h *SessionHandler) GetByIssue(c *gin.Context) {
-	issueID, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	if err != nil {
-		BadRequest(c, "invalid issue ID")
-		return
-	}
-	workspaces, err := h.Svc.GetWorkspacesByIssue(c.Request.Context(), issueID)
-	if err != nil {
-		slog.Warn("GetByIssue failed", "issueID", issueID, "error", err)
-		InternalError(c, err)
-		return
-	}
-	if len(workspaces) == 0 {
-		c.JSON(http.StatusOK, nil)
-		return
-	}
-	responses := toWorkspaceResponses(workspaces)
-	// Enrich archived workspaces with worktree info from DB
-	for i, ws := range workspaces {
-		if ws.Status == service.SessionStatusArchived {
-			wts, err := h.Svc.ListSessionSessionWorktreesWithRepository(c.Request.Context(), ws.ID)
-			if err == nil {
-				dtos := make([]WorktreeSidebarDTO, len(wts))
-				for j, wt := range wts {
-					dtos[j] = WorktreeSidebarDTO{
-						Name:       wt.RName,
-						RepoName:   wt.RName,
-						Branch:     wt.Branch,
-						BaseBranch: wt.BaseBranch,
-					}
-				}
-				responses[i].Worktrees = dtos
-			}
-		}
-	}
-	c.JSON(http.StatusOK, responses)
-}
-
 // GET /api/workspaces/project-defaults?project_id=N
 // Repositories (and their preferred branch) a new workspace in this project
 // inherits. The dialog uses it to show what will be carried over; the create
@@ -1894,7 +1714,7 @@ func (h *SessionHandler) ListPins(c *gin.Context) {
 		InternalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"workspace_ids": ids})
+	c.JSON(http.StatusOK, gin.H{"session_ids": ids})
 }
 
 // Pin pins a workspace to the top of the caller's sidebar list (per-user).
@@ -1979,10 +1799,6 @@ func (h *SessionHandler) ListArchived(c *gin.Context) {
 			Name:      row.Title,
 			Status:    row.Status,
 			CreatedAt: row.CreatedAt,
-		}
-		if row.ProjectID.Valid {
-			idStr := strconv.FormatInt(row.ProjectID.Int64, 10)
-			resp.IssueID = &idStr
 		}
 		if row.ProjectName != "" {
 			resp.ProjectName = &row.ProjectName

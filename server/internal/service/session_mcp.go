@@ -232,4 +232,3 @@ func (s *SessionService) SetStrictMCP(ctx context.Context, wsID int64, strict bo
 		ID:              wsID,
 	})
 }
-

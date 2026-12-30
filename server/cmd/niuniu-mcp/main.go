@@ -646,9 +646,9 @@ func registerInboxTools(s *server.MCPServer, api *apiClient, workspaceID int64, 
 				return errRes, nil
 			}
 			body := map[string]any{
-				"workspace_id": workspaceID,
-				"to":           to,
-				"text":         text,
+				"session_id": workspaceID,
+				"to":         to,
+				"text":       text,
 			}
 			if _, err := api.postWithAgentHeader("/mcp/inbox/send", body, agentName); err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
@@ -663,8 +663,8 @@ func registerInboxTools(s *server.MCPServer, api *apiClient, workspaceID int64, 
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			body := map[string]any{
-				"workspace_id": workspaceID,
-				"agent":        agentName,
+				"session_id": workspaceID,
+				"agent":      agentName,
 			}
 			data, err := api.post("/mcp/inbox/read", body)
 			if err != nil {

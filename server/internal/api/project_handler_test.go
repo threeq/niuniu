@@ -359,9 +359,6 @@ func TestListProjectsWithStats(t *testing.T) {
 		r := response[0]
 		assert.Equal(t, p1.ID, r.ID)
 
-		// Legacy issue stats are gone under the unified Session model.
-		assert.Nil(t, r.IssueStats)
-
 		// Workspace stats present
 		require.NotNil(t, r.WsStats)
 		require.Len(t, r.WsStats, 1)
@@ -396,7 +393,6 @@ func TestListProjectsWithStats(t *testing.T) {
 				break
 			}
 		}
-		assert.Nil(t, empty.IssueStats)
 		assert.Nil(t, empty.WsStats)
 	})
 }

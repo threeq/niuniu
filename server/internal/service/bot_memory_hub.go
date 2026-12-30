@@ -95,7 +95,7 @@ type BotMemoryLayerInfo struct {
 // BotMemoryContextInfo describes the workspace/run context the overview was
 // computed for and how many memories the Context Assembler would inject now.
 type BotMemoryContextInfo struct {
-	WorkspaceID          *int64           `json:"workspace_id"`
+	WorkspaceID          *int64           `json:"session_id"`
 	WorkspaceName        string           `json:"workspace_name"`
 	WorkspacePath        string           `json:"workspace_path"`
 	IsMain               bool             `json:"is_main"`
@@ -118,7 +118,7 @@ type BotMemoryProjectInfo struct {
 
 type BotMemoryRunInfo struct {
 	ID            int64           `json:"id"`
-	TaskID        *int64          `json:"task_id"`
+	TaskID        *int64          `json:"-"`
 	TaskTitle     string          `json:"task_title"`
 	TaskStatus    string          `json:"task_status"`
 	ProjectID     int64           `json:"project_id"`
@@ -133,7 +133,7 @@ type BotMemoryRunInfo struct {
 	FinishedAt    *time.Time      `json:"finished_at,omitempty"`
 	CreatedAt     time.Time       `json:"created_at"`
 	UpdatedAt     time.Time       `json:"updated_at"`
-	WorkspaceID   *int64          `json:"workspace_id,omitempty"`
+	WorkspaceID   *int64          `json:"session_id,omitempty"`
 	Counts        BotMemoryCounts `json:"counts"`
 }
 
@@ -141,7 +141,7 @@ type BotMemoryWorkspaceInfo struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
 	IsMain     bool   `json:"is_main"`
-	TaskID     *int64 `json:"task_id,omitempty"`
+	TaskID     *int64 `json:"session_id,omitempty"`
 	TaskTitle  string `json:"task_title,omitempty"`
 	ProjectID  *int64 `json:"project_id,omitempty"`
 	Path       string `json:"path,omitempty"`
@@ -186,7 +186,7 @@ type BotSessionHistoryEntry struct {
 }
 
 type BotSessionMemory struct {
-	WorkspaceID           int64                    `json:"workspace_id,omitempty"`
+	WorkspaceID           int64                    `json:"session_id,omitempty"`
 	WorkspaceName         string                   `json:"workspace_name,omitempty"`
 	WorkspacePath         string                   `json:"workspace_path,omitempty"`
 	IsMain                bool                     `json:"is_main"`
@@ -218,7 +218,7 @@ type ResetBotSessionMemoryInput struct {
 }
 
 type ResetBotSessionMemoryResult struct {
-	WorkspaceID int64    `json:"workspace_id"`
+	WorkspaceID int64    `json:"session_id"`
 	Targets     []string `json:"targets"`
 	Cleared     []string `json:"cleared"`
 	AuditEvent  *int64   `json:"audit_event_id,omitempty"`
@@ -301,7 +301,7 @@ type BotLocalMemorySource struct {
 }
 
 type BotLocalMemory struct {
-	WorkspaceID   *int64                 `json:"workspace_id,omitempty"`
+	WorkspaceID   *int64                 `json:"session_id,omitempty"`
 	WorkspaceName string                 `json:"workspace_name,omitempty"`
 	IsMain        bool                   `json:"is_main"`
 	Available     bool                   `json:"available"`
@@ -327,7 +327,7 @@ type BotProjectMemoryContext struct {
 	ProjectName   string            `json:"project_name"`
 	Available     bool              `json:"available"`
 	Reason        string            `json:"reason,omitempty"`
-	WorkspaceID   *int64            `json:"workspace_id,omitempty"`
+	WorkspaceID   *int64            `json:"session_id,omitempty"`
 	WorkspaceName string            `json:"workspace_name,omitempty"`
 	IsMain        bool              `json:"is_main"`
 	StoragePath   string            `json:"storage_path,omitempty"`

@@ -300,7 +300,7 @@ type BotTaskPlanNode struct {
 	AutoStart             bool                    `json:"auto_start"`
 	ParentTaskID          *int64                  `json:"parent_session_id,omitempty"`
 	DependsOn             []BotTaskDependencyView `json:"depends_on"`
-	DependsOnIDs          []int64                 `json:"depends_on_task_ids"`
+	DependsOnIDs          []int64                 `json:"depends_on_session_ids"`
 	Dependents            []int64                 `json:"dependents"`
 	DependenciesSatisfied bool                    `json:"dependencies_satisfied"`
 	Ready                 bool                    `json:"ready"`
@@ -1204,7 +1204,7 @@ func (s *BotService) maybeNotifyTaskBlocked(
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "【任务阻塞】任务 #%d「%s」因上游任务 %s %s 而进入 blocked 状态（on_failure=block）。\n\n",
 		task.ID, task.Title, strings.Join(blockerDesc, "、"), reason)
-	fmt.Fprintf(&sb, "请调用 bot_task_plan_status 查看 DAG 状态，并按需调用 bot_task_update_dependencies(task_id=%d, ...) 重连依赖、bot_task_retry 重试上游任务，或 bot_task_cancel_subtree 取消子树。", task.ID)
+	fmt.Fprintf(&sb, "请调用 bot_task_plan_status 查看 DAG 状态，并按需调用 bot_task_update_dependencies(session_id=%d, ...) 重连依赖、bot_task_retry 重试上游任务，或 bot_task_cancel_subtree 取消子树。", task.ID)
 	if err := s.deliverTaskMessageToMain(ctx, owner, bot, task, sb.String(), false); err != nil {
 		slog.Warn("bot task dag: deliver blocked notification failed", "task_id", task.ID, "error", err)
 		return false

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/niuniu-dev/niuniu/internal/integration"
 	"github.com/niuniu-dev/niuniu/internal/service"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
@@ -166,27 +165,20 @@ func (l *ownerLookup) Build(ownerType string, ownerID int64) OwnerDTO {
 
 // ProjectResponse represents a project in the system
 type ProjectResponse struct {
-	ID           int64                      `json:"id"`
-	Name         string                     `json:"name" example:"My Project"`
-	Description  *string                    `json:"description,omitempty" example:"A sample project"`
-	Status       string                     `json:"status" example:"active"`
-	Owner        OwnerDTO                   `json:"owner"`
-	Color        *string                    `json:"color" example:"emerald"`
-	DefaultCliType string                   `json:"default_cli_type" example:"claude"`
-	EnvProviderID  *int64                    `json:"env_provider_id,omitempty"`
+	ID             int64    `json:"id"`
+	Name           string   `json:"name" example:"My Project"`
+	Description    *string  `json:"description,omitempty" example:"A sample project"`
+	Status         string   `json:"status" example:"active"`
+	Owner          OwnerDTO `json:"owner"`
+	Color          *string  `json:"color" example:"emerald"`
+	DefaultCliType string   `json:"default_cli_type" example:"claude"`
+	EnvProviderID  *int64   `json:"env_provider_id,omitempty"`
 	// EnvProviderGroup is the provider-group default binding ('' = none).
-	EnvProviderGroup string                   `json:"env_provider_group"`
-	IssueStats   []ColumnIssueStat          `json:"issue_stats,omitempty"`
-	WsStats      []WsStatusStat             `json:"ws_stats,omitempty"`
-	Repositories []ProjectRepositoryBinding `json:"repositories,omitempty"`
-	CreatedAt    time.Time                  `json:"created_at" example:"2026-03-17T12:00:00Z"`
-	UpdatedAt    time.Time                  `json:"updated_at" example:"2026-03-17T12:00:00Z"`
-}
-
-// ColumnIssueStat represents issue count for a kanban column.
-type ColumnIssueStat struct {
-	ColumnName string `json:"column_name"`
-	Count      int64  `json:"count"`
+	EnvProviderGroup string                     `json:"env_provider_group"`
+	WsStats          []WsStatusStat             `json:"ws_stats,omitempty"`
+	Repositories     []ProjectRepositoryBinding `json:"repositories,omitempty"`
+	CreatedAt        time.Time                  `json:"created_at" example:"2026-03-17T12:00:00Z"`
+	UpdatedAt        time.Time                  `json:"updated_at" example:"2026-03-17T12:00:00Z"`
 }
 
 // WsStatusStat represents workspace count for a status.
@@ -238,17 +230,17 @@ func toProjectResponse(p store.Project) ProjectResponse {
 		color = &s
 	}
 	return ProjectResponse{
-		ID:             p.ID,
-		Name:           p.Name,
-		Description:    desc,
-		Status:         p.Status,
-		Owner:          ownerDTOFromRef(p.OwnerType, p.OwnerID),
-		Color:          color,
-		DefaultCliType:    normalizeCliType(p.DefaultCliType),
-		EnvProviderID:     envProviderID,
-		EnvProviderGroup:  p.EnvProviderGroup,
-		CreatedAt:         p.CreatedAt,
-		UpdatedAt:         p.UpdatedAt,
+		ID:               p.ID,
+		Name:             p.Name,
+		Description:      desc,
+		Status:           p.Status,
+		Owner:            ownerDTOFromRef(p.OwnerType, p.OwnerID),
+		Color:            color,
+		DefaultCliType:   normalizeCliType(p.DefaultCliType),
+		EnvProviderID:    envProviderID,
+		EnvProviderGroup: p.EnvProviderGroup,
+		CreatedAt:        p.CreatedAt,
+		UpdatedAt:        p.UpdatedAt,
 	}
 }
 
@@ -275,12 +267,6 @@ func toProjectResponsesWithLookup(ps []store.Project, lk *ownerLookup) []Project
 
 func toProjectResponseWithStats(pw service.ProjectWithStats) ProjectResponse {
 	resp := toProjectResponse(pw.Project)
-	if len(pw.Issues) > 0 {
-		resp.IssueStats = make([]ColumnIssueStat, len(pw.Issues))
-		for i, is := range pw.Issues {
-			resp.IssueStats[i] = ColumnIssueStat{ColumnName: is.ColumnName, Count: is.Count}
-		}
-	}
 	if len(pw.Ws) > 0 {
 		resp.WsStats = make([]WsStatusStat, len(pw.Ws))
 		for i, ws := range pw.Ws {
@@ -310,80 +296,6 @@ func toProjectResponsesWithStatsAndLookup(pws []service.ProjectWithStats, lk *ow
 	return out
 }
 
-// LabelResponse represents a label attached to an issue.
-type LabelResponse struct {
-	ID          int64  `json:"id"`
-	ProjectID   int64  `json:"project_id"`
-	Name        string `json:"name"`
-	Color       string `json:"color"`
-	Description string `json:"description"`
-	CreatedAt   string `json:"created_at"`
-	CreatedBy   int64  `json:"created_by"`
-}
-
-// IssueAssigneeResponse represents one assignee on an issue.
-type IssueAssigneeResponse struct {
-	ID          int64  `json:"id"`
-	Username    string `json:"username"`
-	DisplayName string `json:"display_name"`
-}
-
-// IssueResponse represents an issue in the system
-type IssueResponse struct {
-	ID                int64                   `json:"id"`
-	ColumnID          int64                   `json:"column_id"`
-	ProjectID         int64                   `json:"project_id,omitempty"`
-	Title             string                  `json:"title" example:"Implement user authentication"`
-	Description       *string                 `json:"description,omitempty" example:"Add JWT-based user authentication"`
-	Priority          int64                   `json:"priority" example:"1"`
-	Labels            []LabelResponse         `json:"labels"`
-	Position          int64                   `json:"position" example:"0"`
-	LifecycleStatus   string                  `json:"lifecycle_status" example:"created"`
-	Assignees         []IssueAssigneeResponse `json:"assignees"`
-	StartDate         string                  `json:"start_date"`
-	DueDate           string                  `json:"due_date"`
-	EstimateType      string                  `json:"estimate_type"`
-	Estimate          float64                 `json:"estimate"`
-	ActualTime        float64                 `json:"actual_time"`
-	// GoalCondition is the per-issue autohost LLM-judge stop condition.
-	// Empty string means "use the workspace-level fallback (or no judge)".
-	GoalCondition string `json:"goal_condition"`
-	// Executable Epic: ParentIssueID is the parent Epic (nil = top-level),
-	// IssueType is 'task' | 'epic', ExecWave is the child execution wave,
-	// ExecStatus is the Epic execution lifecycle (idle/running/done/failed/paused).
-	ParentIssueID  *int64             `json:"parent_issue_id"`
-	IssueType      string             `json:"issue_type"`
-	ExecWave       int64              `json:"exec_wave"`
-	ExecStatus     string             `json:"exec_status"`
-	// ExecStatusReason is the human-readable reason behind a terminal exec_status
-	// (blocked-needs-human / abandoned-with-reason, spec §19). Nil when empty.
-	ExecStatusReason *string            `json:"exec_status_reason,omitempty"`
-	ChecklistStats   *ChecklistStatsDTO `json:"checklist_stats,omitempty"`
-	// HasWorkspace (spec 2026-09-28 §3 frontend flag): the issue owns a live
-	// (non-archived) workspace, so its parent/child relations are frozen — the
-	// UI hides the parent/child entries the server guardrail would 409 anyway.
-	HasWorkspace bool `json:"has_workspace"`
-	// CompletionProfileID is the issue-level completion profile override.
-	// Nil means the issue inherits the project default (§6.5).
-	CompletionProfileID *int64 `json:"completion_profile_id"`
-	// External tracker linkage. Empty when the issue is not linked to any
-	// external source. ExternalSource is the provider name (e.g. "github");
-	// ExternalID is canonical ("owner/repo#123"); ExternalURL is the
-	// upstream permalink.
-	ExternalSource             string                        `json:"external_source,omitempty"`
-	ExternalID                 string                        `json:"external_id,omitempty"`
-	ExternalURL                string                        `json:"external_url,omitempty"`
-	ExternalCommentsSnapshot   []integration.ExternalComment `json:"external_comments_snapshot,omitempty"`
-	ExternalCommentsSnapshotAt *time.Time                    `json:"external_comments_snapshot_at,omitempty"`
-	CreatedAt                  time.Time                     `json:"created_at" example:"2026-03-17T12:00:00Z"`
-	UpdatedAt                  time.Time                     `json:"updated_at" example:"2026-03-17T12:00:00Z"`
-}
-
-type ChecklistStatsDTO struct {
-	Total     int64 `json:"total"`
-	Completed int64 `json:"completed"`
-}
-
 type TaskStatsDTO struct {
 	Total       int     `json:"total"`
 	Completed   int     `json:"completed"`
@@ -404,128 +316,6 @@ type BgTaskAggregateDTO struct {
 	SubagentCount int              `json:"subagent_count"`
 	CronCount     int              `json:"cron_count"`
 	Highlight     *BgTaskHighlight `json:"highlight,omitempty"`
-}
-
-func toIssueResponse(d service.IssueDetail) IssueResponse {
-	var desc *string
-	if d.Description.Valid {
-		desc = &d.Description.String
-	}
-	labels := make([]LabelResponse, 0, len(d.Labels))
-	for _, l := range d.Labels {
-		labels = append(labels, LabelResponse{
-			ID:          l.ID,
-			ProjectID:   l.ProjectID,
-			Name:        l.Name,
-			Color:       l.Color,
-			Description: l.Description,
-			CreatedAt:   l.CreatedAt.Format(time.RFC3339),
-			CreatedBy:   l.CreatedBy,
-		})
-	}
-	assignees := make([]IssueAssigneeResponse, 0, len(d.Assignees))
-	for _, a := range d.Assignees {
-		assignees = append(assignees, IssueAssigneeResponse{
-			ID:          a.ID,
-			Username:    a.Username,
-			DisplayName: a.DisplayName,
-		})
-	}
-	var parentIssueID *int64
-	if d.ParentIssueID.Valid {
-		v := d.ParentIssueID.Int64
-		parentIssueID = &v
-	}
-	var execStatusReason *string
-	if d.ExecStatusReason.Valid && d.ExecStatusReason.String != "" {
-		v := d.ExecStatusReason.String
-		execStatusReason = &v
-	}
-	return IssueResponse{
-		ID:                         d.ID,
-		ColumnID:                   d.ColumnID,
-		Title:                      d.Title,
-		Description:                desc,
-		Priority:                   nullInt64ValResp(d.Priority),
-		Labels:                     labels,
-		Position:                   d.Position,
-		LifecycleStatus:            d.LifecycleStatus,
-		Assignees:                  assignees,
-		StartDate:                  nullStringValResp(d.StartDate),
-		DueDate:                    nullStringValResp(d.DueDate),
-		EstimateType:               nullStringValResp(d.EstimateType),
-		Estimate:                   nullFloat64ValResp(d.Estimate),
-		ActualTime:                 nullFloat64ValResp(d.ActualTime),
-		GoalCondition:              d.GoalCondition,
-		ParentIssueID:              parentIssueID,
-		IssueType:                  d.IssueType,
-		ExecWave:                   d.ExecWave,
-		ExecStatus:                 d.ExecStatus,
-		ExecStatusReason:           execStatusReason,
-		HasWorkspace:               d.HasWorkspace,
-		CompletionProfileID:        nullInt64ToPtr(d.CompletionProfileID),
-		ExternalSource:             nullStringValResp(d.ExternalSource),
-		ExternalID:                 nullStringValResp(d.ExternalID),
-		ExternalURL:                nullStringValResp(d.ExternalUrl),
-		ExternalCommentsSnapshot:   parseExternalCommentsSnapshot(d.ExternalCommentsSnapshot),
-		ExternalCommentsSnapshotAt: nullTimeToPtr(d.ExternalCommentsSnapshotAt),
-		CreatedAt:                  d.CreatedAt,
-		UpdatedAt:                  d.UpdatedAt,
-	}
-}
-
-// nullInt64ToPtr renders a nullable column as a nullable JSON number.
-func nullInt64ToPtr(n sql.NullInt64) *int64 {
-	if !n.Valid {
-		return nil
-	}
-	v := n.Int64
-	return &v
-}
-
-// parseExternalCommentsSnapshot decodes the JSON array stored in
-// issues.external_comments_snapshot. Empty / NULL / malformed input
-// returns nil — the SPA renders a "never synced" placeholder via the
-// snapshot_at timestamp gate, so silently dropping a malformed payload
-// is preferable to surfacing a 500 from issue-detail load.
-func parseExternalCommentsSnapshot(s sql.NullString) []integration.ExternalComment {
-	if !s.Valid || s.String == "" {
-		return nil
-	}
-	var out []integration.ExternalComment
-	if err := json.Unmarshal([]byte(s.String), &out); err != nil {
-		return nil
-	}
-	return out
-}
-
-func nullStringValResp(ns sql.NullString) string {
-	if ns.Valid {
-		return ns.String
-	}
-	return ""
-}
-
-func nullInt64ValResp(ni sql.NullInt64) int64 {
-	if ni.Valid {
-		return ni.Int64
-	}
-	return 0
-}
-
-func nullFloat64ValResp(nf sql.NullFloat64) float64 {
-	if nf.Valid {
-		return nf.Float64
-	}
-	return 0
-}
-
-func toIssueResponses(issues []service.IssueDetail) []IssueResponse {
-	out := make([]IssueResponse, len(issues))
-	for i, issue := range issues {
-		out[i] = toIssueResponse(issue)
-	}
-	return out
 }
 
 // RepositoryResponse represents a repository in the system
@@ -596,68 +386,67 @@ type WorktreeSidebarDTO struct {
 
 // WorkspaceResponse represents a workspace in the system
 type WorkspaceResponse struct {
-	ID               string               `json:"id"`
-	SessionID        int64                `json:"session_id"`
-	Kind             string               `json:"kind"`
-	Title            string               `json:"title"`
-	ProjectID        *int64               `json:"project_id,omitempty"`
-	ParentSessionID  *int64               `json:"parent_session_id,omitempty"`
-	StatusReason     string               `json:"status_reason"`
-	Source           string               `json:"source"`
-	SourceRef        string               `json:"source_ref"`
-	GoalCondition    string               `json:"goal_condition"`
-	Contract         json.RawMessage      `json:"contract,omitempty"`
-	WorkspaceOwned   int64                `json:"workspace_owned"`
-	AutoStart        int64                `json:"auto_start"`
-	Metadata         json.RawMessage      `json:"metadata,omitempty"`
-	Runtime          SessionRuntimeDTO    `json:"runtime"`
-	Name             string               `json:"name" example:"My Workspace"`
-	IssueID          *string              `json:"issue_id,omitempty"`
-	Path             string               `json:"path" example:"/path/to/workspace"`
-	Status           string               `json:"status" example:"active"`
-	AgentPid         *int64               `json:"agent_pid,omitempty" example:"12345"`
-	AgentStatus      string               `json:"agent_status" example:"idle"`
-	ChangesCount     int                  `json:"changes_count"`
-	AheadCount       int                  `json:"ahead_count"`
-	MessageCount     *int64               `json:"message_count,omitempty"`
-	LastMessageAt    *time.Time           `json:"last_message_at,omitempty"`
-	Owner            OwnerDTO             `json:"owner"`
-	ProjectName      *string              `json:"project_name,omitempty"`
-	ProjectOwnerType *string              `json:"project_owner_type,omitempty"`
-	ProjectOwnerID   *int64               `json:"project_owner_id,omitempty"`
-	ProjectOwnerName *string              `json:"project_owner_name,omitempty"`
-	LifecycleStatus  *string              `json:"lifecycle_status,omitempty"`
+	ID               string            `json:"id"`
+	SessionID        int64             `json:"session_id"`
+	Kind             string            `json:"kind"`
+	Title            string            `json:"title"`
+	ProjectID        *int64            `json:"project_id,omitempty"`
+	ParentSessionID  *int64            `json:"parent_session_id,omitempty"`
+	StatusReason     string            `json:"status_reason"`
+	Source           string            `json:"source"`
+	SourceRef        string            `json:"source_ref"`
+	GoalCondition    string            `json:"goal_condition"`
+	Contract         json.RawMessage   `json:"contract,omitempty"`
+	WorkspaceOwned   int64             `json:"workspace_owned"`
+	AutoStart        int64             `json:"auto_start"`
+	Metadata         json.RawMessage   `json:"metadata,omitempty"`
+	Runtime          SessionRuntimeDTO `json:"runtime"`
+	Name             string            `json:"name" example:"My Workspace"`
+	Path             string            `json:"path" example:"/path/to/workspace"`
+	Status           string            `json:"status" example:"active"`
+	AgentPid         *int64            `json:"agent_pid,omitempty" example:"12345"`
+	AgentStatus      string            `json:"agent_status" example:"idle"`
+	ChangesCount     int               `json:"changes_count"`
+	AheadCount       int               `json:"ahead_count"`
+	MessageCount     *int64            `json:"message_count,omitempty"`
+	LastMessageAt    *time.Time        `json:"last_message_at,omitempty"`
+	Owner            OwnerDTO          `json:"owner"`
+	ProjectName      *string           `json:"project_name,omitempty"`
+	ProjectOwnerType *string           `json:"project_owner_type,omitempty"`
+	ProjectOwnerID   *int64            `json:"project_owner_id,omitempty"`
+	ProjectOwnerName *string           `json:"project_owner_name,omitempty"`
+	LifecycleStatus  *string           `json:"lifecycle_status,omitempty"`
 	// IssueType is the linked issue's type ('task'|'epic'). Omitted for regular
 	// tasks and workspaces with no linked issue; the SPA renders an Epic marker
 	// in the sidebar only when this is "epic".
-	IssueType        *string              `json:"issue_type,omitempty"`
+	IssueType *string `json:"issue_type,omitempty"`
 	// ParentIssueID is the linked issue's parent (the Epic it belongs to).
 	// Present only when the linked issue is a sub-issue; the SPA renders a
 	// sub-issue marker in the sidebar when this is set.
-	ParentIssueID    *int64               `json:"parent_issue_id,omitempty"`
-	TaskStats        *TaskStatsDTO        `json:"task_stats,omitempty"`
-	Worktrees        []WorktreeSidebarDTO `json:"worktrees,omitempty"`
-	ScheduleCount    *int                 `json:"schedule_count,omitempty"`
-	IsArchived       int64                `json:"is_archived"`
+	ParentIssueID *int64               `json:"parent_issue_id,omitempty"`
+	TaskStats     *TaskStatsDTO        `json:"task_stats,omitempty"`
+	Worktrees     []WorktreeSidebarDTO `json:"worktrees,omitempty"`
+	ScheduleCount *int                 `json:"schedule_count,omitempty"`
+	IsArchived    int64                `json:"is_archived"`
 	// IsStudio marks workspaces created via the studio "from local directory"
 	// flow (#232). The SPA shows the delivery hint (#238) when true.
-	IsStudio         int64                `json:"is_studio"`
-	ArchivedAt       *time.Time           `json:"archived_at,omitempty"`
-	BgTasks          *BgTaskAggregateDTO  `json:"bg_tasks,omitempty"`
-	CreatedBy        *int64               `json:"created_by,omitempty"`
-	CreatorOwner     *OwnerDTO            `json:"creator_owner,omitempty"`
-	CliType          string               `json:"cli_type" example:"claude"`
+	IsStudio     int64               `json:"is_studio"`
+	ArchivedAt   *time.Time          `json:"archived_at,omitempty"`
+	BgTasks      *BgTaskAggregateDTO `json:"bg_tasks,omitempty"`
+	CreatedBy    *int64              `json:"created_by,omitempty"`
+	CreatorOwner *OwnerDTO           `json:"creator_owner,omitempty"`
+	CliType      string              `json:"cli_type" example:"claude"`
 	// Codex-only fields. Always populated for codex workspaces (defaults
 	// applied if column is empty). Ignored by the SPA for claude workspaces.
-	CodexSandboxMode    string    `json:"codex_sandbox_mode,omitempty"`
-	CodexApprovalPolicy string    `json:"codex_approval_policy,omitempty"`
+	CodexSandboxMode    string `json:"codex_sandbox_mode,omitempty"`
+	CodexApprovalPolicy string `json:"codex_approval_policy,omitempty"`
 	// EnvProviderID is the directly-bound subscription-platform provider (issue
 	// #653). nil = no direct binding (env comes from scene/ explicit workspace_env).
-	EnvProviderID       *int64    `json:"env_provider_id,omitempty"`
+	EnvProviderID *int64 `json:"env_provider_id,omitempty"`
 	// EnvProviderGroup is the provider-group binding ('' = none). Mutually
 	// exclusive with EnvProviderID; the workspace resolves the group's best
 	// usable member in manual order.
-	EnvProviderGroup    string    `json:"env_provider_group"`
+	EnvProviderGroup string `json:"env_provider_group"`
 	// ActiveEnvProviderName is the provider NAME this workspace's agent
 	// process actually spawned with ('' = none recorded yet). Read-only:
 	// maintained server-side at each spawn.
@@ -669,8 +458,8 @@ type WorkspaceResponse struct {
 	BotTaskType      string    `json:"bot_task_type,omitempty"`
 	BotTaskStatus    string    `json:"bot_task_status,omitempty"`
 	BotTaskProjectID *int64    `json:"bot_task_project_id,omitempty"`
-	CreatedAt           time.Time `json:"created_at" example:"2026-03-17T12:00:00Z"`
-	UpdatedAt           time.Time `json:"updated_at" example:"2026-03-17T12:00:00Z"`
+	CreatedAt        time.Time `json:"created_at" example:"2026-03-17T12:00:00Z"`
+	UpdatedAt        time.Time `json:"updated_at" example:"2026-03-17T12:00:00Z"`
 }
 
 func archivedFlag(status string) int64 {
@@ -689,11 +478,6 @@ func toWorkspaceResponse(w store.Session) WorkspaceResponse {
 	if w.AgentStatus.Valid {
 		agentStatus = w.AgentStatus.String
 	}
-	var issueID *string
-	if w.ProjectID.Valid {
-		idStr := strconv.FormatInt(w.ProjectID.Int64, 10)
-		issueID = &idStr
-	}
 	var archivedAt *time.Time
 	if w.ArchivedAt.Valid {
 		t := w.ArchivedAt.Time
@@ -710,45 +494,44 @@ func toWorkspaceResponse(w store.Session) WorkspaceResponse {
 		envProviderID = &v
 	}
 	return WorkspaceResponse{
-		ID:                  strconv.FormatInt(w.ID, 10),
-		SessionID:           w.ID,
-		Kind:                w.Kind,
-		Title:               w.Title,
-		ProjectID:           nullableInt64(w.ProjectID),
-		BotID:               nullableInt64(w.BotID),
-		ParentSessionID:     nullableInt64(w.ParentSessionID),
-		StatusReason:        w.StatusReason,
-		Source:              w.Source,
-		SourceRef:           w.SourceRef,
-		GoalCondition:       w.GoalCondition,
-		Contract:            rawJSONOrEmpty(w.ContractJson),
-		WorkspaceOwned:      w.WorkspaceOwned,
-		AutoStart:           w.AutoStart,
-		Metadata:            rawJSONOrEmpty(w.Metadata),
+		ID:              strconv.FormatInt(w.ID, 10),
+		SessionID:       w.ID,
+		Kind:            w.Kind,
+		Title:           w.Title,
+		ProjectID:       nullableInt64(w.ProjectID),
+		BotID:           nullableInt64(w.BotID),
+		ParentSessionID: nullableInt64(w.ParentSessionID),
+		StatusReason:    w.StatusReason,
+		Source:          w.Source,
+		SourceRef:       w.SourceRef,
+		GoalCondition:   w.GoalCondition,
+		Contract:        rawJSONOrEmpty(w.ContractJson),
+		WorkspaceOwned:  w.WorkspaceOwned,
+		AutoStart:       w.AutoStart,
+		Metadata:        rawJSONOrEmpty(w.Metadata),
 		Runtime: SessionRuntimeDTO{
 			AgentStatus:    w.AgentStatus.String,
 			AgentSessionID: w.AgentSessionID.String,
 			RuntimeStatus:  w.AgentRuntimeStatus.String,
 		},
-		Name:                w.Title,
-		IssueID:             issueID,
-		Path:                w.Path,
-		Status:              w.Status,
-		AgentPid:            pid,
-		AgentStatus:         agentStatus,
-		Owner:               ownerDTOFromRef(w.OwnerType, w.OwnerID),
-		IsArchived:          archivedFlag(w.Status),
-		IsStudio:            w.IsStudio,
-		ArchivedAt:          archivedAt,
-		CreatedBy:           createdBy,
-			CliType:             normalizeCliType(w.CliType),
-			CodexSandboxMode:    normalizeCodexSandbox(w.CodexSandboxMode),
-		CodexApprovalPolicy: normalizeCodexApproval(w.CodexApprovalPolicy),
-		EnvProviderID:       envProviderID,
-		EnvProviderGroup:    w.EnvProviderGroup,
+		Name:                  w.Title,
+		Path:                  w.Path,
+		Status:                w.Status,
+		AgentPid:              pid,
+		AgentStatus:           agentStatus,
+		Owner:                 ownerDTOFromRef(w.OwnerType, w.OwnerID),
+		IsArchived:            archivedFlag(w.Status),
+		IsStudio:              w.IsStudio,
+		ArchivedAt:            archivedAt,
+		CreatedBy:             createdBy,
+		CliType:               normalizeCliType(w.CliType),
+		CodexSandboxMode:      normalizeCodexSandbox(w.CodexSandboxMode),
+		CodexApprovalPolicy:   normalizeCodexApproval(w.CodexApprovalPolicy),
+		EnvProviderID:         envProviderID,
+		EnvProviderGroup:      w.EnvProviderGroup,
 		ActiveEnvProviderName: w.ActiveEnvProviderName,
-		CreatedAt:           w.CreatedAt,
-		UpdatedAt:           w.UpdatedAt,
+		CreatedAt:             w.CreatedAt,
+		UpdatedAt:             w.UpdatedAt,
 	}
 }
 
@@ -813,22 +596,22 @@ func toWorkspaceResponsesWithLookup(ws []store.Session, lk *ownerLookup) []Works
 
 // SidebarMeta holds enriched data computed outside the DB row.
 type SidebarMeta struct {
-	ChangesCount    int
-	AheadCount      int
-	MessageCount    *int64
-	LastMessageAt   *time.Time
-	ProjectName     *string
-	LifecycleStatus *string
-	IssueType       *string
-	ParentIssueID   *int64
-	TaskStats       *TaskStatsDTO
-	Worktrees       []WorktreeSidebarDTO
-	ScheduleCount   *int
-	BgTasks         *BgTaskAggregateDTO
-	BotID           *int64
-	BotTaskID       *int64
-	BotTaskType     string
-	BotTaskStatus   string
+	ChangesCount     int
+	AheadCount       int
+	MessageCount     *int64
+	LastMessageAt    *time.Time
+	ProjectName      *string
+	LifecycleStatus  *string
+	IssueType        *string
+	ParentIssueID    *int64
+	TaskStats        *TaskStatsDTO
+	Worktrees        []WorktreeSidebarDTO
+	ScheduleCount    *int
+	BgTasks          *BgTaskAggregateDTO
+	BotID            *int64
+	BotTaskID        *int64
+	BotTaskType      string
+	BotTaskStatus    string
 	BotTaskProjectID *int64
 }
 
@@ -857,8 +640,6 @@ func toWorkspaceResponseWithMeta(w store.Session, meta SidebarMeta) WorkspaceRes
 type ArchivedWorkspaceResponse struct {
 	ID          string                `json:"id"`
 	Name        string                `json:"name"`
-	IssueID     *string               `json:"issue_id,omitempty"`
-	IssueTitle  *string               `json:"issue_title,omitempty"`
 	ProjectName *string               `json:"project_name,omitempty"`
 	Status      string                `json:"status"`
 	Worktrees   []ArchivedWorktreeDTO `json:"worktrees"`
@@ -875,7 +656,7 @@ type ArchivedWorktreeDTO struct {
 // CommentResponse represents a comment in the system
 type CommentResponse struct {
 	ID          int64     `json:"id"`
-	WorkspaceID int64     `json:"workspace_id"`
+	WorkspaceID int64     `json:"session_id"`
 	Repo        string    `json:"repo" example:"niuniu"`
 	FilePath    string    `json:"file_path" example:"/path/to/file.go"`
 	LineNumber  *int64    `json:"line_number,omitempty" example:"42"`
@@ -972,7 +753,6 @@ type CreateWorkspaceErrorEntry struct {
 // CreateWorkspaceResponse represents the response after creating a workspace
 type CreateWorkspaceResponse struct {
 	ID       string                       `json:"id"`
-	IssueID  *string                      `json:"issue_id,omitempty"`
 	Path     string                       `json:"path"`
 	Status   string                       `json:"status"`
 	Repos    []CreateWorkspaceSuccessRepo `json:"repositories"`
@@ -994,7 +774,7 @@ func int64ToString(i int64) string {
 // HarnessCheckResponse represents a harness check result with properly serialized nullable fields.
 type HarnessCheckResponse struct {
 	ID          int64     `json:"id"`
-	WorkspaceID int64     `json:"workspace_id"`
+	WorkspaceID int64     `json:"session_id"`
 	RunID       *int64    `json:"run_id"`
 	SpecID      int64     `json:"spec_id"`
 	PhaseName   string    `json:"phase_name"`

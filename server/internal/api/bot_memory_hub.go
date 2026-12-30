@@ -32,7 +32,7 @@ func parseOptionalPositiveInt64Query(c *gin.Context, name string) (*int64, bool)
 }
 
 func parseBotMemoryHubQuery(c *gin.Context) (service.BotMemoryHubQuery, bool) {
-	workspaceID, ok := parseOptionalPositiveInt64Query(c, "workspace_id")
+	workspaceID, ok := parseOptionalPositiveInt64Query(c, "session_id")
 	if !ok {
 		return service.BotMemoryHubQuery{}, false
 	}
@@ -92,7 +92,7 @@ func (h *BotHandler) GetSessionMemory(c *gin.Context) {
 	if !ok {
 		return
 	}
-	workspaceID, ok := parseOptionalPositiveInt64Query(c, "workspace_id")
+	workspaceID, ok := parseOptionalPositiveInt64Query(c, "session_id")
 	if !ok {
 		return
 	}
@@ -105,7 +105,7 @@ func (h *BotHandler) GetSessionMemory(c *gin.Context) {
 }
 
 type resetBotSessionMemoryRequest struct {
-	WorkspaceID *int64   `json:"workspace_id"`
+	WorkspaceID *int64   `json:"session_id"`
 	Targets     []string `json:"targets"`
 	Confirm     bool     `json:"confirm"`
 }
@@ -170,7 +170,7 @@ func (h *BotHandler) GetAgentNativeMemory(c *gin.Context) {
 }
 
 type deleteBotAgentMemoryRequest struct {
-	WorkspaceID *int64 `json:"workspace_id"`
+	WorkspaceID *int64 `json:"session_id"`
 	Layer       string `json:"layer"`
 	ID          string `json:"id"`
 	Confirm     bool   `json:"confirm"`

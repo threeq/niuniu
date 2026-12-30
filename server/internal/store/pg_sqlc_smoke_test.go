@@ -170,7 +170,7 @@ func TestPGSmokeWorkspaces(t *testing.T) {
 		return q.UpdateSessionAgentRuntime(ctx, store.UpdateSessionAgentRuntimeParams{
 			AgentSessionID:     sql.NullString{String: "sess-1", Valid: true},
 			AgentRuntimeStatus: sql.NullString{String: "idle", Valid: true},
-			ID:            seed.WorkspaceID,
+			ID:                 seed.WorkspaceID,
 		})
 	})
 	mustNoErr(t, "UpdateSessionSessionUser", func() error {
@@ -538,24 +538,24 @@ func TestPGSmoke_ServerSettings(t *testing.T) {
 	})
 }
 
-func TestPGSmoke_IssueGoalCondition(t *testing.T) {
+func TestPGSmoke_SessionGoalCondition(t *testing.T) {
 	raw, q := pgtest.SetupPGDB(t)
 	seed := seedPGSmoke(t, raw)
 	ctx := context.Background()
 
-	mustNoErr(t, "UpdateIssueGoalCondition", func() error {
-		return q.UpdateIssueGoalCondition(ctx, store.UpdateIssueGoalConditionParams{
+	mustNoErr(t, "UpdateSessionGoalCondition", func() error {
+		return q.UpdateSessionGoalCondition(ctx, store.UpdateSessionGoalConditionParams{
 			GoalCondition: "all tests pass",
 			ID:            seed.WorkspaceID,
 		})
 	})
-	mustNoErr(t, "GetIssueGoalCondition", func() error {
-		v, err := q.GetIssueGoalCondition(ctx, seed.WorkspaceID)
+	mustNoErr(t, "GetSession goal_condition", func() error {
+		sess, err := q.GetSession(ctx, seed.WorkspaceID)
 		if err != nil {
 			return err
 		}
-		if v != "all tests pass" {
-			t.Fatalf("GetIssueGoalCondition: expected %q got %q", "all tests pass", v)
+		if sess.GoalCondition != "all tests pass" {
+			t.Fatalf("GetSession.GoalCondition: expected %q got %q", "all tests pass", sess.GoalCondition)
 		}
 		return nil
 	})

@@ -41,9 +41,7 @@ func setupMarkDoneTest(t *testing.T, status string) (*service.SessionOpsService,
 	require.NoError(t, err)
 
 	wsSvc := service.NewSessionService(q, db, nil, t.TempDir(), nil, nil)
-	activitySvc := service.NewIssueActivityService(q)
-	kbSvc := service.NewKanbanService(db, q, activitySvc, nil, nil)
-	ops := service.NewSessionOpsService(q, wsSvc, kbSvc, nil)
+	ops := service.NewSessionOpsService(q, wsSvc, nil)
 	return ops, db, q, ws.ID
 }
 

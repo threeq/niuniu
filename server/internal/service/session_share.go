@@ -191,7 +191,6 @@ type ResolvedShare struct {
 	WorkspaceName     string
 	WorkspacePath     string
 	WorkspaceArchived bool
-	IssueTitle        string // 工作空间绑定 issue 的标题；未绑定为空
 }
 
 // ResolveActive 校验 token 对应的分享处于可访问状态（存在、未撤销、未过期），

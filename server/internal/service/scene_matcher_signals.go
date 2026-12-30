@@ -20,7 +20,6 @@ type WorkspaceFeatures struct {
 	RepoCount        int             // number of attached repos
 	BoundCredentials map[string]bool // provider → bound (any alias)
 	TemplateSlug     string          // project_templates.slug of bound workflow ("" if unbound)
-	LabelTerms       map[string]int  // term → count from kanban issue labels + titles (30d)
 	OrgMemberCount   int             // 0 for user owner
 }
 
@@ -32,12 +31,11 @@ type SignalFunc func(ctx context.Context, f *WorkspaceFeatures, args map[string]
 // up by name; unknown signals are silently skipped (the scene YAML stays
 // valid even when authoring against an older niuniu version).
 var SceneSignalRegistry = map[string]SignalFunc{
-	"workspace.has_repo_language":  signalHasRepoLanguage,
-	"workspace.has_repo_count":     signalHasRepoCount,
-	"workspace.has_credential":     signalHasCredential,
-	"workspace.template_kind":      signalTemplateKind,
-	"kanban.label_term_frequency":  signalLabelTermFrequency,
-	"org.has_member_count":         signalOrgHasMemberCount,
+	"workspace.has_repo_language": signalHasRepoLanguage,
+	"workspace.has_repo_count":    signalHasRepoCount,
+	"workspace.has_credential":    signalHasCredential,
+	"workspace.template_kind":     signalTemplateKind,
+	"org.has_member_count":        signalOrgHasMemberCount,
 }
 
 // signalHasRepoLanguage matches if the workspace's repos include the given
@@ -105,43 +103,6 @@ func signalTemplateKind(_ context.Context, f *WorkspaceFeatures, args map[string
 		return false
 	}
 	return strings.EqualFold(f.TemplateSlug, want)
-}
-
-// signalLabelTermFrequency matches if the workspace's kanban issue
-// labels/titles contain at least `min_count` total occurrences of any of the
-// given `terms` (case-insensitive substring match).
-// Default min_count: 1.
-//
-//	{ terms: ["客服","support"], min_count: 1 }
-func signalLabelTermFrequency(_ context.Context, f *WorkspaceFeatures, args map[string]any) bool {
-	raw, _ := args["terms"].([]any)
-	if len(raw) == 0 || len(f.LabelTerms) == 0 {
-		return false
-	}
-	minCount := 1
-	if hasMin, n := readIntArg(args, "min_count"); hasMin {
-		minCount = n
-	}
-	total := 0
-	for _, t := range raw {
-		needle, ok := t.(string)
-		if !ok {
-			continue
-		}
-		needleLow := strings.ToLower(strings.TrimSpace(needle))
-		if needleLow == "" {
-			continue
-		}
-		for term, count := range f.LabelTerms {
-			if strings.Contains(strings.ToLower(term), needleLow) {
-				total += count
-				if total >= minCount {
-					return true
-				}
-			}
-		}
-	}
-	return total >= minCount
 }
 
 // signalOrgHasMemberCount matches if the owner is an org and its member count

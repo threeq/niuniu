@@ -59,16 +59,6 @@ type AskUserService struct {
 	notifyHub *notify.NotificationHub
 	timeout   time.Duration
 
-	// issueExecSetter, when wired, projects the linked issue's terminal state for
-	// the waiting-user-input transition (spec §19). Optional / nil in tests. status
-	// is an exec_status value; a non-empty reason marks a terminal escalation
-	// (ask_user timeout) so the projector also flips the workspace to attention.
-	issueExecSetter func(ctx context.Context, workspaceID int64, status, reason string)
-
-	// execEvents is optional (nil in tests). When set, ask_user round-trips are
-	// recorded on the linked issue's execution timeline (spec §23.7).
-	execEvents *ExecEventService
-
 	mu        sync.Mutex
 	pending   map[int64]chan AskUserResult // requestID → buffered chan(1)
 	listeners []AskUserResolvedListener
@@ -127,36 +117,6 @@ func resolutionFromRequest(req store.AgentAskUserRequest, status, source, answer
 	}
 }
 
-// SetExecEventService wires the execution-timeline recorder (spec §23.7). Optional.
-func (s *AskUserService) SetExecEventService(e *ExecEventService) { s.execEvents = e }
-
-// recordAskEvent appends an ask_user timeline event, resolving the issue from the
-// workspace. Best-effort and nil-safe.
-func (s *AskUserService) recordAskEvent(ctx context.Context, workspaceID int64, summary string) {
-	if s.execEvents == nil || s.db == nil {
-		return
-	}
-	ws, err := store.New(s.db).GetSession(ctx, workspaceID)
-	if err != nil || !ws.ProjectID.Valid {
-		return
-	}
-	s.execEvents.Record(ctx, ExecEvent{IssueID: ws.ProjectID.Int64, WorkspaceID: workspaceID, Kind: "ask_user", Summary: summary})
-}
-
-// SetIssueExecProjector wires the waiting-user-input / restore projection used by
-// Request (spec §19). Optional / nil-safe; wired once at boot (server.New) to a
-// closure over EpicExecutionService.ProjectIssueExecForWorkspace.
-func (s *AskUserService) SetIssueExecProjector(f func(ctx context.Context, workspaceID int64, status, reason string)) {
-	s.issueExecSetter = f
-}
-
-// projectIssueExec is the nil-safe internal dispatch for issueExecSetter.
-func (s *AskUserService) projectIssueExec(ctx context.Context, workspaceID int64, status, reason string) {
-	if s.issueExecSetter != nil {
-		s.issueExecSetter(ctx, workspaceID, status, reason)
-	}
-}
-
 // NewAskUserService constructs the service. Default timeout is 2h to match
 // PermissionService — questions can sit idle just as long as permission
 // prompts before the agent gives up.
@@ -194,14 +154,14 @@ func (s *AskUserService) insertPendingRequest(
 		kind = "agent_question"
 	}
 	reqID, err := q.InsertAskUserRequest(ctx, store.InsertAskUserRequestParams{
-		SessionID:     workspaceID,
-		OwnerType:     ownerType,
-		OwnerID:       ownerID,
+		SessionID:      workspaceID,
+		OwnerType:      ownerType,
+		OwnerID:        ownerID,
 		AgentSessionID: sessionID,
-		QuestionsJson: string(questionsJSON),
-		Kind:          kind,
-		MetadataJson:  metadataJSON,
-		ExpiresAt:     expires,
+		QuestionsJson:  string(questionsJSON),
+		Kind:           kind,
+		MetadataJson:   metadataJSON,
+		ExpiresAt:      expires,
 	})
 	if err != nil {
 		return 0, time.Time{}, fmt.Errorf("insert request: %w", err)
@@ -259,30 +219,23 @@ func (s *AskUserService) Request(
 
 	s.publishRequest(workspaceID, ownerType, ownerID, sessionID, reqID, questions, expires)
 	// Spec §19: while the question is open the linked issue is waiting-user-input.
-	s.projectIssueExec(ctx, workspaceID, "waiting_input", "")
-	s.recordAskEvent(ctx, workspaceID, fmt.Sprintf("提问用户(%d 项)", len(questions)))
 
 	timer := time.NewTimer(time.Until(expires))
 	defer timer.Stop()
 	select {
 	case resp := <-ch:
-		s.projectIssueExec(ctx, workspaceID, "running", "") // answered -> back in flight
-		s.recordAskEvent(ctx, workspaceID, "用户已答复")
 		return resp, nil
 	case <-timer.C:
 		n, _ := q.MarkAskUserRequestTimeout(ctx, reqID)
 		if n == 0 {
 			select {
 			case resp := <-ch:
-				s.projectIssueExec(ctx, workspaceID, "running", "")
 				return resp, nil
 			case <-time.After(askUserDrainGrace):
 			}
 		} else {
 			s.publishDecided(workspaceID, ownerType, ownerID, reqID, "timeout", 0, "timeout")
 			// Stay waiting-user-input + escalate to attention; never silently dropped.
-			s.projectIssueExec(ctx, workspaceID, "waiting_input", "ask_user 超时未答复")
-			s.recordAskEvent(ctx, workspaceID, "提问超时未答复")
 		}
 		return AskUserResult{Answered: false, Reason: "timeout"}, nil
 	case <-ctx.Done():
@@ -293,14 +246,12 @@ func (s *AskUserService) Request(
 		if n == 0 {
 			select {
 			case resp := <-ch:
-				s.projectIssueExec(ctx, workspaceID, "running", "")
 				return resp, nil
 			case <-time.After(askUserDrainGrace):
 			}
 		} else {
 			s.publishDecided(workspaceID, ownerType, ownerID, reqID, "cancelled", 0, "session_end")
 			// Session ended (not a user decision): clear waiting_input back to running.
-			s.projectIssueExec(ctx, workspaceID, "running", "")
 		}
 		return AskUserResult{Answered: false, Reason: "cancelled"}, nil
 	}

@@ -12,25 +12,25 @@ import (
 // ProjectMemoryResponse is the layered-panel view of a unified project memory
 // (memories table), including its project name and derived status.
 type ProjectMemoryResponse struct {
-	ID             int64   `json:"id"`
-	OwnerType      string  `json:"owner_type"`
-	OwnerID        int64   `json:"owner_id"`
-	ProjectID      *int64  `json:"project_id"`
-	ProjectName    string  `json:"project_name"`
-	WorkspaceID    *int64  `json:"workspace_id"`
-	MemType        string  `json:"mem_type"`
-	Title          string  `json:"title"`
-	Content        string  `json:"content"`
-	Source         string  `json:"source"`
-	SourcePath     string  `json:"source_path"`
-	Version        int64   `json:"version"`
-	SupersededBy   *int64  `json:"superseded_by"`
-	PendingReview  bool    `json:"pending_review"`
-	StaleReason    string  `json:"stale_reason"`
-	Status         string  `json:"status"`
-	DeletedAt      *string `json:"deleted_at"`
-	CreatedAt      string  `json:"created_at"`
-	UpdatedAt      string  `json:"updated_at"`
+	ID            int64   `json:"id"`
+	OwnerType     string  `json:"owner_type"`
+	OwnerID       int64   `json:"owner_id"`
+	ProjectID     *int64  `json:"project_id"`
+	ProjectName   string  `json:"project_name"`
+	WorkspaceID   *int64  `json:"session_id"`
+	MemType       string  `json:"mem_type"`
+	Title         string  `json:"title"`
+	Content       string  `json:"content"`
+	Source        string  `json:"source"`
+	SourcePath    string  `json:"source_path"`
+	Version       int64   `json:"version"`
+	SupersededBy  *int64  `json:"superseded_by"`
+	PendingReview bool    `json:"pending_review"`
+	StaleReason   string  `json:"stale_reason"`
+	Status        string  `json:"status"`
+	DeletedAt     *string `json:"deleted_at"`
+	CreatedAt     string  `json:"created_at"`
+	UpdatedAt     string  `json:"updated_at"`
 }
 
 type RunMemoryResponse struct {
@@ -39,16 +39,16 @@ type RunMemoryResponse struct {
 }
 
 type BotMemoryLayersResponse struct {
-	BotID           int64                           `json:"bot_id"`
-	GeneratedAt     time.Time                       `json:"generated_at"`
-	Layers          []service.MemoryLayerSummary    `json:"layers"`
-	BotMemories     []BotMemoryResponse             `json:"bot_memories"`
-	ProjectMemories []ProjectMemoryResponse         `json:"project_memories"`
-	LearningsFiles  []service.LearningsFile         `json:"learnings_files"`
-	Runs            []RunMemoryResponse             `json:"runs"`
-	Sessions        []service.SessionMemoryContext  `json:"sessions"`
-	AgentNative     service.AgentNativeContext      `json:"agent_native"`
-	OtherEngines    []service.OtherEngineMemory     `json:"other_engines"`
+	BotID           int64                          `json:"bot_id"`
+	GeneratedAt     time.Time                      `json:"generated_at"`
+	Layers          []service.MemoryLayerSummary   `json:"layers"`
+	BotMemories     []BotMemoryResponse            `json:"bot_memories"`
+	ProjectMemories []ProjectMemoryResponse        `json:"project_memories"`
+	LearningsFiles  []service.LearningsFile        `json:"learnings_files"`
+	Runs            []RunMemoryResponse            `json:"runs"`
+	Sessions        []service.SessionMemoryContext `json:"sessions"`
+	AgentNative     service.AgentNativeContext     `json:"agent_native"`
+	OtherEngines    []service.OtherEngineMemory    `json:"other_engines"`
 }
 
 func toProjectMemoryResponse(entry service.ProjectMemoryEntry) ProjectMemoryResponse {
@@ -111,16 +111,16 @@ func (h *BotHandler) GetMemoryLayers(c *gin.Context) {
 		return
 	}
 	resp := BotMemoryLayersResponse{
-		BotID:          snap.BotID,
-		GeneratedAt:    snap.GeneratedAt,
-		Layers:         snap.Layers,
-		BotMemories:    make([]BotMemoryResponse, 0, len(snap.BotMemories)),
+		BotID:           snap.BotID,
+		GeneratedAt:     snap.GeneratedAt,
+		Layers:          snap.Layers,
+		BotMemories:     make([]BotMemoryResponse, 0, len(snap.BotMemories)),
 		ProjectMemories: make([]ProjectMemoryResponse, 0, len(snap.ProjectMemories)),
-		LearningsFiles: snap.LearningsFiles,
-		Runs:           make([]RunMemoryResponse, 0, len(snap.Runs)),
-		Sessions:       snap.Sessions,
-		AgentNative:    snap.AgentNative,
-		OtherEngines:   snap.OtherEngines,
+		LearningsFiles:  snap.LearningsFiles,
+		Runs:            make([]RunMemoryResponse, 0, len(snap.Runs)),
+		Sessions:        snap.Sessions,
+		AgentNative:     snap.AgentNative,
+		OtherEngines:    snap.OtherEngines,
 	}
 	if resp.LearningsFiles == nil {
 		resp.LearningsFiles = []service.LearningsFile{}
@@ -155,7 +155,7 @@ func (h *BotHandler) GetMemoryLayers(c *gin.Context) {
 type resetBotMemoryLayerRequest struct {
 	Layer       string `json:"layer"`
 	Target      string `json:"target"`
-	WorkspaceID *int64 `json:"workspace_id"`
+	WorkspaceID *int64 `json:"session_id"`
 	Confirm     bool   `json:"confirm"`
 }
 

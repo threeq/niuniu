@@ -131,7 +131,7 @@ func TestGetProjectIDByWorkspaceID_BotTaskWorkspace(t *testing.T) {
 	// A workspace with no issue and no bot task still returns no rows.
 	plain, err := e.q.CreateSession(e.ctx, store.CreateSessionParams{
 		Title: "plain", Path: t.TempDir(), Status: "queued",
-		OwnerType: e.owner1.Type, OwnerID: e.owner1.ID, CliType: "claude", Language: "en", BotID: sql.NullInt64{Int64: bot.ID, Valid: true}, })
+		OwnerType: e.owner1.Type, OwnerID: e.owner1.ID, CliType: "claude", Language: "en", BotID: sql.NullInt64{Int64: bot.ID, Valid: true}})
 	require.NoError(t, err)
 	_, err = e.q.GetSessionProjectIDValue(e.ctx, plain.ID)
 	assert.True(t, errors.Is(err, sql.ErrNoRows), "plain workspace project lookup = %v, want sql.ErrNoRows", err)

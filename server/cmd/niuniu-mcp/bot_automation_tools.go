@@ -63,7 +63,7 @@ func registerBotAutomationTools(s *server.MCPServer, api *apiClient, wsid string
 				mcp.WithDescription("Create a Bot automation. Provide action_spec (required, e.g. {\"type\":\"create_task\",\"title\":\"...\",\"description\":\"...\"} or {\"type\":\"send_main_message\",\"message\":\"...\"}), plus schedule_spec (e.g. {\"type\":\"daily\",\"time\":\"09:00\"}) and/or trigger_spec (e.g. {\"type\":\"event\",\"events\":[\"issue.*\"]})."),
 				mcp.WithString("name", mcp.Description("Automation name"), mcp.Required()),
 				mcp.WithObject("schedule_spec", mcp.Description("Schedule spec object: {type: hourly|daily|weekdays|weekly|cron|rrule, ...}")),
-				mcp.WithObject("trigger_spec", mcp.Description("Trigger spec object: {type: event|webhook|manual|all, events?, categories?, project_id?, workspace_id?}")),
+				mcp.WithObject("trigger_spec", mcp.Description("Trigger spec object: {type: event|webhook|manual|all, events?, categories?, project_id?, session_id?}")),
 				mcp.WithObject("action_spec", mcp.Description("Action spec object: {type: create_task|send_main_message|send_im_message|send_im_notification|send_im_approval|call_skill|call_connector|update_ops_draft, ...}")),
 				mcp.WithNumber("project_id", mcp.Description("Optional project id to bind this automation to")),
 				mcp.WithBoolean("enabled", mcp.Description("Whether the automation is enabled on creation (default true)")),

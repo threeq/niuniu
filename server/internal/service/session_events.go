@@ -595,7 +595,7 @@ func composeTaskQuestionMessage(task store.Session, question string, options []s
 			fmt.Fprintf(&sb, "%d. %s\n", i+1, opt)
 		}
 	}
-	fmt.Fprintf(&sb, "\n请调用 bot_task_send_message(task_id=%d, kind=\"answer\", text=\"你的回答\") 回答；回答会自动投递回该任务并恢复执行。", task.ID)
+	fmt.Fprintf(&sb, "\n请调用 bot_task_send_message(session_id=%d, kind=\"answer\", text=\"你的回答\") 回答；回答会自动投递回该任务并恢复执行。", task.ID)
 	return sb.String()
 }
 

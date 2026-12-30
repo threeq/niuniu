@@ -864,7 +864,7 @@ func TestIMTransfer_MainConversationCreatedTaskInheritsOriginAndPolicy(t *testin
 	// Task created from an IM-triggered main conversation is marked delegated:
 	// the main conversation (not the subtask) is the only IM speaker.
 	assert.Contains(t, task.Metadata, `"delegated":true`)
-	assert.Contains(t, task.Metadata, `"main_workspace_id":`+bindingItoa(bot.MainSessionID.Int64))
+	assert.Contains(t, task.Metadata, `"main_session_id":`+bindingItoa(bot.MainSessionID.Int64))
 
 	d := e.newDispatcher(t, e.adapter)
 	// Completing the subtask must NOT push a direct task_result to IM; it feeds

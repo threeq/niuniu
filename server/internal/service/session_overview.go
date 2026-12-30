@@ -15,7 +15,7 @@ import (
 // from workspaces table + workspace_costs aggregations + agent_messages
 // aggregations + a "stuck" heuristic.
 type WorkspaceOverviewItem struct {
-	WorkspaceID    int64      `json:"workspace_id"`
+	WorkspaceID    int64      `json:"session_id"`
 	Name           string     `json:"name"`
 	OwnerType      string     `json:"owner_type"`
 	OwnerID        int64      `json:"owner_id"`
@@ -26,18 +26,18 @@ type WorkspaceOverviewItem struct {
 	MessageCount   int64      `json:"message_count"`
 	// Token usage by type (lifetime, from workspace_stats). Cost in $ is no
 	// longer surfaced (we record tokens, not money).
-	UserMessageCount    int64 `json:"user_message_count"`
-	AiMessageCount      int64 `json:"ai_message_count"`
-	InputTokens         int64 `json:"input_tokens"`
-	OutputTokens        int64 `json:"output_tokens"`
-	CacheCreationTokens int64 `json:"cache_creation_tokens"`
-	CacheReadTokens     int64 `json:"cache_read_tokens"`
-	IsStuck             bool  `json:"is_stuck"` // running but no activity for >2h
-	IsArchived     bool       `json:"is_archived"`
-	CreatedBy      *int64     `json:"created_by,omitempty"` // creator user ID, nil if NULL
-	ProjectName    string     `json:"project_name,omitempty"`
-	ChangesCount   int        `json:"changes_count"` // aggregate uncommitted changes across worktrees
-	AheadCount     int        `json:"ahead_count"`   // aggregate commits ahead of base across worktrees
+	UserMessageCount    int64  `json:"user_message_count"`
+	AiMessageCount      int64  `json:"ai_message_count"`
+	InputTokens         int64  `json:"input_tokens"`
+	OutputTokens        int64  `json:"output_tokens"`
+	CacheCreationTokens int64  `json:"cache_creation_tokens"`
+	CacheReadTokens     int64  `json:"cache_read_tokens"`
+	IsStuck             bool   `json:"is_stuck"` // running but no activity for >2h
+	IsArchived          bool   `json:"is_archived"`
+	CreatedBy           *int64 `json:"created_by,omitempty"` // creator user ID, nil if NULL
+	ProjectName         string `json:"project_name,omitempty"`
+	ChangesCount        int    `json:"changes_count"` // aggregate uncommitted changes across worktrees
+	AheadCount          int    `json:"ahead_count"`   // aggregate commits ahead of base across worktrees
 }
 
 // WorkspaceOverviewSummary is the top-card aggregate.
@@ -94,7 +94,7 @@ func (s *SessionService) BuildOverview(ctx context.Context, metas []SessionSideb
 		return WorkspaceOverview{}, err
 	}
 	msgMap := make(map[int64]struct {
-		count int64
+		count  int64
 		lastAt *time.Time
 	}, len(msgRows))
 	for _, r := range msgRows {
@@ -130,13 +130,13 @@ func (s *SessionService) BuildOverview(ctx context.Context, metas []SessionSideb
 			}
 		}
 		item := WorkspaceOverviewItem{
-			WorkspaceID:    ws.ID,
-			Name:           ws.Title,
-			OwnerType:      ws.OwnerType,
-			OwnerID:        ws.OwnerID,
-			Status:         ws.Status,
-			UpdatedAt:      ws.UpdatedAt,
-			LastActivityAt: lastActivity,
+			WorkspaceID:         ws.ID,
+			Name:                ws.Title,
+			OwnerType:           ws.OwnerType,
+			OwnerID:             ws.OwnerID,
+			Status:              ws.Status,
+			UpdatedAt:           ws.UpdatedAt,
+			LastActivityAt:      lastActivity,
 			MessageCount:        msgs.count,
 			UserMessageCount:    st.UserMessageCount,
 			AiMessageCount:      st.AiMessageCount,

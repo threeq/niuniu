@@ -982,7 +982,7 @@ type WorktreeWithWorkspace struct {
 	Branch        string `json:"branch"`
 	IsCurrent     bool   `json:"is_current"`
 	HasChanges    bool   `json:"has_changes"`
-	WorkspaceID   string `json:"workspace_id,omitempty"`
+	WorkspaceID   string `json:"session_id,omitempty"`
 	WorkspacePath string `json:"workspace_path,omitempty"`
 }
 

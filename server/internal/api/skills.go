@@ -2,7 +2,7 @@
 //
 // Routes (wired in server/internal/server/router.go):
 //
-//	GET  /api/skills?workspace_id=   Catalog + install/enable state per agent/scope
+//	GET  /api/skills?session_id=   Catalog + install/enable state per agent/scope
 //	POST /api/skills/install         Global install (store copy / plugin install)
 //	POST /api/skills/enable          Enable at targets (agent x scope)
 //	POST /api/skills/disable         Disable at targets (store/installs kept)
@@ -51,13 +51,13 @@ func (h *SkillsHandler) canAccessWorkspace(c *gin.Context, workspaceID int64) bo
 }
 
 // List returns the skill catalog enriched with install/enable state. An
-// optional workspace_id adds that workspace's scope to the scan.
+// optional session_id adds that workspace's scope to the scan.
 func (h *SkillsHandler) List(c *gin.Context) {
 	var workspaceID int64
-	if raw := c.Query("workspace_id"); raw != "" {
+	if raw := c.Query("session_id"); raw != "" {
 		v, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil {
-			BadRequest(c, "invalid workspace_id")
+			BadRequest(c, "invalid session_id")
 			return
 		}
 		workspaceID = v

@@ -110,7 +110,7 @@ func (h *ScheduleOverviewHandler) WorkspaceOverview(c *gin.Context) {
 	}
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || wsID <= 0 {
-		BadRequest(c, "invalid workspace_id")
+		BadRequest(c, "invalid session_id")
 		return
 	}
 	ctx := c.Request.Context()

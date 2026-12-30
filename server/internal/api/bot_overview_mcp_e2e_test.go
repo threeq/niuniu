@@ -45,10 +45,10 @@ func TestBotOverviewMCP_OneCallSummaryAndProjectProgress(t *testing.T) {
 	assert.Equal(t, "overview-bot", overview.Bot.Name)
 	require.Len(t, overview.Projects, 1)
 	assert.Equal(t, "overview-project", overview.Projects[0].ProjectName)
-	assert.Equal(t, 1, overview.Projects[0].TotalIssues)
-	assert.Equal(t, 1, overview.Projects[0].OpenIssues)
-	require.Len(t, overview.Projects[0].ActiveIssues, 1)
-	assert.Equal(t, "正在开发的任务", overview.Projects[0].ActiveIssues[0].Title)
+	assert.Equal(t, 1, overview.Projects[0].TotalSessions)
+	assert.Equal(t, 1, overview.Projects[0].OpenSessions)
+	require.Len(t, overview.Projects[0].ActiveSessions, 1)
+	assert.Equal(t, "正在开发的任务", overview.Projects[0].ActiveSessions[0].Title)
 
 	w = mcpBotReq(t, h, http.MethodGet,
 		"/mcp/sessions/"+itoa(*bot.MainSessionID)+"/bot/project-progress?project_name="+url.QueryEscape("overview-project")+"&active_limit=5",
@@ -57,7 +57,7 @@ func TestBotOverviewMCP_OneCallSummaryAndProjectProgress(t *testing.T) {
 	var progress service.BotProjectProgress
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &progress))
 	assert.Equal(t, project.ID, progress.ProjectID)
-	assert.Equal(t, 1, progress.TotalIssues)
+	assert.Equal(t, 1, progress.TotalSessions)
 
 	w = mcpBotReq(t, h, http.MethodGet,
 		"/mcp/sessions/"+itoa(*bot.MainSessionID)+"/bot/project-progress?project_name=unknown", token, "")

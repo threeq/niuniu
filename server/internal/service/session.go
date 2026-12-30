@@ -641,14 +641,8 @@ func (s *SessionService) GetWithSidebarMeta(ctx context.Context, id int64) (*Ses
 }
 
 type CreateSessionInput struct {
-	// IssueID is deprecated: the Issue domain was removed in session
-	// unification. Phase 3 rewrites remaining issue-domain callers; until then
-	// a provided IssueID is treated as the project id (legacy staging mapping).
-	IssueID *int64
-	// ProjectID lets callers create a workspace under a project without
-	// linking to a specific issue. Used by scene prefill to look up
-	// project_default_scenes. Ignored when IssueID is set (issue's project
-	// wins).
+	// ProjectID lets callers create a session under a project. Used for
+	// project_default_scenes prefill and bot project ACL.
 	ProjectID *int64
 	// BotID / Kind bind the new session to a Bot (session unification). A
 	// session requires project_id or bot_id; kind=main requires bot_id and no
@@ -851,10 +845,6 @@ func (s *SessionService) Create(ctx context.Context, input CreateSessionInput) (
 	var sessionProjectID sql.NullInt64
 	if input.ProjectID != nil && *input.ProjectID > 0 {
 		sessionProjectID = sql.NullInt64{Int64: *input.ProjectID, Valid: true}
-	} else if input.IssueID != nil && *input.IssueID > 0 {
-		if _, perr := s.q.GetProject(ctx, *input.IssueID); perr == nil {
-			sessionProjectID = sql.NullInt64{Int64: *input.IssueID, Valid: true}
-		}
 	}
 	var sessionBotID sql.NullInt64
 	if input.BotID != nil && *input.BotID > 0 {
@@ -1236,7 +1226,7 @@ func (s *SessionService) Create(ctx context.Context, input CreateSessionInput) (
 			OwnerType:   ws.OwnerType,
 			OwnerID:     ws.OwnerID,
 			WorkspaceID: ws.ID,
-			IssueID:     nullInt64Val(ws.ProjectID),
+			IssueID:     nullInt64Value(ws.ProjectID),
 			SourceRef:   fmt.Sprintf("session_created:%d:%d", ws.ID, time.Now().UnixNano()),
 			Payload:     map[string]any{"session_id": ws.ID},
 		}))
@@ -1834,7 +1824,7 @@ func (s *SessionService) Archive(ctx context.Context, workspaceID int64) error {
 			OwnerType:   ws.OwnerType,
 			OwnerID:     ws.OwnerID,
 			WorkspaceID: workspaceID,
-			IssueID:     nullInt64Val(ws.ProjectID),
+			IssueID:     nullInt64Value(ws.ProjectID),
 			SourceRef:   fmt.Sprintf("session_archived:%d:%d", workspaceID, time.Now().UnixNano()),
 			Payload:     map[string]any{"session_id": workspaceID},
 		}))
@@ -2802,11 +2792,4 @@ func sourceOrUser(src string) string {
 		return SessionSourceUser
 	}
 	return src
-}
-
-// GetWorkspacesByIssue is a Phase-3 legacy shim over project sessions. The
-// Issue domain was removed; callers passing an issue id are rewritten in
-// Phase 3. Returns all sessions bound to the given project.
-func (s *SessionService) GetWorkspacesByIssue(ctx context.Context, issueID int64) ([]store.Session, error) {
-	return s.q.ListSessionsByProject(ctx, issueID)
 }

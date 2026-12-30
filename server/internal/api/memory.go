@@ -50,7 +50,7 @@ type MemoryResponse struct {
 	OwnerType     string  `json:"owner_type"`
 	OwnerID       int64   `json:"owner_id"`
 	ProjectID     *int64  `json:"project_id"`
-	WorkspaceID   *int64  `json:"workspace_id"`
+	WorkspaceID   *int64  `json:"session_id"`
 	MemType       string  `json:"mem_type"`
 	Title         string  `json:"title"`
 	Content       string  `json:"content"`
@@ -275,7 +275,7 @@ func (h *MemoryHandler) resolveListOwner(c *gin.Context, userID int64) (service.
 type createMemoryRequest struct {
 	Owner       *OwnerDTO `json:"owner,omitempty"`
 	ProjectID   *int64    `json:"project_id,omitempty"`
-	WorkspaceID *int64    `json:"workspace_id,omitempty"`
+	WorkspaceID *int64    `json:"session_id,omitempty"`
 	MemType     string    `json:"mem_type"`
 	Title       string    `json:"title" binding:"required"`
 	Content     string    `json:"content"`
@@ -929,7 +929,7 @@ func (h *MemoryHandler) RunMemoryMaintenanceOnce(c *gin.Context) {
 		InternalError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"started": true, "issue_id": res.IssueID})
+	c.JSON(http.StatusOK, gin.H{"started": true, "session_id": res.SessionID})
 }
 
 // ListSweepRuns returns the automatic-sweep execution log for a project.

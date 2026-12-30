@@ -29,8 +29,8 @@ type PermissionHandler struct {
 // is decoded from its JSON column so the frontend does not have to double-parse.
 type permissionRequestDTO struct {
 	ID          int64          `json:"id"`
-	WorkspaceID int64          `json:"workspace_id"`
-	SessionID   string         `json:"session_id"`
+	WorkspaceID int64          `json:"session_id"`
+	SessionID   string         `json:"agent_session_id"`
 	ToolName    string         `json:"tool_name"`
 	ToolInput   map[string]any `json:"tool_input"`
 	RequestedAt int64          `json:"requested_at"`
@@ -41,7 +41,7 @@ type permissionRequestDTO struct {
 // permissionAllowlistDTO is the wire shape for an allowlist entry.
 type permissionAllowlistDTO struct {
 	ID           int64  `json:"id"`
-	WorkspaceID  int64  `json:"workspace_id"`
+	WorkspaceID  int64  `json:"session_id"`
 	ToolName     string `json:"tool_name"`
 	MatcherKind  string `json:"matcher_kind"`
 	MatcherValue string `json:"matcher_value"`
@@ -57,9 +57,9 @@ type decideMatcher struct {
 
 // decideBody is the JSON body for POST /agent-permission-decisions/:requestID.
 type decideBody struct {
-	Decision    string         `json:"decision"`              // "allow" | "deny"
-	Scope       string         `json:"scope"`                 // "once" | "always"
-	Matcher     *decideMatcher `json:"matcher,omitempty"`     // required when scope=always
+	Decision    string         `json:"decision"`          // "allow" | "deny"
+	Scope       string         `json:"scope"`             // "once" | "always"
+	Matcher     *decideMatcher `json:"matcher,omitempty"` // required when scope=always
 	DenyMessage string         `json:"deny_message,omitempty"`
 }
 

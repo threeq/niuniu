@@ -108,7 +108,7 @@ type SavedQueryDTO struct {
 	OwnerType   string         `json:"owner_type"`
 	OwnerID     int64          `json:"owner_id"`
 	SourceID    int64          `json:"source_id"`
-	WorkspaceID *int64         `json:"workspace_id"`
+	WorkspaceID *int64         `json:"session_id"`
 	Name        string         `json:"name"`
 	Operation   map[string]any `json:"operation"`
 	ChartSpec   map[string]any `json:"chart_spec"`
@@ -138,7 +138,7 @@ type PanelDTO struct {
 	GridW              int64          `json:"grid_w"`
 	GridH              int64          `json:"grid_h"`
 	RefreshIntervalSec int64          `json:"refresh_interval_sec"`
-	WorkspaceID        *int64         `json:"workspace_id"`
+	WorkspaceID        *int64         `json:"session_id"`
 	SourceID           int64          `json:"source_id"`
 }
 
@@ -208,14 +208,14 @@ func (s *DashboardService) SaveQuery(ctx context.Context, in SaveQueryInput) (in
 		snapshot = snapJSON
 	}
 	id, err := s.q.CreateSavedQuery(ctx, store.CreateSavedQueryParams{
-		OwnerType:   in.OwnerType,
-		OwnerID:     in.OwnerID,
-		SourceID:    nullInt64FromID(in.SourceID),
-		SessionID:   nullInt64FromID(in.WorkspaceID),
-		Name:        strings.TrimSpace(in.Name),
-		Operation:   opJSON,
-		ChartSpec:   chartJSON,
-		Snapshot:    snapshot,
+		OwnerType: in.OwnerType,
+		OwnerID:   in.OwnerID,
+		SourceID:  nullInt64FromID(in.SourceID),
+		SessionID: nullInt64FromID(in.WorkspaceID),
+		Name:      strings.TrimSpace(in.Name),
+		Operation: opJSON,
+		ChartSpec: chartJSON,
+		Snapshot:  snapshot,
 	})
 	if err != nil {
 		return 0, err
@@ -602,9 +602,9 @@ type WorkspacePanelDTO struct {
 // drawer; empty when the workspace has pinned nothing.
 func (s *DashboardService) ListPanelsForWorkspace(ctx context.Context, workspaceID, userID int64, orgIDs []int64) ([]WorkspacePanelDTO, error) {
 	rows, err := s.q.ListPanelsForWorkspace(ctx, store.ListPanelsForWorkspaceParams{
-		SessionID:   sql.NullInt64{Int64: workspaceID, Valid: true},
-		OwnerID:     userID,
-		OrgIds:      orgIDs,
+		SessionID: sql.NullInt64{Int64: workspaceID, Valid: true},
+		OwnerID:   userID,
+		OrgIds:    orgIDs,
 	})
 	if err != nil {
 		return nil, err

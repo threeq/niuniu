@@ -1999,34 +1999,19 @@ func (s *BotAutomationService) automationEventMeta(ev event.OutputEvent) *event.
 	switch ev.Type {
 	case event.EventWorkspaceCompleted:
 		var payload event.WorkspaceCompletedEvent
-		if json.Unmarshal([]byte(ev.Content), &payload) == nil && (payload.WorkspaceID != 0 || payload.IssueID != 0) {
+		if json.Unmarshal([]byte(ev.Content), &payload) == nil && payload.SessionID != 0 {
 			kind := event.EventWorkspaceCompletedDom
 			if !payload.Success {
 				kind = event.EventWorkspaceFailedDom
 			}
-			wsID := payload.WorkspaceID
+			wsID := payload.SessionID
 			if wsID == 0 {
 				wsID = ev.WorkspaceId
 			}
 			return &event.AutomationEventData{
 				Kind:        kind,
 				WorkspaceID: wsID,
-				IssueID:     payload.IssueID,
-				SourceRef:   fmt.Sprintf("workspace_completed:%d:%d:%d", wsID, payload.IssueID, ev.Ts),
-			}
-		}
-	case event.EventKanbanUpdate:
-		var payload event.KanbanUpdateEvent
-		if json.Unmarshal([]byte(ev.Content), &payload) == nil && (payload.IssueID != 0 || payload.ProjectID != 0) {
-			kind := event.EventIssueMoved
-			if payload.Action != "moved" {
-				kind = event.EventIssueLifecycleChanged
-			}
-			return &event.AutomationEventData{
-				Kind:      kind,
-				ProjectID: payload.ProjectID,
-				IssueID:   payload.IssueID,
-				SourceRef: fmt.Sprintf("kanban:%d:%d:%s:%d", payload.ProjectID, payload.IssueID, payload.Action, ev.Ts),
+				SourceRef:   fmt.Sprintf("workspace_completed:%d:%d", wsID, ev.Ts),
 			}
 		}
 	case event.EventScheduleTrigger:
@@ -2061,28 +2046,14 @@ func (s *BotAutomationService) resolveEventRouting(ctx context.Context, meta *ev
 	owner := OwnerRef{Type: meta.OwnerType, ID: meta.OwnerID}
 	projectID := meta.ProjectID
 	workspaceID := meta.WorkspaceID
-	issueID := meta.IssueID
+	_ = meta.IssueID
 	if workspaceID > 0 {
 		if ws, err := s.q.GetSession(ctx, workspaceID); err == nil {
 			if owner.Type == "" {
 				owner = OwnerRef{Type: ws.OwnerType, ID: ws.OwnerID}
 			}
-			if issueID == 0 && ws.ProjectID.Valid {
-				issueID = ws.ProjectID.Int64
-			}
-		}
-	}
-	if issueID > 0 {
-		if issue, err := s.q.GetIssue(ctx, issueID); err == nil {
-			if col, cerr := s.q.GetColumn(ctx, issue.ColumnID); cerr == nil {
-				if projectID == 0 {
-					projectID = col.ProjectID
-				}
-				if owner.Type == "" {
-					if p, perr := s.q.GetProject(ctx, col.ProjectID); perr == nil {
-						owner = OwnerRef{Type: p.OwnerType, ID: p.OwnerID}
-					}
-				}
+			if projectID == 0 && ws.ProjectID.Valid {
+				projectID = ws.ProjectID.Int64
 			}
 		}
 	}

@@ -115,9 +115,9 @@ func (h *TeamHandler) WriteBlackboard(c *gin.Context) {
 		// so the chat-input badge updates in real-time.
 		if body.Type == "status" && strings.Contains(body.Key, "/current-phase") {
 			h.EventBus.Publish(event.OutputEvent{
-				Type:          event.EventHarnessStatus,
-				WorkspaceId:   wsID,
-				Ts:            time.Now().UnixMilli(),
+				Type:        event.EventHarnessStatus,
+				WorkspaceId: wsID,
+				Ts:          time.Now().UnixMilli(),
 				HarnessStatus: &event.HarnessStatusData{
 					Status: "running",
 					Phase:  body.Key,
@@ -134,7 +134,7 @@ func (h *TeamHandler) WriteBlackboard(c *gin.Context) {
 // the X-Niuniu-Agent HTTP header; the body cannot spoof it.
 func (h *TeamHandler) InboxSend(c *gin.Context) {
 	var req struct {
-		WorkspaceID int64  `json:"workspace_id"`
+		WorkspaceID int64  `json:"session_id"`
 		To          string `json:"to"`
 		Text        string `json:"text"`
 	}
@@ -159,7 +159,7 @@ func (h *TeamHandler) InboxSend(c *gin.Context) {
 // them read on disk.
 func (h *TeamHandler) InboxRead(c *gin.Context) {
 	var req struct {
-		WorkspaceID int64  `json:"workspace_id"`
+		WorkspaceID int64  `json:"session_id"`
 		Agent       string `json:"agent"`
 	}
 	if err := c.BindJSON(&req); err != nil {
@@ -173,4 +173,3 @@ func (h *TeamHandler) InboxRead(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, msgs)
 }
-

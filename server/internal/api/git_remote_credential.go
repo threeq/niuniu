@@ -12,7 +12,8 @@ import (
 
 // GitRemoteCredentialHandler serves /api/me/git-remote-credentials.
 // Spec: docs/superpowers/specs/2026-05-19-per-user-git-identity-design.md
-//   v5 Phase 2 sub-phase A (storage / management).
+//
+//	v5 Phase 2 sub-phase A (storage / management).
 type GitRemoteCredentialHandler struct {
 	svc *service.GitRemoteCredentialService
 }

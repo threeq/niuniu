@@ -82,8 +82,6 @@ type ScheduleOverviewRuntime interface {
 type ScheduleOverviewSystemConfig struct {
 	IntegrationHealthEnabled   bool
 	IntegrationHealthSweepCron string
-	GitHubPollCron             string
-	EmailPollCron              string
 	BotMemoryUpkeepInterval    time.Duration
 }
 
@@ -120,12 +118,12 @@ type ScheduleOverviewItem struct {
 	ActionType    string                       `json:"action_type,omitempty"`
 	ActionSummary string                       `json:"action_summary,omitempty"`
 	ActionKind    string                       `json:"action_kind,omitempty"`
-	WorkspaceID   *int64                       `json:"workspace_id,omitempty"`
+	WorkspaceID   *int64                       `json:"session_id,omitempty"`
 	WorkspaceName string                       `json:"workspace_name,omitempty"`
 	ProjectID     *int64                       `json:"project_id,omitempty"`
 	ProjectName   string                       `json:"project_name,omitempty"`
 	BotID         *int64                       `json:"bot_id,omitempty"`
-	SessionID     string                       `json:"session_id,omitempty"`
+	SessionID     string                       `json:"agent_session_id,omitempty"`
 	Engine        string                       `json:"engine,omitempty"`
 	StoragePath   string                       `json:"storage_path,omitempty"`
 	Capabilities  ScheduleOverviewCapabilities `json:"capabilities"`
@@ -150,7 +148,7 @@ type ScheduleOverview struct {
 	GeneratedAt time.Time               `json:"generated_at"`
 	Scope       string                  `json:"scope"`
 	BotID       *int64                  `json:"bot_id,omitempty"`
-	WorkspaceID *int64                  `json:"workspace_id,omitempty"`
+	WorkspaceID *int64                  `json:"session_id,omitempty"`
 	Stats       ScheduleOverviewStats   `json:"stats"`
 	Groups      []ScheduleOverviewGroup `json:"groups"`
 	Items       []ScheduleOverviewItem  `json:"items"`
@@ -509,8 +507,8 @@ func (s *ScheduleOverviewService) collectBotAutomations(ctx context.Context, own
 				item.ProjectName = p.Name
 			}
 		}
-		if trig.WorkspaceID > 0 {
-			if ws, werr := s.q.GetSession(ctx, trig.WorkspaceID); werr == nil && ws.OwnerType == owner.Type && ws.OwnerID == owner.ID {
+		if trig.SessionID > 0 {
+			if ws, werr := s.q.GetSession(ctx, trig.SessionID); werr == nil && ws.OwnerType == owner.Type && ws.OwnerID == owner.ID {
 				item.WorkspaceID = scheduleInt64Ptr(ws.ID)
 				item.WorkspaceName = ws.Title
 			}
@@ -1578,20 +1576,6 @@ func (s *ScheduleOverviewService) collectProjectSystemItems(ctx context.Context,
 			cron:    strings.TrimSpace(s.system.IntegrationHealthSweepCron),
 			enabled: s.system.IntegrationHealthEnabled,
 			runtime: "health_sweep",
-		},
-		{
-			kind:    "github_poll",
-			name:    "GitHub source poll",
-			cron:    strings.TrimSpace(s.system.GitHubPollCron),
-			enabled: true,
-			runtime: "github_poll",
-		},
-		{
-			kind:    "email_poll",
-			name:    "Email source poll",
-			cron:    strings.TrimSpace(s.system.EmailPollCron),
-			enabled: true,
-			runtime: "email_poll",
 		},
 	}
 	for _, job := range jobs {

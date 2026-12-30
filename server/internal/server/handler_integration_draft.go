@@ -282,7 +282,7 @@ func (s *Server) handleDraftPublish(c *gin.Context, fromAgent bool) {
 		// after a successful provider publish the provider is bound to the
 		// workspace's project (so the agent can call it immediately). The chat
 		// card passes it; the settings panel leaves it zero.
-		WorkspaceID int64  `json:"workspace_id"`
+		WorkspaceID int64  `json:"session_id"`
 		SourceKey   string `json:"source_key"`
 	}
 	_ = c.ShouldBindJSON(&body)

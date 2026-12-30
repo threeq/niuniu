@@ -5,13 +5,15 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 
-	"github.com/niuniu-dev/niuniu/internal/completion"
 	"github.com/niuniu-dev/niuniu/internal/notify"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
+
+// ErrProjectNameExists is returned when a project name is already taken for the
+// same owner.
+var ErrProjectNameExists = errors.New("project name already exists")
 
 type ProjectService struct {
 	q         *store.Queries
@@ -139,16 +141,13 @@ func (s *ProjectService) Create(ctx context.Context, params CreateProjectParams)
 		DefaultCliType: params.DefaultCliType,
 	})
 	if err != nil {
+		if isUniqueViolation(err) {
+			return store.Project{}, fmt.Errorf("%w: %q", ErrProjectNameExists, params.Name)
+		}
 		return project, err
 	}
 	appendResourceAudit(ctx, s.db, nil, params.OwnerType, params.OwnerID, 0, "project.created", "project", project.ID,
 		resourceAuditPayload(params.Name))
-	if err := completion.EnsureProjectDefaults(ctx, s.db, project.ID); err != nil {
-		slog.Warn("seed completion defaults failed", "project_id", project.ID, "error", err)
-	}
-	if err := EnsureIntakeProjectDefaults(ctx, s.db, project.ID); err != nil {
-		slog.Warn("seed intake defaults failed", "project_id", project.ID, "error", err)
-	}
 	if s.notifyHub != nil {
 		s.notifyHub.Broadcast(notify.Notification{Topic: notify.TopicProject, Action: "updated", ID: project.ID})
 	}
@@ -277,22 +276,15 @@ func (s *ProjectService) Delete(ctx context.Context, id int64) error {
 	return nil
 }
 
-// ProjectIssueStats represents issue count per kanban column for a project.
-type ProjectIssueStats struct {
-	ColumnName string
-	Count      int64
-}
-
-// ProjectWsStats represents workspace count per status for a project.
+// ProjectWsStats represents session count per status for a project.
 type ProjectWsStats struct {
 	Status string
 	Count  int64
 }
 
-// ProjectWithStats combines a project with its aggregated stats.
+// ProjectWithStats combines a project with its aggregated session stats.
 type ProjectWithStats struct {
 	Project store.Project
-	Issues  []ProjectIssueStats
 	Ws      []ProjectWsStats
 }
 
@@ -308,10 +300,7 @@ func (s *ProjectService) AttachStats(ctx context.Context, projects []store.Proje
 		return nil, err
 	}
 
-	// Issue stats were removed with the Issue domain (session unification
-	// Phase 1); Phase 3 removes ProjectIssueStats from the DTO.
-
-	// Group workspace stats by project_id
+	// Group session stats by project_id
 	wsMap := make(map[int64][]ProjectWsStats)
 	for _, row := range wsRows {
 		wsMap[row.ProjectID] = append(wsMap[row.ProjectID], ProjectWsStats{
@@ -325,7 +314,6 @@ func (s *ProjectService) AttachStats(ctx context.Context, projects []store.Proje
 	for i, p := range projects {
 		result[i] = ProjectWithStats{
 			Project: p,
-			Issues:  nil,
 			Ws:      wsMap[p.ID],
 		}
 	}

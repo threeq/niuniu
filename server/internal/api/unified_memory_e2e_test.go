@@ -166,7 +166,7 @@ func TestUnifiedMemoryE2E_ThreeSystemsCollaboration(t *testing.T) {
 
 	// Task context sees both Bot long-term memory and project memory store.
 	w = botReq(t, h, http.MethodPost, base+"/context/assemble",
-		`{"surface":"task","task_id":`+itoa(task.ID)+`,"budget_tokens":1600}`)
+		`{"surface":"task","session_id":`+itoa(task.ID)+`,"budget_tokens":1600}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var taskCtx service.AssembledBotContext
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &taskCtx))
@@ -237,7 +237,7 @@ func TestUnifiedMemoryE2E_ThreeSystemsCollaboration(t *testing.T) {
 
 	// Synced native memory is also visible in task context (via project store).
 	w = botReq(t, h, http.MethodPost, base+"/context/assemble",
-		`{"surface":"task","task_id":`+itoa(task.ID)+`,"query":"NATIVE-E2E","budget_tokens":2000}`)
+		`{"surface":"task","session_id":`+itoa(task.ID)+`,"query":"NATIVE-E2E","budget_tokens":2000}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var taskNativeCtx service.AssembledBotContext
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &taskNativeCtx))

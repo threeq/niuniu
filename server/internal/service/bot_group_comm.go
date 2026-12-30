@@ -108,7 +108,7 @@ type BotGroupMessageDelivery struct {
 	BotName     string `json:"bot_name,omitempty"`
 	Status      string `json:"status"`
 	Reason      string `json:"reason,omitempty"`
-	WorkspaceID int64  `json:"workspace_id,omitempty"`
+	WorkspaceID int64  `json:"session_id,omitempty"`
 	Error       string `json:"error,omitempty"`
 	RetryCount  int    `json:"retry_count,omitempty"`
 	LastRetryAt string `json:"last_retry_at,omitempty"`
@@ -331,7 +331,7 @@ func botGroupMetaDeliveryList(raw string) []BotGroupMessageDelivery {
 		BotName     string `json:"bot_name"`
 		Status      string `json:"status"`
 		Reason      string `json:"reason"`
-		WorkspaceID int64  `json:"workspace_id"`
+		WorkspaceID int64  `json:"session_id"`
 		Error       string `json:"error"`
 		RetryCount  int    `json:"retry_count"`
 		LastRetryAt string `json:"last_retry_at"`

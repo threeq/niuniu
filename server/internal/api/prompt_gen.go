@@ -1,11 +1,9 @@
 package api
 
 import (
-	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/niuniu-dev/niuniu/internal/agentproxy"
 	"github.com/niuniu-dev/niuniu/internal/service"
 )
 
@@ -36,64 +34,6 @@ func (h *PromptGenHandler) GeneratePrompt(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, result)
-}
-
-// SuggestColumnOp generates or refines op_instruction + when_to_use for a kanban
-// column via a one-shot Claude CLI subprocess (same auth path as suggest-goal-condition).
-// When current_op_instruction or current_when_to_use are provided, the model
-// improves the existing content rather than generating from scratch.
-func (h *PromptGenHandler) SuggestColumnOp(c *gin.Context) {
-	var req struct {
-		ColumnName           string   `json:"column_name"`
-		GateSpecNames        []string `json:"gate_spec_names"`
-		CurrentOpInstruction string   `json:"current_op_instruction"`
-		CurrentWhenToUse     string   `json:"current_when_to_use"`
-	}
-	if err := c.ShouldBindJSON(&req); err != nil {
-		BadRequest(c, err.Error())
-		return
-	}
-	if req.ColumnName == "" {
-		BadRequest(c, "column_name is required")
-		return
-	}
-
-	if !agentproxy.NiuniuAgentAvailable() {
-		c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
-			"error": gin.H{"code": "CLI_UNAVAILABLE", "message": "niuniu-agent CLI not available"},
-		})
-		return
-	}
-
-	// Resolve the user's Claude account config dir — same pattern as
-	// KanbanHandler.SuggestGoalCondition so both use the same credentials.
-	userID := c.GetInt64("auth_user_id")
-	configDir := ""
-
-	result, err := agentproxy.SuggestColumnOpFields(
-		c.Request.Context(),
-		req.ColumnName,
-		req.GateSpecNames,
-		req.CurrentOpInstruction,
-		req.CurrentWhenToUse,
-		configDir,
-	)
-	if err != nil {
-		if !agentproxy.NiuniuAgentAvailable() {
-			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
-				"error": gin.H{"code": "CLI_UNAVAILABLE", "message": "niuniu-agent CLI not available"},
-			})
-			return
-		}
-		slog.Warn("SuggestColumnOp failed",
-			"user_id", userID, "column", req.ColumnName,
-			"error", err)
-		c.AbortWithStatusJSON(http.StatusBadGateway, gin.H{
-			"error": gin.H{"code": "SUGGEST_FAILED", "message": err.Error()},
-		})
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
 }
 
 // OptimizePrompt improves an existing prompt based on feedback.

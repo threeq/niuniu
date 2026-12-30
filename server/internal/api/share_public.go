@@ -79,7 +79,7 @@ func (h *SharePublicHandler) resolveForPublic(c *gin.Context) (service.ResolvedS
 }
 
 // shareMetaResponse 是 info/unlock 的响应形状。unlocked 告诉前端是否还需要
-// 弹密码框；name/issueTitle 只在已解锁时下发，未解锁时保持空（不给匿名
+// 弹密码框；name 只在已解锁时下发，未解锁时保持空（不给匿名
 // 探测工作空间名的口子）。allowChat 是分享的静态标记（与是否解锁无关——
 // 前端只在解锁后用它渲染输入框）。
 type shareMetaResponse struct {
@@ -88,7 +88,6 @@ type shareMetaResponse struct {
 	Unlocked         bool   `json:"unlocked"`
 	AllowChat        bool   `json:"allowChat"`
 	Name             string `json:"name,omitempty"`
-	IssueTitle       string `json:"issueTitle,omitempty"`
 }
 
 func (h *SharePublicHandler) metaResponse(c *gin.Context, resolved service.ResolvedShare) shareMetaResponse {
@@ -100,7 +99,6 @@ func (h *SharePublicHandler) metaResponse(c *gin.Context, resolved service.Resol
 	}
 	if resp.Unlocked {
 		resp.Name = resolved.WorkspaceName
-		resp.IssueTitle = resolved.IssueTitle
 	}
 	return resp
 }
@@ -162,7 +160,6 @@ func (h *SharePublicHandler) Unlock(c *gin.Context) {
 	meta := h.metaResponse(c, resolved)
 	meta.Unlocked = true
 	meta.Name = resolved.WorkspaceName
-	meta.IssueTitle = resolved.IssueTitle
 	c.JSON(http.StatusOK, meta)
 }
 
@@ -207,23 +204,23 @@ func (h *SharePublicHandler) Messages(c *gin.Context) {
 	case after != "":
 		rows, err = h.q.ListSessionMessagesAfter(ctx, store.ListSessionMessagesAfterParams{
 			SessionID: resolved.WorkspaceID,
-			ID:          after,
-			ID_2:        after,
-			ID_3:        after,
-			Limit:       limit + 1,
+			ID:        after,
+			ID_2:      after,
+			ID_3:      after,
+			Limit:     limit + 1,
 		})
 	case before != "":
 		rows, err = h.q.ListSessionMessagesBefore(ctx, store.ListSessionMessagesBeforeParams{
 			SessionID: resolved.WorkspaceID,
-			ID:          before,
-			ID_2:        before,
-			ID_3:        before,
-			Limit:       limit + 1,
+			ID:        before,
+			ID_2:      before,
+			ID_3:      before,
+			Limit:     limit + 1,
 		})
 	default:
 		rows, err = h.q.ListSessionMessagesLatest(ctx, store.ListSessionMessagesLatestParams{
 			SessionID: resolved.WorkspaceID,
-			Limit:       limit + 1,
+			Limit:     limit + 1,
 		})
 	}
 	if err != nil {

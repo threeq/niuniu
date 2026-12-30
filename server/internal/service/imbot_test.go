@@ -168,10 +168,6 @@ func TestIMBot_WebhookModeRequiresSecret(t *testing.T) {
 	}
 }
 
-
-
-
-
 // A second bot for the same app identity under one owner is rejected: one app =
 // one connection. The fingerprint is derived from the identity fields only.
 func TestIMBot_DuplicateCredentialRejected(t *testing.T) {

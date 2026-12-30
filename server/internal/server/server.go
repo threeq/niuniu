@@ -7,21 +7,18 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"math"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/niuniu-dev/niuniu/internal/agentproxy"
 	"github.com/niuniu-dev/niuniu/internal/api"
-	"github.com/niuniu-dev/niuniu/internal/completion"
 	"github.com/niuniu-dev/niuniu/internal/config"
 	"github.com/niuniu-dev/niuniu/internal/consent"
 	"github.com/niuniu-dev/niuniu/internal/dataconn"
@@ -75,14 +72,9 @@ type Server struct {
 	botObservabilitySvc     *service.BotObservabilityService
 	projectBlueprintSvc     *service.ProjectBlueprintService
 	repositorySvc           *service.RepositoryService
-	issueActivitySvc        *service.IssueActivityService
-	issueChecklistSvc       *service.IssueChecklistService
-	issueCommentSvc         *service.IssueCommentService
-	kanbanSvc               *service.KanbanService
 	memoryMaintBoard        service.MaintBoard
-	epicExecSvc             *service.EpicExecutionService
 	checkpointSvc           *service.CheckpointService
-	sessionSvc            *service.SessionService
+	sessionSvc              *service.SessionService
 	localRunnerSvc          *service.LocalRunnerService
 	worktreeSvc             *service.WorktreeService
 	agentMgr                *service.AgentManager
@@ -119,8 +111,8 @@ type Server struct {
 	mcpRegistry             *service.ClaudeMCPRegistry
 	mcpDetector             *service.WorkspaceMCPDetector
 	teamHandler             *api.TeamHandler
-	sessionMessageSvc     *service.SessionMessageService
-	sessionMessageHandler *api.SessionMessageHandler
+	sessionMessageSvc       *service.SessionMessageService
+	sessionMessageHandler   *api.SessionMessageHandler
 	memorySvc               *service.MemoryService
 	unifiedMemorySvc        *service.UnifiedMemoryService
 	memoryHandler           *api.MemoryHandler
@@ -130,10 +122,6 @@ type Server struct {
 	cleanupHandler          *api.SessionCleanupHandler
 	projectFloorSvc         *service.ProjectFloorService
 	projectFloorHandler     *api.ProjectFloorHandler
-
-	// Intake (任务来源) + Completion (自动完成) contract surface (design §6.9).
-	intakeSvc            *service.IntakeService
-	// Mission control: the two independent metric panels + global intake pause.
 
 	// External credential management (encrypted token storage).
 	intgKeyring          *crypto.Keyring
@@ -212,10 +200,10 @@ type Server struct {
 	botGroupHandler          *api.BotGroupHandler
 	repositoryHandler        *api.RepositoryHandler
 	managedTaskHandler       *api.ManagedTaskHandler
-	sessionHandler         *api.SessionHandler
+	sessionHandler           *api.SessionHandler
 	tokenUsageHandler        *api.TokenUsageHandler
 	providerUsageHandler     *api.ProviderUsageHandler
-	sessionMCPHandler      *api.SessionMCPHandler
+	sessionMCPHandler        *api.SessionMCPHandler
 	localRunnerHandler       *api.LocalRunnerHandler
 	worktreeHandler          *api.WorktreeHandler
 	agentHandler             *api.AgentHandler
@@ -226,12 +214,12 @@ type Server struct {
 	fsHandler                *api.FSHandler
 	agentProxyHandler        *api.AgentProxyHandler
 	slashCommandHandler      *api.SlashCommandHandler
-	sessionOpsHandler      *api.SessionOpsHandler
+	sessionOpsHandler        *api.SessionOpsHandler
 	checkpointHandler        *api.CheckpointHandler
 	videoProjectHandler      *api.VideoProjectHandler
 	agentFileHandler         *api.AgentFileHandler
 	promptGenHandler         *api.PromptGenHandler
-	sessionTaskHandler     *api.SessionTaskHandler
+	sessionTaskHandler       *api.SessionTaskHandler
 	pinnedMessageHandler     *api.PinnedMessageHandler
 	quickActionHandler       *api.QuickActionHandler
 	queueHandler             *api.QueueHandler
@@ -264,7 +252,7 @@ type Server struct {
 	serverSettingsSvc        *service.ServerSettingsService
 	adminSettingsHandler     *api.AdminSettingsHandler
 	workspaceShareSvc        *service.SessionShareService
-	sessionShareHandler    *api.SessionShareHandler
+	sessionShareHandler      *api.SessionShareHandler
 	sharePublicHandler       *api.SharePublicHandler
 	licenseSvc               license.Gate
 	licenseHandler           *api.LicenseHandler
@@ -301,8 +289,6 @@ type Server struct {
 	askUserService    *service.AskUserService
 	mcpAskUserHandler *api.MCPAskUserHandler
 	askUserHandler    *api.AskUserHandler
-
-	labelSvc     *service.LabelService
 }
 
 // startApprovalEscalator runs the integration-approval timeout escalation loop.
@@ -449,21 +435,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	}
 	store.Migrate(db)
 
-	// Projects created before completion policy existed get their
-	// completion_settings row + built-in profiles here. Gated on "no settings
-	// row" so a project whose profiles the user edited/deleted is not re-seeded
-	// on every boot. Best-effort: the resolver falls back to schema defaults.
-	if err := completion.BackfillProjectDefaults(context.Background(), store.Wrap(db)); err != nil {
-		slog.Warn("completion: backfill project defaults failed", "error", err)
-	}
-
-	// Projects created before intake settings existed need explicit rows: the
-	// settings UI renders the schema default (observe) for a missing row, but
-	// the intake policy loader fails closed to off.
-	if err := service.BackfillIntakeProjectDefaults(context.Background(), store.Wrap(db)); err != nil {
-		slog.Warn("intake: backfill project defaults failed", "error", err)
-	}
-
 	authz := service.NewAuthz(s.queries, db)
 	s.authzSvc = authz
 	s.mcpSessions = service.NewMCPSessionService(s.queries)
@@ -562,10 +533,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	}()
 	s.botMemoryLayersSvc = service.NewBotMemoryLayersService(s.queries, db, s.botMemorySvc)
 	s.repositorySvc = service.NewRepositoryService(s.queries, db, authz, s.cfg.DataDir)
-	s.issueActivitySvc = service.NewIssueActivityService(s.queries)
-	s.issueChecklistSvc = service.NewIssueChecklistService(s.queries)
-	s.issueCommentSvc = service.NewIssueCommentService(s.queries)
-	s.kanbanSvc = service.NewKanbanService(db, s.queries, s.issueActivitySvc, s.eventBus, s.notifyHub)
 	s.sessionSvc = service.NewSessionService(s.queries, db, &s.cfg.Workspace, s.cfg.DataDir, s.notifyHub, authz)
 	s.botSvc.SetWorkspaceService(s.sessionSvc)
 	s.botSvc.SetDataDir(s.cfg.DataDir)
@@ -834,7 +801,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	})
 
 	// Initialize handlers
-	s.projectHandler = api.NewProjectHandler(s.projectSvc, s.kanbanSvc, s.projectBlueprintSvc, authz)
+	s.projectHandler = api.NewProjectHandler(s.projectSvc, s.projectBlueprintSvc, authz)
 	s.projectHandler.DB = db
 	s.botHandler = api.NewBotHandler(s.botSvc, authz)
 	s.botHandler.DB = db
@@ -860,23 +827,12 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.repositoryHandler = api.NewRepositoryHandler(s.repositorySvc)
 	s.repositoryHandler.Authz = authz
 	s.repositoryHandler.DB = db
-	execEventSvc := service.NewExecEventService(db)
-	// Per-issue execution timeline recorder (spec §23.7). Shared across the floor
-	// gate, advance/abandon path, ask_user, and the timeline read endpoint below.
-	// Issue deletion also tears down its workspace(s) with the same
-	// uncommitted-changes guard as DELETE /workspaces/:id.
-
 	// Managed-task handler (定时任务): backs the create_managed_task MCP tool —
-	// provisions a recurring no-repo workspace + cron schedule over the existing
-	// kanban/workspace services.
-	s.managedTaskHandler = api.NewManagedTaskHandler(s.kanbanSvc, s.sessionSvc, s.projectSvc, authz, s.queries, s.projectBlueprintSvc)
+	// provisions a recurring no-repo session + cron schedule over the session
+	// services.
+	s.managedTaskHandler = api.NewManagedTaskHandler(s.sessionSvc, s.projectSvc, authz, s.queries, s.projectBlueprintSvc)
 
-	// Label service + handler (Task 10) and issue subresource handler (Task 12).
-	// LabelService takes the raw *sql.DB (it wraps once internally); the issue
-	// handler shares the kanban service for SetAssignees/SetLabels.
 	s.sessionHandler = api.NewSessionHandler(s.sessionSvc)
-	// Direct workspace creation auto-creates the backing issue in the
-	// selected project — a workspace is never issue-less.
 	s.sessionHandler.Bots = s.botSvc
 	s.tokenUsageHandler = &api.TokenUsageHandler{
 		Svc:   service.NewTokenUsageService(s.queries),
@@ -1095,8 +1051,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.checkpointSvc = service.NewCheckpointService(store.Wrap(db), s.queries)
 
 	// Workspace operations service and handler
-	sessionOpsSvc := service.NewSessionOpsService(s.queries, s.sessionSvc, s.kanbanSvc, s.eventBus)
-	sessionOpsSvc.SetExecEventService(execEventSvc)
+	sessionOpsSvc := service.NewSessionOpsService(s.queries, s.sessionSvc, s.eventBus)
 	sessionOpsSvc.SetCheckpointService(s.checkpointSvc)
 	sessionOpsSvc.SetGitIdentityService(s.gitIdentitySvc)
 	// Completed workspaces addressed by a peer agent are restarted in place
@@ -1105,86 +1060,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.sessionOpsHandler = api.NewSessionOpsHandler(sessionOpsSvc, s.sessionSvc)
 	s.sessionOpsHandler.Authz = authz
 
-	// Executable Epic execution engine (E4, mode A, event-driven). Subscribes
-	// to workspace_completed events to advance waves. WorkspaceCreator is the
-	// real SessionService.
-	s.epicExecSvc = service.NewEpicExecutionService(db, s.queries, s.kanbanSvc, s.sessionSvc, s.eventBus)
-	// Wire the agent proxy so each dispatched child workspace is kicked off with
-	// the child issue's title + description (agent starts working autonomously).
-	s.epicExecSvc.SetAgentProxy(service.NewProxyShim(s.agentProxy))
-	// Wire the completer so an Epic-managed workspace whose agent finishes
-	// (terminal autohost done) is auto-marked done and the epic advances.
-	s.epicExecSvc.SetCompleter(sessionOpsSvc)
-	// Wire the merger so a completed CHILD workspace's worktree(s) are committed
-	// and merged into the epic feature branch (epic/<id>) before the child is
-	// marked done, so later waves build on the integrated result.
-	s.epicExecSvc.SetMerger(sessionOpsSvc)
-	// Wire the review confirmer (spec §22.7/§23.1): an epic's review finishing asks the
-	// user for one confirmation (产出 vs goal_condition 对账) before finalizing; only
-	// the epic is gated — children silently complete and roll up to this review.
-	s.epicExecSvc.SetReviewConfirmer(&epicReviewConfirmer{askUser: s.askUserService})
-	// Auto-link any newly created workspace by its issue type (Epic -> orchestration
-	// workspace; child -> kicked off). Triggered for both manual and automatic
-	// creation since both go through SessionService.Create.
-	s.sessionSvc.SetWorkspaceCreatedHook(s.epicExecSvc.OnWorkspaceCreated)
-	// Epic 统一分支收口 (spec 2026-09-28 §2b): creations for epic-managed issues
-	// (the epic itself or a child of one) delegate to the engine's
-	// createWorkspaceForIssue so branches are always derived from epic/<id>
-	// (client-selected branches ignored) and the scenario-b cascade (child
-	// creation brings up the parent control workspace) runs. Both HTTP create
-	// paths — POST /workspaces and POST /issues/{id}/workspace — converge on
-	// SessionService.Create, where the interception lives.
-	// Wire the goal_condition suggester so ensureWorkspace can infer a goal for a
-	// brand-new standalone workspace (advance_issue into an `instruct` column),
-	// reusing the haiku suggest chain the AI-suggest endpoint uses.
-	s.epicExecSvc.SetGoalSuggester(goalConditionSuggester{})
-	// Routing livelock caps for advance_issue (spec §23.2): per-issue total-step and
-	// per-column re-entry limits, overridable via env (default otherwise).
-	s.epicExecSvc.SetRoutingLimitsFromEnv()
-	// Execution-timeline recording (spec §23.7) for advance/abandon/terminal moves,
-	// and the ask_user waiting-user-input projection (spec §19): the ask_user service
-	// flips the linked issue's exec_status through the epic engine.
-	s.epicExecSvc.SetExecEventService(execEventSvc)
-	// Autohost 安全网: snapshot the worktree baseline when an issue enters the
-	// implement column (advance_issue instruct branch).
-	s.epicExecSvc.SetCheckpointService(s.checkpointSvc)
-	s.askUserService.SetExecEventService(execEventSvc)
-	s.askUserService.SetIssueExecProjector(s.epicExecSvc.ProjectIssueExecForWorkspace)
-	// Orchestration cost guardrails (spec 2026-06-06 section 16): bound fan-out,
-	// per-owner concurrent workspaces (queue over the cap), and per-chain cost.
-	// The guard drains its queue back through the engine (StartQueuedWorkspace),
-	// so wire the engine as the guard's starter and the guard onto the engine.
-	orchGuard := service.NewOrchestrationGuard(s.queries, service.OrchestrationLimits{
-		MaxBatchIssues:          s.cfg.Orchestration.MaxBatchIssues,
-		MaxConcurrentWorkspaces: s.cfg.Orchestration.MaxConcurrentWorkspaces,
-		ChainCostBudgetUSD:      s.cfg.Orchestration.ChainCostBudgetUSD,
-		ChainCostWarnRatio:      s.cfg.Orchestration.ChainCostWarnRatio,
-	})
-	// Runtime-tunable limits (spec 2026-06-08): config values become the seeded
-	// defaults; the server_settings store is the live source thereafter, so the
-	// settings page can change limits without a restart.
-	defBudget := int(s.cfg.Orchestration.ChainCostBudgetUSD)
-	defWarnPct := int(math.Round(s.cfg.Orchestration.ChainCostWarnRatio * 100))
-	orchSettings := service.NewOrchestrationSettings(
-		s.serverSettingsSvc, defBudget,
-		s.cfg.Orchestration.MaxConcurrentWorkspaces,
-		s.cfg.Orchestration.MaxBatchIssues, defWarnPct,
-	)
-	seedCtx := context.Background()
-	_ = s.serverSettingsSvc.SeedIfAbsent(seedCtx, service.KeyOrchBudgetUSD, strconv.Itoa(defBudget))
-	_ = s.serverSettingsSvc.SeedIfAbsent(seedCtx, service.KeyOrchMaxConcurrent, strconv.Itoa(s.cfg.Orchestration.MaxConcurrentWorkspaces))
-	_ = s.serverSettingsSvc.SeedIfAbsent(seedCtx, service.KeyOrchWarnPct, strconv.Itoa(defWarnPct))
-	orchGuard.SetSettings(orchSettings)
-	orchGuard.SetStarter(s.epicExecSvc)
-	// Safety-net drain: completion events start queued workspaces immediately,
-	// but an entry enqueued when nothing was left to complete (all agents
-	// already finished) had no later event to revisit it and stayed queued
-	// forever. The sweep re-checks every owner on an interval.
-	orchGuard.StartQueueSweeper(context.Background(), service.DefaultQueueSweepInterval)
-	s.epicExecSvc.SetGuard(orchGuard)
-	s.epicExecSvc.Start()
 	// Autohost 安全网: checkpoint timeline / diff / revert handler (REST + MCP).
-	s.checkpointHandler = api.NewCheckpointHandler(s.checkpointSvc, s.kanbanSvc, s.queries)
+	s.checkpointHandler = api.NewCheckpointHandler(s.checkpointSvc, s.queries)
 	s.checkpointHandler.Authz = authz
 	// 视频创作 P3: video-product thin API over <ws>/video-project/ (plan §4).
 	// Dispatch reuses the epic engine's RequestChanges service path, so the
@@ -1192,10 +1069,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	videoProjectSvc := service.NewVideoProjectService(s.queries, s.cfg.DataDir)
 	s.videoProjectHandler = api.NewVideoProjectHandler(videoProjectSvc)
 	s.videoProjectHandler.Authz = authz
-	// 建 issue 即起编排 (spec §13 stage 8): the creator path (CreateIssue) auto-starts
-	// orchestration when a card lands directly in an `instruct` column. epicExecSvc is
-	// fully wired by here (Start() called above).
-
 	// Slash command service and handler
 	slashCommandSvc := service.NewSlashCommandService(&s.cfg.Agent)
 	s.slashCommandHandler = api.NewSlashCommandHandler(slashCommandSvc, authz)
@@ -1385,7 +1258,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 
 	// GateSpecExecutor adapter: wraps harness.CheckRunner so the column-native
 	// gates (exit gate / floor gate) can call the existing spec infrastructure.
-	gateExec := service.NewCheckRunnerExec(s.harnessSvc.CheckRunner(), s.queries)
+	gateExec := service.NewCheckRunnerExec(s.harnessSvc.CheckRunner())
 
 	// Column-native floor gate (stage 4, spec §22): run the project's
 	// applicability='always' specs at the single completion choke point
@@ -1398,33 +1271,10 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	sessionOpsSvc.SetFloorGateDeps(db, gateExec, nil, 0)
 	sessionOpsSvc.RecoverFloorGates(context.Background())
 
-	// RunService: the column-move main road (spec §4.2). Event bus is the
-	// project's hub so board moves emit via SSE for the SPA.
-	runSvc := service.NewRunService(db, s.queries, s.eventBus)
-
-	// Wire RunService into KanbanService so MoveIssue delegates to
-	// MoveIssueRunAware (the keystone column-move path).
-	s.kanbanSvc.WithRunService(runSvc)
-	// Wire epicExecSvc as the drag-into-instruct dispatcher: a human drag that
-	// lands an issue in an instruct-primitive column auto-starts the workspace
-	// and sends the column instruction (spec §3/§6 stage 3).
-	runSvc.WithInstructDispatcher(s.epicExecSvc)
-	// Wire the column-native exit gate: leaving a column that binds if_routed gate
-	// specs runs them against the issue's workspace (issue-bound, reuses floor_gate).
-	runSvc.WithExitGateDispatcher(sessionOpsSvc)
-	// Wire the issue-activity recorder so every cross-column move (human drag or
-	// AI advance_issue / abandon_issue) lands a "moved" entry on the issue timeline.
-	runSvc.WithActivityService(s.issueActivitySvc)
-
 	// Automatic project-memory maintenance: an hourly scheduler runs, per project
-	// whose schedule is due, an agent task that creates a "记忆库整理" issue, moves it
-	// into the project's executor column (auto-running a workspace that fixes the
-	// memory library via niuniu-mcp), then logs the run and cleans up. The feature
-	// is OFF by default (empty projects.memory_sweep_cron); users opt in per project
-	// or trigger a single run from project settings. Wired here so the board's
-	// run-aware MoveIssue (set just above) is in place. Repo-less projects are
-	// skipped (memory_orchestrator.go).
-	s.memoryMaintBoard = service.NewMemoryMaintBoard(s.kanbanSvc, s.sessionSvc, s.queries, s.epicExecSvc)
+	// whose schedule is due, a maintenance session whose agent fixes the memory
+	// library via niuniu-mcp. OFF by default (empty projects.memory_sweep_cron).
+	s.memoryMaintBoard = service.NewMemoryMaintBoard(s.sessionSvc, s.queries, s.agentProxy)
 	s.memorySvc.StartMemoryMaintenanceScheduler(context.Background(), s.memoryMaintBoard)
 	s.memoryHandler.WithMaintBoard(s.memoryMaintBoard) // enables the manual "run once" trigger
 
@@ -1462,7 +1312,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 
 	// Admin settings handler (Phase 2). Exposes the whitelisted admin-tunable
 	// server settings keys (orchestration guardrails, etc.).
-	s.adminSettingsHandler = api.NewAdminSettingsHandler(s.serverSettingsSvc, orchGuard)
+	s.adminSettingsHandler = api.NewAdminSettingsHandler(s.serverSettingsSvc)
 	s.licenseHandler = api.NewLicenseHandler(s.licenseSvc)
 	s.consentHandler = api.NewConsentHandler(s.consentSvc)
 
@@ -1538,8 +1388,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.scheduleOverviewSvc.SetSystemConfig(service.ScheduleOverviewSystemConfig{
 		IntegrationHealthEnabled:   s.cfg.IntegrationHealth.Enabled,
 		IntegrationHealthSweepCron: s.cfg.IntegrationHealth.SweepCron,
-		GitHubPollCron:             s.cfg.Intake.GitHubPollCron,
-		EmailPollCron:              s.cfg.Intake.EmailPollCron,
 		BotMemoryUpkeepInterval:    service.DefaultBotMemoryUpkeepInterval,
 	})
 	s.scheduleOverviewHandler = api.NewScheduleOverviewHandler(s.scheduleOverviewSvc, s.queries, authz, db)
@@ -1577,10 +1425,10 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 		}
 		minPos, _ := s.queries.GetMinSessionQueuePosition(ctx, workspaceID)
 		_, err = s.queries.CreateSessionSessionQueueItem(ctx, store.CreateSessionSessionQueueItemParams{
-			SessionID:   workspaceID,
-			Content:     msg.Content,
-			Position:    minPos - 1000,
-			Source:      "retry",
+			SessionID: workspaceID,
+			Content:   msg.Content,
+			Position:  minPos - 1000,
+			Source:    "retry",
 		})
 		if err != nil {
 			slog.Error("rollback: create queue item", "error", err, "workspaceID", workspaceID)
@@ -1864,7 +1712,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botHandler.IM = s.imbotSvc
 	s.botSvc.SetTaskNotifier(s.imbotSvc)
 	s.botAutomationSvc.SetIMDeliverer(s.imbotSvc)
-	// Rollback switch for the per-chat agent_mode → intake_mode migration (§7.1).
 	// Health alerts now reach both channels: station-in hub + IM Bot (#744).
 	s.integrationHealthSvc.SetNotifier(&integrationHealthNotifier{hub: s.notifyHub, imbotSvc: s.imbotSvc})
 	// Egress data-governance alerts (#747) use the same two channels. The
@@ -2007,9 +1854,6 @@ func (s *Server) Shutdown() {
 	if s.imbotConnMgr != nil {
 		s.imbotConnMgr.Stop()
 	}
-	if s.epicExecSvc != nil {
-		s.epicExecSvc.Stop()
-	}
 	if s.eventBus != nil {
 		s.eventBus.Close()
 	}
@@ -2055,25 +1899,4 @@ func (s *Server) AgentProxy() *agentproxy.AgentProxy { return s.agentProxy }
 
 func (s *Server) Engine() *gin.Engine {
 	return s.engine
-}
-
-// goalConditionSuggester adapts the Claude-account-resolved haiku suggest chain to
-// service.GoalConditionSuggester (used by ensureWorkspace, AI-native board stage 3).
-// It resolves the caller's CLAUDE_CONFIG_DIR so the inference subprocess inherits
-// the same auth niuniu's workspace agents use — the same path as the AI-suggest
-// REST endpoint (api/kanban.go SuggestGoalCondition).
-type goalConditionSuggester struct{}
-
-func (g goalConditionSuggester) Suggest(ctx context.Context, userID int64, title, description string) (string, error) {
-	_ = userID
-	return agentproxy.SuggestGoalCondition(ctx, title, description, "")
-}
-
-func (g goalConditionSuggester) Classify(ctx context.Context, userID int64, title, description string) (*service.GoalAssessment, error) {
-	_ = userID
-	a, err := agentproxy.ClassifyIssueForKickoff(ctx, title, description, "")
-	if err != nil {
-		return nil, err
-	}
-	return &service.GoalAssessment{Actionable: a.Actionable, Reason: a.Reason, GoalCondition: a.GoalCondition}, nil
 }

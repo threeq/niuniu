@@ -1614,9 +1614,9 @@ func (e *wfExec) deliverLegacySkill(rendered string) (map[string]any, error) {
 		return nil, err
 	}
 	out := map[string]any{
-		"main_workspace_id": wsID,
-		"queued":            queued,
-		"message_bytes":     len(rendered),
+		"main_session_id": wsID,
+		"queued":          queued,
+		"message_bytes":   len(rendered),
 	}
 	if queueID > 0 {
 		out["queue_id"] = queueID
@@ -1667,8 +1667,8 @@ func (e *wfExec) attachAutomationRunDetails(runStatus, errMsg, hint string, extr
 		if v, ok := state["rendered"].(string); ok && v != "" {
 			details["message_preview"] = truncateAutomationText(v, 2000)
 		}
-		if v, ok := state["main_workspace_id"]; ok {
-			details["main_workspace_id"] = v
+		if v, ok := state["main_session_id"]; ok {
+			details["main_session_id"] = v
 		}
 		if v, ok := state["queued"]; ok {
 			details["queued"] = v
@@ -1959,7 +1959,7 @@ func (s *BotAutomationService) executeCallSkillAction(
 		details["rendered"] = truncateAutomationText(v, 4000)
 		details["message_preview"] = truncateAutomationText(v, 2000)
 	}
-	for _, k := range []string{"main_workspace_id", "queued", "message_bytes", "queue_id"} {
+	for _, k := range []string{"main_session_id", "queued", "message_bytes", "queue_id"} {
 		if v, ok := stateAfter[k]; ok {
 			details[k] = v
 		}
