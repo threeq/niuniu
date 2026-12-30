@@ -123,7 +123,7 @@ function toWorkspaceSchedule(item: ScheduleOverviewItem): WorkspaceSchedule {
   const isOnce = item.schedule_kind === 'once';
   return {
     id: Number(item.source_id),
-    workspace_id: item.workspace_id ?? 0,
+    session_id: item.session_id ?? 0,
     name: item.name,
     default_message: item.description ?? '',
     schedule_type: isOnce ? 'once' : 'cron',
@@ -181,7 +181,7 @@ function WorkspaceScheduleActions({
   onHistory: () => void;
 }) {
   const { t } = useTranslation('schedules');
-  const workspaceId = item.workspace_id ?? 0;
+  const workspaceId = item.session_id ?? 0;
   const { toggle, trigger, remove } = useScheduleMutations(workspaceId);
   const scheduleId = Number(item.source_id);
   if (workspaceId <= 0 || !Number.isFinite(scheduleId)) return null;
@@ -484,7 +484,7 @@ function ScheduleItemCard({
   const isWorkspaceManaged =
     !item.capabilities.read_only &&
     item.capabilities.manageable_by === 'workspace' &&
-    item.workspace_id != null;
+    item.session_id != null;
   const isBotManaged =
     !item.capabilities.read_only &&
     item.capabilities.manageable_by === 'bot' &&
@@ -583,16 +583,16 @@ function ScheduleItemCard({
         )}
       </div>
 
-      {(item.workspace_id != null ||
+      {(item.session_id != null ||
         item.project_id != null ||
         item.engine ||
         item.session_id ||
         item.storage_path) && (
         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
-          {item.workspace_id != null && (
+          {item.session_id != null && (
             <span>
               {t('overview.fields.workspace')}:{' '}
-              {item.workspace_name || `#${item.workspace_id}`}
+              {item.workspace_name || `#${item.session_id}`}
             </span>
           )}
           {item.project_id != null && (
@@ -605,10 +605,10 @@ function ScheduleItemCard({
               {t('overview.fields.engine')}: {item.engine}
             </span>
           )}
-          {item.session_id && (
+          {item.agent_session_id && (
             <span>
               {t('overview.fields.session')}:{' '}
-              <span className="font-mono">{item.session_id}</span>
+              <span className="font-mono">{item.agent_session_id}</span>
             </span>
           )}
           {item.storage_path && (
@@ -633,11 +633,11 @@ function ScheduleItemCard({
         <BotAutomationRunsList botId={botId} automationId={Number(item.source_id)} />
       )}
 
-      {editOpen && isWorkspaceManaged && item.workspace_id != null && (
+      {editOpen && isWorkspaceManaged && item.session_id != null && (
         <ScheduleFormDialog
           open
           onOpenChange={setEditOpen}
-          workspaceId={item.workspace_id}
+          workspaceId={item.session_id}
           schedule={toWorkspaceSchedule(item)}
         />
       )}

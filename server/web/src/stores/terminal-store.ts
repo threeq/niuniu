@@ -41,7 +41,7 @@ export const useTerminalStore = create<TerminalState>((set, get) => ({
     // Use relative URL so Vite proxy handles it (proxy requires relative path, not absolute ws://)
     const token = getAccessToken();
     const tokenParam = token ? `?token=${encodeURIComponent(token)}` : '';
-    const wsUrl = `/ws/workspaces/${workspaceId}/terminal${tokenParam}`;
+    const wsUrl = `/ws/sessions/${workspaceId}/terminal${tokenParam}`;
 
     const ws = new WebSocket(wsUrl);
     ws.binaryType = 'arraybuffer';

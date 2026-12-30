@@ -8,7 +8,7 @@ import { useThemeStore } from '@/stores/theme-store';
 import { IME_BRAND_FOCUS_ID } from '@/lib/ime-caret-fix';
 
 const routerState = vi.hoisted(() => ({
-  pathname: '/workspaces',
+  pathname: '/sessions',
   navigate: vi.fn(),
 }));
 
@@ -33,27 +33,20 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 const mockState = vi.hoisted(() => ({
-  workspaces: [] as Array<{ id: number; status: string }>,
+  sessions: [] as Array<{ id: number; status: string }>,
   dashboards: [] as Array<{ id: number; name: string }>,
-  intakePending: 0,
   pendingPermTotal: 0,
 }));
 
-vi.mock('@/lib/hooks/use-workspaces', () => ({
-  useWorkspaces: () => ({ workspaces: mockState.workspaces }),
+vi.mock('@/lib/hooks/use-sessions', () => ({
+  useSessions: () => ({ sessions: mockState.sessions }),
 }));
 
 const listDashboards = vi.hoisted(() =>
   vi.fn(() => Promise.resolve(mockState.dashboards)),
 );
-const pendingCount = vi.hoisted(() => vi.fn(() => Promise.resolve(mockState.intakePending)));
-
 vi.mock('@/lib/dashboards-api', () => ({
   listDashboards,
-}));
-
-vi.mock('@/lib/intake-api', () => ({
-  intakeApi: { pendingCount },
 }));
 
 vi.mock('@/stores/notification-ws-store', () => ({
@@ -74,7 +67,6 @@ function renderRail() {
 async function settleQueries() {
   await waitFor(() => {
     expect(listDashboards).toHaveBeenCalled();
-    expect(pendingCount).toHaveBeenCalled();
   });
   await act(async () => {
     await new Promise((r) => setTimeout(r, 0));
@@ -82,14 +74,12 @@ async function settleQueries() {
 }
 
 beforeEach(() => {
-  routerState.pathname = '/workspaces';
+  routerState.pathname = '/sessions';
   routerState.navigate.mockReset();
-  mockState.workspaces = [];
+  mockState.sessions = [];
   mockState.dashboards = [];
-  mockState.intakePending = 0;
   mockState.pendingPermTotal = 0;
   listDashboards.mockClear();
-  pendingCount.mockClear();
   useAuthStore.setState({
     accessToken: null,
     refreshToken: null,
@@ -119,7 +109,7 @@ describe('<GlobalRail />', () => {
     await settleQueries();
 
     const logoLink = screen.getByRole('link', { name: '牛牛首页' });
-    expect(logoLink).toHaveAttribute('href', '/workspaces');
+    expect(logoLink).toHaveAttribute('href', '/sessions');
 
     const brand = document.getElementById(IME_BRAND_FOCUS_ID);
     expect(brand).not.toBeNull();
@@ -133,7 +123,7 @@ describe('<GlobalRail />', () => {
     await settleQueries();
 
     for (const [name, href] of [
-      ['会话', '/workspaces'],
+      ['会话', '/sessions'],
       ['项目', '/projects'],
       ['仓库', '/repositories'],
       ['知识库', '/knowledge-bases'],
@@ -195,27 +185,26 @@ describe('<GlobalRail />', () => {
     expect(link).toHaveAttribute('href', '/dashboards');
   });
 
-  it('shows the intake entry only while there are pending suggestions', async () => {
+  it('no longer exposes an intake entry', async () => {
     renderRail();
     await settleQueries();
     expect(screen.queryByRole('link', { name: /任务建议/ })).toBeNull();
+    expect(screen.queryByTestId('rail-intake-count')).toBeNull();
   });
 
-  it('shows active / permission badges and intake count with full tooltip meaning', async () => {
-    mockState.workspaces = [
+  it('shows active / permission badges with full tooltip meaning', async () => {
+    mockState.sessions = [
       { id: 1, status: 'running' },
       { id: 2, status: 'attention' },
       { id: 3, status: 'done' },
     ];
     mockState.pendingPermTotal = 2;
-    mockState.intakePending = 3;
     const user = userEvent.setup();
     renderRail();
     await settleQueries();
 
     expect(screen.getByTestId('rail-workspaces-count')).toHaveTextContent('2');
     expect(screen.getByTestId('rail-permission-pending')).toHaveTextContent('2');
-    expect(screen.getByTestId('rail-intake-count')).toHaveTextContent('3');
 
     const workspaces = screen.getByRole('link', {
       name: '会话（2 个进行中，2 个待审批）',
@@ -225,9 +214,6 @@ describe('<GlobalRail />', () => {
       '会话（2 个进行中，2 个待审批）',
     );
     await user.unhover(workspaces);
-
-    const intake = screen.getByRole('link', { name: '任务建议（3 条待确认）' });
-    expect(intake).toHaveAttribute('href', '/intake');
   });
 
   it('keeps schedules, theme and settings reachable from the bottom section', async () => {

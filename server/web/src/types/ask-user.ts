@@ -34,8 +34,8 @@ export interface AskUserQuestion {
 
 export interface AskUserRequest {
   id: number;
-  workspace_id: number;
-  session_id: string;
+  session_id: number;
+  agent_session_id: string;
   questions: AskUserQuestion[];
   /** unix milliseconds (number), not ISO string */
   requested_at: number;

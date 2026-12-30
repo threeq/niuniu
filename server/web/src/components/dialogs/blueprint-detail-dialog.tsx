@@ -16,7 +16,7 @@ interface Props {
   blueprintId: number | null;
 }
 
-/** Read-only view of a template's columns + scenes. */
+/** Read-only view of a template's default scenes. */
 export function BlueprintDetailDialog({ open, onOpenChange, blueprintId }: Props) {
   const { t } = useTranslation('projects');
   const { data, isLoading } = useQuery({
@@ -42,36 +42,6 @@ export function BlueprintDetailDialog({ open, onOpenChange, blueprintId }: Props
           <p className="text-sm text-muted-foreground py-4 text-center">{t('tabs.settings.templates.loading')}</p>
         ) : (
           <div className="space-y-4 py-2">
-            <div>
-              <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
-                {t('tabs.settings.templates.detail.columns', { count: data.columns.length })}
-              </h4>
-              <div className="overflow-hidden rounded-md border border-warm-border">
-                <table className="w-full text-sm">
-                  <thead className="bg-warm-muted text-warm-text-muted">
-                    <tr>
-                      <th className="text-left font-medium px-3 py-1.5">{t('tabs.settings.templates.detail.colName')}</th>
-                      <th className="text-left font-medium px-3 py-1.5">{t('tabs.settings.columns.opPrimitive')}</th>
-                      <th className="text-left font-medium px-3 py-1.5">{t('tabs.settings.columns.whenToUse')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.columns.map((c, i) => (
-                      <tr key={i} className="border-t border-warm-border align-top">
-                        <td className="px-3 py-1.5 font-medium">{c.name}</td>
-                        <td className="px-3 py-1.5">
-                          <Badge variant="outline" className="font-normal">
-                            {t(`tabs.settings.columns.opPrimitiveOption.${c.op_primitive}`)}
-                          </Badge>
-                        </td>
-                        <td className="px-3 py-1.5 text-muted-foreground">{c.when_to_use || '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
             <div>
               <h4 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">
                 {t('tabs.settings.templates.detail.scenes', { count: data.scenes.length })}

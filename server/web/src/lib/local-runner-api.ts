@@ -9,10 +9,10 @@ import { apiFetch } from './api';
  * the wire shape, consumed by `stores/local-runner-store.ts`.
  *
  * Routes:
- *   GET    /api/workspaces/:id/local-runner        → LocalRunnerStateDTO
- *   PUT    /api/workspaces/:id/local-runner         (LocalRunnerConfigDTO) → LocalRunnerStateDTO
- *   DELETE /api/workspaces/:id/local-runner
- *   SSE/WS /ws/workspaces/:id/local-runner/logs    → LocalRunnerLogEntry stream
+ *   GET    /api/sessions/:id/local-runner        → LocalRunnerStateDTO
+ *   PUT    /api/sessions/:id/local-runner         (LocalRunnerConfigDTO) → LocalRunnerStateDTO
+ *   DELETE /api/sessions/:id/local-runner
+ *   SSE/WS /ws/sessions/:id/local-runner/logs    → LocalRunnerLogEntry stream
  *
  * All calls pass `suppressError` so a transient failure doesn't raise the global
  * "API Error" toast — the store keeps its localStorage copy (which the desktop
@@ -36,25 +36,25 @@ export interface LocalRunnerStateDTO {
 
 export const localRunnerApi = {
   get: (workspaceId: string) =>
-    apiFetch<LocalRunnerStateDTO>(`/workspaces/${workspaceId}/local-runner`, {
+    apiFetch<LocalRunnerStateDTO>(`/sessions/${workspaceId}/local-runner`, {
       method: 'GET',
       suppressError: true,
     }),
 
   put: (workspaceId: string, config: LocalRunnerConfigDTO) =>
-    apiFetch<LocalRunnerStateDTO>(`/workspaces/${workspaceId}/local-runner`, {
+    apiFetch<LocalRunnerStateDTO>(`/sessions/${workspaceId}/local-runner`, {
       method: 'PUT',
       body: JSON.stringify(config),
       suppressError: true,
     }),
 
   delete: (workspaceId: string) =>
-    apiFetch<void>(`/workspaces/${workspaceId}/local-runner`, {
+    apiFetch<void>(`/sessions/${workspaceId}/local-runner`, {
       method: 'DELETE',
       suppressError: true,
     }),
 
   /** Relative WS URL for the log stream — token appended by the caller. */
   logsStreamUrl: (workspaceId: string) =>
-    `/ws/workspaces/${workspaceId}/local-runner/logs`,
+    `/ws/sessions/${workspaceId}/local-runner/logs`,
 };

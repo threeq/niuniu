@@ -180,7 +180,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
                 className="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
               >
                 {availableCliTypes.map((opt) => (
-                  <option key={opt} value={opt}>{t(`issue.workspace.cliType.${opt}`)}</option>
+                  <option key={opt} value={opt}>{t(`cliType.${opt}`)}</option>
                 ))}
               </select>
             </div>

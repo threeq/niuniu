@@ -49,18 +49,18 @@ function buildOptions(
     const firstToken = tokens[0] ?? '';
     const firstTwo = tokens.slice(0, 2).join(' ');
     return [
-      { kind: 'exact', value: cmd, label: t('workspaces:permission.matcher.onlyThisCommand', { cmd }) },
-      { kind: 'prefix', value: firstTwo, label: t('workspaces:permission.matcher.prefix', { value: firstTwo }) },
-      { kind: 'prefix', value: firstToken, label: t('workspaces:permission.matcher.prefix', { value: firstToken }) },
+      { kind: 'exact', value: cmd, label: t('sessions:permission.matcher.onlyThisCommand', { cmd }) },
+      { kind: 'prefix', value: firstTwo, label: t('sessions:permission.matcher.prefix', { value: firstTwo }) },
+      { kind: 'prefix', value: firstToken, label: t('sessions:permission.matcher.prefix', { value: firstToken }) },
     ];
   }
   if (tool === 'Edit' || tool === 'Write') {
     const path = String(input.file_path ?? '');
     const dir = path.split('/').slice(0, -1).join('/');
     return [
-      { kind: 'exact', value: path, label: t('workspaces:permission.matcher.onlyThisFile') },
-      { kind: 'glob', value: `${dir}/**`, label: t('workspaces:permission.matcher.currentDir', { dir }) },
-      { kind: 'glob', value: `**`, label: t('workspaces:permission.matcher.wholeWorkspace') },
+      { kind: 'exact', value: path, label: t('sessions:permission.matcher.onlyThisFile') },
+      { kind: 'glob', value: `${dir}/**`, label: t('sessions:permission.matcher.currentDir', { dir }) },
+      { kind: 'glob', value: `**`, label: t('sessions:permission.matcher.wholeWorkspace') },
     ];
   }
   if (tool === 'WebFetch') {
@@ -72,9 +72,9 @@ function buildOptions(
       /* ignore */
     }
     return [
-      { kind: 'domain', value: host, label: t('workspaces:permission.matcher.domain', { host }) },
-      { kind: 'exact', value: url, label: t('workspaces:permission.matcher.onlyThisURL') },
+      { kind: 'domain', value: host, label: t('sessions:permission.matcher.domain', { host }) },
+      { kind: 'exact', value: url, label: t('sessions:permission.matcher.onlyThisURL') },
     ];
   }
-  return [{ kind: 'any', value: '', label: t('workspaces:permission.matcher.allCalls') }];
+  return [{ kind: 'any', value: '', label: t('sessions:permission.matcher.allCalls') }];
 }

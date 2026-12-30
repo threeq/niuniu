@@ -17,10 +17,10 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { BotAvatar, BotStatusBadge } from '@/components/bots/bot-badge';
 import { BotGroupDialog } from '@/components/bots/bot-group-dialog';
-import { WorkspaceSidebar } from '@/pages/workspaces/workspace-sidebar';
+import { SessionSidebar } from '@/pages/sessions/session-sidebar';
 import { useIsMobile } from '@/hooks/use-media-query';
 import { useWorkspacePanelStore } from '@/stores/workspace-panel-store';
-import { CollapsedSidebarRail } from '@/pages/workspaces/collapsed-sidebar-rail';
+import { CollapsedSidebarRail } from '@/pages/sessions/collapsed-sidebar-rail';
 import {
   useAddBotGroupMember,
   useBotGroupMembers,
@@ -136,7 +136,7 @@ function BotGroupChatPageInner({ groupId }: BotGroupChatPageProps) {
       });
       setConfirmDeleteOpen(false);
       toast.success(t('groups.deleteSuccess'));
-      void navigate({ to: '/workspaces' });
+      void navigate({ to: '/sessions' });
     } catch (err) {
       toast.error(t('groups.actionFailed', { detail: errorText(err) }));
     }
@@ -210,7 +210,7 @@ function BotGroupChatPageInner({ groupId }: BotGroupChatPageProps) {
 
   return (
     <div className="flex h-full min-h-0" data-testid="bot-group-chat-page">
-      {!isMobile && (isSidebarOpen ? <WorkspaceSidebar /> : <CollapsedSidebarRail />)}
+      {!isMobile && (isSidebarOpen ? <SessionSidebar /> : <CollapsedSidebarRail />)}
 
       <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-warm-canvas">
         {groupsQuery.isLoading ? (
@@ -231,7 +231,7 @@ function BotGroupChatPageInner({ groupId }: BotGroupChatPageProps) {
           <div className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-warm-text-muted">
             <p className="font-medium text-warm-text">{t('groups.groupNotFound')}</p>
             <Button asChild size="sm" variant="outline">
-              <Link to="/workspaces">
+              <Link to="/sessions">
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 {t('groups.backToConversations')}
               </Link>
@@ -246,7 +246,7 @@ function BotGroupChatPageInner({ groupId }: BotGroupChatPageProps) {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <Link
-                    to="/workspaces"
+                    to="/sessions"
                     className="inline-flex items-center gap-1 text-xs text-warm-text-muted transition-colors hover:text-warm-text"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />

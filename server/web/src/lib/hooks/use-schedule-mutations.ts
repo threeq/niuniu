@@ -25,38 +25,38 @@ export function useScheduleMutations(workspaceId: string | number) {
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['schedules'] })
     queryClient.invalidateQueries({ queryKey: ['schedule-runs'] })
-    queryClient.invalidateQueries({ queryKey: ['workspace-schedules', String(workspaceId)] })
+    queryClient.invalidateQueries({ queryKey: ['session-schedules', String(workspaceId)] })
     queryClient.invalidateQueries({ queryKey: ['schedule-overview'] })
-    queryClient.invalidateQueries({ queryKey: ['workspaces'] })
+    queryClient.invalidateQueries({ queryKey: ['sessions'] })
   }
 
   const create = useMutation({
     mutationFn: (data: CreateScheduleData) =>
-      api.post(`/workspaces/${workspaceId}/schedules`, data),
+      api.post(`/sessions/${workspaceId}/schedules`, data),
     onSuccess: invalidateAll,
   })
 
   const update = useMutation({
     mutationFn: ({ scheduleId, data }: { scheduleId: number; data: UpdateScheduleData }) =>
-      api.put(`/workspaces/${workspaceId}/schedules/${scheduleId}`, data),
+      api.put(`/sessions/${workspaceId}/schedules/${scheduleId}`, data),
     onSuccess: invalidateAll,
   })
 
   const remove = useMutation({
     mutationFn: (scheduleId: number) =>
-      api.delete(`/workspaces/${workspaceId}/schedules/${scheduleId}`),
+      api.delete(`/sessions/${workspaceId}/schedules/${scheduleId}`),
     onSuccess: invalidateAll,
   })
 
   const toggle = useMutation({
     mutationFn: ({ scheduleId, enabled }: { scheduleId: number; enabled: boolean }) =>
-      api.post(`/workspaces/${workspaceId}/schedules/${scheduleId}/toggle`, { enabled }),
+      api.post(`/sessions/${workspaceId}/schedules/${scheduleId}/toggle`, { enabled }),
     onSuccess: invalidateAll,
   })
 
   const trigger = useMutation({
     mutationFn: (scheduleId: number) =>
-      api.post(`/workspaces/${workspaceId}/schedules/${scheduleId}/trigger`),
+      api.post(`/sessions/${workspaceId}/schedules/${scheduleId}/trigger`),
     onSuccess: invalidateAll,
   })
 

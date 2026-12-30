@@ -49,8 +49,8 @@ export function PermissionInputRenderer({ toolName, input }: Props) {
         <div className="space-y-1">
           <p className="text-sm">{String(input.description ?? '')}</p>
           <p className="text-xs text-muted-foreground">
-            {t('workspaces:permission.card.subagent', {
-              type: String(input.subagent_type ?? t('workspaces:permission.card.fallbackTool')),
+            {t('sessions:permission.card.subagent', {
+              type: String(input.subagent_type ?? t('sessions:permission.card.fallbackTool')),
             })}
           </p>
         </div>
@@ -58,7 +58,7 @@ export function PermissionInputRenderer({ toolName, input }: Props) {
     default:
       return (
         <details>
-          <summary className="text-xs">{t('workspaces:permission.card.toolInputJson')}</summary>
+          <summary className="text-xs">{t('sessions:permission.card.toolInputJson')}</summary>
           <pre className="max-w-full overflow-x-auto text-xs">{JSON.stringify(input, null, 2)}</pre>
         </details>
       );
@@ -91,7 +91,7 @@ function DataQueryPreview({ input }: { input: Record<string, unknown> }) {
       {target ? <p className="text-sm">{target}</p> : null}
       {objects.length > 0 ? (
         <p className="text-xs text-muted-foreground">
-          {t('workspaces:permission.card.dataQueryObjects', { objects: objects.join(', ') })}
+          {t('sessions:permission.card.dataQueryObjects', { objects: objects.join(', ') })}
         </p>
       ) : null}
       {input.statement_summary ? (
@@ -101,19 +101,19 @@ function DataQueryPreview({ input }: { input: Record<string, unknown> }) {
       ) : null}
       {summary ? (
         <div className="rounded border border-border px-2 py-1 text-xs space-y-0.5">
-          <p className="font-medium">{t('workspaces:permission.card.dataSummaryTitle')}</p>
+          <p className="font-medium">{t('sessions:permission.card.dataSummaryTitle')}</p>
           <p className="text-muted-foreground">
-            {t('workspaces:permission.card.dataSummarySize', { bytes: summary.bytes ?? 0 })}
+            {t('sessions:permission.card.dataSummarySize', { bytes: summary.bytes ?? 0 })}
             {' · '}
-            {t('workspaces:permission.card.dataSummaryFields', {
+            {t('sessions:permission.card.dataSummaryFields', {
               fields:
                 (summary.fields ?? []).join(', ') ||
-                t('workspaces:permission.card.dataSummaryFieldsNone'),
+                t('sessions:permission.card.dataSummaryFieldsNone'),
             })}
           </p>
           {summary.sensitive_hits && summary.sensitive_hits.length > 0 ? (
             <p className="text-destructive">
-              {t('workspaces:permission.card.dataSummarySensitive', {
+              {t('sessions:permission.card.dataSummarySensitive', {
                 patterns: summary.sensitive_hits
                   .map((h) => `${h.pattern}×${h.count}`)
                   .join(', '),

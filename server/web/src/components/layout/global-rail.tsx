@@ -5,7 +5,6 @@ import {
   BookOpen,
   FolderKanban,
   GitBranch,
-  Inbox,
   LogOut,
   MessageSquare,
   Settings,
@@ -16,11 +15,10 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { cn } from '@/lib/utils';
 import { IME_BRAND_FOCUS_ID } from '@/lib/ime-caret-fix';
-import { useWorkspaces } from '@/lib/hooks/use-workspaces';
+import { useSessions } from '@/lib/hooks/use-sessions';
 import { useAuthStore } from '@/stores/auth-store';
 import { usePermissionPendingTotal } from '@/stores/notification-ws-store';
 import { listDashboards } from '@/lib/dashboards-api';
-import { intakeApi } from '@/lib/intake-api';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -41,9 +39,8 @@ import { ThemeToggle } from './theme-toggle';
 // Primary workspace loop only. Scenes and the agent registry moved into
 // Settings (they are low-frequency configuration, not daily destinations).
 const navLinks = [
-  { to: '/workspaces', labelKey: 'menu.workspaces', icon: MessageSquare },
+  { to: '/sessions', labelKey: 'menu.sessions', icon: MessageSquare },
   { to: '/projects', labelKey: 'menu.projects', icon: FolderKanban },
-  { to: '/intake', labelKey: 'menu.intake', icon: Inbox },
   { to: '/repositories', labelKey: 'menu.repositories', icon: GitBranch },
   { to: '/knowledge-bases', labelKey: 'menu.knowledgeBases', icon: BookOpen },
 ] as const;
@@ -84,11 +81,11 @@ const railItemClass = (active: boolean, tone: 'default' | 'info' = 'default') =>
 
 export function GlobalRail() {
   const { t } = useTranslation('nav');
-  const { t: tWs } = useTranslation('workspaces');
+  const { t: tWs } = useTranslation('sessions');
   const { t: tDash } = useTranslation('dashboards');
   const routerState = useRouterState();
   const currentPath = routerState.location.pathname;
-  const { workspaces } = useWorkspaces();
+  const { sessions } = useSessions();
   const { user, isAuthenticated, logout } = useAuthStore();
   const navigate = useNavigate();
   const pendingPermTotal = usePermissionPendingTotal();
@@ -103,19 +100,7 @@ export function GlobalRail() {
   });
   const showDashboards = (dashboards?.length ?? 0) > 0;
 
-  // Task-suggestion queue: the entry exists only while there is something to
-  // review. Polling keeps it appearing on its own when a new message is filed;
-  // accept/ignore/delete invalidate the count so it disappears immediately
-  // once the queue is emptied.
-  const { data: intakePending = 0 } = useQuery({
-    queryKey: ['intake-pending-count'],
-    queryFn: intakeApi.pendingCount,
-    refetchInterval: 30_000,
-    staleTime: 15_000,
-  });
-  const visibleNavLinks = navLinks.filter(
-    (link) => link.to !== '/intake' || intakePending > 0,
-  );
+  const visibleNavLinks = navLinks;
 
   function handleLogout() {
     const refreshToken = useAuthStore.getState().refreshToken;
@@ -130,24 +115,22 @@ export function GlobalRail() {
     navigate({ to: '/login' });
   }
 
-  const activeStatuses = ['attention', 'needs_review', 'created', 'running'];
-  const activeWorkspaces = (workspaces ?? []).filter((ws) =>
-    activeStatuses.includes(ws.status)
+  const activeStatuses = ['attention', 'needs_review', 'waiting_human', 'blocked', 'running', 'queued'];
+  const activeSessions = (sessions ?? []).filter((s) =>
+    activeStatuses.includes(s.status)
   );
-  const activeCount = activeWorkspaces.length;
+  const activeCount = activeSessions.length;
 
   // Badge color priority: attention > needs_review > running > default
   // Each option bundles background + text color for WCAG AA compliance.
   // amber requires dark text (text-white on amber fails AA ~2:1).
-  const badgeClass = activeWorkspaces.some((ws) => ws.status === 'attention')
+  const badgeClass = activeSessions.some((s) => s.status === 'attention')
     ? 'bg-red-500 text-white dark:bg-red-400 dark:text-white'
-    : activeWorkspaces.some((ws) => ws.status === 'needs_review' || ws.status === 'created')
+    : activeSessions.some((s) => s.status === 'needs_review' || s.status === 'waiting_human' || s.status === 'blocked')
       ? 'bg-amber-500 text-neutral-950 dark:bg-amber-400 dark:text-neutral-950'
-      : activeWorkspaces.some((ws) => ws.status === 'running')
-        ? 'bg-emerald-500 text-white dark:bg-emerald-400 dark:text-neutral-950'
-        : 'bg-emerald-500 text-white dark:bg-emerald-400 dark:text-neutral-950';
+      : 'bg-emerald-500 text-white dark:bg-emerald-400 dark:text-neutral-950';
 
-  const workspacesName = t('menu.workspaces');
+  const workspacesName = t('menu.sessions');
   const workspacesTooltip =
     activeCount > 0 && pendingPermTotal > 0
       ? t('rail.tooltip.activeAndPending', {
@@ -160,12 +143,6 @@ export function GlobalRail() {
         : pendingPermTotal > 0
           ? t('rail.tooltip.pending', { name: workspacesName, count: pendingPermTotal })
           : workspacesName;
-
-  const intakeName = t('menu.intake');
-  const intakeTooltip =
-    intakePending > 0
-      ? t('rail.tooltip.intake', { name: intakeName, count: intakePending })
-      : intakeName;
 
   const displayName = user ? user.display_name || user.username : '';
 
@@ -181,7 +158,7 @@ export function GlobalRail() {
           <Tooltip>
             <TooltipTrigger asChild>
               <Link
-                to="/workspaces"
+                to="/sessions"
                 aria-label={t('rail.home')}
                 className="flex h-10 w-10 items-center justify-center rounded-md transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-warm-muted"
               >
@@ -207,15 +184,12 @@ export function GlobalRail() {
         >
           {visibleNavLinks.map(({ to, labelKey, icon: Icon }) => {
             const isActive = isPathActive(currentPath, to);
-            const showBadge = to === '/workspaces' && activeCount > 0;
-            const showPermBell = to === '/workspaces' && pendingPermTotal > 0;
-            const showIntakeBadge = to === '/intake' && intakePending > 0;
+            const showBadge = to === '/sessions' && activeCount > 0;
+            const showPermBell = to === '/sessions' && pendingPermTotal > 0;
             const tooltipText =
-              to === '/workspaces'
+              to === '/sessions'
                 ? workspacesTooltip
-                : to === '/intake'
-                  ? intakeTooltip
-                  : t(labelKey);
+                : t(labelKey);
             return (
               <Tooltip key={to}>
                 <TooltipTrigger asChild>
@@ -246,16 +220,6 @@ export function GlobalRail() {
                       >
                         <Bell className="h-2.5 w-2.5" aria-hidden />
                         {pendingPermTotal}
-                      </span>
-                    )}
-                    {showIntakeBadge && (
-                      <span
-                        data-testid="rail-intake-count"
-                        className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold tabular-nums text-white dark:bg-red-400 dark:text-white"
-                        title={t('menu.intakeBadge', { count: intakePending })}
-                        aria-label={t('menu.intakeBadge', { count: intakePending })}
-                      >
-                        {intakePending}
                       </span>
                     )}
                   </Link>

@@ -18,8 +18,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { useArchivedWorkspaces } from '@/lib/hooks/use-workspaces';
-import { WORKSPACE_STATUS_LABELS } from '@/lib/workspace-status';
+import { useArchivedSessions } from '@/lib/hooks/use-sessions';
+import { SESSION_STATUS_LABELS } from '@/lib/workspace-status';
 
 const statusBadge: Record<string, { bg: string; text: string }> = {
   created: { bg: 'bg-muted', text: 'text-muted-foreground' },
@@ -35,8 +35,8 @@ interface ArchivedWorkspacesDialogProps {
 }
 
 export function ArchivedWorkspacesDialog({ open, onOpenChange }: ArchivedWorkspacesDialogProps) {
-  const { t } = useTranslation('workspaces');
-  const { archivedWorkspaces, isLoading, deleteArchived, isDeleting } = useArchivedWorkspaces();
+  const { t } = useTranslation('sessions');
+  const { archivedSessions: archivedWorkspaces, isLoading, deleteArchived, isDeleting } = useArchivedSessions();
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const handleDelete = async () => {
@@ -78,7 +78,7 @@ export function ArchivedWorkspacesDialog({ open, onOpenChange }: ArchivedWorkspa
             ) : (
               archivedWorkspaces.map((ws) => {
                 const badge = statusBadge[ws.status] ?? statusBadge.created;
-                const label = WORKSPACE_STATUS_LABELS[ws.status as keyof typeof WORKSPACE_STATUS_LABELS] ?? ws.status;
+                const label = SESSION_STATUS_LABELS[ws.status as keyof typeof SESSION_STATUS_LABELS] ?? ws.status;
                 return (
                   <div key={ws.id} className="p-3 border rounded-md">
                     <div className="flex items-start justify-between gap-3">
@@ -91,13 +91,10 @@ export function ArchivedWorkspacesDialog({ open, onOpenChange }: ArchivedWorkspa
                           </span>
                         </div>
 
-                        {ws.issue_title && (
+                        {ws.project_name && (
                           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                             <AlertCircle className="w-3 h-3 shrink-0" />
-                            <span className="truncate">{ws.issue_title}</span>
-                            {ws.project_name && (
-                              <span className="text-[11px]">· {ws.project_name}</span>
-                            )}
+                            <span className="truncate">{ws.project_name}</span>
                           </div>
                         )}
 
@@ -117,8 +114,8 @@ export function ArchivedWorkspacesDialog({ open, onOpenChange }: ArchivedWorkspa
 
                       <div className="flex items-center gap-1 shrink-0">
                         <Link
-                          to="/workspaces/$id"
-                          params={{ id: ws.id }}
+                          to="/sessions/$sessionId"
+                          params={{ sessionId: String(ws.id) }}
                           className="p-1 text-muted-foreground hover:text-foreground rounded hover:bg-accent"
                           title={t('dialogs.archived.viewArchived')}
                           onClick={() => onOpenChange(false)}

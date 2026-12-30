@@ -71,7 +71,7 @@ function makeItem(overrides: Partial<ScheduleOverviewItem> = {}): ScheduleOvervi
     last_run_status: 'success',
     trigger_kind: 'schedule',
     action_kind: 'agent_message',
-    workspace_id: 42,
+    session_id: 42,
     workspace_name: '主工作区',
     project_id: 5,
     project_name: '运营项目',
@@ -111,7 +111,7 @@ function makeOverview(items: ScheduleOverviewItem[], scope: 'bot' | 'workspace' 
     generated_at: '2026-12-26T12:00:00Z',
     scope,
     bot_id: scope === 'bot' ? 7 : undefined,
-    workspace_id: scope === 'workspace' ? 42 : undefined,
+    session_id: scope === 'workspace' ? 42 : undefined,
     stats: {
       total: items.length,
       enabled: items.filter((i) => i.enabled).length,
@@ -167,7 +167,7 @@ describe('ScheduleOverviewPanel', () => {
         expression: '0 2 * * *',
         engine: 'claude',
         storage_path: '.claude/scheduled_tasks.json',
-        session_id: 'sess-1',
+        agent_session_id: 'sess-1',
         capabilities: {
           can_toggle: false,
           can_edit: false,
@@ -253,14 +253,14 @@ describe('ScheduleOverviewPanel', () => {
 
     fireEvent.click(within(card).getByRole('switch'));
     await waitFor(() =>
-      expect(apiState.post).toHaveBeenCalledWith('/workspaces/42/schedules/1/toggle', { enabled: false }),
+      expect(apiState.post).toHaveBeenCalledWith('/sessions/42/schedules/1/toggle', { enabled: false }),
     );
     await waitFor(() =>
       expect(apiState.get.mock.calls.length).toBeGreaterThan(initialGets),
     );
 
     fireEvent.click(within(card).getByRole('button', { name: '立即触发' }));
-    await waitFor(() => expect(apiState.post).toHaveBeenCalledWith('/workspaces/42/schedules/1/trigger'));
+    await waitFor(() => expect(apiState.post).toHaveBeenCalledWith('/sessions/42/schedules/1/trigger'));
 
     fireEvent.click(within(card).getByRole('button', { name: '编辑' }));
     expect(screen.getByTestId('schedule-form-dialog')).toHaveTextContent('edit-1');
@@ -280,7 +280,7 @@ describe('ScheduleOverviewPanel', () => {
       description: '巡检任务说明',
       action_type: 'create_task',
       action_summary: 'create_task · 巡检任务',
-      workspace_id: undefined,
+      session_id: undefined,
       workspace_name: undefined,
       capabilities: {
         can_toggle: true,
@@ -344,7 +344,7 @@ describe('ScheduleOverviewPanel', () => {
       name: '工作区自动化',
       schedule_kind: 'daily',
       expression: '0 8 * * *',
-      workspace_id: 42,
+      session_id: 42,
       bot_id: 7,
       capabilities: {
         can_toggle: true,

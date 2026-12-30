@@ -1,18 +1,6 @@
+import type { Session, SessionKind, SessionStatus, SessionProgressSummary } from './api';
+
 export type BotStatus = 'active' | 'paused' | 'archived';
-
-export type BotTaskType = 'agent' | 'terminal';
-
-export type BotTaskStatus =
-  | 'queued'
-  | 'running'
-  | 'waiting_human'
-  | 'blocked'
-  | 'done'
-  | 'failed'
-  | 'cancelled'
-  | 'archived';
-
-export type BotTaskSource = 'user' | 'bot' | 'automation' | 'im';
 
 export interface BotSettings {
   template?: string;
@@ -36,7 +24,7 @@ export interface Bot {
   description: string;
   avatar: string;
   default_project_id: number | null;
-  main_workspace_id: number | null;
+  main_session_id: number | null;
   status: BotStatus;
   settings: BotSettings;
   created_at: string;
@@ -54,43 +42,13 @@ export interface BotProject {
   project_status?: string;
 }
 
-export interface BotTask {
-  id: number;
-  bot_id: number;
-  owner_type: string;
-  owner_id: number;
-  project_id: number | null;
-  issue_id: number | null;
-  workspace_id: number | null;
-  task_type: BotTaskType;
-  title: string;
-  status: BotTaskStatus;
-  source: BotTaskSource;
-  source_ref: string;
-  created_by: number | null;
-  bot_run_id: number | null;
-  last_activity_at: string;
-  archived_at: string | null;
-  metadata: BotTaskMetadata;
-  contract?: BotTaskContract | null;
-  result?: Record<string, unknown> | null;
-  latest_progress?: BotTaskMessageSummary | null;
-  auto_start?: boolean;
-  parent_task_id?: number | null;
-  /** Aggregated uncommitted changes across all worktrees of the task workspace. */
-  changes_count?: number;
-  ahead_count?: number;
-  created_at: string;
-  updated_at: string;
-}
-
 export interface BotTaskContract {
   goal?: string;
   context_refs?: unknown;
   constraints?: string[];
   acceptance?: string[];
   artifacts?: string[];
-  parent_task_id?: number | null;
+  parent_session_id?: number | null;
 }
 
 export interface BotTaskMetadata {
@@ -110,15 +68,15 @@ export type BotTaskMessageKind =
   | 'result'
   | 'status';
 
-export type BotTaskMessageSenderRole = 'main' | 'task' | 'system';
+export type BotTaskMessageSenderRole = 'main' | 'session' | 'task' | 'system';
 
 export interface BotTaskMessage {
   id: number;
   bot_id: number;
   owner_type: string;
   owner_id: number;
-  task_id: number;
-  task_run_id: number | null;
+  session_id: number;
+  run_id: number | null;
   kind: BotTaskMessageKind;
   sender_role: BotTaskMessageSenderRole;
   content: string;
@@ -132,41 +90,27 @@ export interface BotTaskMessage {
   created_at: string;
 }
 
-export interface BotTaskMessageSummary {
-  id: number;
-  kind: BotTaskMessageKind;
-  sender_role: BotTaskMessageSenderRole;
-  content: string;
-  created_at: string;
-}
-
-export interface BotTaskDependencyView {
+export interface SessionDependencyView {
   id?: number;
-  task_id: number;
-  depends_on_task_id: number;
+  session_id: number;
+  depends_on_session_id: number;
   on_failure: 'block' | 'continue' | string;
-  status?: BotTaskStatus | string;
+  status?: SessionStatus | string;
   title?: string;
 }
 
-export interface BotTaskPlanProgress {
-  id: number;
-  kind: BotTaskMessageKind;
-  sender_role: BotTaskMessageSenderRole;
-  content: string;
-  created_at: string;
-}
+export type SessionPlanProgress = SessionProgressSummary;
 
-export interface BotTaskPlanNode {
-  task_id: number;
+export interface SessionPlanNode {
+  session_id: number;
   id: number;
   title: string;
-  task_type: BotTaskType;
-  status: BotTaskStatus;
+  task_type: SessionKind;
+  status: SessionStatus;
   auto_start: boolean;
-  parent_task_id?: number | null;
-  depends_on: BotTaskDependencyView[];
-  depends_on_task_ids: number[];
+  parent_session_id?: number | null;
+  depends_on: SessionDependencyView[];
+  depends_on_session_ids: number[];
   dependents: number[];
   dependencies_satisfied: boolean;
   ready: boolean;
@@ -175,20 +119,19 @@ export interface BotTaskPlanNode {
   waiting_on?: number[];
   blocked_by?: number[];
   result?: unknown;
-  latest_progress?: BotTaskPlanProgress | null;
+  latest_progress?: SessionPlanProgress | null;
   bot_run_id?: number | null;
-  workspace_id?: number | null;
   last_activity_at: string;
 }
 
-export interface BotTaskPlanStatus {
+export interface SessionPlanStatus {
   bot_id: number;
-  focus_task_id?: number | null;
-  tasks: BotTaskPlanNode[];
-  edges: BotTaskDependencyView[];
-  ready_task_ids: number[];
-  blocked_task_ids: number[];
-  running_task_ids: number[];
+  focus_session_id?: number | null;
+  tasks: SessionPlanNode[];
+  edges: SessionDependencyView[];
+  ready_session_ids: number[];
+  blocked_session_ids: number[];
+  running_session_ids: number[];
   status_counts: Record<string, number>;
 }
 
@@ -202,7 +145,7 @@ export interface SendBotTaskMessageInput {
 export interface BotRun {
   id: number;
   bot_id: number;
-  task_id: number | null;
+  session_id: number | null;
   project_id: number;
   trigger_type: string;
   trigger_ref: string;
@@ -223,26 +166,29 @@ export interface BotRun {
   updated_at: string;
 }
 
-export interface BotTaskStopResponse {
-  task: BotTask;
+export interface BotSessionStartResponse {
+  session: Session;
+  run: BotRun;
+}
+
+export interface BotSessionStopResponse {
+  session: Session;
   stopped: boolean;
   cancelled_runs: number;
 }
 
-/** Shape returned by GET /workspaces/:id — only the fields the Bot pages need. */
-export interface BotWorkspaceRef {
-  id: string;
-  name: string;
-  path: string;
-  status: string;
-  issue_id?: string | null;
-  project_name?: string;
+/** Response of GET /api/bots/:id/main (canonical session). */
+export interface BotMainResponse {
+  bot: Bot;
+  session: Session;
+  main_session_id: number;
 }
 
+/** Response of POST /api/bots/:id/main/open (enriched sidebar session shape). */
 export interface BotMainOpenResponse {
   bot: Bot;
-  workspace: BotWorkspaceRef;
-  main_workspace_id: number;
+  workspace: Session;
+  main_session_id: number;
 }
 
 export interface BotMainResetResponse extends BotMainOpenResponse {
@@ -272,17 +218,23 @@ export interface UpdateBotInput {
 }
 
 export interface CreateBotTaskInput {
-  task_type: BotTaskType;
+  task_type?: SessionKind;
+  kind?: SessionKind;
   title: string;
   project_id?: number;
   sandbox?: boolean;
   metadata?: BotTaskMetadata;
+  goal_condition?: string;
+  goal?: string;
+  parent_session_id?: number | null;
+  depends_on?: number[];
+  auto_start?: boolean;
 }
 
 export interface UpdateBotTaskInput {
   title?: string;
   project_id?: number;
-  status?: BotTaskStatus;
+  status?: SessionStatus;
   metadata?: BotTaskMetadata;
 }
 
@@ -552,7 +504,7 @@ export interface BotAutomationLimits {
 
 export interface BotActionSpec {
   type: BotAutomationActionType;
-  task_type?: BotTaskType;
+  task_type?: SessionKind;
   title?: string;
   description?: string;
   prompt?: string;
@@ -612,7 +564,7 @@ export interface BotAutomationRun {
   owner_type: string;
   owner_id: number;
   project_id: number | null;
-  task_id: number | null;
+  session_id: number | null;
   trigger_type: BotAutomationTriggerType;
   trigger_ref: string;
   idempotency_key: string;
@@ -632,7 +584,7 @@ export interface BotAutomationRun {
 
 export interface BotAutomationTriggerResponse {
   run: BotAutomationRun;
-  task?: BotTask;
+  session?: Session;
   deduplicated: boolean;
 }
 

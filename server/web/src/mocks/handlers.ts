@@ -58,7 +58,7 @@ const mockWorkspaces: Workspace[] = [
     id: 1,
     project_id: 1,
     name: 'workspace-1',
-    path: '/tmp/niuniu/workspaces/workspace-1',
+    path: '/tmp/niuniu/sessions/workspace-1',
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   },
@@ -126,14 +126,14 @@ export const handlers = [
   }),
 
   // Workspaces API
-  http.get('/api/workspaces', () => {
+  http.get('/api/sessions', () => {
     return HttpResponse.json({
       success: true,
       data: mockWorkspaces,
     });
   }),
 
-  http.post('/api/workspaces', async ({ request }) => {
+  http.post('/api/sessions', async ({ request }) => {
     const body = (await request.json()) as { project_id: number; name: string; path: string };
     const newWorkspace: Workspace = {
       id: mockWorkspaces.length + 1,
@@ -150,7 +150,7 @@ export const handlers = [
     });
   }),
 
-  http.get('/api/workspaces/:id', ({ params }) => {
+  http.get('/api/sessions/:id', ({ params }) => {
     const workspace = mockWorkspaces.find((w) => w.id === Number(params.id));
     if (!workspace) {
       return HttpResponse.json(
@@ -189,7 +189,7 @@ export const handlers = [
   }),
 
   // Workspace Repositories API
-  http.get('/api/workspaces/:workspaceId/repositories', ({ params }) => {
+  http.get('/api/sessions/:workspaceId/repositories', ({ params }) => {
     const workspaceRepos = mockWorkspaceRepositories.filter(
       (wr) => wr.workspace_id === Number(params.workspaceId)
     );
@@ -199,7 +199,7 @@ export const handlers = [
     });
   }),
 
-  http.post('/api/workspaces/:workspaceId/repositories', async ({ request, params }) => {
+  http.post('/api/sessions/:workspaceId/repositories', async ({ request, params }) => {
     const body = (await request.json()) as { repository_id: number; branch?: string };
     const newWorkspaceRepo: WorkspaceRepository = {
       id: mockWorkspaceRepositories.length + 1,

@@ -4,14 +4,12 @@
   },
   "menu": {
     "projects": "项目",
-    "workspaces": "会话",
-    "intake": "任务建议",
-    "intakeBadge": "{{count}} 条任务建议待确认",
     "repositories": "仓库",
     "knowledgeBases": "知识库",
     "scenes": "场景",
     "harness": "工程规范",
-    "agents": "Agent"
+    "agents": "Agent",
+    "sessions": "会话"
   },
   "actions": {
     "menu": "菜单",
@@ -32,8 +30,7 @@
     "tooltip": {
       "active": "{{name}}（{{count}} 个进行中）",
       "pending": "{{name}}（{{count}} 个待审批）",
-      "activeAndPending": "{{name}}（{{active}} 个进行中，{{pending}} 个待审批）",
-      "intake": "{{name}}（{{count}} 条待确认）"
+      "activeAndPending": "{{name}}（{{active}} 个进行中，{{pending}} 个待审批）"
     }
   }
 }

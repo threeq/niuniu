@@ -9,11 +9,11 @@ import {
 } from './cli-types'
 
 import enProjects from '@/i18n/locales/en/projects.json'
-import enWorkspaces from '@/i18n/locales/en/workspaces.json'
+import enWorkspaces from '@/i18n/locales/en/sessions.json'
 import zhCNProjects from '@/i18n/locales/zh-CN/projects.json'
-import zhCNWorkspaces from '@/i18n/locales/zh-CN/workspaces.json'
+import zhCNWorkspaces from '@/i18n/locales/zh-CN/sessions.json'
 import zhTWProjects from '@/i18n/locales/zh-TW/projects.json'
-import zhTWWorkspaces from '@/i18n/locales/zh-TW/workspaces.json'
+import zhTWWorkspaces from '@/i18n/locales/zh-TW/sessions.json'
 
 // The engine pickers are spread across four screens (new-workspace dialog,
 // issue side panel, new-project dialog, project settings). Before CLI_TYPES
@@ -84,14 +84,13 @@ describe('engine label coverage', () => {
   ] as const
 
   it.each(locales)('%s labels every engine in both picker namespaces', (_locale, projects, workspaces) => {
-    const issueLabels = (projects as { issue: { workspace: { cliType: Record<string, string> } } })
-      .issue.workspace.cliType
+    const issueLabels = (projects as { cliType: Record<string, string> }).cliType
     const dialogLabels = (workspaces as { dialogs: { newWorkspace: { cliType: Record<string, string> } } })
       .dialogs.newWorkspace.cliType
 
     for (const opt of CLI_TYPES) {
       // Used by the issue panel, the new-project dialog and project settings.
-      expect(issueLabels[opt], `issue.workspace.cliType.${opt}`).toBeTruthy()
+      expect(issueLabels[opt], `cliType.${opt}`).toBeTruthy()
       // Used by the new-workspace dialog, which also shows a per-engine hint.
       expect(dialogLabels[opt], `dialogs.newWorkspace.cliType.${opt}`).toBeTruthy()
       expect(dialogLabels[`${opt}Hint`], `dialogs.newWorkspace.cliType.${opt}Hint`).toBeTruthy()

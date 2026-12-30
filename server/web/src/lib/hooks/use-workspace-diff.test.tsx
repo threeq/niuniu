@@ -64,7 +64,7 @@ beforeEach(() => {
     if (url.endsWith('/comments')) {
       return Promise.resolve([{ id: 1, repo: 'zebra', file_path: 'a.ts' }]);
     }
-    // GET /workspaces/:id  → workspace (ahead_count joined by repo name)
+    // GET /sessions/:id  → workspace (ahead_count joined by repo name)
     return Promise.resolve({
       worktrees: [{ repo_name: 'zebra', branch: 'x', base_branch: 'main', ahead_count: 3 }],
     });

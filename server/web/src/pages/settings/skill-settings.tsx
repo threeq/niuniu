@@ -13,7 +13,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { skillApi, getWorkspacesOverview } from '@/lib/api';
+import { skillApi, getSessionOverview } from '@/lib/api';
 import type { SkillInfo, SkillTarget } from '@/types/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -68,8 +68,8 @@ export function SkillSettings() {
   });
 
   const { data: overview } = useQuery({
-    queryKey: ['workspaces-overview-skills'],
-    queryFn: () => getWorkspacesOverview(),
+    queryKey: ['sessions-overview-skills'],
+    queryFn: () => getSessionOverview(),
     enabled: scope === 'workspace',
   });
 
@@ -111,7 +111,7 @@ export function SkillSettings() {
       };
       const body = {
         name: skill.name,
-        workspace_id: effectiveWorkspaceId,
+        session_id: effectiveWorkspaceId,
         targets: [target],
       };
       return enable ? skillApi.enable(body) : skillApi.disable(body);
@@ -207,7 +207,7 @@ export function SkillSettings() {
             </SelectTrigger>
             <SelectContent>
               {(overview?.workspaces ?? []).map((w) => (
-                <SelectItem key={w.workspace_id} value={String(w.workspace_id)}>
+                <SelectItem key={w.session_id} value={String(w.session_id)}>
                   {w.name}
                 </SelectItem>
               ))}

@@ -20,7 +20,7 @@ export function stripAttachmentPrefix(content: string, attachments?: ChatAttachm
   // Strip legacy prefix format: "<attachmentSuffixPrefix>...\n---\noriginal content"
   const sep = '\n---\n';
   const idx = content.indexOf(sep);
-  const legacyMarker = i18n.t('workspaces:chatMessage.attachmentSuffixPrefix');
+  const legacyMarker = i18n.t('sessions:chatMessage.attachmentSuffixPrefix');
   if (idx !== -1 && content.startsWith(legacyMarker)) {
     return content.slice(idx + sep.length);
   }

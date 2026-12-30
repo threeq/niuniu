@@ -4,7 +4,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n from '@/i18n';
-import type { Bot, BotTask } from '@/types/bot';
+import type { Bot } from '@/types/bot';
+import type { Session } from '@/types/api';
+import { makeSession } from '@/test/session-fixture';
 
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
@@ -12,7 +14,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 const railData = vi.hoisted(() => ({
   projects: [{ bot_id: 1, project_id: 3, is_default: true, role: 'member', created_at: '', project_name: '项目 A' }],
-  tasks: [] as BotTask[],
+  tasks: [] as Session[],
   runs: [] as unknown[],
   assets: [] as unknown[],
   memories: [] as unknown[],
@@ -56,7 +58,7 @@ vi.mock('@/lib/hooks/use-bots', () => ({
       context: {
         workspace_id: 100,
         workspace_name: '主对话',
-        workspace_path: '~/.niuniu/workspaces/100',
+        workspace_path: '~/.niuniu/sessions/100',
         is_main: true,
         project_id: null,
         run_id: null,
@@ -127,7 +129,7 @@ const bot: Bot = {
   description: '负责日常运营',
   avatar: '',
   default_project_id: 3,
-  main_workspace_id: 100,
+  main_session_id: 100,
   status: 'active',
   settings: { template: 'ops', cli_type: 'claude', model: 'sonnet', soul: '你是运营助手' },
   created_at: '',
@@ -258,27 +260,7 @@ describe('BotRightRail', () => {
 
   it('shows the task message timeline entry when a current task is present', async () => {
     const BotRightRail = await importRail();
-    const task: BotTask = {
-      id: 9,
-      bot_id: 1,
-      owner_type: 'user',
-      owner_id: 1,
-      project_id: 3,
-      issue_id: null,
-      workspace_id: 20,
-      task_type: 'agent',
-      title: '消息通道任务',
-      status: 'running',
-      source: 'bot',
-      source_ref: '',
-      created_by: 1,
-      bot_run_id: null,
-      last_activity_at: '2026-12-20T00:00:00Z',
-      archived_at: null,
-      metadata: {},
-      created_at: '2026-12-20T00:00:00Z',
-      updated_at: '2026-12-20T00:00:00Z',
-    };
+    const task: Session = makeSession({ id: '9', session_id: 20, bot_id: 1, project_id: 3, kind: 'agent', title: '消息通道任务', name: '消息通道任务', status: 'running', source: 'bot', last_activity_at: '2026-12-20T00:00:00Z' });
     renderRail(<BotRightRail bot={bot} currentTask={task} />);
     fireEvent.click(screen.getByRole('button', { name: '消息' }));
     await waitFor(() => expect(screen.getByTestId('task-messages-panel')).toBeInTheDocument());
@@ -287,27 +269,7 @@ describe('BotRightRail', () => {
 
   it('lists tasks in the tasks panel', async () => {
     railData.tasks = [
-      {
-        id: 5,
-        bot_id: 1,
-        owner_type: 'user',
-        owner_id: 1,
-        project_id: 3,
-        issue_id: null,
-        workspace_id: 20,
-        task_type: 'agent',
-        title: '生成周报草稿',
-        status: 'done',
-        source: 'user',
-        source_ref: '',
-        created_by: 1,
-        bot_run_id: null,
-        last_activity_at: '2026-12-20T00:00:00Z',
-        archived_at: null,
-        metadata: {},
-        created_at: '2026-12-20T00:00:00Z',
-        updated_at: '2026-12-20T00:00:00Z',
-      },
+      makeSession({ id: '5', bot_id: 1, project_id: 3, kind: 'agent', title: '生成周报草稿', name: '生成周报草稿', status: 'done', source: 'user', last_activity_at: '2026-12-20T00:00:00Z' }),
     ];
     const BotRightRail = await importRail();
     renderRail(<BotRightRail bot={bot} isMain />);
@@ -322,14 +284,14 @@ describe('BotRightRail', () => {
       bot_id: 1,
       tasks: [
         {
-          task_id: 9,
+          session_id: 9,
           id: 9,
           title: '消息通道任务',
           task_type: 'agent',
           status: 'done',
           auto_start: false,
           depends_on: [],
-          depends_on_task_ids: [],
+          depends_on_session_ids: [],
           dependents: [],
           dependencies_satisfied: true,
           ready: false,
@@ -338,33 +300,13 @@ describe('BotRightRail', () => {
         },
       ],
       edges: [],
-      ready_task_ids: [],
-      blocked_task_ids: [],
-      running_task_ids: [],
+      ready_session_ids: [],
+      blocked_session_ids: [],
+      running_session_ids: [],
       status_counts: {},
     };
     const BotRightRail = await importRail();
-    const task: BotTask = {
-      id: 9,
-      bot_id: 1,
-      owner_type: 'user',
-      owner_id: 1,
-      project_id: 3,
-      issue_id: null,
-      workspace_id: 20,
-      task_type: 'agent',
-      title: '消息通道任务',
-      status: 'done',
-      source: 'bot',
-      source_ref: '',
-      created_by: 1,
-      bot_run_id: null,
-      last_activity_at: '2026-12-20T00:00:00Z',
-      archived_at: null,
-      metadata: {},
-      created_at: '2026-12-20T00:00:00Z',
-      updated_at: '2026-12-20T00:00:00Z',
-    };
+    const task: Session = makeSession({ id: '9', session_id: 20, bot_id: 1, project_id: 3, kind: 'agent', title: '消息通道任务', name: '消息通道任务', status: 'done', source: 'bot', last_activity_at: '2026-12-20T00:00:00Z' });
     renderRail(<BotRightRail bot={bot} currentTask={task} />);
     fireEvent.click(screen.getByRole('button', { name: '任务依赖' }));
     await waitFor(() => expect(screen.getByTestId('task-dag-empty')).toBeInTheDocument());

@@ -177,11 +177,11 @@ export function LoginPage() {
       // Bootstrap org store so the "组织" tab + "创建组织" button (gated on
       // currentUser.role === 'admin') render right away. main.tsx only fires
       // this on a cold SPA load with a token already in storage; SPA-routed
-      // login lands on /workspaces without ever touching that path.
+      // login lands on /sessions without ever touching that path.
       useOrgStore.getState().invalidate()
       void useOrgStore.getState().fetch()
 
-      navigate({ to: '/workspaces' });
+      navigate({ to: '/sessions' });
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 423 && err.code === 'ACCOUNT_LOCKED') {
@@ -227,7 +227,7 @@ export function LoginPage() {
       useOrgStore.getState().invalidate()
       void useOrgStore.getState().fetch()
 
-      navigate({ to: '/workspaces' });
+      navigate({ to: '/sessions' });
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === 'MFA_TOKEN_EXPIRED') {

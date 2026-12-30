@@ -1,12 +1,12 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import type { Workspace } from '@/types/api';
+import type { Session } from '@/types/api';
 import type { GitFileDiff } from './use-file-diff';
 
 /**
  * One changed file in the "vs baseline" diff. Mirrors the backend
- * `git.FileDiff` JSON shape (GET /workspaces/:id/diff). The grouped file list
+ * `git.FileDiff` JSON shape (GET /sessions/:id/diff). The grouped file list
  * only reads the summary fields; the line-level viewer loads hunks on demand.
  */
 export interface WorkspaceFileDiff {
@@ -17,7 +17,7 @@ export interface WorkspaceFileDiff {
 }
 
 /**
- * One repository's segment of GET /workspaces/:id/diff. The backend resolves the
+ * One repository's segment of GET /sessions/:id/diff. The backend resolves the
  * repository_id + worktree_path for each worktree itself (reverse-resolving from
  * the worktree directory when the stored association is stale), so the client
  * never has to re-resolve a repo by name. repository_id is 0 when no registered
@@ -110,7 +110,7 @@ export interface WorkspaceDiffData {
  * ready for the changes panel: each repo carries its baseline branch, +/−
  * totals, ahead-of-base commit count, and per-file comment counts.
  *
- * The backend (GET /workspaces/:id/diff) already resolves each worktree's
+ * The backend (GET /sessions/:id/diff) already resolves each worktree's
  * repository_id + worktree_path — reverse-resolving from the worktree directory
  * when the stored association is stale — so there is no name-based re-lookup
  * here. A group whose source repo matched no registered repository arrives with
@@ -121,21 +121,21 @@ export interface WorkspaceDiffData {
  */
 export function useWorkspaceDiff(workspaceId: string): WorkspaceDiffData {
   const { data: diffGroups, isLoading: diffLoading } = useQuery({
-    queryKey: ['workspace', workspaceId, 'diff'],
-    queryFn: () => api.get<RepoDiffResponse[]>(`/workspaces/${workspaceId}/diff`),
+    queryKey: ['session', workspaceId, 'diff'],
+    queryFn: () => api.get<RepoDiffResponse[]>(`/sessions/${workspaceId}/diff`),
     retry: 1,
   });
 
   // Shares the cache with WorkspacePage's workspace query (same key).
   const { data: workspace } = useQuery({
-    queryKey: ['workspace', workspaceId],
-    queryFn: () => api.get<Workspace>(`/workspaces/${workspaceId}`),
+    queryKey: ['session', workspaceId],
+    queryFn: () => api.get<Session>(`/sessions/${workspaceId}`),
     staleTime: 30_000,
   });
 
   const { data: comments } = useQuery({
-    queryKey: ['workspace', workspaceId, 'comments'],
-    queryFn: () => api.get<CommentResponse[]>(`/workspaces/${workspaceId}/comments`),
+    queryKey: ['session', workspaceId, 'comments'],
+    queryFn: () => api.get<CommentResponse[]>(`/sessions/${workspaceId}/comments`),
     staleTime: 10_000,
   });
 

@@ -1294,15 +1294,70 @@ SELECT COUNT(*) FROM sessions s WHERE s.bot_id IS NOT NULL AND s.project_id IS N
   - `go test ./internal/service` 仅剩已知环境性基线失败（`TestClaudeConfigList*` 依赖宿主 Playwright 配置；
     `TestOperationFunction*` 沙箱 fence 在本机 abort trap），与本次改动无关；Phase 2 遗留失败
     （Project stats、VideoProject、RunDueCleanup、Org/Completion 用例）已随旧域删除/重写消除。
-- **剩余 Phase 4+**：
-  - Phase 4 Web 前端：删除 issue/kanban/intake/completion 组件与路由；workspace→session 页面/侧栏/hooks/api/types/i18n；
-    对接新的 `session_id` JSON 字段、scenes-only blueprint、session 级 floor/cleanup 状态；项目详情改分组 Session 列表；
+- **剩余 Phase 5+**：
   - Phase 5 Mobile：删除 issue 组件/接口，workspace→session 类型/卡片/列表/创建，项目页分组会话；
   - Phase 6 文档/MCP finalize：`make docs` 重生成 Swagger/OpenAPI；`docs/operations/intake-*` 与旧 epic/intake 设计文档归档；
     `CLAUDE.md`、`docs/architecture/workspace-model.md`（标记 superseded）更新；§3.4 全量 E2E/安全回归；
   - 可选后续清理：审计/日志 details map 中剩余 `workspace_id`/`task_id` 键、`bot_task_*` 工具名是否最终更名、
     `project_external_sources` 是否在 connection/capability 之外彻底下线、旧 `GetIssueDefaultRepos`/`IssueDefaultRepo`
-    命名与 `agentproxy.ClassifyIssueForKickoff` 未使用辅助的清理。
+    命名与 `agentproxy.ClassifyIssueForKickoff` 未使用辅助的清理；Web 端剩余 `workspace_id` 内部变量/类型命名与
+    孤立 `project-floor-card` / `workspace-cleanup-settings` 的最终归位。
+
+### Phase 4 实现备注（2026-12-31）
+
+- **旧域 UI 删除**：
+  - 删除 `components/{issue,kanban,intake,completion,projects/intake,shared/kanban}`、`components/workspaces/{mission-control-panels,attention-issues-panel}`、
+    `components/projects/{ExternalSourcesPanel,AddSourceDialog}`、`hooks/useExternalSources`、`pages/{intake,intake-secret}`、`pages/project/{columns-editor-section,labels-section,default-scenes-section,save-as-template-dialog}`、
+    `pages/settings/{orchestration-settings,project-floor-overview}`、旧 `issue-panel` / `issue-goal-condition-panel` / `workspace-sidebar-issue-type-marker`、
+    旧 dialogs（`delete-issue`/`create-column`/`delete-column`/`column-extension`/`column-gate-specs`）与对应测试；
+  - 删除 `lib/{intake-api,completion-policy,issue-draft,kanban-columns,label-color,mission-control-api,project-template-api}` 与旧 hooks
+    （`use-issues`/`use-bulk-issues`/`use-columns`/`use-issue-*`）；删除 i18n `issues` / `intake` 命名空间；
+  - 项目设置只保留「基本信息 / 仓库 / 资源（数据源 + 知识库）/ 会话清理 / 危险操作」；`ProjectBlueprintsSettings`、`BlueprintEditorDialog`、
+    `BlueprintDetailDialog` 与 `project-blueprint-api` 收敛为 scenes-only；`harness-settings` 移除 floor overview 与 issue 级 target。
+- **Session 前端数据层**：
+  - `lib/api.ts` 全部 `/workspaces*` → `/sessions*`，新增统一 Session 生命周期/事件/运行/DAG/goal-condition/project-sessions/bot-sessions 方法
+    （`getSession`/`updateSession`/`startSession`/`stopSession`/`retrySession`/`cancelSessionSubtree`/`updateSessionDependencies`/`getSessionPlan`/
+    `getSessionGoalCondition`/`setSessionGoalCondition`/`suggestSessionGoalCondition`/`listSessionEvents`/`listSessionRuns`/`getProjectSessions`/`getBotSessions`）；
+  - `lib/session.ts` 提供 `normalizeSession(s)` 将 canonical `SessionResponse`（数字 `id`）与 sidebar `WorkspaceResponse`（字符串 `id` + `session_id`）
+    统一为单一 `Session` 类型（`id/session_id/kind/title/project_id/bot_id/parent_session_id/status/source/goal_condition/contract/metadata/runtime/...`）；
+  - `types/api.ts` 移除旧 Issue/Column/Label/TaskBrief/Epic/Completion/Cleanup 双实体类型，新增 `SessionKind/SessionStatus/SessionEvent/
+    ProjectSessionGroup/SessionOverview*` 等；`types/bot.ts` 移除 `BotTask/BotTaskType/BotTaskStatus`，`Bot.main_session_id`、
+    `BotTaskMessage.session_id/run_id`、`SessionPlanStatus/SessionPlanNode/SessionDependencyView` 对齐 canonical DTO；
+  - `lib/hooks/use-sessions.ts`（替换 `use-workspaces`）提供 `useSessions/useArchivedSessions/useSessionContentSearch/useMarkSessionDone`，
+    查询键统一 `['sessions']` / `['project-sessions']` / `['session', id]`；`bot-api.ts` 任务接口改 `/bots/:id/sessions`、
+    plan 改 `/bots/:id/plan?session_id=`、主对话入口改 `GET /bots/:id/main`；
+  - 同步 `session_id` 命名：权限/ask-user/pinned-message/schedule/schedule-overview/dashboard/skill/bot-memory/checkpoint/team/workspace-task
+    等 DTO 与请求参数改为 `session_id`（CLI 会话 ID 改 `agent_session_id`）。
+- **路由、页面与侧栏**：
+  - `pages/workspaces` → `pages/sessions`；统一路由 `/sessions`、`/sessions/overview`、`/sessions/$sessionId`；
+    `/workspaces`、`/workspaces/$id`、`/bots/$id/tasks/$taskId`、`/intake` 仅做前端重定向（旧 API 不兼容）；`/bots/$id` 保持 Bot 主对话（kind=main，经 `/bots/:id/main`）；`/bot-groups/$groupId` 保留；
+  - `SessionPage`（原 `WorkspacePage`）统一承接 agent/terminal/main 会话：未知 Bot 的 session 自动按 `session.bot_id` 解析 Bot 上下文
+    （BotContextBar + BotRightRail 的消息/DAG/运行入口），`kind=terminal` 走终端视图；新增「目标」面板 `SessionGoalPanel`
+    （goal_condition 编辑/AI 建议、contract、状态/来源/项目/Bot、runs、events 时间线）；工具栏提供 start/stop/retry/archive/restore/delete 操作；
+  - `SessionSidebar`：Bots 区展示 `/bots/:id/sessions`（排除 main，含 Bot 行/任务行/讨论组同级行，保留 #62/#63/#67 设计）；
+    项目区改为按项目调用 `/projects/:id/sessions`，按 Bot 名称分组 + 无 Bot「普通会话」组渲染；无项目任务只在 Bots 区；
+    `Bots 区域 +` 菜单保留新建 Bot/新建讨论组；Bot 主对话入口走 `/api/bots/:id/main`；
+  - 项目详情新增「会话」tab（`ProjectSessionsTab`：按 Bot 分组 + 普通会话组，点击进入 `/sessions/:id`，含归档切换与错误态）；
+    `new-workspace-dialog` → `new-session-dialog`（无 Issue 选择，创建走 `/sessions`）；
+  - 全局左侧图标栏移除 `/intake` 入口，主导航 `/sessions`；通知失效映射清理 `kanban`/`intake_health`/`by-issue`，新增 `project-sessions`/`bot-tasks`；
+    cleanup 卡片文案按 Session 语义（`done` / `queued` 无执行记录）更新。
+- **i18n**：`workspaces` 命名空间重命名 `sessions`（三语），删除 `issues`/`intake` 命名空间；新增 Session 状态（10 值）、
+  `sidebar.noBotGroup`、`toolbar.*`（actions/retry/archive/restore/delete）、`goal.*`、`project.detail.sessions.*`、
+  `checkpointTimeline.*`、`cliType.*` 等词条；清理 projects 的 `kanban`/`issue`/`externalSources` 等废弃块与 settings 的 `orchestration` 块；
+  zh-TW 由 `scripts/i18n-build-twn.mjs` 从 zh-CN 重新生成，`node scripts/i18n-check.mjs` exit 0（仅保留既有 glossary WARN）。
+- **测试与构建**：
+  - 删除旧域前端测试；重写/新增 `session-sidebar`（Bot/普通分组、pinned/priority/pending-auth、搜索、作用域）、`workspace-sidebar-virtual-list`（Bot 子组行）、
+    `workspace-tree`（`parent_session_id`）、`session-page`（agent/terminal/Bot 任务/主对话/未找到）、`project/sessions-tab`（分组/空/403 错误）、
+    `session-goal-panel`（目标/契约/runs/events/保存/建议）、`lib/api.sessions`（规范化/403/过滤/事件/计划）、`use-sessions`（mark-done）、
+    各 Bot 页面/面板/侧栏/项目设置/项目详情/通知/backfill/bot-api 等测试；
+  - 验证：`tsc -b`（`tsc -p tsconfig.app.json --noEmit`）通过；`vitest run --maxWorkers=1` 153 files / 1059 tests 全部通过
+    （Node 26 下使用 `NODE_OPTIONS=--localstorage-file=/tmp/niuniu-vitest-ls.json`）；`i18n-check` 通过；
+    `vite build --mode production` 成功；关键改动文件 ESLint 通过。
+- **剩余 Phase 5+**：
+  - Phase 5 Mobile 同构收敛（issue 组件/接口、workspace→session 类型/卡片/列表/创建、项目页分组会话）；
+  - Phase 6 文档/Swagger/CLAUDE.md/workspace-model superseded 与全量 E2E 回归；
+  - Web 可选后续清理：`project-floor-card` / `workspace-cleanup-settings` 是否并入项目「会话清理」、若干 `workspace*` 内部变量/文件名
+    （`workspace-sidebar-*`、`workspace-toolbar`、`hooks/use-workspace-*`）后续重命名、`VideoChange.dispatched_to_issue` 等旧字段清理。
 
 ---
 

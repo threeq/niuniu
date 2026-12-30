@@ -42,7 +42,12 @@ export function ProjectLayout() {
   // by the route, so the search params have to be read at this level and
   // passed down. Legacy ?tab=kanban falls back to the default 资源与配置 tab.
   const deepLink = useSearch({ strict: false }) as { tab?: string; section?: string };
-  const initialTab = deepLink.tab === 'memory' ? 'memory' : 'settings';
+  const initialTab =
+    deepLink.tab === 'memory'
+      ? 'memory'
+      : deepLink.tab === 'settings' || deepLink.section
+        ? 'settings'
+        : 'sessions';
 
   // Record last opened project
   useEffect(() => {

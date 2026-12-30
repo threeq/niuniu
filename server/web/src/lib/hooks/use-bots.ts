@@ -147,7 +147,10 @@ export function useBotRuns(botId: number | string | undefined, taskId?: number |
 export function useBotMainWorkspace(botId: number | string | undefined) {
   return useQuery({
     queryKey: ['bot-main', String(botId ?? '')],
-    queryFn: () => botApi.openMain(botId!),
+    queryFn: async () => {
+      const res = await botApi.getMain(botId!);
+      return { bot: res.bot, workspace: res.session, main_session_id: res.main_session_id };
+    },
     enabled: botId !== undefined && botId !== '',
     retry: 1,
     staleTime: 5 * 60_000,
@@ -184,7 +187,8 @@ export function useDeleteBot() {
     mutationFn: (botId: number | string) => botApi.remove(botId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: BOTS_KEY });
-      qc.invalidateQueries({ queryKey: ['workspaces'] });
+      qc.invalidateQueries({ queryKey: ['sessions'] });
+      qc.invalidateQueries({ queryKey: ['project-sessions'] });
     },
   });
 }
@@ -232,7 +236,7 @@ export function useResetBotMain(botId: number | string) {
     mutationFn: () => botApi.resetMain(botId),
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['bot-main', String(botId)] });
-      qc.invalidateQueries({ queryKey: ['workspace', String(res.workspace.id)] });
+      qc.invalidateQueries({ queryKey: ['session', String(res.workspace.id)] });
       qc.invalidateQueries({ queryKey: botKey(botId) });
     },
   });
@@ -245,7 +249,8 @@ export function useCreateBotTask(botId: number | string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['bot-tasks', String(botId)] });
       qc.invalidateQueries({ queryKey: BOTS_KEY });
-      qc.invalidateQueries({ queryKey: ['workspaces'] });
+      qc.invalidateQueries({ queryKey: ['sessions'] });
+      qc.invalidateQueries({ queryKey: ['project-sessions'] });
     },
   });
 }
@@ -258,7 +263,8 @@ export function useUpdateBotTask(botId: number | string, taskId: number | string
       qc.invalidateQueries({ queryKey: ['bot-tasks', String(botId)] });
       qc.invalidateQueries({ queryKey: ['bot-task', String(botId), String(taskId)] });
       qc.invalidateQueries({ queryKey: BOTS_KEY });
-      qc.invalidateQueries({ queryKey: ['workspaces'] });
+      qc.invalidateQueries({ queryKey: ['sessions'] });
+      qc.invalidateQueries({ queryKey: ['project-sessions'] });
     },
   });
 }
@@ -272,7 +278,8 @@ export function useStartBotTask(botId: number | string, taskId: number | string)
       qc.invalidateQueries({ queryKey: ['bot-task', String(botId), String(taskId)] });
       qc.invalidateQueries({ queryKey: ['bot-runs', String(botId)] });
       qc.invalidateQueries({ queryKey: BOTS_KEY });
-      qc.invalidateQueries({ queryKey: ['workspaces'] });
+      qc.invalidateQueries({ queryKey: ['sessions'] });
+      qc.invalidateQueries({ queryKey: ['project-sessions'] });
     },
   });
 }
@@ -286,7 +293,8 @@ export function useStopBotTask(botId: number | string, taskId: number | string) 
       qc.invalidateQueries({ queryKey: ['bot-task', String(botId), String(taskId)] });
       qc.invalidateQueries({ queryKey: ['bot-runs', String(botId)] });
       qc.invalidateQueries({ queryKey: BOTS_KEY });
-      qc.invalidateQueries({ queryKey: ['workspaces'] });
+      qc.invalidateQueries({ queryKey: ['sessions'] });
+      qc.invalidateQueries({ queryKey: ['project-sessions'] });
     },
   });
 }
@@ -294,8 +302,7 @@ export function useStopBotTask(botId: number | string, taskId: number | string) 
 export function useArchiveBotTask(botId: number | string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (taskId: number | string) =>
-      botApi.updateTask(botId, taskId, { status: 'archived' }),
+    mutationFn: (taskId: number | string) => botApi.archiveTask(botId, taskId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['bot-tasks', String(botId)] });
       qc.invalidateQueries({ queryKey: BOTS_KEY });
@@ -321,7 +328,8 @@ export function useDeleteBotTask(botId: number | string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['bot-tasks', String(botId)] });
       qc.invalidateQueries({ queryKey: BOTS_KEY });
-      qc.invalidateQueries({ queryKey: ['workspaces'] });
+      qc.invalidateQueries({ queryKey: ['sessions'] });
+      qc.invalidateQueries({ queryKey: ['project-sessions'] });
     },
   });
 }

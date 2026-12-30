@@ -40,7 +40,7 @@ export function TabDanger({ org, role, members }: TabDangerProps) {
   const { data: workspaces = [] } = useQuery({
     queryKey: ['org-workspaces', org.id],
     queryFn: () =>
-      api.get<{ id: number }[]>('/workspaces', {
+      api.get<{ id: number }[]>('/sessions', {
         params: { owner: `org:${org.slug}` },
         suppressError: true,
       }),

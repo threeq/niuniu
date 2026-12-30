@@ -13,9 +13,9 @@ export function useFileContent(
   path: string | null
 ) {
   return useQuery({
-    queryKey: ['workspace', workspaceId, 'repositories', repoId, 'files', path],
+    queryKey: ['session', workspaceId, 'repositories', repoId, 'files', path],
     queryFn: () => api.get<FileContentResponse>(
-      `/workspaces/${workspaceId}/repositories/${repoId}/files?path=${encodeURIComponent(path!)}`
+      `/sessions/${workspaceId}/repositories/${repoId}/files?path=${encodeURIComponent(path!)}`
     ),
     enabled: !!workspaceId && !!repoId && !!path,
     retry: 1,

@@ -26,7 +26,7 @@ export function useScheduleOverview(
         ? api.get<ScheduleOverview>(`/bots/${id}/schedules/overview`, {
             params: botOwner ? { owner: botOwner } : undefined,
           })
-        : api.get<ScheduleOverview>(`/workspaces/${id}/schedules/overview`),
+        : api.get<ScheduleOverview>(`/sessions/${id}/schedules/overview`),
     enabled,
     retry: 1,
     // Live scheduler state: keep the panel fresh even when changes happen

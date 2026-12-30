@@ -5,23 +5,29 @@ import { api } from '@/lib/api'
 import type { Project } from '@/types/api'
 import { ProjectMemoryTab } from '../project/memory-tab'
 import { ProjectSettingsTab } from '../project/settings-tab'
+import { ProjectSessionsTab } from '../project/sessions-tab'
 
-type ProjectTab = 'settings' | 'memory'
+type ProjectTab = 'sessions' | 'settings' | 'memory'
 
 interface ProjectDetailPageProps {
   projectId: string
   // Deep-link entry point: which top-level tab (and, for settings, which
   // sub-section) to open on mount. Legacy `?tab=kanban` links fall back to the
-  // default 资源与配置 tab since the project board was removed.
-  initialTab?: 'kanban' | 'memory' | 'settings'
+  // default sessions tab since the project board was removed.
+  initialTab?: 'kanban' | 'memory' | 'settings' | 'sessions'
   initialSettingsSection?: string
 }
 
-function resolveInitialTab(initialTab: ProjectDetailPageProps['initialTab']): ProjectTab {
-  return initialTab === 'memory' ? 'memory' : 'settings'
+function resolveInitialTab(
+  initialTab: ProjectDetailPageProps['initialTab'],
+  initialSettingsSection?: string,
+): ProjectTab {
+  if (initialTab === 'memory') return 'memory'
+  if (initialTab === 'settings' || initialSettingsSection) return 'settings'
+  return 'sessions'
 }
 
-const PROJECT_TABS: ProjectTab[] = ['settings', 'memory']
+const PROJECT_TABS: ProjectTab[] = ['sessions', 'settings', 'memory']
 
 export function ProjectDetailPage({
   projectId,
@@ -29,7 +35,7 @@ export function ProjectDetailPage({
   initialSettingsSection,
 }: ProjectDetailPageProps) {
   const { t } = useTranslation('projects')
-  const [activeTab, setActiveTab] = useState<ProjectTab>(() => resolveInitialTab(initialTab))
+  const [activeTab, setActiveTab] = useState<ProjectTab>(() => resolveInitialTab(initialTab, initialSettingsSection))
   const projectIdNum = parseInt(projectId, 10)
 
   const { data: project, isLoading } = useQuery({
@@ -75,6 +81,11 @@ export function ProjectDetailPage({
 
       {/* Tab content */}
       <div className="flex-1 min-w-0 overflow-hidden">
+        {activeTab === 'sessions' && (
+          <div className="h-full overflow-y-auto">
+            <ProjectSessionsTab projectId={projectIdNum} />
+          </div>
+        )}
         {activeTab === 'memory' && (
           <div className="h-full overflow-y-auto">
             <ProjectMemoryTab projectId={projectIdNum} owner={project.owner} />

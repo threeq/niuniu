@@ -66,7 +66,7 @@ function formatHour(iso: string): string {
 
 /** Stacked-column chart over hourly token buckets, themed via ECharts. */
 export function TokenUsageChart({ buckets }: { buckets: TokenBucket[] }) {
-  const { t } = useTranslation('workspaces');
+  const { t } = useTranslation('sessions');
   // Re-render on light/dark toggle so cssToken() re-reads the swapped tuples;
   // the option's new identity then makes EChartsRenderer re-init with them.
   useThemeStore((s) => s.resolvedTheme);
@@ -153,7 +153,7 @@ export function OwnerTokenTrend({
   ownerParam: string | null;
   fallbackOwner?: string | null;
 }) {
-  const { t } = useTranslation('workspaces');
+  const { t } = useTranslation('sessions');
   const singleOwner =
     ownerParam && !ownerParam.includes(',') ? ownerParam : fallbackOwner ?? null;
 

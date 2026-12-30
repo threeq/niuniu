@@ -9,7 +9,13 @@ import {
 import type {
   LoginAttempt,
   Repository,
-  CreateWorkspaceRequest,
+  Session,
+  SessionComment,
+  CreateSessionCommentInput,
+  SessionEvent,
+  ProjectSessionsResponse,
+  CreateSessionRequest,
+  CreateSessionResponse,
   CreateWorkspaceResponse,
   CreateWorkspaceFromDirectoryRequest,
   AddRepositoryRequest,
@@ -19,15 +25,6 @@ import type {
   WorkspaceTreeResponse,
   GitStatus,
   WorktreeGroup,
-  Issue,
-  AvailableIssue,
-  UpdateLifecycleData,
-  IssueChecklist,
-  IssueComment,
-  WorkspaceComment,
-  CreateWorkspaceCommentInput,
-  ApproveReviewResult,
-  TimelineEntry,
   EnvPreset,
   CreateEnvPresetData,
   EnvAccount,
@@ -46,18 +43,11 @@ import type {
   PurgeUserResponse,
   SearchUsersResponse,
   AddMemberRequest,
-  IssueDefaultRepo,
-  Label,
-  AssignableUser,
-  WorkspaceOverview,
+  SessionOverview,
   BatchDeleteWorkspacesResult,
   ServerSetting,
   MCPDetectResult,
   WorkspaceMCPState,
-  EpicProgress,
-  ExecTimelineResponse,
-  IssueBriefResponse,
-  TaskBriefInput,
   CheckpointListResponse,
   CheckpointRevertResponse,
   CheckpointDeleteResponse,
@@ -87,8 +77,8 @@ import type {
   SaveVideoProductBody,
   CreateVideoChangeBody,
   VideoChange,
-  VideoChangeDispatchResponse,
 } from '../types/api'
+import { normalizeSession, normalizeSessions } from './session'
 import type { Org, OrgMember, OrgAuditEntry, User, OwnerRef } from '../types/org'
 import type {
   PermissionRequest,
@@ -422,27 +412,21 @@ export const api = {
       params: { limit, offset },
     }),
 
-  // Workspace
-  createWorkspace: (data: CreateWorkspaceRequest) =>
-    api.post<CreateWorkspaceResponse>('/workspaces', data),
+  // Sessions (unified Session model)
+  createSession: async (data: CreateSessionRequest): Promise<CreateSessionResponse> => {
+    const res = await api.post<CreateSessionResponse>('/sessions', data)
+    return { ...res, session: normalizeSession(res.session) }
+  },
 
   createWorkspaceFromDirectory: (data: CreateWorkspaceFromDirectoryRequest) =>
-    api.post<CreateWorkspaceResponse>('/workspaces/from-directory', data),
+    api.post<CreateWorkspaceResponse>('/sessions/from-directory', data),
 
-  addWorkspaceRepository: (workspaceId: string, data: AddRepositoryRequest) =>
-    api.post(`/workspaces/${workspaceId}/repositories`, data),
+  addSessionRepository: (sessionId: string, data: AddRepositoryRequest) =>
+    api.post(`/sessions/${sessionId}/repositories`, data),
 
-  listAvailableIssuesForWorkspace: () =>
-    api.get<AvailableIssue[]>('/workspaces/available-issues'),
-
-  getProjectWorkspaceDefaults: (projectId: string | number) =>
-    api.get<{ repos: IssueDefaultRepo[]; default_cli_type?: CliType }>(
-      `/workspaces/project-defaults?project_id=${encodeURIComponent(String(projectId))}`
-    ),
-
-  getWorkspaceIssueDefaults: (issueId: string | number) =>
-    api.get<{ repos: IssueDefaultRepo[]; project_default_cli_type?: CliType }>(
-      `/workspaces/issue-defaults?issue_id=${encodeURIComponent(String(issueId))}`
+  getProjectSessionDefaults: (projectId: string | number) =>
+    api.get<{ repos: { repository: Repository; branches: string[]; preferred_branch: string }[]; default_cli_type?: CliType }>(
+      `/sessions/project-defaults?project_id=${encodeURIComponent(String(projectId))}`
     ),
 
   // Repositories
@@ -492,7 +476,7 @@ export const api = {
 
   // Worktrees
   getWorktrees: (workspaceId?: number, repoId?: number): Promise<Worktree[]> =>
-    api.get<Worktree[]>('/worktrees', { params: { workspace_id: workspaceId, repo_id: repoId } }),
+    api.get<Worktree[]>('/worktrees', { params: { session_id: workspaceId, repo_id: repoId } }),
 
   createWorktree: (data: CreateWorktreeInput): Promise<Worktree> =>
     api.post<Worktree>('/worktrees', data),
@@ -508,116 +492,52 @@ export const api = {
 
   // Workspace trees
   getWorkspaceMainTree: (workspaceId: string, path?: string): Promise<WorkspaceTreeResponse> =>
-    api.get<WorkspaceTreeResponse>(`/workspaces/${workspaceId}/tree/main`, { params: { path } }),
+    api.get<WorkspaceTreeResponse>(`/sessions/${workspaceId}/tree/main`, { params: { path } }),
 
   getWorkspaceWorktreeTree: (workspaceId: string, name: string, path?: string): Promise<WorkspaceTreeResponse> =>
-    api.get<WorkspaceTreeResponse>(`/workspaces/${workspaceId}/tree/worktrees/${name}`, { params: { path } }),
+    api.get<WorkspaceTreeResponse>(`/sessions/${workspaceId}/tree/worktrees/${name}`, { params: { path } }),
 
   getWorkspaceWorktreeGitStatus: (workspaceId: string, name: string): Promise<GitStatus> =>
-    api.get<GitStatus>(`/workspaces/${workspaceId}/tree/worktrees/${name}`, { params: { type: 'git-status' } }),
+    api.get<GitStatus>(`/sessions/${workspaceId}/tree/worktrees/${name}`, { params: { type: 'git-status' } }),
 
   getWorkspaceTreeGroups: (workspaceId: string): Promise<WorktreeGroup[]> =>
-    api.get<WorktreeGroup[]>(`/workspaces/${workspaceId}/tree/groups`),
+    api.get<WorktreeGroup[]>(`/sessions/${workspaceId}/tree/groups`),
 
   getWorktreeCommits: (workspaceId: string, name: string): Promise<GitLogEntry[]> =>
-    api.get<GitLogEntry[]>(`/workspaces/${workspaceId}/worktrees/${name}/commits`),
+    api.get<GitLogEntry[]>(`/sessions/${workspaceId}/worktrees/${name}/commits`),
 
   getWorkspaceRepoBranches: (workspaceId: string, repoId: string): Promise<{ branches: string[]; current_branch: string }> =>
-    api.get<{ branches: string[]; current_branch: string }>(`/workspaces/${workspaceId}/repositories/${repoId}/git/branches`),
+    api.get<{ branches: string[]; current_branch: string }>(`/sessions/${workspaceId}/repositories/${repoId}/git/branches`),
 
   getWorktreeCommitDetail: (workspaceId: string, name: string, hash: string): Promise<CommitDetail> =>
-    api.get<CommitDetail>(`/workspaces/${workspaceId}/worktrees/${name}/commits/${hash}`),
+    api.get<CommitDetail>(`/sessions/${workspaceId}/worktrees/${name}/commits/${hash}`),
 
   getWorktreeCommitDiff: (workspaceId: string, name: string, hash: string): Promise<GitFileDiff[]> =>
-    api.get<GitFileDiff[]>(`/workspaces/${workspaceId}/worktrees/${name}/commits/${hash}/diff`),
-
-  updateIssueLifecycle: (issueId: number, data: UpdateLifecycleData) =>
-    api.put<Issue>(`/issues/${issueId}/lifecycle`, data),
-
-  getIssue: (issueId: string) =>
-    api.get<Issue>(`/issues/${issueId}`),
-
-  updateIssue: (issueId: string, data: {
-    title?: string; description?: string; priority?: number; labels?: string;
-    assignee?: string; start_date?: string; due_date?: string;
-    estimate_type?: string; estimate?: number; actual_time?: number;
-    goal_condition?: string;
-  }) =>
-    api.put<Issue>(`/issues/${issueId}`, data),
-
-  moveIssueToColumn: (issueId: string, data: { column_id: number; position: number }) =>
-    api.put(`/issues/${issueId}/move`, data),
+    api.get<GitFileDiff[]>(`/sessions/${workspaceId}/worktrees/${name}/commits/${hash}/diff`),
 
   // Agent control
-  stopAgent: (workspaceId: string) =>
-    api.delete(`/workspaces/${workspaceId}/session`),
+  stopAgent: (sessionId: string) =>
+    api.delete(`/sessions/${sessionId}/session`),
 
-  // Issue checklists
-  listChecklists: (issueId: number) =>
-    api.get<IssueChecklist[]>(`/issues/${issueId}/checklists`),
-  createChecklist: (issueId: number, data: { title: string }) =>
-    api.post<IssueChecklist>(`/issues/${issueId}/checklists`, data),
-  updateChecklist: (checklistId: number, data: { title: string; is_completed: number }) =>
-    api.put<IssueChecklist>(`/checklists/${checklistId}`, data),
-  updateChecklistPosition: (checklistId: number, data: { position: number }) =>
-    api.put(`/checklists/${checklistId}/position`, data),
-  deleteChecklist: (checklistId: number) =>
-    api.delete(`/checklists/${checklistId}`),
-
-  // Task Brief (design §6.4 / §6.9). null brief = the issue did not come from
-  // Intake, which is what hides the card on legacy issues.
-  // suppressError: the detail panel simply omits the card when the brief is
-  // unavailable instead of raising a global API toast.
-  getIssueBrief: (issueId: number) =>
-    api.get<IssueBriefResponse>(`/issues/${issueId}/brief`, { suppressError: true }),
-  putIssueBrief: (issueId: number, input: TaskBriefInput) =>
-    api.put<IssueBriefResponse>(`/issues/${issueId}/brief`, input),
-
-  // Issue comments
-  listIssueComments: (issueId: number) =>
-    api.get<IssueComment[]>(`/issues/${issueId}/comments`),
-
-  createIssueComment: (issueId: number, data: { author: string; content: string }) =>
-    api.post<IssueComment>(`/issues/${issueId}/comments`, data),
-  updateIssueComment: (commentId: number, data: { content: string }) =>
-    api.put<IssueComment>(`/issue-comments/${commentId}`, data),
-  deleteIssueComment: (commentId: number) =>
-    api.delete(`/issue-comments/${commentId}`),
-
-  // Review 闭环 (#623): reviewer marks 需修改 → bounce back to implement lane with
-  // the two-layer review context (issue comments + unresolved diff comments) injected.
-  requestChanges: (issueId: number, data: { comment: string; author?: string }) =>
-    api.post(`/issues/${issueId}/request-changes`, data),
-
-  // Workspace review comments (line-level diff comments)
-  listWorkspaceComments: (workspaceId: string): Promise<WorkspaceComment[]> =>
-    api.get<WorkspaceComment[]>(`/workspaces/${workspaceId}/comments`),
-  createWorkspaceComment: (
-    workspaceId: string,
-    data: CreateWorkspaceCommentInput,
-  ): Promise<WorkspaceComment> =>
-    api.post<WorkspaceComment>(`/workspaces/${workspaceId}/comments`, data),
+  // Session review comments (line-level diff comments)
+  listSessionComments: (sessionId: string): Promise<SessionComment[]> =>
+    api.get<SessionComment[]>(`/sessions/${sessionId}/comments`),
+  createSessionComment: (
+    sessionId: string,
+    data: CreateSessionCommentInput,
+  ): Promise<SessionComment> =>
+    api.post<SessionComment>(`/sessions/${sessionId}/comments`, data),
   sendCommentToAgent: (commentId: number): Promise<void> =>
     api.post<void>(`/comments/${commentId}/send-to-agent`),
-  // The REVIEW verdict, orthogonal to send-to-agent (delivery). A comment that
-  // was injected into the agent stays unresolved until a reviewer judges it.
   setCommentResolved: (
     commentId: number,
     data: { resolved: boolean; by?: string },
-  ): Promise<WorkspaceComment> =>
-    api.patch<WorkspaceComment>(`/comments/${commentId}/resolved`, data),
+  ): Promise<SessionComment> =>
+    api.patch<SessionComment>(`/comments/${commentId}/resolved`, data),
 
-  // Review 闭环 · 正向结论 (#689): records that a review PASSED. `to_column` is
-  // opt-in — Epic / 人工审查 cards must be moved by a human, so approval and
-  // movement stay separate decisions.
-  approveReview: (
-    issueId: number,
-    data: { comment?: string; author?: string; to_column?: string; resolve_comments?: boolean },
-  ) => api.post<ApproveReviewResult>(`/issues/${issueId}/approve-review`, data),
-
-  // Issue timeline
-  getIssueTimeline: (issueId: number) =>
-    api.get<TimelineEntry[]>(`/issues/${issueId}/timeline`),
+  // Per-session env provider binding
+  setSessionEnvProvider: (sessionId: string, providerId: number | null, groupName?: string): Promise<{ env_provider_id: number | null; env_provider_group: string }> =>
+    api.put(`/sessions/${sessionId}/env-provider`, groupName ? { env_provider_group: groupName } : { env_provider_id: providerId }),
 
   // Env presets
   listEnvPresets: (): Promise<EnvPreset[]> =>
@@ -656,11 +576,6 @@ export const api = {
     api.post('/env-providers/reorder', { group_name: groupName, ordered_ids: orderedIds }),
   getProviderEnv: (id: number, cliType?: string): Promise<Record<string, string>> =>
     api.get<Record<string, string>>(`/env-providers/${id}/env`, { params: cliType ? { cli_type: cliType } : {} }),
-  // Workspace provider binding: a specific provider (env_provider_id) or a
-  // provider GROUP (groupName). Mutually exclusive; both absent = unbind.
-  setWorkspaceEnvProvider: (workspaceId: string, providerId: number | null, groupName?: string): Promise<{ env_provider_id: number | null; env_provider_group: string }> =>
-    api.put(`/workspaces/${workspaceId}/env-provider`, groupName ? { env_provider_group: groupName } : { env_provider_id: providerId }),
-
   // Project default provider binding (inherited by new workspaces): a specific
   // provider or a provider GROUP.
   setProjectEnvProvider: (projectId: string, providerId: number | null, groupName?: string): Promise<unknown> =>
@@ -691,7 +606,7 @@ export const api = {
     if (uploadToken) {
       uploadHeaders['Authorization'] = `Bearer ${uploadToken}`;
     }
-    const response = await fetch(`${API_BASE}/workspaces/${workspaceId}/attachments`, {
+    const response = await fetch(`${API_BASE}/sessions/${workspaceId}/attachments`, {
       method: 'POST',
       headers: uploadHeaders,
       body: formData,
@@ -704,7 +619,7 @@ export const api = {
   },
 
   deleteAttachment: (workspaceId: string, name: string) =>
-    api.delete(`/workspaces/${workspaceId}/attachments/${encodeURIComponent(name)}`),
+    api.delete(`/sessions/${workspaceId}/attachments/${encodeURIComponent(name)}`),
 
   // Write a text file into a worktree so it lands in the git working tree and
   // shows up (diffable) in the Changes panel. Used by the embedded-canvas
@@ -717,7 +632,7 @@ export const api = {
     content: string,
   ): Promise<{ path: string }> =>
     api.put<{ path: string }>(
-      `/workspaces/${workspaceId}/worktrees/${encodeURIComponent(worktreeName)}/file`,
+      `/sessions/${workspaceId}/worktrees/${encodeURIComponent(worktreeName)}/file`,
       { path, content },
     ),
 
@@ -725,7 +640,7 @@ export const api = {
   // list, the dedicated search panel wants more (backend ceiling is 300).
   searchWorkspaceFiles: (workspaceId: string, query: string, limit?: number) =>
     api.get<{ files: WorkspaceFileHit[] }>(
-      `/workspaces/${workspaceId}/files`,
+      `/sessions/${workspaceId}/files`,
       { params: limit ? { q: query, limit: String(limit) } : { q: query } }
     ),
 
@@ -735,26 +650,26 @@ export const api = {
   // this fails — a global toast would just duplicate the viewer's own 404.
   resolveWorkspaceFile: (workspaceId: string, ref: string) =>
     api.get<{ path: string; strategy: string; candidates: string[] }>(
-      `/workspaces/${workspaceId}/resolve-file`,
+      `/sessions/${workspaceId}/resolve-file`,
       { params: { ref }, suppressError: true },
     ),
 
   // Workspace shares（团队版）— 时效+密码的只读外链管理。
   createWorkspaceShare: (workspaceId: string, password: string, expiresAt: string, allowChat: boolean) =>
-    api.post<WorkspaceShareCreateResponse>(`/workspaces/${workspaceId}/shares`, {
+    api.post<WorkspaceShareCreateResponse>(`/sessions/${workspaceId}/shares`, {
       password,
       expiresAt,
       allowChat,
     }),
 
   listWorkspaceShares: (workspaceId: string) =>
-    api.get<{ shares: WorkspaceShare[] }>(`/workspaces/${workspaceId}/shares`),
+    api.get<{ shares: WorkspaceShare[] }>(`/sessions/${workspaceId}/shares`),
 
   patchWorkspaceShare: (workspaceId: string, shareId: number, allowChat: boolean) =>
-    api.patch<void>(`/workspaces/${workspaceId}/shares/${shareId}`, { allowChat }),
+    api.patch<void>(`/sessions/${workspaceId}/shares/${shareId}`, { allowChat }),
 
   revokeWorkspaceShare: (workspaceId: string, shareId: number) =>
-    api.delete<void>(`/workspaces/${workspaceId}/shares/${shareId}`),
+    api.delete<void>(`/sessions/${workspaceId}/shares/${shareId}`),
 
   // File-CONTENT (grep) search. Errors are surfaced to the caller rather than
   // swallowed: a failed content search must not look like "no matches".
@@ -771,7 +686,7 @@ export const api = {
     if (opts.regex) params.regex = '1'
     const qs = new URLSearchParams(params).toString()
     return apiFetch<ContentSearchResponse>(
-      `/workspaces/${workspaceId}/search/content?${qs}`,
+      `/sessions/${workspaceId}/search/content?${qs}`,
       { suppressError: true },
     )
   },
@@ -810,11 +725,6 @@ export const api = {
     return `/api/system-deps/install/stream?${params.toString()}`;
   },
 };
-
-export async function fetchLifecycleGroups(projectId?: number): Promise<{ label: string; statuses: string[] }[]> {
-  const params = projectId ? `?project_id=${projectId}` : '';
-  return api.get(`/columns/lifecycle-groups${params}`);
-}
 
 // Mutations pass suppressError so the users-settings dialogs can show the
 // backend's friendly classified message (e.g. "username already exists",
@@ -885,7 +795,7 @@ export async function listPermissionRequests(
   workspaceId: number,
 ): Promise<PermissionRequest[]> {
   const r = await api.get<{ requests: PermissionRequest[] }>(
-    `/workspaces/${workspaceId}/permission-requests`,
+    `/sessions/${workspaceId}/permission-requests`,
     { params: { status: 'pending' } },
   );
   return r.requests ?? [];
@@ -905,7 +815,7 @@ export async function listPermissionAllowlist(
   workspaceId: number,
 ): Promise<PermissionAllowlistEntry[]> {
   const r = await api.get<{ entries: PermissionAllowlistEntry[] }>(
-    `/workspaces/${workspaceId}/permission-allowlist`,
+    `/sessions/${workspaceId}/permission-allowlist`,
   );
   return r.entries ?? [];
 }
@@ -924,7 +834,7 @@ export async function listAskUserRequests(
   workspaceId: number,
 ): Promise<AskUserRequest[]> {
   const r = await api.get<{ requests: AskUserRequest[] }>(
-    `/workspaces/${workspaceId}/ask-user-requests`,
+    `/sessions/${workspaceId}/ask-user-requests`,
   );
   return r.requests ?? [];
 }
@@ -939,226 +849,254 @@ export async function decideAskUser(
   );
 }
 
-export async function getWorkspacesOverview(owner?: string): Promise<WorkspaceOverview> {
-  return api.get<WorkspaceOverview>('/workspaces/overview', {
+export async function getSessionOverview(owner?: string): Promise<SessionOverview> {
+  return api.get<SessionOverview>('/sessions/overview', {
     params: owner ? { owner } : undefined,
   })
 }
 
-export async function listWorkspaceOverviewCreators(
+export async function listSessionOverviewCreators(
   ownerFilter?: string,
 ): Promise<{ data: { id: number; username: string; display_name: string }[] }> {
   const path = ownerFilter
-    ? `/workspaces/overview/creators?owner=${encodeURIComponent(ownerFilter)}`
-    : '/workspaces/overview/creators';
+    ? `/sessions/overview/creators?owner=${encodeURIComponent(ownerFilter)}`
+    : '/sessions/overview/creators';
   return api.get<{ data: { id: number; username: string; display_name: string }[] }>(path);
 }
 
-// Mark a workspace as done — backend at POST /workspaces/:id/mark-done flips
-// the workspace into the 'completed' lifecycle status without committing or
-// merging worktrees. Suppresses the global "API Error" toast so the sidebar's
-// useMarkWorkspaceDone hook can show its own targeted message (409 →
-// runningError, anything else → generic error w/ message). Callers branch on
-// `err instanceof ApiError && err.status === 409`.
-//
-// Response shape: `{ status: 'ok', warnings?: string[] }`. The optional
-// `warnings` array surfaces non-fatal sync issues (e.g. the linked issue's
-// lifecycle could not be flipped in lockstep) so the sidebar can show a
-// partial-success toast without flipping the whole mutation to "error".
-export type MarkWorkspaceDoneResponse = {
+export type MarkSessionDoneResponse = {
   status: string;
   warnings?: string[];
 };
 
-export async function markWorkspaceDone(
+export async function markSessionDone(
   id: number | string,
-): Promise<MarkWorkspaceDoneResponse> {
-  return apiFetch<MarkWorkspaceDoneResponse>(`/workspaces/${id}/mark-done`, {
+): Promise<MarkSessionDoneResponse> {
+  return apiFetch<MarkSessionDoneResponse>(`/sessions/${id}/mark-done`, {
     method: 'POST',
     suppressError: true,
   });
 }
 
-// unmarkWorkspaceDone reverts a workspace that was just marked-done back to
-// the caller-supplied previous status. Used by the sidebar "Undo" action to
-// restore the workspace within the brief post-click window. Server validates
-// previous_status against an allow-list ('created'|'needs_review'|'attention'|
-// 'paused') and refuses 409 if the workspace already moved off 'completed'.
-export async function unmarkWorkspaceDone(
+export async function unmarkSessionDone(
   id: number | string,
   previousStatus: string,
 ): Promise<{ status: string }> {
-  return apiFetch<{ status: string }>(`/workspaces/${id}/unmark-done`, {
+  return apiFetch<{ status: string }>(`/sessions/${id}/unmark-done`, {
     method: 'POST',
     body: JSON.stringify({ previous_status: previousStatus }),
     suppressError: true,
   });
 }
 
-// Per-user workspace pins (sidebar 置顶 zone, server-backed for cross-device
-// sync). pin/unpin are idempotent and return 204; listPinnedWorkspaces returns
-// the caller's pinned workspace ids ordered most-recently-pinned first.
+// Per-user session pins (sidebar 置顶 zone, server-backed for cross-device
+// sync). pin/unpin are idempotent and return 204.
 export async function pinWorkspace(id: number | string): Promise<void> {
-  await apiFetch<void>(`/workspaces/${id}/pin`, { method: 'PUT' });
+  await apiFetch<void>(`/sessions/${id}/pin`, { method: 'PUT' });
 }
 
 export async function unpinWorkspace(id: number | string): Promise<void> {
-  await apiFetch<void>(`/workspaces/${id}/pin`, { method: 'DELETE' });
+  await apiFetch<void>(`/sessions/${id}/pin`, { method: 'DELETE' });
 }
 
 export async function listPinnedWorkspaces(): Promise<number[]> {
-  const res = await apiFetch<{ workspace_ids: number[] | null }>('/workspaces/pins');
-  return res.workspace_ids ?? [];
+  const res = await apiFetch<{ session_ids: number[] | null }>('/sessions/pins');
+  return res.session_ids ?? [];
 }
 
-// batchDeleteWorkspaces asynchronously deletes multiple workspaces. The server
-// marks each accepted id 'deleting' and cleans it up in the background; the
-// response returns immediately. `skipped` reports per-id reasons (forbidden /
-// not_found / has_changes / already_deleting / error). force=false skips
-// workspaces with uncommitted/unmerged changes instead of destroying them.
 export async function batchDeleteWorkspaces(
   ids: Array<number | string>,
   force: boolean,
 ): Promise<BatchDeleteWorkspacesResult> {
-  return apiFetch<BatchDeleteWorkspacesResult>('/workspaces/batch-delete', {
+  return apiFetch<BatchDeleteWorkspacesResult>('/sessions/batch-delete', {
     method: 'POST',
     body: JSON.stringify({
-      workspace_ids: ids.map((id) => Number(id)),
+      session_ids: ids.map((id) => Number(id)),
       force,
     }),
   });
 }
 
-// Project labels — CRUD wrappers around /api/projects/:id/labels.
-// Backend handlers return `{ data: ... }` envelopes; helpers unwrap to the
-// payload for read paths, but `create` returns the raw body so callers can
-// branch on the `label_name_taken` conflict shape.
-export const labels = {
-  list: (projectId: number, q?: string, withUsage?: boolean) =>
-    apiFetch<{ data: Label[] }>(`/projects/${projectId}/labels`, {
-      params: {
-        q: q || undefined,
-        with_usage: withUsage ? 'true' : undefined,
-      },
-    }).then(r => r.data),
+// ---------------------------------------------------------------------------
+// Unified Session lifecycle / DAG / messages / goal-condition endpoints.
+// ---------------------------------------------------------------------------
 
-  create: (
-    projectId: number,
-    body: { name: string; color?: string; description?: string },
-  ) =>
-    apiFetch<{ data: Label } | { code: 'label_name_taken'; existing: Label }>(
-      `/projects/${projectId}/labels`,
-      {
-        method: 'POST',
-        body: JSON.stringify(body),
-        suppressError: true,
-      },
-    ),
+export async function getSession(sessionId: string | number): Promise<Session> {
+  return normalizeSession(await api.get<unknown>(`/sessions/${sessionId}`));
+}
 
-  update: (
-    projectId: number,
-    labelId: number,
-    body: Partial<{ name: string; color: string; description: string }>,
-  ) =>
-    apiFetch<{ data: Label }>(
-      `/projects/${projectId}/labels/${labelId}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify(body),
-      },
-    ).then(r => r.data),
+export async function updateSession(
+  sessionId: string | number,
+  data: {
+    title?: string;
+    goal_condition?: string;
+    contract?: unknown;
+    metadata?: Record<string, unknown>;
+    parent_session_id?: number | null;
+    auto_start?: boolean;
+  },
+): Promise<Session> {
+  return normalizeSession(await api.patch<unknown>(`/sessions/${sessionId}`, data));
+}
 
-  delete: (projectId: number, labelId: number) =>
-    apiFetch<void>(`/projects/${projectId}/labels/${labelId}`, {
-      method: 'DELETE',
-    }),
-};
+export async function deleteSession(
+  sessionId: string | number,
+  opts?: { force?: boolean },
+): Promise<void> {
+  await apiFetch<void>(`/sessions/${sessionId}`, {
+    method: 'DELETE',
+    params: opts?.force ? { force: true } : undefined,
+  });
+}
 
-// Assignable users for a project — used by the assignee picker.
-export const assignableUsers = {
-  list: (projectId: number) =>
-    apiFetch<{ data: AssignableUser[] }>(
-      `/projects/${projectId}/assignable-users`,
-    ).then(r => r.data),
-};
+export async function archiveSession(sessionId: string | number): Promise<void> {
+  await apiFetch<void>(`/sessions/${sessionId}/archive`, { method: 'POST' });
+}
 
-// Issue-level assignee/label set operations. Named `issuesApi` to avoid
-// colliding with TanStack Query's `issues` query keys elsewhere; the
-// existing `api.*` namespace covers other issue endpoints already.
-export const issuesApi = {
-  setAssignees: (issueId: number, userIds: number[]) =>
-    apiFetch<{ data: unknown }>(`/issues/${issueId}/assignees`, {
-      method: 'PUT',
-      // Body field is `assignee_user_ids` to match the CreateIssue body
-      // convention (`assignee_user_ids` + `label_ids`). Don't change to
-      // bare `user_ids` without updating the backend struct in
-      // server/internal/api/issue.go and the smoke at
-      // relay/deploy/smoke/issue-assignee-labels.sh.
-      body: JSON.stringify({ assignee_user_ids: userIds }),
-    }),
+export async function restoreSession(sessionId: string | number): Promise<Session> {
+  return normalizeSession(
+    await apiFetch<unknown>(`/sessions/${sessionId}/restore`, { method: 'POST' }),
+  );
+}
 
-  setLabels: (issueId: number, labelIds: number[]) =>
-    apiFetch<{ data: unknown }>(`/issues/${issueId}/labels`, {
-      method: 'PUT',
-      body: JSON.stringify({ label_ids: labelIds }),
-    }),
-};
+export async function listSessionEvents(
+  sessionId: string | number,
+  opts?: { sinceId?: number; limit?: number },
+): Promise<SessionEvent[]> {
+  const params: Record<string, number> = {};
+  if (opts?.sinceId) params.since_id = opts.sinceId;
+  if (opts?.limit) params.limit = opts.limit;
+  const res = await api.get<{ events: SessionEvent[] }>(`/sessions/${sessionId}/events`, {
+    params: Object.keys(params).length ? params : undefined,
+  });
+  return res.events ?? [];
+}
 
-// Executable-Epic hierarchy & execution API (E2). Backend handlers set the
-// hierarchy/exec fields and report derived epic progress. The mode-A wave engine
-// (execute/pause/resume) was retired in stage 9; an epic is now driven by its
-// orchestration agent (created by making a workspace on the epic issue), and the
-// agent dispatches children via startWorkspace.
-//   - setExecFields: PUT /issues/:id/exec-fields — sets parent/type/wave/status.
-//     Same-project parent is enforced server-side (400 on cross-project).
-//   - epicProgress: GET /issues/:id/epic-progress — done/total + exec_status.
-export const epicApi = {
-  setExecFields: (
-    issueId: number,
-    body: {
-      parent_issue_id: number | null;
-      issue_type: string;
-      exec_wave: number;
-      exec_status: string;
-    },
-  ) => api.put<Issue>(`/issues/${issueId}/exec-fields`, body),
+export async function listSessionRuns(sessionId: string | number): Promise<{ runs: import('../types/bot').BotRun[] }> {
+  return api.get<{ runs: import('../types/bot').BotRun[] }>(`/sessions/${sessionId}/runs`);
+}
 
-  epicProgress: (issueId: number) =>
-    api.get<EpicProgress>(`/issues/${issueId}/epic-progress`),
+export async function startSession(
+  sessionId: string | number,
+): Promise<{ session: Session; run?: import('../types/bot').BotRun }> {
+  const res = await api.post<{ session: unknown; run?: import('../types/bot').BotRun }>(
+    `/sessions/${sessionId}/start`,
+    {},
+  );
+  return { ...res, session: normalizeSession(res.session) };
+}
 
-  //   - startWorkspace: dispatch a workspace for an issue (mode-B child dispatch;
-  //     also exposed to agents as the start_workspace MCP tool).
-  startWorkspace: (issueId: number) =>
-    api.post<{ workspace_id: number }>(`/issues/${issueId}/start-workspace`, {}),
+export async function stopSession(
+  sessionId: string | number,
+): Promise<{ session: Session; stopped: boolean; cancelled_runs: number }> {
+  const res = await api.post<{ session: unknown; stopped: boolean; cancelled_runs: number }>(
+    `/sessions/${sessionId}/stop`,
+    {},
+  );
+  return { ...res, session: normalizeSession(res.session) };
+}
 
-  //   - abandon: mark an issue abandoned-with-reason and park it in the backlog
-  //     (spec section 19). Mirrors the abandon_issue MCP tool.
-  abandon: (issueId: number, reason: string) =>
-    api.post<{ issue_id: number; column_id: number; reason: string }>(
-      `/issues/${issueId}/abandon`, { reason }),
+export async function retrySession(
+  sessionId: string | number,
+): Promise<{ session: Session; run?: import('../types/bot').BotRun }> {
+  const res = await api.post<{ session: unknown; run?: import('../types/bot').BotRun }>(
+    `/sessions/${sessionId}/retry`,
+    {},
+  );
+  return { ...res, session: normalizeSession(res.session) };
+}
 
-  //   - execTimeline: the per-issue execution timeline + cumulative cost (spec 23.7).
-  execTimeline: (issueId: number) =>
-    api.get<ExecTimelineResponse>(`/issues/${issueId}/exec-timeline`),
+export async function cancelSessionSubtree(sessionId: string | number): Promise<{
+  cancelled_session_ids?: number[];
+  cancelled?: number[];
+  session_ids?: number[];
+}> {
+  return api.post(`/sessions/${sessionId}/cancel-subtree`, {});
+}
 
-  //   - attentionIssues: the "needs my attention" view (spec section 19) across
-  //     every owner the caller can access.
-  attentionIssues: () => api.get<Issue[]>(`/me/attention-issues`),
-};
+export async function updateSessionDependencies(
+  sessionId: string | number,
+  body: { depends_on?: number[]; on_failure?: string },
+): Promise<{ session: Session; depends_on: import('../types/bot').SessionDependencyView[] }> {
+  const res = await api.post<{
+    session: unknown;
+    depends_on: import('../types/bot').SessionDependencyView[];
+  }>(`/sessions/${sessionId}/dependencies`, body);
+  return { ...res, session: normalizeSession(res.session) };
+}
+
+export async function getSessionPlan(sessionId: string | number): Promise<import('../types/bot').SessionPlanStatus> {
+  return api.get<import('../types/bot').SessionPlanStatus>(`/sessions/${sessionId}/plan`);
+}
+
+export async function getSessionGoalCondition(
+  sessionId: string | number,
+): Promise<{ goal_condition: string }> {
+  return api.get<{ goal_condition: string }>(`/sessions/${sessionId}/goal-condition`);
+}
+
+export async function setSessionGoalCondition(
+  sessionId: string | number,
+  goalCondition: string,
+): Promise<{ goal_condition: string }> {
+  return api.put<{ goal_condition: string }>(`/sessions/${sessionId}/goal-condition`, {
+    goal_condition: goalCondition,
+  });
+}
+
+export async function suggestSessionGoalCondition(
+  sessionId: string | number,
+): Promise<{ suggestion: string }> {
+  return api.post<{ suggestion: string }>(`/sessions/${sessionId}/suggest-goal-condition`, {});
+}
+
+export async function getProjectSessions(
+  projectId: number | string,
+  opts?: { includeArchived?: boolean; owner?: string },
+): Promise<ProjectSessionsResponse> {
+  const params: Record<string, string | number> = {};
+  if (opts?.includeArchived) params.include_archived = 1;
+  if (opts?.owner) params.owner = opts.owner;
+  const res = await api.get<{ groups: { bot_id: number | null; bot_name: string | null; sessions: unknown[] }[] }>(
+    `/projects/${projectId}/sessions`,
+    { params: Object.keys(params).length ? params : undefined },
+  );
+  return {
+    groups: (res.groups ?? []).map((g) => ({
+      ...g,
+      sessions: normalizeSessions(g.sessions),
+    })),
+  };
+}
+
+export async function getBotSessions(
+  botId: number | string,
+  opts?: { includeArchived?: boolean; kind?: string; status?: string; owner?: string },
+): Promise<Session[]> {
+  const params: Record<string, string | number> = {};
+  if (opts?.includeArchived) params.include_archived = 1;
+  if (opts?.kind) params.kind = opts.kind;
+  if (opts?.status) params.status = opts.status;
+  if (opts?.owner) params.owner = opts.owner;
+  const res = await api.get<unknown[]>(`/bots/${botId}/sessions`, {
+    params: Object.keys(params).length ? params : undefined,
+  });
+  return normalizeSessions(res);
+}
 
 // Autohost 安全网 hidden-ref checkpoints (refs/niuniu/<ws>/<issue>/<step>). Bound to
 // the WORKSPACE because a checkpoint is a per-worktree git snapshot; the backend
 // resolves the workspace's 1:1 issue internally.
 export const checkpointApi = {
   timeline: (workspaceId: string) =>
-    api.get<CheckpointListResponse>(`/workspaces/${workspaceId}/checkpoints`),
+    api.get<CheckpointListResponse>(`/sessions/${workspaceId}/checkpoints`),
   diff: (workspaceId: string, checkpointId: number) =>
     api.get<{ checkpoint_id: number; files: GitFileDiff[] }>(
-      `/workspaces/${workspaceId}/checkpoints/${checkpointId}/diff`),
+      `/sessions/${workspaceId}/checkpoints/${checkpointId}/diff`),
   revert: (workspaceId: string, step: number) =>
-    api.post<CheckpointRevertResponse>(`/workspaces/${workspaceId}/checkpoints/revert`, { step }),
+    api.post<CheckpointRevertResponse>(`/sessions/${workspaceId}/checkpoints/revert`, { step }),
   remove: (workspaceId: string, step: number) =>
-    api.delete<CheckpointDeleteResponse>(`/workspaces/${workspaceId}/checkpoints/${step}`),
+    api.delete<CheckpointDeleteResponse>(`/sessions/${workspaceId}/checkpoints/${step}`),
 };
 
 // Video-project (video creation · P3 layer-2 interactive product editing).
@@ -1173,35 +1111,21 @@ export const checkpointApi = {
 // generic global toast stacking on top.
 export const videoProjectApi = {
   get: (workspaceId: string) =>
-    api.get<VideoProjectResponse>(`/workspaces/${workspaceId}/video-project`),
+    api.get<VideoProjectResponse>(`/sessions/${workspaceId}/video-project`),
 
   saveProduct: (workspaceId: string, key: string, body: SaveVideoProductBody) =>
     apiFetch<VideoProduct>(
-      `/workspaces/${workspaceId}/video-project/products/${encodeURIComponent(key)}`,
+      `/sessions/${workspaceId}/video-project/products/${encodeURIComponent(key)}`,
       { method: 'PUT', body: JSON.stringify(body), suppressError: true },
     ),
 
   createChange: (workspaceId: string, body: CreateVideoChangeBody) =>
-    apiFetch<VideoChange>(`/workspaces/${workspaceId}/video-project/changes`, {
+    apiFetch<VideoChange>(`/sessions/${workspaceId}/video-project/changes`, {
       method: 'POST',
       body: JSON.stringify(body),
       suppressError: true,
     }),
 
-  /**
-   * Route a change request back into the creation flow. `issueId` is optional:
-   * without it the server auto-matches a child issue by the change's target
-   * prefix (falling back to the workspace's own issue).
-   */
-  dispatchChange: (workspaceId: string, changeId: string, issueId?: number) =>
-    apiFetch<VideoChangeDispatchResponse>(
-      `/workspaces/${workspaceId}/video-project/changes/${encodeURIComponent(changeId)}/dispatch`,
-      {
-        method: 'POST',
-        body: JSON.stringify(issueId ? { issue_id: issueId } : {}),
-        suppressError: true,
-      },
-    ),
 };
 
 // Per-workspace MCP configuration API. Spec at
@@ -1221,19 +1145,19 @@ export const videoProjectApi = {
 //   workspace settings "重新检测" button).
 export const mcpApi = {
   detect: (body: { repo_ids: number[] }) =>
-    api.post<MCPDetectResult>('/workspaces/mcp/detect', body),
+    api.post<MCPDetectResult>('/sessions/mcp/detect', body),
   get: (wsId: number) =>
-    api.get<WorkspaceMCPState>(`/workspaces/${wsId}/mcp`),
+    api.get<WorkspaceMCPState>(`/sessions/${wsId}/mcp`),
   put: (wsId: number, servers: string[]) =>
     api.put<{ written: boolean; written_servers: string[]; unavailable: string[] }>(
-      `/workspaces/${wsId}/mcp`,
+      `/sessions/${wsId}/mcp`,
       { servers },
     ),
   redetect: (wsId: number) =>
-    api.post<MCPDetectResult>(`/workspaces/${wsId}/mcp/redetect`, {}),
+    api.post<MCPDetectResult>(`/sessions/${wsId}/mcp/redetect`, {}),
   setStrict: (workspaceId: number, strict: boolean) =>
     api.put<{ strict: boolean; restart_required: boolean }>(
-      `/workspaces/${workspaceId}/mcp/strict`,
+      `/sessions/${workspaceId}/mcp/strict`,
       { strict }
     ),
 };
@@ -1266,22 +1190,22 @@ export const sceneApi = {
 
 export const workspaceSceneApi = {
   listLayers: (wsId: number) =>
-    api.get<SceneLayer[]>(`/workspaces/${wsId}/scene-layers`),
+    api.get<SceneLayer[]>(`/sessions/${wsId}/scene-layers`),
   attach: (wsId: number, sceneId: number, position?: number) =>
-    api.post<ApplyResult>(`/workspaces/${wsId}/scene-layers`, {
+    api.post<ApplyResult>(`/sessions/${wsId}/scene-layers`, {
       scene_id: sceneId,
       ...(position !== undefined ? { position } : {}),
     }),
   move: (wsId: number, layerId: number, position: number) =>
-    api.patch<ApplyResult>(`/workspaces/${wsId}/scene-layers/${layerId}`, {
+    api.patch<ApplyResult>(`/sessions/${wsId}/scene-layers/${layerId}`, {
       position,
     }),
   detach: (wsId: number, layerId: number) =>
-    api.delete<ApplyResult>(`/workspaces/${wsId}/scene-layers/${layerId}`),
+    api.delete<ApplyResult>(`/sessions/${wsId}/scene-layers/${layerId}`),
   getProjection: (wsId: number) =>
-    api.get<ApplyResult>(`/workspaces/${wsId}/scene-projection`),
+    api.get<ApplyResult>(`/sessions/${wsId}/scene-projection`),
   recompute: (wsId: number) =>
-    api.post<ApplyResult>(`/workspaces/${wsId}/scene-projection/recompute`),
+    api.post<ApplyResult>(`/sessions/${wsId}/scene-projection/recompute`),
   /**
    * User-initiated plugin install. `sources` empty means "install all
    * currently pending plugins for this workspace"; passing a list lets
@@ -1289,7 +1213,7 @@ export const workspaceSceneApi = {
    */
   installPlugins: (wsId: number, sources?: string[]) =>
     api.post<{ results: PluginInstallResult[] }>(
-      `/workspaces/${wsId}/scene-projection/plugins/install`,
+      `/sessions/${wsId}/scene-projection/plugins/install`,
       sources && sources.length > 0 ? { sources } : {},
     ),
   /**
@@ -1299,11 +1223,11 @@ export const workspaceSceneApi = {
    */
   dismissPlugin: (wsId: number, source: string, dismissed = true) =>
     api.post<ApplyResult>(
-      `/workspaces/${wsId}/scene-projection/plugins/dismiss`,
+      `/sessions/${wsId}/scene-projection/plugins/dismiss`,
       { source, dismissed },
     ),
   recommendations: (wsId: number, limit = 10) =>
-    api.get<RankedScene[]>(`/workspaces/${wsId}/scene-recommendations`, {
+    api.get<RankedScene[]>(`/sessions/${wsId}/scene-recommendations`, {
       params: { limit },
     }),
 };
@@ -1338,7 +1262,7 @@ export const skillApi = {
   /** Catalog + install/enable state; workspace_id adds that workspace's scope. */
   list: (workspaceId?: number) =>
     api.get<SkillInfo[]>('/skills', {
-      params: workspaceId && workspaceId > 0 ? { workspace_id: workspaceId } : undefined,
+      params: workspaceId && workspaceId > 0 ? { session_id: workspaceId } : undefined,
     }),
   /** Global install: store copy (builtin) / plugin install default-disabled (marketplace). */
   install: (name: string) => api.post<{ ok: boolean }>('/skills/install', { name }),

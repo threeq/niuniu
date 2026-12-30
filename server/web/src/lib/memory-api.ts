@@ -45,11 +45,11 @@ export const memoryApi = {
   // Runs asynchronously — returns immediately with {running:true}; poll
   // extractStatus for completion. The endpoint path is retained for client compat.
   extractSession: (workspaceId: number) =>
-    api.post<{ data: { running: boolean } }>(`/workspaces/${workspaceId}/extract-learnings`, {}),
+    api.post<{ data: { running: boolean } }>(`/sessions/${workspaceId}/extract-learnings`, {}),
 
   // Poll async extraction progress for a workspace (drives the spinner button).
   extractStatus: (workspaceId: number) =>
-    api.get<{ data: ExtractStatus }>(`/workspaces/${workspaceId}/extract-learnings/status`),
+    api.get<{ data: ExtractStatus }>(`/sessions/${workspaceId}/extract-learnings/status`),
 
   // --- Automatic memory-staleness management (per project) ---
 
@@ -79,7 +79,7 @@ export const memoryApi = {
   // suppressError so only the hook's targeted toast (which carries the backend's
   // specific message) shows — apiFetch's generic "API Error" would otherwise stack.
   runMaintenanceOnce: (projectId: number) =>
-    apiFetch<{ started: boolean; issue_id: number }>(`/projects/${projectId}/memory-maintenance/run`, {
+    apiFetch<{ started: boolean; session_id: number }>(`/projects/${projectId}/memory-maintenance/run`, {
       method: 'POST',
       suppressError: true,
     }),

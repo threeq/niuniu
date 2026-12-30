@@ -52,11 +52,14 @@
       "done": "Done",
       "failed": "Failed",
       "cancelled": "Cancelled",
-      "archived": "Archived"
+      "archived": "Archived",
+      "needs_review": "Needs review",
+      "attention": "Attention"
     },
     "type": {
       "agent": "Agent",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "main": "Main"
     },
     "run": {
       "queued": "Queued",
@@ -1439,7 +1442,8 @@
     "sender": {
       "main": "Main",
       "task": "Task",
-      "system": "System"
+      "system": "System",
+      "session": "Session"
     }
   },
   "dag": {

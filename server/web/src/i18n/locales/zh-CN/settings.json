@@ -760,21 +760,6 @@
     "onboardingChannelNamePlaceholder": "例如：研发群飞书机器人",
     "onboardingMode": "连接方式"
   },
-  "orchestration": {
-    "title": "编排成本护栏",
-    "description": "限制 AI 看板编排器。修改后几秒内生效，无需重启。预算按每棵编排树（一个 Epic 加其子会话）独立计费。",
-    "budget": "链路成本预算（美元）",
-    "budgetHint": "单棵编排树的累计成本上限。0 表示不限制。仅支持整数美元。",
-    "maxConcurrent": "最大并发会话",
-    "maxConcurrentHint": "每个所有者同时活跃的会话数。超过上限时 start_workspace 排队而非拒绝。0 表示不限制。",
-    "maxBatch": "单批最多创建任务数",
-    "maxBatchHint": "一次 batch_create_issues 最多创建多少个任务。0 表示不限制。",
-    "warnRatio": "接近预算预警阈值",
-    "warnRatioHint": "达到预算的该比例时，提示编排器在继续 fan-out 前确认。",
-    "saveAll": "保存全部",
-    "saved": "已保存",
-    "saveFailed": "保存失败：{{message}}"
-  },
   "workspaceCleanup": {
     "title": "会话清理",
     "description": "服务器每小时扫描一次。最后活跃时间超过过期时长的会话会被自动删除，并连同关联的 issue 一并删除；正在运行或存在未提交改动的会话会被保留。",

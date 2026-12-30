@@ -5,8 +5,8 @@ import type { PermissionRequest } from '@/types/permission';
 
 const baseRequest: PermissionRequest = {
   id: 1,
-  workspace_id: 1,
-  session_id: 's',
+  session_id: 1,
+  agent_session_id: 's',
   tool_name: 'Bash',
   tool_input: { command: 'npm test' },
   requested_at: Date.now(),

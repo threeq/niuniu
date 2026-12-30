@@ -1,6 +1,6 @@
 import { api, listPermissionRequests } from '@/lib/api';
 import { useNotificationWSStore } from '@/stores/notification-ws-store';
-import type { Workspace } from '@/types/api';
+import type { Session } from '@/types/api';
 
 let inFlight: Promise<void> | null = null;
 
@@ -18,9 +18,9 @@ export function backfillPendingPermissions(): Promise<void> {
   if (inFlight) return inFlight;
   inFlight = (async () => {
     try {
-      const workspaces = await api.get<Workspace[]>('/workspaces');
+      const workspaces = await api.get<Session[]>('/sessions');
       const active = workspaces.filter(
-        (ws) => ws.is_archived !== 1 && ws.status !== 'completed',
+        (ws) => ws.is_archived !== 1 && ws.status !== 'done' && ws.status !== 'archived',
       );
       await Promise.allSettled(
         active.map(async (ws) => {

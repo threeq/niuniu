@@ -60,7 +60,7 @@ export function AskUserIndicator({
       onClick={onClick}
     >
       <HelpCircle className="h-3 w-3" />
-      {t('workspaces:askUser.indicator.pendingCount', { count: pending.length })}
+      {t('sessions:askUser.indicator.pendingCount', { count: pending.length })}
     </button>
   );
 }

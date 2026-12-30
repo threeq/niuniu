@@ -1,4 +1,4 @@
-import type { TimelineEvent } from '@/pages/workspaces/panels/chat-message';
+import type { TimelineEvent } from '@/pages/sessions/panels/chat-message';
 
 /**
  * Groups consecutive tool_use events into arrays for collapsed ToolGroup display.

@@ -4,8 +4,8 @@ import type { TreeNode, CreateWorktreeInput } from '@/types/api';
 
 export function useFileTree(workspaceId: string | null) {
   const treeQuery = useQuery({
-    queryKey: ['workspace-tree', workspaceId],
-    queryFn: () => api.get<TreeNode>(`/workspaces/${workspaceId}/tree`),
+    queryKey: ['session-tree', workspaceId],
+    queryFn: () => api.get<TreeNode>(`/sessions/${workspaceId}/tree`),
     enabled: !!workspaceId,
     retry: 1,
   });
@@ -22,7 +22,7 @@ export function useWorkspaceRepositories(workspaceId: string | null) {
   const queryClient = useQueryClient();
 
   const reposQuery = useQuery({
-    queryKey: ['workspace-repositories', workspaceId],
+    queryKey: ['session-repositories', workspaceId],
     queryFn: () => api.getWorktrees(workspaceId ? Number(workspaceId) : undefined),
     enabled: !!workspaceId,
     retry: 1,
@@ -31,14 +31,14 @@ export function useWorkspaceRepositories(workspaceId: string | null) {
   const addWorktreeMutation = useMutation({
     mutationFn: (data: CreateWorktreeInput) => api.createWorktree(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['workspace-repositories', workspaceId] });
+      queryClient.invalidateQueries({ queryKey: ['session-repositories', workspaceId] });
     },
   });
 
   const deleteWorktreeMutation = useMutation({
     mutationFn: (id: number) => api.deleteWorktree(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['workspace-repositories', workspaceId] });
+      queryClient.invalidateQueries({ queryKey: ['session-repositories', workspaceId] });
     },
   });
 

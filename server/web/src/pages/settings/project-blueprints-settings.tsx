@@ -6,7 +6,6 @@ import { toast } from 'sonner';
 import {
   projectBlueprintApi,
   type ProjectBlueprintSummary,
-  type BlueprintColumn,
   type BlueprintScene,
 } from '@/lib/project-blueprint-api';
 import { Button } from '@/components/ui/button';
@@ -36,7 +35,6 @@ export function ProjectBlueprintsSettings() {
   const qc = useQueryClient();
 
   const [editor, setEditor] = useState<EditorState | null>(null);
-  const [editorInitialColumns, setEditorInitialColumns] = useState<BlueprintColumn[]>([]);
   const [editorInitialScenes, setEditorInitialScenes] = useState<BlueprintScene[]>([]);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<ProjectBlueprintSummary | null>(null);
@@ -88,7 +86,6 @@ export function ProjectBlueprintsSettings() {
     try {
       const detail = await projectBlueprintApi.getDetail(bp.id);
       setEditor({ mode: 'edit', id: bp.id, name: detail.name, description: detail.description });
-      setEditorInitialColumns(detail.columns);
       setEditorInitialScenes(detail.scenes);
     } catch (e) {
       toast.error(t('tabs.settings.templates.editor.loadFailed', { message: e instanceof Error ? e.message : String(e) }));
@@ -105,7 +102,6 @@ export function ProjectBlueprintsSettings() {
         <Button
           type="button"
           onClick={() => {
-            setEditorInitialColumns([]);
             setEditorInitialScenes([]);
             setEditor({ mode: 'create' });
           }}
@@ -152,7 +148,7 @@ export function ProjectBlueprintsSettings() {
                       </div>
                     </td>
                     <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">
-                      {t('tabs.settings.templates.counts', { columns: bp.column_count, scenes: bp.scene_count })}
+                      {t('tabs.settings.templates.countsScenes', { scenes: bp.scene_count })}
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex items-center justify-end gap-0.5">
@@ -193,7 +189,7 @@ export function ProjectBlueprintsSettings() {
         mode={editor?.mode ?? 'create'}
         initial={
           editor && editor.mode === 'edit'
-            ? { id: editor.id, name: editor.name, description: editor.description, columns: editorInitialColumns, scenes: editorInitialScenes }
+            ? { id: editor.id, name: editor.name, description: editor.description, scenes: editorInitialScenes }
             : undefined
         }
         onSaved={() => setEditor(null)}

@@ -4,14 +4,12 @@
   },
   "menu": {
     "projects": "Projects",
-    "workspaces": "Sessions",
-    "intake": "Task suggestions",
-    "intakeBadge": "{{count}} task suggestions to review",
     "repositories": "Repositories",
     "knowledgeBases": "Knowledge bases",
     "scenes": "Scenes",
     "harness": "Harness",
-    "agents": "Agents"
+    "agents": "Agents",
+    "sessions": "Sessions"
   },
   "actions": {
     "menu": "Menu",
@@ -32,8 +30,7 @@
     "tooltip": {
       "active": "{{name}} ({{count}} active)",
       "pending": "{{name}} ({{count}} pending approvals)",
-      "activeAndPending": "{{name}} ({{active}} active, {{pending}} pending approvals)",
-      "intake": "{{name}} ({{count}} to review)"
+      "activeAndPending": "{{name}} ({{active}} active, {{pending}} pending approvals)"
     }
   }
 }

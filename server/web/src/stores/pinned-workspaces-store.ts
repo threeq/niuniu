@@ -86,7 +86,7 @@ export const usePinnedWorkspacesStore = create<PinnedWorkspacesState>((set, get)
         : cur.filter((x) => x !== sid);
       writeCache(get().uid, reverted);
       set({ pinnedIds: reverted });
-      toast.error(i18n.t('workspaces:sidebar.pinned.failed'));
+      toast.error(i18n.t('sessions:sidebar.pinned.failed'));
     });
   },
 }));

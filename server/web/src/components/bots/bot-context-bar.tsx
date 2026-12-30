@@ -30,7 +30,8 @@ import {
   useUpdateBot,
   useUpdateBotTask,
 } from '@/lib/hooks/use-bots';
-import { parseBotSettings, type Bot, type BotTask, type BotTaskStatus } from '@/types/bot';
+import { parseBotSettings, type Bot } from '@/types/bot';
+import type { Session, SessionStatus } from '@/types/api';
 import { botOwnerRef, projectsForOwner } from '@/lib/bot-utils';
 import {
   BotAvatar,
@@ -43,13 +44,15 @@ import { BotFormDialog } from './bot-form-dialog';
 interface BotContextBarProps {
   bot: Bot;
   isMain?: boolean;
-  task?: BotTask;
+  task?: Session;
 }
 
-const TASK_STATUSES: BotTaskStatus[] = [
+const TASK_STATUSES: SessionStatus[] = [
   'queued',
   'running',
+  'needs_review',
   'waiting_human',
+  'attention',
   'blocked',
   'done',
   'failed',
@@ -97,7 +100,7 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
       ? contextProjectId
       : null;
 
-  const handleStatusChange = async (status: BotTaskStatus) => {
+  const handleStatusChange = async (status: SessionStatus) => {
     if (!task) return;
     try {
       if (status === 'cancelled') {
@@ -151,7 +154,7 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
 
   const canStartTask =
     !!task &&
-    task.task_type === 'agent' &&
+    task.kind === 'agent' &&
     (task.status === 'queued' ||
       task.status === 'failed' ||
       task.status === 'done' ||
@@ -228,7 +231,7 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
         ) : (
           <>
             <span className="flex min-w-0 items-center gap-1.5">
-              <BotTaskTypeBadge type={task.task_type} />
+              <BotTaskTypeBadge type={task.kind} />
               <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
                 #{task.id}
               </span>
@@ -276,7 +279,7 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
               )}
               <Select
                 value={task.status}
-                onValueChange={(v) => void handleStatusChange(v as BotTaskStatus)}
+                onValueChange={(v) => void handleStatusChange(v as SessionStatus)}
                 disabled={busy}
               >
                 <SelectTrigger className="h-7 w-32 text-xs" aria-label={t('context.taskStatus')}>

@@ -27,7 +27,7 @@ function makeBot(id: number, name: string): Bot {
     description: '',
     avatar: '',
     default_project_id: null,
-    main_workspace_id: 100 + id,
+    main_session_id: 100 + id,
     status: 'active',
     settings: {},
     created_at: '',

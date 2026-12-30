@@ -116,7 +116,7 @@ function makeBot(overrides: Partial<Bot> = {}): Bot {
     description: '',
     avatar: '',
     default_project_id: 11,
-    main_workspace_id: null,
+    main_session_id: null,
     status: 'active',
     settings: {},
     created_at: '',

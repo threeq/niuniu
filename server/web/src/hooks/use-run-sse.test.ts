@@ -134,7 +134,7 @@ it('routes run_phase_started → invalidates issues and workspace-active-run', (
   })
 
   expect(invalidateSpy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['issues', { projectId: 2 }] }))
-  expect(invalidateSpy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['workspace-active-run', 1] }))
+  expect(invalidateSpy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['session-active-run', 1] }))
 })
 
 it('routes agent_lifecycle → invalidates workspace-agents', () => {
@@ -152,7 +152,7 @@ it('routes agent_lifecycle → invalidates workspace-agents', () => {
     capturedHandler!({ type: 'agent_lifecycle', agentLifecycle: { runId: 5, workspaceId: 1, action: 'start_for_column', status: 'ok' } })
   })
 
-  expect(invalidateSpy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['workspace-agents', 1] }))
+  expect(invalidateSpy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['session-agents', 1] }))
 })
 
 it('skips issues invalidation when projectId is 0', () => {
@@ -180,5 +180,5 @@ it('skips issues invalidation when projectId is 0', () => {
   )
   expect(issueCalls).toHaveLength(0)
   // But workspace-active-run should still be invalidated
-  expect(invalidateSpy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['workspace-active-run', 1] }))
+  expect(invalidateSpy).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['session-active-run', 1] }))
 })

@@ -46,201 +46,6 @@ export interface CreateProjectData {
   description?: string;
 }
 
-// Kanban types
-export interface Column extends BaseEntity {
-  project_id: number;
-  name: string;
-  position: number;
-  lifecycle_mapping: string;
-  // Phase 1 extension fields (already in DB; exposed from Phase 3 frontend)
-  reviewer_agent?: string;
-  phase_prompt?: string;
-  auto_advance?: boolean;
-}
-
-export type Label = {
-  id: number;
-  project_id: number;
-  name: string;
-  color: string;
-  description: string;
-  created_at: string;
-  created_by: number;
-  usage_count?: number;
-};
-
-export type AssignableUser = {
-  id: number;
-  username: string;
-  display_name: string;
-  role?: 'owner' | 'admin' | 'member';
-};
-
-export type IssueAssignee = {
-  id: number;
-  username: string;
-  display_name: string;
-};
-
-export interface Issue extends BaseEntity {
-  column_id: number
-  project_id: number
-  title: string
-  description: string | null
-  position: number
-  assignees: IssueAssignee[]
-  priority?: number
-  labels: Label[]
-  lifecycle_status?: string
-  start_date?: string
-  due_date?: string
-  estimate_type?: string
-  estimate?: number
-  actual_time?: number
-  checklist_stats?: ChecklistStats
-  /** External issue tracker fields — populated when this issue was imported from
-   * an external source (e.g. GitHub). `external_source` is the provider name
-   * (empty string if not external); `external_id`/`external_url` carry the
-   * remote identifier and link. */
-  external_source?: string
-  external_id?: string
-  external_url?: string
-  external_number?: number
-  /** ISO timestamp of the last successful pull/push from the external tracker.
-   *  Empty string when never synced (sql.NullString → string|null serialized as
-   *  string). */
-  external_snapshot_at?: string | null
-  /** v1.1: read-only snapshot of upstream comments fetched on the most recent
-   *  manual refresh. Never persisted into niuniu's issue_comments table; not
-   *  editable, not part of the writeback path. Optional + array — undefined
-   *  when the issue is not externally linked, [] when externally linked but
-   *  never refreshed. */
-  external_comments_snapshot?: import('./integration').ExternalComment[]
-  external_comments_snapshot_at?: string | null
-  /** Autohost LLM judge — per-issue completion criterion. Empty string when
-   *  unset; falls back to workspace-level NIUNIU_AUTOHOST_GOAL_CONDITION when
-   *  the workspace runs autohost. */
-  goal_condition?: string
-  /** Executable-Epic hierarchy & execution fields (E1/E2). `parent_issue_id`
-   *  links a child task to its parent Epic (null = top-level / not a child).
-   *  `issue_type` distinguishes a regular task from an Epic that orchestrates
-   *  children. `exec_wave` groups an Epic's children into ordered execution
-   *  waves (0-based). `exec_status` is the Epic's wave-execution state. */
-  parent_issue_id?: number | null
-  issue_type?: IssueType
-  exec_wave?: number
-  exec_status?: ExecStatus
-  /** Human-readable reason behind a terminal exec_status (blocked-needs-human /
-   *  abandoned-with-reason, spec section 19). Null/absent when not terminal. */
-  exec_status_reason?: string | null
-  /** The issue owns a live (non-archived) workspace. Used by the 变子 guard:
-   *  such an issue cannot be re-parented. Since 2026-11-19 it no longer blocks
-   *  collecting children (a workspace-bound issue may still become an Epic). */
-  has_workspace?: boolean
-  /** Completion policy override (design §6.5). Null = inherit the project
-   *  default. Set via PUT/PATCH /issues/:id with `completion_profile_id`. */
-  completion_profile_id?: number | null
-}
-
-export type IssueType = 'task' | 'epic'
-// Execution lifecycle, incl. the stage-7 floor-gate + terminal states (spec
-// section 19): gate_checking/gate_blocked (blocked-needs-human), waiting_input
-// (waiting-user-input), abandoned (abandoned-with-reason).
-export type ExecStatus =
-  | 'idle' | 'running' | 'done' | 'failed' | 'paused' | 'reviewing'
-  | 'gate_checking' | 'gate_blocked' | 'waiting_input' | 'abandoned'
-
-/** Returned by GET /issues/:id/epic-progress (also embedded in exec-status responses). */
-export interface EpicProgress {
-  done: number
-  total: number
-  exec_status: ExecStatus
-}
-
-/** One row of the per-issue execution timeline (spec section 23.7). */
-export interface ExecTimelineEntry {
-  id: number
-  kind: 'advance' | 'gate' | 'ask_user' | 'terminal' | 'intervention' | 'cost' | 'intake'
-  summary: string
-  detail_json?: string
-  cost_usd: number
-  created_at: string
-}
-
-/** Returned by GET /issues/:id/exec-timeline. */
-export interface ExecTimelineResponse {
-  entries: ExecTimelineEntry[]
-  total_cost: number
-}
-
-// ── Task Brief (design §6.4 / §6.9) ──────────────────────────────────────────
-
-export interface TaskBriefDelivery {
-  source_kind: string
-  thread_ext_id: string
-  reply_mode: string
-}
-
-export interface TaskBriefProvenance {
-  decision_id: number
-  policy_version: number
-  strength: string
-  actor_ext_id: string
-  rule_ids: number[]
-}
-
-/** One append-only Brief version. */
-export interface TaskBriefVersion {
-  id: number
-  issue_id: number
-  version: number
-  goal: string
-  acceptance: string[]
-  scope_in: string[]
-  scope_out: string[]
-  delivery: TaskBriefDelivery
-  provenance: TaskBriefProvenance
-  intake_decision_id: number | null
-  policy_version: number
-  created_by: number | null
-  created_at: string
-}
-
-/** Original intake event behind the current Brief (provenance popover). */
-export interface BriefProvenanceEvent {
-  source_kind: string
-  event_kind: string
-  actor_ext_id: string
-  actor_name: string
-  thread_ext_id: string
-  event_ext_id: string
-  source_ref: string
-  payload: Record<string, unknown>
-  received_at: string
-  rule_names: string[]
-  /** Source-neutral projections of payload (adapter raw shapes differ). */
-  text?: string
-  url?: string
-}
-
-/** Returned by GET /issues/:id/brief; brief is null for non-Intake issues. */
-export interface IssueBriefResponse {
-  issue_id: number
-  goal_condition: string
-  brief: TaskBriefVersion | null
-  versions: TaskBriefVersion[]
-  provenance_event: BriefProvenanceEvent | null
-}
-
-/** PUT /issues/:id/brief body. Omitted delivery/provenance inherit the current version. */
-export interface TaskBriefInput {
-  goal: string
-  acceptance: string[]
-  scope_in: string[]
-  scope_out: string[]
-  delivery?: TaskBriefDelivery
-}
-
 /** One repo's snapshot within a checkpoint step (autohost 安全网 hidden-ref). */
 export interface CheckpointRepo {
   id: number
@@ -262,9 +67,9 @@ export interface CheckpointStep {
   repos: CheckpointRepo[]
 }
 
-/** Returned by GET /workspaces/:id/checkpoints. */
+/** Returned by GET /sessions/:id/checkpoints. */
 export interface CheckpointListResponse {
-  workspace_id: number
+  session_id: number
   checkpoints: CheckpointStep[]
 }
 
@@ -278,16 +83,16 @@ export interface CheckpointRevertRepo {
   error?: string
 }
 
-/** Returned by POST /workspaces/:id/checkpoints/revert. */
+/** Returned by POST /sessions/:id/checkpoints/revert. */
 export interface CheckpointRevertResponse {
-  workspace_id: number
+  session_id: number
   step: number
   repos: CheckpointRevertRepo[]
 }
 
-/** Returned by DELETE /workspaces/:id/checkpoints/:step. */
+/** Returned by DELETE /sessions/:id/checkpoints/:step. */
 export interface CheckpointDeleteResponse {
-  workspace_id: number
+  session_id: number
   step: number
   deleted: boolean
 }
@@ -296,14 +101,6 @@ export interface CheckpointDeleteResponse {
 export interface ServerSetting {
   key: string;
   value: string;
-}
-
-export interface AvailableIssue {
-  id: number;
-  title: string;
-  project_id: number;
-  project_name: string;
-  lifecycle_status: string;
 }
 
 // Login history — returned by GET /api/auth/login-history
@@ -322,23 +119,6 @@ export interface LoginAttempt {
   success: boolean;
   reason: LoginAttemptReason;
   created_at: string;
-}
-
-export interface CreateColumnData {
-  name: string;
-  lifecycle_mapping?: string;
-}
-
-export interface CreateIssueData {
-  title: string;
-  description?: string;
-  priority?: number;
-  labels?: string;
-  assignee?: string;
-  start_date?: string;
-  due_date?: string;
-  estimate_type?: string;
-  estimate?: number;
 }
 
 // Repository types
@@ -360,12 +140,6 @@ export interface CreateRepositoryData {
   default_branch?: string;
 }
 
-export interface IssueDefaultRepo {
-  repository: Repository;
-  branches: string[];
-  preferred_branch: string;
-}
-
 // Worktree sidebar info
 export interface WorktreeSidebarInfo {
   name: string;
@@ -376,17 +150,17 @@ export interface WorktreeSidebarInfo {
   ahead_count: number;
 }
 
-// Lazily-loaded git badges for the sidebar. The workspace list (GET /workspaces)
+// Lazily-loaded git badges for the sidebar. The session list (GET /sessions)
 // returns instantly without git; the SPA fetches these from
-// GET /workspaces/sidebar-git and merges them into the list by workspace_id.
+// GET /sessions/sidebar-git and merges them into the list by session_id.
 export interface WorktreeGitStatus {
   name: string;
   changes_count: number;
   ahead_count: number;
 }
 
-export interface WorkspaceGitStatus {
-  workspace_id: string;
+export interface SessionGitStatus {
+  session_id: string;
   changes_count: number;
   ahead_count: number;
   worktrees?: WorktreeGitStatus[];
@@ -409,30 +183,84 @@ export interface BgTaskAggregateDTO {
   highlight?: BgTaskHighlight;
 }
 
-// Workspace types
-export interface Workspace {
+export type CodexSandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
+export type CodexApprovalPolicy = 'untrusted' | 'on-failure' | 'on-request' | 'never'
+
+/** Unified Session model (docs/architecture/session-model-unification.md). */
+export type SessionKind = 'main' | 'agent' | 'terminal';
+
+export type SessionStatus =
+  | 'queued'
+  | 'running'
+  | 'needs_review'
+  | 'waiting_human'
+  | 'attention'
+  | 'blocked'
+  | 'done'
+  | 'failed'
+  | 'cancelled'
+  | 'archived';
+
+export type SessionSource = 'user' | 'bot' | 'automation' | 'im';
+
+export interface SessionRuntime {
+  agent_status: string;
+  agent_session_id: string;
+  runtime_status: string;
+}
+
+export interface SessionProgressSummary {
+  id: number;
+  kind: string;
+  sender_role: string;
+  content: string;
+  created_at: string;
+}
+
+/**
+ * Canonical Session as returned by the unified Session API. GET /api/sessions
+ * and GET /api/sessions/:id return the enriched sidebar shape (all sidebar
+ * fields populated); canonical SessionResponse endpoints (create/update/start/
+ * stop/retry/bot lists) populate the core fields only. The API client
+ * normalizes both shapes into this one type.
+ */
+export interface Session {
   id: string;
-  issue_id: string | null;
+  session_id: number;
+  kind: SessionKind;
+  title: string;
   name: string;
+  project_id: number | null;
+  bot_id: number | null;
+  parent_session_id: number | null;
+  status: SessionStatus;
+  status_reason: string;
+  source: SessionSource | string;
+  source_ref: string;
+  goal_condition: string;
+  contract?: unknown;
+  metadata?: Record<string, unknown> | null;
+  workspace_owned: number;
+  auto_start: number;
   path: string;
-  status: string;
-  agent_pid: number | null;
+  runtime: SessionRuntime;
+  cli_type: CliType;
+  language?: string;
+  is_temporary?: number;
+  is_studio: number;
+  is_archived?: number;
+  archived_at?: string | null;
+  agent_pid?: number | null;
   agent_status: string;
   changes_count: number;
   ahead_count: number;
   message_count?: number;
   last_message_at?: string | null;
-  project_name?: string;
-  lifecycle_status?: string;
-  /** Linked issue's type. Only present (and only 'epic') when the workspace's
-   *  issue is an Epic; omitted for regular tasks. Drives the sidebar Epic
-   *  marker. See IssueType. */
-  issue_type?: IssueType;
-  /** Linked issue's parent Epic id. Present only when the linked issue is a
-   *  sub-issue (has a parent); omitted for top-level issues. Drives the
-   *  sidebar sub-issue marker. */
-  parent_issue_id?: number | null;
+  last_activity_at?: string;
   owner?: import('./org').OwnerRef;
+  created_by?: number | null;
+  creator_owner?: import('./org').OwnerRef | null;
+  project_name?: string;
   project_owner_type?: 'user' | 'org';
   project_owner_id?: number;
   project_owner_name?: string;
@@ -444,72 +272,64 @@ export interface Workspace {
   worktrees?: WorktreeSidebarInfo[];
   schedule_count?: number;
   bg_tasks?: BgTaskAggregateDTO;
-  harness_id?: number | null;
-  created_by?: number | null;
-  creator_owner?: import('./org').OwnerRef | null;
-  claude_account_id?: number | null;
-  /**
-   * Which agent CLI runs in this workspace. Set at create time and immutable
-   * afterwards. Defaults to 'claude' for legacy rows. Codex workspaces use a
-   * different on-disk config (.codex/config.toml) and skip the Claude-specific
-   * cost / account UI elements.
-   */
-  cli_type: CliType;
-  /** Directly-bound subscription-platform provider (issue #653). null = none. */
+  /** Directly-bound subscription-platform provider. null = none. */
   env_provider_id?: number | null;
   /** Provider-group binding ('' = none). Mutually exclusive with env_provider_id. */
   env_provider_group?: string;
-  active_env_provider_name?: string; // 当前 agent 进程实际使用的 provider 名（spawn 时服务端记录）
-  /** Codex managed account binding (M2.5). null = use global ~/.codex/. */
+  active_env_provider_name?: string;
   codex_account_id?: number | null;
-  /** Codex sandbox mode (M2.5). Defaults to 'danger-full-access'. */
   codex_sandbox_mode?: CodexSandboxMode;
-  /** Codex approval policy (M2.5). Defaults to 'never'. */
   codex_approval_policy?: CodexApprovalPolicy;
+  /** Structured task result (metadata.task_result), for Bot sessions. */
+  result?: Record<string, unknown> | null;
+  latest_progress?: SessionProgressSummary | null;
   created_at: string;
   updated_at: string;
-  is_archived?: number;
-  /**
-   * 1 when this workspace was created via the studio "from local directory"
-   * flow (#232). The IDE shows the delivery hint (#238) when set.
-   */
-  is_studio?: number;
-  archived_at?: string | null;
-  /** Bot task linkage — present when this workspace belongs to a Bot task.
-   *  The project-side session list and the Bot side reference the same row. */
-  bot_id?: number | null;
-  bot_task_id?: number | null;
-  bot_task_type?: string;
-  bot_task_status?: string;
-  bot_task_project_id?: number | null;
 }
 
-export type CodexSandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access'
-export type CodexApprovalPolicy = 'untrusted' | 'on-failure' | 'on-request' | 'never'
+export interface SessionEvent {
+  id: number;
+  bot_id: number | null;
+  session_id: number;
+  run_id: number | null;
+  kind: string;
+  sender_role: string;
+  content: string;
+  payload: Record<string, unknown>;
+  message_id?: string | null;
+  thread_id?: string | null;
+  parent_message_id?: string | null;
+  idempotency_key: string;
+  delivered_at?: string | null;
+  read_at?: string | null;
+  created_at: string;
+}
 
-export interface ArchivedWorkspace {
+export interface ProjectSessionGroup {
+  bot_id: number | null;
+  bot_name: string | null;
+  sessions: Session[];
+}
+
+export interface ProjectSessionsResponse {
+  groups: ProjectSessionGroup[];
+}
+
+export interface ArchivedSession {
   id: string;
   name: string;
-  issue_id: string | null;
-  issue_title: string | null;
-  project_name: string | null;
+  project_name?: string | null;
   status: string;
   worktrees: { repo_name: string; branch: string; base_branch: string }[];
   archived_at: string | null;
   created_at: string;
 }
 
-export type WorkspaceStatus = 'created' | 'running' | 'needs_review' | 'attention' | 'completed' | 'deleting';
-
-// Cross-workspace overview (GET /api/workspaces/overview).
-// Backend computes cost roll-ups, message counts, and a "stuck" heuristic
-// across every workspace the caller can access. Owner filter (?owner=) narrows
-// further. See server/internal/service/workspace_overview.go.
-export interface WorkspaceOverviewSummary {
+// Cross-session overview (GET /api/sessions/overview).
+export interface SessionOverviewSummary {
   total_count: number;
   active_count: number;
   stuck_count: number;
-  // Token usage by type (we record tokens, not money).
   user_message_count: number;
   ai_message_count: number;
   input_tokens: number;
@@ -544,12 +364,6 @@ export interface ProviderHourBucket {
   interaction_count: number;
 }
 
-/**
- * One platform's totals over the queried window plus its rate-limit tally.
- * `total_tokens` is computed server-side so every client sorts and labels by the
- * same definition of "consumption". `open_count` > 0 means the platform is still
- * throttled, so `blocked_seconds` (closed episodes only) is a lower bound.
- */
 export interface ProviderUsageTotal {
   provider_id: number;
   provider_name: string;
@@ -572,17 +386,12 @@ export interface ProviderUsageResponse {
   to: string;
 }
 
-/**
- * One 429 lifecycle: throttled at `triggered_at`, the platform promised a reset
- * at `reset_at`, and we actually used it again at `resumed_at` (null while still
- * sidelined). `blocked_seconds` is 0 for an open episode.
- */
 export interface ProviderRateLimitEvent {
   id: number;
   provider_id: number;
   provider_name: string;
   provider_platform: string;
-  workspace_id: number | null;
+  session_id: number | null;
   triggered_at: string;
   reset_at: string;
   resumed_at: string | null;
@@ -595,13 +404,13 @@ export interface ProviderRateLimitEventsResponse {
   events: ProviderRateLimitEvent[];
 }
 
-export interface WorkspaceOverviewItem {
-  workspace_id: number;
+export interface SessionOverviewItem {
+  session_id: number;
   name: string;
   owner_type: 'user' | 'org';
   owner_id: number;
   owner: import('./org').OwnerRef;
-  status: WorkspaceStatus;
+  status: SessionStatus;
   session_status: string;
   updated_at: string;
   last_activity_at?: string | null;
@@ -621,12 +430,11 @@ export interface WorkspaceOverviewItem {
   ahead_count: number;
 }
 
-export interface WorkspaceOverview {
-  summary: WorkspaceOverviewSummary;
-  workspaces: WorkspaceOverviewItem[];
+export interface SessionOverview {
+  summary: SessionOverviewSummary;
+  workspaces: SessionOverviewItem[];
 }
 
-/** Reason a workspace was skipped by POST /workspaces/batch-delete. */
 export type BatchDeleteSkipReason =
   | 'forbidden'
   | 'not_found'
@@ -639,8 +447,6 @@ export interface BatchDeleteSkippedItem {
   reason: BatchDeleteSkipReason;
 }
 
-/** Response of POST /workspaces/batch-delete. `accepted` ids are marked
- *  'deleting' and cleaned up asynchronously; `skipped` carries per-id reasons. */
 export interface BatchDeleteWorkspacesResult {
   accepted: number[];
   skipped: BatchDeleteSkippedItem[];
@@ -654,8 +460,8 @@ export interface MergeRequest {
   target_branch: string;
 }
 
-export interface WorkspaceRepository extends BaseEntity {
-  workspace_id: string;
+export interface SessionRepository extends BaseEntity {
+  session_id: string;
   repository_id: string;
   worktree_path: string;
   branch: string;
@@ -666,39 +472,28 @@ export interface RepoBranch {
   branch: string;
 }
 
-export interface CreateWorkspaceRequest {
-  issue_id?: number | null;
-  /**
-   * Project the workspace belongs to. Required when issue_id is omitted: the
-   * server creates the backing issue in this project and inherits its default
-   * repositories / scenes / provider (a workspace is never issue-less).
-   */
-  project_id?: number;
-  name: string;
-  repos: RepoBranch[];
+export interface CreateSessionRequest {
+  kind?: SessionKind;
+  bot_id?: number | null;
+  parent_session_id?: number | null;
+  project_id?: number | null;
+  title?: string;
+  name?: string;
+  goal_condition?: string;
+  contract?: unknown;
+  metadata?: Record<string, unknown>;
+  source?: SessionSource | string;
+  source_ref?: string;
+  auto_start?: boolean;
+  is_temporary?: boolean;
+  repos?: RepoBranch[];
   owner?: import('./org').OwnerRef;
-  claude_account_id?: number | null;
-  /** M2.5 codex multi-account binding. Only honored when cli_type='codex'. */
-  codex_account_id?: number | null;
   mcp_servers?: string[];
-  /** Scene IDs to attach on creation (after the base layer). */
-  initial_scenes?: number[];
-  /**
-   * Optional CLI selector. Omit / empty string defaults to 'claude' in the
-   * SQL layer. Pass 'codex' to create a Codex workspace.
-   */
   cli_type?: CliType;
-  /**
-   * Create a plain owner-isolated directory with no git worktrees (office /
-   * non-code tasks). When true, `repos` must be empty; when false, at least
-   * one repo is required. See docs/architecture/workspace-model.md.
-   */
   no_repo?: boolean;
 }
 
-// Per-workspace MCP configuration types.
-// Backend handlers in server/internal/api/workspace_mcp.go return these shapes
-// case-sensitively; do not rename fields without updating the Go bindings.
+// Per-session MCP configuration types.
 export interface KnownMCP {
   name: string;
   command: string;
@@ -728,9 +523,29 @@ export interface WorkspaceMCPState {
   strict: boolean;
 }
 
+export interface CreateSessionRepo {
+  id: string;
+  repository_id: string;
+  worktree_path: string;
+  branch: string;
+}
+
+export interface CreateSessionError {
+  repository_id: string;
+  error: string;
+}
+
+export interface CreateSessionResponse {
+  session: Session;
+  repos: CreateSessionRepo[];
+  errors: CreateSessionError[];
+  warnings?: string[];
+}
+
+/** Response of POST /api/sessions/from-directory (Wails-era flat shape). */
 export interface CreateWorkspaceResponse {
   id: string;
-  issue_id: string | null;
+  session_id?: number;
   name: string;
   path: string;
   status: string;
@@ -744,11 +559,8 @@ export interface CreateWorkspaceResponse {
     repository_id: string;
     error: string;
   }[];
-  /** Non-fatal notices (e.g. "WARN_GIT_LFS_MISSING"). Present on from-directory. */
   warnings?: string[];
-  /** Auto-created/bound repo id (studio from-directory flow). */
   repository_id?: string;
-  /** True for studio workspaces created from a local directory (#232). */
   is_studio?: boolean;
 }
 
@@ -758,7 +570,7 @@ export interface CreateWorkspaceFromDirectoryRequest {
   owner?: import('./org').OwnerRef;
   name?: string;
   cli_type?: CliType;
-  /** Optional workflow (project_templates) pre-selection. */
+  project_id?: number | null;
   workflow_template_id?: number | null;
 }
 
@@ -794,13 +606,14 @@ export interface TreeNode {
 
 // Workspace repository types
 export interface WorkspaceRepoDetail {
-  id: string;
-  workspace_id: string;
-  repository_id: string;
+  id: number;
+  session_id: number;
+  repository_id: number;
   worktree_path: string;
   branch: string;
+  base_branch?: string;
   created_at: string;
-  repository?: Repository;
+  repository?: Pick<Repository, 'id' | 'name' | 'path'> & { git_remote?: string; default_branch?: string };
 }
 
 export interface AddWorkspaceRepositoryData {
@@ -1088,36 +901,6 @@ export interface AgentMessageRecord {
   attachments?: string;
 }
 
-// Issue lifecycle (per-issue staged progress via /issues/:id/lifecycle)
-export type LifecycleStatus = 'created' | 'spec' | 'spec-review' | 'plan' | 'plan-review' | 'implement' | 'implement-review' | 'test' | 'completed';
-
-export interface UpdateLifecycleData {
-  lifecycleStatus: LifecycleStatus;
-}
-
-// Issue checklist
-export interface IssueChecklist extends BaseEntity {
-  issue_id: number
-  title: string
-  is_completed: number
-  position: number
-  /** 'task' = manual execution item, 'acceptance' = materialized from the Brief. */
-  kind?: 'task' | 'acceptance' | string
-  brief_id?: number | null
-}
-
-export interface ChecklistStats {
-  total: number
-  completed: number
-}
-
-// Issue comment
-export interface IssueComment extends BaseEntity {
-  issue_id: number
-  author: string
-  content: string
-}
-
 // Workspace review comment (line-level diff comment).
 //
 // Anchoring (#683 wave 1): read `anchor.status` before trusting `line_number`.
@@ -1151,9 +934,9 @@ export interface CommentAnchor {
   current_blob_sha?: string
 }
 
-export interface WorkspaceComment {
+export interface SessionComment {
   id: number
-  workspace_id: number
+  session_id: number
   repo: string
   file_path: string
   line_number?: number | null
@@ -1172,7 +955,7 @@ export interface WorkspaceComment {
   anchor?: CommentAnchor
 }
 
-export interface CreateWorkspaceCommentInput {
+export interface CreateSessionCommentInput {
   repo: string
   file_path: string
   line_number?: number | null
@@ -1181,36 +964,6 @@ export interface CreateWorkspaceCommentInput {
   // tree, so the client must supply context_lines (JSON snapshot) for it.
   side?: 'old' | 'new'
   context_lines?: string
-}
-
-// Result of POST /issues/:id/approve-review — the positive review conclusion.
-// `moved` is false when the approval deliberately did not advance the card
-// (Epic / 人工审查 must be moved by a human) and also when the move was blocked;
-// `blocked_reason` distinguishes the two.
-export interface ApproveReviewResult {
-  issue_id: number
-  approved: boolean
-  column_id: number
-  column_name: string
-  moved: boolean
-  comment_posted: boolean
-  resolved_comments: number
-  blocked?: boolean
-  blocked_reason?: string
-}
-
-// Issue timeline
-export interface TimelineEntry {
-  type: 'comment' | 'activity'
-  id: number
-  action?: string
-  field?: string
-  old_value?: string
-  new_value?: string
-  author: string
-  content?: string
-  created_at: string
-  updated_at?: string
 }
 
 export interface QueueItem {
@@ -1225,7 +978,7 @@ export interface QueueItem {
 
 export interface WorkspaceSchedule {
   id: number
-  workspace_id: number
+  session_id: number
   name: string
   default_message: string
   schedule_type: 'cron' | 'once'
@@ -1248,7 +1001,7 @@ export interface GlobalSchedule extends WorkspaceSchedule {
 export interface ScheduleRun {
   id: number
   schedule_id: number
-  workspace_id: number
+  session_id: number
   status: 'triggered' | 'skipped' | 'failed'
   message: string
   created_at: string
@@ -1434,24 +1187,6 @@ interface GitStatusFile {
 // Task Analysis
 export interface StartAnalysisResponse {
   workspace_id: number
-}
-
-export interface BatchCreateIssueInput {
-  title: string
-  description: string
-  priority: number
-  labels: string[]
-  estimate_type: string
-  estimate: number
-  checklist: string[]
-}
-
-export interface BatchCreateIssuesRequest {
-  issues: BatchCreateIssueInput[]
-}
-
-export interface BatchCreateResult {
-  created: Array<{ issue_id: number; title: string }>
 }
 
 // Project learnings
@@ -1988,7 +1723,7 @@ export interface SkillInfo {
 /** Body for the enable / disable endpoints: one skill, one or more targets. */
 export interface SkillTargetRequest {
   name: string;
-  workspace_id?: number;
+  session_id?: number;
   targets: SkillTarget[];
 }
 
@@ -2031,19 +1766,6 @@ export interface UpdateSceneRequest {
   owner?: import('./org').OwnerRef;
 }
 
-// Batch issue mutation response shape — returned by /api/issues/batch/* and
-// /mcp/issues/batch/*. `skipped[].reason` is one of: "forbidden" (authz
-// denied), "not_found" (issue missing or deleted), "cross_project" (move
-// only — issue belongs to a project other than the target column's).
-export interface BatchSkippedItem {
-  id: number;
-  reason: 'forbidden' | 'not_found' | 'cross_project';
-}
-export interface BatchResult {
-  succeeded: number[];
-  skipped: BatchSkippedItem[];
-}
-
 export type LicenseState = 'active' | 'expiring' | 'expired' | 'clock_tampered' | 'unlicensed'
 
 export interface LicenseStatus {
@@ -2078,7 +1800,7 @@ export interface MfaPolicy {
 
 // --- Workspace search (unified file-name + content search) -----------------
 
-/** One file-name hit from `GET /workspaces/:id/files`. */
+/** One file-name hit from `GET /sessions/:id/files`. */
 export interface WorkspaceFileHit {
   path: string
   name: string
@@ -2149,7 +1871,7 @@ export interface ContentSearchFile {
   truncated?: boolean
 }
 
-/** Payload of `GET /workspaces/:id/search/content`. */
+/** Payload of `GET /sessions/:id/search/content`. */
 export interface ContentSearchResponse {
   engine: string
   files: ContentSearchFile[]
@@ -2215,7 +1937,7 @@ export interface FileLogEntry {
 
 /**
  * One product file of the video-project, from
- * `GET /workspaces/:id/video-project`.
+ * `GET /sessions/:id/video-project`.
  *
  * `key` is the whitelisted product id (brief / script / storyline /
  * characters / scenes / storyboard); `file` is workspace-relative. JSON
@@ -2256,7 +1978,41 @@ export interface VideoOutput {
   modified_at: string
 }
 
-/** Payload of `GET /workspaces/:id/video-project` (`exists=false` → empty sets). */
+/** Payload of `GET /sessions/:id/video-project` (`exists=false` → empty sets). */
+export interface VideoProjectResponse {
+  exists: boolean
+  products: VideoProduct[]
+  changes: VideoChange[]
+  outputs: VideoOutput[]
+  /** Counts only — `quotes/` and `qc/` file totals, no inline detail. */
+  shards: { quotes: number; qc: number }
+}
+
+/**
+ * PUT body for one product. `expected_revision` guards against an agent
+ * regenerating the product between load and save; a mismatch returns 409.
+ * Markdown products (brief) have no revision and may omit it.
+ */
+export interface SaveVideoProductBody {
+  content: string
+  expected_revision?: number
+}
+
+/** POST body of a new change request (a note defaults to kind `annotation`). */
+export interface CreateVideoChangeBody {
+  target: string
+  kind: 'annotation' | 'edit'
+  content: string
+}
+
+export interface VideoOutput {
+  /** Workspace-relative path (e.g. `video-project/output/final.mp4`). */
+  path: string
+  size: number
+  modified_at: string
+}
+
+/** Payload of `GET /sessions/:id/video-project` (`exists=false` → empty sets). */
 export interface VideoProjectResponse {
   exists: boolean
   products: VideoProduct[]

@@ -218,10 +218,10 @@ function PanelCard({
   });
 
   const goToWorkspace = () => {
-    if (panel.workspace_id == null) return;
+    if (panel.session_id == null) return;
     navigate({
-      to: '/workspaces/$id',
-      params: { id: String(panel.workspace_id) },
+      to: '/sessions/$sessionId',
+      params: { sessionId: String(panel.session_id) },
     });
   };
 
@@ -270,7 +270,7 @@ function PanelCard({
           {/* Only this button navigates to the origin workspace; clicking the
               chart itself enlarges it (see below). Hidden when the panel has
               no origin workspace (e.g. a static chart pinned outside a ws). */}
-          {panel.workspace_id != null && (
+          {panel.session_id != null && (
             <Button size="sm" variant="ghost" onClick={goToWorkspace}>
               <ExternalLink className="mr-1 size-4" />
               {t('backToWorkspace')}

@@ -1,10 +1,5 @@
-import type {
-  BotStatus,
-  BotTask,
-  BotTaskPlanNode,
-  BotTaskStatus,
-  BotTaskType,
-} from '@/types/bot';
+import type { BotStatus, SessionPlanNode } from '@/types/bot';
+import type { Session, SessionKind, SessionStatus } from '@/types/api';
 import type { OwnerRef } from '@/types/org';
 
 export function botOwnerRef(bot: { owner_type: string; owner_id: number }): OwnerRef {
@@ -25,41 +20,44 @@ export function projectsForOwner<T extends { owner?: OwnerRef }>(
   );
 }
 
-export type BotTaskTypeFilter = 'all' | BotTaskType;
-export type BotTaskStatusFilter = 'all' | BotTaskStatus;
+export type BotTaskTypeFilter = 'all' | SessionKind;
+export type BotTaskStatusFilter = 'all' | SessionStatus;
 
 export const BOT_TASK_TYPE_FILTERS: readonly BotTaskTypeFilter[] = ['all', 'agent', 'terminal'];
 export const BOT_TASK_STATUS_FILTERS: readonly BotTaskStatusFilter[] = [
   'all',
   'queued',
   'running',
+  'needs_review',
   'waiting_human',
+  'attention',
   'blocked',
   'done',
   'failed',
   'cancelled',
 ];
 
-export function sortTasksByRecentActivity(tasks: readonly BotTask[]): BotTask[] {
+export function sortTasksByRecentActivity(tasks: readonly Session[]): Session[] {
   return [...tasks].sort((a, b) => {
     const at = Date.parse(a.last_activity_at || a.updated_at || a.created_at);
     const bt = Date.parse(b.last_activity_at || b.updated_at || b.created_at);
     if (Number.isFinite(at) && Number.isFinite(bt) && at !== bt) return bt - at;
-    return b.id - a.id;
+    return Number(b.id) - Number(a.id);
   });
 }
 
 export function filterBotTasks(
-  tasks: readonly BotTask[],
+  tasks: readonly Session[],
   typeFilter: BotTaskTypeFilter,
   statusFilter: BotTaskStatusFilter | readonly BotTaskStatusFilter[],
-): BotTask[] {
+): Session[] {
   const selected = Array.isArray(statusFilter) ? statusFilter : [statusFilter];
   const noStatusFilter = selected.length === 0 || selected.includes('all');
   return sortTasksByRecentActivity(
     tasks.filter(
       (task) =>
-        (typeFilter === 'all' || task.task_type === typeFilter) &&
+        task.kind !== 'main' &&
+        (typeFilter === 'all' || task.kind === typeFilter) &&
         (noStatusFilter || selected.includes(task.status)),
     ),
   );
@@ -69,7 +67,10 @@ export function botTaskStatusBadgeClass(status: string): string {
   switch (status) {
     case 'running':
       return 'bg-info/15 text-info';
+    case 'needs_review':
+      return 'bg-warning/15 text-warning';
     case 'waiting_human':
+    case 'attention':
     case 'blocked':
       return 'bg-warning/15 text-warning';
     case 'done':
@@ -78,6 +79,7 @@ export function botTaskStatusBadgeClass(status: string): string {
       return 'bg-destructive/15 text-destructive-text';
     case 'cancelled':
       return 'bg-muted text-muted-foreground line-through';
+    case 'archived':
     case 'queued':
       return 'bg-muted text-muted-foreground';
     default:
@@ -141,7 +143,7 @@ export function botTemplateById(id: string | undefined): BotTemplate {
   return BOT_TEMPLATES.find((tpl) => tpl.id === id) ?? BOT_TEMPLATES[0];
 }
 
-export function botTaskDisplaySource(task: BotTask): string {
+export function botTaskDisplaySource(task: Session): string {
   return task.source || 'user';
 }
 
@@ -151,15 +153,15 @@ export function botInitials(name: string): string {
   return Array.from(trimmed)[0]?.toUpperCase() ?? 'B';
 }
 
-export function taskInstructions(task: BotTask): string {
-  const meta = task.metadata ?? {};
+export function taskInstructions(task: Session): string {
+  const meta = (task.metadata ?? {}) as Record<string, unknown>;
   const desc = typeof meta.description === 'string' ? meta.description : '';
   const instructions = typeof meta.instructions === 'string' ? meta.instructions : '';
   return desc || instructions || '';
 }
 
-export function taskSuggestedCommands(task: BotTask): string[] {
-  const meta = task.metadata ?? {};
+export function taskSuggestedCommands(task: Session): string[] {
+  const meta = (task.metadata ?? {}) as Record<string, unknown>;
   const raw = meta.suggested_commands;
   if (!Array.isArray(raw)) return [];
   return raw
@@ -168,8 +170,8 @@ export function taskSuggestedCommands(task: BotTask): string[] {
     .filter((item) => item.length > 0);
 }
 
-export function buildBotTaskRoute(botId: number | string, taskId: number | string) {
-  return { to: '/bots/$id/tasks/$taskId', params: { id: String(botId), taskId: String(taskId) } } as const;
+export function buildSessionRoute(sessionId: number | string) {
+  return { to: '/sessions/$sessionId', params: { sessionId: String(sessionId) } } as const;
 }
 
 type TranslateFn = (key: string, options?: Record<string, unknown>) => string;
@@ -236,7 +238,7 @@ export interface BotTaskUpstreamSummary {
 }
 
 /** Resolves an upstream task summary: structured result first, then the latest progress/result message. */
-export function botTaskUpstreamSummary(node: BotTaskPlanNode | undefined): BotTaskUpstreamSummary {
+export function botTaskUpstreamSummary(node: SessionPlanNode | undefined): BotTaskUpstreamSummary {
   if (!node) return { text: '', kind: null };
   const result = botTaskResultSummary(node.result);
   if (result) return { text: result, kind: 'result' };

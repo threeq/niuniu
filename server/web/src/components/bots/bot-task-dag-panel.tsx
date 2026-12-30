@@ -5,9 +5,9 @@ import { AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useBotTaskPlan } from '@/lib/hooks/use-bots';
-import { botTaskUpstreamSummary, buildBotTaskRoute } from '@/lib/bot-utils';
+import { botTaskUpstreamSummary, buildSessionRoute } from '@/lib/bot-utils';
 import { BotTaskStatusBadge } from './bot-badge';
-import type { BotTaskDependencyView, BotTaskPlanNode } from '@/types/bot';
+import type { SessionDependencyView, SessionPlanNode } from '@/types/bot';
 
 const SUMMARY_TRUNCATE_LENGTH = 160;
 
@@ -53,13 +53,13 @@ function UpstreamDependencyCard({
   blocking,
   onOpen,
 }: {
-  dep: BotTaskDependencyView;
-  upstream?: BotTaskPlanNode;
+  dep: SessionDependencyView;
+  upstream?: SessionPlanNode;
   blocking: boolean;
   onOpen: (taskId: number) => void;
 }) {
   const { t } = useTranslation('bots');
-  const id = dep.depends_on_task_id;
+  const id = dep.depends_on_session_id;
   const title = dep.title || upstream?.title || `#${id}`;
   const status = dep.status ?? upstream?.status;
   const summary = botTaskUpstreamSummary(upstream);
@@ -113,8 +113,8 @@ export function BotTaskDagPanel({ botId, taskId }: BotTaskDagPanelProps) {
   const { data: plan, isLoading } = useBotTaskPlan(botId, taskId);
 
   const nodeById = useMemo(() => {
-    const map = new Map<number, BotTaskPlanNode>();
-    for (const item of plan?.tasks ?? []) map.set(item.task_id, item);
+    const map = new Map<number, SessionPlanNode>();
+    for (const item of plan?.tasks ?? []) map.set(item.session_id, item);
     return map;
   }, [plan]);
 
@@ -138,7 +138,7 @@ export function BotTaskDagPanel({ botId, taskId }: BotTaskDagPanelProps) {
   }
 
   const openTask = (targetTaskId: number) => {
-    navigate(buildBotTaskRoute(botId, targetTaskId));
+    navigate(buildSessionRoute(targetTaskId));
   };
 
   const deps = node.depends_on ?? [];
@@ -152,7 +152,7 @@ export function BotTaskDagPanel({ botId, taskId }: BotTaskDagPanelProps) {
   const blockedSet = new Set(blockedBy);
   const dependents = (node.dependents ?? [])
     .map((id) => nodeById.get(id))
-    .filter((item): item is BotTaskPlanNode => Boolean(item));
+    .filter((item): item is SessionPlanNode => Boolean(item));
 
   if (deps.length === 0 && dependents.length === 0 && !blocked) {
     return (
@@ -207,10 +207,10 @@ export function BotTaskDagPanel({ botId, taskId }: BotTaskDagPanelProps) {
         ) : (
           deps.map((dep) => (
             <UpstreamDependencyCard
-              key={dep.depends_on_task_id}
+              key={dep.depends_on_session_id}
               dep={dep}
-              upstream={nodeById.get(dep.depends_on_task_id)}
-              blocking={blockedSet.has(dep.depends_on_task_id)}
+              upstream={nodeById.get(dep.depends_on_session_id)}
+              blocking={blockedSet.has(dep.depends_on_session_id)}
               onOpen={openTask}
             />
           ))
@@ -224,14 +224,14 @@ export function BotTaskDagPanel({ botId, taskId }: BotTaskDagPanelProps) {
         ) : (
           dependents.map((dep) => (
             <Button
-              key={dep.task_id}
+              key={dep.session_id}
               type="button"
               variant="ghost"
               className="h-auto w-full justify-start gap-1.5 px-1.5 py-1 text-left text-xs font-normal"
-              onClick={() => openTask(dep.task_id)}
-              aria-label={t('dag.openTask', { id: dep.task_id })}
+              onClick={() => openTask(dep.session_id)}
+              aria-label={t('dag.openTask', { id: dep.session_id })}
             >
-              <span className="font-mono tabular-nums text-muted-foreground">#{dep.task_id}</span>
+              <span className="font-mono tabular-nums text-muted-foreground">#{dep.session_id}</span>
               <span className="min-w-0 flex-1 truncate text-foreground">{dep.title}</span>
               <BotTaskStatusBadge status={dep.status} />
             </Button>

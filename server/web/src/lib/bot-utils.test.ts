@@ -7,41 +7,35 @@ import {
   sortTasksByRecentActivity,
   taskInstructions,
 } from './bot-utils';
-import type { BotTask } from '@/types/bot';
+import type { Session } from '@/types/api';
+import { makeSession } from '@/test/session-fixture';
 import enBots from '@/i18n/locales/en/bots.json';
 import zhCNBots from '@/i18n/locales/zh-CN/bots.json';
 import zhTWBots from '@/i18n/locales/zh-TW/bots.json';
 
-function makeTask(overrides: Partial<BotTask> = {}): BotTask {
-  return {
-    id: 1,
+function makeTask(overrides: Partial<Session> = {}): Session {
+  return makeSession({
+    id: '1',
+    session_id: 1,
     bot_id: 7,
-    owner_type: 'user',
-    owner_id: 1,
     project_id: null,
-    issue_id: null,
-    workspace_id: 10,
-    task_type: 'agent',
+    kind: 'agent',
     title: 'task',
+    name: 'task',
     status: 'queued',
     source: 'user',
-    source_ref: '',
     created_by: 1,
-    bot_run_id: null,
     last_activity_at: '2026-12-20T00:00:00Z',
-    archived_at: null,
     metadata: {},
-    created_at: '2026-12-20T00:00:00Z',
-    updated_at: '2026-12-20T00:00:00Z',
     ...overrides,
-  };
+  });
 }
 
 describe('bot-utils', () => {
   it('sorts tasks by last activity descending', () => {
-    const old = makeTask({ id: 1, title: 'old', last_activity_at: '2026-12-01T00:00:00Z' });
-    const recent = makeTask({ id: 2, title: 'recent', last_activity_at: '2026-12-10T00:00:00Z' });
-    const middle = makeTask({ id: 3, title: 'middle', last_activity_at: '2026-12-05T00:00:00Z' });
+    const old = makeTask({ id: '1', session_id: 1, title: 'old', last_activity_at: '2026-12-01T00:00:00Z' });
+    const recent = makeTask({ id: '2', session_id: 2, title: 'recent', last_activity_at: '2026-12-10T00:00:00Z' });
+    const middle = makeTask({ id: '3', session_id: 3, title: 'middle', last_activity_at: '2026-12-05T00:00:00Z' });
     expect(sortTasksByRecentActivity([old, recent, middle]).map((t) => t.title)).toEqual([
       'recent',
       'middle',
@@ -51,9 +45,9 @@ describe('bot-utils', () => {
 
   it('filters by type and status and keeps recent-activity order', () => {
     const tasks = [
-      makeTask({ id: 1, title: 'agent-done', task_type: 'agent', status: 'done', last_activity_at: '2026-12-01T00:00:00Z' }),
-      makeTask({ id: 2, title: 'terminal-run', task_type: 'terminal', status: 'running', last_activity_at: '2026-12-03T00:00:00Z' }),
-      makeTask({ id: 3, title: 'agent-run', task_type: 'agent', status: 'running', last_activity_at: '2026-12-02T00:00:00Z' }),
+      makeTask({ id: '1', session_id: 1, title: 'agent-done', kind: 'agent', status: 'done', last_activity_at: '2026-12-01T00:00:00Z' }),
+      makeTask({ id: '2', session_id: 2, title: 'terminal-run', kind: 'terminal', status: 'running', last_activity_at: '2026-12-03T00:00:00Z' }),
+      makeTask({ id: '3', session_id: 3, title: 'agent-run', kind: 'agent', status: 'running', last_activity_at: '2026-12-02T00:00:00Z' }),
     ];
     expect(filterBotTasks(tasks, 'all', 'all').map((t) => t.title)).toEqual([
       'terminal-run',
@@ -96,8 +90,8 @@ describe('bot-utils', () => {
 
   it('filters cancelled tasks and gives them a neutral badge', () => {
     const tasks = [
-      makeTask({ id: 1, title: 'stopped', status: 'cancelled' }),
-      makeTask({ id: 2, title: 'running', status: 'running' }),
+      makeTask({ id: '1', session_id: 1, title: 'stopped', status: 'cancelled' }),
+      makeTask({ id: '2', session_id: 2, title: 'running', status: 'running' }),
     ];
     const stopped = filterBotTasks(tasks, 'all', 'cancelled');
     expect(stopped.map((t) => t.title)).toEqual(['stopped']);

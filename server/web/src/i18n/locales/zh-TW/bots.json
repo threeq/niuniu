@@ -36,7 +36,7 @@
     },
     "showMoreTasks": "顯示更多（剩餘 {{count}} 個）",
     "showFewerTasks": "收起任務",
-    "createMenu": "新增 Bot 或討論組"
+    "createMenu": "新建 Bot 或討論組"
   },
   "status": {
     "bot": {
@@ -52,11 +52,14 @@
       "done": "已完成",
       "failed": "失敗",
       "cancelled": "已取消",
-      "archived": "已歸檔"
+      "archived": "已歸檔",
+      "needs_review": "待審閱",
+      "attention": "需關注"
     },
     "type": {
       "agent": "Agent",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "main": "主對話"
     },
     "run": {
       "queued": "排隊中",
@@ -121,7 +124,7 @@
     "providerHint": "和會話一樣選擇 Provider 或 Provider 組：Agent 啟動時按其 base_url / 模型 / API Key 自動展開環境變數。",
     "modelHintLabel": "Provider 繫結說明",
     "cliType": "執行引擎",
-    "permissionMode": "執行權限",
+    "permissionMode": "執行許可權",
     "permissionModeHint": "預設全放開，Bot 執行時不再逐次詢問授權（Claude 與 Codex 均生效）。",
     "permissionModes": {
       "bypassPermissions": "全放開（推薦）",
@@ -196,7 +199,7 @@
     "archive": "歸檔",
     "deleteTask": "刪除任務",
     "deleteTaskConfirmTitle": "刪除這個任務？",
-    "deleteTaskConfirmDesc": "將刪除任務記錄，並清理該任務獨占的工作區目錄與磁碟空間（含 worktree 與分支）。Bot 主對話與 Issue 共享工作區不會被刪除；此操作不可撤銷。",
+    "deleteTaskConfirmDesc": "將刪除任務記錄，並清理該任務獨佔的工作區目錄與磁碟空間（含 worktree 與分支）。Bot 主對話與 Issue 共享工作區不會被刪除；此操作不可撤銷。",
     "deleteTaskConfirmAction": "刪除",
     "deleteTaskSuccess": "任務已刪除",
     "taskUpdated": "任務已更新",
@@ -249,7 +252,7 @@
     "dependencies": "任務依賴",
     "memory": "記憶",
     "schedules": "定時任務",
-    "schedulesDesc": "統一檢視 Bot 自動化、工作區排程、託管任務、Agent 原生定時任務與專案/系統計劃。",
+    "schedulesDesc": "統一檢視 Bot 自動化、工作區日程、託管任務、Agent 原生定時任務與專案/系統計劃。",
     "automation": "自動化",
     "connections": "連線",
     "runs": "執行記錄",
@@ -289,7 +292,7 @@
     "noRuns": "暫無執行記錄"
   },
   "memory": {
-    "description": "分層呈現 Bot / Project / Run / Session / Agent 原生記憶，並明確每類記憶的歸屬、寫入者、載入時機與是否注入脈絡。",
+    "description": "分層展示 Bot / Project / Run / Session / Agent 原生記憶，並明確每類記憶的歸屬、寫入者、載入時機與是否注入上下文。",
     "scope": {
       "bot": "Bot",
       "project": "專案",
@@ -330,8 +333,8 @@
       "expired": "已過期",
       "deleted": "已刪除",
       "superseded": "已取代",
-      "archived": "已封存",
-      "pending_review": "待覆核",
+      "archived": "已歸檔",
+      "pending_review": "待複核",
       "done": "已完成",
       "cancelled": "已取消",
       "pending": "待處理",
@@ -841,7 +844,7 @@
     "noBindings": "暫無 IM 繫結。",
     "loading": "載入中…",
     "manageChannels": "管理渠道連線",
-    "noChannels": "還沒有渠道連線，請先在「設定 → IM 接入」新增連線。",
+    "noChannels": "還沒有渠道連線，請先在「設定 → IM 接入」新建連線。",
     "noPermission": "你沒有許可權管理該 Bot 的 IM 繫結。",
     "channelLabel": "渠道連線",
     "channelPlaceholder": "選擇渠道連線",
@@ -900,9 +903,9 @@
     "allowlistAdd": "新增使用者",
     "allowlistRemove": "移除 {{name}}",
     "allowlistPlaceholder": "允許名單（逗號分隔，留空表示不限制）",
-    "allowlistEmptyHint": "空名單僅允許 Owner。可從已知成員點選加入，或把實際傳送者「設為 Owner」。",
+    "allowlistEmptyHint": "空名單僅允許 Owner。可從已知成員中點選加入，或把實際傳送者「設為 Owner」。",
     "knownActors": "已知成員",
-    "knownActorsEmpty": "暫無已知成員。成員向 Bot 發送訊息後，這裡會顯示其傳送者 ID。",
+    "knownActorsEmpty": "暫無已知成員。成員給 Bot 發訊息後，這裡會顯示其傳送者 ID。",
     "knownActorsPick": "從已知成員選擇：",
     "knownActorAddToAllowlist": "加入白名單",
     "knownActorRemoveFromAllowlist": "移出白名單",
@@ -923,7 +926,7 @@
     "newBinding": "新建繫結",
     "pendingTitle": "有 {{count}} 個會話請求待審批",
     "pendingHint": "這些會話已向該 Bot 的渠道發來訊息，等待審批。",
-    "approveOwnerHint": "批准後 {{actor}} 將設為該繫結的 Owner（永遠允許）；其他成員需加入允許名單。",
+    "approveOwnerHint": "批准後 {{actor}} 將設為該繫結的 Owner（始終允許）；其他成員需加入允許名單。",
     "approve": "批准",
     "approveConfirm": "批准並繫結",
     "approveOk": "已批准會話請求並完成繫結。",
@@ -1322,8 +1325,8 @@
   "groups": {
     "title": "Bot 討論組",
     "description": "同一 Owner / 組織內的 Bot 可加入同一討論組相互協作；跨 Owner 的 Bot 不可加入。",
-    "create": "新增討論組",
-    "createTitle": "新增 Bot 討論組",
+    "create": "新建討論組",
+    "createTitle": "新建 Bot 討論組",
     "edit": "編輯",
     "editTitle": "編輯 Bot 討論組",
     "delete": "刪除",
@@ -1332,15 +1335,15 @@
     "cancel": "取消",
     "save": "儲存",
     "name": "名稱",
-    "namePlaceholder": "例如：營運協作組",
+    "namePlaceholder": "例如：運營協作組",
     "descriptionLabel": "描述",
     "descriptionPlaceholder": "這個討論組用來做什麼？",
     "loading": "載入討論組…",
     "loadFailed": "載入討論組失敗",
     "retry": "重試",
     "empty": "還沒有 Bot 討論組",
-    "emptyHint": "建立一個討論組，並加入同一 Owner 下的 Bot 成員。",
-    "selectGroup": "選擇左側討論組查看成員與訊息",
+    "emptyHint": "建立一個討論組，並新增同一 Owner 下的 Bot 成員。",
+    "selectGroup": "選擇左側討論組檢視成員與訊息",
     "status": {
       "active": "活躍",
       "archived": "已歸檔"
@@ -1348,10 +1351,10 @@
     "members": "成員",
     "memberCount": "{{count}} 個成員",
     "noMembers": "還沒有成員",
-    "addMember": "加入 Bot",
+    "addMember": "新增 Bot",
     "selectBot": "選擇同 Owner 的 Bot",
-    "noAvailableBots": "沒有可加入的同 Owner Bot",
-    "onlySameOwnerHint": "僅顯示與目前討論組同一 Owner 的 Bot。",
+    "noAvailableBots": "沒有可新增的同 Owner Bot",
+    "onlySameOwnerHint": "僅顯示與當前討論組同一 Owner 的 Bot。",
     "removeMember": "移除 {{name}}",
     "role": {
       "member": "成員",
@@ -1367,7 +1370,7 @@
     "createSuccess": "討論組已建立",
     "updateSuccess": "討論組已更新",
     "deleteSuccess": "討論組已刪除",
-    "memberAdded": "已加入成員",
+    "memberAdded": "已新增成員",
     "memberRemoved": "已移除成員",
     "send": "傳送",
     "messageInputLabel": "傳送訊息",
@@ -1404,7 +1407,7 @@
     "leaveGroup": "退出",
     "joinedGroup": "已加入討論組",
     "leftGroup": "已退出討論組",
-    "filterByGroup": "依討論組篩選",
+    "filterByGroup": "按討論組篩選",
     "filterAllGroups": "全部討論組",
     "filterActiveLabel": "討論組：",
     "clearGroupFilter": "清除討論組篩選",
@@ -1412,7 +1415,7 @@
     "groupNotFound": "討論組不存在或已被刪除。",
     "mentionBot": "傳送給 {{name}}",
     "quickMentionLabel": "@ 指定：",
-    "newDiscussionGroup": "新增討論組",
+    "newDiscussionGroup": "新建討論組",
     "botCount": "{{count}} 個 Bot",
     "manageMembers": "管理成員",
     "groupMenu": "討論組操作"
@@ -1427,7 +1430,7 @@
     "answerPlaceholder": "輸入對任務提問的回答…",
     "kindLabel": "訊息型別",
     "closedHint": "任務已結束，不能再傳送訊息。",
-    "pendingQuestionHint": "任務正在等待回答，回覆將作為回答投遞回任務。",
+    "pendingQuestionHint": "任務正在等待回答，回覆將作為回答投遞迴任務。",
     "kind": {
       "instruction": "主對話指令",
       "answer": "主對話回答",
@@ -1439,13 +1442,14 @@
     "sender": {
       "main": "主對話",
       "task": "任務",
-      "system": "系統"
+      "system": "系統",
+      "session": "會話"
     }
   },
   "dag": {
     "loading": "正在載入依賴…",
     "empty": "暫無任務依賴",
-    "emptyHint": "此任務沒有上游或下游依賴。",
+    "emptyHint": "該任務沒有上游或下游依賴。",
     "upstream": "上游依賴",
     "downstream": "下游任務",
     "noUpstream": "暫無上游依賴",

@@ -1,15 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { isPending, effectiveLine, isOutdated } from './use-workspace-comments';
-import type { WorkspaceComment } from '@/types/api';
+import type { SessionComment } from '@/types/api';
 
 // The two orthogonal states this wave separated:
 //   sent_to_agent — delivery. Did the agent receive it?
 //   resolved      — the review verdict. Did a human judge it addressed?
 // Conflating them is the bug; these pin the places the distinction matters.
 
-const c = (over: Partial<WorkspaceComment> = {}): WorkspaceComment => ({
+const c = (over: Partial<SessionComment> = {}): SessionComment => ({
   id: 1,
-  workspace_id: 1,
+  session_id: 1,
   repo: 'acme',
   file_path: 'app.go',
   line_number: 10,

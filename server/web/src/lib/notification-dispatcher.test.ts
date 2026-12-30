@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { targetRoute } from './notification-dispatcher';
 
 describe('targetRoute (扩展点保护)', () => {
-  it('workspace → /workspaces/$id', () => {
+  it('workspace → /sessions/$sessionId', () => {
     expect(targetRoute({ type: 'workspace', id: 218 })).toEqual({
-      to: '/workspaces/$id', params: { id: '218' },
+      to: '/sessions/$sessionId', params: { sessionId: '218' },
     });
   });
   it('project → /projects/$id', () => {
@@ -21,7 +21,7 @@ const navigateMock = vi.fn();
 vi.mock('@/router', () => ({
   router: {
     navigate: (...args: unknown[]) => navigateMock(...args),
-    state: { location: { pathname: '/workspaces' } },
+    state: { location: { pathname: '/sessions' } },
   },
 }));
 
@@ -88,13 +88,13 @@ describe('dispatchNotification toast — onClick navigation', () => {
     expect(o.onClick).toBeUndefined();
   });
 
-  it('点击 message 节点 → router.navigate({to:"/workspaces/$id", params:{id:"218"}})', () => {
+  it('点击 message 节点 → router.navigate({to:"/sessions/$sessionId", params:{id:"218"}})', () => {
     dispatchNotification(qc, { topic: 'workspace', action: 'agent_done', id: 218 });
     const [node] = successMock.mock.calls[0];
     (node as { props: { onClick: () => void } }).props.onClick();
     expect(navigateMock).toHaveBeenCalledTimes(1);
     expect(navigateMock).toHaveBeenCalledWith({
-      to: '/workspaces/$id', params: { id: '218' },
+      to: '/sessions/$sessionId', params: { sessionId: '218' },
     });
   });
 });

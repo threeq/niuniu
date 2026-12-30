@@ -72,7 +72,7 @@ const panel = (over: Partial<DashboardPanel>): DashboardPanel => ({
   viz_type: 'table',
   chart_spec: { type: 'table' },
   source_id: 0,
-  workspace_id: null,
+  session_id: null,
   grid_x: 0,
   grid_y: 0,
   grid_w: 6,
@@ -100,7 +100,7 @@ beforeEach(() => {
 
 describe('DashboardDetail back-to-workspace + enlarge', () => {
   it('navigates to the origin workspace only via the back-to-workspace button', async () => {
-    vi.mocked(listPanels).mockResolvedValue([panel({ workspace_id: 42 })]);
+    vi.mocked(listPanels).mockResolvedValue([panel({ session_id: 42 })]);
     render(withQuery(<DashboardDetail dashboardId="1" />));
 
     const btn = await screen.findByRole('button', {
@@ -108,13 +108,13 @@ describe('DashboardDetail back-to-workspace + enlarge', () => {
     });
     fireEvent.click(btn);
     expect(navigateMock).toHaveBeenCalledWith({
-      to: '/workspaces/$id',
-      params: { id: '42' },
+      to: '/sessions/$sessionId',
+      params: { sessionId: '42' },
     });
   });
 
   it('hides the back-to-workspace button when workspace_id is null and chart click does not navigate', async () => {
-    vi.mocked(listPanels).mockResolvedValue([panel({ workspace_id: null })]);
+    vi.mocked(listPanels).mockResolvedValue([panel({ session_id: null })]);
     render(withQuery(<DashboardDetail dashboardId="1" />));
 
     await screen.findByText('Panel A');
@@ -129,7 +129,7 @@ describe('DashboardDetail back-to-workspace + enlarge', () => {
   });
 
   it('renders the panel data table header from fetchPanelData', async () => {
-    vi.mocked(listPanels).mockResolvedValue([panel({ workspace_id: 42 })]);
+    vi.mocked(listPanels).mockResolvedValue([panel({ session_id: 42 })]);
     render(withQuery(<DashboardDetail dashboardId="1" />));
     await waitFor(() => expect(screen.getByText('id')).toBeInTheDocument());
   });

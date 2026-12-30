@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SkillSettings } from './skill-settings'
-import { skillApi, getWorkspacesOverview } from '@/lib/api'
+import { skillApi, getSessionOverview } from '@/lib/api'
 import type { SkillInfo } from '@/types/api'
 
 // The test setup (src/i18n/test-setup.ts) forces zh-CN, so assertions match
@@ -16,7 +16,7 @@ vi.mock('@/lib/api', () => ({
     update: vi.fn(),
     uninstall: vi.fn(),
   },
-  getWorkspacesOverview: vi.fn(),
+  getSessionOverview: vi.fn(),
 }))
 
 function wrap(ui: React.ReactNode) {
@@ -39,7 +39,7 @@ function skill(over: Partial<SkillInfo> = {}): SkillInfo {
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(skillApi.list).mockResolvedValue([])
-  vi.mocked(getWorkspacesOverview).mockResolvedValue({
+  vi.mocked(getSessionOverview).mockResolvedValue({
     summary: {
       total_count: 1,
       active_count: 1,
@@ -53,7 +53,7 @@ beforeEach(() => {
     },
     workspaces: [
       {
-        workspace_id: 7,
+        session_id: 7,
         name: 'ws-7',
         owner_type: 'user',
         owner_id: 1,
@@ -125,7 +125,7 @@ describe('SkillSettings', () => {
     await waitFor(() =>
       expect(skillApi.enable).toHaveBeenCalledWith({
         name: 'site-audit',
-        workspace_id: undefined,
+        session_id: undefined,
         targets: [{ agent: 'claude', scope: 'global' }],
       }),
     )
