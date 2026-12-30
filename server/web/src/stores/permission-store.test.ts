@@ -23,8 +23,8 @@ describe('permission-store', () => {
     expect(list[0].tool_name).toBe('Bash');
     expect(list[0].id).toBe(7);
     expect(list[0].status).toBe('pending');
-    expect(list[0].workspace_id).toBe(1);
-    expect(list[0].session_id).toBe('s');
+    expect(list[0].session_id).toBe(1);
+    expect(list[0].agent_session_id).toBe('s');
     expect(list[0].tool_input).toEqual({ command: 'x' });
     expect(list[0].requested_at).toBe(1746099296000);
     expect(list[0].expires_at).toBe(1746106496000);
@@ -38,8 +38,8 @@ describe('permission-store', () => {
           [
             {
               id: 7,
-              workspace_id: 1,
-              session_id: 's',
+              session_id: 1,
+              agent_session_id: 's',
               tool_name: 'Bash',
               tool_input: {},
               requested_at: 0,

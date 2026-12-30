@@ -49,7 +49,7 @@ export interface SendCanvasResult {
  * any future embedded canvas.
  */
 export function useCanvasBridge(workspaceId: string) {
-  const { t } = useTranslation('workspaces');
+  const { t } = useTranslation('sessions');
   const [sending, setSending] = useState(false);
   const requestChatInput = useChatInputBridge((s) => s.request);
   const addAttachment = useAttachmentStore((s) => s.addAttachment);

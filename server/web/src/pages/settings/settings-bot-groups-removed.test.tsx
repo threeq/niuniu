@@ -37,7 +37,6 @@ vi.mock('@/pages/scenes/scene-list-page', () => ({ SceneListPage: stub('scenes')
 vi.mock('./system-deps-settings', () => ({ SystemDepsSettings: stub('system-deps') }));
 vi.mock('./users-settings', () => ({ UsersSettings: stub('users') }));
 vi.mock('./integrations', () => ({ IntegrationsPage: stub('integrations') }));
-vi.mock('./orchestration-settings', () => ({ OrchestrationSettings: stub('orchestration') }));
 vi.mock('./workspace-cleanup-settings', () => ({ WorkspaceCleanupSettings: stub('workspace-cleanup') }));
 vi.mock('./share-settings', () => ({ ShareSettings: stub('share') }));
 vi.mock('./project-blueprints-settings', () => ({ ProjectBlueprintsSettings: stub('blueprints') }));

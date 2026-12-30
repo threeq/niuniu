@@ -52,11 +52,14 @@
       "done": "已完成",
       "failed": "失败",
       "cancelled": "已取消",
-      "archived": "已归档"
+      "archived": "已归档",
+      "needs_review": "待审阅",
+      "attention": "需关注"
     },
     "type": {
       "agent": "Agent",
-      "terminal": "Terminal"
+      "terminal": "Terminal",
+      "main": "主对话"
     },
     "run": {
       "queued": "排队中",
@@ -1439,7 +1442,8 @@
     "sender": {
       "main": "主对话",
       "task": "任务",
-      "system": "系统"
+      "system": "系统",
+      "session": "会话"
     }
   },
   "dag": {

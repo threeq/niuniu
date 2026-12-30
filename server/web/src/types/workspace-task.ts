@@ -2,7 +2,7 @@ export type WorkspaceTaskStatus = 'pending' | 'in_progress' | 'completed' | 'del
 
 export interface WorkspaceTask {
   id: number;
-  workspace_id: number;
+  session_id: number;
 
   agent_task_id: string;
   subject: string;

@@ -53,7 +53,7 @@ export const useQuickActionsStore = create<QuickActionsState>()((set, get) => ({
     set({ loading: true });
     try {
       if (workspaceId) {
-        const res = await api.get<WorkspaceQuickActionsResponse>(`/workspaces/${workspaceId}/quick-actions`);
+        const res = await api.get<WorkspaceQuickActionsResponse>(`/sessions/${workspaceId}/quick-actions`);
         set({ actions: res.owner ?? [], sceneActions: res.scene ?? [] });
       } else {
         const actions = await api.get<QuickAction[]>('/quick-actions');

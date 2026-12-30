@@ -2,9 +2,9 @@ import { apiFetch } from './api'
 import type { OwnerRef } from '@/types/org'
 
 // A project blueprint (UI: "项目模板" / project template) is a reusable snapshot
-// of a project's kanban columns + default scenes. Saved from an existing project
-// or seeded as a builtin, and applied when creating a new one. NOT the
-// decommissioned legacy "workflow".
+// of a project's default scenes (scenes-only after the Session model
+// convergence). Saved from an existing project or seeded as a builtin, and
+// applied when creating a new one.
 export interface ProjectBlueprintSummary {
   id: number
   name: string
@@ -13,7 +13,6 @@ export interface ProjectBlueprintSummary {
   source: string // 'user' | 'builtin'
   slug: string
   is_builtin: boolean
-  column_count: number
   scene_count: number
   created_at: string
 }
@@ -23,17 +22,6 @@ export interface SaveBlueprintBody {
   description?: string
 }
 
-// One column inside a template. position is server-assigned on write (by array
-// order) and only meaningful on reads.
-export interface BlueprintColumn {
-  name: string
-  position: number
-  op_primitive: string // 'none' | 'instruct' | 'complete'
-  op_instruction: string
-  when_to_use: string
-  lifecycle_mapping: string
-}
-
 export interface BlueprintScene {
   slug: string
   display_name: string
@@ -41,14 +29,12 @@ export interface BlueprintScene {
 }
 
 export interface ProjectBlueprintDetail extends ProjectBlueprintSummary {
-  columns: BlueprintColumn[]
   scenes: BlueprintScene[]
 }
 
 export interface BlueprintWriteBody {
   name: string
   description?: string
-  columns: BlueprintColumn[]
   scenes?: BlueprintScene[]
   owner?: OwnerParam
 }
@@ -86,7 +72,7 @@ export const projectBlueprintApi = {
       body: JSON.stringify({ name: body.name, description: body.description ?? '' }),
     }),
 
-  // Full template detail (columns + scenes).
+  // Full template detail (scenes).
   getDetail: (id: number) =>
     apiFetch<ProjectBlueprintDetail>(`/project-blueprints/${id}`),
 
@@ -97,7 +83,6 @@ export const projectBlueprintApi = {
       body: JSON.stringify({
         name: body.name,
         description: body.description ?? '',
-        columns: body.columns,
         scenes: body.scenes ?? [],
         owner: body.owner,
       }),
@@ -110,7 +95,6 @@ export const projectBlueprintApi = {
       body: JSON.stringify({
         name: body.name,
         description: body.description ?? '',
-        columns: body.columns,
         scenes: body.scenes ?? [],
       }),
     }),

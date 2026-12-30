@@ -13,9 +13,6 @@ vi.mock('@/lib/hooks/use-cli-availability', () => ({
 vi.mock('./cleanup-policy-card', () => ({
   ProjectCleanupPolicyCard: () => <div data-testid="cleanup-card" />,
 }));
-vi.mock('@/components/projects/ExternalSourcesPanel', () => ({
-  ExternalSourcesPanel: () => <div data-testid="external-sources-panel" />,
-}));
 vi.mock('@/components/projects/ProjectDataSourcesPanel', () => ({
   ProjectDataSourcesPanel: () => <div data-testid="data-sources-panel" />,
 }));
@@ -24,28 +21,6 @@ vi.mock('@/components/projects/ProjectKnowledgeBasesPanel', () => ({
 }));
 vi.mock('@/components/dialogs/delete-project-dialog', () => ({
   DeleteProjectDialog: () => null,
-}));
-
-// Removed settings panels must never render.
-vi.mock('./labels-section', () => ({ LabelsSection: () => <div data-testid="labels-section" /> }));
-vi.mock('./columns-editor-section', () => ({
-  ColumnsEditorSection: () => <div data-testid="columns-editor-section" />,
-}));
-vi.mock('./default-scenes-section', () => ({
-  DefaultScenesSection: () => <div data-testid="default-scenes-section" />,
-}));
-vi.mock('./project-floor-card', () => ({ ProjectFloorCard: () => <div data-testid="project-floor-card" /> }));
-vi.mock('./save-as-template-dialog', () => ({
-  SaveAsTemplateDialog: () => <div data-testid="save-as-template-dialog" />,
-}));
-vi.mock('@/components/projects/intake/IntakePolicyPanel', () => ({
-  IntakePolicyPanel: () => <div data-testid="intake-panel" />,
-}));
-vi.mock('@/components/completion/CompletionPolicyPanel', () => ({
-  CompletionPolicyPanel: () => <div data-testid="completion-panel" />,
-}));
-vi.mock('@/components/projects/ProjectImBotPanel', () => ({
-  ProjectImBotPanel: () => <div data-testid="project-imbot-panel" />,
 }));
 
 function withQuery(ui: React.ReactNode) {
@@ -83,20 +58,11 @@ describe('ProjectSettingsTab', () => {
     const nav = within(screen.getByRole('navigation'))
       .getAllByRole('button')
       .map((b) => b.textContent);
-    expect(nav).toEqual(['基本信息', '仓库', '外部源', '会话清理', '危险操作']);
+    expect(nav).toEqual(['基本信息', '仓库', '资源', '会话清理', '危险操作']);
     for (const removed of ['标签', '看板', '任务来源', '自动完成', 'IM 机器人']) {
       expect(screen.queryByRole('button', { name: removed })).not.toBeInTheDocument();
     }
-    for (const testId of [
-      'labels-section',
-      'columns-editor-section',
-      'default-scenes-section',
-      'project-floor-card',
-      'save-as-template-dialog',
-      'intake-panel',
-      'completion-panel',
-      'project-imbot-panel',
-    ]) {
+    for (const testId of ['data-sources-panel', 'knowledge-bases-panel', 'cleanup-card']) {
       expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
     }
   });
@@ -105,8 +71,6 @@ describe('ProjectSettingsTab', () => {
     render(withQuery(<ProjectSettingsTab projectId={7} initialSection="board" />));
 
     expect(await screen.findByRole('heading', { name: '基本信息' })).toBeInTheDocument();
-    expect(screen.queryByTestId('columns-editor-section')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('project-floor-card')).not.toBeInTheDocument();
     expect(screen.getByText('项目名称')).toBeInTheDocument();
   });
 
@@ -115,9 +79,8 @@ describe('ProjectSettingsTab', () => {
     render(withQuery(<ProjectSettingsTab projectId={7} />));
     await screen.findByRole('heading', { name: '基本信息' });
 
-    await user.click(screen.getByRole('button', { name: '外部源' }));
-    expect(await screen.findByTestId('external-sources-panel')).toBeInTheDocument();
-    expect(screen.getByTestId('data-sources-panel')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '资源' }));
+    expect(await screen.findByTestId('data-sources-panel')).toBeInTheDocument();
     expect(screen.getByTestId('knowledge-bases-panel')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '会话清理' }));

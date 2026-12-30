@@ -130,15 +130,15 @@ function RunDetails({ run, onOpenTask }: { run: BotAutomationRun; onOpenTask: (t
           </span>
         )}
         {run.source_ref && <span>{t('automation.run.sourceRef', { ref: run.source_ref })}</span>}
-        {run.task_id != null && (
+        {run.session_id != null && (
           <Button
             type="button"
             variant="link"
             size="sm"
             className="h-auto p-0 text-xs"
-            onClick={() => onOpenTask(run.task_id as number)}
+            onClick={() => onOpenTask(run.session_id as number)}
           >
-            {t('automation.run.taskLink', { id: run.task_id })}
+            {t('automation.run.taskLink', { id: run.session_id })}
           </Button>
         )}
       </div>

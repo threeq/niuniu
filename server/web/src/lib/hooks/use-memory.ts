@@ -19,7 +19,7 @@ function workspaceToastOpts(navigate: NavigateFn, workspaceId: number) {
     action: {
       label: i18n.t('projects:hooks.gotoWorkspace'),
       onClick: () => {
-        void navigate({ to: '/workspaces/$id', params: { id: String(workspaceId) } })
+        void navigate({ to: '/sessions/$sessionId', params: { sessionId: String(workspaceId) } })
       },
     },
   }

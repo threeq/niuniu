@@ -760,21 +760,6 @@
     "onboardingChannelNamePlaceholder": "e.g. Engineering Lark bot",
     "onboardingMode": "Connection mode"
   },
-  "orchestration": {
-    "title": "Orchestration Cost Guardrails",
-    "description": "Bound the AI-native board orchestrator. Changes apply within a few seconds — no restart needed. The budget is enforced per orchestration tree (an epic plus its child sessions).",
-    "budget": "Chain cost budget (USD)",
-    "budgetHint": "Cumulative cost cap for one orchestration tree. 0 disables the cap. Whole dollars only.",
-    "maxConcurrent": "Max concurrent sessions",
-    "maxConcurrentHint": "Per-owner concurrent active sessions. Over the cap, start_session queues instead of rejecting. 0 disables.",
-    "maxBatch": "Max issues per batch",
-    "maxBatchHint": "Cap on how many issues one batch_create_issues call may create. 0 disables.",
-    "warnRatio": "Near-budget warning at",
-    "warnRatioHint": "Fraction of the budget at which the orchestrator is flagged to confirm before fanning out further.",
-    "saveAll": "Save all",
-    "saved": "Saved",
-    "saveFailed": "Save failed: {{message}}"
-  },
   "workspaceCleanup": {
     "title": "Session cleanup",
     "description": "The server sweeps sessions once an hour. A session whose last activity is older than the expiry window is deleted together with its linked issue. Running sessions and sessions with uncommitted changes are always kept.",

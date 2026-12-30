@@ -55,7 +55,7 @@ export function ProjectCleanupPolicyCard({ projectId }: Props) {
     mutationFn: () => cleanupApi.runOnce(projectId),
     onSuccess: (res) => {
       toast.success(t('tabs.settings.cleanup.ranSummary', { scanned: res.scanned, deleted: res.deleted.length }))
-      qc.invalidateQueries({ queryKey: ['workspaces'] })
+      qc.invalidateQueries({ queryKey: ['sessions'] })
     },
     onError: (e: unknown) =>
       toast.error(t('tabs.settings.cleanup.runFailed', { message: e instanceof Error ? e.message : String(e) })),

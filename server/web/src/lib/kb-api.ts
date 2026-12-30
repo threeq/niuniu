@@ -370,7 +370,7 @@ export async function listWorkspaceKnowledgeBases(
   workspaceId: string | number,
 ): Promise<WorkspaceKBMount[]> {
   const r = await api.get<{ items: WorkspaceKBMount[] }>(
-    `/workspaces/${workspaceId}/kbs`,
+    `/sessions/${workspaceId}/kbs`,
   )
   return r.items ?? []
 }
@@ -379,7 +379,7 @@ export async function mountWorkspaceKnowledgeBase(
   workspaceId: string | number,
   kbId: number,
 ): Promise<WorkspaceKBMount> {
-  return api.post<WorkspaceKBMount>(`/workspaces/${workspaceId}/kbs`, {
+  return api.post<WorkspaceKBMount>(`/sessions/${workspaceId}/kbs`, {
     kb_id: kbId,
   })
 }
@@ -388,12 +388,12 @@ export async function syncWorkspaceKnowledgeBase(
   workspaceId: string | number,
   kbId: number,
 ): Promise<void> {
-  await api.post<void>(`/workspaces/${workspaceId}/kbs/${kbId}/sync`)
+  await api.post<void>(`/sessions/${workspaceId}/kbs/${kbId}/sync`)
 }
 
 export async function unmountWorkspaceKnowledgeBase(
   workspaceId: string | number,
   kbId: number,
 ): Promise<void> {
-  await api.delete<void>(`/workspaces/${workspaceId}/kbs/${kbId}`)
+  await api.delete<void>(`/sessions/${workspaceId}/kbs/${kbId}`)
 }

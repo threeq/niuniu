@@ -35,7 +35,7 @@ function makeBot(overrides: Partial<Bot> = {}): Bot {
     description: '',
     avatar: '',
     default_project_id: null,
-    main_workspace_id: 100,
+    main_session_id: 100,
     status: 'active',
     settings: {},
     created_at: '',
@@ -80,7 +80,7 @@ describe('bot-api owner scoping', () => {
     vi.clearAllMocks();
     apiMock.get.mockResolvedValueOnce([]);
     await botApi.listTasks(7);
-    expect(apiMock.get).toHaveBeenCalledWith('/bots/7/tasks', {
+    expect(apiMock.get).toHaveBeenCalledWith('/bots/7/sessions', {
       params: { owner: 'user:2' },
     });
   });
@@ -95,14 +95,14 @@ describe('bot-api owner scoping', () => {
 
     apiMock.get.mockResolvedValueOnce([]);
     await botApi.listTasks(5);
-    expect(apiMock.get).toHaveBeenCalledWith('/bots/5/tasks', {
+    expect(apiMock.get).toHaveBeenCalledWith('/bots/5/sessions', {
       params: { owner: 'org:10' },
     });
 
     vi.clearAllMocks();
     apiMock.get.mockResolvedValueOnce([]);
     await botApi.listTasks(5, true);
-    expect(apiMock.get).toHaveBeenCalledWith('/bots/5/tasks', {
+    expect(apiMock.get).toHaveBeenCalledWith('/bots/5/sessions', {
       params: { include_archived: 1, owner: 'org:10' },
     });
 
@@ -110,7 +110,7 @@ describe('bot-api owner scoping', () => {
     apiMock.fetch.mockResolvedValueOnce({});
     await botApi.createTask(5, { task_type: 'terminal', title: 't' });
     expect(apiMock.fetch).toHaveBeenCalledWith(
-      '/bots/5/tasks',
+      '/bots/5/sessions',
       expect.objectContaining({ method: 'POST', params: { owner: 'org:10' } }),
     );
 
@@ -118,7 +118,7 @@ describe('bot-api owner scoping', () => {
     apiMock.fetch.mockResolvedValueOnce([]);
     await botApi.listRuns(5, 9);
     expect(apiMock.get).toHaveBeenCalledWith('/bots/5/runs', {
-      params: { task_id: 9, owner: 'org:10' },
+      params: { session_id: 9, owner: 'org:10' },
     });
   });
 
@@ -130,7 +130,7 @@ describe('bot-api owner scoping', () => {
 
     await botApi.listTasks(5, false, 'org:99');
 
-    expect(apiMock.get).toHaveBeenCalledWith('/bots/5/tasks', {
+    expect(apiMock.get).toHaveBeenCalledWith('/bots/5/sessions', {
       params: { owner: 'org:99' },
     });
   });
@@ -143,15 +143,15 @@ describe('bot-api owner scoping', () => {
 
     await botApi.getTaskPlan(5, 9);
 
-    expect(apiMock.get).toHaveBeenCalledWith('/bots/5/task-plan', {
-      params: { task_id: 9, owner: 'org:10' },
+    expect(apiMock.get).toHaveBeenCalledWith('/bots/5/plan', {
+      params: { session_id: 9, owner: 'org:10' },
     });
 
     vi.clearAllMocks();
     apiMock.get.mockResolvedValueOnce({ bot_id: 5, tasks: [] });
     await botApi.getTaskPlan(5, undefined, 'org:99');
 
-    expect(apiMock.get).toHaveBeenCalledWith('/bots/5/task-plan', {
+    expect(apiMock.get).toHaveBeenCalledWith('/bots/5/plan', {
       params: { owner: 'org:99' },
     });
   });

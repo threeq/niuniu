@@ -67,12 +67,12 @@ export function EmbeddedCanvasPanel({
   onExport,
   children,
 }: EmbeddedCanvasPanelProps) {
-  const { t } = useTranslation('workspaces');
+  const { t } = useTranslation('sessions');
   const { send, sending } = useCanvasBridge(workspaceId);
   const [baseName, setBaseName] = useState(defaultBaseName);
 
   const { data: worktrees = [] } = useQuery({
-    queryKey: ['workspace', workspaceId, 'tree-groups'],
+    queryKey: ['session', workspaceId, 'tree-groups'],
     queryFn: () => api.getWorkspaceTreeGroups(workspaceId),
     staleTime: 60_000,
   });

@@ -12,7 +12,7 @@ interface GitStatusResponse {
 export function useGitStatus(repoId: number | null, workspaceId?: string | null) {
   return useQuery({
     queryKey: workspaceId
-      ? ['workspace', workspaceId, 'repositories', repoId, 'git', 'status']
+      ? ['session', workspaceId, 'repositories', repoId, 'git', 'status']
       : ['repositories', repoId, 'git', 'status'],
     queryFn: () => {
       const params = workspaceId ? `?workspace_id=${workspaceId}` : '';

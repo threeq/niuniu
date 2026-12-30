@@ -99,8 +99,8 @@ export const useAskUserStore = create<AskUserStoreState>((set, get) => ({
           ...list,
           {
             id: r.requestId,
-            workspace_id: evt.workspaceId,
-            session_id: r.sessionId,
+            session_id: evt.workspaceId,
+            agent_session_id: r.sessionId,
             questions: r.questions,
             requested_at: r.requestedAt,
             expires_at: r.expiresAt,

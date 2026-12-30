@@ -41,10 +41,10 @@ vi.mock('@tanstack/react-router', () => ({
   useRouterState: () => ({ location: { pathname: '/bot-groups/1' } }),
 }));
 
-vi.mock('@/pages/workspaces/workspace-sidebar', () => ({
-  WorkspaceSidebar: () => <div data-testid="workspace-sidebar" />,
+vi.mock('@/pages/sessions/session-sidebar', () => ({
+  SessionSidebar: () => <div data-testid="workspace-sidebar" />,
 }));
-vi.mock('@/pages/workspaces/collapsed-sidebar-rail', () => ({
+vi.mock('@/pages/sessions/collapsed-sidebar-rail', () => ({
   CollapsedSidebarRail: () => <div data-testid="collapsed-sidebar-rail" />,
 }));
 vi.mock('@/hooks/use-media-query', () => ({
@@ -128,7 +128,7 @@ function makeBot(overrides: Partial<Bot> = {}): Bot {
     description: '',
     avatar: '',
     default_project_id: null,
-    main_workspace_id: null,
+    main_session_id: null,
     status: 'active',
     settings: {},
     created_at: '',
@@ -290,7 +290,7 @@ describe('BotGroupChatPage', () => {
       expect(state.remove).toHaveBeenCalledWith({ groupId: 1, owner: 'user:0' }),
     );
     await waitFor(() =>
-      expect(routerMock.navigate).toHaveBeenCalledWith({ to: '/workspaces' }),
+      expect(routerMock.navigate).toHaveBeenCalledWith({ to: '/sessions' }),
     );
   });
 

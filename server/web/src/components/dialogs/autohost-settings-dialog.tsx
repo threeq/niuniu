@@ -41,7 +41,7 @@ interface AutohostSettingsDialogProps {
 }
 
 export function AutohostSettingsDialog({ open, onOpenChange, workspaceId }: AutohostSettingsDialogProps) {
-  const { t } = useTranslation('workspaces');
+  const { t } = useTranslation('sessions');
   const [budget, setBudget] = useState(AUTOHOST_BUDGET_DEFAULT);
   const [errorBudget, setErrorBudget] = useState(AUTOHOST_ERROR_BUDGET_DEFAULT);
   const [continuePrompt, setContinuePrompt] = useState('');
@@ -55,7 +55,7 @@ export function AutohostSettingsDialog({ open, onOpenChange, workspaceId }: Auto
   useEffect(() => {
     if (!open) return;
     api
-      .get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
+      .get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(`/sessions/${workspaceId}/env`)
       .then((res) => {
         const env = res.explicit_env ?? res.env;
         setBudget(env[AUTOHOST_BUDGET_KEY] || AUTOHOST_BUDGET_DEFAULT);
@@ -79,7 +79,7 @@ export function AutohostSettingsDialog({ open, onOpenChange, workspaceId }: Auto
       // Patch only explicit workspace_env rows; resolved provider/scene env
       // must never be written back (it would outlive provider cleanup).
       const existing = await api
-        .get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(`/workspaces/${workspaceId}/env`)
+        .get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(`/sessions/${workspaceId}/env`)
         .then((r) => r.explicit_env ?? r.env)
         .catch(() => ({}) as Record<string, string>);
       existing[AUTOHOST_BUDGET_KEY] = normalizeInt(budget, AUTOHOST_BUDGET_DEFAULT);
@@ -87,7 +87,7 @@ export function AutohostSettingsDialog({ open, onOpenChange, workspaceId }: Auto
       existing[AUTOHOST_CONTINUE_PROMPT_KEY] = continuePrompt.trim();
       existing[AUTOHOST_RECOVER_PROMPT_KEY] = recoverPrompt.trim();
       existing[AUTOHOST_GOAL_CONDITION_KEY] = fallbackCondition.trim();
-      await api.put(`/workspaces/${workspaceId}/env`, { env: existing });
+      await api.put(`/sessions/${workspaceId}/env`, { env: existing });
       onOpenChange(false);
     } finally {
       setIsSubmitting(false);

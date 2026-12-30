@@ -69,9 +69,9 @@ export function useRepoDiff(
   enabled = true,
 ) {
   return useQuery({
-    queryKey: ['workspace', workspaceId, 'repositories', String(repoId), 'diff'],
+    queryKey: ['session', workspaceId, 'repositories', String(repoId), 'diff'],
     queryFn: () =>
-      api.get<GitFileDiff[]>(`/workspaces/${workspaceId}/repositories/${repoId}/diff`),
+      api.get<GitFileDiff[]>(`/sessions/${workspaceId}/repositories/${repoId}/diff`),
     enabled: enabled && !!workspaceId && repoId != null,
     retry: 1,
   });

@@ -38,12 +38,12 @@ export interface ScheduleOverviewItem {
   action_type?: string;
   action_summary?: string;
   action_kind?: string;
-  workspace_id?: number;
+  session_id?: number;
   workspace_name?: string;
   project_id?: number;
   project_name?: string;
   bot_id?: number;
-  session_id?: string;
+  agent_session_id?: string;
   engine?: string;
   storage_path?: string;
   capabilities: ScheduleOverviewCapabilities;
@@ -68,7 +68,7 @@ export interface ScheduleOverview {
   generated_at: string;
   scope: 'bot' | 'workspace';
   bot_id?: number;
-  workspace_id?: number;
+  session_id?: number;
   stats: ScheduleOverviewStats;
   groups: ScheduleOverviewGroup[];
   items: ScheduleOverviewItem[];

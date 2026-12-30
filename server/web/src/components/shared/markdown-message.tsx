@@ -162,8 +162,8 @@ function CodeBlock({ children, ...props }: ComponentPropsWithoutRef<'pre'>) {
     [fenced?.code],
   );
   const label = copied
-    ? i18n.t('workspaces:chatMessage.copied')
-    : i18n.t('workspaces:chatMessage.copy');
+    ? i18n.t('sessions:chatMessage.copied')
+    : i18n.t('sessions:chatMessage.copy');
 
   const handleCopy = () => {
     // Copy the fenced source, not the rendered DOM: the highlighted path
@@ -173,7 +173,7 @@ function CodeBlock({ children, ...props }: ComponentPropsWithoutRef<'pre'>) {
     if (!text) return;
     void copyTextToClipboard(text).then((ok) => {
       if (!ok) {
-        toast.error(i18n.t('workspaces:chatMessage.copyFailed'));
+        toast.error(i18n.t('sessions:chatMessage.copyFailed'));
         return;
       }
       setCopied(true);
@@ -270,7 +270,7 @@ export function MarkdownMessage({ content, role, onOpenFile }: MarkdownMessagePr
         return (
           <a
             href={href}
-            title={i18n.t('workspaces:chatMessage.openFile')}
+            title={i18n.t('sessions:chatMessage.openFile')}
             className="break-all"
             onClick={(e) => {
               e.preventDefault();
@@ -311,7 +311,7 @@ export function MarkdownMessage({ content, role, onOpenFile }: MarkdownMessagePr
         return (
           <a
             href={href}
-            title={i18n.t('workspaces:chatMessage.openFile')}
+            title={i18n.t('sessions:chatMessage.openFile')}
             className="break-all"
             onClick={(e) => {
               e.preventDefault();

@@ -55,7 +55,7 @@ function formatDateTime(iso: string): string {
 }
 
 export function WorkspaceShareDialog({ open, onOpenChange, workspaceId }: WorkspaceShareDialogProps) {
-  const { t } = useTranslation('workspaces');
+  const { t } = useTranslation('sessions');
   const qc = useQueryClient();
 
   const [password, setPassword] = useState(() => generatePassword());
@@ -66,7 +66,7 @@ export function WorkspaceShareDialog({ open, onOpenChange, workspaceId }: Worksp
   const [copiedField, setCopiedField] = useState<'url' | 'password' | null>(null);
 
   const sharesQuery = useQuery({
-    queryKey: ['workspace-shares', workspaceId],
+    queryKey: ['session-shares', workspaceId],
     queryFn: () => api.listWorkspaceShares(workspaceId),
     enabled: open,
   });
@@ -80,7 +80,7 @@ export function WorkspaceShareDialog({ open, onOpenChange, workspaceId }: Worksp
       const url = res.url
         || `${window.location.origin}${res.path}`;
       setCreated({ url, password });
-      void qc.invalidateQueries({ queryKey: ['workspace-shares', workspaceId] });
+      void qc.invalidateQueries({ queryKey: ['session-shares', workspaceId] });
     },
     onError: () => {
       toast.error(t('share.createFailed'));
@@ -91,7 +91,7 @@ export function WorkspaceShareDialog({ open, onOpenChange, workspaceId }: Worksp
     mutationFn: ({ shareId, value }: { shareId: number; value: boolean }) =>
       api.patchWorkspaceShare(workspaceId, shareId, value),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['workspace-shares', workspaceId] });
+      void qc.invalidateQueries({ queryKey: ['session-shares', workspaceId] });
     },
     onError: () => {
       toast.error(t('share.allowChatUpdateFailed'));
@@ -101,7 +101,7 @@ export function WorkspaceShareDialog({ open, onOpenChange, workspaceId }: Worksp
   const revokeMutation = useMutation({
     mutationFn: (shareId: number) => api.revokeWorkspaceShare(workspaceId, shareId),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['workspace-shares', workspaceId] });
+      void qc.invalidateQueries({ queryKey: ['session-shares', workspaceId] });
     },
     onError: () => {
       toast.error(t('share.revokeFailed'));

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { WorkspacePage } from '@/pages/workspaces/workspace-page';
+import { SessionPage } from '@/pages/sessions/session-page';
 import { useBotMainWorkspace } from '@/lib/hooks/use-bots';
 
 interface BotMainPageProps {
@@ -27,8 +27,8 @@ export function BotMainPage({ botId }: BotMainPageProps) {
   }
 
   return (
-    <WorkspacePage
-      workspaceId={String(data.workspace.id)}
+    <SessionPage
+      sessionId={String(data.workspace.id)}
       botContext={{ bot: data.bot, isMain: true }}
     />
   );

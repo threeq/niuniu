@@ -4,14 +4,12 @@
   },
   "menu": {
     "projects": "專案",
-    "workspaces": "會話",
-    "intake": "任務建議",
-    "intakeBadge": "{{count}} 條任務建議待確認",
     "repositories": "倉庫",
     "knowledgeBases": "知識庫",
     "scenes": "場景",
     "harness": "工程規範",
-    "agents": "Agent"
+    "agents": "Agent",
+    "sessions": "會話"
   },
   "actions": {
     "menu": "選單",
@@ -28,12 +26,11 @@
   "rail": {
     "navigation": "主導航",
     "home": "牛牛首頁",
-    "account": "帳戶",
+    "account": "賬戶",
     "tooltip": {
       "active": "{{name}}（{{count}} 個進行中）",
       "pending": "{{name}}（{{count}} 個待審批）",
-      "activeAndPending": "{{name}}（{{active}} 個進行中，{{pending}} 個待審批）",
-      "intake": "{{name}}（{{count}} 條待確認）"
+      "activeAndPending": "{{name}}（{{active}} 個進行中，{{pending}} 個待審批）"
     }
   }
 }

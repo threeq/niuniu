@@ -55,14 +55,15 @@ import type {
   BotLocalMemory,
   BotProjectMemoryContext,
   DeleteBotAgentMemoryResult,
-  BotMainOpenResponse,
   BotMainResetResponse,
   BotProject,
   BotRun,
-  BotTask,
   BotTaskMessage,
-  BotTaskPlanStatus,
-  BotTaskStopResponse,
+  SessionPlanStatus,
+  BotSessionStartResponse,
+  BotSessionStopResponse,
+  BotMainResponse,
+  SessionDependencyView,
   CreateBotInput,
   SendBotTaskMessageInput,
   CreateBotTaskInput,
@@ -71,6 +72,8 @@ import type {
   UpdateBotTaskInput,
 } from '@/types/bot';
 import type { OwnerRef } from '@/types/org';
+import type { Session } from '@/types/api';
+import { normalizeSession, normalizeSessions } from './session';
 
 /** Owner scope accepted by Bot APIs: "org:12", {type,id}, or omitted. */
 export type BotOwner = string | Pick<OwnerRef, 'type' | 'id'> | null | undefined;
@@ -170,21 +173,31 @@ export const botApi = {
   remove: (botId: number | string, owner?: BotOwner) =>
     api.delete<void>(`/bots/${botId}${ownerQs(botId, owner)}`),
 
-  openMain: async (botId: number | string, owner?: BotOwner) => {
-    const res = await api.post<BotMainOpenResponse>(
-      `/bots/${botId}/main/open${ownerQs(botId, owner)}`,
-      {},
+  // Canonical main-conversation entry: GET /api/bots/:id/main resolves (and
+  // lazily provisions) the Bot's kind=main session.
+  getMain: async (botId: number | string, owner?: BotOwner): Promise<BotMainResponse> => {
+    const res = await api.get<{ bot: Bot; session: unknown; main_session_id: number }>(
+      `/bots/${botId}/main`,
+      { params: ownerParams(botId, owner) },
     );
     rememberBotOwner(res.bot);
-    return res;
+    return { ...res, session: normalizeSession(res.session) };
+  },
+  openMain: async (botId: number | string, owner?: BotOwner) => {
+    const res = await api.get<{ bot: Bot; session: unknown; main_session_id: number }>(
+      `/bots/${botId}/main`,
+      { params: ownerParams(botId, owner) },
+    );
+    rememberBotOwner(res.bot);
+    return { bot: res.bot, workspace: normalizeSession(res.session), main_session_id: res.main_session_id };
   },
   resetMain: async (botId: number | string, owner?: BotOwner) => {
-    const res = await api.post<BotMainResetResponse>(
+    const res = await api.post<Omit<BotMainResetResponse, 'workspace'> & { workspace: unknown }>(
       `/bots/${botId}/main/reset${ownerQs(botId, owner)}`,
       {},
     );
     rememberBotOwner(res.bot);
-    return res;
+    return { ...res, workspace: normalizeSession(res.workspace) };
   },
 
   listProjects: (botId: number | string, owner?: BotOwner) =>
@@ -199,85 +212,159 @@ export const botApi = {
   setDefaultProject: (botId: number | string, projectId: number, owner?: BotOwner) =>
     api.post<Bot>(`/bots/${botId}/projects/${projectId}/default${ownerQs(botId, owner)}`, {}),
 
-  listTasks: (botId: number | string, includeArchived = false, owner?: BotOwner) =>
-    api.get<BotTask[]>(`/bots/${botId}/tasks`, {
-      params: mergeParams(includeArchived ? { include_archived: 1 } : undefined, botId, owner),
-    }),
-  getTask: (botId: number | string, taskId: number | string, owner?: BotOwner) =>
-    api.get<BotTask>(`/bots/${botId}/tasks/${taskId}`, { params: ownerParams(botId, owner) }),
-  createTask: (botId: number | string, input: CreateBotTaskInput, owner?: BotOwner) =>
-    apiFetch<BotTask>(`/bots/${botId}/tasks`, {
+  // Bot sessions (kind=agent|terminal, kind=main excluded). Unified Session API.
+  listTasks: async (
+    botId: number | string,
+    includeArchived = false,
+    owner?: BotOwner,
+    opts?: { kind?: string; status?: string },
+  ): Promise<Session[]> => {
+    const params = mergeParams(
+      {
+        ...(includeArchived ? { include_archived: 1 } : {}),
+        ...(opts?.kind ? { kind: opts.kind } : {}),
+        ...(opts?.status ? { status: opts.status } : {}),
+      },
+      botId,
+      owner,
+    );
+    const res = await api.get<unknown[]>(`/bots/${botId}/sessions`, { params });
+    return normalizeSessions(res);
+  },
+  getTask: async (botId: number | string, taskId: number | string, owner?: BotOwner): Promise<Session> => {
+    const res = await api.get<unknown>(`/bots/${botId}/sessions/${taskId}`, {
+      params: ownerParams(botId, owner),
+    });
+    return normalizeSession(res);
+  },
+  createTask: async (botId: number | string, input: CreateBotTaskInput, owner?: BotOwner): Promise<Session> => {
+    const payload = {
+      ...input,
+      task_type: input.task_type ?? input.kind,
+    };
+    const res = await apiFetch<unknown>(`/bots/${botId}/sessions`, {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify(payload),
       suppressError: true,
       params: ownerParams(botId, owner),
-    }),
-  updateTask: (
+    });
+    return normalizeSession(res);
+  },
+  updateTask: async (
     botId: number | string,
     taskId: number | string,
     input: UpdateBotTaskInput,
     owner?: BotOwner,
-  ) =>
-    apiFetch<BotTask>(`/bots/${botId}/tasks/${taskId}`, {
+  ): Promise<Session> => {
+    const res = await apiFetch<unknown>(`/bots/${botId}/sessions/${taskId}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
       suppressError: true,
       params: ownerParams(botId, owner),
-    }),
+    });
+    return normalizeSession(res);
+  },
   deleteTask: (botId: number | string, taskId: number | string, owner?: BotOwner) =>
-    api.delete<void>(`/bots/${botId}/tasks/${taskId}${ownerQs(botId, owner)}`),
-  archiveTask: (botId: number | string, taskId: number | string, owner?: BotOwner) =>
-    api.post<BotTask>(`/bots/${botId}/tasks/${taskId}/archive${ownerQs(botId, owner)}`, {}),
-  restoreTask: (botId: number | string, taskId: number | string, owner?: BotOwner) =>
-    api.post<BotTask>(`/bots/${botId}/tasks/${taskId}/restore${ownerQs(botId, owner)}`, {}),
-  startTask: (botId: number | string, taskId: number | string, owner?: BotOwner) =>
-    api.post<{ task: BotTask; run: BotRun }>(
-      `/bots/${botId}/tasks/${taskId}/start${ownerQs(botId, owner)}`,
+    api.delete<void>(`/bots/${botId}/sessions/${taskId}${ownerQs(botId, owner)}`),
+  archiveTask: async (botId: number | string, taskId: number | string, owner?: BotOwner): Promise<Session> => {
+    const res = await api.post<unknown>(`/bots/${botId}/sessions/${taskId}/archive${ownerQs(botId, owner)}`, {});
+    return normalizeSession(res);
+  },
+  restoreTask: async (botId: number | string, taskId: number | string, owner?: BotOwner): Promise<Session> => {
+    const res = await api.post<unknown>(`/bots/${botId}/sessions/${taskId}/restore${ownerQs(botId, owner)}`, {});
+    return normalizeSession(res);
+  },
+  startTask: async (
+    botId: number | string,
+    taskId: number | string,
+    owner?: BotOwner,
+  ): Promise<BotSessionStartResponse> => {
+    const res = await api.post<{ task?: unknown; session?: unknown; run: BotRun }>(
+      `/bots/${botId}/sessions/${taskId}/start${ownerQs(botId, owner)}`,
+      {},
+    );
+    return { session: normalizeSession(res.session ?? res.task), run: res.run };
+  },
+  stopTask: async (
+    botId: number | string,
+    taskId: number | string,
+    owner?: BotOwner,
+  ): Promise<BotSessionStopResponse> => {
+    const res = await api.post<{ task?: unknown; session?: unknown; stopped: boolean; cancelled_runs: number }>(
+      `/bots/${botId}/sessions/${taskId}/stop${ownerQs(botId, owner)}`,
+      {},
+    );
+    return { session: normalizeSession(res.session ?? res.task), stopped: res.stopped, cancelled_runs: res.cancelled_runs };
+  },
+  retryTask: async (
+    botId: number | string,
+    taskId: number | string,
+    owner?: BotOwner,
+  ): Promise<BotSessionStartResponse> => {
+    const res = await api.post<{ task?: unknown; session?: unknown; run?: BotRun }>(
+      `/bots/${botId}/sessions/${taskId}/retry${ownerQs(botId, owner)}`,
+      {},
+    );
+    return { session: normalizeSession(res.session ?? res.task), run: res.run as BotRun };
+  },
+  cancelSubtree: (botId: number | string, taskId: number | string, owner?: BotOwner) =>
+    api.post<{ cancelled_session_ids?: number[]; cancelled?: number[] }>(
+      `/bots/${botId}/sessions/${taskId}/cancel-subtree${ownerQs(botId, owner)}`,
       {},
     ),
-  stopTask: (botId: number | string, taskId: number | string, owner?: BotOwner) =>
-    api.post<BotTaskStopResponse>(
-      `/bots/${botId}/tasks/${taskId}/stop${ownerQs(botId, owner)}`,
-      {},
-    ),
+  updateDependencies: async (
+    botId: number | string,
+    taskId: number | string,
+    body: { depends_on?: number[]; on_failure?: string },
+    owner?: BotOwner,
+  ): Promise<{ session: Session; depends_on: SessionDependencyView[] }> => {
+    const res = await api.post<{ session?: unknown; task?: unknown; depends_on: SessionDependencyView[] }>(
+      `/bots/${botId}/sessions/${taskId}/dependencies${ownerQs(botId, owner)}`,
+      body,
+    );
+    return { session: normalizeSession(res.session ?? res.task), depends_on: res.depends_on ?? [] };
+  },
   getTaskPlan: (
     botId: number | string,
-    taskId?: number | string,
+    sessionId?: number | string,
     owner?: BotOwner,
   ) =>
-    api.get<BotTaskPlanStatus>(`/bots/${botId}/task-plan`, {
+    api.get<SessionPlanStatus>(`/bots/${botId}/plan`, {
       params: mergeParams(
-        taskId !== undefined && taskId !== '' ? { task_id: taskId } : undefined,
+        sessionId !== undefined && sessionId !== '' ? { session_id: sessionId } : undefined,
         botId,
         owner,
       ),
     }),
   listTaskMessages: (
     botId: number | string,
-    taskId: number | string,
+    sessionId: number | string,
     sinceId?: number,
     owner?: BotOwner,
   ) =>
-    api.get<BotTaskMessage[]>(`/bots/${botId}/tasks/${taskId}/messages`, {
+    api.get<BotTaskMessage[]>(`/bots/${botId}/sessions/${sessionId}/messages`, {
       params: mergeParams(sinceId ? { since_id: sinceId } : undefined, botId, owner),
     }),
   sendTaskMessage: (
     botId: number | string,
-    taskId: number | string,
+    sessionId: number | string,
     input: SendBotTaskMessageInput,
     owner?: BotOwner,
   ) =>
-    apiFetch<BotTaskMessage>(`/bots/${botId}/tasks/${taskId}/messages`, {
+    apiFetch<BotTaskMessage>(`/bots/${botId}/sessions/${sessionId}/messages`, {
       method: 'POST',
       body: JSON.stringify(input),
       suppressError: true,
       params: ownerParams(botId, owner),
     }),
-
-  listRuns: (botId: number | string, taskId?: number | string, owner?: BotOwner) =>
+  listTaskRuns: (botId: number | string, sessionId: number | string, owner?: BotOwner) =>
+    api.get<BotRun[]>(`/bots/${botId}/sessions/${sessionId}/runs`, {
+      params: ownerParams(botId, owner),
+    }),
+  listRuns: (botId: number | string, sessionId?: number | string, owner?: BotOwner) =>
     api.get<BotRun[]>(`/bots/${botId}/runs`, {
       params: mergeParams(
-        taskId !== undefined ? { task_id: taskId } : undefined,
+        sessionId !== undefined ? { session_id: sessionId } : undefined,
         botId,
         owner,
       ),
@@ -368,7 +455,7 @@ function memoryParams(
   owner?: BotOwner,
 ) {
   const query: Record<string, string | number | boolean | undefined> = {};
-  if (params?.workspace_id !== undefined) query.workspace_id = params.workspace_id;
+  if (params?.workspace_id !== undefined) query.session_id = params.workspace_id;
   if (params?.project_id !== undefined) query.project_id = params.project_id;
   if (params?.run_id !== undefined) query.run_id = params.run_id;
   if (params?.q) query.q = params.q;
@@ -465,7 +552,7 @@ export const botMemoryApi = {
   session: (botId: number | string, workspaceId?: number, owner?: BotOwner) =>
     api.get<BotSessionMemory>(`/bots/${botId}/memory/session`, {
       params: mergeParams(
-        workspaceId !== undefined ? { workspace_id: workspaceId } : undefined,
+        workspaceId !== undefined ? { session_id: workspaceId } : undefined,
         botId,
         owner,
       ),
@@ -477,7 +564,11 @@ export const botMemoryApi = {
   ) =>
     apiFetch<BotSessionResetResult>(`/bots/${botId}/memory/session/reset`, {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        session_id: input.workspace_id,
+        targets: input.targets,
+        confirm: input.confirm,
+      }),
       suppressError: true,
       params: ownerParams(botId, owner),
     }),
@@ -492,7 +583,12 @@ export const botMemoryApi = {
   ) =>
     apiFetch<DeleteBotAgentMemoryResult>(`/bots/${botId}/memory/agent-native/delete`, {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify({
+        session_id: input.workspace_id,
+        layer: input.layer,
+        id: input.id,
+        confirm: input.confirm,
+      }),
       suppressError: true,
       params: ownerParams(botId, owner),
     }),
@@ -507,7 +603,7 @@ export const botMemoryApi = {
   ) => {
     const query: Record<string, string | number | boolean | undefined> = {};
     if (params?.project_id !== undefined) query.project_id = params.project_id;
-    if (params?.workspace_id !== undefined) query.workspace_id = params.workspace_id;
+    if (params?.workspace_id !== undefined) query.session_id = params.workspace_id;
     const key = getBotOwnerKey(botId, owner);
     if (key) query.owner = key;
     return api.get<BotProjectMemoryContext>(`/bots/${botId}/memory/project`, {

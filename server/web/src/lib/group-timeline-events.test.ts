@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { groupTimelineEvents, reuseUnchangedGroups } from './group-timeline-events';
-import type { TimelineEvent } from '@/pages/workspaces/panels/chat-message';
+import type { TimelineEvent } from '@/pages/sessions/panels/chat-message';
 
 const ev = (id: string, type: string): TimelineEvent => ({
   id,

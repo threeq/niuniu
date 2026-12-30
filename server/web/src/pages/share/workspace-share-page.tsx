@@ -44,7 +44,7 @@ interface WorkspaceSharePageProps {
 }
 
 export function WorkspaceSharePage({ token }: WorkspaceSharePageProps) {
-  const { t } = useTranslation('workspaces');
+  const { t } = useTranslation('sessions');
   const qc = useQueryClient();
   const [password, setPassword] = useState('');
   const [unlocking, setUnlocking] = useState(false);

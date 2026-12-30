@@ -139,7 +139,7 @@ describe('notification-ws-store token recovery', () => {
   // Personal edition runs with auth disabled and no token at all. A server
   // blip must keep plain-reconnecting: with no token there is nothing to
   // refresh, and firing the triple-fail branch would logout() (refreshToken
-  // is null) and loop /login -> /workspaces -> reload forever.
+  // is null) and loop /login -> /sessions -> reload forever.
   it('tokenless (personal edition): 3 consecutive closes reconnect without any refresh or logout', async () => {
     mockedAuth.token = null;
     mockedAuth.expired = false;

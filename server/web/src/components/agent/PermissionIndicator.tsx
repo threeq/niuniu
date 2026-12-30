@@ -58,7 +58,7 @@ export function PermissionIndicator({
       onClick={onClick}
     >
       <Bell className="h-3 w-3" />
-      {t('workspaces:permission.indicator.pendingCount', { count: pending.length })}
+      {t('sessions:permission.indicator.pendingCount', { count: pending.length })}
     </button>
   );
 }

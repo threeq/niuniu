@@ -114,8 +114,8 @@ export const usePermissionStore = create<PermissionStoreState>((set, get) => ({
           ...list,
           {
             id: r.requestId,
-            workspace_id: evt.workspaceId,
-            session_id: r.sessionId,
+            session_id: evt.workspaceId,
+            agent_session_id: r.sessionId,
             tool_name: r.toolName,
             tool_input: r.toolInput,
             requested_at: r.requestedAt,

@@ -185,7 +185,7 @@ function makeOverview(): BotMemoryOverview {
     context: {
       workspace_id: 100,
       workspace_name: '主对话',
-      workspace_path: '~/.niuniu/users/1/workspaces/100',
+      workspace_path: '~/.niuniu/users/1/sessions/100',
       is_main: true,
       project_id: 3,
       run_id: null,
@@ -230,7 +230,7 @@ function makeSession(): BotSessionMemory {
   return {
     workspace_id: 100,
     workspace_name: '主对话',
-    workspace_path: '~/.niuniu/users/1/workspaces/100',
+    workspace_path: '~/.niuniu/users/1/sessions/100',
     is_main: true,
     available: true,
     storage_path: '~/.niuniu-agent/projects/x',
@@ -330,14 +330,14 @@ function makeLocal(): BotLocalMemory {
       },
       {
         key: 'workspace_instructions',
-        storage_path: '~/.niuniu/users/1/workspaces/100',
+        storage_path: '~/.niuniu/users/1/sessions/100',
         available: true,
         included_in_context: true,
         managed_by_niuniu: false,
         read_only: true,
         entry_count: 1,
         entries: [
-          { name: 'CLAUDE.md', storage_path: '~/.niuniu/users/1/workspaces/100/CLAUDE.md', size: 22, updated_at: '2026-12-26T00:00:00Z', preview: '# project instructions', truncated: false },
+          { name: 'CLAUDE.md', storage_path: '~/.niuniu/users/1/sessions/100/CLAUDE.md', size: 22, updated_at: '2026-12-26T00:00:00Z', preview: '# project instructions', truncated: false },
         ],
       },
     ],
@@ -354,10 +354,10 @@ function makeProjectContext(): BotProjectMemoryContext {
     workspace_id: 100,
     workspace_name: '主对话',
     is_main: true,
-    storage_path: '~/.niuniu/users/1/workspaces/100/.learnings.generated.md',
+    storage_path: '~/.niuniu/users/1/sessions/100/.learnings.generated.md',
     learnings_file: {
       exists: true,
-      path: '~/.niuniu/users/1/workspaces/100/.learnings.generated.md',
+      path: '~/.niuniu/users/1/sessions/100/.learnings.generated.md',
       size: 36,
       updated_at: '2026-12-26T00:00:00Z',
       content: '# Project Memory\n- 发布前先跑测试',

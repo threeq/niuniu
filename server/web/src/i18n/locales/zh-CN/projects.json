@@ -8,8 +8,9 @@
   "detail": {
     "notFound": "项目不存在",
     "tabs": {
-      "memory": "记忆",
-      "settings": "资源与配置"
+      "sessions": "会话",
+      "settings": "资源与配置",
+      "memory": "记忆"
     },
     "newProject": "新建项目",
     "showHidden": "显示已归档项目",
@@ -18,462 +19,12 @@
       "show": "显示项目",
       "hide": "隐藏项目",
       "delete": "删除项目"
+    },
+    "sessions": {
+      "empty": "该项目还没有会话",
+      "noBotGroup": "普通会话",
+      "loadFailed": "加载会话失败：{{message}}"
     }
-  },
-  "kanban": {
-    "header": {
-      "totalIssuesPrefix": "共",
-      "totalIssuesSuffix": "个问题",
-      "totalColumnsPrefix": "共",
-      "totalColumnsSuffix": "个栏目",
-      "addIssue": "添加问题"
-    },
-    "untitledIssue": "未命名问题",
-    "loadFailed": "加载失败",
-    "loadFailedDescription": "无法加载看板数据，请重试",
-    "noColumns": "暂无栏目",
-    "noColumnsDescription": "创建第一个栏目开始管理您的项目",
-    "column": {
-      "moveLeft": "向左移动",
-      "moveRight": "向右移动",
-      "addIssue": "新建问题",
-      "dragHereShort": "拖到这里"
-    },
-    "card": {
-      "copyId": "点击复制 ID",
-      "dropHere": "放置到这里",
-      "humanBadge": "人工",
-      "cost": "成本 ${{cost}}",
-      "interventions": "操作",
-      "workspace": {
-        "ahead": "领先基础分支 {{count}} 个提交",
-        "changes": "{{count}} 个未提交变更"
-      },
-      "expandSubtasks": "展开子任务",
-      "collapseSubtasks": "折叠子任务"
-    },
-    "attention": {
-      "title": "需要我处理的",
-      "empty": "暂无需要你处理的事项",
-      "reasonBlocked": "已阻塞 — 需人工处理",
-      "reasonWaiting": "等待你的答复",
-      "reasonAbandoned": "已被 agent 放弃"
-    },
-    "execTimeline": {
-      "title": "执行时间线",
-      "empty": "暂无执行事件",
-      "totalCost": "累计成本 ${{cost}}",
-      "kind": {
-        "advance": "路由",
-        "gate": "门禁",
-        "ask_user": "提问",
-        "terminal": "终态",
-        "intervention": "人工干预",
-        "cost": "成本",
-        "intake": "接活"
-      }
-    },
-    "checkpointTimeline": {
-      "title": "检查点",
-      "empty": "暂无检查点",
-      "viewFiles": "查看文件",
-      "hideFiles": "收起",
-      "revert": "回退到此",
-      "revertConfirm": "将所有工作树回退到检查点 step {{step}}？后续检查点会保留、不丢改动，可再次向前回退。",
-      "delete": "删除",
-      "deleteConfirm": "删除检查点 step {{step}}？该步的快照引用会被移除，工作树当前内容不受影响。",
-      "deleteFailed": "删除检查点失败",
-      "gatePass": "门禁通过",
-      "loading": "正在加载 diff…",
-      "noChanges": "该步无改动",
-      "kind": {
-        "advance": "实现基线",
-        "gate_pass": "门禁通过",
-        "autohost_final": "托管收尾",
-        "manual": "手动"
-      }
-    },
-    "issueColumn": {
-      "noMatch": "无匹配结果",
-      "tryAdjustFilters": "尝试调整筛选条件",
-      "noIssues": "暂无问题",
-      "dragHere": "拖拽问题到这里"
-    },
-    "search": {
-      "placeholder": "搜索问题",
-      "priorityLabel": "优先级",
-      "priorityAll": "优先级",
-      "assigneeLabel": "负责人",
-      "assigneeAll": "负责人",
-      "labelLabel": "标签",
-      "labelAll": "标签",
-      "labelSelected": "{{count}} 个标签",
-      "clearFilters": "清除筛选",
-      "filteredResults": "筛选结果",
-      "showAll": "全部",
-      "showSubIssuesHint": "显示子任务（默认仅显示普通问题与史诗）"
-    },
-    "priority": {
-      "low": "低",
-      "medium": "中",
-      "high": "高",
-      "critical": "紧急"
-    },
-    "bulk": {
-      "selectedCount": "已选 {{count}} 项",
-      "move": "移动到列",
-      "changePriority": "改优先级",
-      "labels": "标签",
-      "addLabel": "加",
-      "removeLabel": "删",
-      "applyLabels": "应用",
-      "delete": "删除",
-      "deleteConfirmTitle": "删除 {{count}} 个问题？",
-      "deleteConfirmDesc": "此操作不可恢复。将永久删除以下问题及其关联数据。",
-      "clear": "清除选择",
-      "selectAll": "全选本列",
-      "selectIssue": "选择问题 {{title}}",
-      "skipped": "{{ok}} 项成功，{{skip}} 项跳过（无权限或跨项目）",
-      "done": "批量操作完成",
-      "cancel": "取消"
-    },
-    "runStatus": {
-      "running": "进行中",
-      "gateChecking": "检查中",
-      "waitingConfirm": "等待确认",
-      "gateBlocked": "Gate 阻塞",
-      "paused": "已暂停",
-      "completed": "已完成",
-      "tooltip": {
-        "running": "正在执行 phase {{phase}}",
-        "gateChecking": "正在检查 {{passed}} / {{total}} gate spec",
-        "gateBlocked": "Gate 失败：{{message}}",
-        "paused": "Issue 在模板范围外；拖回模板内列即续接"
-      }
-    },
-    "drag": {
-      "lockedGateChecking": "Gate 检查中，无法移动"
-    },
-    "subIssue": {
-      "badge": "子任务"
-    },
-    "epic": {
-      "badge": "史诗",
-      "progress": "{{done}}/{{total}}",
-      "sectionTitle": "史诗执行",
-      "execute": "执行",
-      "pause": "暂停",
-      "resume": "恢复",
-      "reviewingHint": "审核智能体正在核对功能分支",
-      "executing": "执行中 {{done}}/{{total}}",
-      "noChildren": "暂无子任务",
-      "wave": "第 {{wave}} 波",
-      "addToWave": "添加到本波",
-      "addChild": "添加子任务到新波次",
-      "addSubtask": "添加子任务",
-      "specifyParent": "指定父级",
-      "parentLabel": "所属史诗",
-      "typeLabel": "类型",
-      "typeTask": "任务",
-      "typeEpic": "史诗",
-      "waveLabel": "波次",
-      "mode": {
-        "label": "执行模式",
-        "a": "模式 A(波次引擎)",
-        "b": "模式 B(编排工作区)"
-      },
-      "execFieldsFailed": "更新 Epic 字段失败",
-      "failurePolicy": {
-        "label": "失败策略",
-        "stop": "失败即停止",
-        "continue": "失败仍继续",
-        "pause": "失败则暂停"
-      },
-      "status": {
-        "idle": "空闲",
-        "running": "执行中",
-        "reviewing": "审核中",
-        "done": "已完成",
-        "failed": "失败",
-        "paused": "已暂停",
-        "gateChecking": "门禁检查中",
-        "gateBlocked": "需人工处理",
-        "waitingInput": "等待答复",
-        "abandoned": "已放弃"
-      }
-    },
-    "view": {
-      "kanban": "看板",
-      "list": "列表"
-    },
-    "list": {
-      "expandAll": "展开全部",
-      "collapseAll": "折叠全部",
-      "selectAllChildren": "全选子任务",
-      "subtasks": "子任务",
-      "empty": "暂无任务",
-      "childCount": "{{count}} 个子任务",
-      "collapseColumn": "折叠栏目 {{name}}",
-      "expandColumn": "展开栏目 {{name}}"
-    }
-  },
-  "issue": {
-    "title": "问题详情",
-    "loading": "加载中...",
-    "notFound": "未找到问题",
-    "copyId": "点击复制 ID",
-    "fields": {
-      "title": "标题",
-      "description": "描述",
-      "priority": "优先级",
-      "assignee": "负责人",
-      "assignees": "指派人",
-      "labels": "标签",
-      "column": "栏目",
-      "position": "位置",
-      "startDate": "开始日期",
-      "dueDate": "截止日期",
-      "estimate": "估时",
-      "actualTime": "实际用时",
-      "hours": "小时",
-      "labelsPlaceholder": "逗号分隔: bug,frontend"
-    },
-    "placeholders": {
-      "title": "输入问题标题",
-      "description": "输入问题描述（可选）",
-      "assignee": "输入负责人",
-      "noDescription": "无描述",
-      "unassigned": "未指派"
-    },
-    "priority": {
-      "low": "低 (low)",
-      "medium": "中 (medium)",
-      "high": "高 (high)",
-      "critical": "紧急 (critical)",
-      "lowShort": "低",
-      "mediumShort": "中",
-      "highShort": "高",
-      "criticalShort": "紧急"
-    },
-    "lifecycle": {
-      "label": "生命周期",
-      "created": "已创建",
-      "spec": "规格",
-      "specReview": "规格评审",
-      "plan": "计划",
-      "planReview": "计划评审",
-      "implement": "编码",
-      "implementReview": "代码审查",
-      "test": "测试",
-      "completed": "完成"
-    },
-    "actions": {
-      "edit": "编辑",
-      "save": "保存",
-      "saving": "保存中...",
-      "cancel": "取消",
-      "delete": "删除问题",
-      "deleteConfirm": "确定要删除这个问题吗？",
-      "confirmCloseUnsaved": "确定要关闭吗？未保存的更改将丢失。"
-    },
-    "delete": {
-      "title": "确认删除",
-      "description": "确定要删除问题 \"{{title}}\" 吗？此操作无法撤销。"
-    },
-    "positionInColumn": "第 {{index}} 个 / {{column}}",
-    "groupName": "分组: {{group}}",
-    "checklist": {
-      "title": "Checklist",
-      "addPlaceholder": "添加项目...",
-      "executionSection": "执行清单"
-    },
-    "description": {
-      "label": "描述",
-      "edit": "编辑",
-      "save": "保存",
-      "cancel": "取消",
-      "placeholder": "支持 Markdown 格式...",
-      "empty": "暂无描述",
-      "copyHint": "点击复制描述"
-    },
-    "comment": {
-      "authorPlaceholder": "你的名字（可选）",
-      "contentPlaceholder": "写评论... (支持 Markdown)",
-      "ctrlEnterHint": "Ctrl+Enter 发送",
-      "send": "发送",
-      "anonymous": "匿名"
-    },
-    "timeline": {
-      "title": "时间线",
-      "createdIssue": "创建了这个问题",
-      "updatedField": "将{{field}}从",
-      "to": "改为",
-      "movedTo": "移动到",
-      "lifecycleChanged": "将状态从",
-      "fields": {
-        "title": "标题",
-        "description": "描述",
-        "priority": "优先级",
-        "labels": "标签",
-        "assignee": "指派人",
-        "startDate": "开始日期",
-        "dueDate": "截止日期",
-        "estimateType": "估时类型",
-        "estimate": "估时",
-        "actualTime": "实际用时",
-        "column": "列",
-        "lifecycleStatus": "生命周期"
-      },
-      "priority": {
-        "0": "低",
-        "1": "中",
-        "2": "高",
-        "3": "紧急"
-      },
-      "emptyValue": "(空)",
-      "now": "刚刚",
-      "minutesAgo": "{{count}} 分钟前",
-      "hoursAgo": "{{count}} 小时前",
-      "daysAgo": "{{count}} 天前",
-      "saveEdit": "保存",
-      "cancelEdit": "取消"
-    },
-    "properties": {
-      "priority": "优先级",
-      "column": "栏目",
-      "assignee": "指派人",
-      "assignees": "指派人",
-      "labels": "标签",
-      "labelsPlaceholder": "逗号分隔: bug,frontend",
-      "startDate": "开始日期",
-      "dueDate": "截止日期",
-      "estimate": "估时",
-      "actualTime": "实际用时",
-      "hours": "小时",
-      "unassigned": "未指派",
-      "searchAssignee": "搜索成员…",
-      "noMatch": "没有匹配项",
-      "labelExists": "\"{{name}}\" 已存在，已为你选中",
-      "createLabel": "+ 创建 \"{{name}}\"",
-      "low": "低",
-      "medium": "中",
-      "high": "高",
-      "critical": "紧急"
-    },
-    "workspace": {
-      "title": "会话",
-      "loading": "加载中...",
-      "loadFailed": "加载失败",
-      "notBound": "尚未绑定会话",
-      "create": "创建会话",
-      "createWithCount": "创建",
-      "createWithCountSuffix": " ({{count}})",
-      "cliType": {
-        "label": "Agent CLI",
-        "claude": "Claude Code",
-        "codex": "OpenAI Codex",
-        "qwen": "Qwen Code",
-        "omp": "Oh My Pi (omp)",
-        "goose": "Goose",
-        "cursor": "Cursor Agent",
-        "niuniu": "Niuniu Agent",
-        "dsh": "DeepSeek Harness"
-      },
-      "claudeAccount": "Claude 账号",
-      "claudeAccountDefault": "（默认账号）",
-      "selectReposHint": "选择要绑定的仓库和分支（可选）：",
-      "loadingDefaults": "正在加载默认仓库...",
-      "loadDefaultsFailed": "获取默认仓库失败，请手动选择",
-      "searchPlaceholder": "搜索仓库...",
-      "noRepos": "暂无可用仓库",
-      "noMatchingRepos": "未找到匹配的仓库",
-      "loadingBranches": "加载分支...",
-      "cancel": "取消",
-      "open": "打开",
-      "agent": "Agent",
-      "agentIdle": "空闲",
-      "agentRunning": "运行中",
-      "agentWaiting": "等待中",
-      "agentError": "错误",
-      "repos": "仓库",
-      "archived": "已归档",
-      "archivedAt": "归档于 {{date}}",
-      "selectBranch": "请为仓库「{{name}}」选择一个分支",
-      "partialSuccess": "会话已创建，但部分仓库未能建立 worktree：\n\n{{lines}}"
-    },
-    "sidebar": {
-      "name": "名称",
-      "status": "状态",
-      "active": "● 活跃",
-      "inactive": "○ 非活跃",
-      "agentRunning": "● 运行中",
-      "agentIdle": "○ 空闲",
-      "openWorkspace": "打开会话",
-      "noWorkspace": "还未创建会话",
-      "createWorkspace": "创建会话"
-    }
-  },
-  "createIssue": {
-    "title": "新建问题",
-    "description": "创建一个新的问题",
-    "fields": {
-      "titleLabel": "标题",
-      "descriptionLabel": "描述",
-      "columnLabel": "栏目",
-      "priorityLabel": "优先级",
-      "assigneeLabel": "负责人",
-      "assigneesLabel": "指派人",
-      "labelsLabel": "标签",
-      "startDateLabel": "开始日期",
-      "dueDateLabel": "截止日期",
-      "estimateLabel": "估时",
-      "createWorkspace": "同时创建会话",
-      "workspaceName": "会话名称",
-      "workspaceNamePlaceholder": "会话名称将与问题标题相同",
-      "addRepo": "添加仓库",
-      "selectedRepos": "已选仓库 ({{count}})",
-      "selectColumn": "选择栏目...",
-      "parentLabel": "父级 Issue"
-    },
-    "placeholders": {
-      "title": "输入问题标题",
-      "description": "输入问题描述（可选）",
-      "assignee": "输入负责人（可选）",
-      "selectRepo": "选择仓库...",
-      "allReposAdded": "所有仓库已添加"
-    },
-    "priority": {
-      "low": "低 (low)",
-      "medium": "中 (medium)",
-      "high": "高 (high)",
-      "critical": "紧急 (critical)"
-    },
-    "actions": {
-      "cancel": "取消",
-      "create": "创建",
-      "creating": "创建中...",
-      "addRepo": "添加"
-    },
-    "errors": {
-      "fetchBranchesFailed": "获取仓库分支失败",
-      "createIssueFailed": "创建问题失败",
-      "issueCreatedWorkspaceFailed": "问题已创建，但会话创建失败",
-      "confirmCloseUnsaved": "确定要关闭吗？未保存的内容将丢失。"
-    },
-    "noRepoSelected": "还未选择仓库",
-    "atLeastOneRepo": "请至少选择一个仓库",
-    "parentNone": "无（顶层）"
-  },
-  "parentSelect": {
-    "searchPlaceholder": "搜索标题或 #ID...",
-    "noResults": "无匹配的 Issue"
-  },
-  "deleteIssue": {
-    "title": "确认删除",
-    "description": "确定要删除问题 \"{{title}}\" 吗？此操作无法撤销。",
-    "cancel": "取消",
-    "delete": "删除",
-    "deleting": "删除中..."
   },
   "newProject": {
     "title": "新建项目",
@@ -632,7 +183,7 @@
       "sections": {
         "basic": "基本信息",
         "repos": "仓库",
-        "externalSources": "外部源",
+        "externalSources": "资源",
         "cleanup": "会话清理",
         "danger": "危险操作"
       },
@@ -670,15 +221,15 @@
       },
       "cleanup": {
         "title": "会话自动清理",
-        "description": "每小时自动扫描：删除「已完成」或「未开始」且在下方保留天数内无任何活跃的会话及其对应 issue。默认关闭。存在未提交改动的会话始终跳过。",
+        "description": "每小时自动扫描：删除「已完成（done）」或「未开始（queued 且无执行记录）」且在下方保留天数内无任何活跃的会话。默认关闭。存在未提交改动的会话始终跳过。",
         "enable": "启用自动清理",
         "enableHint": "开启后自动清理符合条件的会话；关闭后不会删除任何内容。",
         "inactiveDays": "无活跃时长至少",
         "daysUnit": "天",
         "statuses": "目标会话状态",
         "status": {
-          "completed": "已完成",
-          "not_started": "未开始"
+          "completed": "已完成（done）",
+          "not_started": "未开始（仅 queued）"
         },
         "save": "保存",
         "saving": "保存中…",
@@ -771,7 +322,8 @@
           "scenes": "场景（{{count}}）",
           "colName": "名称",
           "noScenes": "无场景"
-        }
+        },
+        "countsScenes": "{{scenes}} 个场景"
       },
       "defaultScenes": {
         "title": "默认场景",
@@ -789,53 +341,6 @@
           "user": "自建",
           "registry": "市场"
         }
-      },
-      "columns": {
-        "title": "列配置",
-        "description": "为每个看板列配置操作原语、指令模板与「何时使用」路由提示。",
-        "addColumn": "添加列",
-        "newColumn": "新建列",
-        "newColumnDescription": "新建一个看板列。创建后可在下方表格继续配置操作原语等行为。",
-        "nameLabel": "列名",
-        "namePlaceholder": "输入列名",
-        "nameRequired": "请输入列名",
-        "createSuccess": "列已创建",
-        "createFailed": "创建失败：{{message}}",
-        "deleteSuccess": "列已删除",
-        "deleteFailed": "删除失败：{{message}}",
-        "deleteConfirm": {
-          "title": "删除列「{{name}}」？",
-          "description": "此操作不可撤销。该列以及列下所有问题、关联配置将被永久删除。",
-          "cancel": "取消",
-          "confirm": "删除"
-        },
-        "header": {
-          "name": "列名",
-          "primitive": "原语",
-          "gate": "Gate 规范"
-        },
-        "configure": "配置",
-        "edit": "编辑列",
-        "delete": "删除列",
-        "opPrimitive": "操作原语",
-        "opPrimitiveHint": "决定进入此列时对 issue 做什么。",
-        "opPrimitiveOption": {
-          "none": "停车道（不触发）",
-          "instruct": "下指令",
-          "complete": "标记完成"
-        },
-        "opInstruction": "指令模板",
-        "opInstructionHint": "issue 进入此列时，此指令自动发给 agent 执行。写清楚要做什么、交付什么，例如：「对代码做全面 review，找出 bug 和安全问题，并直接修复」。（最多 8192 字符）",
-        "opInstructionPlaceholder": "例如：对当前代码做全面 review，找出 bug 和安全漏洞，直接修复并提交",
-        "whenToUse": "何时使用",
-        "whenToUseHint": "AI 编排路由提示：AI 自动决定把 issue 移到哪列时，会读取此描述来判断是否适合进入此列。留空则 AI 不主动路由到此列。",
-        "whenToUsePlaceholder": "例如：需要写/改代码时，或有新功能需要实现时",
-        "aiSuggest": "AI 建议",
-        "aiSuggesting": "生成中…",
-        "aiSuggestFailed": "AI 生成失败，请重试",
-        "aiSuggestCliUnavailable": "Claude CLI 不可用，请先登录 Claude 账号",
-        "saved": "列配置已保存",
-        "saveFailed": "保存失败：{{message}}"
       },
       "specs": {
         "title": "Gate 规范",
@@ -865,34 +370,6 @@
     "extractFailed": "提取失败",
     "extractWorkspace": "会话 !{{id}}",
     "gotoWorkspace": "前往会话"
-  },
-  "externalSources": {
-    "title": "外部源管理",
-    "credentialLabel": "凭据",
-    "teamSharedGroup": "团队共享",
-    "personalGroup": "我的个人",
-    "pickCredential": "选择凭据...",
-    "description": "为该项目挂载外部 Issue 跟踪源（GitHub 等），导入工单到看板，并同步评论。",
-    "addSource": "添加外部源",
-    "noSources": "尚未挂载任何外部源",
-    "sourceKeyLabel": "GitHub 仓库",
-    "sourceKeyPlaceholder": "owner/repo",
-    "providerLabel": "提供商",
-    "sourceProviderLabel": "工单系统",
-    "configureCredentialFirst": "请先配置 {{provider}} 凭据",
-    "configureAnyCredentialFirst": "请先在「设置 - 集成凭据」中配置任一外部凭据（GitHub 或 TAPD）",
-    "goToCredentials": "前往凭据设置",
-    "save": "保存",
-    "saving": "保存中...",
-    "delete": "删除",
-    "deleteConfirm": "确定要解绑外部源 {{key}} 吗？已导入的工单不会被删除，但将停止评论回写。",
-    "addFailed": "添加失败：{{message}}",
-    "tapdWorkspaceIdLabel": "TAPD 工作区 ID",
-    "tapdWorkspaceIdPlaceholder": "纯数字，如 12345",
-    "invalidGithubRepo": "GitHub repo 格式应为 owner/repo",
-    "invalidTapdWorkspaceId": "TAPD 工作区 ID 必须是纯数字",
-    "genericSourceKeyLabel": "源标识符",
-    "genericSourceKeyPlaceholder": "该源在外部系统中的唯一标识（如工作区/项目 ID）"
   },
   "imbot": {
     "title": "IM 机器人",
@@ -1041,67 +518,6 @@
     "showSecret": "显示",
     "hideSecret": "隐藏"
   },
-  "externalIssues": {
-    "drawerTitle": "外部工单",
-    "openDrawer": "外部工单",
-    "sourceLabel": "外部源",
-    "searchPlaceholder": "搜索...",
-    "stateOpen": "open",
-    "stateClosed": "closed",
-    "stateAll": "all",
-    "alreadyImported": "已导入",
-    "import": "导入",
-    "importing": "正在导入...",
-    "importTo": "导入到列",
-    "importToDialogTitle": "选择目标列",
-    "importToDialogDescription": "选择此工单导入后落到看板的哪一列。",
-    "selectColumnPlaceholder": "选择列...",
-    "cancel": "取消",
-    "confirm": "确定",
-    "rateLimitedNotice": "GitHub 限流恢复倒计时：{{resetAt}}",
-    "noResults": "没有匹配的工单",
-    "emptySources": "还没挂外部源",
-    "goToSettings": "前往项目设置",
-    "loading": "Loading...",
-    "loadFailed": "加载失败",
-    "closedConfirmTitle": "外部已关闭",
-    "closedConfirmBody": "此 issue 在 {{provider}} 已关闭，仍要导入吗？",
-    "closedConfirmAction": "仍要导入",
-    "badge": {
-      "openExternal": "在 {{provider}} 中打开",
-      "writebackPaused": "评论回写已暂停"
-    }
-  },
-  "externalLink": {
-    "title": "外部工单",
-    "lastSynced": "上次同步：{{relative}}",
-    "neverSynced": "未同步",
-    "refresh": "刷新",
-    "refreshing": "正在刷新…",
-    "refreshConfirmWith": "将覆盖本地的修改（issue 标题：{{current}}），确认继续？",
-    "writebackOn": "写回：开",
-    "writebackOff": "写回：暂停",
-    "writebackPausedHint": "写回已暂停",
-    "commentSynced": "已同步到 GitHub",
-    "commentPending": "同步中…",
-    "commentFailed": "同步失败",
-    "commentRetry": "重试",
-    "commentSyncError": "失败原因：{{reason}}",
-    "commentEditWontSync": "对此评论的修改不会同步到外部",
-    "credentialInvalidTitle": "GitHub 凭据失效，请重新验证",
-    "credentialInvalidAction": "前往设置",
-    "stateWritebackFailed": "GitHub 状态写回失败",
-    "snapshotTitle": "📌 来自外部",
-    "snapshotSubtitle": "外部评论不会同步到 niuniu 评论区，且无法在此编辑",
-    "snapshotLastSync": "上次同步 {{relative}}",
-    "snapshotNeverSynced": "尚未刷新，点击上方「刷新」拉取外部评论",
-    "snapshotEmpty": "外部暂无评论",
-    "snapshotMore": "查看更多 → {{provider}}",
-    "snapshotProviderGithub": "GitHub",
-    "snapshotProviderTapd": "TAPD",
-    "snapshotCommentBy": "{{author}}",
-    "snapshotOpenComment": "打开外部评论"
-  },
   "settings": {
     "labels": {
       "title": "标签管理",
@@ -1145,5 +561,16 @@
     "allBound": "全部数据源都已关联",
     "configureFirst": "尚未配置任何数据源。请先在 设置 → 集成 中创建数据源。",
     "goToIntegrations": "前往集成设置"
+  },
+  "cliType": {
+    "label": "Agent CLI",
+    "claude": "Claude Code",
+    "codex": "OpenAI Codex",
+    "qwen": "Qwen Code",
+    "omp": "Oh My Pi (omp)",
+    "goose": "Goose",
+    "cursor": "Cursor Agent",
+    "niuniu": "Niuniu Agent",
+    "dsh": "DeepSeek Harness"
   }
 }

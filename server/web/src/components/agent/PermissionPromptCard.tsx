@@ -47,7 +47,7 @@ export function PermissionPromptCard({ request, onDecide }: Props) {
         <CardTitle className="flex items-center gap-1 text-sm">
           <Lock className="h-3.5 w-3.5" />
           <span>
-            {t('workspaces:permission.card.wantsToCall', { tool: request.tool_name })}
+            {t('sessions:permission.card.wantsToCall', { tool: request.tool_name })}
           </span>
           <span className="ml-auto text-xs text-muted-foreground">
             {formatRemaining(remaining, t)}
@@ -62,7 +62,7 @@ export function PermissionPromptCard({ request, onDecide }: Props) {
               size="sm"
               onClick={() => onDecide({ decision: 'allow', scope: 'once' })}
             >
-              {t('workspaces:permission.card.allowOnce')}
+              {t('sessions:permission.card.allowOnce')}
             </Button>
             {isHighRisk ? (
               <PermissionMatcherMenu
@@ -71,7 +71,7 @@ export function PermissionPromptCard({ request, onDecide }: Props) {
                 onPick={handleAlways}
                 trigger={
                   <Button size="sm" variant="secondary">
-                    {t('workspaces:permission.card.alwaysAllow')}
+                    {t('sessions:permission.card.alwaysAllow')}
                   </Button>
                 }
               />
@@ -81,11 +81,11 @@ export function PermissionPromptCard({ request, onDecide }: Props) {
                 variant="secondary"
                 onClick={() => handleAlways({ kind: 'any', value: '' })}
               >
-                {t('workspaces:permission.card.alwaysAllow')}
+                {t('sessions:permission.card.alwaysAllow')}
               </Button>
             )}
             <Button size="sm" variant="ghost" onClick={() => setDenyOpen(true)}>
-              {t('workspaces:permission.card.deny')}
+              {t('sessions:permission.card.deny')}
             </Button>
           </div>
         ) : (
@@ -93,7 +93,7 @@ export function PermissionPromptCard({ request, onDecide }: Props) {
             <textarea
               className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               rows={3}
-              placeholder={t('workspaces:permission.card.denyPlaceholder')}
+              placeholder={t('sessions:permission.card.denyPlaceholder')}
               value={denyMsg}
               onChange={(e) => setDenyMsg(e.target.value)}
             />
@@ -109,7 +109,7 @@ export function PermissionPromptCard({ request, onDecide }: Props) {
                   })
                 }
               >
-                {t('workspaces:permission.card.confirmDeny')}
+                {t('sessions:permission.card.confirmDeny')}
               </Button>
               <Button
                 size="sm"
@@ -134,11 +134,11 @@ function msUntil(unixMs: number): number {
 }
 
 function formatRemaining(ms: number, t: TFunction): string {
-  if (ms <= 0) return t('workspaces:permission.card.expired');
+  if (ms <= 0) return t('sessions:permission.card.expired');
   const totalSec = Math.floor(ms / 1000);
   const m = Math.floor(totalSec / 60);
   const s = totalSec % 60;
-  return t('workspaces:permission.card.remaining', { m, s });
+  return t('sessions:permission.card.remaining', { m, s });
 }
 
 function labelForStatus(
@@ -147,13 +147,13 @@ function labelForStatus(
 ): string {
   switch (status) {
     case 'allowed':
-      return t('workspaces:permission.card.allowed');
+      return t('sessions:permission.card.allowed');
     case 'denied':
-      return t('workspaces:permission.card.denied');
+      return t('sessions:permission.card.denied');
     case 'timeout':
-      return t('workspaces:permission.card.timeout');
+      return t('sessions:permission.card.timeout');
     case 'cancelled':
-      return t('workspaces:permission.card.cancelled');
+      return t('sessions:permission.card.cancelled');
     default:
       return status;
   }

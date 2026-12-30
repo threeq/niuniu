@@ -10,7 +10,6 @@ import { OwnerBadge } from '@/components/shared/owner-badge';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { ProjectCleanupPolicyCard } from './cleanup-policy-card';
-import { ExternalSourcesPanel } from '@/components/projects/ExternalSourcesPanel';
 import { ProjectDataSourcesPanel } from '@/components/projects/ProjectDataSourcesPanel';
 import { ProjectKnowledgeBasesPanel } from '@/components/projects/ProjectKnowledgeBasesPanel';
 import { useIsProjectAdmin } from '@/lib/use-is-project-admin';
@@ -258,7 +257,7 @@ export function ProjectSettingsTab({ projectId, initialSection }: Props) {
                   engine cannot be offered on the create-project dialog yet be
                   missing here. A hidden current value (niuniu) still renders. */}
               {cliTypeOptionsFor(project.default_cli_type ?? DEFAULT_CLI_TYPE, availableCliTypes).map((opt) => (
-                <option key={opt} value={opt}>{t(`issue.workspace.cliType.${opt}`)}</option>
+                <option key={opt} value={opt}>{t(`cliType.${opt}`)}</option>
               ))}
             </select>
             <p className="text-xs text-muted-foreground">{t('tabs.settings.defaultAgentHint')}</p>
@@ -375,14 +374,9 @@ export function ProjectSettingsTab({ projectId, initialSection }: Props) {
         </div>
       )}
 
-      {/* Section: External sources — bind GitHub/etc. trackers AND data
-          sources (dataconn) to this project. */}
+      {/* Section: Resources — data sources and knowledge bases bound to this project. */}
       {activeSection === 'externalSources' && (
         <div className="space-y-6">
-          <ExternalSourcesPanel
-            projectId={projectId}
-            projectOwner={project?.owner}
-          />
           <ProjectDataSourcesPanel projectId={projectId} />
           <ProjectKnowledgeBasesPanel projectId={projectId} />
         </div>

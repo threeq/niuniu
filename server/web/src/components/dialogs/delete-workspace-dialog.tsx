@@ -19,7 +19,7 @@ interface DeleteWorkspaceDialogProps {
 }
 
 export function DeleteWorkspaceDialog({ open, onOpenChange, changes, onForceDelete, isDeleting }: DeleteWorkspaceDialogProps) {
-  const { t } = useTranslation('workspaces');
+  const { t } = useTranslation('sessions');
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent className="max-w-lg max-h-[80vh] overflow-hidden flex flex-col">

@@ -4,7 +4,7 @@ import type { WorkspaceTask } from '@/types/workspace-task';
 export const workspaceTaskApi = {
   list: (workspaceId: number) => {
     return api
-      .get<{ tasks: WorkspaceTask[] }>(`/workspaces/${workspaceId}/workspace-tasks`)
+      .get<{ tasks: WorkspaceTask[] }>(`/sessions/${workspaceId}/workspace-tasks`)
       .then((r) => r.tasks);
   },
 };

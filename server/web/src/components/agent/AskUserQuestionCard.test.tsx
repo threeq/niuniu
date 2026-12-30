@@ -5,8 +5,8 @@ import type { AskUserRequest } from '@/types/ask-user';
 
 const baseRequest: AskUserRequest = {
   id: 1,
-  workspace_id: 1,
-  session_id: 's',
+  session_id: 1,
+  agent_session_id: 's',
   questions: [
     {
       question: 'Pick a color',

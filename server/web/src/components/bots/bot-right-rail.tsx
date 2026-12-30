@@ -46,7 +46,8 @@ import {
   useResetBotMain,
 } from '@/lib/hooks/use-bots';
 import { botTaskDisplaySource, botTemplateById, sortTasksByRecentActivity } from '@/lib/bot-utils';
-import { parseBotSettings, type Bot, type BotTask, type BotTaskType } from '@/types/bot';
+import { parseBotSettings, type Bot } from '@/types/bot';
+import type { Session, SessionKind } from '@/types/api';
 import {
   BotAvatar,
   BotStatusBadge,
@@ -89,7 +90,7 @@ type RailPanel =
 interface BotRightRailProps {
   bot: Bot;
   isMain?: boolean;
-  currentTask?: BotTask;
+  currentTask?: Session;
   className?: string;
   /** Render without the outer w-10 rail chrome so it can sit inside a shared right rail. */
   embedded?: boolean;
@@ -101,7 +102,7 @@ export function BotRightRail({ bot, isMain = false, currentTask, className, embe
   const [panel, setPanel] = useState<RailPanel>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
-  const [createTaskType, setCreateTaskType] = useState<BotTaskType | null>(null);
+  const [createTaskType, setCreateTaskType] = useState<SessionKind | null>(null);
 
   const { data: projects } = useBotProjects(bot.id);
   const { data: tasks } = useBotTasks(bot.id);
@@ -297,13 +298,13 @@ export function BotRightRail({ bot, isMain = false, currentTask, className, embe
                     onClick={() => {
                       setPanel(null);
                       navigate({
-                        to: '/bots/$id/tasks/$taskId',
-                        params: { id: String(bot.id), taskId: String(task.id) },
+                        to: '/sessions/$sessionId',
+                        params: { sessionId: String(task.id) },
                       });
                     }}
                     className="flex items-center gap-1.5 rounded-md px-1 py-1 text-left text-xs hover:bg-accent"
                   >
-                    <BotTaskTypeBadge type={task.task_type} />
+                    <BotTaskTypeBadge type={task.kind} />
                     <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
                       #{task.id}
                     </span>
@@ -352,14 +353,14 @@ export function BotRightRail({ bot, isMain = false, currentTask, className, embe
                   onClick={() => {
                     setPanel(null);
                     navigate({
-                      to: '/bots/$id/tasks/$taskId',
-                      params: { id: String(bot.id), taskId: String(task.id) },
+                      to: '/sessions/$sessionId',
+                      params: { sessionId: String(task.id) },
                     });
                   }}
                   className="flex flex-col gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-accent"
                 >
                   <span className="flex items-center gap-1.5">
-                    <BotTaskTypeBadge type={task.task_type} />
+                    <BotTaskTypeBadge type={task.kind} />
                     <span className="shrink-0 text-xs font-medium tabular-nums text-muted-foreground">
                       #{task.id}
                     </span>
@@ -370,7 +371,7 @@ export function BotRightRail({ bot, isMain = false, currentTask, className, embe
                     <BotTaskStatusBadge status={task.status} />
                   </span>
                   <span className="text-[11px] text-muted-foreground">
-                    {t(`source.${botTaskDisplaySource(task)}`)} · {new Date(task.last_activity_at).toLocaleString()}
+                    {t(`source.${botTaskDisplaySource(task)}`)} · {new Date(task.last_activity_at ?? task.updated_at).toLocaleString()}
                   </span>
                 </button>
               ))
@@ -499,10 +500,10 @@ export function BotRightRail({ bot, isMain = false, currentTask, className, embe
                     to: '/projects/$id',
                     params: { id: String(item.project_id) },
                   });
-                } else if (item.workspace_id != null) {
+                } else if (item.session_id != null) {
                   navigate({
-                    to: '/workspaces/$id',
-                    params: { id: String(item.workspace_id) },
+                    to: '/sessions/$sessionId',
+                    params: { sessionId: String(item.session_id) },
                   });
                 }
               }}
@@ -598,8 +599,8 @@ export function BotRightRail({ bot, isMain = false, currentTask, className, embe
           initialType={createTaskType}
           onCreated={(task) =>
             navigate({
-              to: '/bots/$id/tasks/$taskId',
-              params: { id: String(bot.id), taskId: String(task.id) },
+              to: '/sessions/$sessionId',
+              params: { sessionId: String(task.id) },
             })
           }
         />

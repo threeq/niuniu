@@ -47,7 +47,7 @@ interface GateProgressCache {
 
 export function useRunSSE({ workspaceId, projectId }: Args) {
   const qc = useQueryClient()
-  const { t } = useTranslation('workspaces')
+  const { t } = useTranslation('sessions')
 
   useEffect(() => {
     const store = useAgentSSEStore.getState()
@@ -60,7 +60,7 @@ export function useRunSSE({ workspaceId, projectId }: Args) {
           if (projectId > 0) {
             qc.invalidateQueries({ queryKey: ['issues', { projectId }] })
           }
-          qc.invalidateQueries({ queryKey: ['workspace-active-run', workspaceId] })
+          qc.invalidateQueries({ queryKey: ['session-active-run', workspaceId] })
           break
 
         case 'gate_started': {
@@ -89,7 +89,7 @@ export function useRunSSE({ workspaceId, projectId }: Args) {
           const p = msg.gateDone
           if (!p) break
           qc.removeQueries({ queryKey: ['gate-progress', p.runId] })
-          qc.invalidateQueries({ queryKey: ['workspace-active-run', workspaceId] })
+          qc.invalidateQueries({ queryKey: ['session-active-run', workspaceId] })
           if (projectId > 0) {
             qc.invalidateQueries({ queryKey: ['issues', { projectId }] })
           }
@@ -109,7 +109,7 @@ export function useRunSSE({ workspaceId, projectId }: Args) {
         }
 
         case 'agent_lifecycle':
-          qc.invalidateQueries({ queryKey: ['workspace-agents', workspaceId] })
+          qc.invalidateQueries({ queryKey: ['session-agents', workspaceId] })
           break
 
         default:

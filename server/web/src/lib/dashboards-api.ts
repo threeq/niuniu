@@ -32,7 +32,7 @@ export interface DashboardPanel {
    * re-fetches from the source on each load.
    */
   source_id: number
-  workspace_id: number | null
+  session_id: number | null
   grid_x: number
   grid_y: number
   grid_w: number
@@ -148,7 +148,7 @@ export async function listWorkspacePanels(
   workspaceId: number,
 ): Promise<WorkspacePanel[]> {
   const r = await api.get<{ items: WorkspacePanel[] }>(
-    `/workspaces/${workspaceId}/panels`,
+    `/sessions/${workspaceId}/panels`,
   )
   return r.items ?? []
 }

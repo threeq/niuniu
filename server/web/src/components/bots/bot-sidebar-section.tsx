@@ -75,7 +75,8 @@ import { BotFormDialog } from './bot-form-dialog';
 import { BotGroupDialog } from './bot-group-dialog';
 import { BotGroupsDialog } from './bot-groups-dialog';
 import { CreateBotTaskDialog } from './create-bot-task-dialog';
-import type { Bot, BotGroup, BotTaskType } from '@/types/bot';
+import type { Bot, BotGroup } from '@/types/bot';
+import type { SessionKind } from '@/types/api';
 
 function errorText(err: unknown): string {
   if (err instanceof Error && err.message) return err.message;
@@ -163,7 +164,6 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
   const currentUserId = useAuthStore((s) => s.user?.id ?? 0);
   const myOrgs = useOrgStore((s) => s.myOrgs);
   const [sectionCollapsed, setSectionCollapsed] = useState(false);
-  const [botExpansion, setBotExpansion] = useState<Record<string, boolean>>({});
   const [createOpen, setCreateOpen] = useState(false);
   const [editBot, setEditBot] = useState<Bot | null>(null);
   const [groupsBot, setGroupsBot] = useState<Bot | null>(null);
@@ -171,7 +171,7 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
   const [editGroup, setEditGroup] = useState<BotGroup | null>(null);
   const [deleteGroupTarget, setDeleteGroupTarget] = useState<BotGroup | null>(null);
   const [selectedGroupIds, setSelectedGroupIds] = useState<number[]>([]);
-  const [createTaskState, setCreateTaskState] = useState<{ bot: Bot; type: BotTaskType } | null>(null);
+  const [createTaskState, setCreateTaskState] = useState<{ bot: Bot; type: SessionKind } | null>(null);
 
   const activeBotId = useMemo(() => {
     const m = pathname.match(/^\/bots\/(\d+)/);
@@ -201,7 +201,7 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
       toast.success(t('groups.deleteSuccess'));
       setDeleteGroupTarget(null);
       if (activeGroupId === String(target.id)) {
-        void navigate({ to: '/workspaces' });
+        void navigate({ to: '/sessions' });
       }
     } catch (err) {
       toast.error(t('groups.actionFailed', { detail: errorText(err) }));
@@ -263,23 +263,10 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
     return groups.length > 1 ? groups : null;
   }, [visibleBots, currentUserId, myOrgs]);
 
-  const isBotExpanded = (botId: number) => {
-    const key = String(botId);
-    if (key in botExpansion) return botExpansion[key];
-    // Search active → keep matching bots expanded so matches stay visible.
-    if (query) return true;
-    // Default: only the active bot's group is expanded, matching the project
-    // sidebar's smart default (the first bot is not auto-expanded on first open).
-    return activeBotId === key;
-  };
-
-  const toggleBot = (botId: number) => {
-    setBotExpansion((prev) => {
-      const key = String(botId);
-      const current = key in prev ? prev[key] : query ? true : activeBotId === key;
-      return { ...prev, [key]: !current };
-    });
-  };
+  const activeSessionId = useMemo(() => {
+    const m = pathname.match(/^\/sessions\/(\d+)/);
+    return m ? m[1] : null;
+  }, [pathname]);
 
   return (
     <section
@@ -464,11 +451,10 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
                     <BotSidebarItem
                       key={bot.id}
                       bot={bot}
-                      expanded={isBotExpanded(bot.id)}
                       activeBotId={activeBotId}
+                      activeSessionId={activeSessionId}
                       currentPathname={pathname}
                       search={search}
-                      onToggle={() => toggleBot(bot.id)}
                       onEdit={() => setEditBot(bot)}
                       onNewTask={(type) => setCreateTaskState({ bot, type })}
                       onManageGroups={() => setGroupsBot(bot)}
@@ -482,11 +468,10 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
               <BotSidebarItem
                 key={bot.id}
                 bot={bot}
-                expanded={isBotExpanded(bot.id)}
                 activeBotId={activeBotId}
+                activeSessionId={activeSessionId}
                 currentPathname={pathname}
                 search={search}
-                onToggle={() => toggleBot(bot.id)}
                 onEdit={() => setEditBot(bot)}
                 onNewTask={(type) => setCreateTaskState({ bot, type })}
                 onManageGroups={() => setGroupsBot(bot)}
@@ -616,8 +601,8 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
           initialType={createTaskState.type}
           onCreated={(task) =>
             navigate({
-              to: '/bots/$id/tasks/$taskId',
-              params: { id: String(createTaskState.bot.id), taskId: String(task.id) },
+              to: '/sessions/$sessionId',
+              params: { sessionId: String(task.id) },
             })
           }
         />
@@ -787,7 +772,11 @@ function BotTaskStatusIcon({ status }: { status: string }) {
     case 'done':
       icon = <Check className="h-3 w-3 shrink-0 text-success" aria-hidden="true" />;
       break;
+    case 'needs_review':
+      icon = <Clock className="h-3 w-3 shrink-0 text-warning" aria-hidden="true" />;
+      break;
     case 'waiting_human':
+    case 'attention':
       icon = <Clock className="h-3 w-3 shrink-0 text-warning" aria-hidden="true" />;
       break;
     case 'blocked':
@@ -797,6 +786,7 @@ function BotTaskStatusIcon({ status }: { status: string }) {
       icon = <XCircle className="h-3 w-3 shrink-0 text-destructive-text" aria-hidden="true" />;
       break;
     case 'cancelled':
+    case 'archived':
       icon = <MinusCircle className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />;
       break;
     case 'queued':
@@ -837,23 +827,21 @@ function BotTaskChangesIndicator({ count }: { count?: number }) {
 
 interface BotSidebarItemProps {
   bot: Bot;
-  expanded: boolean;
   activeBotId: string | null;
+  activeSessionId: string | null;
   currentPathname: string;
   search: string;
-  onToggle: () => void;
   onEdit: () => void;
   onManageGroups: () => void;
-  onNewTask: (type: BotTaskType) => void;
+  onNewTask: (type: SessionKind) => void;
 }
 
 function BotSidebarItem({
   bot,
-  expanded,
   activeBotId,
+  activeSessionId,
   currentPathname,
   search,
-  onToggle,
   onEdit,
   onManageGroups,
   onNewTask,
@@ -873,6 +861,17 @@ function BotSidebarItem({
     saveBotTaskFilters(bot.id, { typeFilter, statusFilters, includeArchived, searchQuery });
   }, [bot.id, typeFilter, statusFilters, includeArchived, searchQuery]);
   const { data: tasks } = useBotTasks(bot.id, { includeArchived });
+  const [expandedOverride, setExpandedOverride] = useState<boolean | null>(null);
+  const activeTaskId = useMemo(() => {
+    const match = currentPathname.match(/^\/sessions\/(\d+)/);
+    const target = match ? match[1] : null;
+    if (!target) return null;
+    return (tasks ?? []).some((task) => String(task.id) === target) ? target : null;
+  }, [currentPathname, tasks]);
+  const autoExpanded =
+    activeBotId === String(bot.id) || (!!activeSessionId && activeTaskId === activeSessionId);
+  const expanded = expandedOverride ?? autoExpanded;
+  const onToggle = () => setExpandedOverride(!expanded);
 
   const query = search.trim().toLowerCase();
   const localQuery = searchQuery.trim().toLowerCase();
@@ -886,12 +885,9 @@ function BotSidebarItem({
     });
   }, [tasks, typeFilter, statusFilters, localQuery, query]);
 
-  const isBotActive = activeBotId === String(bot.id);
+  const isBotActive =
+    activeBotId === String(bot.id) || (!!activeSessionId && activeTaskId === activeSessionId);
   const isMainActive = currentPathname === `/bots/${bot.id}`;
-  const activeTaskId = useMemo(() => {
-    const match = currentPathname.match(new RegExp(`^/bots/${bot.id}/tasks/(\\d+)`));
-    return match ? match[1] : null;
-  }, [currentPathname, bot.id]);
   const limitTasks =
     !showAllTasks && !query && !localQuery && filteredTasks.length > BOT_SIDEBAR_TASK_LIMIT;
   const visibleTasks = useMemo(() => {
@@ -1204,12 +1200,12 @@ function BotSidebarItem({
             <p className="px-2 py-1 text-[11px] text-muted-foreground">{t('sidebar.noTasks')}</p>
           ) : (
             visibleTasks.map((task) => {
-              const taskActive = currentPathname === `/bots/${bot.id}/tasks/${task.id}` || activeTaskId === String(task.id);
+              const taskActive = currentPathname === `/sessions/${task.id}`;
               return (
                 <Link
                   key={task.id}
-                  to="/bots/$id/tasks/$taskId"
-                  params={{ id: String(bot.id), taskId: String(task.id) }}
+                  to="/sessions/$sessionId"
+                  params={{ sessionId: String(task.id) }}
                   aria-current={taskActive ? 'page' : undefined}
                   data-active={taskActive ? 'true' : undefined}
                   data-testid={`bot-task-row-${task.id}`}
@@ -1229,7 +1225,7 @@ function BotSidebarItem({
                     />
                   )}
                   <BotTaskStatusIcon status={task.status} />
-                  {task.task_type === 'terminal' && (
+                  {task.kind === 'terminal' && (
                     <span
                       role="img"
                       aria-label={t('status.type.terminal')}

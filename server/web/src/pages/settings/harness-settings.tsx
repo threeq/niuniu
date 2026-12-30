@@ -16,7 +16,6 @@ import {
 } from '@/components/ui/dialog'
 import { confirm } from '@/lib/confirm'
 import { harnessSpecApi } from '@/lib/harness-api'
-import { ProjectFloorOverview } from './project-floor-overview'
 import type {
   HarnessSpec,
   HarnessCategory,
@@ -40,14 +39,10 @@ const CATEGORY_OPTIONS: HarnessCategory[] = ['commit', 'quality', 'workflow', 'a
 const SEVERITY_OPTIONS: HarnessSeverity[] = ['error', 'warning', 'info']
 const REGEX_TARGET_OPTIONS: HarnessTarget[] = ['commit_message', 'branch_name', 'agent_output']
 // ai_judge supports the three raw string targets that regex_match does, plus
-// issue_conformance — which composes the linked issue's text with the staged diff
-// so the judge can answer "does this change do what the issue asked?". That target
-// is judge-only: no regex can express it.
 const AI_JUDGE_TARGET_OPTIONS: HarnessTarget[] = [
   'commit_message',
   'branch_name',
   'agent_output',
-  'issue_conformance',
 ]
 
 const DEFAULT_JUDGE_MODEL = JUDGE_MODELS[0].value
@@ -332,11 +327,6 @@ export function HarnessSettings() {
         <h2 className="text-lg font-medium text-foreground">{t('harness.page.title')}</h2>
         <p className="text-sm text-muted-foreground mt-1">{t('harness.page.description')}</p>
       </div>
-
-      {/* Per-project 底线 — the part that is actually enforced today, and the only
-          harness state most users configure. Kept first so this page answers
-          "is anything gating my projects?" before listing the global rule library. */}
-      <ProjectFloorOverview />
 
       {/* Global Specs */}
       <div className="space-y-4">

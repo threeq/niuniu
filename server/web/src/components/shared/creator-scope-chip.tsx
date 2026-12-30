@@ -16,7 +16,7 @@ interface Props {
 }
 
 export function CreatorScopeChip({ value, onChange }: Props) {
-  const { t } = useTranslation('workspaces');
+  const { t } = useTranslation('sessions');
   const Icon = value === 'mine' ? User : Users;
   const label =
     value === 'mine'

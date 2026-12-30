@@ -12,5 +12,5 @@ export function getFileContentUrl(workspaceId: string, path: string, mode?: stri
   if (mode) params.set('mode', mode);
   const token = getAccessToken();
   if (token) params.set('token', token);
-  return `/api/workspaces/${workspaceId}/file-content?${params.toString()}`;
+  return `/api/sessions/${workspaceId}/file-content?${params.toString()}`;
 }

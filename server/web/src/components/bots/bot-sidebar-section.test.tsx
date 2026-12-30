@@ -4,12 +4,14 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '@/i18n';
-import type { Bot, BotTask } from '@/types/bot';
+import type { Bot } from '@/types/bot';
+import type { Session } from '@/types/api';
+import { makeSession } from '@/test/session-fixture';
 import { useAuthStore } from '@/stores/auth-store';
 import { useOrgStore } from '@/stores/org-store';
 
 const routerMock = vi.hoisted(() => ({
-  pathname: '/workspaces',
+  pathname: '/sessions',
   navigate: vi.fn(),
 }));
 
@@ -51,7 +53,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 const dataMock = vi.hoisted(() => ({
   bots: [] as Bot[],
-  tasksByBot: {} as Record<string, BotTask[]>,
+  tasksByBot: {} as Record<string, Session[]>,
   groups: [] as import('@/types/bot').BotGroup[],
   botGroups: {} as Record<string, import('@/types/bot').BotGroup[]>,
   groupMembers: {} as Record<string, import('@/types/bot').BotGroupMember[]>,
@@ -135,7 +137,7 @@ function makeBot(id: number, name: string, overrides: Partial<Bot> = {}): Bot {
     description: '',
     avatar: '',
     default_project_id: null,
-    main_workspace_id: 100 + id,
+    main_session_id: 100 + id,
     status: 'active',
     settings: {},
     created_at: '2026-12-20T00:00:00Z',
@@ -144,29 +146,21 @@ function makeBot(id: number, name: string, overrides: Partial<Bot> = {}): Bot {
   };
 }
 
-function makeTask(id: number, title: string, overrides: Partial<BotTask> = {}): BotTask {
-  return {
-    id,
+function makeTask(id: number, title: string, overrides: Partial<Session> = {}): Session {
+  return makeSession({
+    id: String(id),
+    session_id: 10 + id,
     bot_id: 1,
-    owner_type: 'user',
-    owner_id: 1,
     project_id: null,
-    issue_id: null,
-    workspace_id: 10 + id,
-    task_type: 'agent',
+    kind: 'agent',
     title,
+    name: title,
     status: 'queued',
     source: 'user',
-    source_ref: '',
     created_by: 1,
-    bot_run_id: null,
     last_activity_at: '2026-12-20T00:00:00Z',
-    archived_at: null,
-    metadata: {},
-    created_at: '2026-12-20T00:00:00Z',
-    updated_at: '2026-12-20T00:00:00Z',
     ...overrides,
-  };
+  });
 }
 
 async function importSection() {
@@ -219,7 +213,7 @@ describe('BotSidebarSection', () => {
       '1': [
         makeTask(11, 'older-agent', { last_activity_at: '2026-12-01T00:00:00Z' }),
         makeTask(12, 'recent-terminal', {
-          task_type: 'terminal',
+          kind: 'terminal',
           status: 'running',
           last_activity_at: '2026-12-10T00:00:00Z',
         }),
@@ -239,7 +233,7 @@ describe('BotSidebarSection', () => {
     expect(within(bot1).getByRole('link', { name: /主对话/ })).toHaveAttribute('href', '/bots/1');
     expect(within(bot1).getByRole('link', { name: /newest-agent/ })).toHaveAttribute(
       'href',
-      '/bots/1/tasks/13',
+      '/sessions/13',
     );
 
     const html = document.body.innerHTML;
@@ -255,7 +249,7 @@ describe('BotSidebarSection', () => {
   });
 
   it('shows the task id next to the title with the full title in the hover hint', async () => {
-    routerMock.pathname = '/bots/1/tasks/13';
+    routerMock.pathname = '/sessions/13';
     const BotSidebarSection = await importSection();
     renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
@@ -271,7 +265,7 @@ describe('BotSidebarSection', () => {
     expect(within(otherRow).getByTestId('bot-task-id-12')).toHaveTextContent('#12');
     expect(otherRow).toHaveTextContent('recent-terminal');
     expect(otherRow).toHaveAttribute('title', '#12 recent-terminal');
-    expect(otherRow).toHaveAttribute('href', '/bots/1/tasks/12');
+    expect(otherRow).toHaveAttribute('href', '/sessions/12');
   });
 
   it('shows concise bot row subtitle and status dot', async () => {
@@ -417,8 +411,8 @@ describe('BotSidebarSection', () => {
   it('shows a lightweight git changes indicator only for tasks with changes', async () => {
     dataMock.tasksByBot = {
       '1': [
-        makeTask(21, 'dirty-task', { task_type: 'agent', status: 'running', changes_count: 4, ahead_count: 2 }),
-        makeTask(22, 'clean-task', { task_type: 'agent', status: 'queued', changes_count: 0 }),
+        makeTask(21, 'dirty-task', { kind: 'agent', status: 'running', changes_count: 4, ahead_count: 2 }),
+        makeTask(22, 'clean-task', { kind: 'agent', status: 'queued', changes_count: 0 }),
       ],
       '2': [],
     };
@@ -440,7 +434,7 @@ describe('BotSidebarSection', () => {
     dataMock.tasksByBot = {
       '1': [
         makeTask(21, 'terminal-task', {
-          task_type: 'terminal',
+          kind: 'terminal',
           status: 'done',
           last_activity_at: twoHoursAgo,
         }),
@@ -464,7 +458,7 @@ describe('BotSidebarSection', () => {
   });
 
   it('highlights the active bot row, main conversation, and active task', async () => {
-    routerMock.pathname = '/bots/1/tasks/13';
+    routerMock.pathname = '/sessions/13';
     const BotSidebarSection = await importSection();
     const { unmount } = renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
@@ -513,7 +507,7 @@ describe('BotSidebarSection', () => {
   });
 
   it('expands only the active bot by default and never auto-expands the first bot', async () => {
-    routerMock.pathname = '/workspaces';
+    routerMock.pathname = '/sessions';
     const BotSidebarSection = await importSection();
     const { unmount } = renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
@@ -559,7 +553,7 @@ describe('BotSidebarSection', () => {
     unmount();
 
     // The opened task stays visible even when it is outside the top 5.
-    routerMock.pathname = '/bots/1/tasks/100';
+    routerMock.pathname = '/sessions/100';
     renderSection(<BotSidebarSection />);
     const activeBot = screen.getByTestId('bot-item-1');
     const activeTaskLink = within(activeBot).getByRole('link', { name: /task-100/ });

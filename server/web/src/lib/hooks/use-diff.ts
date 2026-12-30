@@ -44,23 +44,23 @@ export function useDiff(workspaceId: string | null) {
   const queryClient = useQueryClient();
 
   const diffQuery = useQuery({
-    queryKey: ['workspace', workspaceId, 'diff'],
-    queryFn: () => api.get<DiffResponse>(`/workspaces/${workspaceId}/diff`),
+    queryKey: ['session', workspaceId, 'diff'],
+    queryFn: () => api.get<DiffResponse>(`/sessions/${workspaceId}/diff`),
     enabled: !!workspaceId,
     retry: 1,
   });
 
   const createCommentMutation = useMutation({
     mutationFn: (data: CreateCommentData) =>
-      api.post<Comment>(`/workspaces/${workspaceId}/comments`, data),
+      api.post<Comment>(`/sessions/${workspaceId}/comments`, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['workspace', workspaceId, 'diff'] });
+      queryClient.invalidateQueries({ queryKey: ['session', workspaceId, 'diff'] });
     },
   });
 
   const commentsQuery = useQuery({
-    queryKey: ['workspace', workspaceId, 'comments'],
-    queryFn: () => api.get<Comment[]>(`/workspaces/${workspaceId}/comments`),
+    queryKey: ['session', workspaceId, 'comments'],
+    queryFn: () => api.get<Comment[]>(`/sessions/${workspaceId}/comments`),
     enabled: !!workspaceId,
   });
 

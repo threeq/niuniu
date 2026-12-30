@@ -6,7 +6,7 @@ import type { CheckpointListResponse } from '@/types/api';
  *  it and the timeline body renders it, both reading the same cached request. */
 export function useWorkspaceCheckpoints(workspaceId: string) {
   return useQuery<CheckpointListResponse>({
-    queryKey: ['workspace-checkpoints', workspaceId],
+    queryKey: ['session-checkpoints', workspaceId],
     queryFn: () => checkpointApi.timeline(workspaceId),
     staleTime: 15_000,
   });

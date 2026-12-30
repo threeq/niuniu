@@ -109,7 +109,7 @@ export function AskUserQuestionCard({ request, onDecide }: Props) {
       <CardHeader className="py-2">
         <CardTitle className="flex items-center gap-1 text-sm">
           <HelpCircle className="h-3.5 w-3.5" />
-          <span>{t('workspaces:askUser.card.title')}</span>
+          <span>{t('sessions:askUser.card.title')}</span>
           <span className="ml-auto text-xs text-warm-text-muted">
             {formatRemaining(remaining, t)}
           </span>
@@ -178,13 +178,13 @@ export function AskUserQuestionCard({ request, onDecide }: Props) {
                   />
                   <span className="flex-1 space-y-1">
                     <span className="font-medium">
-                      {t('workspaces:askUser.card.other')}
+                      {t('sessions:askUser.card.other')}
                     </span>
                     {(selections[q.question]?.has(OTHER_SENTINEL) ?? false) && (
                       <textarea
                         className="w-full rounded-md border border-input bg-background px-2 py-1 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                         rows={2}
-                        placeholder={t('workspaces:askUser.card.otherPlaceholder')}
+                        placeholder={t('sessions:askUser.card.otherPlaceholder')}
                         value={otherText[q.question] ?? ''}
                         onChange={(e) =>
                           setOtherText((prev) => ({
@@ -207,7 +207,7 @@ export function AskUserQuestionCard({ request, onDecide }: Props) {
         })}
         <div className="flex justify-end">
           <Button size="sm" disabled={!allAnswered} onClick={handleSubmit}>
-            {t('workspaces:askUser.card.submit')}
+            {t('sessions:askUser.card.submit')}
           </Button>
         </div>
       </CardContent>
@@ -220,11 +220,11 @@ function msUntil(unixMs: number): number {
 }
 
 function formatRemaining(ms: number, t: TFunction): string {
-  if (ms <= 0) return t('workspaces:askUser.card.expired');
+  if (ms <= 0) return t('sessions:askUser.card.expired');
   const totalSec = Math.floor(ms / 1000);
   const m = Math.floor(totalSec / 60);
   const s = totalSec % 60;
-  return t('workspaces:askUser.card.remaining', { m, s });
+  return t('sessions:askUser.card.remaining', { m, s });
 }
 
 function labelForStatus(
@@ -233,11 +233,11 @@ function labelForStatus(
 ): string {
   switch (status) {
     case 'answered':
-      return t('workspaces:askUser.card.answered');
+      return t('sessions:askUser.card.answered');
     case 'timeout':
-      return t('workspaces:askUser.card.timeout');
+      return t('sessions:askUser.card.timeout');
     case 'cancelled':
-      return t('workspaces:askUser.card.cancelled');
+      return t('sessions:askUser.card.cancelled');
     default:
       return status;
   }

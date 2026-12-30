@@ -2,7 +2,7 @@
 //
 // On app entry the index route asks this module whether the user should be
 // diverted to Settings → System Dependencies instead of landing on
-// /workspaces. The rule: in personal/embedded mode, if the minimum tools to
+// /sessions. The rule: in personal/embedded mode, if the minimum tools to
 // run a Claude Code agent aren't installed, send the user to the deps tab so
 // they can install them. Team edition and probe failures fall through (the
 // gate never traps the user).
@@ -37,7 +37,7 @@ let probeCache: Promise<SystemDepsInfo | null> | null = null
 function probeOnce(): Promise<SystemDepsInfo | null> {
   if (!probeCache) {
     // Fail open: swallow probe errors to null so the gate falls through to
-    // /workspaces rather than trapping the user behind a flaky probe.
+    // /sessions rather than trapping the user behind a flaky probe.
     probeCache = api.getSystemDeps().catch(() => null)
   }
   return probeCache

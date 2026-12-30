@@ -10,14 +10,14 @@ function makeQueryClient() {
 }
 
 describe('workspace_bg_task topic', () => {
-  it('invalidates ["workspaces"] when fired', () => {
+  it('invalidates ["sessions"] when fired', () => {
     const qc = makeQueryClient();
     const n: Notification = { topic: 'workspace_bg_task', action: 'changed', id: 42 };
     dispatchNotification(qc, n);
     const calls = (qc.invalidateQueries as unknown as { mock: { calls: unknown[][] } }).mock.calls;
     const found = calls.some(([arg]) => {
       const a = arg as { queryKey: unknown[] };
-      return Array.isArray(a.queryKey) && a.queryKey[0] === 'workspaces' && a.queryKey.length === 1;
+      return Array.isArray(a.queryKey) && a.queryKey[0] === 'sessions' && a.queryKey.length === 1;
     });
     expect(found).toBe(true);
   });

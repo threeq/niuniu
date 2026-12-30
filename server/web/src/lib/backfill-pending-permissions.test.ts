@@ -24,7 +24,7 @@ describe('backfillPendingPermissions', () => {
   it('seeds pending request ids for active workspaces only', async () => {
     vi.mocked(api.get).mockResolvedValueOnce([
       ws('1'),
-      ws('2', { status: 'completed' }),
+      ws('2', { status: "done" }),
       ws('3', { is_archived: 1 }),
     ] as never);
     vi.mocked(listPermissionRequests).mockResolvedValueOnce([

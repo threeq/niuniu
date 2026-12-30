@@ -3,7 +3,9 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '@/i18n';
-import type { Bot, BotTask } from '@/types/bot';
+import type { Bot } from '@/types/bot';
+import type { Session } from '@/types/api';
+import { makeSession } from '@/test/session-fixture';
 
 const spies = vi.hoisted(() => ({
   updateBotAsync: vi.fn(),
@@ -91,34 +93,25 @@ const bot: Bot = {
   description: '',
   avatar: '',
   default_project_id: 3,
-  main_workspace_id: 100,
+  main_session_id: 100,
   status: 'active',
   settings: {},
   created_at: '',
   updated_at: '',
 };
 
-const task: BotTask = {
-  id: 9,
+const task: Session = makeSession({
+  id: '9',
   bot_id: 1,
-  owner_type: 'user',
-  owner_id: 1,
   project_id: 3,
-  issue_id: null,
-  workspace_id: 33,
-  task_type: 'agent',
+  kind: 'agent',
   title: '修复登录页构建失败',
+  name: '修复登录页构建失败',
   status: 'running',
   source: 'bot',
-  source_ref: '',
   created_by: 1,
-  bot_run_id: null,
   last_activity_at: '2026-12-20T00:00:00Z',
-  archived_at: null,
-  metadata: {},
-  created_at: '2026-12-20T00:00:00Z',
-  updated_at: '2026-12-20T00:00:00Z',
-};
+});
 
 async function importBar() {
   const mod = await import('./bot-context-bar');

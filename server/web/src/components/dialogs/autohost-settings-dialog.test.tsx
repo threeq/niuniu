@@ -58,7 +58,7 @@ it('saves trimmed prompts and normalized budgets, then closes', async () => {
 
   await waitFor(() =>
     expect(mockedPut).toHaveBeenCalledWith(
-      '/workspaces/42/env',
+      '/sessions/42/env',
       expect.objectContaining({
         env: expect.objectContaining({
           NIUNIU_AUTOHOST_BUDGET: '7',
@@ -86,7 +86,7 @@ it('rejects non-integer budget input and falls back to defaults on save', async 
 
   await waitFor(() =>
     expect(mockedPut).toHaveBeenCalledWith(
-      '/workspaces/42/env',
+      '/sessions/42/env',
       expect.objectContaining({
         env: expect.objectContaining({
           NIUNIU_AUTOHOST_BUDGET: '36',

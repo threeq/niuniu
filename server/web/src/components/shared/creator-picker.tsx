@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
-import { listWorkspaceOverviewCreators } from '@/lib/api';
+import { listSessionOverviewCreators } from '@/lib/api';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,14 +28,14 @@ interface Props {
 }
 
 export function CreatorPicker({ value, onChange, ownerFilter, hidden }: Props) {
-  const { t } = useTranslation('workspaces');
+  const { t } = useTranslation('sessions');
 
   // queryKey MUST include ownerFilter — otherwise switching org doesn't
   // refresh the candidate list (and the picker would still show the old
   // org's members). Spec sec 5.3 / architect review A2.
   const { data } = useQuery({
-    queryKey: ['workspace-overview-creators', ownerFilter],
-    queryFn: () => listWorkspaceOverviewCreators(ownerFilter ?? undefined),
+    queryKey: ['session-overview-creators', ownerFilter],
+    queryFn: () => listSessionOverviewCreators(ownerFilter ?? undefined),
     enabled: !hidden,
     staleTime: 60_000, // 1 min — creator set rarely changes
   });

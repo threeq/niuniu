@@ -31,26 +31,29 @@ type QueryKeyMapper = (n: Notification) => (string | number | undefined)[][];
 
 const INVALIDATION_MAP: Record<string, QueryKeyMapper> = {
   workspace: (n) => {
-    const base = [['workspaces'], ['workspace', String(n.id)], ['schedule-overview']];
+    const base = [['sessions'], ['session', String(n.id)], ['schedule-overview'], ['project-sessions'], ['bot-tasks']];
     if (n.action === 'created' || n.action === 'deleted') {
-      base.push(['workspace-tree-groups']);
+      base.push(['session-tree-groups']);
+      base.push(['project-sessions']);
+      base.push(['bot-tasks']);
       // A new/removed workspace changes the set the lazy git badges cover, so
-      // refresh sidebar-git too (it is not under the ['workspaces'] prefix).
+      // refresh sidebar-git too (it is not under the ['sessions'] prefix).
       base.push(['sidebar-git']);
     }
     if (n.action === 'archived' || n.action === 'deleted') {
-      base.push(['workspaces', 'archived']);
-      base.push(['workspace', 'by-issue']);
+      base.push(['sessions', 'archived']);
+      base.push(['project-sessions']);
+      base.push(['bot-tasks']);
     }
     return base;
   },
-  diff: (n) => [['workspace', String(n.id), 'diff']],
+  diff: (n) => [['session', String(n.id), 'diff']],
   git_status: (n) => [
-    ['workspace-changes-summary', String(n.id)],
-    ['workspace-worktree-status', String(n.id)],
+    ['session-changes-summary', String(n.id)],
+    ['session-worktree-status', String(n.id)],
     // Refresh the sidebar's lazy git badges (方案 B). Separate key prefix so the
     // whole workspace list is not refetched, and so bg_task events (which touch
-    // ['workspaces']) don't trigger this O(N) recompute.
+    // ['sessions']) don't trigger this O(N) recompute.
     ['sidebar-git'],
   ],
   project: (n) => {
@@ -59,17 +62,13 @@ const INVALIDATION_MAP: Record<string, QueryKeyMapper> = {
     }
     return [['projects']]
   },
-  kanban: () => [['issues'], ['all-issues']],
-  schedule: (n) => [['schedules'], ['workspace-schedules', String(n.id)], ['schedule-overview']],
-  queue: (n) => [['workspace', String(n.id), 'queue']],
+  schedule: (n) => [['schedules'], ['session-schedules', String(n.id)], ['schedule-overview']],
+  queue: (n) => [['session', String(n.id), 'queue']],
   pinned: (n) => [['pinned-messages', String(n.id)]],
-  workspace_bg_task: () => [['workspaces'], ['schedule-overview']],
+  workspace_bg_task: () => [['sessions'], ['schedule-overview']],
   // Integration-source health (#744): refresh both source lists so the health
   // light reflects the auto-disable / drift / recovery.
   integration_health: () => [['external-providers'], ['data-sources']],
-  // Intake binding delivery health (design §12): refresh the binding list and
-  // the mission-control panel so a new failure streak is visible immediately.
-  intake_health: () => [['mission-control'], ['intake-sources']],
   // Egress data-governance alert (#747): refresh the activity feed so the
   // flagged row (and its oversize marker) appears.
   egress_alert: () => [['integration-activity']],
@@ -92,7 +91,7 @@ export type ToastTarget =
 export function targetRoute(t: ToastTarget): NavigateOptions {
   switch (t.type) {
     case 'workspace':
-      return { to: '/workspaces/$id', params: { id: String(t.id) } };
+      return { to: '/sessions/$sessionId', params: { sessionId: String(t.id) } };
     case 'project':
       return { to: '/projects/$id', params: { id: String(t.id) } };
     default: {
@@ -253,24 +252,6 @@ function handleToast(n: Notification) {
     return;
   }
 
-  // Intake delivery health (design §12): three consecutive 401/400 or an IMAP
-  // login rejection. The reason is localized from the alert's reason_code, so
-  // the toast never carries server prose (and never any secret/body).
-  if (n.topic === 'intake_health') {
-    const extra = (n.extra as Record<string, unknown>) ?? {};
-    const name = typeof extra.name === 'string' ? extra.name : '';
-    const reasonCode = typeof extra.reason_code === 'string' ? extra.reason_code : '';
-    toast.warning(
-      i18n.t('intake:missionControl.sourceAlertToast', {
-        name,
-        reason: i18n.t(`intake:missionControl.sourceAlert.${reasonCode}`, {
-          defaultValue: reasonCode,
-        }),
-      }),
-    );
-    return;
-  }
-
   // Egress alert (#747): an outbound integration write was flagged (oversize
   // body or a sensitive-pattern hit). Owner-scoped by the hub, warn-only in the
   // personal edition — always a warning toast, never a refusal.
@@ -367,14 +348,13 @@ export function dispatchNotification(queryClient: QueryClient, n: Notification) 
   // exists, causing 404 errors).
   if (n.topic === 'workspace' && (n.action === 'deleted' || n.action === 'archived') && n.id != null) {
     const id = String(n.id);
-    queryClient.cancelQueries({ queryKey: ['workspace', id] });
-    queryClient.cancelQueries({ queryKey: ['workspace-tree-groups', id] });
-    queryClient.removeQueries({ queryKey: ['workspace', id] });
-    queryClient.removeQueries({ queryKey: ['workspace-tree-groups', id] });
-    queryClient.invalidateQueries({ queryKey: ['workspaces'] });
-    queryClient.invalidateQueries({ queryKey: ['workspaces', 'archived'] });
-    queryClient.invalidateQueries({ queryKey: ['workspace', 'by-issue'] });
-    queryClient.invalidateQueries({ queryKey: ['workspace-tree-groups'] });
+    queryClient.cancelQueries({ queryKey: ['session', id] });
+    queryClient.cancelQueries({ queryKey: ['session-tree-groups', id] });
+    queryClient.removeQueries({ queryKey: ['session', id] });
+    queryClient.removeQueries({ queryKey: ['session-tree-groups', id] });
+    queryClient.invalidateQueries({ queryKey: ['sessions'] });
+    queryClient.invalidateQueries({ queryKey: ['sessions', 'archived'] });
+    queryClient.invalidateQueries({ queryKey: ['session-tree-groups'] });
     handleToast(n);
     return;
   }

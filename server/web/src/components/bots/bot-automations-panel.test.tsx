@@ -69,7 +69,7 @@ function makeRun(overrides: Partial<BotAutomationRun> = {}): BotAutomationRun {
     owner_type: 'user',
     owner_id: 0,
     project_id: 3,
-    task_id: null,
+    session_id: null,
     trigger_type: 'manual',
     trigger_ref: 'manual',
     idempotency_key: '',
@@ -161,7 +161,7 @@ describe('BotAutomationsPanel', () => {
   it('shows run history details and opens the generated task', async () => {
     state.automations = [makeAutomation()];
     state.runs['5'] = [
-      makeRun({ id: 13, task_id: 42, status: 'success' }),
+      makeRun({ id: 13, session_id: 42, status: 'success' }),
       makeRun({ id: 14, status: 'blocked', hint: 'no project resolved' }),
     ];
     await renderPanel();

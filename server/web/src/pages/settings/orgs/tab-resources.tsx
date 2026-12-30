@@ -25,7 +25,7 @@ export function TabResources({ org }: TabResourcesProps) {
   const { data: workspaces = [] } = useQuery({
     queryKey: ['org-workspaces', org.id],
     queryFn: () =>
-      api.get<{ id: number; name: string }[]>('/workspaces', {
+      api.get<{ id: number; name: string }[]>('/sessions', {
         params: { owner: ownerParam },
         suppressError: true,
       }),
@@ -51,7 +51,7 @@ export function TabResources({ org }: TabResourcesProps) {
       icon: Server,
       label: t('detail.resources.workspaces'),
       count: workspaces.length,
-      to: '/workspaces' as const,
+      to: '/sessions' as const,
     },
     {
       icon: GitFork,

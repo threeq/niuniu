@@ -12,7 +12,7 @@
  *  3. RESOLVE — normalize a raw reference (repo-relative, bare filename,
  *               absolute host path with `/` or `\` separators) into a
  *               workspace-relative path, which is the only form the
- *               `/api/workspaces/:id/file-content` endpoint accepts
+ *               `/api/sessions/:id/file-content` endpoint accepts
  *               (`toWorkspaceRelative`).
  *
  * The detector is deliberately conservative: it only fires on candidates whose

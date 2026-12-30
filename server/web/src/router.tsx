@@ -1,5 +1,5 @@
 import { lazy, type ComponentType } from 'react';
-import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router';
+import { createRoute, createRootRoute, createRouter, redirect } from '@tanstack/react-router';
 import { App } from './App';
 import { RootLayout } from './components/layout/root-layout';
 import { useAuthStore } from './stores/auth-store';
@@ -8,23 +8,12 @@ import { shouldDivertToSystemDeps } from './lib/system-deps-gate';
 import { isLegacyBotGroupsTab } from './lib/settings-tab-redirect';
 
 // --- Eager pages -----------------------------------------------------------
-// Kept in the initial bundle because they are the above-the-fold entry points
-// (one of these is always the first painted screen): the team-edition login,
-// the team and personal landing (/workspaces).
+// The landing page (unified Session list) is always the first painted screen.
 import { LoginPage } from './pages/login/login-page';
-import { WorkspaceListPage } from './pages/workspaces/workspace-list-page';
+import { SessionListPage } from './pages/sessions/session-list-page';
 
 // --- Lazy pages ------------------------------------------------------------
-// Everything below is route-split into its own chunk and only fetched when the
-// route is first visited. This keeps the first-open bundle small (important on
-// iPad / slow links). Heavy editors live here transitively: the workspace IDE
-// pulls in xterm, the dashboards/scenes pull in echarts, file-preview pulls in
-// xlsx / mammoth / pptx, etc. — none of it is parsed on first paint.
-// `lazyNamed` adapts our named page exports to React.lazy's default-export
-// contract. Components suspend against the boundary inside <RootLayout>.
 function lazyNamed<M, K extends keyof M>(loader: () => Promise<M>, name: K): M[K] {
-  // The runtime value is a React.lazy component; we re-assert the original
-  // export's type so callers keep full prop type-checking at the JSX site.
   return lazy(() =>
     loader().then((m) => ({ default: m[name] as ComponentType<unknown> })),
   ) as unknown as M[K];
@@ -38,11 +27,9 @@ const CredentialOnboardingPage = lazyNamed(
   'CredentialOnboardingPage',
 );
 
-const IntakeSecretPage = lazyNamed(() => import('./pages/intake-secret'), 'IntakeSecretPage');
-
-const WorkspacePage = lazyNamed(() => import('./pages/workspaces/workspace-page'), 'WorkspacePage');
-const WorkspacesOverview = lazyNamed(() => import('./pages/workspaces/workspaces-overview'), 'WorkspacesOverview');
-const WorkspaceSidebar = lazyNamed(() => import('./pages/workspaces/workspace-sidebar'), 'WorkspaceSidebar');
+const SessionPage = lazyNamed(() => import('./pages/sessions/session-page'), 'SessionPage');
+const SessionsOverview = lazyNamed(() => import('./pages/sessions/sessions-overview'), 'SessionsOverview');
+const SessionSidebar = lazyNamed(() => import('./pages/sessions/session-sidebar'), 'SessionSidebar');
 const ProjectLayout = lazyNamed(() => import('./pages/projects/project-layout'), 'ProjectLayout');
 const RepositoryListPage = lazyNamed(() => import('./pages/repositories/repository-list-page'), 'RepositoryListPage');
 const RepositoryDetailPage = lazyNamed(() => import('./pages/repositories'), 'RepositoryDetailPage');
@@ -60,12 +47,7 @@ const OrgDetailPage = lazyNamed(() => import('./pages/settings/orgs/org-detail-p
 const IntegrationsPage = lazyNamed(() => import('./pages/settings/integrations'), 'IntegrationsPage');
 const DashboardsPage = lazyNamed(() => import('./pages/dashboards/dashboards-page'), 'DashboardsPage');
 const DashboardDetail = lazyNamed(() => import('./pages/dashboards/dashboard-detail'), 'DashboardDetail');
-const IntakeReviewPage = lazyNamed(
-  () => import('./pages/intake/intake-review-page'),
-  'IntakeReviewPage',
-);
 const BotMainPage = lazyNamed(() => import('./pages/bots/bot-main-page'), 'BotMainPage');
-const BotTaskPage = lazyNamed(() => import('./pages/bots/bot-task-page'), 'BotTaskPage');
 const BotGroupChatPage = lazyNamed(
   () => import('./pages/bots/bot-group-chat-page'),
   'BotGroupChatPage',
@@ -84,8 +66,6 @@ function requireAuth() {
 
 const rootRoute = createRootRoute({ component: App });
 
-// Public token-authed page — mounted directly on rootRoute so it is accessible
-// without a session (no requireAuth beforeLoad).
 const imbotOnboardingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/imbot/onboarding/$token',
@@ -95,8 +75,6 @@ const imbotOnboardingRoute = createRoute({
   },
 });
 
-// Generic one-time credential submission page (issue #727) — likewise public:
-// the token in the path is the authorization.
 const credentialOnboardingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/credential/$token',
@@ -106,19 +84,6 @@ const credentialOnboardingRoute = createRoute({
   },
 });
 
-// 一次性任务来源密钥页（design §10.1）——同样公开：URL 里的令牌即授权，
-// 首次读取即被消费，刷新或转发链接都会显示已过期。
-const intakeSecretRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/intake/sources/secret/$token',
-  component: () => {
-    const { token } = intakeSecretRoute.useParams();
-    return <IntakeSecretPage token={token} />;
-  },
-});
-
-// 工作空间分享公开页（团队版）——与 imbot onboarding 同类：挂在 rootRoute 上、
-// 无 requireAuth，凭 token+密码+解锁 cookie 访问。
 const workspaceShareRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/share/ws/$token',
@@ -135,11 +100,11 @@ const loginRoute = createRoute({
   beforeLoad: async () => {
     const authEnabled = await isAuthEnabled();
     if (!authEnabled) {
-      throw redirect({ to: '/workspaces' });
+      throw redirect({ to: '/sessions' });
     }
     const { isAuthenticated } = useAuthStore.getState();
     if (isAuthenticated) {
-      throw redirect({ to: '/workspaces' });
+      throw redirect({ to: '/sessions' });
     }
   },
 });
@@ -151,11 +116,6 @@ const layoutRoute = createRoute({
   beforeLoad: requireAuth(),
 });
 
-// Initial landing decision. In personal mode, if the minimum system deps to
-// run an agent (node+git+claude) aren't installed, divert to the System
-// Dependencies settings tab to guide installation; otherwise (deps satisfied,
-// team edition, or probe failure) land on /workspaces as before. Guidance
-// only — global nav stays available so the user isn't hard-blocked.
 const indexRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/',
@@ -163,37 +123,71 @@ const indexRoute = createRoute({
     if (await shouldDivertToSystemDeps()) {
       throw redirect({ to: '/settings', search: { tab: 'system-deps' } });
     }
-    throw redirect({ to: '/workspaces' });
+    throw redirect({ to: '/sessions' });
   },
 });
 
-const workspacesRoute = createRoute({
+// Unified Session routes.
+const sessionsRoute = createRoute({
   getParentRoute: () => layoutRoute,
-  path: '/workspaces',
-  component: WorkspaceListPage,
+  path: '/sessions',
+  component: SessionListPage,
 });
 
-// Cross-workspace overview. Declared before the dynamic /$id route so
+// Cross-session overview. Declared before the dynamic /$sessionId route so
 // the literal "overview" segment wins path matching.
-const workspacesOverviewRoute = createRoute({
+const sessionsOverviewRoute = createRoute({
   getParentRoute: () => layoutRoute,
-  path: '/workspaces/overview',
+  path: '/sessions/overview',
   component: () => (
     <div className="flex h-full">
       <div className="hidden h-full md:flex">
-        <WorkspaceSidebar />
+        <SessionSidebar />
       </div>
-      <WorkspacesOverview />
+      <SessionsOverview />
     </div>
   ),
 });
 
-const workspaceDetailRoute = createRoute({
+const sessionDetailRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/sessions/$sessionId',
+  component: () => {
+    const { sessionId } = sessionDetailRoute.useParams();
+    return <SessionPage sessionId={sessionId} />;
+  },
+});
+
+// Legacy URL redirects (frontend-only, canonical Session routes).
+const legacyWorkspacesRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/workspaces',
+  beforeLoad: () => {
+    throw redirect({ to: '/sessions' });
+  },
+});
+
+const legacyWorkspaceDetailRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/workspaces/$id',
-  component: () => {
-    const { id } = workspaceDetailRoute.useParams();
-    return <WorkspacePage workspaceId={id} />;
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: '/sessions/$sessionId', params: { sessionId: params.id } });
+  },
+});
+
+const legacyBotTaskRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/bots/$id/tasks/$taskId',
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: '/sessions/$sessionId', params: { sessionId: params.taskId } });
+  },
+});
+
+const legacyIntakeRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/intake',
+  beforeLoad: () => {
+    throw redirect({ to: '/sessions' });
   },
 });
 
@@ -206,20 +200,16 @@ const projectsLayoutRoute = createRoute({
 const projectDetailRoute = createRoute({
   getParentRoute: () => projectsLayoutRoute,
   path: '/$id',
-  // Deep-link support: ?tab=memory opens the memory tab; legacy settings
-  // section links fall back to a valid section inside ProjectSettingsTab.
-  // Both keys stay optional so existing links to /projects/$id need no search prop.
   validateSearch: (search: Record<string, unknown>): { tab?: string; section?: string } => {
     const out: { tab?: string; section?: string } = {};
     if (typeof search.tab === 'string') out.tab = search.tab;
     if (typeof search.section === 'string') out.section = search.section;
     return out;
   },
-  // ProjectLayout renders ProjectDetailPage itself (it does not render an
-  // Outlet), so the child route component stays empty.
   component: () => null,
 });
 
+// Bot main conversation (kind=main session) lives at /bots/$id.
 const botMainRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/bots/$id',
@@ -229,22 +219,11 @@ const botMainRoute = createRoute({
   },
 });
 
-const botTaskRoute = createRoute({
-  getParentRoute: () => layoutRoute,
-  path: '/bots/$id/tasks/$taskId',
-  component: () => {
-    const { id, taskId } = botTaskRoute.useParams();
-    return <BotTaskPage botId={id} taskId={taskId} />;
-  },
-});
-
-// Bot discussion groups live on the conversation pages now (sidebar entry +
-// standalone group chat page). Bare /bot-groups falls back to conversations.
 const botGroupsIndexRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/bot-groups',
   beforeLoad: () => {
-    throw redirect({ to: '/workspaces' });
+    throw redirect({ to: '/sessions' });
   },
 });
 
@@ -260,10 +239,7 @@ const botGroupChatRoute = createRoute({
 const projectIndexRoute = createRoute({
   getParentRoute: () => projectsLayoutRoute,
   path: '/',
-  component: () => {
-    // Empty - the layout itself shows "select a project" message
-    return null;
-  },
+  component: () => null,
 });
 
 const repositoriesLayoutRoute = createRoute({
@@ -284,10 +260,6 @@ const repositoryDetailRoute = createRoute({
   component: RepositoryDetailPage,
 });
 
-// Knowledge bases are a first-class resource like repositories: a top-level
-// entry (mirroring /repositories) instead of being buried under
-// /settings/integrations. Same master-detail shape — a persistent sidebar list
-// with a resizable detail pane, so a KB is a place you navigate to and stay in.
 const knowledgeBasesLayoutRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/knowledge-bases',
@@ -306,9 +278,6 @@ const knowledgeBaseDetailRoute = createRoute({
   component: KnowledgeBaseDetailPage,
 });
 
-// Legacy ?tab= aliases that used to live at their own routes. Agent management
-// is a Settings tab again, so these now canonicalize to the tab id instead of
-// bouncing through the old /settings/agents route.
 const promotedSettingsTabs: Record<string, string> = {
   agent: 'agents',
   'agent-registry': 'agents',
@@ -321,8 +290,7 @@ const settingsRoute = createRoute({
     tab: typeof search.tab === 'string' ? search.tab : undefined,
   }),
   beforeLoad: ({ search }) => {
-    // Bot discussion groups moved out of Settings onto the conversation page.
-    if (isLegacyBotGroupsTab(search.tab)) throw redirect({ to: '/workspaces' });
+    if (isLegacyBotGroupsTab(search.tab)) throw redirect({ to: '/sessions' });
     const target = search.tab ? promotedSettingsTabs[search.tab] : undefined;
     if (target) throw redirect({ to: '/settings', search: { tab: target } });
   },
@@ -335,13 +303,9 @@ const schedulesRoute = createRoute({
   component: SchedulesPage,
 });
 
-// /scenes/new declared BEFORE /scenes/$id so the literal "new" wins
-// over the dynamic $id segment in TanStack Router path matching.
 const scenesRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/scenes',
-  // The scene list is a Settings screen now (left nav + content); keep the old
-  // URL working by redirecting to the tab. Detail/new/edit stay standalone.
   beforeLoad: () => {
     throw redirect({ to: '/settings', search: { tab: 'scenes' } });
   },
@@ -353,8 +317,6 @@ const sceneNewRoute = createRoute({
   component: SceneNewPage,
 });
 
-// /scenes/$id/edit declared BEFORE /scenes/$id so the more specific child
-// route is registered ahead of the bare detail route.
 const sceneEditRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/scenes/$id/edit',
@@ -412,9 +374,6 @@ const integrationsRoute = createRoute({
   component: IntegrationsPage,
 });
 
-// 工程规范 now lives inside /settings as a tab. The old top-level path is kept
-// as a redirect so existing bookmarks and the desktop tray still land on it
-// instead of 404-ing.
 const harnessRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/settings/harness',
@@ -426,7 +385,6 @@ const harnessRoute = createRoute({
 const agentsRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/settings/agents',
-  // Agent management lives inside the Settings shell now.
   beforeLoad: () => {
     throw redirect({ to: '/settings', search: { tab: 'agents' } });
   },
@@ -447,42 +405,21 @@ const dashboardDetailRoute = createRoute({
   },
 });
 
-// Global dry-run calibration queue (design §6.7.5). Project scope is chosen on
-// the page; the route is top-level so Mission control and project settings can
-// both link to it.
-const intakeRoute = createRoute({
-  getParentRoute: () => layoutRoute,
-  path: '/intake',
-  // Deep-link support: an IM chat row links here filtered to that conversation
-  // (?project=<id>&chat=<chat_ext_id>, design §6.7.7) and a Mission control
-  // per-source row drills here filtered to that source (?source=<kind>). Every
-  // key stays optional so the global queue keeps its existing bare URL.
-  validateSearch: (
-    search: Record<string, unknown>,
-  ): { project?: number; chat?: string; source?: string } => {
-    const out: { project?: number; chat?: string; source?: string } = {};
-    const project = Number(search.project);
-    if (Number.isFinite(project) && project > 0) out.project = project;
-    if (typeof search.chat === 'string' && search.chat) out.chat = search.chat;
-    if (typeof search.source === 'string' && search.source) out.source = search.source;
-    return out;
-  },
-  component: IntakeReviewPage,
-});
-
 const routeTree = rootRoute.addChildren([
   loginRoute,
   imbotOnboardingRoute,
   credentialOnboardingRoute,
-  intakeSecretRoute,
   workspaceShareRoute,
   layoutRoute.addChildren([
     indexRoute,
-    workspacesRoute,
-    workspacesOverviewRoute,
-    workspaceDetailRoute,
+    sessionsRoute,
+    sessionsOverviewRoute,
+    sessionDetailRoute,
+    legacyWorkspacesRoute,
+    legacyWorkspaceDetailRoute,
+    legacyBotTaskRoute,
+    legacyIntakeRoute,
     botMainRoute,
-    botTaskRoute,
     botGroupsIndexRoute,
     botGroupChatRoute,
     projectsLayoutRoute.addChildren([
@@ -510,7 +447,6 @@ const routeTree = rootRoute.addChildren([
     agentsRoute,
     dashboardsRoute,
     dashboardDetailRoute,
-    intakeRoute,
   ]),
 ]);
 

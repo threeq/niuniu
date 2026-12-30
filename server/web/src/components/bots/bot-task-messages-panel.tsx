@@ -13,7 +13,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useBotTaskMessages, useSendBotTaskMessage } from '@/lib/hooks/use-bots';
-import type { BotTaskMessageKind, BotTaskStatus } from '@/types/bot';
+import type { BotTaskMessageKind } from '@/types/bot';
+import type { SessionStatus } from '@/types/api';
 
 const KIND_BADGE_CLASS: Record<BotTaskMessageKind, string> = {
   instruction: 'bg-brand-soft text-brand',
@@ -24,12 +25,12 @@ const KIND_BADGE_CLASS: Record<BotTaskMessageKind, string> = {
   status: 'bg-muted text-muted-foreground',
 };
 
-const CLOSED_STATUSES = new Set<BotTaskStatus>(['done', 'failed', 'cancelled', 'archived']);
+const CLOSED_STATUSES = new Set<SessionStatus>(['done', 'failed', 'cancelled', 'archived']);
 
 interface BotTaskMessagesPanelProps {
   botId: number | string;
   taskId: number | string;
-  taskStatus?: BotTaskStatus;
+  taskStatus?: SessionStatus;
 }
 
 export function BotTaskMessagesPanel({ botId, taskId, taskStatus }: BotTaskMessagesPanelProps) {

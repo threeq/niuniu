@@ -40,14 +40,14 @@ export function SchedulesPage() {
   const grouped = useMemo(() => {
     const map = new Map<number, { name: string; status: string; schedules: GlobalSchedule[] }>()
     for (const s of filtered) {
-      if (!map.has(s.workspace_id)) {
-        map.set(s.workspace_id, {
+      if (!map.has(s.session_id)) {
+        map.set(s.session_id, {
           name: s.workspace_name,
           status: s.workspace_status,
           schedules: [],
         })
       }
-      map.get(s.workspace_id)!.schedules.push(s)
+      map.get(s.session_id)!.schedules.push(s)
     }
     return Array.from(map.entries())
   }, [filtered])
@@ -62,7 +62,7 @@ export function SchedulesPage() {
   }
 
   const openEdit = (schedule: GlobalSchedule) => {
-    setFormWorkspaceId(schedule.workspace_id)
+    setFormWorkspaceId(schedule.session_id)
     setEditSchedule(schedule)
     setFormOpen(true)
   }
