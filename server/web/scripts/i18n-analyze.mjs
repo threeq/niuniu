@@ -24,7 +24,7 @@ const ASSIGNMENT_RULES = [
   [(p) => p.startsWith('pages/settings/orgs/') || p.startsWith('components/team/') ||
           p === 'stores/org-store.ts' || p === 'stores/team-store.ts', 'orgs'],
   [(p) => p.startsWith('pages/settings/'), 'settings'],
-  [(p) => p === 'components/layout/global-nav.tsx' ||
+  [(p) => p === 'components/layout/global-rail.tsx' ||
           p === 'components/layout/theme-toggle.tsx', 'nav'],
   [(p) => p.startsWith('components/dialogs/'), 'dialogs'],
   // Default: common (utilities, stores, types, shared error-boundary, etc.)

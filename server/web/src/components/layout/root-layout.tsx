@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import { Outlet } from '@tanstack/react-router';
 import { Loader2 } from 'lucide-react';
-import { GlobalNav } from './global-nav';
+import { GlobalRail } from './global-rail';
 import { LicenseBanner } from './license-banner';
 import { ConsentGate } from './consent-gate';
 import { MfaEnrollGate } from './mfa-enroll-gate';
@@ -10,7 +10,7 @@ import { useFocusRefetch } from '@/hooks/use-focus-refetch';
 import { useReloadShortcut } from '@/hooks/use-reload-shortcut';
 
 // Fallback shown only inside the content area while a route-split page chunk is
-// being fetched. The nav shell above stays mounted, so navigation never blanks
+// being fetched. The rail shell stays mounted, so navigation never blanks
 // the whole app.
 function RouteFallback() {
   return (
@@ -26,13 +26,15 @@ export function RootLayout() {
   useReloadShortcut();
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden">
-      <LicenseBanner />
-      <GlobalNav />
-      <div className="flex-1 min-h-0 overflow-hidden">
-        <Suspense fallback={<RouteFallback />}>
-          <Outlet />
-        </Suspense>
+    <div className="flex h-dvh overflow-hidden">
+      <GlobalRail />
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <LicenseBanner />
+        <main className="flex-1 min-h-0 overflow-hidden">
+          <Suspense fallback={<RouteFallback />}>
+            <Outlet />
+          </Suspense>
+        </main>
       </div>
       {/* Both gates are fixed-position siblings at the same z-index, so the
           later one paints on top. ConsentGate is last deliberately: a member who

@@ -24,5 +24,16 @@
     "light": "Light",
     "dark": "Dark",
     "system": "System"
+  },
+  "rail": {
+    "navigation": "Main navigation",
+    "home": "Niuniu home",
+    "account": "Account",
+    "tooltip": {
+      "active": "{{name}} ({{count}} active)",
+      "pending": "{{name}} ({{count}} pending approvals)",
+      "activeAndPending": "{{name}} ({{active}} active, {{pending}} pending approvals)",
+      "intake": "{{name}} ({{count}} to review)"
+    }
   }
 }

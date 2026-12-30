@@ -24,5 +24,16 @@
     "light": "淺色",
     "dark": "深色",
     "system": "跟隨系統"
+  },
+  "rail": {
+    "navigation": "主導航",
+    "home": "牛牛首頁",
+    "account": "帳戶",
+    "tooltip": {
+      "active": "{{name}}（{{count}} 個進行中）",
+      "pending": "{{name}}（{{count}} 個待審批）",
+      "activeAndPending": "{{name}}（{{active}} 個進行中，{{pending}} 個待審批）",
+      "intake": "{{name}}（{{count}} 條待確認）"
+    }
   }
 }

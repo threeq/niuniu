@@ -24,5 +24,16 @@
     "light": "浅色",
     "dark": "深色",
     "system": "跟随系统"
+  },
+  "rail": {
+    "navigation": "主导航",
+    "home": "牛牛首页",
+    "account": "账户",
+    "tooltip": {
+      "active": "{{name}}（{{count}} 个进行中）",
+      "pending": "{{name}}（{{count}} 个待审批）",
+      "activeAndPending": "{{name}}（{{active}} 个进行中，{{pending}} 个待审批）",
+      "intake": "{{name}}（{{count}} 条待确认）"
+    }
   }
 }
