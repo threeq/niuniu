@@ -1,9 +1,8 @@
 import { useState, useEffect } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { ApiError } from '@/lib/api';
-import { projectBlueprintApi } from '@/lib/project-blueprint-api';
 import { useAuthStore } from '@/stores/auth-store';
 import { OwnerPicker } from '@/components/shared/owner-picker';
 import { ProjectRepositoriesField } from '@/components/shared/project-repositories-field';
@@ -40,9 +39,8 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
   const { t: tRepos } = useTranslation('repositories');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [blueprintId, setBlueprintId] = useState<number | ''>('');
   // Project default agent CLI — pre-selected when creating workspaces under this
-  // project and used verbatim for issue-auto-created workspaces. Default Claude.
+  // project. Default Claude.
   const [defaultCliType, setDefaultCliType] = useState<CliType>(DEFAULT_CLI_TYPE);
   const availableCliTypes = useAvailableCliTypes();
   // A selected engine that is not installed here must not linger invisibly.
@@ -65,34 +63,9 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
     setRepoSelection((prev) => ({ existingIds: [], newRepos: prev.newRepos }));
   };
 
-  // Templates usable by the selected owner (builtins + owner's own).
-  const ownerParam = { type: owner.type, id: owner.id };
-  const { data: blueprints = [] } = useQuery({
-    queryKey: ['project-blueprints', owner.type, owner.id],
-    queryFn: () => projectBlueprintApi.list(ownerParam),
-    enabled: open,
-  });
-  const { data: defaultRes } = useQuery({
-    queryKey: ['project-blueprints-default', owner.type, owner.id],
-    queryFn: () => projectBlueprintApi.getDefault(ownerParam),
-    enabled: open,
-  });
-
-  // Pre-select the owner's default template once it (and the list) load. Keyed
-  // on owner so switching owner re-applies that owner's default.
-  useEffect(() => {
-    if (!open) return;
-    const def = defaultRes?.blueprint_id;
-    if (def && blueprints.some((b) => b.id === def)) {
-      setBlueprintId(def);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [defaultRes?.blueprint_id, owner.type, owner.id, blueprints.length, open]);
-
   const resetForm = () => {
     setName('');
     setDescription('');
-    setBlueprintId('');
     setDefaultCliType(DEFAULT_CLI_TYPE);
     setOwner({ type: 'user', id: userId });
     setRepoSelection(emptyRepositorySelection());
@@ -101,7 +74,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !blueprintId) return;
+    if (!name.trim()) return;
 
     setIsSubmitting(true);
     setError(null);
@@ -116,7 +89,6 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
           name,
           description,
           ...(owner.id > 0 ? { owner } : {}),
-          ...(blueprintId ? { blueprint_id: blueprintId as number } : {}),
           ...(defaultCliType !== DEFAULT_CLI_TYPE ? { default_cli_type: defaultCliType } : {}),
         },
         selection: repoSelection,
@@ -197,25 +169,6 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
               />
             </div>
             <div className="grid gap-2">
-              <label htmlFor="new-project-template" className="text-sm font-medium">
-                {t('newProject.templateLabel')} <span className="text-destructive">*</span>
-              </label>
-              <select
-                id="new-project-template"
-                value={blueprintId}
-                onChange={(e) => setBlueprintId(e.target.value ? Number(e.target.value) : '')}
-                disabled={isSubmitting || blueprints.length === 0}
-                className="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm"
-              >
-                <option value="" disabled>{t('newProject.templatePlaceholder')}</option>
-                {blueprints.map((bp) => (
-                  <option key={bp.id} value={bp.id}>
-                    {bp.name}{bp.is_builtin ? `（${t('newProject.templateBuiltin')}）` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="grid gap-2">
               <label htmlFor="new-project-default-agent" className="text-sm font-medium">
                 {t('newProject.defaultAgentLabel')}
               </label>
@@ -253,7 +206,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
             >
               {t('newProject.cancel')}
             </Button>
-            <Button type="submit" disabled={isSubmitting || !name.trim() || !blueprintId}>
+            <Button type="submit" disabled={isSubmitting || !name.trim()}>
               {isSubmitting ? t('newProject.creating') : t('newProject.create')}
             </Button>
           </DialogFooter>

@@ -8,26 +8,16 @@
   "detail": {
     "notFound": "專案不存在",
     "tabs": {
-      "kanban": "看板",
-      "learnings": "經驗庫",
       "memory": "記憶",
-      "settings": "設定"
+      "settings": "資源與配置"
     },
     "newProject": "新建專案",
     "showHidden": "顯示已歸檔專案",
     "hideHidden": "隱藏已歸檔專案",
-    "completion": "完成 {{done}}/{{total}}",
     "menu": {
       "show": "顯示專案",
       "hide": "隱藏專案",
       "delete": "刪除專案"
-    },
-    "stats": {
-      "notStarted": "未開始",
-      "inProgress": "進行中",
-      "wsAttention": "關注",
-      "wsNeedsReview": "待審",
-      "wsRunning": "執行"
     }
   },
   "kanban": {
@@ -487,16 +477,12 @@
   },
   "newProject": {
     "title": "新建專案",
-    "description": "建立一個新的專案管理看板",
+    "description": "建立一個新的專案",
     "nameLabel": "專案名稱",
     "descriptionLabel": "專案描述",
     "namePlaceholder": "輸入專案名稱",
     "descriptionPlaceholder": "輸入專案描述（可選）",
-    "templateLabel": "專案模板",
     "defaultAgentLabel": "預設 Agent",
-    "templateNone": "預設（不使用模板）",
-    "templatePlaceholder": "請選擇一個模板",
-    "templateBuiltin": "內建",
     "cancel": "取消",
     "create": "建立",
     "creating": "建立中...",
@@ -613,7 +599,7 @@
       }
     },
     "settings": {
-      "title": "專案設定",
+      "title": "資源與配置",
       "loading": "載入中...",
       "basicInfo": "基本資訊",
       "projectName": "專案名稱",
@@ -646,13 +632,7 @@
       "sections": {
         "basic": "基本資訊",
         "repos": "倉庫",
-        "labels": "標籤",
-        "board": "看板",
-        "intake": "任務來源",
-        "completion": "自動完成",
         "externalSources": "外部源",
-        "memory": "記憶",
-        "imbot": "IM 機器人",
         "cleanup": "會話清理",
         "danger": "危險操作"
       },

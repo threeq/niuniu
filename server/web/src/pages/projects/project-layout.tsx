@@ -13,102 +13,6 @@ import { Button } from '@/components/ui/button';
 import { ProjectDetailPage } from './project-detail-page';
 import type { Project } from '@/types/api';
 
-// Workspace statuses to display in sidebar (filtered — hide idle/created/completed)
-const visibleWsStatuses = ['attention', 'needs_review', 'running'] as const;
-
-// Use design system semantic tokens (docs/design-system.md §2.3) instead of
-// raw Tailwind palette colors. attention=destructive, needs_review=warning,
-// running=success — keeps the sidebar in sync with the global token system.
-const wsStatusConfigBase: Record<string, { dotClass: string; textClass: string; pulse?: boolean }> = {
-  attention: { dotClass: 'bg-destructive', textClass: 'text-destructive' },
-  needs_review: { dotClass: 'bg-warning', textClass: 'text-warning' },
-  running: { dotClass: 'bg-success', textClass: 'text-success', pulse: true },
-};
-
-// Compute completion ratio: Done count (last column) over total.
-// Returns null when there are no issues so callers can hide the bar.
-function computeCompletion(stats: { column_name: string; count: number }[]): { done: number; total: number; pct: number } | null {
-  if (stats.length === 0) return null;
-  const total = stats.reduce((sum, s) => sum + s.count, 0);
-  if (total === 0) return null;
-  // Last column is conventionally "Done"; if only one column exists, nothing is "done"
-  const done = stats.length > 1 ? stats[stats.length - 1].count : 0;
-  return { done, total, pct: total > 0 ? Math.round((done / total) * 100) : 0 };
-}
-
-function ProjectStats({ project }: { project: Project }) {
-  const { t } = useTranslation('projects');
-  const wsStatusLabels: Record<string, string> = {
-    attention: t('detail.stats.wsAttention'),
-    needs_review: t('detail.stats.wsNeedsReview'),
-    running: t('detail.stats.wsRunning'),
-  };
-  const issueStats = project.issue_stats;
-  const wsStats = project.ws_stats;
-
-  const hasIssues = issueStats && issueStats.length > 0;
-  const hasWs = wsStats && wsStats.length > 0;
-
-  if (!hasIssues && !hasWs) return null;
-
-  // Issue completion data — single brand-color bar showing % done
-  const completion = hasIssues ? computeCompletion(issueStats) : null;
-
-  // Workspace status — filtered and sorted
-  const filteredWs = hasWs
-    ? visibleWsStatuses
-        .map((status) => {
-          const stat = wsStats.find((s) => s.status === status);
-          return stat && stat.count > 0 ? stat : null;
-        })
-        .filter(Boolean) as { status: string; count: number }[]
-    : [];
-
-  return (
-    <div className="mt-1.5 space-y-1">
-      {/* Single-color completion progress bar */}
-      {completion && (
-        <div
-          className="h-1 rounded-sm overflow-hidden bg-warm-muted"
-          title={`${completion.done}/${completion.total} (${completion.pct}%)`}
-        >
-          <div
-            className="h-full bg-brand transition-[width] duration-300"
-            style={{ width: `${completion.pct}%` }}
-          />
-        </div>
-      )}
-
-      {/* Workspace status dots */}
-      {filteredWs.length > 0 && (
-        <div className="flex items-center gap-2 text-[10px]">
-          {filteredWs.map((stat) => {
-            const config = wsStatusConfigBase[stat.status];
-            const label = wsStatusLabels[stat.status];
-            if (!config) return null;
-            return (
-              <span
-                key={stat.status}
-                className={cn('inline-flex items-center gap-1', config.textClass)}
-                title={`${label} ${stat.count}`}
-              >
-                <span
-                  className={cn(
-                    'w-1.5 h-1.5 rounded-full',
-                    config.dotClass,
-                    config.pulse && 'animate-pulse'
-                  )}
-                />
-                {label} {stat.count}
-              </span>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function ProjectLayout() {
   const { t } = useTranslation('projects');
   const [showHidden, setShowHidden] = useState(false);
@@ -133,14 +37,12 @@ export function ProjectLayout() {
   const selectedProjectId = (params as Record<string, string | undefined>).id;
   const selectedProject = (projects ?? []).find((p) => String(p.id) === selectedProjectId);
 
-  // Deep link from elsewhere in the app (?tab=settings&section=board). The tab bar
-  // lives in ProjectDetailPage, which is mounted here rather than by the route, so
-  // the search params have to be read at this level and passed down.
+  // Deep link from elsewhere in the app (?tab=memory / legacy ?tab=settings).
+  // The tab bar lives in ProjectDetailPage, which is mounted here rather than
+  // by the route, so the search params have to be read at this level and
+  // passed down. Legacy ?tab=kanban falls back to the default 资源与配置 tab.
   const deepLink = useSearch({ strict: false }) as { tab?: string; section?: string };
-  const initialTab =
-    deepLink.tab === 'settings' || deepLink.tab === 'memory' || deepLink.tab === 'kanban'
-      ? deepLink.tab
-      : undefined;
+  const initialTab = deepLink.tab === 'memory' ? 'memory' : 'settings';
 
   // Record last opened project
   useEffect(() => {
@@ -169,12 +71,6 @@ export function ProjectLayout() {
   const renderProjectItem = (project: Project) => {
     const isActive = selectedProjectId === String(project.id);
     const isHidden = project.status === 'hidden';
-    const issueStats = project.issue_stats;
-    const hasIssues = issueStats && issueStats.length > 0;
-    const totalIssues = hasIssues ? issueStats.reduce((sum, s) => sum + s.count, 0) : 0;
-    const doneCount = hasIssues && issueStats.length > 1
-      ? issueStats[issueStats.length - 1].count
-      : 0;
 
     // Color hierarchy (see docs/design-system.md):
     //   sidebar bg          warm-muted          (group container)
@@ -196,24 +92,11 @@ export function ProjectLayout() {
               : 'border-l-transparent bg-warm-surface hover:bg-warm-canvas hover:border-l-warm-text-muted/30'
           )}
         >
-          {/* Row 1: Name + completion */}
+          {/* Row 1: Name */}
           <div className="flex items-center justify-between gap-2 min-w-0">
-            <span className={cn(
-              'text-sm font-medium truncate',
-              isActive ? 'text-warm-text' : 'text-warm-text'
-            )}>
+            <span className="text-sm font-medium truncate text-warm-text">
               {project.name}
             </span>
-            <div className="flex items-center gap-1 shrink-0">
-              {totalIssues > 0 && (
-                <span className={cn(
-                  'text-[11px] tabular-nums',
-                  isActive ? 'text-warm-text-muted' : 'text-warm-text-muted/70'
-                )}>
-                  {t('detail.completion', { done: doneCount, total: totalIssues })}
-                </span>
-              )}
-            </div>
           </div>
 
           {/* Row 2: Description */}
@@ -222,9 +105,6 @@ export function ProjectLayout() {
               {project.description}
             </div>
           )}
-
-          {/* Row 3-4: Stats (progress bar + ws status) */}
-          <ProjectStats project={project} />
         </Link>
       </div>
     );

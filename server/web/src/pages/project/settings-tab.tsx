@@ -4,24 +4,15 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from '@tanstack/react-router';
 import { Plus, X, Eye, EyeOff, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
-import { confirm } from '@/lib/confirm';
 import { toast } from 'sonner';
 import type { Project, ProjectRepositoryBinding, Repository } from '@/types/api';
 import { OwnerBadge } from '@/components/shared/owner-badge';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { LabelsSection } from './labels-section';
-import { ColumnsEditorSection } from './columns-editor-section';
-import { DefaultScenesSection } from './default-scenes-section';
 import { ProjectCleanupPolicyCard } from './cleanup-policy-card';
-import { ProjectFloorCard } from './project-floor-card';
-import { IntakePolicyPanel } from '@/components/projects/intake/IntakePolicyPanel';
-import { CompletionPolicyPanel } from '@/components/completion/CompletionPolicyPanel';
-import { SaveAsTemplateDialog } from './save-as-template-dialog';
 import { ExternalSourcesPanel } from '@/components/projects/ExternalSourcesPanel';
 import { ProjectDataSourcesPanel } from '@/components/projects/ProjectDataSourcesPanel';
 import { ProjectKnowledgeBasesPanel } from '@/components/projects/ProjectKnowledgeBasesPanel';
-import { ProjectImBotPanel } from '@/components/projects/ProjectImBotPanel';
 import { useIsProjectAdmin } from '@/lib/use-is-project-admin';
 import { useUpdateProjectStatus, useUpdateProjectColor } from '@/lib/hooks/use-projects';
 import { DeleteProjectDialog } from '@/components/dialogs/delete-project-dialog';
@@ -29,11 +20,12 @@ import { ProjectColorPicker } from '@/components/shared/project-color-picker';
 import { DEFAULT_CLI_TYPE, cliTypeOptionsFor } from '@/lib/cli-types';
 import { useAvailableCliTypes } from '@/lib/hooks/use-cli-availability';
 
-type SettingsSection = 'basic' | 'repos' | 'labels' | 'board' | 'intake' | 'completion' | 'externalSources' | 'imbot' | 'cleanup' | 'danger';
+type SettingsSection = 'basic' | 'repos' | 'externalSources' | 'cleanup' | 'danger';
 
-const SETTINGS_SECTIONS: SettingsSection[] = ['basic', 'repos', 'labels', 'board', 'intake', 'completion', 'externalSources', 'imbot', 'cleanup', 'danger'];
+const SETTINGS_SECTIONS: SettingsSection[] = ['basic', 'repos', 'externalSources', 'cleanup', 'danger'];
 
 // Narrow an untrusted deep-link value (?section=board) to a real section.
+// Removed sections (board/labels/intake/completion/imbot) fall back to 'basic'.
 function asSettingsSection(v: string | undefined): SettingsSection {
   return SETTINGS_SECTIONS.includes(v as SettingsSection) ? (v as SettingsSection) : 'basic';
 }
@@ -42,15 +34,10 @@ interface Props {
   projectId: number;
   // Sub-section to open on mount, from a deep link. Unknown values fall back to 'basic'.
   initialSection?: string;
-  // Forwarded to the page chrome so switching top-level tabs can warn about
-  // unsaved intake edits (the panel itself blocks route changes).
-  onIntakeDirtyChange?: (dirty: boolean) => void;
 }
 
-export function ProjectSettingsTab({ projectId, initialSection, onIntakeDirtyChange }: Props) {
-  const { t } = useTranslation(['projects', 'presets']);
-  const { t: tIntake } = useTranslation('intake');
-  const [intakeDirty, setIntakeDirty] = useState(false);
+export function ProjectSettingsTab({ projectId, initialSection }: Props) {
+  const { t } = useTranslation('projects');
   const availableCliTypes = useAvailableCliTypes();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -160,8 +147,7 @@ export function ProjectSettingsTab({ projectId, initialSection, onIntakeDirtyCha
   }, [project]);
 
   // Hooks must run unconditionally — call before any early returns.
-  const canManageLabels = useIsProjectAdmin(project ?? null);
-  const isAdmin = canManageLabels;
+  const isAdmin = useIsProjectAdmin(project ?? null);
   const updateColor = useUpdateProjectColor(projectId);
 
   if (isLoading || !project) {
@@ -209,12 +195,7 @@ export function ProjectSettingsTab({ projectId, initialSection, onIntakeDirtyCha
   const sections: { key: SettingsSection; label: string }[] = [
     { key: 'basic', label: t('tabs.settings.sections.basic') },
     { key: 'repos', label: t('tabs.settings.sections.repos') },
-    { key: 'labels', label: t('tabs.settings.sections.labels') },
-    { key: 'board', label: t('tabs.settings.sections.board') },
-    { key: 'intake', label: t('tabs.settings.sections.intake') },
-    { key: 'completion', label: t('tabs.settings.sections.completion') },
     { key: 'externalSources', label: t('tabs.settings.sections.externalSources') },
-    { key: 'imbot', label: t('tabs.settings.sections.imbot') },
     { key: 'cleanup', label: t('tabs.settings.sections.cleanup') },
     { key: 'danger', label: t('tabs.settings.sections.danger') },
   ];
@@ -231,24 +212,7 @@ export function ProjectSettingsTab({ projectId, initialSection, onIntakeDirtyCha
           <button
             key={key}
             type="button"
-            onClick={() => {
-              if (key === activeSection) return;
-              // Leaving 任务来源 with local edits: confirm before unmounting the
-              // panel (its own route blocker cannot see local section switches).
-              if (activeSection === 'intake' && intakeDirty) {
-                void confirm({
-                  title: tIntake('intake.unsavedLeaveTitle'),
-                  description: tIntake('intake.unsavedLeaveDescription'),
-                  confirmText: tIntake('intake.unsavedLeaveConfirm'),
-                  cancelText: tIntake('intake.unsavedLeaveCancel'),
-                  destructive: true,
-                }).then((ok) => {
-                  if (ok) setActiveSection(key);
-                });
-                return;
-              }
-              setActiveSection(key);
-            }}
+            onClick={() => setActiveSection(key)}
             className={[
               'shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium',
               activeSection === key
@@ -260,45 +224,6 @@ export function ProjectSettingsTab({ projectId, initialSection, onIntakeDirtyCha
           </button>
         ))}
       </nav>
-
-      {/* Section: Board — columns (含 Gate 规范配置) + default scenes + a
-          save-as-template entry. Full template management lives in the global
-          project-blueprints settings page. */}
-      {activeSection === 'board' && (
-        <div className="space-y-6">
-          <ColumnsEditorSection projectId={projectId} />
-          <ProjectFloorCard projectId={projectId} />
-          <DefaultScenesSection projectId={projectId} canManage={isAdmin} />
-          {isAdmin && (
-            <div className="border rounded-lg p-4 flex items-start justify-between gap-4">
-              <div className="min-w-0">
-                <h3 className="text-sm font-semibold">{t('tabs.settings.templates.title')}</h3>
-                <p className="mt-1 text-xs text-muted-foreground">{t('tabs.settings.templates.hint')}</p>
-              </div>
-              <SaveAsTemplateDialog projectId={projectId} />
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Section: Intake — read-only Phase 0 preview of which sources may
-          create tasks. Kept fully independent from completion. */}
-      {activeSection === 'intake' && (
-        <IntakePolicyPanel
-          key={projectId}
-          projectId={projectId}
-          projectOwner={project?.owner}
-          onDirtyChange={(dirty) => {
-            setIntakeDirty(dirty);
-            onIntakeDirtyChange?.(dirty);
-          }}
-          onNavigateSection={(section) => setActiveSection(section as SettingsSection)}
-        />
-      )}
-
-      {/* Section: Completion — project default + named profiles. Independent of
-          intake: changing one never changes which tasks get picked up. */}
-      {activeSection === 'completion' && <CompletionPolicyPanel key={projectId} projectId={projectId} />}
 
       {/* Section: Basic info */}
       {activeSection === 'basic' && (
@@ -463,22 +388,10 @@ export function ProjectSettingsTab({ projectId, initialSection, onIntakeDirtyCha
         </div>
       )}
 
-      {/* Section: IM Bot — project-level IM channels + chat pairing (Epic #555). */}
-      {activeSection === 'imbot' && (
-        <ProjectImBotPanel projectId={projectId} />
-      )}
-
       {/* Section: Workspace cleanup — per-project auto-cleanup policy for
           completed / not-started workspaces idle past a retention window. */}
       {activeSection === 'cleanup' && (
         <ProjectCleanupPolicyCard projectId={projectId} />
-      )}
-
-      {/* Section: Labels — shared label dictionary for the project's issues. */}
-      {activeSection === 'labels' && (
-        <div className="border rounded-lg p-4">
-          <LabelsSection projectId={projectId} canManage={canManageLabels} />
-        </div>
       )}
 
       {/* Section: Danger zone — hide / delete actions migrated from the sidebar
