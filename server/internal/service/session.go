@@ -172,13 +172,11 @@ func (s *SessionService) ListForUser(ctx context.Context, userID int64, filter S
 	if len(orgIDs) == 0 {
 		orgIDs = []int64{-1}
 	}
-	params := store.ListSessionsForOwnersParams{
-		OwnerID: owners.UserID,
-		OrgIds:  orgIDs,
-	}
+	var createdByFilter int64
 	if filter.CreatorID != nil {
-		params.CreatedByFilter = *filter.CreatorID
+		createdByFilter = *filter.CreatorID
 	}
+	params := store.NewListSessionsForOwnersParams(owners.UserID, orgIDs, createdByFilter)
 	rows, err := s.q.ListSessionsForOwners(ctx, params)
 	if err != nil {
 		return nil, err

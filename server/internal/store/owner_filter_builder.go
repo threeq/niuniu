@@ -19,3 +19,18 @@ func BuildOwnerFilter(ownerType string, ownerID int64) (sql string, args []inter
 	}
 	return "owner_type = ? AND owner_id = ?", []interface{}{ownerType, ownerID}
 }
+
+// NewListSessionsForOwnersParams builds the sqlc params for
+// ListSessionsForOwners. The query binds createdByFilter three times via plain
+// `?` placeholders (Column3/Column4/Column5) so sqlc never emits a numbered
+// ?N placeholder that would collide with the dynamically expanded org_ids
+// slice. createdByFilter == 0 disables the creator filter.
+func NewListSessionsForOwnersParams(ownerID int64, orgIDs []int64, createdByFilter int64) ListSessionsForOwnersParams {
+	return ListSessionsForOwnersParams{
+		OwnerID: ownerID,
+		OrgIds:  orgIDs,
+		Column3: createdByFilter,
+		Column4: createdByFilter,
+		Column5: createdByFilter,
+	}
+}

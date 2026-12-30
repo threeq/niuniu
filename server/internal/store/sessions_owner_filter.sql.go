@@ -76,26 +76,33 @@ WHERE s.status <> 'archived'
   AND ((s.owner_type = 'user' AND s.owner_id = ?)
     OR (s.owner_type = 'org' AND s.owner_id IN (/*SLICE:org_ids*/?)))
   AND (
-        CAST(?3 AS BIGINT) = 0
-     OR s.created_by = CAST(?3 AS BIGINT)
+        CAST(? AS BIGINT) = 0
+     OR s.created_by = CAST(? AS BIGINT)
      OR (
           s.created_by IS NULL
           AND s.owner_type = 'user'
-          AND s.owner_id = CAST(?3 AS BIGINT)
+          AND s.owner_id = CAST(? AS BIGINT)
         )
   )
 ORDER BY s.created_at DESC
 `
 
 type ListSessionsForOwnersParams struct {
-	OwnerID         int64   `json:"owner_id"`
-	OrgIds          []int64 `json:"org_ids"`
-	CreatedByFilter int64   `json:"created_by_filter"`
+	OwnerID int64   `json:"owner_id"`
+	OrgIds  []int64 `json:"org_ids"`
+	Column3 int64   `json:"column_3"`
+	Column4 int64   `json:"column_4"`
+	Column5 int64   `json:"column_5"`
 }
 
 // Owner-scoped session lists (docs/architecture/session-model-unification.md).
 // Comments are pure ASCII.
+// Use plain `?` placeholders only in queries that also use sqlc.slice:
+// sqlc.arg(name) emits a numbered placeholder (?N) whose index shifts when the
+// slice expands to NULL or N elements, breaking SQLite and PostgreSQL alike
+// (PG raises SQLSTATE 42P18 on empty org_ids). See store/pgplaceholder.go.
 // Sessions accessible to the caller (personal + member orgs).
+// The three filter placeholders bind the same created_by value; 0 = no filter.
 func (q *Queries) ListSessionsForOwners(ctx context.Context, arg ListSessionsForOwnersParams) ([]Session, error) {
 	query := listSessionsForOwners
 	var queryParams []interface{}
@@ -108,7 +115,9 @@ func (q *Queries) ListSessionsForOwners(ctx context.Context, arg ListSessionsFor
 	} else {
 		query = strings.Replace(query, "/*SLICE:org_ids*/?", "NULL", 1)
 	}
-	queryParams = append(queryParams, arg.CreatedByFilter)
+	queryParams = append(queryParams, arg.Column3)
+	queryParams = append(queryParams, arg.Column4)
+	queryParams = append(queryParams, arg.Column5)
 	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
