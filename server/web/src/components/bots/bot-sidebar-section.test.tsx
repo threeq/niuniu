@@ -57,6 +57,11 @@ const dataMock = vi.hoisted(() => ({
   groupMembers: {} as Record<string, import('@/types/bot').BotGroupMember[]>,
   addMember: vi.fn(),
   removeMember: vi.fn(),
+  createGroup: vi.fn(),
+  deleteGroup: vi.fn(),
+  isError: false,
+  error: null as Error | null,
+  refetch: vi.fn(),
 }));
 
 vi.mock('@/lib/hooks/use-bots', () => {
@@ -68,7 +73,13 @@ vi.mock('@/lib/hooks/use-bots', () => {
       isLoading: false,
     }),
     useBotProjects: () => ({ data: [] }),
-    useBotGroups: () => ({ data: dataMock.groups, isLoading: false, isError: false, error: null, refetch: vi.fn() }),
+    useBotGroups: () => ({
+      data: dataMock.groups,
+      isLoading: false,
+      isError: dataMock.isError,
+      error: dataMock.error,
+      refetch: dataMock.refetch,
+    }),
     useBotGroupsForBot: (botId: number | string | undefined) => ({
       data: dataMock.botGroups[String(botId)] ?? [],
       isLoading: false,
@@ -92,9 +103,9 @@ vi.mock('@/lib/hooks/use-bots', () => {
     },
     useAddBotGroupMember: () => ({ mutateAsync: dataMock.addMember, isPending: false }),
     useRemoveBotGroupMember: () => ({ mutateAsync: dataMock.removeMember, isPending: false }),
-    useCreateBotGroup: m,
-    useUpdateBotGroup: m,
-    useDeleteBotGroup: m,
+    useCreateBotGroup: () => ({ mutateAsync: dataMock.createGroup, isPending: false }),
+    useUpdateBotGroup: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useDeleteBotGroup: () => ({ mutateAsync: dataMock.deleteGroup, isPending: false }),
     useBotGroupMembers: () => ({ data: [], isLoading: false }),
     useBotGroupMessages: () => ({ data: [], isLoading: false }),
     useSendBotGroupMessage: m,
@@ -192,6 +203,11 @@ describe('BotSidebarSection', () => {
     dataMock.groups = [];
     dataMock.botGroups = {};
     dataMock.groupMembers = {};
+    dataMock.isError = false;
+    dataMock.error = null;
+    dataMock.refetch.mockResolvedValue({ data: dataMock.groups });
+    dataMock.createGroup.mockResolvedValue(makeGroup(7, '新讨论组'));
+    dataMock.deleteGroup.mockResolvedValue(undefined);
     // Active bot 1 is expanded by default so existing task-list assertions
     // exercise the expanded group.
     routerMock.pathname = '/bots/1';
@@ -677,27 +693,174 @@ describe('BotSidebarSection', () => {
     expect(screen.getByRole('heading', { name: '创建 Bot' })).toBeInTheDocument();
   });
 
-  it('opens the create-session dialog from the new bot button', async () => {
+  it('opens the create menu with new bot and new discussion group actions', async () => {
     const BotSidebarSection = await importSection();
     renderSection(<BotSidebarSection />);
-    fireEvent.click(screen.getByRole('button', { name: '新建 Bot' }));
-    expect(screen.getByRole('heading', { name: '创建 Bot' })).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('bot-sidebar-create-menu-trigger'));
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: '新建 Bot' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: '新建讨论组' })).toBeInTheDocument();
+
+    await user.click(within(menu).getByRole('menuitem', { name: '新建 Bot' }));
+    expect(await screen.findByRole('heading', { name: '创建 Bot' })).toBeInTheDocument();
   });
 
-  it('shows a discussion-group badge on bots that belong to groups', async () => {
-    dataMock.groups = [
-      makeGroup(1, '运营组'),
-      makeGroup(2, '客服组'),
-    ];
+  it('creates a discussion group from the create menu and navigates to its chat page', async () => {
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('bot-sidebar-create-menu-trigger'));
+    await user.click(await screen.findByRole('menuitem', { name: '新建讨论组' }));
+    expect(await screen.findByRole('heading', { name: '新建 Bot 讨论组' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '新讨论组' } });
+    fireEvent.change(screen.getByLabelText('描述'), { target: { value: '协作说明' } });
+    fireEvent.click(screen.getByTestId('save-group-button'));
+    await waitFor(() =>
+      expect(dataMock.createGroup).toHaveBeenCalledWith({
+        name: '新讨论组',
+        description: '协作说明',
+        owner: undefined,
+      }),
+    );
+    await waitFor(() =>
+      expect(routerMock.navigate).toHaveBeenCalledWith({
+        to: '/bot-groups/$groupId',
+        params: { groupId: '7' },
+      }),
+    );
+  });
+
+  it('does not show a discussion-group badge on bot rows', async () => {
+    dataMock.groups = [makeGroup(1, '运营组'), makeGroup(2, '客服组')];
     dataMock.groupMembers = {
       '1': [makeGroupMember(1, 1)],
       '2': [makeGroupMember(2, 1), makeGroupMember(3, 2, 2)],
     };
     const BotSidebarSection = await importSection();
     renderSection(<BotSidebarSection />);
-    expect(screen.getByTestId('bot-groups-badge-1')).toHaveTextContent('2');
-    expect(screen.getByTestId('bot-groups-badge-2')).toHaveTextContent('1');
-    expect(screen.getByTestId('bot-groups-badge-1')).toHaveAttribute('title', '运营组, 客服组');
+    expect(screen.queryByTestId('bot-groups-badge-1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bot-groups-badge-2')).not.toBeInTheDocument();
+    const bot1 = screen.getByTestId('bot-item-1');
+    expect(within(bot1).queryByText('2')).not.toBeInTheDocument();
+  });
+
+  it('renders discussion groups as sibling conversation rows with member avatars and bot counts', async () => {
+    dataMock.groups = [
+      makeGroup(1, '运营组', { member_count: 2 }),
+      makeGroup(2, '客服组', { member_count: 1 }),
+    ];
+    dataMock.groupMembers = {
+      '1': [makeGroupMember(1, 1, 1), makeGroupMember(2, 1, 2)],
+      '2': [makeGroupMember(3, 2, 2)],
+    };
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+
+    const rows = screen.getByTestId('bot-group-rows');
+    expect(rows).toBeInTheDocument();
+    const item = screen.getByTestId('group-sidebar-item-1');
+    expect(within(rows).getByText('运营组')).toBeInTheDocument();
+    expect(within(item).getByTestId('group-member-count-1')).toHaveTextContent('2 个 Bot');
+    expect(item).toHaveAttribute('href', '/bot-groups/1');
+    expect(item).toHaveAttribute('title', '运营组 · 运营助手, 客服 Bot');
+    expect(item.textContent).not.toContain('个成员');
+    expect(screen.getByTestId('group-sidebar-item-2')).toHaveTextContent('1 个 Bot');
+    expect(screen.getByTestId('group-sidebar-item-2')).toHaveAttribute('href', '/bot-groups/2');
+  });
+
+  it('highlights the active discussion group row when on its chat page', async () => {
+    dataMock.groups = [makeGroup(1, '运营组'), makeGroup(2, '客服组')];
+    routerMock.pathname = '/bot-groups/1';
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+
+    const activeRow = screen.getByTestId('group-row-1');
+    expect(activeRow.className).toContain('bg-brand-soft');
+    expect(activeRow).toHaveAttribute('data-active', 'true');
+    expect(screen.getByTestId('group-row-accent-1')).toBeInTheDocument();
+    expect(screen.getByTestId('group-sidebar-item-1')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByTestId('group-sidebar-item-1').className).not.toContain('font-medium');
+    const inactiveRow = screen.getByTestId('group-row-2');
+    expect(inactiveRow.className).not.toContain('bg-brand-soft');
+    expect(screen.getByTestId('group-sidebar-item-2')).not.toHaveAttribute('aria-current');
+  });
+
+  it('opens the hover menu to manage, edit, and delete a discussion group', async () => {
+    dataMock.groups = [makeGroup(1, '运营组', { member_count: 2 })];
+    dataMock.groupMembers = { '1': [makeGroupMember(1, 1, 1)] };
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+    const user = userEvent.setup();
+
+    const actions = screen.getByTestId('group-row-actions-1');
+    expect(actions.className).toContain('opacity-0');
+    expect(actions.className).toContain('group-hover/grouprow:opacity-100');
+
+    await user.click(screen.getByTestId('group-menu-1'));
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: '管理成员' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: '编辑' })).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: '删除' })).toBeInTheDocument();
+
+    await user.click(within(menu).getByRole('menuitem', { name: '管理成员' }));
+    expect(routerMock.navigate).toHaveBeenCalledWith({
+      to: '/bot-groups/$groupId',
+      params: { groupId: '1' },
+    });
+
+    await user.click(screen.getByTestId('group-menu-1'));
+    await user.click(await screen.findByRole('menuitem', { name: '编辑' }));
+    expect(await screen.findByRole('heading', { name: '编辑 Bot 讨论组' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '取消' }));
+
+    await user.click(screen.getByTestId('group-menu-1'));
+    await user.click(await screen.findByRole('menuitem', { name: '删除' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('确认删除讨论组「运营组」？');
+    await user.click(screen.getByTestId('confirm-delete-group-button'));
+    await waitFor(() =>
+      expect(dataMock.deleteGroup).toHaveBeenCalledWith({ groupId: 1, owner: 'user:1' }),
+    );
+  });
+
+  it('does not render an empty discussion-group block when there are no groups', async () => {
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+    expect(screen.queryByTestId('bot-group-rows')).not.toBeInTheDocument();
+    expect(screen.queryByText('还没有 Bot 讨论组')).not.toBeInTheDocument();
+  });
+
+  it('filters discussion group rows by search but keeps them visible under a group filter', async () => {
+    dataMock.groups = [makeGroup(1, '运营组'), makeGroup(2, '客服组')];
+    dataMock.groupMembers = {
+      '1': [makeGroupMember(1, 1, 1)],
+      '2': [makeGroupMember(2, 2, 2)],
+    };
+    const BotSidebarSection = await importSection();
+    const { unmount } = renderSection(<BotSidebarSection search="客服" />);
+    expect(screen.getByTestId('group-sidebar-item-2')).toBeInTheDocument();
+    expect(screen.queryByTestId('group-sidebar-item-1')).not.toBeInTheDocument();
+    unmount();
+
+    renderSection(<BotSidebarSection />);
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('bot-group-filter-trigger'));
+    await user.click(await screen.findByTestId('bot-group-filter-item-1'));
+    expect(screen.queryByTestId('bot-item-2')).not.toBeInTheDocument();
+    expect(screen.getByTestId('group-sidebar-item-1')).toBeInTheDocument();
+    expect(screen.getByTestId('group-sidebar-item-2')).toBeInTheDocument();
+  });
+
+  it('shows a compact error with retry when discussion groups fail to load', async () => {
+    dataMock.isError = true;
+    dataMock.error = new Error('boom');
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+    expect(screen.getByTestId('bot-group-rows-error')).toHaveTextContent('加载讨论组失败');
+    fireEvent.click(screen.getByRole('button', { name: '重试' }));
+    expect(dataMock.refetch).toHaveBeenCalled();
   });
 
   it('filters bots by discussion group and clears the filter', async () => {
@@ -772,7 +935,7 @@ describe('BotSidebarSection', () => {
   });
 });
 
-function makeGroup(id: number, name: string) {
+function makeGroup(id: number, name: string, overrides: Partial<import('@/types/bot').BotGroup> = {}) {
   return {
     id,
     owner_type: 'user',
@@ -783,6 +946,7 @@ function makeGroup(id: number, name: string) {
     settings: {},
     created_by: null,
     member_count: 1,
+    ...overrides,
     created_at: '2026-12-20T00:00:00Z',
     updated_at: '2026-12-20T00:00:00Z',
   };

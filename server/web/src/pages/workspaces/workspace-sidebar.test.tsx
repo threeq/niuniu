@@ -349,6 +349,13 @@ describe('WorkspaceSidebar', () => {
     expect(screen.queryByTitle('新建会话')).not.toBeInTheDocument();
   });
 
+  it('does not render a standalone discussion-groups section at the sidebar bottom', async () => {
+    const WorkspaceSidebar = await importSidebar();
+    renderWithProviders(<WorkspaceSidebar />);
+    expect(screen.queryByTestId('bot-group-sidebar-section')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '讨论组' })).not.toBeInTheDocument();
+  });
+
   it('shows no-match state when search yields zero workspaces', async () => {
     const WorkspaceSidebar = await importSidebar();
     renderWithProviders(<WorkspaceSidebar />);

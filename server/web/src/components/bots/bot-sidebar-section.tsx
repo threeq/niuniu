@@ -19,14 +19,28 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Terminal,
+  Trash2,
+  Users,
   X,
   XCircle,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -36,7 +50,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { useBotGroupMembership, useBotGroups, useBotTasks, useBots } from '@/lib/hooks/use-bots';
+import {
+  useBotGroupMembership,
+  useBotGroups,
+  useBotTasks,
+  useBots,
+  useDeleteBotGroup,
+} from '@/lib/hooks/use-bots';
 import { groupByOwner } from '@/lib/owner-group';
 import { OwnerGroupSection } from '@/components/shared/owner-group-section';
 import { useAuthStore } from '@/stores/auth-store';
@@ -52,9 +72,15 @@ import {
 } from '@/lib/bot-utils';
 import { BotAvatar } from './bot-badge';
 import { BotFormDialog } from './bot-form-dialog';
+import { BotGroupDialog } from './bot-group-dialog';
 import { BotGroupsDialog } from './bot-groups-dialog';
 import { CreateBotTaskDialog } from './create-bot-task-dialog';
 import type { Bot, BotGroup, BotTaskType } from '@/types/bot';
+
+function errorText(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message;
+  return String(err);
+}
 
 interface BotTaskFilterState {
   typeFilter: BotTaskTypeFilter;
@@ -129,9 +155,11 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { data: bots, isLoading } = useBots();
-  const { data: allGroupsData } = useBotGroups();
+  const groupsQuery = useBotGroups();
+  const allGroupsData = groupsQuery.data;
   const allGroups = useMemo(() => allGroupsData ?? [], [allGroupsData]);
   const membership = useBotGroupMembership(allGroupsData);
+  const deleteGroup = useDeleteBotGroup();
   const currentUserId = useAuthStore((s) => s.user?.id ?? 0);
   const myOrgs = useOrgStore((s) => s.myOrgs);
   const [sectionCollapsed, setSectionCollapsed] = useState(false);
@@ -139,6 +167,9 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
   const [createOpen, setCreateOpen] = useState(false);
   const [editBot, setEditBot] = useState<Bot | null>(null);
   const [groupsBot, setGroupsBot] = useState<Bot | null>(null);
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [editGroup, setEditGroup] = useState<BotGroup | null>(null);
+  const [deleteGroupTarget, setDeleteGroupTarget] = useState<BotGroup | null>(null);
   const [selectedGroupIds, setSelectedGroupIds] = useState<number[]>([]);
   const [createTaskState, setCreateTaskState] = useState<{ bot: Bot; type: BotTaskType } | null>(null);
 
@@ -147,11 +178,35 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
     return m ? m[1] : null;
   }, [pathname]);
 
+  const activeGroupId = useMemo(() => {
+    const m = pathname.match(/^\/bot-groups\/(\d+)/);
+    return m ? m[1] : null;
+  }, [pathname]);
+
   const groupsById = useMemo(() => new Map(allGroups.map((g) => [g.id, g])), [allGroups]);
-  const groupsForBot = (botId: number): BotGroup[] =>
-    (membership.groupIdsByBot.get(botId) ?? [])
-      .map((id) => groupsById.get(id))
-      .filter((g): g is BotGroup => !!g);
+  const botsById = useMemo(() => new Map((bots ?? []).map((b) => [b.id, b])), [bots]);
+  const membersForGroup = (groupId: number): Bot[] =>
+    (membership.botIdsByGroup.get(groupId) ?? [])
+      .map((id) => botsById.get(id))
+      .filter((b): b is Bot => !!b);
+
+  const handleDeleteGroup = async () => {
+    if (!deleteGroupTarget) return;
+    const target = deleteGroupTarget;
+    try {
+      await deleteGroup.mutateAsync({
+        groupId: target.id,
+        owner: `${target.owner_type}:${target.owner_id}`,
+      });
+      toast.success(t('groups.deleteSuccess'));
+      setDeleteGroupTarget(null);
+      if (activeGroupId === String(target.id)) {
+        void navigate({ to: '/workspaces' });
+      }
+    } catch (err) {
+      toast.error(t('groups.actionFailed', { detail: errorText(err) }));
+    }
+  };
 
   // Ignore filter selections for groups that no longer exist (e.g. deleted elsewhere).
   const activeGroupIds = useMemo(
@@ -185,6 +240,17 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
           (bot.description ?? '').toLowerCase().includes(query),
       )
     : groupFilteredList;
+
+  // Discussion groups render as sibling conversation rows. Search filters them
+  // by name/description; the bot group filter only narrows the Bot list so the
+  // group rows stay reachable for navigation and management.
+  const visibleGroups = query
+    ? allGroups.filter(
+        (group) =>
+          group.name.toLowerCase().includes(query) ||
+          (group.description ?? '').toLowerCase().includes(query),
+      )
+    : allGroups;
 
   const ownerGroups = useMemo(() => {
     if (myOrgs.length === 0) return null;
@@ -291,17 +357,39 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="h-6 w-6 shrink-0"
-            aria-label={t('sidebar.newBot')}
-            title={t('sidebar.newBot')}
-            onClick={() => setCreateOpen(true)}
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6 shrink-0"
+                aria-label={t('sidebar.createMenu')}
+                title={t('sidebar.createMenu')}
+                data-testid="bot-sidebar-create-menu-trigger"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-40 p-1">
+              <DropdownMenuItem
+                className="gap-2 py-1 text-xs"
+                onSelect={() => setCreateOpen(true)}
+                data-testid="bot-sidebar-new-bot"
+              >
+                <BotIcon className="h-3 w-3" aria-hidden="true" />
+                {t('sidebar.newBot')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="gap-2 py-1 text-xs"
+                onSelect={() => setCreateGroupOpen(true)}
+                data-testid="bot-sidebar-new-group"
+              >
+                <MessagesSquare className="h-3 w-3" aria-hidden="true" />
+                {t('groups.newDiscussionGroup')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -383,7 +471,6 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
                       onToggle={() => toggleBot(bot.id)}
                       onEdit={() => setEditBot(bot)}
                       onNewTask={(type) => setCreateTaskState({ bot, type })}
-                      groups={groupsForBot(bot.id)}
                       onManageGroups={() => setGroupsBot(bot)}
                     />
                   ))}
@@ -402,10 +489,54 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
                 onToggle={() => toggleBot(bot.id)}
                 onEdit={() => setEditBot(bot)}
                 onNewTask={(type) => setCreateTaskState({ bot, type })}
-                groups={groupsForBot(bot.id)}
                 onManageGroups={() => setGroupsBot(bot)}
               />
             ))
+          )}
+          {groupsQuery.isError && (
+            <div
+              className="flex flex-col items-start gap-1 px-1 py-1.5"
+              role="alert"
+              data-testid="bot-group-rows-error"
+            >
+              <p className="text-[11px] text-destructive-text">
+                {t('groups.loadFailed')}: {errorText(groupsQuery.error)}
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-6 gap-1 px-2 text-[11px]"
+                onClick={() => void groupsQuery.refetch()}
+              >
+                <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                {t('groups.retry')}
+              </Button>
+            </div>
+          )}
+          {visibleGroups.length > 0 && (
+            <div
+              className="flex flex-col gap-0.5"
+              data-testid="bot-group-rows"
+              aria-label={t('groups.sidebarTitle')}
+            >
+              {visibleGroups.map((group) => (
+                <BotGroupSidebarRow
+                  key={group.id}
+                  group={group}
+                  active={activeGroupId === String(group.id)}
+                  members={membersForGroup(group.id)}
+                  onManage={() =>
+                    void navigate({
+                      to: '/bot-groups/$groupId',
+                      params: { groupId: String(group.id) },
+                    })
+                  }
+                  onEdit={() => setEditGroup(group)}
+                  onDelete={() => setDeleteGroupTarget(group)}
+                />
+              ))}
+            </div>
           )}
         </div>
       )}
@@ -428,6 +559,53 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
           if (!open) setGroupsBot(null);
         }}
       />
+      <BotGroupDialog
+        open={createGroupOpen}
+        onOpenChange={setCreateGroupOpen}
+        onSaved={(group) =>
+          navigate({ to: '/bot-groups/$groupId', params: { groupId: String(group.id) } })
+        }
+      />
+      <BotGroupDialog
+        open={!!editGroup}
+        onOpenChange={(open) => {
+          if (!open) setEditGroup(null);
+        }}
+        group={editGroup}
+      />
+      <AlertDialog
+        open={!!deleteGroupTarget}
+        onOpenChange={(open) => {
+          if (!open && !deleteGroup.isPending) setDeleteGroupTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('groups.delete')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteGroupTarget
+                ? t('groups.deleteConfirm', { name: deleteGroupTarget.name })
+                : ''}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteGroup.isPending}>
+              {t('groups.cancel')}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteGroup.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleDeleteGroup();
+              }}
+              data-testid="confirm-delete-group-button"
+            >
+              {t('groups.deleteConfirmButton')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {createTaskState && (
         <CreateBotTaskDialog
           open={!!createTaskState}
@@ -445,6 +623,133 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
         />
       )}
     </section>
+  );
+}
+
+interface BotGroupSidebarRowProps {
+  group: BotGroup;
+  active: boolean;
+  members: Bot[];
+  onManage: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}
+
+function BotGroupSidebarRow({
+  group,
+  active,
+  members,
+  onManage,
+  onEdit,
+  onDelete,
+}: BotGroupSidebarRowProps) {
+  const { t } = useTranslation('bots');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const memberNames = members.map((bot) => bot.name).join(', ');
+  const title = memberNames ? `${group.name} · ${memberNames}` : group.description || group.name;
+
+  return (
+    <div
+      className={cn(
+        'group/grouprow relative flex items-center gap-1 rounded-md px-1 py-1 transition-colors',
+        active ? 'bg-brand-soft hover:bg-brand-soft' : 'hover:bg-accent',
+      )}
+      data-testid={`group-row-${group.id}`}
+      data-active={active ? 'true' : undefined}
+    >
+      {active && (
+        <span
+          className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-brand"
+          aria-hidden="true"
+          data-testid={`group-row-accent-${group.id}`}
+        />
+      )}
+      <Link
+        to="/bot-groups/$groupId"
+        params={{ groupId: String(group.id) }}
+        aria-current={active ? 'page' : undefined}
+        data-active={active ? 'true' : undefined}
+        data-testid={`group-sidebar-item-${group.id}`}
+        title={title}
+        className="flex min-w-0 flex-1 items-center gap-1.5"
+      >
+        {members.length > 0 ? (
+          <span className="inline-flex shrink-0 -space-x-1">
+            {members.slice(0, 2).map((bot) => (
+              <BotAvatar key={bot.id} bot={bot} className="ring-1 ring-warm-surface" />
+            ))}
+          </span>
+        ) : (
+          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-warm-muted text-muted-foreground">
+            <MessagesSquare className="h-3 w-3" aria-hidden="true" />
+          </span>
+        )}
+        <span
+          className={cn(
+            'min-w-0 flex-1 truncate text-sm font-medium',
+            active ? 'text-brand' : 'text-foreground',
+          )}
+        >
+          {group.name}
+        </span>
+        <span
+          className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground"
+          data-testid={`group-member-count-${group.id}`}
+        >
+          {t('groups.botCount', { count: group.member_count })}
+        </span>
+      </Link>
+      <div
+        className={cn(
+          'flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/grouprow:opacity-100 group-focus-within/grouprow:opacity-100',
+          menuOpen && 'opacity-100',
+        )}
+        data-testid={`group-row-actions-${group.id}`}
+      >
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={t('groups.groupMenu')}
+              title={t('groups.groupMenu')}
+              className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
+              data-testid={`group-menu-${group.id}`}
+            >
+              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-40 p-1">
+            <DropdownMenuItem
+              className="gap-2 py-1 text-xs"
+              onSelect={onManage}
+              data-testid={`group-menu-manage-${group.id}`}
+            >
+              <Users className="h-3 w-3" aria-hidden="true" />
+              {t('groups.manageMembers')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="gap-2 py-1 text-xs"
+              onSelect={onEdit}
+              data-testid={`group-menu-edit-${group.id}`}
+            >
+              <Pencil className="h-3 w-3" aria-hidden="true" />
+              {t('groups.edit')}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className="gap-2 py-1 text-xs text-destructive-text"
+              onSelect={onDelete}
+              data-testid={`group-menu-delete-${group.id}`}
+            >
+              <Trash2 className="h-3 w-3" aria-hidden="true" />
+              {t('groups.delete')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </div>
   );
 }
 
@@ -536,7 +841,6 @@ interface BotSidebarItemProps {
   activeBotId: string | null;
   currentPathname: string;
   search: string;
-  groups: BotGroup[];
   onToggle: () => void;
   onEdit: () => void;
   onManageGroups: () => void;
@@ -549,7 +853,6 @@ function BotSidebarItem({
   activeBotId,
   currentPathname,
   search,
-  groups,
   onToggle,
   onEdit,
   onManageGroups,
@@ -691,25 +994,13 @@ function BotSidebarItem({
           title={bot.name}
           aria-current={isBotActive ? 'true' : undefined}
         >
-          <span className="flex items-center gap-1">
-            <span
-              className={cn(
-                'min-w-0 flex-1 truncate text-sm font-medium',
-                isBotActive ? 'text-brand' : 'text-foreground',
-              )}
-            >
-              {bot.name}
-            </span>
-            {groups.length > 0 && (
-              <span
-                className="inline-flex shrink-0 items-center gap-0.5 rounded bg-brand-soft px-1 py-px text-[10px] font-medium leading-none text-brand"
-                title={groups.map((g) => g.name).join(', ')}
-                data-testid={`bot-groups-badge-${bot.id}`}
-              >
-                <MessagesSquare className="h-2.5 w-2.5" aria-hidden="true" />
-                <span className="tabular-nums">{groups.length}</span>
-              </span>
+          <span
+            className={cn(
+              'block truncate text-sm font-medium',
+              isBotActive ? 'text-brand' : 'text-foreground',
             )}
+          >
+            {bot.name}
           </span>
           {subtitle && (
             <span className="block truncate text-[11px] text-muted-foreground">{subtitle}</span>
