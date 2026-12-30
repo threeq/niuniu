@@ -33,7 +33,9 @@
       "yesterday": "昨天",
       "days": "{{count}} 天前",
       "months": "{{count}} 個月前"
-    }
+    },
+    "showMoreTasks": "顯示更多（剩餘 {{count}} 個）",
+    "showFewerTasks": "收起任務"
   },
   "status": {
     "bot": {
