@@ -398,17 +398,6 @@ export function WorkspaceSidebar() {
       <div className="flex h-10 shrink-0 items-center justify-between px-3 border-b">
         <span className="text-sm font-semibold text-foreground">{t('sidebar.title')}</span>
         <div className="flex items-center gap-1 text-muted-foreground">
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setNewWsOpen(true)}
-            className="h-7 shrink-0 gap-1 px-2 text-xs"
-            aria-label={t('sidebar.newWorkspace')}
-            title={t('sidebar.newWorkspace')}
-          >
-            <Plus className="w-3.5 h-3.5" aria-hidden />
-            {t('sidebar.newShort')}
-          </Button>
           <button
             type="button"
             onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}

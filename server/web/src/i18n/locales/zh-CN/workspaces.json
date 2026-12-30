@@ -158,7 +158,8 @@
       "handle": "拖动调整侧边栏宽度"
     },
     "startHint": "会话就是一次任务的执行过程。选择项目、描述目标即可开始。",
-    "newShort": "新建"
+    "newShort": "新建",
+    "botsEntry": "Bot 入口"
   },
   "workspace": {
     "scope": {

@@ -158,7 +158,8 @@
       "handle": "拖動調整側邊欄寬度"
     },
     "startHint": "會話就是一次任務的執行過程。選擇專案、描述目標即可開始。",
-    "newShort": "新建"
+    "newShort": "新建",
+    "botsEntry": "Bot 入口"
   },
   "workspace": {
     "scope": {

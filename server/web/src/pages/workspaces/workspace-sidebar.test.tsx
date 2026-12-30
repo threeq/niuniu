@@ -341,6 +341,14 @@ describe('WorkspaceSidebar', () => {
     expect(screen.queryByTestId('project-chip-row')).not.toBeInTheDocument();
   });
 
+  it('does not render a standalone new-session button in the sidebar header', async () => {
+    const WorkspaceSidebar = await importSidebar();
+    renderWithProviders(<WorkspaceSidebar />);
+    expect(screen.queryByRole('button', { name: '新建会话' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '新建' })).not.toBeInTheDocument();
+    expect(screen.queryByTitle('新建会话')).not.toBeInTheDocument();
+  });
+
   it('shows no-match state when search yields zero workspaces', async () => {
     const WorkspaceSidebar = await importSidebar();
     renderWithProviders(<WorkspaceSidebar />);

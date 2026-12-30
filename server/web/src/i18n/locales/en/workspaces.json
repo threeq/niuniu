@@ -158,7 +158,8 @@
       "handle": "Drag to resize sidebar"
     },
     "startHint": "A session is one task in progress. Pick a project, describe the goal, and start.",
-    "newShort": "New"
+    "newShort": "New",
+    "botsEntry": "Bots"
   },
   "workspace": {
     "scope": {
