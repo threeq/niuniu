@@ -43,7 +43,6 @@ const IntakeSecretPage = lazyNamed(() => import('./pages/intake-secret'), 'Intak
 const WorkspacePage = lazyNamed(() => import('./pages/workspaces/workspace-page'), 'WorkspacePage');
 const WorkspacesOverview = lazyNamed(() => import('./pages/workspaces/workspaces-overview'), 'WorkspacesOverview');
 const WorkspaceSidebar = lazyNamed(() => import('./pages/workspaces/workspace-sidebar'), 'WorkspaceSidebar');
-const ProjectKanbanPage = lazyNamed(() => import('./pages/projects/project-kanban-page'), 'ProjectKanbanPage');
 const ProjectLayout = lazyNamed(() => import('./pages/projects/project-layout'), 'ProjectLayout');
 const RepositoryListPage = lazyNamed(() => import('./pages/repositories/repository-list-page'), 'RepositoryListPage');
 const RepositoryDetailPage = lazyNamed(() => import('./pages/repositories'), 'RepositoryDetailPage');
@@ -207,8 +206,8 @@ const projectsLayoutRoute = createRoute({
 const projectDetailRoute = createRoute({
   getParentRoute: () => projectsLayoutRoute,
   path: '/$id',
-  // Deep-link support: ?tab=settings&section=board opens a project straight at a
-  // settings sub-section. Used by the 工程规范 page to link at the 底线 editor.
+  // Deep-link support: ?tab=memory opens the memory tab; legacy settings
+  // section links fall back to a valid section inside ProjectSettingsTab.
   // Both keys stay optional so existing links to /projects/$id need no search prop.
   validateSearch: (search: Record<string, unknown>): { tab?: string; section?: string } => {
     const out: { tab?: string; section?: string } = {};
@@ -216,10 +215,9 @@ const projectDetailRoute = createRoute({
     if (typeof search.section === 'string') out.section = search.section;
     return out;
   },
-  component: () => {
-    const { id } = projectDetailRoute.useParams();
-    return <ProjectKanbanPage projectId={id} />;
-  },
+  // ProjectLayout renders ProjectDetailPage itself (it does not render an
+  // Outlet), so the child route component stays empty.
+  component: () => null,
 });
 
 const botMainRoute = createRoute({

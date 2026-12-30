@@ -8,26 +8,16 @@
   "detail": {
     "notFound": "Project not found",
     "tabs": {
-      "kanban": "Kanban",
-      "learnings": "Learnings",
       "memory": "Memory",
-      "settings": "Settings"
+      "settings": "Resources & Config"
     },
     "newProject": "New project",
     "showHidden": "Show archived projects",
     "hideHidden": "Hide archived projects",
-    "completion": "Done {{done}}/{{total}}",
     "menu": {
       "show": "Show project",
       "hide": "Hide project",
       "delete": "Delete project"
-    },
-    "stats": {
-      "notStarted": "Not started",
-      "inProgress": "In progress",
-      "wsAttention": "Attention",
-      "wsNeedsReview": "Needs review",
-      "wsRunning": "Running"
     }
   },
   "kanban": {
@@ -487,16 +477,12 @@
   },
   "newProject": {
     "title": "New project",
-    "description": "Create a new project kanban",
+    "description": "Create a new project",
     "nameLabel": "Project name",
     "descriptionLabel": "Project description",
     "namePlaceholder": "Enter project name",
     "descriptionPlaceholder": "Enter project description (optional)",
-    "templateLabel": "Project template",
     "defaultAgentLabel": "Default agent",
-    "templateNone": "Default (no template)",
-    "templatePlaceholder": "Select a template",
-    "templateBuiltin": "builtin",
     "cancel": "Cancel",
     "create": "Create",
     "creating": "Creating...",
@@ -613,7 +599,7 @@
       }
     },
     "settings": {
-      "title": "Project settings",
+      "title": "Resources & Config",
       "loading": "Loading...",
       "basicInfo": "Basic info",
       "projectName": "Project name",
@@ -646,13 +632,7 @@
       "sections": {
         "basic": "Basic info",
         "repos": "Repositories",
-        "labels": "Labels",
-        "board": "Board",
-        "intake": "Intake",
-        "completion": "Completion",
         "externalSources": "External sources",
-        "memory": "Memory",
-        "imbot": "IM bot",
         "cleanup": "Session cleanup",
         "danger": "Danger zone"
       },

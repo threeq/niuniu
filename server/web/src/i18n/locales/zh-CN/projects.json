@@ -8,26 +8,16 @@
   "detail": {
     "notFound": "项目不存在",
     "tabs": {
-      "kanban": "看板",
-      "learnings": "经验库",
       "memory": "记忆",
-      "settings": "设置"
+      "settings": "资源与配置"
     },
     "newProject": "新建项目",
     "showHidden": "显示已归档项目",
     "hideHidden": "隐藏已归档项目",
-    "completion": "完成 {{done}}/{{total}}",
     "menu": {
       "show": "显示项目",
       "hide": "隐藏项目",
       "delete": "删除项目"
-    },
-    "stats": {
-      "notStarted": "未开始",
-      "inProgress": "进行中",
-      "wsAttention": "关注",
-      "wsNeedsReview": "待审",
-      "wsRunning": "运行"
     }
   },
   "kanban": {
@@ -487,16 +477,12 @@
   },
   "newProject": {
     "title": "新建项目",
-    "description": "创建一个新的项目管理看板",
+    "description": "创建一个新的项目",
     "nameLabel": "项目名称",
     "descriptionLabel": "项目描述",
     "namePlaceholder": "输入项目名称",
     "descriptionPlaceholder": "输入项目描述（可选）",
-    "templateLabel": "项目模板",
     "defaultAgentLabel": "默认 Agent",
-    "templateNone": "默认（不使用模板）",
-    "templatePlaceholder": "请选择一个模板",
-    "templateBuiltin": "内置",
     "cancel": "取消",
     "create": "创建",
     "creating": "创建中...",
@@ -613,7 +599,7 @@
       }
     },
     "settings": {
-      "title": "项目设置",
+      "title": "资源与配置",
       "loading": "加载中...",
       "basicInfo": "基本信息",
       "projectName": "项目名称",
@@ -646,13 +632,7 @@
       "sections": {
         "basic": "基本信息",
         "repos": "仓库",
-        "labels": "标签",
-        "board": "看板",
-        "intake": "任务来源",
-        "completion": "自动完成",
         "externalSources": "外部源",
-        "memory": "记忆",
-        "imbot": "IM 机器人",
         "cleanup": "会话清理",
         "danger": "危险操作"
       },

@@ -22,10 +22,6 @@ function withQuery(ui: React.ReactNode) {
   return <QueryClientProvider client={qc}>{ui}</QueryClientProvider>;
 }
 
-const blueprints = [
-  { id: 5, name: '默认模板', description: '', owner: null, source: 'builtin', slug: 'default', is_builtin: true, column_count: 3, scene_count: 0, created_at: '' },
-] as any;
-
 const existingRepos = [
   { id: 10, name: 'alpha', path: '/repos/alpha', default_branch: 'develop' },
 ] as any;
@@ -39,8 +35,6 @@ function mockApiFetch(options: {
   const mock = vi.mocked(apiModule.apiFetch);
   mock.mockReset();
   mock.mockImplementation(async (endpoint: string, init?: any) => {
-    if (endpoint.startsWith('/project-blueprints/default')) return { blueprint_id: 5 } as any;
-    if (endpoint.startsWith('/project-blueprints')) return blueprints;
     if (endpoint === '/projects') {
       const body = init?.body ? JSON.parse(String(init.body)) : {};
       if (options.projectPost) return options.projectPost(body) as any;
@@ -79,7 +73,6 @@ describe('NewProjectDialog repositories', () => {
   async function fillName(user: ReturnType<typeof userEvent.setup>, name: string) {
     const nameInput = await screen.findByLabelText(/^项目名称/);
     await user.type(nameInput, name);
-    // Wait for the default blueprint to be auto-selected so submit enables.
     await waitFor(() => expect(screen.getByRole('button', { name: '创建' })).toBeEnabled());
   }
 
@@ -88,6 +81,10 @@ describe('NewProjectDialog repositories', () => {
     const onCreated = vi.fn();
     render(withQuery(<NewProjectDialog open={true} onOpenChange={onOpenChange} onCreated={onCreated} />));
     const user = userEvent.setup();
+
+    // Board/template selection is gone — only base project info is exposed.
+    expect(screen.queryByLabelText(/项目模板/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /模板/ })).not.toBeInTheDocument();
 
     await fillName(user, '新项目');
     await user.click(await screen.findByRole('checkbox', { name: 'alpha' }));
@@ -105,9 +102,9 @@ describe('NewProjectDialog repositories', () => {
     const projectBody = JSON.parse(String(projectCall![1]?.body));
     expect(projectBody).toMatchObject({
       name: '新项目',
-      blueprint_id: 5,
       owner: { type: 'user', id: 1 },
     });
+    expect(projectBody.blueprint_id).toBeUndefined();
 
     const bindBodies = fetchMock.mock.calls
       .filter(([endpoint]) => endpoint === '/projects/11/repositories')
