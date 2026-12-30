@@ -35,7 +35,8 @@
       "months": "{{count}} 個月前"
     },
     "showMoreTasks": "顯示更多（剩餘 {{count}} 個）",
-    "showFewerTasks": "收起任務"
+    "showFewerTasks": "收起任務",
+    "createMenu": "新增 Bot 或討論組"
   },
   "status": {
     "bot": {
@@ -1410,7 +1411,11 @@
     "backToConversations": "返回會話",
     "groupNotFound": "討論組不存在或已被刪除。",
     "mentionBot": "傳送給 {{name}}",
-    "quickMentionLabel": "@ 指定："
+    "quickMentionLabel": "@ 指定：",
+    "newDiscussionGroup": "新增討論組",
+    "botCount": "{{count}} 個 Bot",
+    "manageMembers": "管理成員",
+    "groupMenu": "討論組操作"
   },
   "messages": {
     "loading": "正在載入訊息…",

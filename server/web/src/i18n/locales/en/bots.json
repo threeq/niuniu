@@ -35,7 +35,8 @@
       "months": "{{count}}mo ago"
     },
     "showMoreTasks": "Show more ({{count}} left)",
-    "showFewerTasks": "Show fewer tasks"
+    "showFewerTasks": "Show fewer tasks",
+    "createMenu": "New bot or discussion group"
   },
   "status": {
     "bot": {
@@ -1410,7 +1411,11 @@
     "backToConversations": "Back to conversations",
     "groupNotFound": "Discussion group not found or has been deleted.",
     "mentionBot": "Send to {{name}}",
-    "quickMentionLabel": "@ mention:"
+    "quickMentionLabel": "@ mention:",
+    "newDiscussionGroup": "New discussion group",
+    "botCount": "{{count}} Bots",
+    "manageMembers": "Manage members",
+    "groupMenu": "Discussion group actions"
   },
   "messages": {
     "loading": "Loading messages...",
