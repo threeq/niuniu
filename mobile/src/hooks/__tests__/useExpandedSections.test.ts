@@ -1,13 +1,13 @@
 import { renderHook, act } from '@testing-library/react-native';
 import { useExpandedSections } from '../useExpandedSections';
 import type { UseExpandedSectionsResult } from '../useExpandedSections';
-import type { ProjectSection } from '../../utils/groupWorkspaces';
+import type { ProjectSection } from '../../utils/groupSessions';
 
 function section(key: string): ProjectSection {
   return {
     key,
     title: key,
-    workspaces: [],
+    sessions: [],
     stats: { running: 0, needs_review: 0, attention: 0 },
     latestUpdatedAt: '2026-05-01T00:00:00Z',
   };

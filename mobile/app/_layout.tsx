@@ -49,8 +49,9 @@ export default function RootLayout() {
             <Stack.Screen name="settings/trusted-relays" options={{ title: 'Trusted Relays', headerShown: true }} />
             <Stack.Screen name="settings/connection-info" options={{ title: 'Connection Info', headerShown: true }} />
             <Stack.Screen name="settings/paired-desktops" options={{ title: 'Paired Desktops', headerShown: true }} />
-            <Stack.Screen name="workspace" options={{ title: 'Workspaces', headerShown: true }} />
-            <Stack.Screen name="workspace/[id]" options={{ title: 'Workspace', headerShown: true }} />
+            <Stack.Screen name="session/[id]" options={{ title: '会话', headerShown: false }} />
+            <Stack.Screen name="bot/[id]" options={{ title: 'Bot', headerShown: false }} />
+            <Stack.Screen name="bot-group/[id]" options={{ title: '讨论组', headerShown: false }} />
             <Stack.Screen name="repository" options={{ title: 'Repositories', headerShown: true }} />
           </Stack>
         </BottomSheetModalProvider>

@@ -1,12 +1,12 @@
-// Shared state to coordinate between global SSE and workspace SSE.
-// When workspace SSE is active, global SSE should pause.
+// Shared state to coordinate between global SSE and session SSE.
+// When session SSE is active, global SSE should pause.
 
-let _workspaceSSEActive = false;
+let _sessionSSEActive = false;
 
-export function setWorkspaceSSEActive(active: boolean): void {
-  _workspaceSSEActive = active;
+export function setSessionSSEActive(active: boolean): void {
+  _sessionSSEActive = active;
 }
 
-export function isWorkspaceSSEActive(): boolean {
-  return _workspaceSSEActive;
+export function isSessionSSEActive(): boolean {
+  return _sessionSSEActive;
 }

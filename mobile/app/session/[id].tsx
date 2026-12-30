@@ -29,24 +29,25 @@ import * as ImagePicker from 'expo-image-picker';
 import Markdown from 'react-native-markdown-display';
 import { useThemeColors } from '../../src/theme/useTheme';
 import { typography, spacing, radius } from '../../src/theme/tokens';
-import { api, apiUpload } from '../../src/api/client';
+import { sessionApi } from '../../src/api/sessions';
 import { useServerStore } from '../../src/stores/serverStore';
 import { useAuthStore } from '../../src/stores/authStore';
 import { useTransportStore } from '../../src/stores/transportStore';
 import type {
-  Workspace,
-  WorkspaceTask,
-  QueueItem,
+  Session,
+  SessionAgentTask,
+  SessionEvent,
+  SessionQueueItem,
+  SessionRun,
   ChatAttachment,
-  AttachmentUploadResponse,
   AgentMessagesResponse,
 } from '../../src/api/types';
-import { useWorkspaceChatStore, type ChatMessage } from '../../src/stores/workspaceChatStore';
-import { useWorkspaceDetailStore } from '../../src/stores/workspaceDetailStore';
-import { useWorkspaceSSE } from '../../src/hooks/useWorkspaceSSE';
+import { useSessionChatStore, type ChatMessage } from '../../src/stores/sessionChatStore';
+import { useSessionDetailStore } from '../../src/stores/sessionDetailStore';
+import { useSessionSSE } from '../../src/hooks/useSessionSSE';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { ConfirmDialog } from '../../src/components/ConfirmDialog';
-import { IssueDetailSheet } from '../../src/components/IssueDetailSheet';
+import { mapSessionStatus } from '../../src/utils/sessionCardHelpers';
 
 type AgentStatus = 'running' | 'completed' | 'failed' | 'idle';
 
@@ -60,13 +61,16 @@ function agentStatusLabel(status: string): AgentStatus {
     : 'idle';
 }
 
-type ConfirmKind = 'clear' | 'complete' | null;
+type ConfirmKind = 'clear' | 'archive' | 'delete' | null;
 
-// HH:mm absolute time, mirrors SPA chat-message.tsx formatTime. For
-// messages from previous days we prepend MM-DD so the page stays useful
-// when scrolling back into history (SPA doesn't bother because its chat
-// panel rarely shows >24h of context, but mobile chat history is loaded
-// in full).
+type SheetKind = 'events' | 'runs' | 'tasks' | 'queue' | null;
+
+const KIND_LABELS: Record<string, string> = {
+  main: '主对话',
+  agent: 'Agent',
+  terminal: '终端',
+};
+
 function formatChatTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
@@ -83,8 +87,6 @@ function formatChatTime(iso: string): string {
   return `${M}-${D} ${hh}:${mm}`;
 }
 
-// Server stores attachments as a JSON string on agent_messages.attachments;
-// parse defensively because it's stored verbatim.
 function safeParseAttachments(raw?: string): ChatAttachment[] | undefined {
   if (!raw) return undefined;
   try {
@@ -96,10 +98,6 @@ function safeParseAttachments(raw?: string): ChatAttachment[] | undefined {
   return undefined;
 }
 
-// SPA-equivalent helpers for attachment rendering. Server appends a
-// "\n\n[附件: path1, path2]" suffix to user content when the message has
-// attachments (see agentproxy.go SendMessage finalContent), so we strip
-// that on render to keep the visible text clean and show real chips below.
 function stripAttachmentSuffix(content: string, atts?: ChatAttachment[]): string {
   if (!atts || atts.length === 0) return content;
   const suffix = `\n\n[附件: ${atts.map((a) => a.path).join(', ')}]`;
@@ -121,11 +119,7 @@ function formatBytes(bytes: number | undefined): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// Server file-content URL with token in query param (server's MCPTokenAuth
-// path is separate; the regular auth middleware accepts ?token=). Returns
-// null when on a relay transport — we don't have a public URL for the
-// <Image> source to fetch through the encrypted tunnel.
-function getFileContentUrl(workspaceId: string, path: string): string | null {
+function getFileContentUrl(sessionId: string, path: string): string | null {
   const activeDesktopId = useTransportStore.getState().activeDesktopId;
   if (activeDesktopId) return null;
   const baseUrl = useServerStore.getState().getBaseUrl();
@@ -133,13 +127,9 @@ function getFileContentUrl(workspaceId: string, path: string): string | null {
   const token = useAuthStore.getState().accessToken;
   const params = new URLSearchParams({ path, mode: 'raw' });
   if (token) params.set('token', token);
-  return `${baseUrl}/api/workspaces/${workspaceId}/file-content?${params.toString()}`;
+  return `${baseUrl}/api/sessions/${sessionId}/file-content?${params.toString()}`;
 }
 
-// Group consecutive tool_use messages so multiple back-to-back tool calls
-// collapse into one expandable card (mirrors SPA group-timeline-events.ts).
-// A non-tool message (text / thinking / etc.) breaks the current group so
-// assistant text always stays visible — never hidden inside a collapsed group.
 type TimelineItem = ChatMessage | ChatMessage[];
 
 function groupMessages(msgs: ChatMessage[]): TimelineItem[] {
@@ -162,103 +152,80 @@ function groupMessages(msgs: ChatMessage[]): TimelineItem[] {
   return result;
 }
 
-export default function WorkspaceDetailScreen() {
+export default function SessionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const colors = useThemeColors();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
-  // Cache-first: if we've loaded this workspace before in this session,
-  // render it immediately. The background refresh below updates fields
-  // (status, total_cost, etc.) when the GET resolves. Cold first visit
-  // still spins, but only on a single GET (~100–300ms), not on the old
-  // GET-then-GET-history chain (~1–3s).
-  const cachedWorkspace = useWorkspaceDetailStore((s) =>
-    id ? s.workspaces[id] : undefined,
-  );
-  const [workspace, setWorkspace] = useState<Workspace | null>(
-    cachedWorkspace ?? null,
-  );
-  const [loading, setLoading] = useState(!cachedWorkspace);
+  const cachedSession = useSessionDetailStore((s) => (id ? s.sessions[id] : undefined));
+  const [session, setSession] = useState<Session | null>(cachedSession ?? null);
+  const [loading, setLoading] = useState(!cachedSession);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [showMenu, setShowMenu] = useState(false);
-  const [tasks, setTasks] = useState<WorkspaceTask[] | null>(null);
-  const [queue, setQueue] = useState<QueueItem[] | null>(null);
-  const [issueSheetOpen, setIssueSheetOpen] = useState(false);
+  const [tasks, setTasks] = useState<SessionAgentTask[] | null>(null);
+  const [queue, setQueue] = useState<SessionQueueItem[] | null>(null);
+  const [events, setEvents] = useState<SessionEvent[] | null>(null);
+  const [runs, setRuns] = useState<SessionRun[] | null>(null);
+  const [sheet, setSheet] = useState<SheetKind>(null);
   const [confirm, setConfirm] = useState<ConfirmKind>(null);
+  const [actionBusy, setActionBusy] = useState(false);
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
   const [uploadingCount, setUploadingCount] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMoreHistory, setHasMoreHistory] = useState(true);
   const [lightboxUri, setLightboxUri] = useState<string | null>(null);
-  const tasksSheetRef = useRef<BottomSheetModal>(null);
-  const queueSheetRef = useRef<BottomSheetModal>(null);
+  const sheetRef = useRef<BottomSheetModal>(null);
 
-  const messages = useWorkspaceChatStore((s) => (id ? s.messages[id] ?? EMPTY_MESSAGES : EMPTY_MESSAGES));
+  const messages = useSessionChatStore((s) => (id ? s.messages[id] ?? EMPTY_MESSAGES : EMPTY_MESSAGES));
   const groupedReversed = useMemo(
     () => [...groupMessages(messages)].reverse(),
     [messages],
   );
-  const agentStatus = useWorkspaceChatStore((s) => (id ? s.agentStatus[id] ?? 'idle' : 'idle'));
-  const typing = useWorkspaceChatStore((s) => (id ? s.typing[id] ?? false : false));
+  const agentStatus = useSessionChatStore((s) => (id ? s.agentStatus[id] ?? 'idle' : 'idle'));
+  const typing = useSessionChatStore((s) => (id ? s.typing[id] ?? false : false));
 
-  // useWorkspaceSSE owns history loading now: its first poll is `?limit=20`
-  // on a cold cache or `?after=<cursor>` on a revisit (cursor lives in the
-  // chat store). The screen no longer fetches /messages itself.
-  const { historyLoaded } = useWorkspaceSSE(id);
-  // Show an in-area chat loading indicator only when we have nothing to
-  // show AND the first poll hasn't settled. On revisits, `messages` is
-  // non-empty from the chat store cache, so this stays false and the
-  // chat renders instantly.
+  const { historyLoaded } = useSessionSSE(id);
   const chatLoading = !historyLoaded && messages.length === 0;
 
-  const loadWorkspace = useCallback(async () => {
+  const loadSession = useCallback(async () => {
     if (!id) return;
     try {
-      const ws = await api.get<Workspace>(`/workspaces/${id}`);
-      setWorkspace(ws);
-      useWorkspaceDetailStore.getState().setWorkspace(id, ws);
+      const s = await sessionApi.get(id);
+      setSession(s);
+      useSessionDetailStore.getState().setSession(id, s);
     } catch (err: any) {
-      // Don't alert when we're refreshing a cached shell — the user is
-      // looking at the previous (still-valid) data and a transient
-      // network blip shouldn't pop a modal.
-      if (!cachedWorkspace) {
-        Alert.alert('加载失败', err?.message ?? '无法加载工作空间');
+      if (!cachedSession) {
+        Alert.alert('加载失败', err?.message ?? '无法加载会话');
       }
     } finally {
       setLoading(false);
     }
-  }, [id, cachedWorkspace]);
+  }, [id, cachedSession]);
 
   useEffect(() => {
-    loadWorkspace();
-  }, [loadWorkspace]);
+    loadSession();
+  }, [loadSession]);
 
-  // Reset pagination state when workspace id changes — a workspace with
-  // fewer than 20 messages would otherwise inherit hasMoreHistory=false
-  // from a previous mount and never page in older messages even if the
-  // new workspace has plenty of history.
   useEffect(() => {
     setHasMoreHistory(true);
     setLoadingMore(false);
     setLightboxUri(null);
   }, [id]);
 
+  const isTerminal = session?.kind === 'terminal';
+
   const handleSend = async () => {
     const trimmed = input.trim();
-    if (!id || sending) return;
+    if (!id || sending || isTerminal) return;
     if (!trimmed && attachments.length === 0) return;
 
-    // Strip localUri before sending — it's a mobile-only field for preview.
     const serverAttachments = attachments.map(({ localUri: _u, ...rest }) => rest);
     const payload = {
       content: trimmed,
       attachments: serverAttachments.length > 0 ? serverAttachments : undefined,
     };
-    // Match server agentproxy.go SendMessage finalContent format exactly
-    // (paths joined, not names) so the SSE poll's content-based dedup
-    // skips this optimistic message instead of duplicating it.
     const localContent =
       attachments.length > 0
         ? `${trimmed}${trimmed ? '\n\n' : ''}[附件: ${attachments.map((a) => a.path).join(', ')}]`
@@ -269,14 +236,11 @@ export default function WorkspaceDetailScreen() {
     setAttachments([]);
     setSending(true);
 
-    useWorkspaceChatStore.getState().addUserMessage(id, localContent, localAttachments);
-    useWorkspaceChatStore.getState().setAgentStatus(id, 'running');
+    useSessionChatStore.getState().addUserMessage(id, localContent, localAttachments);
+    useSessionChatStore.getState().setAgentStatus(id, 'running');
 
     try {
-      // POST /workspaces/:id/messages is the chat endpoint (returns 202
-      // {status, queueId?}). The PTY-based /agent/send endpoint expects
-      // {input} not {content} and is for the terminal flow.
-      await api.post(`/workspaces/${id}/messages`, payload);
+      await sessionApi.sendMessage(id, payload);
     } catch (err: any) {
       Alert.alert('发送失败', err?.message ?? '无法发送消息');
     } finally {
@@ -284,25 +248,18 @@ export default function WorkspaceDetailScreen() {
     }
   };
 
-  // Load older history when the inverted FlatList scrolls to its end (top
-  // of visible older-messages direction). Uses ?before=<oldestServerId>
-  // paging. The first message in the store array is the oldest because the
-  // store keeps messages in ASC chronological order.
   const loadMoreHistory = useCallback(async () => {
     if (!id || loadingMore || !hasMoreHistory) return;
     if (messages.length === 0) return;
-    // Find the oldest message that has a server id. Optimistic inserts
-    // (handleSend before the next poll reconciles) have no serverId, so
-    // skip past them to the first reconciled bubble. If everything in
-    // store is optimistic there's nothing for the server to page from.
     const oldestWithServerId = messages.find((m) => m.serverId);
     if (!oldestWithServerId?.serverId) return;
 
     setLoadingMore(true);
     try {
-      const res = await api.get<AgentMessagesResponse>(
-        `/workspaces/${id}/messages?before=${encodeURIComponent(oldestWithServerId.serverId)}&limit=20`,
-      );
+      const res: AgentMessagesResponse = await sessionApi.listMessages(id, {
+        before: oldestWithServerId.serverId,
+        limit: 20,
+      });
       const older = res?.messages ?? [];
       if (older.length > 0) {
         const converted: ChatMessage[] = [];
@@ -321,9 +278,7 @@ export default function WorkspaceDetailScreen() {
               messageId: m.messageId,
             });
           } else if (m.eventType === 'tool_result') {
-            // Tool results update an existing tool_use's status; for paged
-            // history the matching tool_use is already in store, mutate it.
-            useWorkspaceChatStore.getState().updateToolResult(
+            useSessionChatStore.getState().updateToolResult(
               id,
               m.messageId,
               m.isError ? 'error' : 'success',
@@ -341,7 +296,7 @@ export default function WorkspaceDetailScreen() {
             });
           }
         }
-        useWorkspaceChatStore.getState().setHistoryMessages(id, converted);
+        useSessionChatStore.getState().setHistoryMessages(id, converted);
       }
       setHasMoreHistory(Boolean(res?.hasMore));
     } catch (err: any) {
@@ -376,10 +331,7 @@ export default function WorkspaceDetailScreen() {
         name: filename,
         type: asset.mimeType ?? 'image/jpeg',
       } as any);
-      const res = await apiUpload<AttachmentUploadResponse>(
-        `/workspaces/${id}/attachments`,
-        formData,
-      );
+      const res = await sessionApi.uploadAttachment(id, formData);
       setAttachments((prev) => [
         ...prev,
         {
@@ -404,59 +356,100 @@ export default function WorkspaceDetailScreen() {
 
   // ─── Menu actions ───────────────────────────────────────────────
 
-  const openTasks = useCallback(async () => {
+  const openSheet = useCallback(async (kind: Exclude<SheetKind, null>) => {
     setShowMenu(false);
-    setTasks(null);
-    tasksSheetRef.current?.present();
+    setSheet(kind);
+    sheetRef.current?.present();
     if (!id) return;
     try {
-      const res = await api.get<{ tasks: WorkspaceTask[] }>(`/workspaces/${id}/workspace-tasks`);
-      setTasks(res?.tasks ?? []);
+      if (kind === 'events') setEvents(await sessionApi.listEvents(id));
+      else if (kind === 'runs') setRuns(await sessionApi.listRuns(id));
+      else if (kind === 'tasks') setTasks(await sessionApi.listTasks(id));
+      else if (kind === 'queue') setQueue(await sessionApi.listQueue(id));
     } catch (err: any) {
-      setTasks([]);
-      console.warn('load tasks failed:', err?.message);
+      console.warn(`load ${kind} failed:`, err?.message);
+      if (kind === 'events') setEvents([]);
+      else if (kind === 'runs') setRuns([]);
+      else if (kind === 'tasks') setTasks([]);
+      else setQueue([]);
     }
   }, [id]);
-
-  const openQueue = useCallback(async () => {
-    setShowMenu(false);
-    setQueue(null);
-    queueSheetRef.current?.present();
-    if (!id) return;
-    try {
-      const items = await api.get<QueueItem[]>(`/workspaces/${id}/queue`);
-      setQueue(items ?? []);
-    } catch (err: any) {
-      setQueue([]);
-      console.warn('load queue failed:', err?.message);
-    }
-  }, [id]);
-
-  const openIssue = useCallback(() => {
-    setShowMenu(false);
-    if (workspace?.issue_id != null) setIssueSheetOpen(true);
-  }, [workspace?.issue_id]);
 
   const handleClearSession = useCallback(async () => {
     if (!id) return;
     try {
-      await api.post(`/workspaces/${id}/session/clear`);
-      // clearMessages also wipes the per-workspace cursor, so the next
-      // useWorkspaceSSE poll falls through to the cold-start `?limit=20`
-      // path and repopulates the visible chat.
-      useWorkspaceChatStore.getState().clearMessages(id);
+      await sessionApi.clearConversation(id);
+      useSessionChatStore.getState().clearMessages(id);
     } catch (err: any) {
       Alert.alert('清空失败', err?.message ?? '无法清空对话');
     }
   }, [id]);
 
-  const handleComplete = useCallback(async () => {
+  const runLifecycle = useCallback(
+    async (fn: (sid: string) => Promise<Session>, label: string) => {
+      if (!id || actionBusy) return;
+      setShowMenu(false);
+      setActionBusy(true);
+      try {
+        const updated = await fn(id);
+        setSession(updated);
+        useSessionDetailStore.getState().setSession(id, updated);
+      } catch (err: any) {
+        Alert.alert(`${label}失败`, err?.message ?? '操作失败');
+      } finally {
+        setActionBusy(false);
+      }
+    },
+    [id, actionBusy],
+  );
+
+  const handleArchive = useCallback(async () => {
     if (!id) return;
+    setActionBusy(true);
     try {
-      await api.post(`/workspaces/${id}/complete`);
+      await sessionApi.archive(id);
       router.back();
     } catch (err: any) {
-      Alert.alert('完成失败', err?.message ?? '无法标记为完成');
+      Alert.alert('归档失败', err?.message ?? '无法归档会话');
+    } finally {
+      setActionBusy(false);
+    }
+  }, [id, router]);
+
+  const handleRestore = useCallback(() => {
+    runLifecycle((sid) => sessionApi.restore(sid), '恢复');
+  }, [runLifecycle]);
+
+  const handleDelete = useCallback(async () => {
+    if (!id) return;
+    setActionBusy(true);
+    try {
+      await sessionApi.delete(id);
+      useSessionChatStore.getState().clearMessages(id);
+      router.back();
+    } catch (err: any) {
+      if (err?.code === 'WORKSPACE_HAS_CHANGES') {
+        Alert.alert('存在未提交变更', '该会话仍有未提交或未合并的变更，是否强制删除？', [
+          { text: '取消', style: 'cancel' },
+          {
+            text: '强制删除',
+            style: 'destructive',
+            onPress: async () => {
+              try {
+                await sessionApi.delete(id, { force: true });
+                useSessionChatStore.getState().clearMessages(id);
+                router.back();
+              } catch (e2: any) {
+                Alert.alert('删除失败', e2?.message ?? '无法删除会话');
+              }
+            },
+          },
+        ]);
+      } else {
+        Alert.alert('删除失败', err?.message ?? '无法删除会话');
+      }
+    } finally {
+      setActionBusy(false);
     }
   }, [id, router]);
 
@@ -470,8 +463,6 @@ export default function WorkspaceDetailScreen() {
     [],
   );
 
-  // ─── Render guards ──────────────────────────────────────────────
-
   if (loading) {
     return (
       <View style={[styles.container, { backgroundColor: colors.bg.base, paddingTop: insets.top }]}>
@@ -483,18 +474,30 @@ export default function WorkspaceDetailScreen() {
     );
   }
 
-  if (!workspace) {
+  if (!session) {
     return (
       <View style={[styles.container, { backgroundColor: colors.bg.base, paddingTop: insets.top }]}>
         <Stack.Screen options={{ headerShown: false }} />
         <View style={styles.loadingContainer}>
-          <Text style={{ color: colors.text.primary }}>未找到工作空间</Text>
+          <Text style={{ color: colors.text.primary }}>未找到会话</Text>
         </View>
       </View>
     );
   }
 
-  const status = agentStatusLabel(agentStatus);
+  const status = mapSessionStatus(session);
+  const isArchived = session.status === 'archived';
+  const canStart = session.status === 'queued' || session.status === 'attention' || session.status === 'blocked';
+  const canStop = session.status === 'running' || session.status === 'waiting_human';
+  const canRetry = session.status === 'failed' || session.status === 'cancelled' || session.status === 'attention';
+  const canArchive = !isArchived && session.kind !== 'main';
+  const canDelete = session.kind !== 'main';
+
+  const sheetTitle =
+    sheet === 'events' ? '事件时间线'
+      : sheet === 'runs' ? '运行记录'
+        : sheet === 'tasks' ? '任务列表'
+          : sheet === 'queue' ? '执行队列' : '';
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg.base, paddingTop: insets.top }]}>
@@ -507,7 +510,7 @@ export default function WorkspaceDetailScreen() {
         </Pressable>
         <View style={styles.headerTitle}>
           <Text style={[styles.title, { color: colors.text.primary }]} numberOfLines={1}>
-            {workspace.name}
+            {session.title || session.name}
           </Text>
           <StatusBadge status={status} />
         </View>
@@ -522,181 +525,213 @@ export default function WorkspaceDetailScreen() {
         </Pressable>
       </View>
 
-      {/* Meta row */}
-      {(workspace.project_name ||
-        (workspace.changes_count != null && workspace.changes_count > 0) ||
-        (workspace.ahead_count != null && workspace.ahead_count > 0)) && (
-        <View style={styles.metaRow}>
-          {workspace.project_name && (
-            <Text style={[styles.metaText, { color: colors.text.secondary }]} numberOfLines={1}>
-              📁 {workspace.project_name}
-            </Text>
-          )}
-          {workspace.changes_count != null && workspace.changes_count > 0 && (
-            <Text style={[styles.metaText, { color: colors.status.warning }]}>
-              ● {workspace.changes_count} 变更
-            </Text>
-          )}
-          {workspace.ahead_count != null && workspace.ahead_count > 0 && (
-            <Text style={[styles.metaText, { color: colors.brand.accent }]}>
-              ↑ {workspace.ahead_count}
-            </Text>
-          )}
-        </View>
-      )}
-
-      {/* Chat */}
-      <KeyboardAvoidingView
-        style={styles.chatContainer}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
-        <FlatList
-          data={groupedReversed}
-          keyExtractor={(item) =>
-            Array.isArray(item) ? `tg-${item[0].id}-${item.length}` : item.id
-          }
-          inverted
-          renderItem={({ item }) =>
-            Array.isArray(item) ? (
-              <ToolGroupCard tools={item} />
-            ) : (
-              <MessageRow
-                message={item}
-                workspaceId={id ?? ''}
-                onImagePress={(uri) => setLightboxUri(uri)}
-              />
-            )
-          }
-          contentContainerStyle={styles.chatContent}
-          ListHeaderComponent={typing ? <TypingIndicator /> : null}
-          // For inverted lists onEndReached fires near the end of the
-          // backing array, which visually corresponds to the top (older
-          // messages). 0.3 = trigger when within 30% of the end.
-          onEndReached={loadMoreHistory}
-          onEndReachedThreshold={0.3}
-          // ListFooterComponent on an inverted list renders at the visual
-          // top, so the spinner appears above the oldest message.
-          ListFooterComponent={
-            loadingMore ? (
-              <View style={styles.loadMore}>
-                <ActivityIndicator size="small" color={colors.text.tertiary} />
-                <Text style={[typography.caption, { color: colors.text.tertiary }]}>
-                  加载历史消息…
-                </Text>
-              </View>
-            ) : null
-          }
-          ListEmptyComponent={
-            chatLoading ? (
-              <View style={styles.empty}>
-                <ActivityIndicator size="small" color={colors.brand.accent} />
-                <Text style={[styles.emptyText, { color: colors.text.tertiary }]}>
-                  加载消息中…
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.empty}>
-                <Ionicons name="chatbubble-ellipses-outline" size={36} color={colors.text.tertiary} />
-                <Text style={[styles.emptyText, { color: colors.text.tertiary }]}>
-                  发送消息开始对话
-                </Text>
-              </View>
-            )
-          }
-        />
-
-        {/* Attachment strip */}
-        {(attachments.length > 0 || uploadingCount > 0) && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={[
-              styles.attachStrip,
-              { borderTopColor: colors.border.default, backgroundColor: colors.bg.base },
-            ]}
-          >
-            {attachments.map((a) => (
-              <AttachmentChip
-                key={a.path}
-                attachment={a}
-                onRemove={() => removeAttachment(a.path)}
-              />
-            ))}
-            {uploadingCount > 0 && (
-              <View style={[styles.attachUploading, { backgroundColor: colors.bg.muted }]}>
-                <ActivityIndicator size="small" color={colors.brand.accent} />
-              </View>
-            )}
-          </ScrollView>
+      {/* Meta row: kind · project · bot · goal */}
+      <View style={styles.metaRow}>
+        <Text style={[styles.metaText, { color: colors.text.secondary }]}>
+          {KIND_LABELS[session.kind] ?? session.kind}
+        </Text>
+        {session.project_name ? (
+          <Text style={[styles.metaText, { color: colors.text.secondary }]} numberOfLines={1}>
+            📁 {session.project_name}
+          </Text>
+        ) : null}
+        {session.bot_name ? (
+          <Text style={[styles.metaText, { color: colors.text.secondary }]} numberOfLines={1}>
+            🤖 {session.bot_name}
+          </Text>
+        ) : null}
+        {session.source ? (
+          <Text style={[styles.metaText, { color: colors.text.tertiary }]} numberOfLines={1}>
+            来源 {session.source}
+          </Text>
+        ) : null}
+        {(session.changes_count ?? 0) > 0 && (
+          <Text style={[styles.metaText, { color: colors.status.warning }]}>
+            ● {session.changes_count} 变更
+          </Text>
         )}
-
-        {/* Input bar */}
-        <View
-          style={[
-            styles.inputBar,
-            {
-              borderTopColor: colors.border.default,
-              backgroundColor: colors.bg.base,
-              paddingBottom: Math.max(insets.bottom, spacing.sm),
-            },
-          ]}
-        >
-          <Pressable
-            onPress={pickAndUploadImage}
-            hitSlop={6}
-            disabled={sending}
-            style={styles.attachBtn}
-            accessibilityRole="button"
-            accessibilityLabel="添加图片"
-          >
-            <Ionicons name="image-outline" size={22} color={colors.text.secondary} />
-          </Pressable>
-          <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: colors.bg.muted,
-                color: colors.text.primary,
-                borderColor: colors.border.default,
-              },
-            ]}
-            value={input}
-            onChangeText={setInput}
-            placeholder="输入消息…"
-            placeholderTextColor={colors.text.tertiary}
-            multiline
-            maxLength={4000}
-          />
-          <Pressable
-            onPress={handleSend}
-            disabled={(!input.trim() && attachments.length === 0) || sending || uploadingCount > 0}
-            hitSlop={6}
-            style={[
-              styles.sendBtn,
-              {
-                backgroundColor:
-                  (input.trim() || attachments.length > 0) && uploadingCount === 0
-                    ? colors.brand.accent
-                    : colors.bg.muted,
-              },
-            ]}
-          >
-            {sending ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <Ionicons
-                name="arrow-up"
-                size={18}
-                color={
-                  (input.trim() || attachments.length > 0) && uploadingCount === 0
-                    ? '#fff'
-                    : colors.text.tertiary
-                }
-              />
-            )}
-          </Pressable>
+        {(session.ahead_count ?? 0) > 0 && (
+          <Text style={[styles.metaText, { color: colors.brand.accent }]}>
+            ↑ {session.ahead_count}
+          </Text>
+        )}
+      </View>
+      {session.goal_condition ? (
+        <View style={[styles.goalRow, { borderBottomColor: colors.border.subtle }]}>
+          <Text style={[styles.metaText, { color: colors.text.secondary }]} numberOfLines={3}>
+            🎯 {session.goal_condition}
+          </Text>
         </View>
-      </KeyboardAvoidingView>
+      ) : null}
+
+      {/* Chat / terminal view */}
+      {isTerminal ? (
+        <View style={styles.terminalBox}>
+          <Ionicons name="terminal-outline" size={40} color={colors.text.tertiary} />
+          <Text style={[styles.emptyText, { color: colors.text.secondary }]}>
+            终端会话
+          </Text>
+          <Text style={[styles.metaText, { color: colors.text.tertiary, textAlign: 'center' }]}>
+            终端会话请在桌面端连接操作；可在此查看状态、事件时间线与运行记录，或执行启动/停止/归档/删除。
+          </Text>
+        </View>
+      ) : (
+        <KeyboardAvoidingView
+          style={styles.chatContainer}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <FlatList
+            data={groupedReversed}
+            keyExtractor={(item) =>
+              Array.isArray(item) ? `tg-${item[0].id}-${item.length}` : item.id
+            }
+            inverted
+            renderItem={({ item }) =>
+              Array.isArray(item) ? (
+                <ToolGroupCard tools={item} />
+              ) : (
+                <MessageRow
+                  message={item}
+                  sessionId={id ?? ''}
+                  onImagePress={(uri) => setLightboxUri(uri)}
+                />
+              )
+            }
+            contentContainerStyle={styles.chatContent}
+            ListHeaderComponent={typing ? <TypingIndicator /> : null}
+            onEndReached={loadMoreHistory}
+            onEndReachedThreshold={0.3}
+            ListFooterComponent={
+              loadingMore ? (
+                <View style={styles.loadMore}>
+                  <ActivityIndicator size="small" color={colors.text.tertiary} />
+                  <Text style={[typography.caption, { color: colors.text.tertiary }]}>
+                    加载历史消息…
+                  </Text>
+                </View>
+              ) : null
+            }
+            ListEmptyComponent={
+              isArchived ? (
+                <View style={styles.empty}>
+                  <Ionicons name="archive-outline" size={36} color={colors.text.tertiary} />
+                  <Text style={[styles.emptyText, { color: colors.text.tertiary }]}>
+                    会话已归档
+                  </Text>
+                </View>
+              ) : chatLoading ? (
+                <View style={styles.empty}>
+                  <ActivityIndicator size="small" color={colors.brand.accent} />
+                  <Text style={[styles.emptyText, { color: colors.text.tertiary }]}>
+                    加载消息中…
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.empty}>
+                  <Ionicons name="chatbubble-ellipses-outline" size={36} color={colors.text.tertiary} />
+                  <Text style={[styles.emptyText, { color: colors.text.tertiary }]}>
+                    发送消息开始对话
+                  </Text>
+                </View>
+              )
+            }
+          />
+
+          {/* Attachment strip */}
+          {(attachments.length > 0 || uploadingCount > 0) && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={[
+                styles.attachStrip,
+                { borderTopColor: colors.border.default, backgroundColor: colors.bg.base },
+              ]}
+            >
+              {attachments.map((a) => (
+                <AttachmentChip
+                  key={a.path}
+                  attachment={a}
+                  onRemove={() => removeAttachment(a.path)}
+                />
+              ))}
+              {uploadingCount > 0 && (
+                <View style={[styles.attachUploading, { backgroundColor: colors.bg.muted }]}>
+                  <ActivityIndicator size="small" color={colors.brand.accent} />
+                </View>
+              )}
+            </ScrollView>
+          )}
+
+          {/* Input bar (hidden for archived sessions) */}
+          {!isArchived && (
+            <View
+              style={[
+                styles.inputBar,
+                {
+                  borderTopColor: colors.border.default,
+                  backgroundColor: colors.bg.base,
+                  paddingBottom: Math.max(insets.bottom, spacing.sm),
+                },
+              ]}
+            >
+              <Pressable
+                onPress={pickAndUploadImage}
+                hitSlop={6}
+                disabled={sending}
+                style={styles.attachBtn}
+                accessibilityRole="button"
+                accessibilityLabel="添加图片"
+              >
+                <Ionicons name="image-outline" size={22} color={colors.text.secondary} />
+              </Pressable>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.bg.muted,
+                    color: colors.text.primary,
+                    borderColor: colors.border.default,
+                  },
+                ]}
+                value={input}
+                onChangeText={setInput}
+                placeholder="输入消息…"
+                placeholderTextColor={colors.text.tertiary}
+                multiline
+                maxLength={4000}
+              />
+              <Pressable
+                onPress={handleSend}
+                disabled={(!input.trim() && attachments.length === 0) || sending || uploadingCount > 0}
+                hitSlop={6}
+                style={[
+                  styles.sendBtn,
+                  {
+                    backgroundColor:
+                      (input.trim() || attachments.length > 0) && uploadingCount === 0
+                        ? colors.brand.accent
+                        : colors.bg.muted,
+                  },
+                ]}
+              >
+                {sending ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Ionicons
+                    name="arrow-up"
+                    size={18}
+                    color={
+                      (input.trim() || attachments.length > 0) && uploadingCount === 0
+                        ? '#fff'
+                        : colors.text.tertiary
+                    }
+                  />
+                )}
+              </Pressable>
+            </View>
+          )}
+        </KeyboardAvoidingView>
+      )}
 
       {/* Dropdown menu */}
       {showMenu && (
@@ -712,102 +747,139 @@ export default function WorkspaceDetailScreen() {
               },
             ]}
           >
-            {workspace.issue_id != null && (
+            <MenuItem icon="list-outline" label="事件时间线" onPress={() => openSheet('events')} />
+            <MenuItem icon="play-circle-outline" label="运行记录" onPress={() => openSheet('runs')} />
+            {!isTerminal && (
+              <MenuItem icon="checkmark-circle-outline" label="任务列表" onPress={() => openSheet('tasks')} />
+            )}
+            {!isTerminal && (
+              <MenuItem icon="list-outline" label="执行队列" onPress={() => openSheet('queue')} />
+            )}
+
+            {(canStart || canStop || canRetry) && (
+              <View style={[styles.menuDivider, { backgroundColor: colors.border.subtle }]} />
+            )}
+            {canStart && (
               <MenuItem
-                icon="link-outline"
-                label={workspace.issue_title ?? `Issue #${workspace.issue_id}`}
-                onPress={openIssue}
+                icon="play-outline"
+                label="启动会话"
+                onPress={() => { setShowMenu(false); runLifecycle((sid) => sessionApi.start(sid), '启动'); }}
               />
             )}
-            <MenuItem icon="checkmark-circle-outline" label="任务列表" onPress={openTasks} />
-            <MenuItem icon="list-outline" label="执行队列" onPress={openQueue} />
-            <MenuItem
-              icon="refresh-outline"
-              label="清空对话"
-              onPress={() => {
-                setShowMenu(false);
-                setConfirm('clear');
-              }}
-            />
+            {canStop && (
+              <MenuItem
+                icon="stop-outline"
+                label="停止会话"
+                onPress={() => { setShowMenu(false); runLifecycle((sid) => sessionApi.stop(sid), '停止'); }}
+              />
+            )}
+            {canRetry && (
+              <MenuItem
+                icon="refresh-outline"
+                label="重试会话"
+                onPress={() => { setShowMenu(false); runLifecycle((sid) => sessionApi.retry(sid), '重试'); }}
+              />
+            )}
+
             <View style={[styles.menuDivider, { backgroundColor: colors.border.subtle }]} />
-            <MenuItem
-              icon="checkmark-done-outline"
-              label="完成工作空间"
-              onPress={() => {
-                setShowMenu(false);
-                setConfirm('complete');
-              }}
-            />
+            {!isTerminal && !isArchived && (
+              <MenuItem
+                icon="refresh-outline"
+                label="清空对话"
+                onPress={() => { setShowMenu(false); setConfirm('clear'); }}
+              />
+            )}
+            {isArchived ? (
+              <MenuItem icon="arrow-undo-outline" label="恢复会话" onPress={() => { setShowMenu(false); handleRestore(); }} />
+            ) : (
+              canArchive && (
+                <MenuItem
+                  icon="archive-outline"
+                  label="归档会话"
+                  onPress={() => { setShowMenu(false); setConfirm('archive'); }}
+                />
+              )
+            )}
+            {canDelete && (
+              <MenuItem
+                icon="trash-outline"
+                label="删除会话"
+                onPress={() => { setShowMenu(false); setConfirm('delete'); }}
+              />
+            )}
           </View>
         </View>
       )}
 
-      {/* Tasks bottom sheet */}
+      {/* Bottom sheet for events / runs / tasks / queue */}
       <BottomSheetModal
-        ref={tasksSheetRef}
+        ref={sheetRef}
         snapPoints={snapPoints}
         backdropComponent={renderBackdrop}
+        onDismiss={() => { /* keep state for next open */ }}
         backgroundStyle={{ backgroundColor: colors.bg.surface }}
         handleIndicatorStyle={{ backgroundColor: colors.border.default, width: 36 }}
       >
         <BottomSheetView style={styles.sheetHeader}>
-          <Text style={[styles.sheetTitle, { color: colors.text.primary }]}>任务列表</Text>
+          <Text style={[styles.sheetTitle, { color: colors.text.primary }]}>{sheetTitle}</Text>
         </BottomSheetView>
-        {tasks == null ? (
-          <View style={styles.sheetLoading}>
-            <ActivityIndicator size="small" color={colors.brand.accent} />
-          </View>
-        ) : tasks.length === 0 ? (
-          <View style={styles.sheetEmpty}>
-            <Text style={{ color: colors.text.tertiary }}>暂无任务</Text>
-          </View>
-        ) : (
-          <BottomSheetFlatList
-            data={tasks}
-            keyExtractor={(t) => String(t.id)}
-            contentContainerStyle={styles.sheetList}
-            renderItem={({ item }) => <TaskRow task={item} />}
-          />
+        {sheet === 'events' && (
+          events == null ? (
+            <View style={styles.sheetLoading}><ActivityIndicator size="small" color={colors.brand.accent} /></View>
+          ) : events.length === 0 ? (
+            <View style={styles.sheetEmpty}><Text style={{ color: colors.text.tertiary }}>暂无事件</Text></View>
+          ) : (
+            <BottomSheetFlatList
+              data={events}
+              keyExtractor={(e: SessionEvent) => String(e.id)}
+              contentContainerStyle={styles.sheetList}
+              renderItem={({ item }: { item: SessionEvent }) => <EventRow item={item} />}
+            />
+          )
+        )}
+        {sheet === 'runs' && (
+          runs == null ? (
+            <View style={styles.sheetLoading}><ActivityIndicator size="small" color={colors.brand.accent} /></View>
+          ) : runs.length === 0 ? (
+            <View style={styles.sheetEmpty}><Text style={{ color: colors.text.tertiary }}>暂无运行记录</Text></View>
+          ) : (
+            <BottomSheetFlatList
+              data={runs}
+              keyExtractor={(r: SessionRun) => String(r.id)}
+              contentContainerStyle={styles.sheetList}
+              renderItem={({ item }: { item: SessionRun }) => <RunRow item={item} />}
+            />
+          )
+        )}
+        {sheet === 'tasks' && (
+          tasks == null ? (
+            <View style={styles.sheetLoading}><ActivityIndicator size="small" color={colors.brand.accent} /></View>
+          ) : tasks.length === 0 ? (
+            <View style={styles.sheetEmpty}><Text style={{ color: colors.text.tertiary }}>暂无任务</Text></View>
+          ) : (
+            <BottomSheetFlatList
+              data={tasks}
+              keyExtractor={(t: SessionAgentTask) => String(t.id)}
+              contentContainerStyle={styles.sheetList}
+              renderItem={({ item }: { item: SessionAgentTask }) => <TaskRow task={item} />}
+            />
+          )
+        )}
+        {sheet === 'queue' && (
+          queue == null ? (
+            <View style={styles.sheetLoading}><ActivityIndicator size="small" color={colors.brand.accent} /></View>
+          ) : queue.length === 0 ? (
+            <View style={styles.sheetEmpty}><Text style={{ color: colors.text.tertiary }}>队列为空</Text></View>
+          ) : (
+            <BottomSheetFlatList
+              data={queue}
+              keyExtractor={(q: SessionQueueItem) => String(q.id)}
+              contentContainerStyle={styles.sheetList}
+              renderItem={({ item }: { item: SessionQueueItem }) => <QueueRow item={item} />}
+            />
+          )
         )}
       </BottomSheetModal>
-
-      {/* Queue bottom sheet */}
-      <BottomSheetModal
-        ref={queueSheetRef}
-        snapPoints={snapPoints}
-        backdropComponent={renderBackdrop}
-        backgroundStyle={{ backgroundColor: colors.bg.surface }}
-        handleIndicatorStyle={{ backgroundColor: colors.border.default, width: 36 }}
-      >
-        <BottomSheetView style={styles.sheetHeader}>
-          <Text style={[styles.sheetTitle, { color: colors.text.primary }]}>执行队列</Text>
-        </BottomSheetView>
-        {queue == null ? (
-          <View style={styles.sheetLoading}>
-            <ActivityIndicator size="small" color={colors.brand.accent} />
-          </View>
-        ) : queue.length === 0 ? (
-          <View style={styles.sheetEmpty}>
-            <Text style={{ color: colors.text.tertiary }}>队列为空</Text>
-          </View>
-        ) : (
-          <BottomSheetFlatList
-            data={queue}
-            keyExtractor={(q) => String(q.id)}
-            contentContainerStyle={styles.sheetList}
-            renderItem={({ item }) => <QueueRow item={item} />}
-          />
-        )}
-      </BottomSheetModal>
-
-      {/* Issue detail sheet */}
-      {workspace.issue_id != null && issueSheetOpen && (
-        <IssueDetailSheet
-          issueId={workspace.issue_id}
-          visible={issueSheetOpen}
-          onClose={() => setIssueSheetOpen(false)}
-        />
-      )}
 
       {/* Confirm dialogs */}
       <ConfirmDialog
@@ -816,21 +888,29 @@ export default function WorkspaceDetailScreen() {
         message="将清空当前 Agent 会话和本地消息历史。此操作不可撤销。"
         confirmLabel="清空"
         destructive
-        onConfirm={handleClearSession}
+        onConfirm={() => { setConfirm(null); handleClearSession(); }}
         onCancel={() => setConfirm(null)}
       />
       <ConfirmDialog
-        visible={confirm === 'complete'}
-        title="完成工作空间"
-        message="标记此工作空间为已完成并返回。此操作不会删除工作空间内容。"
-        confirmLabel="完成"
+        visible={confirm === 'archive'}
+        title="归档会话"
+        message="归档后会话将从活跃列表移出，可在归档中恢复。"
+        confirmLabel="归档"
         destructive={false}
-        onConfirm={handleComplete}
+        onConfirm={() => { setConfirm(null); handleArchive(); }}
+        onCancel={() => setConfirm(null)}
+      />
+      <ConfirmDialog
+        visible={confirm === 'delete'}
+        title="删除会话"
+        message="确定要删除此会话吗？此操作不可撤销。"
+        confirmLabel="删除"
+        destructive
+        onConfirm={() => { setConfirm(null); handleDelete(); }}
         onCancel={() => setConfirm(null)}
       />
 
-      {/* Image lightbox: full-screen tap-to-dismiss preview. resizeMode
-          contain so portrait/landscape images both fit without crop. */}
+      {/* Image lightbox */}
       <Modal
         visible={lightboxUri != null}
         transparent
@@ -885,11 +965,11 @@ function MenuItem({
 
 function MessageRow({
   message,
-  workspaceId,
+  sessionId,
   onImagePress,
 }: {
   message: ChatMessage;
-  workspaceId: string;
+  sessionId: string;
   onImagePress: (uri: string) => void;
 }) {
   const colors = useThemeColors();
@@ -901,14 +981,9 @@ function MessageRow({
 
   const isUser = message.role === 'user';
   const time = formatChatTime(message.timestamp);
-  // Strip server-appended "[附件: ...]" suffix when there's an attachments
-  // array — the chips below convey the same information visually.
   const visibleContent = stripAttachmentSuffix(message.content, message.attachments);
 
   if (isUser) {
-    // SPA pattern: subtle blue-tinted block + left border accent + "You" label.
-    // User input stays plain text (matches SPA chat-message.tsx — user typing
-    // "# heading" shouldn't render as a heading).
     return (
       <View
         style={[
@@ -928,7 +1003,7 @@ function MessageRow({
               <MessageAttachment
                 key={a.path}
                 attachment={a}
-                workspaceId={workspaceId}
+                sessionId={sessionId}
                 onPress={onImagePress}
               />
             ))}
@@ -943,7 +1018,6 @@ function MessageRow({
     );
   }
 
-  // Assistant: markdown-rendered content + green "🐂Niuniu(claude)" label.
   return (
     <View style={styles.assistantBlock}>
       <View style={styles.msgHeader}>
@@ -959,16 +1033,13 @@ function MessageRow({
   );
 }
 
-// Single attachment chip rendered inside a user message. Mirrors SPA
-// attachment-preview.tsx visually: image → 200x130 thumbnail with name +
-// size + "click to zoom"; non-image → 📎 + name + size card.
 function MessageAttachment({
   attachment,
-  workspaceId,
+  sessionId,
   onPress,
 }: {
   attachment: ChatAttachment;
-  workspaceId: string;
+  sessionId: string;
   onPress: (uri: string) => void;
 }) {
   const colors = useThemeColors();
@@ -976,11 +1047,7 @@ function MessageAttachment({
   const sizeText = formatBytes(attachment.size);
 
   if (isImage) {
-    // Prefer server URL (for messages from history that we just paged in,
-    // we don't have a localUri). Fall back to localUri (optimistic insert
-    // right after upload) when present. Falls through to the file card
-    // when neither is available (e.g. relay mode, no server URL).
-    const serverUrl = getFileContentUrl(workspaceId, attachment.path);
+    const serverUrl = getFileContentUrl(sessionId, attachment.path);
     const uri = serverUrl ?? attachment.localUri ?? null;
     if (uri) {
       return (
@@ -996,10 +1063,7 @@ function MessageAttachment({
             style={[styles.attachImageThumb, { backgroundColor: colors.bg.muted }]}
           />
           <View style={styles.attachImageMeta}>
-            <Text
-              style={[typography.caption, { color: colors.text.primary }]}
-              numberOfLines={1}
-            >
+            <Text style={[typography.caption, { color: colors.text.primary }]} numberOfLines={1}>
               {attachment.name}
             </Text>
             <Text style={[styles.attachSize, { color: colors.text.tertiary }]}>
@@ -1009,8 +1073,6 @@ function MessageAttachment({
         </Pressable>
       );
     }
-    // No URL available — fall through to the file card so the user at
-    // least sees that an image was attached.
   }
 
   return (
@@ -1022,10 +1084,7 @@ function MessageAttachment({
     >
       <Text style={styles.attachEmoji}>📎</Text>
       <View style={{ flex: 1 }}>
-        <Text
-          style={[typography.caption, { color: colors.text.primary }]}
-          numberOfLines={1}
-        >
+        <Text style={[typography.caption, { color: colors.text.primary }]} numberOfLines={1}>
           {attachment.name}
         </Text>
         {sizeText ? (
@@ -1036,9 +1095,6 @@ function MessageAttachment({
   );
 }
 
-// Markdown style sheet keyed by the markdown-it token names that
-// react-native-markdown-display recognises. Themes follow the existing
-// palette so light/dark mode both stay readable without separate sheets.
 function buildMarkdownStyles(colors: ReturnType<typeof useThemeColors>) {
   const mono = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
   return StyleSheet.create({
@@ -1112,8 +1168,6 @@ function ToolGroupCard({ tools }: { tools: ChatMessage[] }) {
       ? colors.status.success
       : colors.text.tertiary;
 
-  // Distinct tool names, preserving order, capped at the first few to avoid
-  // a header line that wraps to 4 rows when an agent fires 20+ tools.
   const distinctNames: string[] = [];
   for (const t of tools) {
     const name = t.toolName ?? 'tool';
@@ -1121,8 +1175,7 @@ function ToolGroupCard({ tools }: { tools: ChatMessage[] }) {
     if (distinctNames.length >= 4) break;
   }
   const moreCount = new Set(tools.map((t) => t.toolName ?? 'tool')).size - distinctNames.length;
-  const namesLabel =
-    distinctNames.join(', ') + (moreCount > 0 ? ` +${moreCount}` : '');
+  const namesLabel = distinctNames.join(', ') + (moreCount > 0 ? ` +${moreCount}` : '');
 
   return (
     <View
@@ -1132,19 +1185,12 @@ function ToolGroupCard({ tools }: { tools: ChatMessage[] }) {
       ]}
     >
       <Pressable onPress={() => setExpanded((v) => !v)} style={styles.toolGroupHeader}>
-        <Ionicons
-          name={expanded ? 'chevron-down' : 'chevron-forward'}
-          size={14}
-          color={colors.text.tertiary}
-        />
+        <Ionicons name={expanded ? 'chevron-down' : 'chevron-forward'} size={14} color={colors.text.tertiary} />
         <Ionicons name="construct-outline" size={14} color={headerColor} />
         <Text style={[styles.toolGroupTitle, { color: colors.text.primary }]} numberOfLines={1}>
           {tools.length} 个工具
         </Text>
-        <Text
-          style={[styles.toolGroupNames, { color: colors.text.tertiary }]}
-          numberOfLines={1}
-        >
+        <Text style={[styles.toolGroupNames, { color: colors.text.tertiary }]} numberOfLines={1}>
           ({namesLabel})
         </Text>
       </Pressable>
@@ -1163,9 +1209,7 @@ function ToolGroupCard({ tools }: { tools: ChatMessage[] }) {
               },
             ]}
           >
-            {allDone
-              ? `完成 (${completedCount} 个)`
-              : `${completedCount}/${tools.length} 已完成…`}
+            {allDone ? `完成 (${completedCount} 个)` : `${completedCount}/${tools.length} 已完成…`}
           </Text>
         </View>
       )}
@@ -1206,17 +1250,10 @@ function ToolUseCard({ message, embedded }: { message: ChatMessage; embedded?: b
         {message.toolStatus && (
           <View style={[styles.toolStatusDot, { backgroundColor: statusColor }]} />
         )}
-        <Ionicons
-          name={expanded ? 'chevron-up' : 'chevron-down'}
-          size={14}
-          color={colors.text.tertiary}
-        />
+        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={14} color={colors.text.tertiary} />
       </View>
       {expanded && message.toolInput ? (
-        <Text
-          style={[styles.toolInput, { color: colors.text.secondary }]}
-          numberOfLines={10}
-        >
+        <Text style={[styles.toolInput, { color: colors.text.secondary }]} numberOfLines={10}>
           {message.toolInput}
         </Text>
       ) : null}
@@ -1235,7 +1272,7 @@ function TypingIndicator() {
   );
 }
 
-function TaskRow({ task }: { task: WorkspaceTask }) {
+function TaskRow({ task }: { task: SessionAgentTask }) {
   const colors = useThemeColors();
   const statusColor =
     task.status === 'completed'
@@ -1253,15 +1290,59 @@ function TaskRow({ task }: { task: WorkspaceTask }) {
           {task.subject}
         </Text>
         {task.description ? (
-          <Text
-            style={[typography.caption, { color: colors.text.tertiary, marginTop: 2 }]}
-            numberOfLines={2}
-          >
+          <Text style={[typography.caption, { color: colors.text.tertiary, marginTop: 2 }]} numberOfLines={2}>
             {task.description}
           </Text>
         ) : null}
       </View>
       <Text style={[typography.caption, { color: colors.text.tertiary }]}>{task.status}</Text>
+    </View>
+  );
+}
+
+function EventRow({ item }: { item: SessionEvent }) {
+  const colors = useThemeColors();
+  return (
+    <View style={[styles.taskRow, { borderBottomColor: colors.border.subtle }]}>
+      <View style={[styles.taskDot, { backgroundColor: colors.brand.accent }]} />
+      <View style={{ flex: 1 }}>
+        <Text style={[typography.label, { color: colors.text.primary }]}>
+          {item.kind} · {item.sender_role}
+        </Text>
+        {item.content ? (
+          <Text style={[typography.caption, { color: colors.text.secondary, marginTop: 2 }]} numberOfLines={4}>
+            {item.content}
+          </Text>
+        ) : null}
+        <Text style={[typography.caption, { color: colors.text.tertiary, marginTop: 2 }]}>
+          {formatChatTime(item.created_at)}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function RunRow({ item }: { item: SessionRun }) {
+  const colors = useThemeColors();
+  return (
+    <View style={[styles.taskRow, { borderBottomColor: colors.border.subtle }]}>
+      <View style={{ flex: 1 }}>
+        <Text style={[typography.bodyMedium, { color: colors.text.primary }]}>
+          #{item.id} · {item.trigger_type} · {item.status}
+        </Text>
+        {item.error ? (
+          <Text style={[typography.caption, { color: colors.status.error, marginTop: 2 }]} numberOfLines={2}>
+            {item.error}
+          </Text>
+        ) : item.output_summary ? (
+          <Text style={[typography.caption, { color: colors.text.secondary, marginTop: 2 }]} numberOfLines={2}>
+            {item.output_summary}
+          </Text>
+        ) : null}
+        <Text style={[typography.caption, { color: colors.text.tertiary, marginTop: 2 }]}>
+          {formatChatTime(item.created_at)}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -1296,7 +1377,7 @@ function AttachmentChip({
   );
 }
 
-function QueueRow({ item }: { item: QueueItem }) {
+function QueueRow({ item }: { item: SessionQueueItem }) {
   const colors = useThemeColors();
   return (
     <View style={[styles.queueRow, { borderBottomColor: colors.border.subtle }]}>
@@ -1343,6 +1424,11 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   metaText: { ...typography.caption },
+  goalRow: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
 
   chatContainer: { flex: 1 },
   chatContent: { padding: spacing.lg, gap: spacing.md, flexGrow: 1 },
@@ -1352,6 +1438,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.md,
     paddingVertical: spacing['3xl'],
+  },
+  terminalBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.xl,
   },
   emptyText: { ...typography.body },
 
@@ -1472,7 +1565,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  // Attachment chips inside a rendered user message
   attachmentList: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1510,7 +1602,6 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
 
-  // Load-more spinner shown above oldest message in inverted FlatList
   loadMore: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1519,7 +1610,6 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
 
-  // Lightbox
   lightboxBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.95)',
@@ -1570,7 +1660,6 @@ const styles = StyleSheet.create({
   typing: { flexDirection: 'row', gap: 4, padding: spacing.md },
   typingDot: { width: 6, height: 6, borderRadius: 3, opacity: 0.5 },
 
-  // Dropdown menu
   dropdownOverlay: {
     position: 'absolute',
     top: 0,
@@ -1605,7 +1694,6 @@ const styles = StyleSheet.create({
   menuItemText: { ...typography.body, flexShrink: 1 },
   menuDivider: { height: StyleSheet.hairlineWidth, marginVertical: 2 },
 
-  // Bottom sheets
   sheetHeader: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,

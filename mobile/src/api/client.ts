@@ -73,7 +73,7 @@ export async function apiFetch<T>(
     if (desktop) {
       // Lazy import to avoid circular dependency (apiClient imports apiFetch from here).
       const { smartFetch } = await import('./apiClient');
-      // Mobile UI calls api.get('/workspaces') without an /api prefix, and the
+      // Mobile UI calls api.get('/sessions') without an /api prefix, and the
       // direct path below adds it via `${baseUrl}/api${path}`. The relay path
       // forwards the inner request verbatim to the desktop's local niuniu-server
       // (whose REST routes ARE under /api), so we MUST add the same prefix here
@@ -143,6 +143,11 @@ export const api = {
   put: <T>(path: string, body?: unknown) =>
     apiFetch<T>(path, {
       method: 'PUT',
+      body: body ? JSON.stringify(body) : undefined,
+    }),
+  patch: <T>(path: string, body?: unknown) =>
+    apiFetch<T>(path, {
+      method: 'PATCH',
       body: body ? JSON.stringify(body) : undefined,
     }),
   delete: <T>(path: string) => apiFetch<T>(path, { method: 'DELETE' }),

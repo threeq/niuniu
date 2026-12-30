@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ProjectSection } from '../utils/groupWorkspaces';
+import type { ProjectSection } from '../utils/groupSessions';
 
 export interface UseExpandedSectionsResult {
   effectiveExpanded: Set<string>;

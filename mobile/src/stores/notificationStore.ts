@@ -1,11 +1,12 @@
 import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useServerStore } from './serverStore';
+import type { SessionStatus } from '../api/types';
 
 export interface AgentNotification {
-  workspaceId: string;
-  workspaceName: string;
-  status: 'running' | 'completed' | 'failed' | 'idle';
+  sessionId: string;
+  sessionName: string;
+  status: Extract<SessionStatus, 'running' | 'done' | 'failed'> | 'idle';
   summary: string;
   costUsd?: number;
   turns?: number;
@@ -18,7 +19,7 @@ interface NotificationState {
   unreadCount: number;
   loadNotifications: () => Promise<void>;
   upsertAgent: (notif: Omit<AgentNotification, 'read'>) => void;
-  markRead: (workspaceId: string) => void;
+  markRead: (sessionId: string) => void;
   markAllRead: () => void;
 }
 
@@ -27,7 +28,7 @@ function storageKey() {
   return `agent_notifications_${serverId ?? 'default'}`;
 }
 
-export const useNotificationStore = create<NotificationState>((set, get) => ({
+export const useNotificationStore = create<NotificationState>()((set, get) => ({
   notifications: [],
   unreadCount: 0,
 
@@ -44,7 +45,7 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
 
   upsertAgent: (notif) => {
     const { notifications } = get();
-    const existing = notifications.findIndex((n) => n.workspaceId === notif.workspaceId);
+    const existing = notifications.findIndex((n) => n.sessionId === notif.sessionId);
     let updated: AgentNotification[];
     if (existing >= 0) {
       updated = [...notifications];
@@ -62,10 +63,10 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     AsyncStorage.setItem(storageKey(), JSON.stringify(updated));
   },
 
-  markRead: (workspaceId) => {
+  markRead: (sessionId) => {
     const { notifications } = get();
     const updated = notifications.map((n) =>
-      n.workspaceId === workspaceId ? { ...n, read: true } : n
+      n.sessionId === sessionId ? { ...n, read: true } : n,
     );
     const unreadCount = updated.filter((n) => !n.read).length;
     set({ notifications: updated, unreadCount });

@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import { useAuthStore } from '../stores/authStore';
 import { useServerStore } from '../stores/serverStore';
 import { useNotificationStore } from '../stores/notificationStore';
-import { isWorkspaceSSEActive } from './sseState';
+import { isSessionSSEActive } from './sseState';
 
 type SSECallback = (event: { type: string; data: any }) => void;
 
@@ -31,7 +31,7 @@ export function useSSE(onEvent: SSECallback) {
     });
 
     function connect() {
-      if (isWorkspaceSSEActive()) return; // Skip if workspace SSE is handling events
+      if (isSessionSSEActive()) return; // Skip if session SSE is handling events
       controllerRef.current?.abort();
       const controller = new AbortController();
       controllerRef.current = controller;
@@ -128,18 +128,22 @@ export function useSSE(onEvent: SSECallback) {
 
 // ─── SSE event data shapes ───────────────────────────────────────────
 
-interface AgentDoneData {
-  workspace_id: number;
-  workspace_name?: string;
+interface AgentEventData {
+  // event.OutputEvent emits camelCase workspaceId; accept canonical
+  // sessionId/session_id variants defensively across server versions.
+  sessionId?: number;
+  session_id?: number;
+  workspaceId?: number;
+  workspace_id?: number;
+  content?: string;
 }
 
-interface AgentFailedData {
-  workspace_id: number;
-  workspace_name?: string;
+function eventSessionId(d: AgentEventData): string {
+  return String(d.sessionId ?? d.session_id ?? d.workspaceId ?? d.workspace_id ?? '');
 }
 
 // ─── useSSENotifications ─────────────────────────────────────────────
-// Converts specific SSE events into persisted agent notifications.
+// Converts specific SSE events into persisted session notifications.
 // Intended to be mounted at the app root (e.g. _layout.tsx).
 
 export function useSSENotifications() {
@@ -147,24 +151,27 @@ export function useSSENotifications() {
     const { type, data } = event;
 
     if (type === 'agent_done') {
-      const d = data as AgentDoneData;
+      const d = data as AgentEventData;
+      const sid = eventSessionId(d);
+      if (!sid) return;
       useNotificationStore.getState().upsertAgent({
-        workspaceId: String(d.workspace_id),
-        workspaceName: d.workspace_name ?? `Workspace ${d.workspace_id}`,
-        status: 'completed',
-        summary: `Agent completed in workspace ${d.workspace_name ?? d.workspace_id}`,
+        sessionId: sid,
+        sessionName: `会话 ${sid}`,
+        status: 'done',
+        summary: d.content?.slice(0, 100) || `会话 ${sid} 已完成`,
         updatedAt: new Date().toISOString(),
       });
     } else if (type === 'agent_failed') {
-      const d = data as AgentFailedData;
+      const d = data as AgentEventData;
+      const sid = eventSessionId(d);
+      if (!sid) return;
       useNotificationStore.getState().upsertAgent({
-        workspaceId: String(d.workspace_id),
-        workspaceName: d.workspace_name ?? `Workspace ${d.workspace_id}`,
+        sessionId: sid,
+        sessionName: `会话 ${sid}`,
         status: 'failed',
-        summary: `Agent failed in workspace ${d.workspace_name ?? d.workspace_id}`,
+        summary: d.content?.slice(0, 100) || `会话 ${sid} 执行失败`,
         updatedAt: new Date().toISOString(),
       });
     }
-    // kanban_update events are no longer handled — Inbox is agent-only
   });
 }

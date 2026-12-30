@@ -159,7 +159,7 @@ describe('smartFetch — plaintext escape hatch', () => {
       makeFetchResponse({ status: 200, body: '{"hello":"world"}' }),
     );
 
-    await smartFetch('/api/workspaces', {
+    await smartFetch('/api/sessions', {
       desktopId: DESKTOP_ID,
       method: 'GET',
     });
@@ -182,7 +182,7 @@ describe('smartFetch — plaintext escape hatch', () => {
     };
     expect(envelope.encrypted).toBe(false);
     expect(envelope.method).toBe('GET');
-    expect(envelope.path).toBe('/api/workspaces');
+    expect(envelope.path).toBe('/api/sessions');
     // Empty body for GET -> empty base64 string.
     expect(envelope.body).toBe('');
   });
@@ -191,15 +191,15 @@ describe('smartFetch — plaintext escape hatch', () => {
     mockGlobalFetch.mockResolvedValue(
       makeFetchResponse({
         status: 200,
-        body: '{"workspaces":[{"id":"w1"}]}',
+        body: '{"sessions":[{"id":"w1"}]}',
       }),
     );
 
-    const out = await smartFetch<{ workspaces: { id: string }[] }>(
-      '/api/workspaces',
+    const out = await smartFetch<{ sessions: { id: string }[] }>(
+      '/api/sessions',
       { desktopId: DESKTOP_ID },
     );
-    expect(out.workspaces).toEqual([{ id: 'w1' }]);
+    expect(out.sessions).toEqual([{ id: 'w1' }]);
   });
 
   it('falls back to the relay plaintext envelope when LAN is unreachable', async () => {

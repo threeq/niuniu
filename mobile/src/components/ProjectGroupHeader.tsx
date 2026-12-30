@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColors } from '../theme/useTheme';
 import { spacing, radius } from '../theme/tokens';
-import type { ProjectSectionStats } from '../utils/groupWorkspaces';
+import type { ProjectSectionStats } from '../utils/groupSessions';
 
 interface ProjectGroupHeaderProps {
   sectionKey: string;
@@ -46,7 +46,7 @@ export const ProjectGroupHeader = React.memo(function ProjectGroupHeader({
     <Pressable
       testID="project-group-header"
       accessibilityRole="button"
-      accessibilityLabel={`${title}, ${count} 个工作空间`} // i18n-todo: replace with i18n key
+      accessibilityLabel={`${title}, ${count} 个会话`} // i18n-todo: replace with i18n key
       accessibilityState={{ expanded: isExpanded }}
       onPress={() => onToggle(sectionKey)}
       style={[styles.row, { backgroundColor: colors.bg.muted }]}

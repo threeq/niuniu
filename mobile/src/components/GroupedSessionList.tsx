@@ -1,29 +1,31 @@
 import React, { useCallback } from 'react';
 import { SectionList, StyleSheet, View, type RefreshControlProps } from 'react-native';
-import type { Workspace } from '../api/types';
-import type { ProjectSection } from '../utils/groupWorkspaces';
+import type { Session } from '../api/types';
+import type { ProjectSection } from '../utils/groupSessions';
 import { useExpandedSections } from '../hooks/useExpandedSections';
 import { spacing } from '../theme/tokens';
 import { ProjectGroupHeader } from './ProjectGroupHeader';
-import { WorkspaceCard } from './WorkspaceCard';
+import { SessionCard } from './SessionCard';
 
-interface GroupedWorkspaceListProps {
+interface GroupedSessionListProps {
   sections: ProjectSection[];
   isSearchActive: boolean;
-  onWorkspacePress: (ws: Workspace) => void;
+  onSessionPress: (session: Session) => void;
   refreshControl?: React.ReactElement<RefreshControlProps>;
   ListHeaderComponent?: React.ReactElement | null;
   ListEmptyComponent?: React.ReactElement | null;
+  ListFooterComponent?: React.ReactElement | null;
 }
 
-export function GroupedWorkspaceList({
+export function GroupedSessionList({
   sections,
   isSearchActive,
-  onWorkspacePress,
+  onSessionPress,
   refreshControl,
   ListHeaderComponent,
   ListEmptyComponent,
-}: GroupedWorkspaceListProps) {
+  ListFooterComponent,
+}: GroupedSessionListProps) {
   const { effectiveExpanded, toggle } = useExpandedSections(
     sections,
     isSearchActive,
@@ -32,7 +34,7 @@ export function GroupedWorkspaceList({
   const sectionListData = sections.map((s) => ({
     key: s.key,
     title: s.title,
-    data: effectiveExpanded.has(s.key) ? s.workspaces : [],
+    data: effectiveExpanded.has(s.key) ? s.sessions : [],
     section: s,
   }));
 
@@ -43,7 +45,7 @@ export function GroupedWorkspaceList({
         <ProjectGroupHeader
           sectionKey={sec.key}
           title={sec.title}
-          count={sec.workspaces.length}
+          count={sec.sessions.length}
           stats={sec.stats}
           isExpanded={effectiveExpanded.has(sec.key)}
           onToggle={toggle}
@@ -54,12 +56,12 @@ export function GroupedWorkspaceList({
   );
 
   const renderItem = useCallback(
-    ({ item }: { item: Workspace }) => (
+    ({ item }: { item: Session }) => (
       <View style={styles.cardWrap}>
-        <WorkspaceCard ws={item} onPress={() => onWorkspacePress(item)} />
+        <SessionCard session={item} onPress={() => onSessionPress(item)} />
       </View>
     ),
-    [onWorkspacePress],
+    [onSessionPress],
   );
 
   return (
@@ -76,6 +78,7 @@ export function GroupedWorkspaceList({
       refreshControl={refreshControl}
       ListHeaderComponent={ListHeaderComponent ?? null}
       ListEmptyComponent={sections.length === 0 ? (ListEmptyComponent ?? null) : null}
+      ListFooterComponent={ListFooterComponent ?? null}
     />
   );
 }

@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
 
-export default function WorkspacesStackLayout() {
+export default function SessionsStackLayout() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />

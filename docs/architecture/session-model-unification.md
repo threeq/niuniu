@@ -1359,6 +1359,52 @@ SELECT COUNT(*) FROM sessions s WHERE s.bot_id IS NOT NULL AND s.project_id IS N
   - Web 可选后续清理：`project-floor-card` / `workspace-cleanup-settings` 是否并入项目「会话清理」、若干 `workspace*` 内部变量/文件名
     （`workspace-sidebar-*`、`workspace-toolbar`、`hooks/use-workspace-*`）后续重命名、`VideoChange.dispatched_to_issue` 等旧字段清理。
 
+### Phase 5 实现备注（2026-12-31）
+
+- **旧域移动端代码删除**：
+  - 删除 Issue/看板组件与测试：`src/components/{IssueCard,IssueDetailSheet,CreateIssueSheet,CreateWorkspaceSheet,WorkspaceCard,GroupedWorkspaceList}.tsx`、
+    `src/api/__tests__/{issueCrud,workspaceApi,workspaceCardHelpers}.test.ts`；
+  - 删除旧 Workspace 路由与命名：`app/(tabs)/workspaces/*`、`app/workspace/*`、`src/stores/workspace{Detail,Chat}Store.ts`、
+    `src/hooks/useWorkspaceSSE.ts`、`src/utils/{groupWorkspaces,workspaceCardHelpers}.ts` 与对应测试；移动端不再引用
+    `/workspaces*`、`/issues*`、`/columns*`、`/projects/:id/issues|columns|execution-plans` 等已删除端点（grep 验证）。
+- **Session 数据层**：
+  - 新增 `src/api/sessions.ts`：`normalizeSession/normalizeSessions` 兼容 canonical `SessionResponse`（数字 id）与
+    富化 `WorkspaceResponse`（字符串 id + `session_id`）及 Bot task 响应，统一为 `Session`（`id/session_id/kind/title/project_id/bot_id/
+    parent_session_id/status/source/goal_condition/contract/path/archived_at/runtime/...`）；`sessionApi` 覆盖
+    `/sessions` CRUD、start/stop/retry/archive/restore、events/runs/goal-condition、messages/agent-status/attachments/queue、
+    `/projects/:id/sessions`、`/bots/:id/sessions`、`/bots/:id/main`、bots/bot-groups/members/messages；
+  - `src/api/types.ts` 移除旧 Issue/Column/IssueChecklist/IssueComment/IssueActivity/ExecutionPlan/Timeline 类型，替换为
+    `SessionKind/SessionStatus/Session/SessionEvent/SessionRun/ProjectSessionGroup/Bot/BotGroup/...`；`WorktreeEntry.workspace_id` → `session_id`；
+  - 新增/重命名 `sessionChatStore`、`sessionDetailStore`、`useSessionSSE`、`sessionCardHelpers`、`groupSessions`；
+    `useSSE` 通知适配 `sessionId`/`workspaceId` 事件字段并写入 `sessionId` 维度通知。
+- **页面与交互**：
+  - 会话 Tab（`app/(tabs)/sessions`，底部 Tab「工作空间」→「会话」）：`GET /sessions` 列表 + 项目分组/状态筛选/搜索；
+    同一页提供「Bots」列表（`GET /bots`）入口；
+  - 项目详情（`app/project/[id]`）：重写为 `GET /projects/:id/sessions` 分组视图（按 Bot 名称分组 + 无 Bot「普通会话」组），
+    支持「显示归档」、删除项目、创建会话；移除看板/Issue/列/统计/执行计划全部逻辑；
+  - 统一会话页（`app/session/[id]`）：展示 title/status/kind/source/project/bot/goal；消息对话（发送/附件/历史分页/工具调用折叠）；
+    terminal kind 显示终端提示兼容视图（不提供 agent 聊天发送）；菜单提供事件时间线、运行记录、任务列表、执行队列、
+    start/stop/retry/清空对话/archive/restore/delete（含删除冲突 `force` 引导）；
+  - Bot 页（`app/bot/[id]`）：`GET /bots/:id/main` 主对话入口、`GET /bots/:id/sessions` 会话列表（排除 main）、
+    `GET /bots/:id/groups` 讨论组列表，FAB 创建 Bot 会话；讨论组页（`app/bot-group/[id]`）支持消息列表轮询、发送（可指定唤醒成员 Bot）；
+  - 创建会话 Sheet（`CreateSessionSheet`）：`POST /sessions`，支持 Agent/终端 kind、项目（可选，无项目需选 Bot）、
+    Bot（可选，校验 `/bots/:id/projects` 绑定关系）、项目仓库/分支选择或 `no_repo`；
+  - Dashboard/项目卡片/项目抽屉/仓库 worktree 清理 Issue/Workspace 文案与统计（`ws_stats` 保留会话状态高亮）；
+    `StatusBadge` 支持 10 个 canonical Session 状态。
+- **验证**：
+  - `mobile`：`npx tsc --noEmit` 通过；`NODE_OPTIONS=--no-experimental-webstorage npx jest --runInBand` → 44 suites / 302 tests 全部通过
+    （`package.json` 无 lint/build/typecheck scripts，仅有 start/android/ios/web/test；Expo 原生构建未在本次环境执行）；
+  - 后端未改动；临时创建 `server/web/dist/index.html` 占位后 `cd server && go build ./...` 通过、`make schema-diff` →
+    `OK: no table-level drift detected between SQLite and PostgreSQL schemas`；
+  - 移动端 grep 仅剩当前后端仍提供的 `/sessions/:id/workspace-tasks`（Session agent tasks 读取接口）。
+- **剩余 Phase 6 清单**：
+  - 文档与契约：`make docs` 重生成 Swagger/OpenAPI；归档/重写 intake/epic 旧设计文档；更新 `CLAUDE.md`、
+    `docs/architecture/workspace-model.md`（标记 superseded）；§3.4 A/B/C 全量 E2E 与安全回归；升级脚本/报告校验；
+  - 后端可选命名清理：`/sessions/:id/workspace-tasks` 路由与相关 `SessionAgentTask` 命名后续可统一为 session 语义；
+    `GET /sessions` 侧栏响应补充 `bot_name` 以便移动端全局列表直接显示 Bot 名称（当前无 bot_name 时回退 `Bot #id`）；
+  - 移动端后续：按环境补跑 Expo 原生打包/端到端冒烟；如产品需要，可将 Bot 列表并入独立 Tab 或左侧导航；
+    `useSSE` 通知名称目前以 `会话 {id}` 占位，可在服务端事件携带 title 后完善。
+
 ---
 
 ## 附录 A：表分类速查（按字母序）

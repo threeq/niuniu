@@ -109,9 +109,11 @@ export const ProjectDrawer = forwardRef<ProjectDrawerRef>(function ProjectDrawer
             onPress={() => handleSelect(p.id)}
           >
             <Text style={[styles.itemText, { color: colors.text.primary }]}>{p.name}</Text>
-            <Text style={[styles.itemSub, { color: colors.text.secondary }]}>
-              {p.issue_stats?.map((s) => `${s.column_name}: ${s.count}`).join(', ')}
-            </Text>
+            {p.description ? (
+              <Text style={[styles.itemSub, { color: colors.text.secondary }]}>
+                {p.description}
+              </Text>
+            ) : null}
           </TouchableOpacity>
         ))}
       </ScrollView>

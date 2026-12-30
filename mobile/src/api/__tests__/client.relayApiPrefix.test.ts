@@ -1,9 +1,9 @@
 /**
  * Pins the regression where `apiFetch` forwarded the bare UI-level path
- * (`/workspaces`) into smartFetch when routing through the relay tunnel,
+ * (`/sessions`) into smartFetch when routing through the relay tunnel,
  * while the direct path correctly added `${baseUrl}/api${path}`. The desktop
  * niuniu-server mounts every REST route under `/api`, so a relay request for
- * `/workspaces` falls through to the SPA NoRoute handler and returns
+ * `/sessions` falls through to the SPA NoRoute handler and returns
  * `<!DOCTYPE html>...`. After my Content-Length strip on the relay made
  * responses arrive intact, the previously-truncated HTML body became visible
  * and the mobile threw `JSON Parse error: Unexpected character: <`. The fix
@@ -57,13 +57,13 @@ describe('apiFetch — relay path /api prefix', () => {
   it('prepends /api when forwarding to smartFetch on the relay branch', async () => {
     smartFetchMock.mockResolvedValue([{ id: 'ws-1' }]);
     const { apiFetch } = await import('../client');
-    await apiFetch<unknown[]>('/workspaces');
+    await apiFetch<unknown[]>('/sessions');
     expect(smartFetchMock).toHaveBeenCalledTimes(1);
     const [pathArg, optsArg] = smartFetchMock.mock.calls[0] as [
       string,
       { desktopId: string },
     ];
-    expect(pathArg).toBe('/api/workspaces');
+    expect(pathArg).toBe('/api/sessions');
     expect(optsArg.desktopId).toBe('d-1');
   });
 
@@ -75,9 +75,9 @@ describe('apiFetch — relay path /api prefix', () => {
     // signal to switch to a `path.startsWith('/api') ? path : '/api' + path`.
     smartFetchMock.mockResolvedValue({});
     const { apiFetch } = await import('../client');
-    await apiFetch<unknown>('/workspaces/abc');
+    await apiFetch<unknown>('/sessions/abc');
     const [pathArg] = smartFetchMock.mock.calls[0] as [string];
-    expect(pathArg).toBe('/api/workspaces/abc');
+    expect(pathArg).toBe('/api/sessions/abc');
     expect(pathArg.startsWith('/api/api')).toBe(false);
   });
 

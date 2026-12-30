@@ -14,19 +14,19 @@ import { formatRelativeTime } from '../utils/formatTime';
 import {
   getIdBadgeColors,
   hasAnyBgTask,
-  mapWorkspaceStatus,
-} from '../utils/workspaceCardHelpers';
-import type { BgTaskAggregateDTO, Workspace } from '../api/types';
+  mapSessionStatus,
+} from '../utils/sessionCardHelpers';
+import type { BgTaskAggregateDTO, Session } from '../api/types';
 import { Card } from './Card';
 
 // ─── ID badge ───────────────────────────────────────────────────
 
-interface WorkspaceIdBadgeProps {
+interface SessionIdBadgeProps {
   id: string;
   status: string;
 }
 
-function WorkspaceIdBadge({ id, status }: WorkspaceIdBadgeProps) {
+function SessionIdBadge({ id, status }: SessionIdBadgeProps) {
   const colors = useThemeColors();
   const { bg, text } = getIdBadgeColors(status, colors);
   return (
@@ -46,8 +46,6 @@ const BG_TASK_ICONS: { key: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'cron', icon: 'calendar-outline' },
 ];
 
-// usePulseOpacity loops opacity 1 → 0.4 → 1 every 1200ms while `active`
-// is true, otherwise stops at 1. Used for agent_busy "live" indicator.
 function usePulseOpacity(active: boolean): Animated.Value {
   const opacity = React.useRef(new Animated.Value(1)).current;
   React.useEffect(() => {
@@ -67,11 +65,11 @@ function usePulseOpacity(active: boolean): Animated.Value {
   return opacity;
 }
 
-interface WorkspaceBgTasksRowProps {
+interface SessionBgTasksRowProps {
   data?: BgTaskAggregateDTO;
 }
 
-function WorkspaceBgTasksRow({ data }: WorkspaceBgTasksRowProps) {
+function SessionBgTasksRow({ data }: SessionBgTasksRowProps) {
   const colors = useThemeColors();
   const agentBusy = !!data?.agent_busy;
   const pulseOpacity = usePulseOpacity(agentBusy);
@@ -116,42 +114,49 @@ function WorkspaceBgTasksRow({ data }: WorkspaceBgTasksRowProps) {
   );
 }
 
-// ─── Workspace card ───────────────────────────────────────────────
+// ─── Session card ─────────────────────────────────────────────────
 
-interface WorkspaceCardProps {
-  ws: Workspace;
+interface SessionCardProps {
+  session: Session;
   onPress: () => void;
 }
 
-export function WorkspaceCard({ ws, onPress }: WorkspaceCardProps) {
+const KIND_LABELS: Record<string, string> = {
+  main: '主对话',
+  agent: 'Agent',
+  terminal: '终端',
+};
+
+export function SessionCard({ session, onPress }: SessionCardProps) {
   const colors = useThemeColors();
-  const badgeStatus = mapWorkspaceStatus(ws);
-  const taskStats = ws.task_stats;
+  const badgeStatus = mapSessionStatus(session);
+  const taskStats = session.task_stats;
   const hasTask = !!(taskStats && taskStats.total > 0);
   const currentTask = taskStats?.current_task;
 
-  const ahead = ws.ahead_count ?? 0;
-  const changes = ws.changes_count ?? 0;
-  const schedules = ws.schedule_count ?? 0;
+  const ahead = session.ahead_count ?? 0;
+  const changes = session.changes_count ?? 0;
+  const schedules = session.schedule_count ?? 0;
   const hasGitInfo = ahead > 0 || changes > 0 || schedules > 0;
 
-  const showRow3 = !!ws.project_name || hasTask;
+  const botLabel = session.bot_name || (session.bot_id != null ? `Bot #${session.bot_id}` : null);
+  const showRow3 = !!session.project_name || !!botLabel || hasTask;
 
   return (
     <Pressable onPress={onPress}>
       <Card>
-        {/* Row 1: ID pill + name + time */}
+        {/* Row 1: ID pill + title + time */}
         <View style={styles.row1}>
-          <WorkspaceIdBadge id={ws.id} status={badgeStatus} />
-          <Text style={[styles.wsName, { color: colors.text.primary }]} numberOfLines={1}>
-            {ws.name}
+          <SessionIdBadge id={session.id} status={badgeStatus} />
+          <Text style={[styles.title, { color: colors.text.primary }]} numberOfLines={1}>
+            {session.title || session.name || `会话 ${session.id}`}
           </Text>
           <Text style={[styles.timeText, { color: colors.text.tertiary }]}>
-            {formatRelativeTime(ws.updated_at)}
+            {formatRelativeTime(session.updated_at)}
           </Text>
         </View>
 
-        {/* Row 2: git status (optional) */}
+        {/* Row 2: git/status metadata (optional) */}
         {hasGitInfo && (
           <View style={styles.row2}>
             {ahead > 0 && (
@@ -181,21 +186,31 @@ export function WorkspaceCard({ ws, onPress }: WorkspaceCardProps) {
           </View>
         )}
 
-        {/* Row 3: project · task progress (optional) */}
-        {showRow3 && (
+        {/* Row 3: kind · project · bot · task progress (optional) */}
+        {(showRow3 || session.kind !== 'agent') && (
           <View style={styles.row3}>
-            {ws.project_name && (
+            <Text style={[styles.kindText, { color: colors.text.tertiary }]}>
+              {KIND_LABELS[session.kind] ?? session.kind}
+            </Text>
+            {session.project_name && (
               <>
+                <Text style={[styles.dotSep, { color: colors.text.tertiary }]}>·</Text>
                 <Text style={[styles.projectText, { color: colors.text.tertiary }]} numberOfLines={1}>
-                  {ws.project_name}
+                  {session.project_name}
                 </Text>
-                {hasTask && (
-                  <Text style={[styles.dotSep, { color: colors.text.tertiary }]}>·</Text>
-                )}
+              </>
+            )}
+            {botLabel && (
+              <>
+                <Text style={[styles.dotSep, { color: colors.text.tertiary }]}>·</Text>
+                <Text style={[styles.projectText, { color: colors.text.tertiary }]} numberOfLines={1}>
+                  🤖 {botLabel}
+                </Text>
               </>
             )}
             {hasTask && (
               <>
+                <Text style={[styles.dotSep, { color: colors.text.tertiary }]}>·</Text>
                 {currentTask ? (
                   <ActivityIndicator size="small" color={colors.status.info} style={styles.spinner} />
                 ) : null}
@@ -213,7 +228,7 @@ export function WorkspaceCard({ ws, onPress }: WorkspaceCardProps) {
         )}
 
         {/* Row 4: bg-tasks icon strip (optional) */}
-        <WorkspaceBgTasksRow data={ws.bg_tasks} />
+        <SessionBgTasksRow data={session.bg_tasks} />
       </Card>
     </Pressable>
   );
@@ -231,7 +246,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     fontVariant: ['tabular-nums'],
   },
-  wsName: {
+  title: {
     fontSize: 16,
     fontWeight: '500',
     flex: 1,
@@ -259,6 +274,10 @@ const styles = StyleSheet.create({
     gap: 4,
     marginTop: spacing.xs,
     minWidth: 0,
+  },
+  kindText: {
+    fontSize: 12,
+    fontWeight: '500',
   },
   metaItem: {
     flexDirection: 'row',

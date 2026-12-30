@@ -14,7 +14,7 @@ export interface PageHeaderProps {
 /**
  * 页面头部行容器：左侧可选 icon、中部标题（可带副标题）、右侧 action slot。
  *
- * 5 个 tab 索引页（dashboard / projects / workspaces / repositories / inbox）
+ * 5 个 tab 索引页（dashboard / projects / sessions / repositories / inbox）
  * 共用此组件以保证视觉一致；右侧 actions 由各页自带（如搜索 toggle、create
  * 按钮、Mark all read 等），不强制抹平。
  */
