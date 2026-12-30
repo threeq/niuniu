@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	_ "embed"
 	"fmt"
@@ -187,118 +188,6 @@ func addColumnLifecycleMapping(db *sql.DB) error {
 	return err
 }
 
-// addColumnsExtensionFields adds reviewer_agent / phase_prompt / auto_advance to
-// the columns table for the column-based Harness model. (executor_agent is
-// retired — see migrate.go, which drops it from existing DBs.)
-// Idempotent: skip if already present.
-func addColumnsExtensionFields(db *sql.DB) error {
-	mig := []struct {
-		name string
-		ddl  string
-	}{
-		{"reviewer_agent", "ALTER TABLE columns ADD COLUMN reviewer_agent TEXT"},
-		{"phase_prompt", "ALTER TABLE columns ADD COLUMN phase_prompt TEXT"},
-		{"auto_advance", "ALTER TABLE columns ADD COLUMN auto_advance INTEGER NOT NULL DEFAULT 0"},
-	}
-	for _, m := range mig {
-		exists, err := columnExists(db, "columns", m.name)
-		if err != nil {
-			return fmt.Errorf("check columns.%s: %w", m.name, err)
-		}
-		if exists {
-			continue
-		}
-		if _, err := db.Exec(m.ddl); err != nil {
-			return fmt.Errorf("add columns.%s: %w", m.name, err)
-		}
-	}
-	return nil
-}
-
-// migrateColumnsToNewDefaults renames legacy column names and sets default lifecycle_mapping values.
-func migrateColumnsToNewDefaults(db *sql.DB) error {
-	// Rename "Todo" → "Spec·Plan" (only if target name doesn't already exist in that project)
-	if _, err := db.Exec(`UPDATE columns SET name = 'Spec·Plan' WHERE name = 'Todo' AND project_id NOT IN (SELECT project_id FROM columns WHERE name = 'Spec·Plan')`); err != nil {
-		return err
-	}
-	// Rename "In Progress" → "Implement" (only if target name doesn't already exist in that project)
-	if _, err := db.Exec(`UPDATE columns SET name = 'Implement' WHERE name = 'In Progress' AND project_id NOT IN (SELECT project_id FROM columns WHERE name = 'Implement')`); err != nil {
-		return err
-	}
-	// Set lifecycle_mapping by column name (only if currently empty)
-	mappings := []struct {
-		name    string
-		mapping string
-	}{
-		{"Backlog", "created"},
-		{"Spec·Plan", "spec,spec-review,plan,plan-review"},
-		{"Implement", "implement"},
-		{"Review", "implement-review"},
-		{"Test", "test"},
-		{"Done", "completed"},
-	}
-	for _, m := range mappings {
-		if _, err := execMigration(db, `UPDATE columns SET lifecycle_mapping = ? WHERE name = ? AND lifecycle_mapping = ''`, m.mapping, m.name); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// migrateLifecycleStatusValues updates legacy lifecycle_status values in issues.
-func migrateLifecycleStatusValues(db *sql.DB) error {
-	if _, err := db.Exec(`UPDATE issues SET lifecycle_status = 'implement' WHERE lifecycle_status = 'coding'`); err != nil {
-		return err
-	}
-	if _, err := db.Exec(`UPDATE issues SET lifecycle_status = 'implement-review' WHERE lifecycle_status = 'code-review'`); err != nil {
-		return err
-	}
-	return nil
-}
-
-// addTestColumnToExistingProjects inserts a "Test" column for projects that have "Done" but no "Test".
-func addTestColumnToExistingProjects(db *sql.DB) error {
-	// Find projects with "Done" column but no "Test" column
-	rows, err := db.Query(`
-		SELECT c.project_id, c.position
-		FROM columns c
-		WHERE c.name = 'Done'
-		  AND c.project_id NOT IN (SELECT project_id FROM columns WHERE name = 'Test')
-	`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	type projectDone struct {
-		projectID    int64
-		donePosition int64
-	}
-	var projects []projectDone
-	for rows.Next() {
-		var pd projectDone
-		if err := rows.Scan(&pd.projectID, &pd.donePosition); err != nil {
-			return err
-		}
-		projects = append(projects, pd)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-
-	for _, pd := range projects {
-		// Bump Done's position +1
-		if _, err := execMigration(db, `UPDATE columns SET position = ? WHERE project_id = ? AND name = 'Done'`, pd.donePosition+1, pd.projectID); err != nil {
-			return err
-		}
-		// Insert Test column at Done's old position
-		if _, err := execMigration(db, `INSERT INTO columns (project_id, name, position, lifecycle_mapping) VALUES (?, 'Test', ?, 'test')`, pd.projectID, pd.donePosition); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // addIsTemporaryColumn adds the is_temporary column to the workspaces table
 // if it doesn't already exist. Flags short-lived workspaces that should be
 // hidden from the main listing.
@@ -428,8 +317,8 @@ func migrateProjectsColor(db *sql.DB) error {
 
 // addIssueExternalColumns adds the 5 external_* columns to the issues table for
 // the external issue tracker integration (GitHub Issues / TAPD). Idempotent via
-// columnExists. external_source = '' marks a pure niuniu issue (default for
-// existing rows); only rows with external_source != '' participate in writeback.
+// columnExists. external_source = ” marks a pure niuniu issue (default for
+// existing rows); only rows with external_source != ” participate in writeback.
 func addIssueExternalColumns(db *sql.DB) error {
 	cols := []struct {
 		name string
@@ -543,112 +432,75 @@ func ApplySchema(db *sql.DB) error {
 		return fmt.Errorf("unsupported storage driver: %s", Driver)
 	}
 
-	// Conditionally add lifecycle_status column to issues table if it doesn't exist.
-	if err := addLifecycleStatusColumn(db); err != nil {
-		return fmt.Errorf("failed to migrate issues table: %w", err)
+	// Legacy-table column retrofits: only needed when upgrading a pre-session-
+	// unification database whose old tables still exist before Migrate runs the
+	// copy-based migration. On a fresh DB (new schema) none of these tables
+	// exist, so every block is guarded and skipped.
+	hasOld := func(table string) bool {
+		ok, err := tableExistsDB(db, table)
+		return err == nil && ok
 	}
 
-	// Add event_type, tool_name, tool_input columns to agent_messages if missing.
-	if err := migrateAgentMessages(db); err != nil {
-		return fmt.Errorf("failed to migrate agent_messages table: %w", err)
+	if hasOld("agent_messages") {
+		if err := migrateAgentMessages(db); err != nil {
+			return fmt.Errorf("failed to migrate agent_messages table: %w", err)
+		}
+	}
+	if hasOld("worktrees") {
+		if err := migrateWorktrees(db); err != nil {
+			return fmt.Errorf("failed to migrate worktrees table: %w", err)
+		}
+	}
+	if hasOld("workspace_schedules") {
+		if err := migrateScheduleDefaultMessage(db); err != nil {
+			return fmt.Errorf("failed to migrate schedule default_message: %w", err)
+		}
+		if err := migrateScheduleTriggeredBy(db); err != nil {
+			return fmt.Errorf("failed to add triggered_by to workspace_schedules: %w", err)
+		}
+		if err := migrateScheduleActionKind(db); err != nil {
+			return fmt.Errorf("failed to add action_kind to workspace_schedules: %w", err)
+		}
+	}
+	if hasOld("workspaces") {
+		if err := addIsTemporaryColumn(db); err != nil {
+			return fmt.Errorf("failed to add is_temporary to workspaces: %w", err)
+		}
+		if err := addIsArchivedColumns(db); err != nil {
+			return fmt.Errorf("failed to add archive columns to workspaces: %w", err)
+		}
+		if err := addWorkspaceIsStudioColumn(db); err != nil {
+			return fmt.Errorf("failed to add is_studio to workspaces: %w", err)
+		}
+		if err := addWorkspaceStrictMCPColumn(db); err != nil {
+			return fmt.Errorf("failed to add strict_mcp_config to workspaces: %w", err)
+		}
+		if err := addWorkspaceCliTypeColumn(db); err != nil {
+			return fmt.Errorf("failed to add cli_type to workspaces: %w", err)
+		}
+		if err := addWorkspaceCodexSandboxColumns(db); err != nil {
+			return fmt.Errorf("failed to add codex sandbox/approval columns to workspaces: %w", err)
+		}
+		if err := addWorkspaceLanguageColumn(db); err != nil {
+			return fmt.Errorf("failed to add language to workspaces: %w", err)
+		}
+		addMcpServersToWorkspaces(context.Background(), db)
+		addColumnIfNotExists(db, "workspaces", "created_by", fkType()+" DEFAULT NULL")
 	}
 
-	if err := migrateIssueFields(db); err != nil {
-		return fmt.Errorf("failed to migrate issue fields: %w", err)
-	}
-
-	if err := migrateWorktrees(db); err != nil {
-		return fmt.Errorf("failed to migrate worktrees table: %w", err)
-	}
-
-	if err := addColumnLifecycleMapping(db); err != nil {
-		return fmt.Errorf("failed to add lifecycle_mapping to columns: %w", err)
-	}
-
-	if err := addColumnsExtensionFields(db); err != nil {
-		return fmt.Errorf("failed to add columns extension fields: %w", err)
-	}
-
-	if err := migrateColumnsToNewDefaults(db); err != nil {
-		return fmt.Errorf("failed to migrate columns to new defaults: %w", err)
-	}
-
-	if err := migrateLifecycleStatusValues(db); err != nil {
-		return fmt.Errorf("failed to migrate lifecycle status values: %w", err)
-	}
-
-	if err := addTestColumnToExistingProjects(db); err != nil {
-		return fmt.Errorf("failed to add Test column to existing projects: %w", err)
-	}
-
-	if err := migrateScheduleDefaultMessage(db); err != nil {
-		return fmt.Errorf("failed to migrate schedule default_message: %w", err)
-	}
-
-	if err := addIsTemporaryColumn(db); err != nil {
-		return fmt.Errorf("failed to add is_temporary to workspaces: %w", err)
-	}
-
+	// Shared additive migrations (A-class tables; safe on fresh + upgraded DBs).
 	if err := addProjectStatusColumn(db); err != nil {
 		return fmt.Errorf("failed to add status to projects: %w", err)
 	}
-
 	if err := migrateProjectsColor(db); err != nil {
 		return fmt.Errorf("failed to add color to projects: %w", err)
 	}
-
 	if err := addProjectDefaultCliTypeColumn(db); err != nil {
 		return fmt.Errorf("failed to add default_cli_type to projects: %w", err)
 	}
-
-	if err := addIsArchivedColumns(db); err != nil {
-		return fmt.Errorf("failed to add archive columns to workspaces: %w", err)
-	}
-
-	if err := addWorkspaceIsStudioColumn(db); err != nil {
-		return fmt.Errorf("failed to add is_studio to workspaces: %w", err)
-	}
-
-	if err := addWorkspaceStrictMCPColumn(db); err != nil {
-		return fmt.Errorf("failed to add strict_mcp_config to workspaces: %w", err)
-	}
-
-	if err := migrateScheduleTriggeredBy(db); err != nil {
-		return fmt.Errorf("failed to add triggered_by to workspace_schedules: %w", err)
-	}
-
-	if err := migrateScheduleActionKind(db); err != nil {
-		return fmt.Errorf("failed to add action_kind to workspace_schedules: %w", err)
-	}
-
-	if err := addWorkspaceClaudeAccountColumn(db); err != nil {
-		return fmt.Errorf("failed to add claude_account_id to workspaces: %w", err)
-	}
-
-	if err := addWorkspaceCliTypeColumn(db); err != nil {
-		return fmt.Errorf("failed to add cli_type to workspaces: %w", err)
-	}
-
-	if err := addWorkspaceCodexAccountColumn(db); err != nil {
-		return fmt.Errorf("failed to add codex_account_id to workspaces: %w", err)
-	}
-
-	if err := addWorkspaceCodexSandboxColumns(db); err != nil {
-		return fmt.Errorf("failed to add codex sandbox/approval columns to workspaces: %w", err)
-	}
-
-	if err := addWorkspaceLanguageColumn(db); err != nil {
-		return fmt.Errorf("failed to add language to workspaces: %w", err)
-	}
-
-	if err := addIssueExternalColumns(db); err != nil {
-		return fmt.Errorf("failed to add external columns to issues: %w", err)
-	}
-
 	if err := migrateUsersEmailColumn(db); err != nil {
 		return fmt.Errorf("failed to add email to users: %w", err)
 	}
-
 	if err := migrateUsersAuthSecurityColumns(db); err != nil {
 		return fmt.Errorf("failed to add auth-security columns to users: %w", err)
 	}
@@ -814,7 +666,7 @@ func addWorkspaceCodexSandboxColumns(db *sql.DB) error {
 // addWorkspaceLanguageColumn adds the language column to workspaces so the
 // creating user's UI language can be persisted and inherited by epic-derived
 // child workspaces (which are created async with no originating HTTP request).
-// '' = unknown, yielding the generic "follow the user" directive.
+// ” = unknown, yielding the generic "follow the user" directive.
 func addWorkspaceLanguageColumn(db *sql.DB) error {
 	exists, err := columnExists(db, "workspaces", "language")
 	if err != nil {

@@ -94,7 +94,7 @@ func botSettingsPermissionMode(settings string) string {
 // provisionMainWorkspace creates the hidden main-conversation workspace for a
 // Bot: issue-less (issue_id IS NULL), no repositories, owner-scoped, and with
 // approval-based permissions so project work cannot run unattended here.
-func (s *BotService) provisionMainWorkspace(ctx context.Context, owner OwnerRef, botName, settings string, createdBy *int64, language string) (store.Workspace, error) {
+func (s *BotService) provisionMainWorkspace(ctx context.Context, owner OwnerRef, botID int64, botName, settings string, createdBy *int64, language string) (store.Workspace, error) {
 	if s.workspaces == nil {
 		return store.Workspace{}, ErrBotMainWorkspaceUnavailable
 	}
@@ -105,8 +105,11 @@ func (s *BotService) provisionMainWorkspace(ctx context.Context, owner OwnerRef,
 	if strings.TrimSpace(language) == "" {
 		language = botSettingsValue(settings, "language")
 	}
+	botIDVal := botID
 	res, err := s.workspaces.Create(ctx, CreateWorkspaceInput{
 		IssueID:           nil,
+		BotID:             &botIDVal,
+		Kind:              "main",
 		Name:              botMainWorkspaceName(botName),
 		OwnerType:         owner.Type,
 		OwnerID:           owner.ID,
@@ -199,7 +202,7 @@ func (s *BotService) ensureMainWorkspace(ctx context.Context, owner OwnerRef, bo
 			return store.Bot{}, store.Workspace{}, werr
 		}
 	}
-	ws, err := s.provisionMainWorkspace(ctx, owner, bot.Name, bot.Settings, nil, "")
+	ws, err := s.provisionMainWorkspace(ctx, owner, bot.ID, bot.Name, bot.Settings, nil, "")
 	if err != nil {
 		return store.Bot{}, store.Workspace{}, err
 	}

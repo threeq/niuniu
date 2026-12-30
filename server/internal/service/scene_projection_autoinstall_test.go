@@ -171,7 +171,7 @@ func TestReconcileInstallStatus_CodexIsSkipped(t *testing.T) {
 
 	projector := NewSceneProjector(db, dataDir, nil, nil, nil, nil)
 	// Driver-aware wrapper so the UPDATE survives Postgres too (bare ? would not).
-	_, err := projector.db.ExecContext(ctx, `UPDATE workspaces SET cli_type = 'codex' WHERE id = ?`, ws.ID)
+	_, err := projector.db.ExecContext(ctx, `UPDATE sessions SET cli_type = 'codex' WHERE id = ?`, ws.ID)
 	require.NoError(t, err)
 
 	projector.installCheck = func(_ context.Context, _ string, _ PluginDecl) (bool, error) {

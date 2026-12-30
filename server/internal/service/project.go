@@ -303,24 +303,13 @@ type ProjectWithStats struct {
 // branch in api/project.go (which goes through ListForUser for accessible
 // project filtering).
 func (s *ProjectService) AttachStats(ctx context.Context, projects []store.Project) ([]ProjectWithStats, error) {
-	issueRows, err := s.q.GetIssueStatsByProject(ctx)
-	if err != nil {
-		return nil, err
-	}
-
 	wsRows, err := s.q.GetWorkspaceStatsByProject(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	// Group issue stats by project_id
-	issueMap := make(map[int64][]ProjectIssueStats)
-	for _, row := range issueRows {
-		issueMap[row.ProjectID] = append(issueMap[row.ProjectID], ProjectIssueStats{
-			ColumnName: row.ColumnName,
-			Count:      row.IssueCount,
-		})
-	}
+	// Issue stats were removed with the Issue domain (session unification
+	// Phase 1); Phase 3 removes ProjectIssueStats from the DTO.
 
 	// Group workspace stats by project_id
 	wsMap := make(map[int64][]ProjectWsStats)
@@ -336,7 +325,7 @@ func (s *ProjectService) AttachStats(ctx context.Context, projects []store.Proje
 	for i, p := range projects {
 		result[i] = ProjectWithStats{
 			Project: p,
-			Issues:  issueMap[p.ID],
+			Issues:  nil,
 			Ws:      wsMap[p.ID],
 		}
 	}

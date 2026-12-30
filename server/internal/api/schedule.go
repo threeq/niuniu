@@ -285,7 +285,7 @@ func (h *ScheduleHandler) Create(c *gin.Context) {
 	// Record the creating user as triggered_by for membership enforcement (spec §5.11).
 	if userID := c.GetInt64("auth_user_id"); userID != 0 && h.db != nil {
 		if _, err := h.db.ExecContext(c.Request.Context(),
-			store.ConvertPlaceholders(`UPDATE workspace_schedules SET triggered_by = ? WHERE id = ?`),
+			store.ConvertPlaceholders(`UPDATE session_schedules SET triggered_by = ? WHERE id = ?`),
 			userID, schedule.ID); err != nil {
 			slog.Warn("schedule: failed to set triggered_by", "scheduleID", schedule.ID, "err", err)
 		}

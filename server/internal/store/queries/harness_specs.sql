@@ -43,7 +43,7 @@ ORDER BY category, name;
 -- architecture: workspace <-> issue <-> project is 1:1).
 
 -- name: CreateHarnessCheck :one
-INSERT INTO harness_checks (workspace_id, run_id, spec_id, phase_name, status, message, details, duration_ms, cost_usd)
+INSERT INTO harness_checks (session_id, run_id, spec_id, phase_name, status, message, details, duration_ms, cost_usd)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
@@ -58,5 +58,5 @@ ORDER BY hc.created_at DESC;
 SELECT hc.*, hs.category, hs.name AS spec_name, hs.severity
 FROM harness_checks hc
 JOIN harness_specs hs ON hc.spec_id = hs.id
-WHERE hc.workspace_id = ?
+WHERE hc.session_id = ?
 ORDER BY hc.created_at DESC;

@@ -113,7 +113,7 @@ func toMemoryResponse(m store.Memory) MemoryResponse {
 		OwnerType:     m.OwnerType,
 		OwnerID:       m.OwnerID,
 		ProjectID:     nullInt64Ptr(m.ProjectID),
-		WorkspaceID:   nullInt64Ptr(m.WorkspaceID),
+		WorkspaceID:   nullInt64Ptr(m.SessionID),
 		MemType:       m.MemType,
 		Title:         m.Title,
 		Content:       m.Content,

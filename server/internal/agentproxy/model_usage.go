@@ -48,7 +48,7 @@ func recordModelUsage(ctx context.Context, q *store.Queries, p modelUsageParams)
 		OwnerType:           normalizeOwnerType(p.OwnerType),
 		OwnerID:             p.OwnerID,
 		ProjectID:           p.ProjectID,
-		WorkspaceID:         p.WorkspaceID,
+		SessionID:           p.WorkspaceID,
 		AgentCli:            p.AgentCLI,
 		ModelName:           p.ModelName,
 		ProviderID:          p.ProviderID,

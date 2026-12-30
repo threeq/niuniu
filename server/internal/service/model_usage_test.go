@@ -21,7 +21,7 @@ func TestModelUsageSummary(t *testing.T) {
 	at := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
 
 	base := store.UpsertModelUsageHourlyParams{
-		OwnerType: "user", OwnerID: 1, ProjectID: 2, WorkspaceID: 3,
+		OwnerType: "user", OwnerID: 1, ProjectID: 2, SessionID: 3,
 		AgentCli: "claude", ModelName: "glm-5.1", ProviderID: 4,
 		BucketHour: at, InteractionCount: 1,
 	}
@@ -30,7 +30,7 @@ func TestModelUsageSummary(t *testing.T) {
 	newModelUsageRow(t, q, a)
 
 	b := base
-	b.WorkspaceID, b.ModelName, b.AgentCli, b.ProjectID = 5, "gpt-5", "codex", 6
+	b.SessionID, b.ModelName, b.AgentCli, b.ProjectID = 5, "gpt-5", "codex", 6
 	b.InputTokens, b.CacheReadTokens, b.InteractionCount = 200, 50, 2
 	newModelUsageRow(t, q, b)
 

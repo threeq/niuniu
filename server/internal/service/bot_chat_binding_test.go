@@ -578,7 +578,7 @@ func TestBotChatBinding_ApprovalCallbacksVerifySourceAndPermissions(t *testing.T
 	otherWS := otherBot.MainWorkspaceID.Int64
 	var foreignReqID int64
 	require.NoError(t, e.db.QueryRowContext(e.ctx,
-		`INSERT INTO agent_ask_user_requests (workspace_id, owner_type, owner_id, session_id, questions_json, status, kind, requested_at, expires_at)
+		`INSERT INTO agent_ask_user_requests (session_id, owner_type, owner_id, agent_session_id, questions_json, status, kind, requested_at, expires_at)
 		 VALUES (?, 'user', 2, 's', ?, 'pending', 'bot_binding_approval', CURRENT_TIMESTAMP, ?) RETURNING id`,
 		otherWS, `[{"question":"q","options":[{"label":"批准"},{"label":"拒绝"}]}]`, time.Now().Add(time.Hour),
 	).Scan(&foreignReqID))
@@ -659,7 +659,7 @@ func seedBindingPermissionRequest(t *testing.T, db *sql.DB, wsID int64, ownerTyp
 	t.Helper()
 	var id int64
 	err := db.QueryRowContext(context.Background(),
-		`INSERT INTO agent_permission_requests (workspace_id, owner_type, owner_id, session_id, tool_name, tool_input, status, requested_at, expires_at)
+		`INSERT INTO agent_permission_requests (session_id, owner_type, owner_id, agent_session_id, tool_name, tool_input, status, requested_at, expires_at)
 		 VALUES (?, ?, ?, 's', 'Bash', '{}', 'pending', CURRENT_TIMESTAMP, ?) RETURNING id`,
 		wsID, ownerType, ownerID, time.Now().Add(time.Hour),
 	).Scan(&id)

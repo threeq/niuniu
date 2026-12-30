@@ -36,7 +36,7 @@ func TestUpsertModelUsageHourlyAccumulates(t *testing.T) {
 	hour := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
 
 	first := UpsertModelUsageHourlyParams{
-		OwnerType: "user", OwnerID: 1, ProjectID: 2, WorkspaceID: 3,
+		OwnerType: "user", OwnerID: 1, ProjectID: 2, SessionID: 3,
 		AgentCli: "claude", ModelName: "glm-5.1", ProviderID: 4,
 		BucketHour:   hour,
 		InputTokens:  10, OutputTokens: 5, CacheCreationTokens: 2, CacheReadTokens: 1,

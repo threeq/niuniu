@@ -70,7 +70,7 @@ func TestMemory_CreateRecordsProvenance(t *testing.T) {
 	require.Equal(t, "decision", m.MemType)
 	require.Equal(t, "mcp", m.Source)
 	require.Equal(t, "server/internal/store/dbwrap.go", m.SourcePath)
-	require.True(t, m.WorkspaceID.Valid && m.WorkspaceID.Int64 == 7)
+	require.True(t, m.SessionID.Valid && m.SessionID.Int64 == 7)
 	require.Equal(t, int64(1), m.Version)
 	require.False(t, m.CreatedAt.IsZero())
 

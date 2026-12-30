@@ -55,6 +55,7 @@ func main() {
 		os.Exit(1)
 	}
 	applyEmbeddedOverrides(cfg, flags)
+	store.MigrationReportDir = cfg.DataDir
 
 	if err := logging.Setup(logging.LogConfig{
 		Output:        cfg.Log.Output,
@@ -81,6 +82,14 @@ func main() {
 		os.Exit(1)
 	}
 	defer db.Close()
+
+	// Session unification (Phase 1) must run before any legacy-table migration
+	// or query: it copies workspaces/bot_tasks into sessions/session_* and drops
+	// the old tables. Idempotent via the session_unification_v1 marker.
+	if err := store.MigrateSessionUnification(db); err != nil {
+		slog.Error("session unification migration failed", "error", err)
+		os.Exit(1)
+	}
 
 	// Run migrations before server starts
 	q := store.NewQueries(db)

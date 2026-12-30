@@ -254,11 +254,9 @@ func (s *AdminUserService) ListUserResources(ctx context.Context, userID int64) 
 func (s *AdminUserService) workspaceProjectIDs(ctx context.Context, userID int64) map[int64]int64 {
 	out := map[int64]int64{}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT w.id, c.project_id
-		FROM workspaces w
-		JOIN issues i ON i.id = w.issue_id
-		JOIN columns c ON c.id = i.column_id
-		WHERE w.owner_type = 'user' AND w.owner_id = ?`, userID)
+		SELECT w.id, w.project_id
+		FROM sessions w
+		WHERE w.owner_type = 'user' AND w.owner_id = ? AND w.project_id IS NOT NULL`, userID)
 	if err != nil {
 		slog.Warn("ListUserResources: workspaceProjectIDs query failed", "user_id", userID, "error", err)
 		return out
@@ -615,7 +613,7 @@ func (s *AdminUserService) terminateOwnedSessions(ctx context.Context, userID in
 		return
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id FROM workspaces WHERE owner_type = 'user' AND owner_id = ?`, userID)
+		`SELECT id FROM sessions WHERE owner_type = 'user' AND owner_id = ?`, userID)
 	if err != nil {
 		slog.Warn("PurgeUser: terminateOwnedSessions query failed", "user_id", userID, "error", err)
 		return
@@ -643,8 +641,8 @@ func (s *AdminUserService) terminateOwnedSessions(ctx context.Context, userID in
 func (s *AdminUserService) externalRepoPaths(ctx context.Context, userID int64) []string {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DISTINCT r.path
-		FROM worktrees wt
-		JOIN workspaces w ON w.id = wt.workspace_id
+		FROM session_worktrees wt
+		JOIN sessions w ON w.id = wt.session_id
 		JOIN repositories r ON r.id = wt.repository_id
 		WHERE w.owner_type = 'user' AND w.owner_id = ?`, userID)
 	if err != nil {

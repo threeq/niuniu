@@ -119,7 +119,7 @@ func TestProviderUsage_EpisodesAndBlockedTime(t *testing.T) {
 	// Closed episode: throttled at base, used again 2h later.
 	closed, err := q.CreateProviderRateLimitEvent(ctx, store.CreateProviderRateLimitEventParams{
 		ProviderID: providerID, OwnerType: "user", OwnerID: 1,
-		WorkspaceID: sql.NullInt64{},
+		SessionID: sql.NullInt64{},
 		TriggeredAt: base, ResetAt: base.Add(90 * time.Minute), Detail: "5-hour quota",
 	})
 	if err != nil {

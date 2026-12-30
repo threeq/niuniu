@@ -51,9 +51,13 @@ func MigrateDropWorkspacesHarnessID(ctx context.Context, raw *sql.DB) error {
 	// SQLite path: check column existence, then DROP COLUMN.
 	// PostgreSQL path: DROP COLUMN IF EXISTS handles missing column.
 	if store.Driver == "postgres" {
-		if _, err := raw.ExecContext(ctx,
-			`ALTER TABLE workspaces DROP COLUMN IF EXISTS harness_id`); err != nil {
-			return fmt.Errorf("drop workspaces.harness_id (pg): %w", err)
+		if exists, err := tableExistsP7(raw, "workspaces"); err != nil {
+			return fmt.Errorf("check workspaces existence (pg): %w", err)
+		} else if exists {
+			if _, err := raw.ExecContext(ctx,
+				`ALTER TABLE workspaces DROP COLUMN IF EXISTS harness_id`); err != nil {
+				return fmt.Errorf("drop workspaces.harness_id (pg): %w", err)
+			}
 		}
 	} else {
 		exists, err := columnExistsP7(raw, "workspaces", "harness_id")

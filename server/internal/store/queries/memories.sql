@@ -1,5 +1,5 @@
 -- name: CreateMemory :one
-INSERT INTO memories (owner_type, owner_id, project_id, workspace_id, mem_type, title, content, source, source_path, version)
+INSERT INTO memories (owner_type, owner_id, project_id, session_id, mem_type, title, content, source, source_path, version)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 RETURNING *;
 

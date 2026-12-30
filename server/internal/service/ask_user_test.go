@@ -110,7 +110,7 @@ func TestAskUserService_RequestAndDecide(t *testing.T) {
 	var status, src string
 	var answersJSON sql.NullString
 	err := rawDB.QueryRowContext(context.Background(),
-		`SELECT status, decision_source, answers_json FROM agent_ask_user_requests WHERE workspace_id=? ORDER BY id DESC LIMIT 1`,
+		`SELECT status, decision_source, answers_json FROM agent_ask_user_requests WHERE session_id=? ORDER BY id DESC LIMIT 1`,
 		wsID,
 	).Scan(&status, &src, &answersJSON)
 	if err != nil {
@@ -205,7 +205,7 @@ func TestAskUserService_Timeout(t *testing.T) {
 	// Persisted row should be marked timeout.
 	var status string
 	_ = rawDB.QueryRowContext(context.Background(),
-		`SELECT status FROM agent_ask_user_requests WHERE workspace_id=? ORDER BY id DESC LIMIT 1`,
+		`SELECT status FROM agent_ask_user_requests WHERE session_id=? ORDER BY id DESC LIMIT 1`,
 		wsID,
 	).Scan(&status)
 	if status != "timeout" {
@@ -249,7 +249,7 @@ func TestAskUserService_OnStartup_CancelsPending(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		_, err := rawDB.ExecContext(context.Background(),
 			`INSERT INTO agent_ask_user_requests
-             (workspace_id, owner_type, owner_id, session_id, questions_json, status, expires_at)
+             (session_id, owner_type, owner_id, agent_session_id, questions_json, status, expires_at)
              VALUES (?, 'user', 1, 's', '[]', 'pending', ?)`,
 			wsID, time.Now().Add(time.Hour),
 		)

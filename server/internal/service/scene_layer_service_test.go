@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/niuniu-dev/niuniu/internal/harness"
 	"github.com/niuniu-dev/niuniu/internal/store"
@@ -28,7 +30,12 @@ func makeTestProjector(t *testing.T, db *sql.DB, dataDir string) *SceneProjector
 func createTestWorkspace(t *testing.T, db *sql.DB, dataDir string) store.Workspace {
 	t.Helper()
 	q := store.New(db)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
+	proj, err := q.CreateProject(context.Background(), store.CreateProjectParams{
+		Name: fmt.Sprintf("scene-test-%d", time.Now().UnixNano()), OwnerType: "user", OwnerID: 1,
+	})
+	require.NoError(t, err)
+	ws, err := q.CreateSessionWorkspace(context.Background(), store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
 		Name:      "ws-test",
 		Path:      filepath.Join(dataDir, "ws-tmp"),
 		Status:    "created",
@@ -103,7 +110,7 @@ func TestSceneLayerService_AttachWritesAgentsMdForCodexWorkspace(t *testing.T) {
 	db := setupSceneTestDB(t)
 	dataDir := t.TempDir()
 	ws := createTestWorkspace(t, db, dataDir)
-	_, err := db.ExecContext(ctx, `UPDATE workspaces SET cli_type = 'codex' WHERE id = ?`, ws.ID)
+	_, err := db.ExecContext(ctx, `UPDATE sessions SET cli_type = 'codex' WHERE id = ?`, ws.ID)
 	require.NoError(t, err)
 
 	svc := NewSceneLayerService(db, makeTestProjector(t, db, dataDir))

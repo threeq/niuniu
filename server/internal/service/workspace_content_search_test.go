@@ -37,14 +37,15 @@ func testWorkspaceServiceSearchByUserContent(t *testing.T, drv string) {
 
 	// 101,102 org-owned; 103 alice personal; 104 bob personal; 105 alice personal
 	// but archived; 106 alice personal.
-	mustExec(`INSERT INTO workspaces (id, name, path, owner_type, owner_id, created_by) VALUES
-		(101, 'w1', '/w1', 'org',  10, 1),
-		(102, 'w2', '/w2', 'org',  10, 2),
-		(103, 'w3', '/w3', 'user', 1, 1),
-		(104, 'w4', '/w4', 'user', 2, 2),
-		(106, 'w6', '/w6', 'user', 1, 1)`)
-	mustExec(`INSERT INTO workspaces (id, name, path, owner_type, owner_id, created_by, is_archived) VALUES
-		(105, 'w5', '/w5', 'user', 1, 1, 1)`)
+	mustExec(`INSERT INTO projects (id, name, owner_type, owner_id) VALUES (101, 'p101', 'org', 10), (102, 'p102', 'org', 10), (103, 'p103', 'org', 10), (104, 'p104', 'org', 10), (105, 'p105', 'org', 10), (106, 'p106', 'org', 10)`)
+	mustExec(`INSERT INTO sessions (id, project_id, title, path, owner_type, owner_id, created_by) VALUES
+		(101, 101, 'w1', '/w1', 'org',  10, 1),
+		(102, 102, 'w2', '/w2', 'org',  10, 2),
+		(103, 103, 'w3', '/w3', 'user', 1, 1),
+		(104, 104, 'w4', '/w4', 'user', 2, 2),
+		(106, 106, 'w6', '/w6', 'user', 1, 1)`)
+	mustExec(`INSERT INTO sessions (id, project_id, title, path, owner_type, owner_id, created_by, status, archived_at) VALUES
+		(105, 105, 'w5', '/w5', 'user', 1, 1, 'archived', CURRENT_TIMESTAMP)`)
 
 	// Messages. role/event_type drive what counts as searchable user content.
 	//
@@ -54,15 +55,15 @@ func testWorkspaceServiceSearchByUserContent(t *testing.T, drv string) {
 	// syntax error on Postgres. The sibling workspace_creator_filter_test
 	// seeds the same way for the same reason.
 	insMsg := func(id string, wsID int64, role, eventType, content string) {
-		mustExec(fmt.Sprintf(`INSERT INTO agent_messages (id, workspace_id, role, content, message_id, event_type)
+		mustExec(fmt.Sprintf(`INSERT INTO session_messages (id, session_id, role, content, message_id, event_type)
 			VALUES ('%s', %d, '%s', '%s', '%s', '%s')`, id, wsID, role, content, id, eventType))
 	}
-	insMsg("m1", 101, "user", "text", "fix the login bug")         // match
-	insMsg("m2", 102, "assistant", "text", "login bug is fixed")   // assistant -> no match
-	insMsg("m3", 103, "user", "text", "deploy the pipeline now")   // matches "deploy"
+	insMsg("m1", 101, "user", "text", "fix the login bug")          // match
+	insMsg("m2", 102, "assistant", "text", "login bug is fixed")    // assistant -> no match
+	insMsg("m3", 103, "user", "text", "deploy the pipeline now")    // matches "deploy"
 	insMsg("m4", 104, "user", "text", "the login screen is broken") // bob personal -> alice can't see
-	insMsg("m5", 105, "user", "text", "login regression in prod")  // archived -> no match
-	insMsg("m6", 106, "user", "tool_use", "login tool invocation") // non-text event -> no match
+	insMsg("m5", 105, "user", "text", "login regression in prod")   // archived -> no match
+	insMsg("m6", 106, "user", "tool_use", "login tool invocation")  // non-text event -> no match
 
 	cases := []struct {
 		name   string

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -14,8 +15,13 @@ func TestTokenUsageService_WorkspaceAndOwnerSeries(t *testing.T) {
 	ctx := context.Background()
 
 	mkWS := func(name string, ownerID int64) int64 {
-		ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-			Name: name, Path: "/tmp/" + name, Status: "created",
+		proj, err := q.CreateProject(ctx, store.CreateProjectParams{Name: name, OwnerType: "org", OwnerID: ownerID})
+		if err != nil {
+			t.Fatalf("CreateProject: %v", err)
+		}
+		ws, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+			ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
+			Name:      name, Path: "/tmp/" + name, Status: "created",
 			OwnerType: "org", OwnerID: ownerID,
 		})
 		if err != nil {

@@ -65,15 +65,13 @@ func insertOrgProject(t *testing.T, env *niutest.IsolationEnv, orgID int64, name
 	return id
 }
 
-// insertOrgWorkspace builds project -> column -> issue -> workspace so
+// insertOrgWorkspace builds a project-bound session workspace so
 // GetProjectIDForWorkspace (used by the grant-scope join) resolves back to the
 // project. Returns the workspace id.
 func insertOrgWorkspace(t *testing.T, env *niutest.IsolationEnv, orgID, projectID int64) int64 {
 	t.Helper()
-	col := env.NewColumn(t, projectID, "todo", "created")
-	issue := env.SeedExternalIssue(t, col.ID, "tapd", "ws-1")
-	ws, err := env.Queries().CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		IssueID:   sql.NullInt64{Int64: issue.ID, Valid: true},
+	ws, err := env.Queries().CreateSessionWorkspace(context.Background(), store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: projectID, Valid: true},
 		Name:      "ws-1",
 		Path:      "/tmp/ws-1",
 		Status:    "created",

@@ -11,18 +11,18 @@ import (
 )
 
 const createMCPSessionToken = `-- name: CreateMCPSessionToken :exec
-INSERT INTO mcp_session_tokens (workspace_id, token_hash, expires_at)
+INSERT INTO mcp_session_tokens (session_id, token_hash, expires_at)
 VALUES (?, ?, ?)
 `
 
 type CreateMCPSessionTokenParams struct {
-	WorkspaceID int64     `json:"workspace_id"`
-	TokenHash   string    `json:"token_hash"`
-	ExpiresAt   time.Time `json:"expires_at"`
+	SessionID int64     `json:"session_id"`
+	TokenHash string    `json:"token_hash"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 func (q *Queries) CreateMCPSessionToken(ctx context.Context, arg CreateMCPSessionTokenParams) error {
-	_, err := q.db.ExecContext(ctx, createMCPSessionToken, arg.WorkspaceID, arg.TokenHash, arg.ExpiresAt)
+	_, err := q.db.ExecContext(ctx, createMCPSessionToken, arg.SessionID, arg.TokenHash, arg.ExpiresAt)
 	return err
 }
 
@@ -36,16 +36,16 @@ func (q *Queries) DeleteExpiredMCPSessions(ctx context.Context) error {
 }
 
 const deleteMCPSessionsForWorkspace = `-- name: DeleteMCPSessionsForWorkspace :exec
-DELETE FROM mcp_session_tokens WHERE workspace_id = ?
+DELETE FROM mcp_session_tokens WHERE session_id = ?
 `
 
-func (q *Queries) DeleteMCPSessionsForWorkspace(ctx context.Context, workspaceID int64) error {
-	_, err := q.db.ExecContext(ctx, deleteMCPSessionsForWorkspace, workspaceID)
+func (q *Queries) DeleteMCPSessionsForWorkspace(ctx context.Context, sessionID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteMCPSessionsForWorkspace, sessionID)
 	return err
 }
 
 const getMCPSessionByHash = `-- name: GetMCPSessionByHash :one
-SELECT id, workspace_id, token_hash, created_at, expires_at FROM mcp_session_tokens WHERE token_hash = ?
+SELECT id, session_id, token_hash, created_at, expires_at FROM mcp_session_tokens WHERE token_hash = ?
 `
 
 func (q *Queries) GetMCPSessionByHash(ctx context.Context, tokenHash string) (McpSessionToken, error) {
@@ -53,7 +53,7 @@ func (q *Queries) GetMCPSessionByHash(ctx context.Context, tokenHash string) (Mc
 	var i McpSessionToken
 	err := row.Scan(
 		&i.ID,
-		&i.WorkspaceID,
+		&i.SessionID,
 		&i.TokenHash,
 		&i.CreatedAt,
 		&i.ExpiresAt,
@@ -76,15 +76,15 @@ func (q *Queries) RenewMCPSessionToken(ctx context.Context, arg RenewMCPSessionT
 }
 
 const renewMCPSessionsForWorkspace = `-- name: RenewMCPSessionsForWorkspace :exec
-UPDATE mcp_session_tokens SET expires_at = ? WHERE workspace_id = ?
+UPDATE mcp_session_tokens SET expires_at = ? WHERE session_id = ?
 `
 
 type RenewMCPSessionsForWorkspaceParams struct {
-	ExpiresAt   time.Time `json:"expires_at"`
-	WorkspaceID int64     `json:"workspace_id"`
+	ExpiresAt time.Time `json:"expires_at"`
+	SessionID int64     `json:"session_id"`
 }
 
 func (q *Queries) RenewMCPSessionsForWorkspace(ctx context.Context, arg RenewMCPSessionsForWorkspaceParams) error {
-	_, err := q.db.ExecContext(ctx, renewMCPSessionsForWorkspace, arg.ExpiresAt, arg.WorkspaceID)
+	_, err := q.db.ExecContext(ctx, renewMCPSessionsForWorkspace, arg.ExpiresAt, arg.SessionID)
 	return err
 }

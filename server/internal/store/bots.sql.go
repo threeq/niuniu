@@ -11,89 +11,52 @@ import (
 	"time"
 )
 
-const archiveBotTask = `-- name: ArchiveBotTask :one
-UPDATE bot_tasks
-SET status = 'archived', archived_at = CURRENT_TIMESTAMP,
-    last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at
-`
-
-func (q *Queries) ArchiveBotTask(ctx context.Context, id int64) (BotTask, error) {
-	row := q.db.QueryRowContext(ctx, archiveBotTask, id)
-	var i BotTask
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.ProjectID,
-		&i.IssueID,
-		&i.WorkspaceID,
-		&i.WorkspaceOwned,
-		&i.TaskType,
-		&i.Title,
-		&i.Status,
-		&i.Source,
-		&i.SourceRef,
-		&i.CreatedBy,
-		&i.BotRunID,
-		&i.LastActivityAt,
-		&i.ArchivedAt,
-		&i.AutoStart,
-		&i.ParentTaskID,
-		&i.Metadata,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const clearBotProjectDefaults = `-- name: ClearBotProjectDefaults :exec
+const clearBotProjectDefaultsLink = `-- name: ClearBotProjectDefaultsLink :exec
 UPDATE bot_projects SET is_default = 0 WHERE bot_id = ?
 `
 
-func (q *Queries) ClearBotProjectDefaults(ctx context.Context, botID int64) error {
-	_, err := q.db.ExecContext(ctx, clearBotProjectDefaults, botID)
+func (q *Queries) ClearBotProjectDefaultsLink(ctx context.Context, botID int64) error {
+	_, err := q.db.ExecContext(ctx, clearBotProjectDefaultsLink, botID)
 	return err
 }
 
-const createBot = `-- name: CreateBot :one
+const createBotRecord = `-- name: CreateBotRecord :one
 
 INSERT INTO bots (
     owner_type, owner_id, name, description, avatar,
-    default_project_id, main_workspace_id, status, settings
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, owner_type, owner_id, name, description, avatar, default_project_id, main_workspace_id, status, settings, created_at, updated_at
+    default_project_id, status, settings
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, owner_type, owner_id, name, description, avatar, default_project_id, status, settings, created_at, updated_at
 `
 
-type CreateBotParams struct {
+type CreateBotRecordParams struct {
 	OwnerType        string        `json:"owner_type"`
 	OwnerID          int64         `json:"owner_id"`
 	Name             string        `json:"name"`
 	Description      string        `json:"description"`
 	Avatar           string        `json:"avatar"`
 	DefaultProjectID sql.NullInt64 `json:"default_project_id"`
-	MainWorkspaceID  sql.NullInt64 `json:"main_workspace_id"`
 	Status           string        `json:"status"`
 	Settings         string        `json:"settings"`
 }
 
-// Bot data model (design 2026-12-23 section 3 and 10.1). All comments here are
-// pure ASCII. Owner-scoped queries always filter by owner_type + owner_id.
-func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, error) {
-	row := q.db.QueryRowContext(ctx, createBot,
+// Bot data model (bots + bot_projects). Main sessions live in sessions
+// (kind='main', bot_id=?, project_id NULL), not on a bots.main_workspace_id
+// column. Query methods use the *Record suffix so the staging legacy query
+// surface (STAGING, Phase 1) keeps the old names until Phase 2 removes it.
+// All comments pure ASCII.
+func (q *Queries) CreateBotRecord(ctx context.Context, arg CreateBotRecordParams) (BotRecord, error) {
+	row := q.db.QueryRowContext(ctx, createBotRecord,
 		arg.OwnerType,
 		arg.OwnerID,
 		arg.Name,
 		arg.Description,
 		arg.Avatar,
 		arg.DefaultProjectID,
-		arg.MainWorkspaceID,
 		arg.Status,
 		arg.Settings,
 	)
-	var i Bot
+	var i BotRecord
 	err := row.Scan(
 		&i.ID,
 		&i.OwnerType,
@@ -102,7 +65,6 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 		&i.Description,
 		&i.Avatar,
 		&i.DefaultProjectID,
-		&i.MainWorkspaceID,
 		&i.Status,
 		&i.Settings,
 		&i.CreatedAt,
@@ -111,413 +73,26 @@ func (q *Queries) CreateBot(ctx context.Context, arg CreateBotParams) (Bot, erro
 	return i, err
 }
 
-const createBotRun = `-- name: CreateBotRun :one
-INSERT INTO bot_runs (
-    bot_id, task_id, project_id, trigger_type, trigger_ref, status,
-    input_summary, asset_version_digest, trace_id
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, bot_id, task_id, project_id, trigger_type, trigger_ref, status, started_at, finished_at, input_summary, output_summary, error, cost_usd, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, asset_version_digest, trace_id, created_at, updated_at
-`
-
-type CreateBotRunParams struct {
-	BotID              int64         `json:"bot_id"`
-	TaskID             sql.NullInt64 `json:"task_id"`
-	ProjectID          int64         `json:"project_id"`
-	TriggerType        string        `json:"trigger_type"`
-	TriggerRef         string        `json:"trigger_ref"`
-	Status             string        `json:"status"`
-	InputSummary       string        `json:"input_summary"`
-	AssetVersionDigest string        `json:"asset_version_digest"`
-	TraceID            string        `json:"trace_id"`
-}
-
-func (q *Queries) CreateBotRun(ctx context.Context, arg CreateBotRunParams) (BotRun, error) {
-	row := q.db.QueryRowContext(ctx, createBotRun,
-		arg.BotID,
-		arg.TaskID,
-		arg.ProjectID,
-		arg.TriggerType,
-		arg.TriggerRef,
-		arg.Status,
-		arg.InputSummary,
-		arg.AssetVersionDigest,
-		arg.TraceID,
-	)
-	var i BotRun
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.TaskID,
-		&i.ProjectID,
-		&i.TriggerType,
-		&i.TriggerRef,
-		&i.Status,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.InputSummary,
-		&i.OutputSummary,
-		&i.Error,
-		&i.CostUsd,
-		&i.InputTokens,
-		&i.OutputTokens,
-		&i.CacheCreationTokens,
-		&i.CacheReadTokens,
-		&i.AssetVersionDigest,
-		&i.TraceID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const createBotTask = `-- name: CreateBotTask :one
-INSERT INTO bot_tasks (
-    bot_id, owner_type, owner_id, project_id, issue_id, workspace_id,
-    workspace_owned, task_type, title, status, source, source_ref,
-    created_by, bot_run_id, auto_start, parent_task_id, metadata
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at
-`
-
-type CreateBotTaskParams struct {
-	BotID          int64         `json:"bot_id"`
-	OwnerType      string        `json:"owner_type"`
-	OwnerID        int64         `json:"owner_id"`
-	ProjectID      sql.NullInt64 `json:"project_id"`
-	IssueID        sql.NullInt64 `json:"issue_id"`
-	WorkspaceID    sql.NullInt64 `json:"workspace_id"`
-	WorkspaceOwned int64         `json:"workspace_owned"`
-	TaskType       string        `json:"task_type"`
-	Title          string        `json:"title"`
-	Status         string        `json:"status"`
-	Source         string        `json:"source"`
-	SourceRef      string        `json:"source_ref"`
-	CreatedBy      sql.NullInt64 `json:"created_by"`
-	BotRunID       sql.NullInt64 `json:"bot_run_id"`
-	AutoStart      int64         `json:"auto_start"`
-	ParentTaskID   sql.NullInt64 `json:"parent_task_id"`
-	Metadata       string        `json:"metadata"`
-}
-
-func (q *Queries) CreateBotTask(ctx context.Context, arg CreateBotTaskParams) (BotTask, error) {
-	row := q.db.QueryRowContext(ctx, createBotTask,
-		arg.BotID,
-		arg.OwnerType,
-		arg.OwnerID,
-		arg.ProjectID,
-		arg.IssueID,
-		arg.WorkspaceID,
-		arg.WorkspaceOwned,
-		arg.TaskType,
-		arg.Title,
-		arg.Status,
-		arg.Source,
-		arg.SourceRef,
-		arg.CreatedBy,
-		arg.BotRunID,
-		arg.AutoStart,
-		arg.ParentTaskID,
-		arg.Metadata,
-	)
-	var i BotTask
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.ProjectID,
-		&i.IssueID,
-		&i.WorkspaceID,
-		&i.WorkspaceOwned,
-		&i.TaskType,
-		&i.Title,
-		&i.Status,
-		&i.Source,
-		&i.SourceRef,
-		&i.CreatedBy,
-		&i.BotRunID,
-		&i.LastActivityAt,
-		&i.ArchivedAt,
-		&i.AutoStart,
-		&i.ParentTaskID,
-		&i.Metadata,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const deleteBot = `-- name: DeleteBot :exec
+const deleteBotRecord = `-- name: DeleteBotRecord :exec
 DELETE FROM bots WHERE id = ?
 `
 
-func (q *Queries) DeleteBot(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteBot, id)
+func (q *Queries) DeleteBotRecord(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deleteBotRecord, id)
 	return err
 }
 
-const deleteBotTask = `-- name: DeleteBotTask :exec
-DELETE FROM bot_tasks WHERE id = ?
-`
-
-func (q *Queries) DeleteBotTask(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteBotTask, id)
-	return err
-}
-
-const detachBotRunsFromTask = `-- name: DetachBotRunsFromTask :exec
-UPDATE bot_runs
-SET task_id = NULL, updated_at = CURRENT_TIMESTAMP
-WHERE task_id = ?
-`
-
-func (q *Queries) DetachBotRunsFromTask(ctx context.Context, taskID sql.NullInt64) error {
-	_, err := q.db.ExecContext(ctx, detachBotRunsFromTask, taskID)
-	return err
-}
-
-const finishActiveBotRun = `-- name: FinishActiveBotRun :one
-UPDATE bot_runs
-SET status = ?, finished_at = CURRENT_TIMESTAMP,
-    started_at = COALESCE(started_at, CURRENT_TIMESTAMP),
-    output_summary = ?, error = ?, cost_usd = ?,
-    input_tokens = ?, output_tokens = ?,
-    cache_creation_tokens = ?, cache_read_tokens = ?,
-    updated_at = CURRENT_TIMESTAMP
-WHERE id = ? AND status NOT IN ('done', 'failed', 'cancelled')
-RETURNING id, bot_id, task_id, project_id, trigger_type, trigger_ref, status, started_at, finished_at, input_summary, output_summary, error, cost_usd, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, asset_version_digest, trace_id, created_at, updated_at
-`
-
-type FinishActiveBotRunParams struct {
-	Status              string  `json:"status"`
-	OutputSummary       string  `json:"output_summary"`
-	Error               string  `json:"error"`
-	CostUsd             float64 `json:"cost_usd"`
-	InputTokens         int64   `json:"input_tokens"`
-	OutputTokens        int64   `json:"output_tokens"`
-	CacheCreationTokens int64   `json:"cache_creation_tokens"`
-	CacheReadTokens     int64   `json:"cache_read_tokens"`
-	ID                  int64   `json:"id"`
-}
-
-func (q *Queries) FinishActiveBotRun(ctx context.Context, arg FinishActiveBotRunParams) (BotRun, error) {
-	row := q.db.QueryRowContext(ctx, finishActiveBotRun,
-		arg.Status,
-		arg.OutputSummary,
-		arg.Error,
-		arg.CostUsd,
-		arg.InputTokens,
-		arg.OutputTokens,
-		arg.CacheCreationTokens,
-		arg.CacheReadTokens,
-		arg.ID,
-	)
-	var i BotRun
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.TaskID,
-		&i.ProjectID,
-		&i.TriggerType,
-		&i.TriggerRef,
-		&i.Status,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.InputSummary,
-		&i.OutputSummary,
-		&i.Error,
-		&i.CostUsd,
-		&i.InputTokens,
-		&i.OutputTokens,
-		&i.CacheCreationTokens,
-		&i.CacheReadTokens,
-		&i.AssetVersionDigest,
-		&i.TraceID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const finishBotRun = `-- name: FinishBotRun :one
-UPDATE bot_runs
-SET status = ?, finished_at = CURRENT_TIMESTAMP,
-    started_at = COALESCE(started_at, CURRENT_TIMESTAMP),
-    output_summary = ?, error = ?, cost_usd = ?,
-    input_tokens = ?, output_tokens = ?,
-    cache_creation_tokens = ?, cache_read_tokens = ?,
-    updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, bot_id, task_id, project_id, trigger_type, trigger_ref, status, started_at, finished_at, input_summary, output_summary, error, cost_usd, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, asset_version_digest, trace_id, created_at, updated_at
-`
-
-type FinishBotRunParams struct {
-	Status              string  `json:"status"`
-	OutputSummary       string  `json:"output_summary"`
-	Error               string  `json:"error"`
-	CostUsd             float64 `json:"cost_usd"`
-	InputTokens         int64   `json:"input_tokens"`
-	OutputTokens        int64   `json:"output_tokens"`
-	CacheCreationTokens int64   `json:"cache_creation_tokens"`
-	CacheReadTokens     int64   `json:"cache_read_tokens"`
-	ID                  int64   `json:"id"`
-}
-
-func (q *Queries) FinishBotRun(ctx context.Context, arg FinishBotRunParams) (BotRun, error) {
-	row := q.db.QueryRowContext(ctx, finishBotRun,
-		arg.Status,
-		arg.OutputSummary,
-		arg.Error,
-		arg.CostUsd,
-		arg.InputTokens,
-		arg.OutputTokens,
-		arg.CacheCreationTokens,
-		arg.CacheReadTokens,
-		arg.ID,
-	)
-	var i BotRun
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.TaskID,
-		&i.ProjectID,
-		&i.TriggerType,
-		&i.TriggerRef,
-		&i.Status,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.InputSummary,
-		&i.OutputSummary,
-		&i.Error,
-		&i.CostUsd,
-		&i.InputTokens,
-		&i.OutputTokens,
-		&i.CacheCreationTokens,
-		&i.CacheReadTokens,
-		&i.AssetVersionDigest,
-		&i.TraceID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getBot = `-- name: GetBot :one
-SELECT id, owner_type, owner_id, name, description, avatar, default_project_id, main_workspace_id, status, settings, created_at, updated_at FROM bots WHERE id = ?
-`
-
-func (q *Queries) GetBot(ctx context.Context, id int64) (Bot, error) {
-	row := q.db.QueryRowContext(ctx, getBot, id)
-	var i Bot
-	err := row.Scan(
-		&i.ID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.Name,
-		&i.Description,
-		&i.Avatar,
-		&i.DefaultProjectID,
-		&i.MainWorkspaceID,
-		&i.Status,
-		&i.Settings,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getBotByMainWorkspace = `-- name: GetBotByMainWorkspace :one
-SELECT id, owner_type, owner_id, name, description, avatar, default_project_id, main_workspace_id, status, settings, created_at, updated_at FROM bots WHERE main_workspace_id = ? LIMIT 1
-`
-
-func (q *Queries) GetBotByMainWorkspace(ctx context.Context, mainWorkspaceID sql.NullInt64) (Bot, error) {
-	row := q.db.QueryRowContext(ctx, getBotByMainWorkspace, mainWorkspaceID)
-	var i Bot
-	err := row.Scan(
-		&i.ID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.Name,
-		&i.Description,
-		&i.Avatar,
-		&i.DefaultProjectID,
-		&i.MainWorkspaceID,
-		&i.Status,
-		&i.Settings,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getBotByTaskWorkspace = `-- name: GetBotByTaskWorkspace :one
-SELECT b.id, b.owner_type, b.owner_id, b.name, b.description, b.avatar, b.default_project_id, b.main_workspace_id, b.status, b.settings, b.created_at, b.updated_at FROM bots b
-JOIN bot_tasks t ON t.bot_id = b.id
-WHERE t.workspace_id = ?
-LIMIT 1
-`
-
-func (q *Queries) GetBotByTaskWorkspace(ctx context.Context, workspaceID sql.NullInt64) (Bot, error) {
-	row := q.db.QueryRowContext(ctx, getBotByTaskWorkspace, workspaceID)
-	var i Bot
-	err := row.Scan(
-		&i.ID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.Name,
-		&i.Description,
-		&i.Avatar,
-		&i.DefaultProjectID,
-		&i.MainWorkspaceID,
-		&i.Status,
-		&i.Settings,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getBotForOwner = `-- name: GetBotForOwner :one
-SELECT id, owner_type, owner_id, name, description, avatar, default_project_id, main_workspace_id, status, settings, created_at, updated_at FROM bots WHERE id = ? AND owner_type = ? AND owner_id = ?
-`
-
-type GetBotForOwnerParams struct {
-	ID        int64  `json:"id"`
-	OwnerType string `json:"owner_type"`
-	OwnerID   int64  `json:"owner_id"`
-}
-
-func (q *Queries) GetBotForOwner(ctx context.Context, arg GetBotForOwnerParams) (Bot, error) {
-	row := q.db.QueryRowContext(ctx, getBotForOwner, arg.ID, arg.OwnerType, arg.OwnerID)
-	var i Bot
-	err := row.Scan(
-		&i.ID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.Name,
-		&i.Description,
-		&i.Avatar,
-		&i.DefaultProjectID,
-		&i.MainWorkspaceID,
-		&i.Status,
-		&i.Settings,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getBotProject = `-- name: GetBotProject :one
+const getBotProjectLink = `-- name: GetBotProjectLink :one
 SELECT bot_id, project_id, is_default, role, created_at FROM bot_projects WHERE bot_id = ? AND project_id = ?
 `
 
-type GetBotProjectParams struct {
+type GetBotProjectLinkParams struct {
 	BotID     int64 `json:"bot_id"`
 	ProjectID int64 `json:"project_id"`
 }
 
-func (q *Queries) GetBotProject(ctx context.Context, arg GetBotProjectParams) (BotProject, error) {
-	row := q.db.QueryRowContext(ctx, getBotProject, arg.BotID, arg.ProjectID)
+func (q *Queries) GetBotProjectLink(ctx context.Context, arg GetBotProjectLinkParams) (BotProject, error) {
+	row := q.db.QueryRowContext(ctx, getBotProjectLink, arg.BotID, arg.ProjectID)
 	var i BotProject
 	err := row.Scan(
 		&i.BotID,
@@ -529,246 +104,90 @@ func (q *Queries) GetBotProject(ctx context.Context, arg GetBotProjectParams) (B
 	return i, err
 }
 
-const getBotRun = `-- name: GetBotRun :one
-SELECT id, bot_id, task_id, project_id, trigger_type, trigger_ref, status, started_at, finished_at, input_summary, output_summary, error, cost_usd, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, asset_version_digest, trace_id, created_at, updated_at FROM bot_runs WHERE id = ?
+const getBotRecord = `-- name: GetBotRecord :one
+SELECT id, owner_type, owner_id, name, description, avatar, default_project_id, status, settings, created_at, updated_at FROM bots WHERE id = ?
 `
 
-func (q *Queries) GetBotRun(ctx context.Context, id int64) (BotRun, error) {
-	row := q.db.QueryRowContext(ctx, getBotRun, id)
-	var i BotRun
+func (q *Queries) GetBotRecord(ctx context.Context, id int64) (BotRecord, error) {
+	row := q.db.QueryRowContext(ctx, getBotRecord, id)
+	var i BotRecord
 	err := row.Scan(
 		&i.ID,
-		&i.BotID,
-		&i.TaskID,
-		&i.ProjectID,
-		&i.TriggerType,
-		&i.TriggerRef,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.Name,
+		&i.Description,
+		&i.Avatar,
+		&i.DefaultProjectID,
 		&i.Status,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.InputSummary,
-		&i.OutputSummary,
-		&i.Error,
-		&i.CostUsd,
-		&i.InputTokens,
-		&i.OutputTokens,
-		&i.CacheCreationTokens,
-		&i.CacheReadTokens,
-		&i.AssetVersionDigest,
-		&i.TraceID,
+		&i.Settings,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
-const getBotRunForOwner = `-- name: GetBotRunForOwner :one
-SELECT r.id, r.bot_id, r.task_id, r.project_id, r.trigger_type, r.trigger_ref, r.status, r.started_at, r.finished_at, r.input_summary, r.output_summary, r.error, r.cost_usd, r.input_tokens, r.output_tokens, r.cache_creation_tokens, r.cache_read_tokens, r.asset_version_digest, r.trace_id, r.created_at, r.updated_at FROM bot_runs r
-JOIN bots b ON b.id = r.bot_id
-WHERE r.id = ? AND b.owner_type = ? AND b.owner_id = ?
+const getBotRecordByMainSession = `-- name: GetBotRecordByMainSession :one
+SELECT b.id, b.owner_type, b.owner_id, b.name, b.description, b.avatar, b.default_project_id, b.status, b.settings, b.created_at, b.updated_at FROM bots b
+JOIN sessions s ON s.bot_id = b.id AND s.kind = 'main'
+WHERE s.id = ?
+LIMIT 1
 `
 
-type GetBotRunForOwnerParams struct {
+func (q *Queries) GetBotRecordByMainSession(ctx context.Context, id int64) (BotRecord, error) {
+	row := q.db.QueryRowContext(ctx, getBotRecordByMainSession, id)
+	var i BotRecord
+	err := row.Scan(
+		&i.ID,
+		&i.OwnerType,
+		&i.OwnerID,
+		&i.Name,
+		&i.Description,
+		&i.Avatar,
+		&i.DefaultProjectID,
+		&i.Status,
+		&i.Settings,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getBotRecordForOwner = `-- name: GetBotRecordForOwner :one
+SELECT id, owner_type, owner_id, name, description, avatar, default_project_id, status, settings, created_at, updated_at FROM bots WHERE id = ? AND owner_type = ? AND owner_id = ?
+`
+
+type GetBotRecordForOwnerParams struct {
 	ID        int64  `json:"id"`
 	OwnerType string `json:"owner_type"`
 	OwnerID   int64  `json:"owner_id"`
 }
 
-func (q *Queries) GetBotRunForOwner(ctx context.Context, arg GetBotRunForOwnerParams) (BotRun, error) {
-	row := q.db.QueryRowContext(ctx, getBotRunForOwner, arg.ID, arg.OwnerType, arg.OwnerID)
-	var i BotRun
+func (q *Queries) GetBotRecordForOwner(ctx context.Context, arg GetBotRecordForOwnerParams) (BotRecord, error) {
+	row := q.db.QueryRowContext(ctx, getBotRecordForOwner, arg.ID, arg.OwnerType, arg.OwnerID)
+	var i BotRecord
 	err := row.Scan(
 		&i.ID,
-		&i.BotID,
-		&i.TaskID,
-		&i.ProjectID,
-		&i.TriggerType,
-		&i.TriggerRef,
-		&i.Status,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.InputSummary,
-		&i.OutputSummary,
-		&i.Error,
-		&i.CostUsd,
-		&i.InputTokens,
-		&i.OutputTokens,
-		&i.CacheCreationTokens,
-		&i.CacheReadTokens,
-		&i.AssetVersionDigest,
-		&i.TraceID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getBotTask = `-- name: GetBotTask :one
-SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at FROM bot_tasks WHERE id = ?
-`
-
-func (q *Queries) GetBotTask(ctx context.Context, id int64) (BotTask, error) {
-	row := q.db.QueryRowContext(ctx, getBotTask, id)
-	var i BotTask
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
 		&i.OwnerType,
 		&i.OwnerID,
-		&i.ProjectID,
-		&i.IssueID,
-		&i.WorkspaceID,
-		&i.WorkspaceOwned,
-		&i.TaskType,
-		&i.Title,
+		&i.Name,
+		&i.Description,
+		&i.Avatar,
+		&i.DefaultProjectID,
 		&i.Status,
-		&i.Source,
-		&i.SourceRef,
-		&i.CreatedBy,
-		&i.BotRunID,
-		&i.LastActivityAt,
-		&i.ArchivedAt,
-		&i.AutoStart,
-		&i.ParentTaskID,
-		&i.Metadata,
+		&i.Settings,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
 }
 
-const getBotTaskByWorkspace = `-- name: GetBotTaskByWorkspace :one
-SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at FROM bot_tasks WHERE workspace_id = ?
-`
-
-func (q *Queries) GetBotTaskByWorkspace(ctx context.Context, workspaceID sql.NullInt64) (BotTask, error) {
-	row := q.db.QueryRowContext(ctx, getBotTaskByWorkspace, workspaceID)
-	var i BotTask
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.ProjectID,
-		&i.IssueID,
-		&i.WorkspaceID,
-		&i.WorkspaceOwned,
-		&i.TaskType,
-		&i.Title,
-		&i.Status,
-		&i.Source,
-		&i.SourceRef,
-		&i.CreatedBy,
-		&i.BotRunID,
-		&i.LastActivityAt,
-		&i.ArchivedAt,
-		&i.AutoStart,
-		&i.ParentTaskID,
-		&i.Metadata,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getBotTaskForOwner = `-- name: GetBotTaskForOwner :one
-SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at FROM bot_tasks WHERE id = ? AND owner_type = ? AND owner_id = ?
-`
-
-type GetBotTaskForOwnerParams struct {
-	ID        int64  `json:"id"`
-	OwnerType string `json:"owner_type"`
-	OwnerID   int64  `json:"owner_id"`
-}
-
-func (q *Queries) GetBotTaskForOwner(ctx context.Context, arg GetBotTaskForOwnerParams) (BotTask, error) {
-	row := q.db.QueryRowContext(ctx, getBotTaskForOwner, arg.ID, arg.OwnerType, arg.OwnerID)
-	var i BotTask
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.ProjectID,
-		&i.IssueID,
-		&i.WorkspaceID,
-		&i.WorkspaceOwned,
-		&i.TaskType,
-		&i.Title,
-		&i.Status,
-		&i.Source,
-		&i.SourceRef,
-		&i.CreatedBy,
-		&i.BotRunID,
-		&i.LastActivityAt,
-		&i.ArchivedAt,
-		&i.AutoStart,
-		&i.ParentTaskID,
-		&i.Metadata,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const listBotProjects = `-- name: ListBotProjects :many
-SELECT bp.bot_id, bp.project_id, bp.is_default, bp.role, bp.created_at,
-       p.name AS project_name, p.description AS project_description, p.status AS project_status
-FROM bot_projects bp
-JOIN projects p ON p.id = bp.project_id
-WHERE bp.bot_id = ?
-ORDER BY bp.is_default DESC, bp.created_at ASC, bp.project_id ASC
-`
-
-type ListBotProjectsRow struct {
-	BotID              int64          `json:"bot_id"`
-	ProjectID          int64          `json:"project_id"`
-	IsDefault          int64          `json:"is_default"`
-	Role               string         `json:"role"`
-	CreatedAt          time.Time      `json:"created_at"`
-	ProjectName        string         `json:"project_name"`
-	ProjectDescription sql.NullString `json:"project_description"`
-	ProjectStatus      string         `json:"project_status"`
-}
-
-func (q *Queries) ListBotProjects(ctx context.Context, botID int64) ([]ListBotProjectsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listBotProjects, botID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListBotProjectsRow{}
-	for rows.Next() {
-		var i ListBotProjectsRow
-		if err := rows.Scan(
-			&i.BotID,
-			&i.ProjectID,
-			&i.IsDefault,
-			&i.Role,
-			&i.CreatedAt,
-			&i.ProjectName,
-			&i.ProjectDescription,
-			&i.ProjectStatus,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listBotProjectsByProject = `-- name: ListBotProjectsByProject :many
+const listBotProjectsByProjectLink = `-- name: ListBotProjectsByProjectLink :many
 SELECT bot_id, project_id, is_default, role, created_at FROM bot_projects WHERE project_id = ? ORDER BY created_at ASC, bot_id ASC
 `
 
-func (q *Queries) ListBotProjectsByProject(ctx context.Context, projectID int64) ([]BotProject, error) {
-	rows, err := q.db.QueryContext(ctx, listBotProjectsByProject, projectID)
+func (q *Queries) ListBotProjectsByProjectLink(ctx context.Context, projectID int64) ([]BotProject, error) {
+	rows, err := q.db.QueryContext(ctx, listBotProjectsByProjectLink, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -796,43 +215,44 @@ func (q *Queries) ListBotProjectsByProject(ctx context.Context, projectID int64)
 	return items, nil
 }
 
-const listBotRunsByBot = `-- name: ListBotRunsByBot :many
-SELECT id, bot_id, task_id, project_id, trigger_type, trigger_ref, status, started_at, finished_at, input_summary, output_summary, error, cost_usd, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, asset_version_digest, trace_id, created_at, updated_at FROM bot_runs
-WHERE bot_id = ?
-ORDER BY created_at DESC, id DESC
+const listBotProjectsForBot = `-- name: ListBotProjectsForBot :many
+SELECT bp.bot_id, bp.project_id, bp.is_default, bp.role, bp.created_at,
+       p.name AS project_name, p.description AS project_description, p.status AS project_status
+FROM bot_projects bp
+JOIN projects p ON p.id = bp.project_id
+WHERE bp.bot_id = ?
+ORDER BY bp.is_default DESC, bp.created_at ASC, bp.project_id ASC
 `
 
-func (q *Queries) ListBotRunsByBot(ctx context.Context, botID int64) ([]BotRun, error) {
-	rows, err := q.db.QueryContext(ctx, listBotRunsByBot, botID)
+type ListBotProjectsForBotRow struct {
+	BotID              int64          `json:"bot_id"`
+	ProjectID          int64          `json:"project_id"`
+	IsDefault          int64          `json:"is_default"`
+	Role               string         `json:"role"`
+	CreatedAt          time.Time      `json:"created_at"`
+	ProjectName        string         `json:"project_name"`
+	ProjectDescription sql.NullString `json:"project_description"`
+	ProjectStatus      string         `json:"project_status"`
+}
+
+func (q *Queries) ListBotProjectsForBot(ctx context.Context, botID int64) ([]ListBotProjectsForBotRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBotProjectsForBot, botID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []BotRun{}
+	items := []ListBotProjectsForBotRow{}
 	for rows.Next() {
-		var i BotRun
+		var i ListBotProjectsForBotRow
 		if err := rows.Scan(
-			&i.ID,
 			&i.BotID,
-			&i.TaskID,
 			&i.ProjectID,
-			&i.TriggerType,
-			&i.TriggerRef,
-			&i.Status,
-			&i.StartedAt,
-			&i.FinishedAt,
-			&i.InputSummary,
-			&i.OutputSummary,
-			&i.Error,
-			&i.CostUsd,
-			&i.InputTokens,
-			&i.OutputTokens,
-			&i.CacheCreationTokens,
-			&i.CacheReadTokens,
-			&i.AssetVersionDigest,
-			&i.TraceID,
+			&i.IsDefault,
+			&i.Role,
 			&i.CreatedAt,
-			&i.UpdatedAt,
+			&i.ProjectName,
+			&i.ProjectDescription,
+			&i.ProjectStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -847,300 +267,26 @@ func (q *Queries) ListBotRunsByBot(ctx context.Context, botID int64) ([]BotRun, 
 	return items, nil
 }
 
-const listBotRunsByBotAndStatus = `-- name: ListBotRunsByBotAndStatus :many
-SELECT id, bot_id, task_id, project_id, trigger_type, trigger_ref, status, started_at, finished_at, input_summary, output_summary, error, cost_usd, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, asset_version_digest, trace_id, created_at, updated_at FROM bot_runs
-WHERE bot_id = ? AND status = ?
-ORDER BY created_at DESC, id DESC
-`
-
-type ListBotRunsByBotAndStatusParams struct {
-	BotID  int64  `json:"bot_id"`
-	Status string `json:"status"`
-}
-
-func (q *Queries) ListBotRunsByBotAndStatus(ctx context.Context, arg ListBotRunsByBotAndStatusParams) ([]BotRun, error) {
-	rows, err := q.db.QueryContext(ctx, listBotRunsByBotAndStatus, arg.BotID, arg.Status)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []BotRun{}
-	for rows.Next() {
-		var i BotRun
-		if err := rows.Scan(
-			&i.ID,
-			&i.BotID,
-			&i.TaskID,
-			&i.ProjectID,
-			&i.TriggerType,
-			&i.TriggerRef,
-			&i.Status,
-			&i.StartedAt,
-			&i.FinishedAt,
-			&i.InputSummary,
-			&i.OutputSummary,
-			&i.Error,
-			&i.CostUsd,
-			&i.InputTokens,
-			&i.OutputTokens,
-			&i.CacheCreationTokens,
-			&i.CacheReadTokens,
-			&i.AssetVersionDigest,
-			&i.TraceID,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listBotRunsByBotAndTask = `-- name: ListBotRunsByBotAndTask :many
-SELECT id, bot_id, task_id, project_id, trigger_type, trigger_ref, status, started_at, finished_at, input_summary, output_summary, error, cost_usd, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, asset_version_digest, trace_id, created_at, updated_at FROM bot_runs
-WHERE bot_id = ? AND task_id = ?
-ORDER BY created_at DESC, id DESC
-`
-
-type ListBotRunsByBotAndTaskParams struct {
-	BotID  int64         `json:"bot_id"`
-	TaskID sql.NullInt64 `json:"task_id"`
-}
-
-func (q *Queries) ListBotRunsByBotAndTask(ctx context.Context, arg ListBotRunsByBotAndTaskParams) ([]BotRun, error) {
-	rows, err := q.db.QueryContext(ctx, listBotRunsByBotAndTask, arg.BotID, arg.TaskID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []BotRun{}
-	for rows.Next() {
-		var i BotRun
-		if err := rows.Scan(
-			&i.ID,
-			&i.BotID,
-			&i.TaskID,
-			&i.ProjectID,
-			&i.TriggerType,
-			&i.TriggerRef,
-			&i.Status,
-			&i.StartedAt,
-			&i.FinishedAt,
-			&i.InputSummary,
-			&i.OutputSummary,
-			&i.Error,
-			&i.CostUsd,
-			&i.InputTokens,
-			&i.OutputTokens,
-			&i.CacheCreationTokens,
-			&i.CacheReadTokens,
-			&i.AssetVersionDigest,
-			&i.TraceID,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listBotTasksByBot = `-- name: ListBotTasksByBot :many
-SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at FROM bot_tasks
-WHERE bot_id = ?
-ORDER BY last_activity_at DESC, id DESC
-`
-
-func (q *Queries) ListBotTasksByBot(ctx context.Context, botID int64) ([]BotTask, error) {
-	rows, err := q.db.QueryContext(ctx, listBotTasksByBot, botID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []BotTask{}
-	for rows.Next() {
-		var i BotTask
-		if err := rows.Scan(
-			&i.ID,
-			&i.BotID,
-			&i.OwnerType,
-			&i.OwnerID,
-			&i.ProjectID,
-			&i.IssueID,
-			&i.WorkspaceID,
-			&i.WorkspaceOwned,
-			&i.TaskType,
-			&i.Title,
-			&i.Status,
-			&i.Source,
-			&i.SourceRef,
-			&i.CreatedBy,
-			&i.BotRunID,
-			&i.LastActivityAt,
-			&i.ArchivedAt,
-			&i.AutoStart,
-			&i.ParentTaskID,
-			&i.Metadata,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listBotTasksByBotForOwner = `-- name: ListBotTasksByBotForOwner :many
-SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at FROM bot_tasks
-WHERE bot_id = ? AND owner_type = ? AND owner_id = ?
-ORDER BY last_activity_at DESC, id DESC
-`
-
-type ListBotTasksByBotForOwnerParams struct {
-	BotID     int64  `json:"bot_id"`
-	OwnerType string `json:"owner_type"`
-	OwnerID   int64  `json:"owner_id"`
-}
-
-func (q *Queries) ListBotTasksByBotForOwner(ctx context.Context, arg ListBotTasksByBotForOwnerParams) ([]BotTask, error) {
-	rows, err := q.db.QueryContext(ctx, listBotTasksByBotForOwner, arg.BotID, arg.OwnerType, arg.OwnerID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []BotTask{}
-	for rows.Next() {
-		var i BotTask
-		if err := rows.Scan(
-			&i.ID,
-			&i.BotID,
-			&i.OwnerType,
-			&i.OwnerID,
-			&i.ProjectID,
-			&i.IssueID,
-			&i.WorkspaceID,
-			&i.WorkspaceOwned,
-			&i.TaskType,
-			&i.Title,
-			&i.Status,
-			&i.Source,
-			&i.SourceRef,
-			&i.CreatedBy,
-			&i.BotRunID,
-			&i.LastActivityAt,
-			&i.ArchivedAt,
-			&i.AutoStart,
-			&i.ParentTaskID,
-			&i.Metadata,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listBotTasksByProject = `-- name: ListBotTasksByProject :many
-SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at FROM bot_tasks
-WHERE project_id = ?
-ORDER BY last_activity_at DESC, id DESC
-`
-
-func (q *Queries) ListBotTasksByProject(ctx context.Context, projectID sql.NullInt64) ([]BotTask, error) {
-	rows, err := q.db.QueryContext(ctx, listBotTasksByProject, projectID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []BotTask{}
-	for rows.Next() {
-		var i BotTask
-		if err := rows.Scan(
-			&i.ID,
-			&i.BotID,
-			&i.OwnerType,
-			&i.OwnerID,
-			&i.ProjectID,
-			&i.IssueID,
-			&i.WorkspaceID,
-			&i.WorkspaceOwned,
-			&i.TaskType,
-			&i.Title,
-			&i.Status,
-			&i.Source,
-			&i.SourceRef,
-			&i.CreatedBy,
-			&i.BotRunID,
-			&i.LastActivityAt,
-			&i.ArchivedAt,
-			&i.AutoStart,
-			&i.ParentTaskID,
-			&i.Metadata,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listBotsByOwner = `-- name: ListBotsByOwner :many
-SELECT id, owner_type, owner_id, name, description, avatar, default_project_id, main_workspace_id, status, settings, created_at, updated_at FROM bots
+const listBotRecordsByOwner = `-- name: ListBotRecordsByOwner :many
+SELECT id, owner_type, owner_id, name, description, avatar, default_project_id, status, settings, created_at, updated_at FROM bots
 WHERE owner_type = ? AND owner_id = ?
 ORDER BY created_at DESC, id DESC
 `
 
-type ListBotsByOwnerParams struct {
+type ListBotRecordsByOwnerParams struct {
 	OwnerType string `json:"owner_type"`
 	OwnerID   int64  `json:"owner_id"`
 }
 
-func (q *Queries) ListBotsByOwner(ctx context.Context, arg ListBotsByOwnerParams) ([]Bot, error) {
-	rows, err := q.db.QueryContext(ctx, listBotsByOwner, arg.OwnerType, arg.OwnerID)
+func (q *Queries) ListBotRecordsByOwner(ctx context.Context, arg ListBotRecordsByOwnerParams) ([]BotRecord, error) {
+	rows, err := q.db.QueryContext(ctx, listBotRecordsByOwner, arg.OwnerType, arg.OwnerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Bot{}
+	items := []BotRecord{}
 	for rows.Next() {
-		var i Bot
+		var i BotRecord
 		if err := rows.Scan(
 			&i.ID,
 			&i.OwnerType,
@@ -1149,7 +295,6 @@ func (q *Queries) ListBotsByOwner(ctx context.Context, arg ListBotsByOwnerParams
 			&i.Description,
 			&i.Avatar,
 			&i.DefaultProjectID,
-			&i.MainWorkspaceID,
 			&i.Status,
 			&i.Settings,
 			&i.CreatedAt,
@@ -1168,27 +313,27 @@ func (q *Queries) ListBotsByOwner(ctx context.Context, arg ListBotsByOwnerParams
 	return items, nil
 }
 
-const listBotsByOwnerAndStatus = `-- name: ListBotsByOwnerAndStatus :many
-SELECT id, owner_type, owner_id, name, description, avatar, default_project_id, main_workspace_id, status, settings, created_at, updated_at FROM bots
+const listBotRecordsByOwnerAndStatus = `-- name: ListBotRecordsByOwnerAndStatus :many
+SELECT id, owner_type, owner_id, name, description, avatar, default_project_id, status, settings, created_at, updated_at FROM bots
 WHERE owner_type = ? AND owner_id = ? AND status = ?
 ORDER BY created_at DESC, id DESC
 `
 
-type ListBotsByOwnerAndStatusParams struct {
+type ListBotRecordsByOwnerAndStatusParams struct {
 	OwnerType string `json:"owner_type"`
 	OwnerID   int64  `json:"owner_id"`
 	Status    string `json:"status"`
 }
 
-func (q *Queries) ListBotsByOwnerAndStatus(ctx context.Context, arg ListBotsByOwnerAndStatusParams) ([]Bot, error) {
-	rows, err := q.db.QueryContext(ctx, listBotsByOwnerAndStatus, arg.OwnerType, arg.OwnerID, arg.Status)
+func (q *Queries) ListBotRecordsByOwnerAndStatus(ctx context.Context, arg ListBotRecordsByOwnerAndStatusParams) ([]BotRecord, error) {
+	rows, err := q.db.QueryContext(ctx, listBotRecordsByOwnerAndStatus, arg.OwnerType, arg.OwnerID, arg.Status)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Bot{}
+	items := []BotRecord{}
 	for rows.Next() {
-		var i Bot
+		var i BotRecord
 		if err := rows.Scan(
 			&i.ID,
 			&i.OwnerType,
@@ -1197,7 +342,6 @@ func (q *Queries) ListBotsByOwnerAndStatus(ctx context.Context, arg ListBotsByOw
 			&i.Description,
 			&i.Avatar,
 			&i.DefaultProjectID,
-			&i.MainWorkspaceID,
 			&i.Status,
 			&i.Settings,
 			&i.CreatedAt,
@@ -1216,284 +360,63 @@ func (q *Queries) ListBotsByOwnerAndStatus(ctx context.Context, arg ListBotsByOw
 	return items, nil
 }
 
-const removeBotProject = `-- name: RemoveBotProject :exec
+const removeBotProjectLink = `-- name: RemoveBotProjectLink :exec
 DELETE FROM bot_projects WHERE bot_id = ? AND project_id = ?
 `
 
-type RemoveBotProjectParams struct {
+type RemoveBotProjectLinkParams struct {
 	BotID     int64 `json:"bot_id"`
 	ProjectID int64 `json:"project_id"`
 }
 
-func (q *Queries) RemoveBotProject(ctx context.Context, arg RemoveBotProjectParams) error {
-	_, err := q.db.ExecContext(ctx, removeBotProject, arg.BotID, arg.ProjectID)
+func (q *Queries) RemoveBotProjectLink(ctx context.Context, arg RemoveBotProjectLinkParams) error {
+	_, err := q.db.ExecContext(ctx, removeBotProjectLink, arg.BotID, arg.ProjectID)
 	return err
 }
 
-const restoreBotTask = `-- name: RestoreBotTask :one
-UPDATE bot_tasks
-SET status = ?, archived_at = NULL,
-    last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at
-`
-
-type RestoreBotTaskParams struct {
-	Status string `json:"status"`
-	ID     int64  `json:"id"`
-}
-
-func (q *Queries) RestoreBotTask(ctx context.Context, arg RestoreBotTaskParams) (BotTask, error) {
-	row := q.db.QueryRowContext(ctx, restoreBotTask, arg.Status, arg.ID)
-	var i BotTask
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.ProjectID,
-		&i.IssueID,
-		&i.WorkspaceID,
-		&i.WorkspaceOwned,
-		&i.TaskType,
-		&i.Title,
-		&i.Status,
-		&i.Source,
-		&i.SourceRef,
-		&i.CreatedBy,
-		&i.BotRunID,
-		&i.LastActivityAt,
-		&i.ArchivedAt,
-		&i.AutoStart,
-		&i.ParentTaskID,
-		&i.Metadata,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const setBotProjectDefault = `-- name: SetBotProjectDefault :exec
+const setBotProjectDefaultLink = `-- name: SetBotProjectDefaultLink :exec
 UPDATE bot_projects SET is_default = 1 WHERE bot_id = ? AND project_id = ?
 `
 
-type SetBotProjectDefaultParams struct {
+type SetBotProjectDefaultLinkParams struct {
 	BotID     int64 `json:"bot_id"`
 	ProjectID int64 `json:"project_id"`
 }
 
-func (q *Queries) SetBotProjectDefault(ctx context.Context, arg SetBotProjectDefaultParams) error {
-	_, err := q.db.ExecContext(ctx, setBotProjectDefault, arg.BotID, arg.ProjectID)
+func (q *Queries) SetBotProjectDefaultLink(ctx context.Context, arg SetBotProjectDefaultLinkParams) error {
+	_, err := q.db.ExecContext(ctx, setBotProjectDefaultLink, arg.BotID, arg.ProjectID)
 	return err
 }
 
-const setBotTaskAutoStart = `-- name: SetBotTaskAutoStart :one
-UPDATE bot_tasks
-SET auto_start = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at
-`
-
-type SetBotTaskAutoStartParams struct {
-	AutoStart int64 `json:"auto_start"`
-	ID        int64 `json:"id"`
-}
-
-func (q *Queries) SetBotTaskAutoStart(ctx context.Context, arg SetBotTaskAutoStartParams) (BotTask, error) {
-	row := q.db.QueryRowContext(ctx, setBotTaskAutoStart, arg.AutoStart, arg.ID)
-	var i BotTask
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.ProjectID,
-		&i.IssueID,
-		&i.WorkspaceID,
-		&i.WorkspaceOwned,
-		&i.TaskType,
-		&i.Title,
-		&i.Status,
-		&i.Source,
-		&i.SourceRef,
-		&i.CreatedBy,
-		&i.BotRunID,
-		&i.LastActivityAt,
-		&i.ArchivedAt,
-		&i.AutoStart,
-		&i.ParentTaskID,
-		&i.Metadata,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const setBotTaskRun = `-- name: SetBotTaskRun :one
-UPDATE bot_tasks
-SET bot_run_id = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at
-`
-
-type SetBotTaskRunParams struct {
-	BotRunID sql.NullInt64 `json:"bot_run_id"`
-	ID       int64         `json:"id"`
-}
-
-func (q *Queries) SetBotTaskRun(ctx context.Context, arg SetBotTaskRunParams) (BotTask, error) {
-	row := q.db.QueryRowContext(ctx, setBotTaskRun, arg.BotRunID, arg.ID)
-	var i BotTask
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.ProjectID,
-		&i.IssueID,
-		&i.WorkspaceID,
-		&i.WorkspaceOwned,
-		&i.TaskType,
-		&i.Title,
-		&i.Status,
-		&i.Source,
-		&i.SourceRef,
-		&i.CreatedBy,
-		&i.BotRunID,
-		&i.LastActivityAt,
-		&i.ArchivedAt,
-		&i.AutoStart,
-		&i.ParentTaskID,
-		&i.Metadata,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const setBotTaskWorkspace = `-- name: SetBotTaskWorkspace :one
-UPDATE bot_tasks
-SET workspace_id = ?, workspace_owned = ?,
-    last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at
-`
-
-type SetBotTaskWorkspaceParams struct {
-	WorkspaceID    sql.NullInt64 `json:"workspace_id"`
-	WorkspaceOwned int64         `json:"workspace_owned"`
-	ID             int64         `json:"id"`
-}
-
-func (q *Queries) SetBotTaskWorkspace(ctx context.Context, arg SetBotTaskWorkspaceParams) (BotTask, error) {
-	row := q.db.QueryRowContext(ctx, setBotTaskWorkspace, arg.WorkspaceID, arg.WorkspaceOwned, arg.ID)
-	var i BotTask
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.ProjectID,
-		&i.IssueID,
-		&i.WorkspaceID,
-		&i.WorkspaceOwned,
-		&i.TaskType,
-		&i.Title,
-		&i.Status,
-		&i.Source,
-		&i.SourceRef,
-		&i.CreatedBy,
-		&i.BotRunID,
-		&i.LastActivityAt,
-		&i.ArchivedAt,
-		&i.AutoStart,
-		&i.ParentTaskID,
-		&i.Metadata,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const startBotRun = `-- name: StartBotRun :one
-UPDATE bot_runs
-SET status = 'running', started_at = COALESCE(started_at, CURRENT_TIMESTAMP),
-    updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, bot_id, task_id, project_id, trigger_type, trigger_ref, status, started_at, finished_at, input_summary, output_summary, error, cost_usd, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, asset_version_digest, trace_id, created_at, updated_at
-`
-
-func (q *Queries) StartBotRun(ctx context.Context, id int64) (BotRun, error) {
-	row := q.db.QueryRowContext(ctx, startBotRun, id)
-	var i BotRun
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.TaskID,
-		&i.ProjectID,
-		&i.TriggerType,
-		&i.TriggerRef,
-		&i.Status,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.InputSummary,
-		&i.OutputSummary,
-		&i.Error,
-		&i.CostUsd,
-		&i.InputTokens,
-		&i.OutputTokens,
-		&i.CacheCreationTokens,
-		&i.CacheReadTokens,
-		&i.AssetVersionDigest,
-		&i.TraceID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const touchBotTask = `-- name: TouchBotTask :exec
-UPDATE bot_tasks
-SET last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-`
-
-func (q *Queries) TouchBotTask(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, touchBotTask, id)
-	return err
-}
-
-const updateBot = `-- name: UpdateBot :one
+const updateBotRecord = `-- name: UpdateBotRecord :one
 UPDATE bots
 SET name = ?, description = ?, avatar = ?, default_project_id = ?,
-    main_workspace_id = ?, status = ?, settings = ?, updated_at = CURRENT_TIMESTAMP
+    status = ?, settings = ?, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, owner_type, owner_id, name, description, avatar, default_project_id, main_workspace_id, status, settings, created_at, updated_at
+RETURNING id, owner_type, owner_id, name, description, avatar, default_project_id, status, settings, created_at, updated_at
 `
 
-type UpdateBotParams struct {
+type UpdateBotRecordParams struct {
 	Name             string        `json:"name"`
 	Description      string        `json:"description"`
 	Avatar           string        `json:"avatar"`
 	DefaultProjectID sql.NullInt64 `json:"default_project_id"`
-	MainWorkspaceID  sql.NullInt64 `json:"main_workspace_id"`
 	Status           string        `json:"status"`
 	Settings         string        `json:"settings"`
 	ID               int64         `json:"id"`
 }
 
-func (q *Queries) UpdateBot(ctx context.Context, arg UpdateBotParams) (Bot, error) {
-	row := q.db.QueryRowContext(ctx, updateBot,
+func (q *Queries) UpdateBotRecord(ctx context.Context, arg UpdateBotRecordParams) (BotRecord, error) {
+	row := q.db.QueryRowContext(ctx, updateBotRecord,
 		arg.Name,
 		arg.Description,
 		arg.Avatar,
 		arg.DefaultProjectID,
-		arg.MainWorkspaceID,
 		arg.Status,
 		arg.Settings,
 		arg.ID,
 	)
-	var i Bot
+	var i BotRecord
 	err := row.Scan(
 		&i.ID,
 		&i.OwnerType,
@@ -1502,7 +425,6 @@ func (q *Queries) UpdateBot(ctx context.Context, arg UpdateBotParams) (Bot, erro
 		&i.Description,
 		&i.Avatar,
 		&i.DefaultProjectID,
-		&i.MainWorkspaceID,
 		&i.Status,
 		&i.Settings,
 		&i.CreatedAt,
@@ -1511,18 +433,18 @@ func (q *Queries) UpdateBot(ctx context.Context, arg UpdateBotParams) (Bot, erro
 	return i, err
 }
 
-const updateBotDefaultProject = `-- name: UpdateBotDefaultProject :one
-UPDATE bots SET default_project_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING id, owner_type, owner_id, name, description, avatar, default_project_id, main_workspace_id, status, settings, created_at, updated_at
+const updateBotRecordDefaultProject = `-- name: UpdateBotRecordDefaultProject :one
+UPDATE bots SET default_project_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING id, owner_type, owner_id, name, description, avatar, default_project_id, status, settings, created_at, updated_at
 `
 
-type UpdateBotDefaultProjectParams struct {
+type UpdateBotRecordDefaultProjectParams struct {
 	DefaultProjectID sql.NullInt64 `json:"default_project_id"`
 	ID               int64         `json:"id"`
 }
 
-func (q *Queries) UpdateBotDefaultProject(ctx context.Context, arg UpdateBotDefaultProjectParams) (Bot, error) {
-	row := q.db.QueryRowContext(ctx, updateBotDefaultProject, arg.DefaultProjectID, arg.ID)
-	var i Bot
+func (q *Queries) UpdateBotRecordDefaultProject(ctx context.Context, arg UpdateBotRecordDefaultProjectParams) (BotRecord, error) {
+	row := q.db.QueryRowContext(ctx, updateBotRecordDefaultProject, arg.DefaultProjectID, arg.ID)
+	var i BotRecord
 	err := row.Scan(
 		&i.ID,
 		&i.OwnerType,
@@ -1531,7 +453,6 @@ func (q *Queries) UpdateBotDefaultProject(ctx context.Context, arg UpdateBotDefa
 		&i.Description,
 		&i.Avatar,
 		&i.DefaultProjectID,
-		&i.MainWorkspaceID,
 		&i.Status,
 		&i.Settings,
 		&i.CreatedAt,
@@ -1540,18 +461,18 @@ func (q *Queries) UpdateBotDefaultProject(ctx context.Context, arg UpdateBotDefa
 	return i, err
 }
 
-const updateBotMainWorkspace = `-- name: UpdateBotMainWorkspace :one
-UPDATE bots SET main_workspace_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING id, owner_type, owner_id, name, description, avatar, default_project_id, main_workspace_id, status, settings, created_at, updated_at
+const updateBotRecordStatus = `-- name: UpdateBotRecordStatus :one
+UPDATE bots SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING id, owner_type, owner_id, name, description, avatar, default_project_id, status, settings, created_at, updated_at
 `
 
-type UpdateBotMainWorkspaceParams struct {
-	MainWorkspaceID sql.NullInt64 `json:"main_workspace_id"`
-	ID              int64         `json:"id"`
+type UpdateBotRecordStatusParams struct {
+	Status string `json:"status"`
+	ID     int64  `json:"id"`
 }
 
-func (q *Queries) UpdateBotMainWorkspace(ctx context.Context, arg UpdateBotMainWorkspaceParams) (Bot, error) {
-	row := q.db.QueryRowContext(ctx, updateBotMainWorkspace, arg.MainWorkspaceID, arg.ID)
-	var i Bot
+func (q *Queries) UpdateBotRecordStatus(ctx context.Context, arg UpdateBotRecordStatusParams) (BotRecord, error) {
+	row := q.db.QueryRowContext(ctx, updateBotRecordStatus, arg.Status, arg.ID)
+	var i BotRecord
 	err := row.Scan(
 		&i.ID,
 		&i.OwnerType,
@@ -1560,7 +481,6 @@ func (q *Queries) UpdateBotMainWorkspace(ctx context.Context, arg UpdateBotMainW
 		&i.Description,
 		&i.Avatar,
 		&i.DefaultProjectID,
-		&i.MainWorkspaceID,
 		&i.Status,
 		&i.Settings,
 		&i.CreatedAt,
@@ -1569,276 +489,7 @@ func (q *Queries) UpdateBotMainWorkspace(ctx context.Context, arg UpdateBotMainW
 	return i, err
 }
 
-const updateBotRun = `-- name: UpdateBotRun :one
-UPDATE bot_runs
-SET status = ?, output_summary = ?, error = ?, cost_usd = ?,
-    input_tokens = ?, output_tokens = ?, updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, bot_id, task_id, project_id, trigger_type, trigger_ref, status, started_at, finished_at, input_summary, output_summary, error, cost_usd, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, asset_version_digest, trace_id, created_at, updated_at
-`
-
-type UpdateBotRunParams struct {
-	Status        string  `json:"status"`
-	OutputSummary string  `json:"output_summary"`
-	Error         string  `json:"error"`
-	CostUsd       float64 `json:"cost_usd"`
-	InputTokens   int64   `json:"input_tokens"`
-	OutputTokens  int64   `json:"output_tokens"`
-	ID            int64   `json:"id"`
-}
-
-func (q *Queries) UpdateBotRun(ctx context.Context, arg UpdateBotRunParams) (BotRun, error) {
-	row := q.db.QueryRowContext(ctx, updateBotRun,
-		arg.Status,
-		arg.OutputSummary,
-		arg.Error,
-		arg.CostUsd,
-		arg.InputTokens,
-		arg.OutputTokens,
-		arg.ID,
-	)
-	var i BotRun
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.TaskID,
-		&i.ProjectID,
-		&i.TriggerType,
-		&i.TriggerRef,
-		&i.Status,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.InputSummary,
-		&i.OutputSummary,
-		&i.Error,
-		&i.CostUsd,
-		&i.InputTokens,
-		&i.OutputTokens,
-		&i.CacheCreationTokens,
-		&i.CacheReadTokens,
-		&i.AssetVersionDigest,
-		&i.TraceID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const updateBotStatus = `-- name: UpdateBotStatus :one
-UPDATE bots SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING id, owner_type, owner_id, name, description, avatar, default_project_id, main_workspace_id, status, settings, created_at, updated_at
-`
-
-type UpdateBotStatusParams struct {
-	Status string `json:"status"`
-	ID     int64  `json:"id"`
-}
-
-func (q *Queries) UpdateBotStatus(ctx context.Context, arg UpdateBotStatusParams) (Bot, error) {
-	row := q.db.QueryRowContext(ctx, updateBotStatus, arg.Status, arg.ID)
-	var i Bot
-	err := row.Scan(
-		&i.ID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.Name,
-		&i.Description,
-		&i.Avatar,
-		&i.DefaultProjectID,
-		&i.MainWorkspaceID,
-		&i.Status,
-		&i.Settings,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const updateBotTask = `-- name: UpdateBotTask :one
-UPDATE bot_tasks
-SET title = ?, project_id = ?, issue_id = ?, metadata = ?,
-    last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at
-`
-
-type UpdateBotTaskParams struct {
-	Title     string        `json:"title"`
-	ProjectID sql.NullInt64 `json:"project_id"`
-	IssueID   sql.NullInt64 `json:"issue_id"`
-	Metadata  string        `json:"metadata"`
-	ID        int64         `json:"id"`
-}
-
-func (q *Queries) UpdateBotTask(ctx context.Context, arg UpdateBotTaskParams) (BotTask, error) {
-	row := q.db.QueryRowContext(ctx, updateBotTask,
-		arg.Title,
-		arg.ProjectID,
-		arg.IssueID,
-		arg.Metadata,
-		arg.ID,
-	)
-	var i BotTask
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.ProjectID,
-		&i.IssueID,
-		&i.WorkspaceID,
-		&i.WorkspaceOwned,
-		&i.TaskType,
-		&i.Title,
-		&i.Status,
-		&i.Source,
-		&i.SourceRef,
-		&i.CreatedBy,
-		&i.BotRunID,
-		&i.LastActivityAt,
-		&i.ArchivedAt,
-		&i.AutoStart,
-		&i.ParentTaskID,
-		&i.Metadata,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const updateBotTaskStatus = `-- name: UpdateBotTaskStatus :one
-UPDATE bot_tasks
-SET status = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-WHERE id = ?
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at
-`
-
-type UpdateBotTaskStatusParams struct {
-	Status string `json:"status"`
-	ID     int64  `json:"id"`
-}
-
-func (q *Queries) UpdateBotTaskStatus(ctx context.Context, arg UpdateBotTaskStatusParams) (BotTask, error) {
-	row := q.db.QueryRowContext(ctx, updateBotTaskStatus, arg.Status, arg.ID)
-	var i BotTask
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.ProjectID,
-		&i.IssueID,
-		&i.WorkspaceID,
-		&i.WorkspaceOwned,
-		&i.TaskType,
-		&i.Title,
-		&i.Status,
-		&i.Source,
-		&i.SourceRef,
-		&i.CreatedBy,
-		&i.BotRunID,
-		&i.LastActivityAt,
-		&i.ArchivedAt,
-		&i.AutoStart,
-		&i.ParentTaskID,
-		&i.Metadata,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const updateBotTaskStatusIfActive = `-- name: UpdateBotTaskStatusIfActive :one
-UPDATE bot_tasks
-SET status = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-WHERE id = ? AND status NOT IN ('cancelled', 'archived')
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at
-`
-
-type UpdateBotTaskStatusIfActiveParams struct {
-	Status string `json:"status"`
-	ID     int64  `json:"id"`
-}
-
-func (q *Queries) UpdateBotTaskStatusIfActive(ctx context.Context, arg UpdateBotTaskStatusIfActiveParams) (BotTask, error) {
-	row := q.db.QueryRowContext(ctx, updateBotTaskStatusIfActive, arg.Status, arg.ID)
-	var i BotTask
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.ProjectID,
-		&i.IssueID,
-		&i.WorkspaceID,
-		&i.WorkspaceOwned,
-		&i.TaskType,
-		&i.Title,
-		&i.Status,
-		&i.Source,
-		&i.SourceRef,
-		&i.CreatedBy,
-		&i.BotRunID,
-		&i.LastActivityAt,
-		&i.ArchivedAt,
-		&i.AutoStart,
-		&i.ParentTaskID,
-		&i.Metadata,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const updateBotTaskStatusIfIn = `-- name: UpdateBotTaskStatusIfIn :one
-UPDATE bot_tasks
-SET status = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-WHERE id = ? AND status IN (?, ?)
-RETURNING id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id, workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id, last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at
-`
-
-type UpdateBotTaskStatusIfInParams struct {
-	Status   string `json:"status"`
-	ID       int64  `json:"id"`
-	Status_2 string `json:"status_2"`
-	Status_3 string `json:"status_3"`
-}
-
-func (q *Queries) UpdateBotTaskStatusIfIn(ctx context.Context, arg UpdateBotTaskStatusIfInParams) (BotTask, error) {
-	row := q.db.QueryRowContext(ctx, updateBotTaskStatusIfIn,
-		arg.Status,
-		arg.ID,
-		arg.Status_2,
-		arg.Status_3,
-	)
-	var i BotTask
-	err := row.Scan(
-		&i.ID,
-		&i.BotID,
-		&i.OwnerType,
-		&i.OwnerID,
-		&i.ProjectID,
-		&i.IssueID,
-		&i.WorkspaceID,
-		&i.WorkspaceOwned,
-		&i.TaskType,
-		&i.Title,
-		&i.Status,
-		&i.Source,
-		&i.SourceRef,
-		&i.CreatedBy,
-		&i.BotRunID,
-		&i.LastActivityAt,
-		&i.ArchivedAt,
-		&i.AutoStart,
-		&i.ParentTaskID,
-		&i.Metadata,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const upsertBotProject = `-- name: UpsertBotProject :one
+const upsertBotProjectLink = `-- name: UpsertBotProjectLink :one
 INSERT INTO bot_projects (bot_id, project_id, is_default, role)
 VALUES (?, ?, ?, ?)
 ON CONFLICT(bot_id, project_id) DO UPDATE SET
@@ -1847,15 +498,15 @@ ON CONFLICT(bot_id, project_id) DO UPDATE SET
 RETURNING bot_id, project_id, is_default, role, created_at
 `
 
-type UpsertBotProjectParams struct {
+type UpsertBotProjectLinkParams struct {
 	BotID     int64  `json:"bot_id"`
 	ProjectID int64  `json:"project_id"`
 	IsDefault int64  `json:"is_default"`
 	Role      string `json:"role"`
 }
 
-func (q *Queries) UpsertBotProject(ctx context.Context, arg UpsertBotProjectParams) (BotProject, error) {
-	row := q.db.QueryRowContext(ctx, upsertBotProject,
+func (q *Queries) UpsertBotProjectLink(ctx context.Context, arg UpsertBotProjectLinkParams) (BotProject, error) {
+	row := q.db.QueryRowContext(ctx, upsertBotProjectLink,
 		arg.BotID,
 		arg.ProjectID,
 		arg.IsDefault,

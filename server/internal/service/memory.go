@@ -110,7 +110,7 @@ func (s *MemoryService) Create(ctx context.Context, in CreateMemoryInput) (store
 		OwnerType:   in.Owner.Type,
 		OwnerID:     in.Owner.ID,
 		ProjectID:   nullInt64(in.ProjectID),
-		WorkspaceID: nullInt64(in.WorkspaceID),
+		SessionID:   nullInt64(in.WorkspaceID),
 		MemType:     memType,
 		Title:       strings.TrimSpace(in.Title),
 		Content:     in.Content,

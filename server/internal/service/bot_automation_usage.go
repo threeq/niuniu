@@ -275,10 +275,10 @@ func (s *BotAutomationService) usageForBotRuns(ctx context.Context, task store.B
 // settleRunUsage refreshes a run's stored cost/token columns from its linked
 // task (or bot run) and enforces a per-run max_cost_usd against the real value.
 func (s *BotAutomationService) settleRunUsage(ctx context.Context, run store.BotAutomationRun) (store.BotAutomationRun, error) {
-	if !run.TaskID.Valid {
+	if !run.SessionID.Valid {
 		return run, nil
 	}
-	usage, source, err := s.usageForTask(ctx, run.TaskID.Int64)
+	usage, source, err := s.usageForTask(ctx, run.SessionID.Int64)
 	if err != nil {
 		return run, err
 	}
@@ -340,11 +340,11 @@ func (s *BotAutomationService) enforcePerRunCostCap(ctx context.Context, run sto
 	details["reason"] = ErrBotAutomationBudgetExceeded.Error()
 	details["max_cost_usd"] = spec.Limits.MaxCostUSD
 	projectID := run.ProjectID
-	taskID := run.TaskID
+	taskID := run.SessionID
 	updated, uerr := s.q.UpdateBotAutomationRun(ctx, store.UpdateBotAutomationRunParams{
 		Status:              BotAutomationRunBudgetExceeded,
 		ProjectID:           projectID,
-		TaskID:              taskID,
+		SessionID:           taskID,
 		Error:               ErrBotAutomationBudgetExceeded.Error(),
 		Hint:                hint,
 		CostUsd:             run.CostUsd,
@@ -439,7 +439,7 @@ func (s *BotAutomationService) settledSpentSince(ctx context.Context, automation
 	}
 	var spent float64
 	for _, r := range runs {
-		if r.TaskID.Valid {
+		if r.SessionID.Valid {
 			if settled, serr := s.settleRunUsage(ctx, r); serr == nil {
 				r = settled
 			}

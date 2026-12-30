@@ -98,7 +98,7 @@ LIMIT ?;
 
 -- name: UpdateBotAutomationRun :one
 UPDATE bot_automation_runs
-SET status = ?, project_id = ?, task_id = ?, error = ?, hint = ?,
+SET status = ?, project_id = ?, session_id = ?, error = ?, hint = ?,
     cost_usd = ?, input_tokens = ?, output_tokens = ?,
     cache_creation_tokens = ?, cache_read_tokens = ?,
     source_ref = ?, details = ?, finished_at = ?,
@@ -124,7 +124,7 @@ ORDER BY created_at ASC, id ASC;
 
 -- name: UpdateBotAutomationRunWaiting :one
 UPDATE bot_automation_runs
-SET status = ?, task_id = ?, approval_request_id = ?, resume_context = ?,
+SET status = ?, session_id = ?, approval_request_id = ?, resume_context = ?,
     details = ?, error = '', hint = '', finished_at = NULL,
     updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
@@ -157,7 +157,7 @@ RETURNING *;
 
 -- name: RetryBotAutomationRun :one
 UPDATE bot_automation_runs
-SET status = 'running', error = '', hint = '', task_id = NULL,
+SET status = 'running', error = '', hint = '', session_id = NULL,
     cost_usd = 0, input_tokens = 0, output_tokens = 0,
     cache_creation_tokens = 0, cache_read_tokens = 0,
     attempts = attempts + 1, started_at = CURRENT_TIMESTAMP,
@@ -167,19 +167,20 @@ RETURNING *;
 
 -- name: ListBotAutomationRunsByTaskID :many
 SELECT * FROM bot_automation_runs
-WHERE task_id = ?
+WHERE session_id = ?
 ORDER BY id DESC;
 
 -- name: CountActiveBotAutomationTasks :one
-SELECT COUNT(*) FROM bot_tasks t
-JOIN bot_automation_runs r ON r.task_id = t.id
+SELECT COUNT(*) FROM sessions t
+JOIN bot_automation_runs r ON r.session_id = t.id
 WHERE r.automation_id = ?
+  AND t.kind IN ('agent','terminal')
   AND t.status IN ('queued','running','waiting_human');
 
 -- name: CountActiveBotAutomationSteps :one
-SELECT COUNT(*) FROM workspace_tasks wt
-JOIN bot_tasks t ON t.workspace_id = wt.workspace_id
-JOIN bot_automation_runs r ON r.task_id = t.id
+SELECT COUNT(*) FROM session_agent_tasks wt
+JOIN sessions t ON t.id = wt.session_id
+JOIN bot_automation_runs r ON r.session_id = t.id
 WHERE r.automation_id = ?
   AND wt.status = 'in_progress'
   AND t.status NOT IN ('queued','running','waiting_human');
@@ -235,16 +236,16 @@ RETURNING *;
 SELECT COUNT(*) FROM bot_automation_runs r
 WHERE r.automation_id = ?
   AND r.status IN ('queued','running')
-  AND (r.task_id IS NULL OR NOT EXISTS (
-      SELECT 1 FROM bot_tasks t
-      WHERE t.id = r.task_id
+  AND (r.session_id IS NULL OR NOT EXISTS (
+      SELECT 1 FROM sessions t
+      WHERE t.id = r.session_id
         AND t.status IN ('queued','running','waiting_human')
   ));
 
 -- name: CountActiveBotAutomationBotRuns :one
-SELECT COUNT(*) FROM bot_runs br
-JOIN bot_tasks t ON t.id = br.task_id
-JOIN bot_automation_runs r ON r.task_id = t.id
+SELECT COUNT(*) FROM session_runs br
+JOIN sessions t ON t.id = br.session_id
+JOIN bot_automation_runs r ON r.session_id = t.id
 WHERE r.automation_id = ?
   AND br.status IN ('queued','running','waiting_human')
   AND t.status NOT IN ('queued','running','waiting_human');

@@ -51,8 +51,13 @@ func TestBotTaskWorkspaceProjectResources(t *testing.T) {
 	// unbound terminal task workspace.
 	botMainWS, err := e.q.GetWorkspace(ctx, bot.MainWorkspaceID.Int64)
 	require.NoError(t, err)
-	plainWS := e.newRawWorkspace(t, e.owner1, "plain", t.TempDir())
 	plainBot := e.newBot(t, e.owner1, "plain-bot")
+	plainWS, err := e.q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+		BotID: sql.NullInt64{Int64: plainBot.ID, Valid: true},
+		Name:  "plain", Path: t.TempDir(), Status: "created",
+		OwnerType: e.owner1.Type, OwnerID: e.owner1.ID, CliType: "claude", Language: "en",
+	})
+	require.NoError(t, err)
 	unboundTask, err := e.svc.CreateBotTask(ctx, service.CreateBotTaskInput{
 		Owner: e.owner1, BotID: plainBot.ID, TaskType: service.BotTaskTypeTerminal,
 		Title: "sandbox", Source: service.BotTaskSourceUser,

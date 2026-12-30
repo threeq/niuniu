@@ -188,7 +188,7 @@ func TestBotGroupComm_BroadcastVsTargetedDelivery(t *testing.T) {
 
 	// Internal delivery must never create a pending IM origin for the target.
 	var sourceRef string
-	err = e.db.QueryRow(`SELECT source_ref FROM bot_workspace_provenance WHERE workspace_id = ?`, wsB).Scan(&sourceRef)
+	err = e.db.QueryRow(`SELECT source_ref FROM session_provenance WHERE session_id = ?`, wsB).Scan(&sourceRef)
 	if err == nil {
 		assert.False(t, strings.HasPrefix(sourceRef, "im:origin:"), "bot group delivery must not set IM origin: %q", sourceRef)
 	}

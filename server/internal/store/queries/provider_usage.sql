@@ -69,7 +69,7 @@ DELETE FROM provider_token_hourly WHERE bucket_hour < ?;
 -- Opens a rate-limit episode (resumed_at stays NULL until the provider is
 -- actually picked for a spawn again).
 INSERT INTO provider_rate_limit_events (
-    provider_id, workspace_id, owner_type, owner_id, triggered_at, reset_at, detail
+    provider_id, session_id, owner_type, owner_id, triggered_at, reset_at, detail
 ) VALUES (?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
@@ -107,7 +107,7 @@ SELECT
     e.provider_id,
     p.name     AS provider_name,
     p.platform AS provider_platform,
-    e.workspace_id,
+    e.session_id,
     e.triggered_at,
     e.reset_at,
     e.resumed_at,

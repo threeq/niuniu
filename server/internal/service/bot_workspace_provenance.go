@@ -118,9 +118,9 @@ func recordBotWorkspaceProvenance(ctx context.Context, db *store.DB, workspaceID
 		sourceRef = sourceRef[:maxBotAssetSourceRefLen]
 	}
 	_, err := db.ExecContext(ctx, `
-		INSERT INTO bot_workspace_provenance (workspace_id, source_type, source_ref, updated_at)
+		INSERT INTO session_provenance (session_id, source_type, source_ref, updated_at)
 		VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-		ON CONFLICT(workspace_id) DO UPDATE SET
+		ON CONFLICT(session_id) DO UPDATE SET
 			source_type = excluded.source_type,
 			source_ref = excluded.source_ref,
 			updated_at = CURRENT_TIMESTAMP`,
@@ -133,7 +133,7 @@ func getBotWorkspaceProvenance(ctx context.Context, db *store.DB, workspaceID in
 		return "", "", false, nil
 	}
 	err = db.QueryRowContext(ctx,
-		`SELECT source_type, source_ref FROM bot_workspace_provenance WHERE workspace_id = ?`,
+		`SELECT source_type, source_ref FROM session_provenance WHERE session_id = ?`,
 		workspaceID).Scan(&sourceType, &sourceRef)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", false, nil

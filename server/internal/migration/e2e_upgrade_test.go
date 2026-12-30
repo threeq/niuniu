@@ -21,7 +21,7 @@ func TestUpgradeFromLegacy_AuthEnabled(t *testing.T) {
 	_, _ = db.Exec(`INSERT INTO projects (id, name, status) VALUES (1, 'P1', 'active')`)
 	_, _ = db.Exec(`INSERT INTO repositories (id, name, path, git_remote, default_branch) VALUES (1, 'R', ?, 'git@x:r', 'main')`,
 		filepath.Join(tmp, "repositories", "1"))
-	_, _ = db.Exec(`INSERT INTO workspaces (id, name, path, status) VALUES (1, 'WS', ?, 'created')`,
+	_, _ = db.Exec(`INSERT INTO sessions (id, title, path, status, kind, project_id, owner_type, owner_id) VALUES (1, 'WS', ?, 'queued', 'agent', 1, 'user', 0)`,
 		filepath.Join(tmp, "workspaces", "1"))
 
 	writeFile(t, filepath.Join(tmp, "workspaces", "1", "keep"), "ws")
@@ -48,7 +48,7 @@ func TestUpgradeFromLegacy_AuthEnabled(t *testing.T) {
 		t.Errorf("project owner_type = %q; want org", projOwnerType)
 	}
 	var newPath string
-	_ = db.QueryRow(`SELECT path FROM workspaces WHERE id = 1`).Scan(&newPath)
+	_ = db.QueryRow(`SELECT path FROM sessions WHERE id = 1`).Scan(&newPath)
 	if _, err := os.Stat(filepath.Join(newPath, "keep")); err != nil {
 		t.Errorf("workspace content lost: %v", err)
 	}

@@ -114,7 +114,7 @@ func (fx *githubReplyFixture) deliveryStatus(t *testing.T, eventKey string) (sta
 	t.Helper()
 	err := fx.db.QueryRow(`
 		SELECT status, error, comment_url, comment_id FROM github_reply_deliveries
-		WHERE workspace_id = ? AND event_key = ?`, fx.wsID, eventKey,
+		WHERE session_id = ? AND event_key = ?`, fx.wsID, eventKey,
 	).Scan(&status, &errText, &url, &commentID)
 	if err != nil {
 		t.Fatalf("delivery row: %v", err)
@@ -184,7 +184,7 @@ func TestGithubReply_StaleOrEndedThreadSendsNothing(t *testing.T) {
 	t.Run("ended", func(t *testing.T) {
 		fx := newGithubReplyFixture(t, true)
 		if _, err := fx.db.Exec(`
-			UPDATE github_thread_bindings SET state = 'ended' WHERE workspace_id = ?`, fx.wsID); err != nil {
+			UPDATE github_thread_bindings SET state = 'ended' WHERE session_id = ?`, fx.wsID); err != nil {
 			t.Fatal(err)
 		}
 		if err := fx.svc.DeliverReply(ctx, fx.wsID, "agent_done:2", "answer"); err != nil {
@@ -199,7 +199,7 @@ func TestGithubReply_StaleOrEndedThreadSendsNothing(t *testing.T) {
 		fx := newGithubReplyFixture(t, true)
 		issueID, _ := fx.newWorkspace(t, "另一个任务", "/tmp/ws-other")
 		if _, err := fx.db.Exec(`
-			UPDATE github_thread_bindings SET issue_id = ? WHERE workspace_id = ?`,
+			UPDATE github_thread_bindings SET issue_id = ? WHERE session_id = ?`,
 			issueID, fx.wsID); err != nil {
 			t.Fatal(err)
 		}

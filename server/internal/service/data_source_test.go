@@ -70,16 +70,14 @@ func TestDataSourceEncryptRoundtrip(t *testing.T) {
 	}
 }
 
-// newWorkspaceInProject builds a workspace -> issue -> column -> project chain
-// so GetProjectIDForWorkspace resolves, returning the workspace row and project.
+// newWorkspaceInProject builds a project-bound session workspace so
+// GetProjectIDForWorkspace resolves, returning the workspace row and project.
 func newWorkspaceInProject(t *testing.T, env *niutest.IsolationEnv, uid int64, name string) (store.Workspace, store.Project) {
 	t.Helper()
 	ctx := context.Background()
 	proj := env.NewProject(t, uid, name+"-proj")
-	col := env.NewColumn(t, proj.ID, "todo", "todo")
-	issue := env.SeedExternalIssue(t, col.ID, "github", name)
-	ws, err := env.Queries().CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		IssueID:   sql.NullInt64{Int64: issue.ID, Valid: true},
+	ws, err := env.Queries().CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
 		Name:      name,
 		Path:      "/tmp/" + name,
 		Status:    "created",

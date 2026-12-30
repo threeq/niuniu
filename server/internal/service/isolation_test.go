@@ -97,15 +97,19 @@ func TestWorkspaceIsolation(t *testing.T) {
 			return NewWorkspaceService(store.New(env.DB), env.DB, nil, t.TempDir(), nil, authz)
 		},
 		func(env *isolationEnv) {
-			env.DB.Exec(
-				`INSERT INTO workspaces (name, path, status, owner_type, owner_id) VALUES ('ws-a', '/tmp/a', 'created', 'org', ?)`,
-				env.OrgA,
+			res, _ := env.DB.Exec(`INSERT INTO projects (name, owner_type, owner_id) VALUES ('iso-a', 'org', ?)`, env.OrgA)
+			pid, _ := res.LastInsertId()
+			_, _ = env.DB.Exec(
+				`INSERT INTO sessions (project_id, title, path, status, owner_type, owner_id, kind) VALUES (?, 'ws-a', '/tmp/a', 'queued', 'org', ?, 'agent')`,
+				pid, env.OrgA,
 			)
 		},
 		func(env *isolationEnv) {
-			env.DB.Exec(
-				`INSERT INTO workspaces (name, path, status, owner_type, owner_id) VALUES ('ws-b', '/tmp/b', 'created', 'org', ?)`,
-				env.OrgB,
+			res, _ := env.DB.Exec(`INSERT INTO projects (name, owner_type, owner_id) VALUES ('iso-b', 'org', ?)`, env.OrgB)
+			pid, _ := res.LastInsertId()
+			_, _ = env.DB.Exec(
+				`INSERT INTO sessions (project_id, title, path, status, owner_type, owner_id, kind) VALUES (?, 'ws-b', '/tmp/b', 'queued', 'org', ?, 'agent')`,
+				pid, env.OrgB,
 			)
 		},
 		func(svc any, userID int64) (int, error) {

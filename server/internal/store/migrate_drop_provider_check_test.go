@@ -89,26 +89,6 @@ func TestDropProviderCheck_ExistingDB(t *testing.T) {
 			created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			UNIQUE(project_id, provider, source_key)
 		)`,
-		`CREATE TABLE external_user_identities (
-			id            INTEGER PRIMARY KEY AUTOINCREMENT,
-			user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-			provider      TEXT NOT NULL CHECK (provider IN ('github','jira','tapd')),
-			external_user TEXT NOT NULL,
-			display_name  TEXT NOT NULL DEFAULT '',
-			avatar_url    TEXT NOT NULL DEFAULT '',
-			created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			UNIQUE(user_id, provider, external_user)
-		)`,
-		`CREATE TABLE external_write_prefs (
-			id          INTEGER PRIMARY KEY AUTOINCREMENT,
-			user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-			provider    TEXT NOT NULL CHECK (provider IN ('github','jira','tapd')),
-			enabled     INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
-			created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			UNIQUE(user_id, provider)
-		)`,
 	}
 	for _, ddl := range oldDDL {
 		if _, err := db.Exec(ddl); err != nil {
@@ -171,23 +151,9 @@ func TestDropProviderCheck_ExistingDB(t *testing.T) {
 	); err != nil {
 		t.Fatalf("post-migration insert custom provider (sources) failed: %v", err)
 	}
-	if _, err := db.Exec(
-		`INSERT INTO external_user_identities
-			(user_id, provider, external_user)
-		 VALUES (1, 'tapd_personal', 'alice')`,
-	); err != nil {
-		t.Fatalf("post-migration insert custom provider (identities) failed: %v", err)
-	}
-	if _, err := db.Exec(
-		`INSERT INTO external_write_prefs
-			(user_id, provider, enabled)
-		 VALUES (1, 'tapd_personal', 1)`,
-	); err != nil {
-		t.Fatalf("post-migration insert custom provider (write_prefs) failed: %v", err)
-	}
 
 	// Indexes must have been recreated.
-	for _, idx := range []string{"idx_external_creds_owner", "idx_project_external_sources_project", "idx_external_user_identities_provider_user"} {
+	for _, idx := range []string{"idx_external_creds_owner", "idx_project_external_sources_project"} {
 		var n int
 		if err := db.QueryRow(
 			`SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name=?`, idx,

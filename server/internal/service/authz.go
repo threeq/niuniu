@@ -43,18 +43,18 @@ var (
 type ownerTable string
 
 const (
-	ownerTableProjects     ownerTable = "projects"
-	ownerTableWorkspaces   ownerTable = "workspaces"
-	ownerTableRepositories ownerTable = "repositories"
-	ownerTableEnvPresets   ownerTable = "env_presets"
-	ownerTableEnvAccounts  ownerTable = "env_accounts"
-	ownerTableEnvProviders ownerTable = "env_providers"
-	ownerTableQuickActions ownerTable = "quick_actions"
-	ownerTableHarnesses    ownerTable = "harnesses"
-	ownerTableAgents       ownerTable = "agents"
-	ownerTableScenes       ownerTable = "scenes"
-	ownerTableDashboards   ownerTable = "dashboards"
-	ownerTableSavedQueries ownerTable = "saved_queries"
+	ownerTableProjects       ownerTable = "projects"
+	ownerTableWorkspaces     ownerTable = "sessions"
+	ownerTableRepositories   ownerTable = "repositories"
+	ownerTableEnvPresets     ownerTable = "env_presets"
+	ownerTableEnvAccounts    ownerTable = "env_accounts"
+	ownerTableEnvProviders   ownerTable = "env_providers"
+	ownerTableQuickActions   ownerTable = "quick_actions"
+	ownerTableHarnesses      ownerTable = "harnesses"
+	ownerTableAgents         ownerTable = "agents"
+	ownerTableScenes         ownerTable = "scenes"
+	ownerTableDashboards     ownerTable = "dashboards"
+	ownerTableSavedQueries   ownerTable = "saved_queries"
 	ownerTableKnowledgeBases ownerTable = "knowledge_bases"
 )
 

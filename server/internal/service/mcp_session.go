@@ -52,7 +52,7 @@ func (s *MCPSessionService) Create(ctx context.Context, workspaceID int64, ttl t
 	hash := sha256.Sum256([]byte(rawStr))
 	hashStr := base64.RawURLEncoding.EncodeToString(hash[:])
 	if err := s.q.CreateMCPSessionToken(ctx, store.CreateMCPSessionTokenParams{
-		WorkspaceID: workspaceID,
+		SessionID:   workspaceID,
 		TokenHash:   hashStr,
 		ExpiresAt:   time.Now().Add(ttl),
 	}); err != nil {
@@ -87,10 +87,10 @@ func (s *MCPSessionService) Validate(ctx context.Context, raw string) (int64, er
 			ExpiresAt: now.Add(MCPSessionTTL),
 			TokenHash: hashStr,
 		}); err != nil {
-			slog.Warn("mcp session: renew expiry failed", "workspaceID", row.WorkspaceID, "err", err)
+			slog.Warn("mcp session: renew expiry failed", "workspaceID", row.SessionID, "err", err)
 		}
 	}
-	return row.WorkspaceID, nil
+	return row.SessionID, nil
 }
 
 // RenewForWorkspace pushes the expiry of every token bound to a workspace out
@@ -104,7 +104,7 @@ func (s *MCPSessionService) Validate(ctx context.Context, raw string) (int64, er
 func (s *MCPSessionService) RenewForWorkspace(ctx context.Context, workspaceID int64) error {
 	return s.q.RenewMCPSessionsForWorkspace(ctx, store.RenewMCPSessionsForWorkspaceParams{
 		ExpiresAt:   time.Now().Add(MCPSessionTTL),
-		WorkspaceID: workspaceID,
+		SessionID:   workspaceID,
 	})
 }
 

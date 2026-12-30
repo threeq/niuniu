@@ -211,8 +211,12 @@ func TestDropWorkflowTables_CurrentSchema(t *testing.T) {
 	if err := MigrateDropWorkflowTables(ctx, db); err != nil {
 		t.Fatalf("migrate on current schema (idempotent): %v", err)
 	}
-	// FK columns still present (kept for back-compat).
-	if !columnExistsPhase7(db, "agent_messages", "harness_run_id") {
-		t.Errorf("agent_messages.harness_run_id should remain on current schema")
+	// Legacy dead columns are gone from session_messages (session unification);
+	// retained legacy tables keep their FK-less columns.
+	if columnExistsPhase7(db, "session_messages", "harness_run_id") {
+		t.Errorf("session_messages.harness_run_id should not exist on current schema")
+	}
+	if !columnExistsPhase7(db, "session_costs", "harness_run_id") {
+		t.Errorf("session_costs.harness_run_id should remain on current schema")
 	}
 }

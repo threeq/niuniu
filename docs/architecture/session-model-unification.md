@@ -1114,25 +1114,58 @@ SELECT COUNT(*) FROM sessions s WHERE s.bot_id IS NOT NULL AND s.project_id IS N
 - D9：Project cleanup 分类：completed = `done`；not_started = `queued` 且无 run/message；排除 main/archived/活跃态/失败取消态。
 - D10：Bot 解绑项目不修改历史 Session 的 project_id/bot_id，历史在项目区只读展示（推荐语义，见 Q3 确认）。
 
-### 待用户拍板（1–3 个阻塞问题）
+### 已确认（Phase 1 实施前用户拍板，2026-12-30）
 
-1. **Q1 — 无 project 无 bot 的历史 workspace（孤立/from-directory studio）如何迁移？**
-   新模型约束要求 `project_id`/`bot_id` 至少一个非空。推荐默认：**丢弃并写入迁移报告**（符合「无法
-   迁移可丢弃」决定，但用户可能丢失 from-directory 会话）。备选：若 owner 仍有至少一个项目，自动
-   归入 owner 的默认项目（`projects` 里最近活跃/第一项）；或新建 `owner` 级「未归属」项目承接。
-   *请选择：丢弃（推荐）/ 归入默认项目 / 未归属项目。*
+1. **Q1（已确认）— 无 project 无 bot 的历史 workspace（孤立/from-directory studio）**：
+   **丢弃并写入迁移报告**（不归入默认项目、不建占位项目）。迁移按 `orphan_workspaces_dropped`
+   计数并在报告的 `dropped.orphan_workspaces.sample_ids` 列样例。`workspaces.status='deleting'`
+   同样不迁入，计入 `deleting_workspaces_dropped`。
+2. **Q2（已确认）— 删除 Project 时属于该项目的 Session**：
+   **Bot 会话保留**（`project_id` 置空，归 Bot 区）；**无 Bot 普通会话随项目级联删除/清理**。
+   Phase 1 在双端 schema 用 `BEFORE DELETE ON projects` 触发器
+   `trg_projects_delete_non_bot_sessions` 删除 `bot_id IS NULL` 的 sessions，随后 FK
+   `project_id REFERENCES projects(id) ON DELETE SET NULL` 把 Bot 会话的 `project_id` 置空
+   （满足 `project_id IS NOT NULL OR bot_id IS NOT NULL` CHECK）。服务层磁盘/worktree 清理在 Phase 2
+   的 session cleanup 中补充。
+3. **Q3（已确认）— Bot 解绑项目后的历史会话 + 自动清理边界**：
+   解绑（删除 `bot_projects` 行）不改写历史 Session 的 `bot_id/project_id`；项目区按 Bot 名称只读展示
+   （不可启动/新建，重新绑定自动恢复）。自动 cleanup **排除所有 `bot_id IS NOT NULL` 的会话**
+   （`ListSessionsForCleanup` / `ListSessionsForExpiry` 已带 `s.bot_id IS NULL` 条件）。
 
-2. **Q2 — 删除 Project 时，属于该项目的 Session 如何处理？**
-   推荐 `sessions.project_id ON DELETE SET NULL`（保留会话与磁盘数据；Bot 任务继续归 Bot 区，无 Bot
-   会话变成无项目普通会话——但违反「至少一个非空」，因此对无 Bot 会话实际会违反 CHECK → 只能两种：
-   (a) 项目删除时级联删除/归档其 Session（workspace + worktree 一并清理），或
-   (b) 仅 `kind='agent' AND bot_id IS NULL` 的会话随项目 `CASCADE`，Bot 会话 `SET NULL` 归 Bot 区。
-   推荐 **(b)**：Bot 会话保留（仍归属 Bot），普通会话随项目删除（或先归档）。请确认。*
+### Phase 1 实现备注（2026-12-30）
 
-3. **Q3 — Bot 解绑项目后的历史会话 + 自动清理边界**
-   推荐：解绑后历史会话保留 `bot_id/project_id`、在项目区按 Bot 名称只读展示（不可再启动/新建），
-   重新绑定后恢复；且自动 cleanup **排除所有 `bot_id IS NOT NULL` 的会话**（Bot 任务历史由用户显式
-   删除，Bot 不能静默删除）。请确认是否接受，或希望解绑时自动归档历史会话 / cleanup 也纳入 Bot 会话。
+- **列名冲突处理**：旧 `workspace_costs.session_id`（CLI 会话 ID）、`session_state.session_id`
+  （`session_state` 重命名为 `session_agent_state`）、`agent_permission_requests.session_id`、
+  `agent_ask_user_requests.session_id` 与新 `session_id`（session FK）冲突，统一把旧 CLI 会话 ID
+  列重命名为 `agent_session_id`；`workspaces.session_id` 重命名为 `sessions.agent_session_id`，
+  `workspaces.session_status` 重命名为 `sessions.agent_runtime_status`。
+- **session_messages**：由 `agent_messages` 重命名；删除死列 `harness_run_id`；
+  `workspace_agent_id` 重命名为 `agent_id`；新增 `author_user_id`（可空 FK users）。
+- **索引**：保留表（`memories` / `blackboard_entries` / `harness_checks` / `mcp_session_tokens` /
+  `agent_permission_*` / `agent_ask_user_requests` / `scene_asset_imports` 等）的重命名列索引
+  不写入 schema 文件（旧库在 ApplySchema 阶段尚无新列），由
+  `MigrateSessionUnification` → `ensureSessionUnificationIndexesTx` 在 fresh/upgraded 两种路径上统一创建，
+  并清理旧索引名（含 PG 历史漂移 `idx_harness_checks_run`）。
+- **SQLite 备份**：升级前将 SQLite 主库复制为 `<db>.pre-session-unification.bak`（内存库跳过）。
+- **PG 序列**：`sessions` 及所有显式拷贝 id 的 `session_*` 表拷贝后统一 `setval` 重置序列。
+- **报告**：`<data_dir>/migration-reports/session-unification-<UTC>.json`；`store.MigrationReportDir`
+  由 `cmd/niuniu` 注入 `cfg.DataDir`，SQLite 缺省从数据库文件目录推导。
+- **临时 staging（Phase 1）**：为保持服务层/API 可编译，`internal/store/staging_legacy_*.go` 保留旧
+  Go 查询/模型符号（重命名表映射到新 `sessions`/`session_*` 表，已删除域返回
+  `errLegacyDomainRemoved` 错误）；`sqlc.yaml` 临时把 `bots` 模型重命名为 `BotRecord`、
+  `bot_workflow_runs` 模型重命名为 `BotWorkflowRunRecord`。这些 staging 文件在 Phase 2/3 服务层
+  迁移到 canonical `sessions.sql` / `session_runs.sql` / `sessions_owner_filter.sql` / `bots.sql`
+  查询后删除。
+- **Q2 触发器**：SQLite `CREATE TRIGGER ... BEFORE DELETE ON projects`；PG 使用
+  `niuniu_delete_project_non_bot_sessions()` + `trg_projects_delete_non_bot_sessions`。
+- **旧迁移清理**：删除 `store` 中仅针对已删除表的死迁移函数/文件（旧 bot_task 状态回填、
+  intake/issue_checkpoint/ai-native board 迁移、workspace FK 重建、`migrate_bot_task_*` 等）；
+  仅保留升级路径中针对 legacy `workspaces`/`agent_messages`/`workspace_schedules` 的
+  `ApplySchema` 前置列补齐（由 `hasOld` 表存在性守卫），供统一迁移读取旧数据。
+- **验证**：`make schema-diff`、`go build ./...`、`go vet ./...`、`go test ./internal/store
+  ./internal/migration`、`scripts/pg-session-upgrade-verify.sh` 与 `scripts/pg-upgrade-verify.sh`
+  全部通过；仍依赖已删除 Issue/Intake/Epic/Completion 域的服务层测试（Project stats、VideoProject、
+  RunDueCleanup、Org assignee 清理等）留待 Phase 3 重写，不属于 Phase 1 门禁。
 
 ---
 

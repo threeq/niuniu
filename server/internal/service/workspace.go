@@ -365,11 +365,11 @@ func (s *WorkspaceService) enrichSidebarMeta(ctx context.Context, workspaces []s
 	botTasksByWs := map[int64]botTaskWorkspaceMeta{}
 	if s.db != nil && len(wsIDs) > 0 {
 		rows, err := s.db.QueryContext(ctx, `
-			SELECT bt.workspace_id, bt.id, bt.bot_id, bt.task_type, bt.status,
+			SELECT bt.id, bt.id, bt.bot_id, bt.kind, bt.status,
 			       COALESCE(p.id, 0), COALESCE(p.name, ''), COALESCE(p.owner_type, ''), COALESCE(p.owner_id, 0)
-			FROM bot_tasks bt
+			FROM sessions bt
 			LEFT JOIN projects p ON p.id = bt.project_id
-			WHERE bt.workspace_id IS NOT NULL`)
+			WHERE bt.bot_id IS NOT NULL AND bt.kind IN ('agent','terminal')`)
 		if err != nil {
 			slog.Warn("enrichSidebarMeta: bot task workspace lookup failed", "error", err)
 		} else {
@@ -758,6 +758,11 @@ type CreateWorkspaceInput struct {
 	// project_default_scenes. Ignored when IssueID is set (issue's project
 	// wins).
 	ProjectID *int64
+	// BotID / Kind bind the new session to a Bot (session unification). A
+	// session requires project_id or bot_id; kind=main requires bot_id and no
+	// project_id.
+	BotID *int64
+	Kind  string
 	Name      string
 	Repos     []RepoBranch // New format: per-repo branch selection
 	OwnerType string
@@ -1024,8 +1029,18 @@ func (s *WorkspaceService) Create(ctx context.Context, input CreateWorkspaceInpu
 		// the message for log readability.
 		return nil, fmt.Errorf("%w: got %q", ErrInvalidCliType, input.CliType)
 	}
-	workspace, err := s.q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		IssueID:   issueID,
+	var sessionProjectID sql.NullInt64
+	if input.ProjectID != nil && *input.ProjectID > 0 {
+		sessionProjectID = sql.NullInt64{Int64: *input.ProjectID, Valid: true}
+	}
+	var sessionBotID sql.NullInt64
+	if input.BotID != nil && *input.BotID > 0 {
+		sessionBotID = sql.NullInt64{Int64: *input.BotID, Valid: true}
+	}
+	workspace, err := s.q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+		ProjectID: sessionProjectID,
+		BotID:     sessionBotID,
+		Kind:      input.Kind,
 		Name:      input.Name,
 		Path:      tempDir,
 		Status:    "created",

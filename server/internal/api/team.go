@@ -86,7 +86,7 @@ func (h *TeamHandler) WriteBlackboard(c *gin.Context) {
 		body.Producer = "agent"
 	}
 	_, err = h.Q.UpsertBlackboardEntry(c.Request.Context(), store.UpsertBlackboardEntryParams{
-		WorkspaceID:   wsID,
+		SessionID:     wsID,
 		ProducerAgent: body.Producer,
 		EntryType:     body.Type,
 		EntryKey:      body.Key,

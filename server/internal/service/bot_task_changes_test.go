@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,9 +22,14 @@ func TestBotService_WorkspaceGitSummariesAggregatesAcrossRepositories(t *testing
 	q := store.New(db)
 	ctx := context.Background()
 
+	proj, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "multi-repo", OwnerType: "user", OwnerID: 1})
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
 	wsDir := t.TempDir()
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "multi-repo-task", Path: wsDir, Status: "created", OwnerType: "user", OwnerID: 1,
+	ws, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
+		Name:      "multi-repo-task", Path: wsDir, Status: "created", OwnerType: "user", OwnerID: 1,
 	})
 	if err != nil {
 		t.Fatalf("CreateWorkspace: %v", err)

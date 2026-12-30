@@ -289,7 +289,7 @@ func TestE2E_ThreeCLIUsageAttribution(t *testing.T) {
 			"workspace -> issue -> column -> project must resolve")
 		require.NoError(t, f.q.UpsertModelUsageHourly(f.ctx, store.UpsertModelUsageHourlyParams{
 			OwnerType: "user", OwnerID: 1,
-			ProjectID: f.projID, WorkspaceID: ws.ID,
+			ProjectID: f.projID, SessionID: ws.ID,
 			AgentCli: tr.cli, ModelName: tr.model, ProviderID: tr.provider,
 			BucketHour: now, InputTokens: tr.tokens, OutputTokens: 10,
 			InteractionCount: 1,
@@ -348,7 +348,7 @@ func TestE2E_OwnerBudgetBlocksNewSessionThenRecovers(t *testing.T) {
 	ws := f.newWorkspace(t, "claude", 0)
 	require.NoError(t, budget.Set(f.ctx, f.owner, 1000))
 	require.NoError(t, f.q.UpsertModelUsageHourly(f.ctx, store.UpsertModelUsageHourlyParams{
-		OwnerType: "user", OwnerID: 1, ProjectID: f.projID, WorkspaceID: ws.ID,
+		OwnerType: "user", OwnerID: 1, ProjectID: f.projID, SessionID: ws.ID,
 		AgentCli: "claude", ModelName: "glm-5.1", BucketHour: time.Now().UTC(),
 		InputTokens: 1000, InteractionCount: 1,
 	}))
@@ -392,7 +392,7 @@ func TestE2E_ProjectSoftCapWarnsAndAllows(t *testing.T) {
 	ws := f.newWorkspace(t, "claude", 0)
 	require.NoError(t, budget.SetProject(f.ctx, f.owner, f.projID, 100))
 	require.NoError(t, f.q.UpsertModelUsageHourly(f.ctx, store.UpsertModelUsageHourlyParams{
-		OwnerType: "user", OwnerID: 1, ProjectID: f.projID, WorkspaceID: ws.ID,
+		OwnerType: "user", OwnerID: 1, ProjectID: f.projID, SessionID: ws.ID,
 		AgentCli: "claude", ModelName: "glm-5.1", BucketHour: time.Now().UTC(),
 		InputTokens: 150, InteractionCount: 1,
 	}))

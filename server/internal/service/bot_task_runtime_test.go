@@ -79,8 +79,9 @@ func (e *botRuntimeTestEnv) newBot(t *testing.T, owner service.OwnerRef, name st
 
 func (e *botRuntimeTestEnv) newRawWorkspace(t *testing.T, owner service.OwnerRef, name, path string) store.Workspace {
 	t.Helper()
-	w, err := e.q.CreateWorkspace(e.ctx, store.CreateWorkspaceParams{
-		Name: name, Path: path, Status: "created",
+	w, err := e.q.CreateSessionWorkspace(e.ctx, store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: e.p1.ID, Valid: true},
+		Name:      name, Path: path, Status: "created",
 		OwnerType: owner.Type, OwnerID: owner.ID, CliType: "claude", Language: "en",
 	})
 	require.NoError(t, err)
@@ -233,7 +234,7 @@ func TestBotService_TerminalWorkspacePathBoundaries(t *testing.T) {
 	// If the stored path is tampered to escape the owner root, terminal
 	// validation fails closed.
 	tampered := evilPath
-	_, err = e.db.Exec(`UPDATE workspaces SET path = ? WHERE id = ?`, tampered, ws.ID)
+	_, err = e.db.Exec(`UPDATE sessions SET path = ? WHERE id = ?`, tampered, ws.ID)
 	require.NoError(t, err)
 	ws, err = e.q.GetWorkspace(e.ctx, ws.ID)
 	require.NoError(t, err)
@@ -247,7 +248,7 @@ func TestBotService_TerminalWorkspacePathBoundaries(t *testing.T) {
 	outside := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Dir(canonical), 0o755))
 	require.NoError(t, os.Symlink(outside, canonical))
-	_, err = e.db.Exec(`UPDATE workspaces SET path = ? WHERE id = ?`, canonical, symlinkWS.ID)
+	_, err = e.db.Exec(`UPDATE sessions SET path = ? WHERE id = ?`, canonical, symlinkWS.ID)
 	require.NoError(t, err)
 	_, err = e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
 		Owner: e.owner1, BotID: bot.ID, TaskType: service.BotTaskTypeTerminal,
@@ -334,7 +335,7 @@ func TestBotService_ArchiveDeletePreserveRunsAndMultiRun(t *testing.T) {
 	_, err = e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, task.ID)
 	assert.ErrorIs(t, err, service.ErrBotTaskNotFound)
 	var runCount int
-	require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM bot_runs WHERE bot_id = ?`, bot.ID).Scan(&runCount))
+	require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM session_runs WHERE bot_id = ?`, bot.ID).Scan(&runCount))
 	assert.Equal(t, 2, runCount)
 }
 
@@ -342,8 +343,11 @@ func TestAgentManager_TerminalManualReconnectRestart(t *testing.T) {
 	_, q := testutil.SetupDBRaw(t)
 	ctx := context.Background()
 	dir := t.TempDir()
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "term-ws", Path: dir, Status: "created",
+	p, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "term", OwnerType: "user", OwnerID: 1})
+	require.NoError(t, err)
+	ws, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: p.ID, Valid: true},
+		Name:      "term-ws", Path: dir, Status: "created",
 		OwnerType: "user", OwnerID: 1, CliType: "claude", Language: "en",
 	})
 	require.NoError(t, err)
@@ -469,8 +473,11 @@ func TestWorkspaceService_SidebarExcludesNilDBBotTaskQuery(t *testing.T) {
 	_, q := testutil.SetupDBRaw(t)
 	svc := service.NewWorkspaceService(q, nil, &config.WorkspaceConfig{}, t.TempDir(), nil, nil)
 	ctx := context.Background()
-	_, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "ws", Path: "/tmp/ws-sidebar", Status: "created",
+	p, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "sidebar", OwnerType: "user", OwnerID: 1})
+	require.NoError(t, err)
+	_, err = q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: p.ID, Valid: true},
+		Name:      "ws", Path: "/tmp/ws-sidebar", Status: "created",
 		OwnerType: "user", OwnerID: 1, CliType: "claude", Language: "en",
 	})
 	require.NoError(t, err)

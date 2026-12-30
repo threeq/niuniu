@@ -211,7 +211,7 @@ func (s *DashboardService) SaveQuery(ctx context.Context, in SaveQueryInput) (in
 		OwnerType:   in.OwnerType,
 		OwnerID:     in.OwnerID,
 		SourceID:    nullInt64FromID(in.SourceID),
-		WorkspaceID: nullInt64FromID(in.WorkspaceID),
+		SessionID:   nullInt64FromID(in.WorkspaceID),
 		Name:        strings.TrimSpace(in.Name),
 		Operation:   opJSON,
 		ChartSpec:   chartJSON,
@@ -602,7 +602,7 @@ type WorkspacePanelDTO struct {
 // drawer; empty when the workspace has pinned nothing.
 func (s *DashboardService) ListPanelsForWorkspace(ctx context.Context, workspaceID, userID int64, orgIDs []int64) ([]WorkspacePanelDTO, error) {
 	rows, err := s.q.ListPanelsForWorkspace(ctx, store.ListPanelsForWorkspaceParams{
-		WorkspaceID: sql.NullInt64{Int64: workspaceID, Valid: true},
+		SessionID:   sql.NullInt64{Int64: workspaceID, Valid: true},
 		OwnerID:     userID,
 		OrgIds:      orgIDs,
 	})
@@ -774,7 +774,7 @@ func savedQueryRowToDTO(r store.SavedQuery) SavedQueryDTO {
 		OwnerType:   r.OwnerType,
 		OwnerID:     r.OwnerID,
 		SourceID:    r.SourceID.Int64, // 0 when NULL (static saved query)
-		WorkspaceID: nullInt64ToPtr(r.WorkspaceID),
+		WorkspaceID: nullInt64ToPtr(r.SessionID),
 		Name:        r.Name,
 		Operation:   parseJSONObject(r.Operation),
 		ChartSpec:   parseJSONObject(r.ChartSpec),

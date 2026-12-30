@@ -25,7 +25,7 @@ var (
 var orgBlockingTables = []string{
 	"projects",
 	"repositories",
-	"workspaces",
+	"sessions",
 }
 
 // orgConfigTables lists lightweight config/preset tables that are auto-seeded
@@ -67,13 +67,13 @@ type orgNotifyHub interface {
 
 // OrgService implements business logic for organizations.
 type OrgService struct {
-	q          *store.Queries
-	db         *store.DB
-	authz      *Authz
-	agentMgr   agentStopper  // may be nil; wired after construction via SetAgentManager
-	notifyHub  orgNotifyHub  // may be nil; wired after construction via SetNotifyHub
-	sseHub     userDisconnector // may be nil; wired after construction via SetSSEHub
-	revoker    MemberIntegrationRevoker // may be nil; wired via SetMemberIntegrationRevoker
+	q         *store.Queries
+	db        *store.DB
+	authz     *Authz
+	agentMgr  agentStopper             // may be nil; wired after construction via SetAgentManager
+	notifyHub orgNotifyHub             // may be nil; wired after construction via SetNotifyHub
+	sseHub    userDisconnector         // may be nil; wired after construction via SetSSEHub
+	revoker   MemberIntegrationRevoker // may be nil; wired via SetMemberIntegrationRevoker
 }
 
 func NewOrgService(q *store.Queries, db *sql.DB, authz *Authz) *OrgService {
@@ -253,7 +253,7 @@ func (s *OrgService) Update(ctx context.Context, callerUserID int64, callerLabel
 
 // Delete deletes the organization. Caller must be the owner (or a global
 // admin). Rejected if the org still owns heavyweight resources
-// (projects/repositories/workspaces); lightweight config/preset rows are
+// (projects/repositories/sessions); lightweight config/preset rows are
 // cleaned up automatically (see orgConfigTables).
 //
 // The checks, cleanup, and DELETE run inside the same transaction so that a
@@ -545,7 +545,7 @@ func (s *OrgService) terminateUserSessions(ctx context.Context, orgID, targetUse
 		return
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id FROM workspaces WHERE owner_type = 'org' AND owner_id = ? AND current_session_user_id = ?`,
+		`SELECT id FROM sessions WHERE owner_type = 'org' AND owner_id = ? AND current_session_user_id = ?`,
 		orgID, targetUserID)
 	if err != nil {
 		slog.Warn("terminateUserSessions: query failed", "orgID", orgID, "userID", targetUserID, "error", err)

@@ -2042,10 +2042,8 @@ func (s *BotMemoryHubService) findProjectWorkspace(ctx context.Context, owner Ow
 	var wsID int64
 	err := s.db.QueryRowContext(ctx, `
 		SELECT w.id
-		FROM workspaces w
-		JOIN issues i ON w.issue_id = i.id
-		JOIN columns c ON i.column_id = c.id
-		WHERE c.project_id = ? AND w.is_archived = 0 AND w.status <> 'deleting'
+		FROM sessions w
+		WHERE w.project_id = ? AND w.status <> 'archived' AND w.kind <> 'main'
 		ORDER BY w.updated_at DESC, w.id DESC
 		LIMIT 1`, projectID).Scan(&wsID)
 	if errors.Is(err, sql.ErrNoRows) {

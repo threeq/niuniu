@@ -1286,7 +1286,7 @@ func (s *BotService) mergeTaskMetadata(ctx context.Context, taskID int64, update
 	s.taskMetaMu.Lock()
 	defer s.taskMetaMu.Unlock()
 	var raw string
-	if err := s.db.QueryRowContext(ctx, `SELECT metadata FROM bot_tasks WHERE id = ?`, taskID).Scan(&raw); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT metadata FROM sessions WHERE id = ? AND bot_id IS NOT NULL`, taskID).Scan(&raw); err != nil {
 		return err
 	}
 	obj := map[string]any{}
@@ -1302,7 +1302,7 @@ func (s *BotService) mergeTaskMetadata(ctx context.Context, taskID int64, update
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE bot_tasks SET metadata = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, string(b), taskID)
+	_, err = s.db.ExecContext(ctx, `UPDATE sessions SET metadata = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND bot_id IS NOT NULL`, string(b), taskID)
 	return err
 }
 
@@ -1313,7 +1313,7 @@ func (s *BotService) mergeTaskResultMetadata(ctx context.Context, taskID int64, 
 	s.taskMetaMu.Lock()
 	defer s.taskMetaMu.Unlock()
 	var raw string
-	if err := s.db.QueryRowContext(ctx, `SELECT metadata FROM bot_tasks WHERE id = ?`, taskID).Scan(&raw); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT metadata FROM sessions WHERE id = ? AND bot_id IS NOT NULL`, taskID).Scan(&raw); err != nil {
 		return err
 	}
 	obj := map[string]any{}
@@ -1336,7 +1336,7 @@ func (s *BotService) mergeTaskResultMetadata(ctx context.Context, taskID int64, 
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE bot_tasks SET metadata = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, string(b), taskID)
+	_, err = s.db.ExecContext(ctx, `UPDATE sessions SET metadata = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND bot_id IS NOT NULL`, string(b), taskID)
 	return err
 }
 

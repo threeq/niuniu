@@ -36,13 +36,14 @@ func TestWorkspaceService_ListOverviewCreators(t *testing.T) {
 		(10, 1, 'admin'), (10, 2, 'member'),
 		(20, 1, 'member'), (20, 4, 'member')`)
 	// alice & bob in acme; alice & dave in beta; alice's personal space.
-	mustExec(`INSERT INTO workspaces (id, name, path, owner_type, owner_id, created_by) VALUES
-		(101, 'w1', '/w1', 'org',  10, 1),
-		(102, 'w2', '/w2', 'org',  10, 2),
-		(103, 'w3', '/w3', 'org',  20, 1),
-		(104, 'w4', '/w4', 'org',  20, 4),
-		(105, 'w5', '/w5', 'user',  1, 1),
-		(106, 'w6', '/w6', 'org',  10, NULL)`) // NULL creator excluded
+	mustExec(`INSERT INTO projects (id, name, owner_type, owner_id) VALUES (101, 'p101', 'org', 10), (102, 'p102', 'org', 10), (103, 'p103', 'org', 10), (104, 'p104', 'org', 10), (105, 'p105', 'org', 10), (106, 'p106', 'org', 10)`)
+	mustExec(`INSERT INTO sessions (id, project_id, title, path, owner_type, owner_id, created_by) VALUES
+		(101, 101, 'w1', '/w1', 'org',  10, 1),
+		(102, 102, 'w2', '/w2', 'org',  10, 2),
+		(103, 103, 'w3', '/w3', 'org',  20, 1),
+		(104, 104, 'w4', '/w4', 'org',  20, 4),
+		(105, 105, 'w5', '/w5', 'user',  1, 1),
+		(106, 106, 'w6', '/w6', 'org',  10, NULL)`) // NULL creator excluded
 
 	t.Run("no ownerFilter returns full Authz set", func(t *testing.T) {
 		got, err := svc.ListOverviewCreators(ctx, 1, OwnerScope{})

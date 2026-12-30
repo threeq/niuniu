@@ -129,7 +129,7 @@ const (
 func (s *PermissionService) PresetGitBashAllowlist(ctx context.Context, workspaceID, createdBy int64) error {
 	q := store.New(s.db)
 	return q.InsertPermissionAllowlist(ctx, store.InsertPermissionAllowlistParams{
-		WorkspaceID:  workspaceID,
+		SessionID:    workspaceID,
 		ToolName:     "Bash",
 		MatcherKind:  gitBashMatcherKind,
 		MatcherValue: gitBashMatcherValue,
@@ -152,7 +152,7 @@ func (s *PermissionService) Request(
 	// 1) Allowlist short-circuit
 	rows, err := q.ListPermissionAllowlistByWorkspaceAndTool(ctx,
 		store.ListPermissionAllowlistByWorkspaceAndToolParams{
-			WorkspaceID: workspaceID, ToolName: toolName,
+			SessionID: workspaceID, ToolName: toolName,
 		})
 	if err != nil {
 		return AllowResp{}, fmt.Errorf("list allowlist: %w", err)
@@ -169,8 +169,8 @@ func (s *PermissionService) Request(
 	expires := time.Now().Add(s.timeout)
 	inputJSON, _ := json.Marshal(toolInput)
 	reqID, err := q.InsertPermissionRequest(ctx, store.InsertPermissionRequestParams{
-		WorkspaceID: workspaceID, OwnerType: ownerType, OwnerID: ownerID,
-		SessionID: sessionID, ToolName: toolName,
+		SessionID: workspaceID, OwnerType: ownerType, OwnerID: ownerID,
+		AgentSessionID: sessionID, ToolName: toolName,
 		ToolInput: string(inputJSON), ExpiresAt: expires,
 	})
 	if err != nil {
@@ -257,7 +257,7 @@ func (s *PermissionService) Decide(ctx context.Context, requestID int64, d Decis
 				return fmt.Errorf("%w: %s", ErrMatcherAnyForHighRisk, req.ToolName)
 			}
 			if err := q.InsertPermissionAllowlist(ctx, store.InsertPermissionAllowlistParams{
-				WorkspaceID:  req.WorkspaceID,
+				SessionID:    req.SessionID,
 				ToolName:     req.ToolName,
 				MatcherKind:  d.Matcher.Kind,
 				MatcherValue: d.Matcher.Value,
@@ -325,7 +325,7 @@ func (s *PermissionService) Decide(ctx context.Context, requestID int64, d Decis
 	if d.Allow {
 		status = "allowed"
 	}
-	s.publishDecided(req.WorkspaceID, req.OwnerType, req.OwnerID, requestID, status, d.UserID, "user")
+	s.publishDecided(req.SessionID, req.OwnerType, req.OwnerID, requestID, status, d.UserID, "user")
 	slog.Info("permission: decide done", "requestID", requestID, "status", status)
 	return nil
 }
@@ -414,7 +414,7 @@ func (s *PermissionService) CancelByWorkspace(ctx context.Context, workspaceID i
 	rows, err := q.CancelPendingPermissionRequestsByWorkspace(ctx,
 		store.CancelPendingPermissionRequestsByWorkspaceParams{
 			DecisionSource: sql.NullString{String: source, Valid: source != ""},
-			WorkspaceID:    workspaceID,
+			SessionID:      workspaceID,
 		})
 	if err != nil {
 		return err
@@ -443,10 +443,10 @@ func (s *PermissionService) recordAllowlistHit(
 	q := store.New(s.db)
 	inputJSON, _ := json.Marshal(toolInput) // safe: input is JSON-decoded already
 	_, err := q.InsertPermissionRequestAllowed(ctx, store.InsertPermissionRequestAllowedParams{
-		WorkspaceID: workspaceID,
-		OwnerType:   ownerType,
-		OwnerID:     ownerID,
-		SessionID:   sessionID,
+		SessionID:      workspaceID,
+		OwnerType:      ownerType,
+		OwnerID:        ownerID,
+		AgentSessionID: sessionID,
 		ToolName:    toolName,
 		ToolInput:   string(inputJSON),
 		MatcherUsed: sql.NullString{String: matcherLabel, Valid: true},

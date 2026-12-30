@@ -1720,7 +1720,7 @@ func (e *wfExec) attachAutomationRunDetails(runStatus, errMsg, hint string, extr
 		_, _ = e.s.q.UpdateBotAutomationRun(e.ctx, store.UpdateBotAutomationRunParams{
 			Status:     BotAutomationRunRunning,
 			ProjectID:  ar.ProjectID,
-			TaskID:     ar.TaskID,
+			SessionID:  ar.SessionID,
 			Error:      ar.Error,
 			Hint:       ar.Hint,
 			CostUsd:    ar.CostUsd,
@@ -1731,7 +1731,7 @@ func (e *wfExec) attachAutomationRunDetails(runStatus, errMsg, hint string, extr
 		})
 		return nil
 	}
-	taskID := ar.TaskID
+	taskID := ar.SessionID
 	if e.wfRun.TaskID.Valid {
 		taskID = e.wfRun.TaskID
 	}
@@ -2220,7 +2220,7 @@ func (s *BotAutomationService) finishResumedWorkflowWithoutExec(ctx context.Cont
 	details["workflow_error"] = errMsg
 	details["error"] = errMsg
 	details["hint"] = hint
-	updated, ferr := s.finishAutomationRun(ctx, ar, runStatus, ar.ProjectID, ar.TaskID, errMsg, hint, automationUsageFromRun(ar), ar.SourceRef, details)
+	updated, ferr := s.finishAutomationRun(ctx, ar, runStatus, ar.ProjectID, ar.SessionID, errMsg, hint, automationUsageFromRun(ar), ar.SourceRef, details)
 	if ferr != nil {
 		return ferr
 	}

@@ -116,7 +116,7 @@ func (s *AskUserService) notifyResolved(ctx context.Context, res AskUserResoluti
 func resolutionFromRequest(req store.AgentAskUserRequest, status, source, answersJSON string, decidedBy int64) AskUserResolution {
 	return AskUserResolution{
 		RequestID:      req.ID,
-		WorkspaceID:    req.WorkspaceID,
+		WorkspaceID:    req.SessionID,
 		OwnerType:      req.OwnerType,
 		OwnerID:        req.OwnerID,
 		Kind:           req.Kind,
@@ -194,10 +194,10 @@ func (s *AskUserService) insertPendingRequest(
 		kind = "agent_question"
 	}
 	reqID, err := q.InsertAskUserRequest(ctx, store.InsertAskUserRequestParams{
-		WorkspaceID:   workspaceID,
+		SessionID:     workspaceID,
 		OwnerType:     ownerType,
 		OwnerID:       ownerID,
-		SessionID:     sessionID,
+		AgentSessionID: sessionID,
 		QuestionsJson: string(questionsJSON),
 		Kind:          kind,
 		MetadataJson:  metadataJSON,
@@ -359,7 +359,7 @@ func (s *AskUserService) Decide(ctx context.Context, requestID int64, d AskUserD
 		}
 	}
 
-	s.publishDecided(req.WorkspaceID, req.OwnerType, req.OwnerID, requestID, "answered", d.UserID, "user")
+	s.publishDecided(req.SessionID, req.OwnerType, req.OwnerID, requestID, "answered", d.UserID, "user")
 	s.notifyResolved(ctx, resolutionFromRequest(req, "answered", "user", string(answersJSON), d.UserID))
 	slog.Info("ask-user: decide done", "requestID", requestID)
 	return nil
@@ -406,7 +406,7 @@ func (s *AskUserService) ExpirePendingRequests(ctx context.Context, now time.Tim
 			continue
 		}
 		expired++
-		s.publishDecided(req.WorkspaceID, req.OwnerType, req.OwnerID, req.ID, "timeout", 0, "timeout")
+		s.publishDecided(req.SessionID, req.OwnerType, req.OwnerID, req.ID, "timeout", 0, "timeout")
 		s.notifyResolved(ctx, resolutionFromRequest(req, "timeout", "timeout", "", 0))
 	}
 	return expired, nil
@@ -421,7 +421,7 @@ func (s *AskUserService) CancelByWorkspace(ctx context.Context, workspaceID int6
 	rows, err := q.CancelPendingAskUserRequestsByWorkspace(ctx,
 		store.CancelPendingAskUserRequestsByWorkspaceParams{
 			DecisionSource: sql.NullString{String: source, Valid: source != ""},
-			WorkspaceID:    workspaceID,
+			SessionID:      workspaceID,
 		})
 	if err != nil {
 		return err

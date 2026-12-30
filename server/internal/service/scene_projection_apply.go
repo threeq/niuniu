@@ -1066,7 +1066,7 @@ func (p *SceneProjector) recordImport(ctx context.Context, wsID, sceneID int64, 
 		return // imported from base layer; no scene to attribute to
 	}
 	if err := p.q.CreateImport(ctx, store.CreateImportParams{
-		WorkspaceID: wsID,
+		SessionID:   wsID,
 		SceneID:     sceneID,
 		AssetKind:   kind,
 		AssetID:     assetID,

@@ -267,7 +267,9 @@ func TestHarness_RunForWorkspace_FiltersByTrigger(t *testing.T) {
 
 	// Insert a workspace row directly so the inner GetWorkspace call returns
 	// something. Path empty is fine for this regex spec.
-	_, err = db.Exec(`INSERT INTO workspaces (id, name, path, owner_type, owner_id, status) VALUES (1, 'w', '', 'user', 0, 'active')`)
+	_, err = db.Exec(`INSERT INTO projects (id, name, owner_type, owner_id) VALUES (1, 'harness-p', 'user', 0)`)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO sessions (id, project_id, kind, title, path, owner_type, owner_id, status) VALUES (1, 1, 'agent', 'w', '', 'user', 0, 'queued')`)
 	require.NoError(t, err)
 
 	// RunForWorkspace must not return an error and must not flag blocked

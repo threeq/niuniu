@@ -128,7 +128,7 @@ func (h *ManagedTaskHandler) CreateManagedTask(c *gin.Context) {
 	// Stamp the creating user for membership enforcement (mirrors schedule.go).
 	if userID != 0 && h.db != nil {
 		if _, err := h.db.ExecContext(ctx,
-			store.ConvertPlaceholders(`UPDATE workspace_schedules SET triggered_by = ? WHERE id = ?`),
+			store.ConvertPlaceholders(`UPDATE session_schedules SET triggered_by = ? WHERE id = ?`),
 			userID, schedule.ID); err != nil {
 			slog.Warn("managed-task: failed to set triggered_by", "scheduleID", schedule.ID, "err", err)
 		}

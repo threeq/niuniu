@@ -25,5 +25,5 @@ ORDER BY
 -- name: ListAttachedSceneIDs :many
 -- Scene IDs already attached to a workspace (base layer has scene_id NULL
 -- by invariant and is excluded here).
-SELECT scene_id FROM workspace_scene_layers
-WHERE workspace_id = ? AND is_base = 0;
+SELECT scene_id FROM session_scene_layers
+WHERE session_id = ? AND is_base = 0;

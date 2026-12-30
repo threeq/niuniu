@@ -123,7 +123,7 @@ func openProviderRateLimitEvent(
 
 	if _, err := q.CreateProviderRateLimitEvent(ctx, store.CreateProviderRateLimitEventParams{
 		ProviderID:  providerID,
-		WorkspaceID: sql.NullInt64{Int64: workspaceID, Valid: workspaceID > 0},
+		SessionID: sql.NullInt64{Int64: workspaceID, Valid: workspaceID > 0},
 		OwnerType:   normalizeOwnerType(ownerType),
 		OwnerID:     ownerID,
 		// UTC: modernc sqlite writes a non-UTC time.Time as an unparseable

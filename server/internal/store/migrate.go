@@ -23,288 +23,60 @@ func fkType() string {
 func Migrate(db *sql.DB) {
 	fk := fkType()
 
-	// NOTE: workspaces.harness_id is NOT added here — it was a legacy column
-	// dropped in Phase 7 (drop_legacy_phase7_v1). On existing DBs that still
-	// have it, the column persists until MigrateDropLegacyPhase7 runs.
+	// Session unification runs FIRST: on a legacy database it copies the old
+	// workspaces + bot_tasks model into sessions/session_* and drops the legacy
+	// tables; on a fresh database it only ensures the migrated-column indexes.
+	if err := MigrateSessionUnification(db); err != nil {
+		slog.Error("session unification migration failed", "error", err)
+		return
+	}
 
-	// im_bot_onboarding_tokens.issued_by_user_id: records who issued a one-time
-	// credential link so a removed member's unused links can be invalidated
-	// (team-edition member lifecycle, issue #741). Retrofit for existing DBs.
+	// A-class additive retrofits (existing databases).
 	addColumnIfNotExists(db, "im_bot_onboarding_tokens", "issued_by_user_id", fk+" DEFAULT NULL REFERENCES users(id) ON DELETE CASCADE")
-
-	// credential_onboarding_tokens.owner_type/owner_id: bind a one-time
-	// credential link to the target owner (team-edition semantics, issue #742).
-	// Captured at issue time; a submit whose project owner drifted is rejected.
-	// Retrofit for existing DBs (legacy rows keep '' -> resolved from project).
 	addColumnIfNotExists(db, "credential_onboarding_tokens", "owner_type", "TEXT NOT NULL DEFAULT ''")
 	addColumnIfNotExists(db, "credential_onboarding_tokens", "owner_id", fk+" NOT NULL DEFAULT 0")
-
-	// Add harness_run_id column to agent_messages if missing (existing databases).
-	addColumnIfNotExists(db, "agent_messages", "harness_run_id", fk+" DEFAULT NULL")
-
-	// Add harness_run_id column to workspace_costs if missing (existing databases).
-	addColumnIfNotExists(db, "workspace_costs", "harness_run_id", fk+" DEFAULT NULL")
-
-	// Add harness_run_id column to workspace_tasks if missing (existing databases).
-	addColumnIfNotExists(db, "workspace_tasks", "harness_run_id", fk+" DEFAULT NULL")
-
-	// NOTE: harness_phases.auto_advance and harness_phase_agents.agent_id are NOT
-	// added here — those tables were dropped in Phase 7 (drop_legacy_phase7_v1).
-
-	// Add repo column to comments so line-level review comments anchor to
-	// repo + file_path + line in multi-repo workspaces (existing databases).
-	addColumnIfNotExists(db, "comments", "repo", "TEXT NOT NULL DEFAULT ''")
-
-	// Review-comment anchoring + a real resolved state (#683 wave 1). One
-	// migration, one table. Two orthogonal concerns:
-	//
-	//   1. Anchor. A bare line_number silently re-points at whatever now occupies
-	//      that line after the agent edits the file, and pure-deletion lines were
-	//      un-commentable (no new line number to anchor to). side records which
-	//      side of the diff the comment sits on ('old' = a deleted line, 'new');
-	//      commit_sha/blob_sha pin the version the reviewer actually read; and
-	//      context_lines snapshots the surrounding source so the comment can be
-	//      RELOCATED against new content — or honestly marked outdated when it
-	//      cannot. Never silently drift.
-	//   2. Verdict. sent_to_agent is a one-shot delivery flag (an outbox), not a
-	//      review conclusion — code that read it as "unresolved" reported success
-	//      the moment a comment was injected, whether or not the agent changed
-	//      anything. resolved is the actual verdict and moves independently.
-	//
-	// Defaults are chosen so pre-existing rows read back sensibly: side='new'
-	// (every legacy comment anchored to a new-side line number), empty anchors
-	// (unknown, so relocation degrades to "cannot verify" rather than a false
-	// match), resolved=FALSE (no verdict recorded yet).
-	addColumnIfNotExists(db, "comments", "side", "TEXT NOT NULL DEFAULT 'new'")
-	addColumnIfNotExists(db, "comments", "commit_sha", "TEXT NOT NULL DEFAULT ''")
-	addColumnIfNotExists(db, "comments", "blob_sha", "TEXT NOT NULL DEFAULT ''")
-	addColumnIfNotExists(db, "comments", "context_lines", "TEXT NOT NULL DEFAULT ''")
-	addColumnIfNotExists(db, "comments", "resolved", "BOOLEAN NOT NULL DEFAULT FALSE")
-	addColumnIfNotExists(db, "comments", "resolved_at", "TIMESTAMP DEFAULT NULL")
-	addColumnIfNotExists(db, "comments", "resolved_by", "TEXT NOT NULL DEFAULT ''")
-
-	// Add attachments column (JSON) to agent_messages for file attachment metadata.
-	addColumnIfNotExists(db, "agent_messages", "attachments", "TEXT DEFAULT NULL")
-
-	// Add attachments column to workspace_queue so queued messages retain attachment metadata.
-	addColumnIfNotExists(db, "workspace_queue", "attachments", "TEXT DEFAULT NULL")
-
-	// Add driver and capabilities columns to agents for multi-agent team support.
 	addColumnIfNotExists(db, "agents", "driver", "TEXT NOT NULL DEFAULT 'claude-cli'")
 	addColumnIfNotExists(db, "agents", "capabilities", "TEXT NOT NULL DEFAULT ''")
 
-	// Add workspace_agent_id to agent_messages for tracking which agent in a team sent the message.
-	addColumnIfNotExists(db, "agent_messages", "workspace_agent_id", fk)
-
-	// Memory auto-evolution signals (existing DBs that predate the feature). No
-	// CHECK to retrofit; superseded_by mirrors the parent_issue_id self-FK precedent.
 	addColumnIfNotExists(db, "memories", "reinforce_count", "INTEGER NOT NULL DEFAULT 0")
 	addColumnIfNotExists(db, "memories", "last_reinforced_at", "TIMESTAMP")
 	addColumnIfNotExists(db, "memories", "superseded_by", fk+" DEFAULT NULL REFERENCES memories(id) ON DELETE SET NULL")
-
-	// Staleness management signals (existing DBs that predate memory_staleness.go).
-	// memory_sweep_runs is net-new so schema.sql creates it; only these columns
-	// need a retrofit on already-populated databases.
 	addColumnIfNotExists(db, "memories", "pending_review", "INTEGER NOT NULL DEFAULT 0")
 	addColumnIfNotExists(db, "memories", "stale_reason", "TEXT NOT NULL DEFAULT ''")
 
-	// Per-project automatic memory-maintenance schedule (existing DBs predate it).
-	// Empty = OFF (the default); a non-empty cron opts the project in.
 	addColumnIfNotExists(db, "projects", "memory_sweep_cron", "TEXT NOT NULL DEFAULT ''")
-
-	// Per-project workspace auto-cleanup policy (existing DBs predate it).
-	// cleanup_enabled=0 is OFF (the default); a project opts in via settings.
 	addColumnIfNotExists(db, "projects", "cleanup_enabled", "INTEGER NOT NULL DEFAULT 0")
 	addColumnIfNotExists(db, "projects", "cleanup_inactive_days", "INTEGER NOT NULL DEFAULT 0")
 	addColumnIfNotExists(db, "projects", "cleanup_statuses", "TEXT NOT NULL DEFAULT 'completed,not_started'")
-
-	// Per-project 底线 command (P1: collapse the harness rule-library config matrix
-	// into the one field that is universally applicable). Empty = no floor.
 	addColumnIfNotExists(db, "projects", "floor_command", "TEXT NOT NULL DEFAULT ''")
 	addColumnIfNotExists(db, "projects", "floor_timeout_sec", "INTEGER NOT NULL DEFAULT 600")
-
-	// NOTE: harness_phase_agents.agent_id is NOT added here — table dropped in Phase 7.
-
-	// NOTE: idx_agent_messages_harness_run is intentionally NOT created here.
-	// agent_messages.harness_run_id is a retained-but-dead legacy column
-	// (workflow subsystem decommissioned); the index is dropped by the
-	// drop_workflow_tables_v1 migration and must not be recreated.
-
-	// NOTE: workspaces.team_id is NOT added here — it was a legacy column dropped
-	// in Phase 7 (drop_legacy_phase7_v1). The REFERENCES teams(id) FK is also gone.
-
-	// Fix workspaces.issue_id FK to cascade nullify when an issue is deleted.
-	if Driver == "postgres" {
-		fixWorkspacesIssueFKPostgres(db)
-	} else {
-		fixWorkspacesIssueFKSQLite(db)
-	}
+	addColumnIfNotExists(db, "projects", "env_provider_id", fk+" DEFAULT NULL REFERENCES env_providers(id) ON DELETE SET NULL")
+	addColumnIfNotExists(db, "projects", "env_provider_group", "TEXT NOT NULL DEFAULT ''")
+	addColumnIfNotExists(db, "projects", "status", "TEXT NOT NULL DEFAULT 'active'")
+	addColumnIfNotExists(db, "projects", "color", "TEXT DEFAULT NULL")
+	addColumnIfNotExists(db, "projects", "default_cli_type", "TEXT NOT NULL DEFAULT 'claude'")
 
 	addOwnerModel(db, fk)
-
-	// Drop legacy column-level UNIQUE constraints on projects.name and
-	// repositories.path. These were global uniqueness guards that break
-	// multi-tenant use — per-owner composite indexes were already added
-	// above by addOwnerModel. New installs get no UNIQUE from schema.sql;
-	// this migration handles existing databases.
 	dropLegacyUniqueConstraints(db)
 
-	// 2026-05-01 issue properties phase 1: add labels / issue_labels / issue_assignees
-	migrateIssueAssigneeLabelsAddTables(db)
-
-	// 2026-05-01 issue properties phase 2: drop legacy issues.{labels,assignee}.
-	// Phase 1 moved all consumers to the new join tables; this drops the dead columns
-	// from existing DBs. Driver-aware (both sqlite ≥ 3.35 and Postgres support DROP COLUMN).
-	migrateIssueAssigneeLabelsDropLegacyColumns(db)
-
-	// 2026-06 decommission: the column-level executor_agent (run-template / column
-	// agent-picker era) is retired — no UI sets it and nothing reads it (AI-native
-	// execution keys off op_primitive == 'instruct'). Drop the dead column from
-	// existing DBs; new DBs never create it. Unconstrained TEXT column, so the bare
-	// DROP COLUMN suffices on both drivers.
-	if err := dropColumnIfExists(db, "columns", "executor_agent"); err != nil {
-		slog.Warn("drop columns.executor_agent failed (inert column remains)", "err", err)
-	}
-
-	// Multi-account Claude/Codex subsystem removed (issue #653). Drop the
-	// account pool tables and the per-workspace binding columns on existing
-	// DBs. Best-effort: SQLite cannot DROP COLUMN on an FK-constrained column,
-	// so the workspace columns may persist as inert on SQLite (no query
-	// references them). On Postgres the FK-bearing workspace columns MUST be
-	// dropped before the tables they reference — DROP TABLE on an
-	// FK-referenced table fails with SQLSTATE 2BP01 and leaves the account
-	// tables behind as orphans.
-	if Driver == "postgres" {
-		if err := dropColumnIfExists(db, "workspaces", "claude_account_id"); err != nil {
-			slog.Warn("drop workspaces.claude_account_id failed (inert column remains)", "err", err)
-		}
-		if err := dropColumnIfExists(db, "workspaces", "codex_account_id"); err != nil {
-			slog.Warn("drop workspaces.codex_account_id failed (inert column remains)", "err", err)
-		}
-	}
+	// Old account-pool tables removed in #653; safe IF EXISTS cleanup.
 	for _, tbl := range []string{
 		"claude_account_audit_log", "claude_active_account", "claude_accounts",
 		"codex_account_audit_log", "codex_accounts",
 	} {
 		if _, err := db.Exec("DROP TABLE IF EXISTS " + tbl); err != nil {
-			slog.Warn("drop account table failed (inert table remains)", "table", tbl, "err", err)
+			slog.Warn("drop account table failed", "table", tbl, "err", err)
 		}
 	}
-	if err := dropColumnIfExists(db, "workspaces", "claude_account_id"); err != nil {
-		slog.Warn("drop workspaces.claude_account_id failed (inert column remains)", "err", err)
-	}
-	if err := dropColumnIfExists(db, "workspaces", "codex_account_id"); err != nil {
-		slog.Warn("drop workspaces.codex_account_id failed (inert column remains)", "err", err)
-	}
 
-	w := Wrap(db)
-
-	// 2026-06-01 token usage stats: widen token/duration columns to BIGINT on
-	// Postgres (int4 overflows on cumulative token/duration sums), then seed
-	// workspace_stats once from existing data.
 	widenTokenColumnsPostgres(db)
-	backfillWorkspaceStats(db)
 
-	// Add created_by column to workspaces and backfill personal-space rows.
-	addColumnIfNotExists(db, "workspaces", "created_by", fk+" DEFAULT NULL")
-
-	// Add goal_condition to issues for autohost LLM judge.
-	// Spec: docs/superpowers/specs/2026-05-14-autohost-llm-judge-design.md §2.3.1
-	addColumnIfNotExists(db, "issues", "goal_condition", "TEXT NOT NULL DEFAULT ''")
-
-	// Executable Epic (E1): parent_issue_id + issue_type + exec_wave + exec_status
-	// on issues. parent_issue_id is a self-FK (NULL = top-level); issue_type marks
-	// an issue as an Epic; exec_wave is the child execution wave (same wave = parallel,
-	// cross wave = serial); exec_status tracks Epic execution lifecycle. The CHECK on
-	// issue_type lives only in schema.sql / schema_postgres.sql for fresh DBs; on
-	// existing DBs the bare column is added with a 'task' default (every row valid).
-	addColumnIfNotExists(db, "issues", "parent_issue_id", fk+" DEFAULT NULL REFERENCES issues(id) ON DELETE SET NULL")
-	addColumnIfNotExists(db, "issues", "issue_type", "TEXT NOT NULL DEFAULT 'task'")
-	addColumnIfNotExists(db, "issues", "exec_wave", "INTEGER NOT NULL DEFAULT 0")
-	addColumnIfNotExists(db, "issues", "exec_status", "TEXT NOT NULL DEFAULT 'idle'")
-
-	// Add created_by to issues: records the user who created the issue, used as a
-	// fallback when determining a derived workspace's creator (工作空间创建人确定顺序:
-	// 当前登录用户 -> issue 创建用户 -> epic 创建用户). nullable; ON DELETE SET NULL is
-	// carried by schema.sql on fresh DBs and by the PG deferred FK below. No
-	// backfill: pre-existing issues have no recorded creator and stay NULL (their
-	// derived workspaces keep the prior owner/NULL fallback behavior).
-	addColumnIfNotExists(db, "issues", "created_by", fk+" DEFAULT NULL")
-
-	// Index for child-by-parent lookups (Epic -> children). Lives here, not in the
-	// schema files, because parent_issue_id is a migration-added column on existing
-	// DBs (CREATE INDEX in schema.sql would fail on a DB whose issues table predates
-	// the column). Both SQLite and PostgreSQL accept CREATE INDEX IF NOT EXISTS.
-	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_issues_parent ON issues(parent_issue_id)`); err != nil {
-		slog.Warn("create idx_issues_parent failed", "error", err)
-	}
-
-	// The autohost LLM judge has been removed; drop its event table on existing
-	// DBs. DROP TABLE IF EXISTS is valid on both SQLite and PostgreSQL, so a
-	// single EnsureMigration covers both drivers. Idempotent via the migration
-	// key; the table CREATE was already removed from schema.sql / schema_postgres.sql.
-	if err := EnsureMigration(w, "drop_autohost_judge_events",
-		`DROP TABLE IF EXISTS autohost_judge_events`); err != nil {
-		slog.Error("drop_autohost_judge_events migration failed", "error", err)
-	}
-
-	// Data-source visibility is now project-only (mirrors external sources):
-	// scene and workspace-direct bindings were dropped (scenes are high-risk).
-	// Purge any non-project bindings created while those target types were
-	// briefly allowed; the CHECK in schema.sql / schema_postgres.sql now permits
-	// only 'project' and the service validation rejects the rest. DELETE is
-	// valid on both drivers.
-	if err := EnsureMigration(w, "data_source_bindings_project_only",
-		`DELETE FROM data_source_bindings WHERE target_type <> 'project'`); err != nil {
-		slog.Error("data_source_bindings_project_only migration failed", "error", err)
-	}
-
-	// Expand data_sources.kind CHECK to include all 15 SQL kinds plus the
-	// NoSQL/federation kinds (redis/mongo/trino/elasticsearch, Epic #345) and
-	// the generic http kind (ws-670).
-	if Driver == "postgres" {
-		expandDataSourcesKindCheckPostgres(db)
-	} else {
-		expandDataSourcesKindCheckSQLite(db)
-	}
-
-	// Add mcp_servers column to workspaces for per-workspace MCP server config.
-	// Spec: docs/superpowers/specs/2026-05-17-per-workspace-mcp-config-design.md
-	// SQLite stores JSON as TEXT; PostgreSQL uses JSONB.
-	addMcpServersToWorkspaces(context.Background(), db)
-
-	// Direct subscription-platform provider binding (issue #653 simplification):
-	// a workspace can use a provider without mounting a scene. NULL = no binding.
-	addColumnIfNotExists(db, "workspaces", "env_provider_id", fk+" DEFAULT NULL REFERENCES env_providers(id) ON DELETE SET NULL")
-	// env_provider_group: bind a workspace to a provider GROUP instead of one
-	// provider — resolution picks the group's best usable member in manual
-	// order (group_position). Mutually exclusive with env_provider_id.
-	addColumnIfNotExists(db, "workspaces", "env_provider_group", "TEXT NOT NULL DEFAULT ''")
-
-	// Project-level default provider binding: a new workspace created from an
-	// issue under this project inherits the project's env_provider_id. NULL = no
-	// default (the workspace picks its own or uses none).
-	addColumnIfNotExists(db, "projects", "env_provider_id", fk+" DEFAULT NULL REFERENCES env_providers(id) ON DELETE SET NULL")
-	addColumnIfNotExists(db, "projects", "env_provider_group", "TEXT NOT NULL DEFAULT ''")
-
-	// env_providers.protocol was added to schema.sql for fresh DBs but existing
-	// DBs (created when the table first shipped without it) are missing the
-	// column, so every provider query failed with "no such column: protocol".
-	// Add it without the CHECK (SQLite ALTER TABLE ADD COLUMN forbids CHECK);
-	// values are still validated by the API layer and by schema.sql on fresh DBs.
+	// env_providers additive columns + legacy base_url backfills.
 	addColumnIfNotExists(db, "env_providers", "protocol", "TEXT NOT NULL DEFAULT 'anthropic'")
-	// codex-specific model (empty = fall back to model): a provider may serve
-	// codex a different model than its claude default.
 	addColumnIfNotExists(db, "env_providers", "codex_model", "TEXT NOT NULL DEFAULT ''")
-
-	// env_providers now stores a base_url PER protocol (base_urls JSON) instead
-	// of a single base_url+protocol, so one provider serves multiple agent types.
-	// Fresh DBs get base_urls from schema.sql; existing DBs need the column added
-	// and backfilled from their legacy base_url+protocol rows.
 	addColumnIfNotExists(db, "env_providers", "base_urls", "TEXT NOT NULL DEFAULT '{}'")
+	w := Wrap(db)
 	if hasLegacyURL, _ := columnExists(db, "env_providers", "base_url"); hasLegacyURL {
-		// Only existing DBs carry the legacy base_url/protocol columns; fresh
-		// DBs (schema.sql without them) skip this. Driver-aware JSON build.
 		var backfill string
 		if Driver == "postgres" {
 			backfill = `UPDATE env_providers SET base_urls = jsonb_build_object(protocol, base_url)::text WHERE (base_urls = '{}' OR base_urls IS NULL) AND COALESCE(base_url,'') <> ''`
@@ -315,12 +87,6 @@ func Migrate(db *sql.DB) {
 			slog.Warn("backfill env_providers.base_urls failed", "error", err)
 		}
 	}
-
-	// Backfill OpenAI-compatible base_url into default-seeded env_providers that
-	// only carry the anthropic endpoint. This lets codex/qwen/omp/goose workspaces
-	// consume the same provider config (ExpandProvider looks up base_urls["openai"]).
-	// Only touches rows whose base_urls lacks "openai" — user-customized providers
-	// are left alone. substr/|| works on both SQLite and PostgreSQL.
 	openaiEndpoints := map[string]string{
 		"通义千问":    "https://dashscope.aliyuncs.com/compatible-mode/v1",
 		"Kimi":    "https://api.moonshot.cn/v1",
@@ -330,22 +96,11 @@ func Migrate(db *sql.DB) {
 	for name, url := range openaiEndpoints {
 		q := `UPDATE env_providers SET base_urls = substr(base_urls, 1, length(base_urls) - 1) || ',"openai":"' || ? || '"}'` +
 			` WHERE name = ? AND base_urls NOT LIKE '%openai%' AND base_urls LIKE '{%}'`
-		// Use the driver-aware *store.DB wrapper (w) so the "?" placeholders are
-		// rewritten to "$N" on Postgres — raw db.Exec(q,...) on a bare *sql.DB
-		// crashes pgx at PARSE time (the rewrite only happens in ExecContext).
 		if _, err := w.ExecContext(context.Background(), q, url, name); err != nil {
 			slog.Warn("backfill env_providers openai base_url failed", "name", name, "error", err)
 		}
 	}
-
-	// env_providers.context_window: the model's context-window size in tokens
-	// (0 = unknown). Drives NIUNIU_AUTO_COMPACT_BUDGET expansion so the usage
-	// pill and auto-compaction measure occupancy against the real window of the
-	// subscription-platform model instead of the 1M default.
 	addColumnIfNotExists(db, "env_providers", "context_window", "INTEGER NOT NULL DEFAULT 0")
-	// Backfill seed values for default providers that still carry 0 (rows the
-	// user has already customized keep their value). Map key = provider name.
-	// 智谱's seeded model is glm-5.2[1m] — a 1M window, NOT glm-4's 200K.
 	contextWindows := map[string]int64{
 		"智谱":       1_000_000,
 		"MiniMax":  1_000_000,
@@ -355,338 +110,77 @@ func Migrate(db *sql.DB) {
 		"火山方舟":     128_000,
 	}
 	for name, tokens := range contextWindows {
-		q := `UPDATE env_providers SET context_window = ? WHERE name = ? AND context_window = 0`
-		if _, err := w.ExecContext(context.Background(), q, tokens, name); err != nil {
+		if _, err := w.ExecContext(context.Background(), `UPDATE env_providers SET context_window = ? WHERE name = ? AND context_window = 0`, tokens, name); err != nil {
 			slog.Warn("backfill env_providers context_window failed", "name", name, "error", err)
 		}
 	}
-	// Correct rows the earlier backfill mis-sized: a model whose name carries the
-	// [1m] long-window marker is explicitly 1M, so its stored context_window
-	// must not sit at a family default below that (智谱 glm-5.2[1m] was written
-	// as 200000). Idempotent — re-runs match nothing once values are correct.
 	if _, err := w.ExecContext(context.Background(),
 		`UPDATE env_providers SET context_window = 1000000
 		 WHERE model LIKE '%[1m]%' AND context_window < 1000000`); err != nil {
 		slog.Warn("fix env_providers [1m] context_window failed", "error", err)
 	}
-
-	// Provider grouping + rate-limit cooldown (issue: 订阅平台 provider 分组支持).
-	// group_name: providers sharing a non-empty group_name are interchangeable
-	// fallbacks — when one is rate-limited, resolution picks another member of
-	// the same group. cooldown_until: the parsed reset time of a 429 quota
-	// error; while it is in the future the provider is skipped by
-	// sceneenv.ActiveProvider. NULL = healthy. group_position: manual order
-	// within a group (smaller = preferred fallback first). enabled: manual
-	// on/off switch (0 = taken out of rotation by the user). Fresh DBs get all
-	// from schema.sql; existing DBs need the columns added here.
 	addColumnIfNotExists(db, "env_providers", "group_name", "TEXT NOT NULL DEFAULT ''")
 	addColumnIfNotExists(db, "env_providers", "group_position", "INTEGER NOT NULL DEFAULT 0")
 	addColumnIfNotExists(db, "env_providers", "enabled", "INTEGER NOT NULL DEFAULT 1")
 	addColumnIfNotExists(db, "env_providers", "cooldown_until", "TIMESTAMP")
 
-	// Per-workspace record of the provider NAME its agent process actually
-	// spawned with (spec 2026-09-21 provider group re-resolve). '' = none.
-	addColumnIfNotExists(db, "workspaces", "active_env_provider_name", "TEXT NOT NULL DEFAULT ''")
-
-	// Per-session record of the last context-window occupancy (tokens), so the
-	// auto-compact heuristic still sees the real usage on the first turn after
-	// an agent/server restart of a long --resume conversation. 0 = unknown.
-	addColumnIfNotExists(db, "session_state", "last_context_tokens", "INTEGER NOT NULL DEFAULT 0")
-
-	if !migrationApplied(w, "workspaces_created_by_backfill_v1") {
-		if _, err := w.ExecContext(context.Background(),
-			`UPDATE workspaces SET created_by = owner_id
-			 WHERE owner_type = 'user' AND created_by IS NULL`); err != nil {
-			slog.Warn("backfill workspaces.created_by failed", "error", err)
-		} else {
-			markMigration(w, "workspaces_created_by_backfill_v1")
-		}
-	}
-
-	// Index lives in schema.sql for fresh DBs; ensure it on existing DBs too.
-	if _, err := db.Exec(
-		`CREATE INDEX IF NOT EXISTS idx_workspaces_created_by ON workspaces(created_by)`); err != nil {
-		slog.Warn("create idx_workspaces_created_by failed", "error", err)
-	}
-
-	// One-time best-effort backfill of the issue/workspace creator chain so the
-	// new "工作空间创建人确定顺序" feature also takes effect on EXISTING data
-	// (otherwise historical 未指定 cards stay 未指定). Two ordered steps, both
-	// touching only NULL rows so they're idempotent under the migration guard:
-	//   1) Recover an issue's creator from its (1:1) workspace's created_by — the
-	//      only historical signal for who owns an issue. The workspace creator is
-	//      a best-effort proxy for the issue creator; on existing data they are
-	//      the same human in the overwhelmingly common case.
-	//   2) Fill NULL workspaces.created_by from the now-recovered issue, else its
-	//      governing epic (parent issue) — the same chain Create applies going
-	//      forward. This recovers child workspaces whose epic creator was just
-	//      restored in step 1. Workspaces with no recoverable creator stay NULL.
-	if !migrationApplied(w, "issue_workspace_creator_backfill_v1") {
-		step1ok, step2ok := true, true
-		if _, err := w.ExecContext(context.Background(),
-			`UPDATE issues SET created_by = (
-				SELECT w.created_by FROM workspaces w
-				WHERE w.issue_id = issues.id AND w.created_by IS NOT NULL
-				LIMIT 1)
-			WHERE created_by IS NULL
-			  AND EXISTS (SELECT 1 FROM workspaces w
-			              WHERE w.issue_id = issues.id AND w.created_by IS NOT NULL)`); err != nil {
-			step1ok = false
-			slog.Warn("backfill issues.created_by from workspace failed", "error", err)
-		}
-		if _, err := w.ExecContext(context.Background(),
-			`UPDATE workspaces SET created_by = (
-				SELECT COALESCE(i.created_by, p.created_by)
-				FROM issues i LEFT JOIN issues p ON p.id = i.parent_issue_id
-				WHERE i.id = workspaces.issue_id)
-			WHERE created_by IS NULL AND issue_id IS NOT NULL
-			  AND EXISTS (
-				SELECT 1 FROM issues i LEFT JOIN issues p ON p.id = i.parent_issue_id
-				WHERE i.id = workspaces.issue_id
-				  AND COALESCE(i.created_by, p.created_by) IS NOT NULL)`); err != nil {
-			step2ok = false
-			slog.Warn("backfill workspaces.created_by from issue/epic failed", "error", err)
-		}
-		if step1ok && step2ok {
-			markMigration(w, "issue_workspace_creator_backfill_v1")
-		}
-	}
-
-	// PostgreSQL: ensure the FK constraint on created_by exists. The deferred
-	// FK block at the bottom of schema_postgres.sql guards on column-existence,
-	// so on a first deploy where created_by was just added by addColumnIfNotExists
-	// (i.e., AFTER schema execution finished), the FK won't have been installed
-	// yet. Add it here so the FK is in place after this Migrate run completes,
-	// not on the next restart.
-	if Driver == "postgres" {
-		var dummy int
-		err := w.QueryRowContext(context.Background(),
-			`SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
-			 WHERE con.conname = 'fk_workspaces_created_by' AND n.nspname = ANY(current_schemas(false))`).Scan(&dummy)
-		if err == sql.ErrNoRows {
-			if _, err := w.ExecContext(context.Background(),
-				`ALTER TABLE workspaces ADD CONSTRAINT fk_workspaces_created_by
-				 FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL`); err != nil {
-				slog.Warn("add fk_workspaces_created_by failed", "error", err)
-			}
-		}
-	}
-
-	// PostgreSQL: ensure the FK on issues.created_by exists. Same rationale as
-	// workspaces above — the deferred FK block in schema_postgres.sql guards on
-	// column existence, so on a first deploy where created_by was just added by
-	// addColumnIfNotExists (AFTER schema execution), the FK isn't installed yet.
-	if Driver == "postgres" {
-		var dummy int
-		err := w.QueryRowContext(context.Background(),
-			`SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
-			 WHERE con.conname = 'fk_issues_created_by' AND n.nspname = ANY(current_schemas(false))`).Scan(&dummy)
-		if err == sql.ErrNoRows {
-			if _, err := w.ExecContext(context.Background(),
-				`ALTER TABLE issues ADD CONSTRAINT fk_issues_created_by
-				 FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL`); err != nil {
-				slog.Warn("add fk_issues_created_by failed", "error", err)
-			}
-		}
-	}
-
-	// Reconcile workspaces FK on SQLite-upgraded DBs. addColumnIfNotExists
-	// declares created_by without REFERENCES (FKs added via ALTER TABLE on a
-	// live SQLite table aren't supported), so existing DBs upgraded across
-	// this migration miss the ON DELETE SET NULL behavior the schema.sql
-	// canonical declaration carries. Reconciliation does the standard SQLite
-	// 12-step ALTER TABLE rebuild — driver-gated, idempotent.
-	if Driver == "sqlite" {
-		reconcileWorkspacesFKsSQLite(db)
-	}
-
-	// Per-user git authorship: users.email column for `git commit` author email.
-	// Spec: docs/superpowers/specs/2026-05-19-per-user-git-identity-design.md
-	// Phase 0 (authorship only). Empty string = unset; service layer falls back
-	// to "<username>@niuniu.local" so commits still succeed.
-	//
-	// NOTE: the column is physically added by migrateUsersEmailColumn in
-	// store/open.go (ApplySchema, at Open() time) so it exists before the
-	// pre-migration auth-user seed in cmd/niuniu. This line is a redundant
-	// idempotent safety net for any path that reaches Migrate() without Open().
 	addColumnIfNotExists(db, "users", "email", "TEXT NOT NULL DEFAULT ''")
 
-	// External integration indexes. Live in Migrate() (not the schema files)
-	// because they reference columns added by addIssueExternalColumns /
-	// addIssueCommentWritebackColumns in Open(). Partial-index WHERE clauses
-	// are supported by both SQLite and PostgreSQL — no driver fallback.
-	if _, err := db.Exec(`
-		CREATE UNIQUE INDEX IF NOT EXISTS uq_issues_external_per_project
-		ON issues(external_source, external_id, column_id)
-		WHERE external_source != ''
-	`); err != nil {
-		slog.Warn("create uq_issues_external_per_project failed", "error", err)
-	}
-
-	if _, err := db.Exec(`
-		CREATE INDEX IF NOT EXISTS idx_issues_external_lookup
-		ON issues(external_source, external_id)
-		WHERE external_source != ''
-	`); err != nil {
-		slog.Warn("create idx_issues_external_lookup failed", "error", err)
-	}
-
-	// idx_issue_comments_writeback was an index on the now-deleted
-	// external_writeback_status column; the writeback subsystem itself
-	// was removed in the M2/M3 cleanup. Drop the index if present so the
-	// upcoming DROP COLUMN on issue_comments doesn't trip on a residual
-	// dependency. Both SQLite and PostgreSQL accept DROP INDEX IF EXISTS.
-	if _, err := db.Exec(`DROP INDEX IF EXISTS idx_issue_comments_writeback`); err != nil {
-		slog.Warn("drop idx_issue_comments_writeback failed", "error", err)
-	}
-
-	// Drop the writeback columns left behind by the M2/M3 writeback
-	// subsystem removal. dropColumnIfExists is driver-aware and idempotent.
-	// Order matters only for the index above — column drops are independent.
-	for _, col := range []struct{ table, name string }{
-		{"issues", "writeback_paused"},
-		{"issue_comments", "external_writeback_status"},
-		{"issue_comments", "external_writeback_id"},
-		{"issue_comments", "external_writeback_at"},
-		{"issue_comments", "external_writeback_error"},
-		{"issue_comments", "external_writeback_idempotency_key"},
-		{"issue_comments", "external_writeback_retry_count"},
-	} {
-		if err := dropColumnIfExists(db, col.table, col.name); err != nil {
-			slog.Warn("drop writeback column failed", "table", col.table, "column", col.name, "error", err)
-		}
-	}
-
-	if _, err := db.Exec(`
-		CREATE INDEX IF NOT EXISTS idx_external_creds_owner
-		ON external_provider_credentials(owner_type, owner_id, user_id)
-	`); err != nil {
+	// External integrations (A-class tables).
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_external_creds_owner
+		ON external_provider_credentials(owner_type, owner_id, user_id)`); err != nil {
 		slog.Warn("create idx_external_creds_owner failed", "error", err)
 	}
-
-	if _, err := db.Exec(`
-		CREATE INDEX IF NOT EXISTS idx_project_external_sources_project
-		ON project_external_sources(project_id)
-	`); err != nil {
+	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_project_external_sources_project
+		ON project_external_sources(project_id)`); err != nil {
 		slog.Warn("create idx_project_external_sources_project failed", "error", err)
 	}
-
-	// Extend provider CHECK constraints on external_provider_credentials and
-	// project_external_sources to accept 'jira' (Task 6 of L4 MCP Intent
-	// Tools). Driver-aware: Postgres does ALTER CONSTRAINT, SQLite does a
-	// full table rebuild. Idempotent — both branches probe before mutating.
 	migrateExternalProviderJiraSupport(db)
-
-	// AI-adaptive external API proxy redesign: create external_providers,
-	// external_api_audit, and external_api_write_prefs if missing.
 	if err := MigrateExternalProviders(db); err != nil {
 		slog.Error("MigrateExternalProviders failed", "error", err)
 	}
-
-	// Continuous integration-source health (Epic #726 / #744): health columns
-	// on external_providers + data_sources for pre-existing DBs. The
-	// integration_probe_runs table itself is created by schema.sql
-	// (CREATE TABLE IF NOT EXISTS runs on every startup).
 	MigrateIntegrationHealth(db)
-
-	// Operable capability descriptions (Epic #726 / #738): the
-	// integration_capabilities table for pre-existing DBs.
 	if err := MigrateIntegrationCapabilities(db); err != nil {
 		slog.Error("MigrateIntegrationCapabilities failed", "error", err)
 	}
-
-	// External credential alias + credential_id migration.
 	migrateExternalCredentialAlias(db)
-
-	// Providers are now an open, user-creatable set; drop the hardcoded
-	// CHECK (provider IN ('github','jira','tapd')) from every table carrying a
-	// provider column. Runs AFTER the alias migration so the credentials and
-	// sources tables already have their current column shape (alias /
-	// credential_id) before this rebuild mirrors the current schema. Idempotent.
 	migrateExternalProviderDropProviderCheck(db)
-
-	// external_api_write_prefs: re-scope the write toggle from per-user to
-	// per-OWNER ('user' personal space / 'org'). The MCP proxy reads it as the
-	// WORKSPACE's owner, so an org grant governs every member's agent running
-	// in that org's workspaces. Legacy rows become ('user', user_id) grants.
 	migrateAPIWritePrefsOwnerScope(db)
-
-	// git_remote_credentials: credential kind ('ssh' private key | 'token'
-	// secret for HTTPS remotes). Existing rows are SSH keys — the column
-	// default covers them.
 	addColumnIfNotExists(db, "git_remote_credentials", "kind", "TEXT NOT NULL DEFAULT 'ssh'")
 
-	// Scene-based MCP/plugin management (M1) — schema additions live in
-	// schema.sql / schema_postgres.sql; these migrations cover existing DBs.
+	// Scenes / assets / memory legacy moves.
 	addScenesTables(db)
 	addAssetSlugColumns(db)
 	backfillAssetSlugs(db)
 	migrateLegacyToBaseLayer(db)
-
-	// #256: copy existing project_learnings into the owner-scoped memories table,
-	// then drop the legacy table (data already in memories). Both idempotent.
 	migrateLearningsToMemory(db)
 	dropProjectLearningsTable(db)
 
-	// Legacy harness_specs migrations below all reference the scope/owner_type/
-	// owner_id/project_id columns. harness_specs is now a single GLOBAL library
-	// and those columns are physically dropped (MigrateDropHarnessSpecOwner /
-	// new schema.sql). Guard on the `scope` column so these are skipped on fresh
-	// installs and on already-dropped DBs, while still running once on legacy
-	// DBs that upgrade through the pre-drop shape.
 	if hasScope, _ := columnExists(db, "harness_specs", "scope"); hasScope {
-		// 2026-05-20 harness spec typed-config redesign: add typed columns to
-		// harness_specs and derive kind + typed values from existing rows.
 		migrateHarnessSpecsTypedColumns(db)
-		// Engineering standards are globally managed only. Remove old
-		// project-scoped specs, collapse duplicate global names, tighten CHECK.
 		migrateHarnessSpecsGlobalOnly(db)
 		migrateHarnessSpecsGlobalUnique(db)
 	}
-	// idx_harness_specs_kind lives on a migration-added column, so it cannot go
-	// in schema.sql. Create it here whenever `kind` exists (both fresh installs
-	// from the new schema and legacy DBs after the typed-columns migration).
 	if hasKind, _ := columnExists(db, "harness_specs", "kind"); hasKind {
 		if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_harness_specs_kind ON harness_specs(kind)`); err != nil {
 			slog.Warn("create idx_harness_specs_kind failed", "error", err)
 		}
 	}
 
-	// Data dashboards M1 (2026-06-04): the three tables (saved_queries /
-	// dashboards / dashboard_panels) are created by schema.sql / schema_postgres.sql
-	// in Open(). Their secondary indexes live here per the repo convention that
-	// secondary indexes are added in Migrate(), not in the schema files. Both
-	// indexed columns exist in the base CREATE TABLE, so these are safe on fresh
-	// and upgraded DBs alike. CREATE INDEX IF NOT EXISTS is cross-driver.
-	//
-	// 2026-06-04 static-chart pin: saved_queries gained a `snapshot` column
-	// (JSON snapshot for source-less / direct-result charts) AND source_id
-	// became nullable (static charts have no backing data source). Editing the
-	// CREATE TABLE only helps fresh DBs; existing DBs (local/personal/demo) kept
-	// source_id NOT NULL, so inserting a static saved query (source_id = NULL)
-	// hit a NOT NULL constraint and 500'd. migrateSavedQueriesSourceNullable
-	// drops the NOT NULL on upgraded DBs (PG: ALTER; SQLite: 12-step rebuild).
 	addColumnIfNotExists(db, "saved_queries", "snapshot", "TEXT NOT NULL DEFAULT ''")
 	if err := migrateSavedQueriesSourceNullable(db); err != nil {
 		slog.Error("migrateSavedQueriesSourceNullable failed", "error", err)
 	}
-	if _, err := db.Exec(
-		`CREATE INDEX IF NOT EXISTS idx_dashboard_panels_dashboard ON dashboard_panels(dashboard_id)`); err != nil {
-		slog.Warn("create idx_dashboard_panels_dashboard failed", "error", err)
-	}
-	if _, err := db.Exec(
-		`CREATE INDEX IF NOT EXISTS idx_saved_queries_source ON saved_queries(source_id)`); err != nil {
-		slog.Warn("create idx_saved_queries_source failed", "error", err)
-	}
-	if _, err := db.Exec(
-		`CREATE INDEX IF NOT EXISTS idx_data_source_audit_source ON data_source_audit(source_id)`); err != nil {
-		slog.Warn("create idx_data_source_audit_source failed", "error", err)
+	for _, stmt := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_dashboard_panels_dashboard ON dashboard_panels(dashboard_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_saved_queries_source ON saved_queries(source_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_data_source_audit_source ON data_source_audit(source_id)`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			slog.Warn("dashboard index creation failed", "error", err)
+		}
 	}
 
-	// Knowledge-base management UI (Epic #496 · #498) adds lifecycle + ingest
-	// columns on top of #497's base knowledge_bases table. They live here (not in
-	// schema.sql) per the migration-added-column rule and are accessed via raw
-	// SQL in api/knowledge_base.go, so no sqlc regen is needed. Idempotent.
 	addColumnIfNotExists(db, "knowledge_bases", "status", "TEXT NOT NULL DEFAULT 'enabled'")
 	addColumnIfNotExists(db, "knowledge_bases", "ingest_status", "TEXT NOT NULL DEFAULT 'ready'")
 	addColumnIfNotExists(db, "knowledge_bases", "ingest_progress", "INTEGER NOT NULL DEFAULT 0")
@@ -695,229 +189,51 @@ func Migrate(db *sql.DB) {
 	addColumnIfNotExists(db, "knowledge_bases", "chunk_count", "INTEGER NOT NULL DEFAULT 0")
 	addColumnIfNotExists(db, "knowledge_bases", "last_indexed_at", "TIMESTAMP DEFAULT NULL")
 
-	// AI-native board execution, stage 1a (data model + backfill).
-	// Spec: docs/superpowers/specs/2026-06-05-ai-native-board-execution-design.md §11/§17.
-	migrateAINativeBoardStage1a(db)
-
-	// AI-native board execution, stage 4 (column-native floor gate + completion收口).
-	// Spec §22.4: per-issue floor_retry_count caps the auto self-fix loop.
-	migrateAINativeBoardStage4(db)
-
-	// AI-native board execution, stage 7 (card projection + intervention + failure
-	// terminal states + execution timeline). Spec §7/§19/§23.7.
-	migrateAINativeBoardStage7(db)
-
-	// AI-native board execution, stage 8 (floor gate by issue output type).
-	// Spec §23.6: harness_specs.code_probe_only marks a floor spec as build/test-class
-	// so the floor gate auto-N/As it for a no-code-diff (doc/research) issue.
-	migrateAINativeBoardStage8(db)
-
-	// Autohost 安全网: hidden-ref checkpoint metadata (refs/niuniu/<ws>/<issue>/<step>).
-	// The git object/refs live in each worktree; this table is the queryable index
-	// (timeline + per-step diff base + gate status) for the checkpoint service.
-	migrateIssueCheckpoints(db)
-	migrateIssueCheckpointsWorkspaceKey(db)
-	migrateIssueCheckpointsReviewConfirmKind(db)
-
-	// Orchestration cost guardrails, stage 6 (spec 2026-06-06 section 16). The
-	// workspace_start_queue table itself is created by schema.sql in Open(); its
-	// secondary indexes live here per the repo convention. Both indexed columns
-	// exist in the base CREATE TABLE, so these are safe on fresh and upgraded DBs.
-	migrateWorkspaceStartQueueIndexes(db)
-
-	// Ensure indexes that were missing in older versions (schema.sql CREATE INDEX IF
-	// NOT EXISTS handles fresh installs; this covers upgraded DBs where schema ran
-	// before these indexes were added).
-	for _, stmt := range []string{
-		`CREATE INDEX IF NOT EXISTS idx_issues_exec_status ON issues(exec_status, updated_at)`,
-		`CREATE INDEX IF NOT EXISTS idx_workspaces_issue ON workspaces(issue_id)`,
-	} {
-		if _, err := db.Exec(stmt); err != nil {
-			slog.Warn("ensure index failed", "stmt", stmt[:60], "err", err)
-		}
-	}
-
-	// One-time cleanup: delete agent_messages and workspace_schedules whose workspace
-	// was deleted in an older version where foreign_keys was disabled (no cascade).
-	// Safe to run on both SQLite and PostgreSQL; the subquery is parameter-free so
-	// no placeholder conversion is needed.
-	if !migrationApplied(w, "cleanup_orphaned_data_v1") {
-		ctx := context.Background()
-		if _, err := w.ExecContext(ctx,
-			`DELETE FROM agent_messages WHERE workspace_id NOT IN (SELECT id FROM workspaces)`); err != nil {
-			slog.Warn("cleanup_orphaned_data: agent_messages delete failed", "err", err)
-		}
-		if _, err := w.ExecContext(ctx,
-			`DELETE FROM workspace_schedules WHERE workspace_id NOT IN (SELECT id FROM workspaces)`); err != nil {
-			slog.Warn("cleanup_orphaned_data: workspace_schedules delete failed", "err", err)
-		}
-		markMigration(w, "cleanup_orphaned_data_v1")
-		slog.Info("cleanup_orphaned_data: completed")
-	}
-
-	// One-time cleanup: scene-provided quick actions are no longer persisted to
-	// the quick_actions table — they are parsed live from the workspace scene
-	// projection and shown as a separate group. Drop rows previously imported
-	// from scenes so they don't appear twice (once under personal/org, once
-	// under the scene group). scene_asset_imports pinpoints exactly which
-	// quick_actions came from a scene. Parameter-free subquery → safe on SQLite
-	// and PostgreSQL.
 	if !migrationApplied(w, "drop_scene_imported_quick_actions_v1") {
 		ctx := context.Background()
-		_, err1 := w.ExecContext(ctx,
-			`DELETE FROM quick_actions WHERE id IN (SELECT asset_id FROM scene_asset_imports WHERE asset_kind = 'quick_action')`)
-		if err1 != nil {
-			slog.Warn("drop_scene_imported_quick_actions: delete quick_actions failed", "err", err1)
-		}
-		_, err2 := w.ExecContext(ctx,
-			`DELETE FROM scene_asset_imports WHERE asset_kind = 'quick_action'`)
-		if err2 != nil {
-			slog.Warn("drop_scene_imported_quick_actions: delete imports failed", "err", err2)
-		}
-		// Only record the migration once BOTH deletes succeed, so a partial
-		// failure retries on next startup instead of leaving orphaned rows.
-		if err1 == nil && err2 == nil {
+		_, err1 := w.ExecContext(ctx, `DELETE FROM quick_actions WHERE id IN (SELECT asset_id FROM scene_asset_imports WHERE asset_kind = 'quick_action')`)
+		_, err2 := w.ExecContext(ctx, `DELETE FROM scene_asset_imports WHERE asset_kind = 'quick_action'`)
+		if err1 != nil || err2 != nil {
+			slog.Warn("drop_scene_imported_quick_actions failed", "err1", err1, "err2", err2)
+		} else {
 			markMigration(w, "drop_scene_imported_quick_actions_v1")
-			slog.Info("drop_scene_imported_quick_actions: completed")
 		}
 	}
-
-	// One-time cleanup: scenes no longer import agents into the agents table —
-	// they only REFERENCE existing agents (added on the Agents page) and the
-	// referenced markdown is materialized into the workspace's .claude/agents/
-	// at projection time. Drop the standalone agent rows that the old importer
-	// auto-created from scenes so they don't linger on the Agents page.
-	// scene_asset_imports pinpoints exactly which agents came from a scene.
-	// (The orphaned ~/.niuniu/agents/*.md files are inert — nothing references
-	// them once the row is gone.) Parameter-free subquery → SQLite + PostgreSQL.
 	if !migrationApplied(w, "drop_scene_imported_agents_v1") {
 		ctx := context.Background()
-		_, err1 := w.ExecContext(ctx,
-			`DELETE FROM agents WHERE id IN (SELECT asset_id FROM scene_asset_imports WHERE asset_kind = 'agent')`)
-		if err1 != nil {
-			slog.Warn("drop_scene_imported_agents: delete agents failed", "err", err1)
-		}
-		_, err2 := w.ExecContext(ctx,
-			`DELETE FROM scene_asset_imports WHERE asset_kind = 'agent'`)
-		if err2 != nil {
-			slog.Warn("drop_scene_imported_agents: delete imports failed", "err", err2)
-		}
-		if err1 == nil && err2 == nil {
+		_, err1 := w.ExecContext(ctx, `DELETE FROM agents WHERE id IN (SELECT asset_id FROM scene_asset_imports WHERE asset_kind = 'agent')`)
+		_, err2 := w.ExecContext(ctx, `DELETE FROM scene_asset_imports WHERE asset_kind = 'agent'`)
+		if err1 != nil || err2 != nil {
+			slog.Warn("drop_scene_imported_agents failed", "err1", err1, "err2", err2)
+		} else {
 			markMigration(w, "drop_scene_imported_agents_v1")
-			slog.Info("drop_scene_imported_agents: completed")
 		}
 	}
 
-	// project_blueprints gained source / slug / is_default after its initial
-	// single-content shape (2026-06-10 project-template feature). The table is
-	// net-new in schema.sql, but a DB that built it from the first cut needs
-	// these columns added here. (default_project_blueprints is net-new and lives
-	// wholly in schema.sql.)
 	addColumnIfNotExists(db, "project_blueprints", "source",
 		"TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user','builtin'))")
 	addColumnIfNotExists(db, "project_blueprints", "slug", "TEXT NOT NULL DEFAULT ''")
 	addColumnIfNotExists(db, "project_blueprints", "is_default", "INTEGER NOT NULL DEFAULT 0")
 
-	// 2026-07-07 IM Bot AI onboarding tokens (Epic #555 T1): one-time
-	// credential-entry token table. New table on existing DBs; schema.sql /
-	// schema_postgres.sql handle fresh installs via CREATE TABLE IF NOT EXISTS.
 	migrateIMBotOnboardingTokens(db)
-
-	// 2026-07-08 IM Bot shared bot / multi-project routing: channels become
-	// owner-level (owner_type/owner_id/credential_fingerprint). Adds columns +
-	// indexes + one-time owner backfill.
 	migrateIMBotSharedBot(db)
-
-	// 2026-07-08 IM Bot: drop the now-vestigial im_bot_channels.project_id
-	// ("home / default project"). A bot is owner-level and belongs to no project.
-	// Rebuilds the table on SQLite (project_id is part of the old UNIQUE and the
-	// table is FK referenced), DROP COLUMN on Postgres.
 	migrateIMBotChannelsDropProjectID(db)
-
-	// 2026-07-10 IM Bot: admit the 'wechat' (微信ClawBot / iLink) channel type.
-	// The channel_type / platform CHECK constraints were closed enums; relax them
-	// to include 'wechat'. SQLite has no ALTER-CHECK, so the tables are rebuilt;
-	// Postgres swaps the named CHECK constraint in place.
 	migrateIMBotAllowWechat(db)
 
-	// 2026-08-11 General agent backends: admit 'omp' (oh-my-pi) to the
-	// workspaces.cli_type and projects.default_cli_type CHECK enums. Dual-driver;
-	// SQLite rebuilds the tables (no ALTER-CHECK), Postgres swaps the named
-	// constraints in place.
 	migrateAllowOmpCLIType(db)
-
-	// 2026-08-11 General agent backends: admit 'goose' (Block's Goose) to the
-	// same cli_type enums. Runs after the omp widening so the old→new enum chain
-	// is incremental.
 	migrateAllowGooseCLIType(db)
-
-	// 2026-09-05 Cursor agent 接入: admit 'cursor' (Cursor's headless
-	// cursor-agent CLI) to the same cli_type enums. Runs after the goose widening
-	// so the old→new enum chain stays incremental.
 	migrateAllowCursorCLIType(db)
-
-	// 2026-09-15 niuniu-agent 接入 (issue #709/#710): admit 'niuniu' (niuniu's
-	// own agent, the agent/ Go module) to the same cli_type enums. Runs after
-	// the cursor widening so the old→new enum chain stays incremental.
 	migrateAllowNiuniuCLIType(db)
-
-	// 2026-12-03 DeepSeek Harness ACP 接入: admit 'dsh' (the DeepSeek Harness
-	// ACP backend) to the same cli_type enums. Runs after the niuniu widening
-	// so the old→new enum chain stays incremental.
 	migrateAllowDshCLIType(db)
-
-	// Repair pass: some upgraded DBs can be left on an older enum (e.g. the
-	// 4-value omp-only CHECK) when an earlier marker-gated widening skipped or
-	// failed, and marker state alone cannot heal them. Inspect the actual
-	// constraint DDL and widen directly to the full supported set.
 	migrateRepairCLITypeEnums(db)
-
-	// 2026-08-12 KB first-class citizen: admit 'mcp' to knowledge_bases.source_kind
-	// so an external knowledge-base MCP endpoint can be a KB source kind (managed
-	// in the unified KB list) instead of a hand-configured scene MCP server.
 	migrateAllowMcpKBSource(db)
 
-	// 2026-11-03 Task intake + auto-completion (Epic #755): extend existing
-	// tables for task Brief acceptance items and per-issue completion profiles.
-	migrateIntakeCompletion(db)
-
-	// 2026-11-03 intake events map onto the existing Execution Timeline, so the
-	// issue_exec_events.kind CHECK must admit 'intake' (design §6.7.6).
-	migrateIntakeExecEventKind(db)
-
-	// 2026-11-06 Intake CI/email/webhook: the IMAP poll cursor table is created
-	// by schema.sql / schema_postgres.sql on every startup; its index lives here
-	// per the rule that indexes for tables added to existing DBs are created
-	// during migration, not in the schema files.
-	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_email_poll_project ON email_source_poll_state(project_id)`); err != nil {
-		slog.Warn("email poll state index creation failed", "error", err)
-	}
-
-	// 2026-11-07 ask-user request kind/metadata: retrofit the columns onto
-	// existing DBs.
 	if err := migrateAskUserRequestKind(db); err != nil {
 		slog.Warn("ask-user request kind migration failed", "error", err)
 	}
-
-	// 2026-11-19 Shared model library + usage budget: the three tables are
-	// created by schema.sql / schema_postgres.sql on every startup; their indexes
-	// live here per the rule that indexes on tables added to existing DBs are
-	// created during migration.
 	migrateModels(db)
-
-	// Generic bots (design 2026-12-23 section 10.1): the four tables are created
-	// by schema.sql / schema_postgres.sql on every startup; ensure their indexes
-	// on existing DBs too.
 	migrateBots(db)
-
-	// Bot memory source_type gains 'claude_auto_memory' for the import of
-	// legacy Claude Code auto-memory files into bot_memories (task #18).
 	migrateBotMemorySourceType(db)
-
-	// Bot-first IM convergence (task #22): extend bot_chat_bindings, add
-	// bot_chat_requests, scope onboarding tokens to owner/bot, and migrate legacy
-	// project-level legacy IM tables into Bot bindings / pending requests, then
-	// drops those tables.
 	migrateIMBotBotFirst(db)
 }
 
@@ -980,86 +296,6 @@ func migrateIMBotBotFirst(db *sql.DB) {
 	if err := MigrateIMBotLegacyChats(db); err != nil {
 		slog.Warn("migrateIMBotBotFirst: legacy chat migration failed", "error", err)
 	}
-}
-
-// migrateBotTaskBlockedStatus widens bot_tasks.status CHECK to admit
-// 'blocked' for DAG tasks waiting on dependencies or blocked by an upstream
-// failure (task #54). Postgres swaps the named CHECK in place; SQLite rebuilds
-// the table from its stored DDL.
-func migrateBotTaskBlockedStatus(db *sql.DB) {
-	const (
-		oldEnum = "('queued','running','waiting_human','done','failed','cancelled','archived')"
-		newEnum = "('queued','running','waiting_human','blocked','done','failed','cancelled','archived')"
-	)
-	w := Wrap(db)
-	if migrationApplied(w, "bot_task_status_blocked_v1") {
-		return
-	}
-	if Driver == "postgres" {
-		stmts := []string{
-			`ALTER TABLE bot_tasks DROP CONSTRAINT IF EXISTS bot_tasks_status_check`,
-			`ALTER TABLE bot_tasks ADD CONSTRAINT bot_tasks_status_check CHECK (status IN ('queued','running','waiting_human','blocked','done','failed','cancelled','archived'))`,
-		}
-		for _, stmt := range stmts {
-			if _, err := db.Exec(stmt); err != nil {
-				slog.Warn("migrateBotTaskBlockedStatus (pg): step failed", "error", err)
-				return
-			}
-		}
-	} else if err := rebuildSQLiteWidenCheck(db, "bot_tasks", oldEnum, newEnum); err != nil {
-		slog.Warn("migrateBotTaskBlockedStatus (sqlite): rebuild failed", "error", err)
-		return
-	}
-	markMigration(w, "bot_task_status_blocked_v1")
-}
-
-// migrateBotTaskAutoStartBackfill preserves the pre-DAG auto-start behavior
-// for existing Agent tasks created by Bot/automation sources: they were
-// auto-started by the 5s sweep, so mark them auto_start=1 once the column
-// exists. Manual UI tasks stay manual (auto_start=0).
-func migrateBotTaskAutoStartBackfill(db *sql.DB) {
-	w := Wrap(db)
-	if migrationApplied(w, "bot_task_auto_start_backfill_v1") {
-		return
-	}
-	if _, err := execMigration(db, `UPDATE bot_tasks
-		SET auto_start = 1
-		WHERE task_type = 'agent' AND source IN ('bot','automation') AND auto_start = 0`); err != nil {
-		slog.Warn("migrateBotTaskAutoStartBackfill: update failed", "error", err)
-		return
-	}
-	markMigration(w, "bot_task_auto_start_backfill_v1")
-}
-
-// migrateBotTaskCancelledStatus widens bot_tasks.status CHECK to admit
-// 'cancelled' so a stopped task has an explicit terminal state that late agent
-// events cannot overwrite. Postgres swaps the named CHECK in place; SQLite has
-// no ALTER-CHECK so the table is rebuilt from its stored DDL.
-func migrateBotTaskCancelledStatus(db *sql.DB) {
-	const (
-		oldEnum = "('queued','running','waiting_human','done','failed','archived')"
-		newEnum = "('queued','running','waiting_human','done','failed','cancelled','archived')"
-	)
-	w := Wrap(db)
-	if migrationApplied(w, "bot_task_status_cancelled_v1") {
-		return
-	}
-	if Driver == "postgres" {
-		stmts := []string{
-			`ALTER TABLE bot_tasks DROP CONSTRAINT IF EXISTS bot_tasks_status_check`,
-			`ALTER TABLE bot_tasks ADD CONSTRAINT bot_tasks_status_check CHECK (status IN ('queued','running','waiting_human','done','failed','cancelled','archived'))`,
-		}
-		for _, s := range stmts {
-			if _, err := db.Exec(s); err != nil {
-				slog.Warn("migrateBotTaskCancelledStatus (pg): step failed", "error", err)
-				return
-			}
-		}
-	} else if err := rebuildSQLiteWidenCheck(db, "bot_tasks", oldEnum, newEnum); err != nil {
-		slog.Warn("migrateBotTaskCancelledStatus (sqlite): rebuild failed", "error", err)
-		return
-	}
-	markMigration(w, "bot_task_status_cancelled_v1")
 }
 
 // migrateBotChatBindingPurposeObserve widens bot_chat_bindings.purpose CHECK to
@@ -1887,50 +1123,23 @@ func migrateBotMemoryTrust(db *sql.DB) {
 // the schema files (CREATE TABLE IF NOT EXISTS) before Migrate runs, so this
 // pass is idempotent on fresh installs and upgrades alike.
 func migrateBots(db *sql.DB) {
-	// Whether the task workspace was auto-provisioned for the task (1) or
-	// linked/reused (0). DeleteBotTask only destroys task-owned workspaces.
-	addColumnIfNotExists(db, "bot_tasks", "workspace_owned", "INTEGER NOT NULL DEFAULT 0")
-	// DAG scheduling fields (task #54): auto_start controls whether the DAG
-	// scheduler may auto-start the task once dependencies are satisfied, and
-	// parent_task_id records the real task parent link (previously metadata
-	// only). Fresh DBs get both columns from the schema files.
-	addColumnIfNotExists(db, "bot_tasks", "auto_start", "INTEGER NOT NULL DEFAULT 0")
-	addColumnIfNotExists(db, "bot_tasks", "parent_task_id", fkType()+" DEFAULT NULL")
-	migrateBotTaskCancelledStatus(db)
-	migrateBotTaskBlockedStatus(db)
-	migrateBotTaskAutoStartBackfill(db)
-	migrateBotTaskIMOriginDelegated(db)
-	migrateBotTaskWorkspaceOwned(db)
-	// Automation approval state machine (waiting_human): persist the pending
-	// approval request id and the resumable workflow context on the run row.
+	// Session unification collapsed bot_tasks into sessions and bot_runs into
+	// session_runs. Only A-class Bot table retrofits remain here.
 	addColumnIfNotExists(db, "bot_automation_runs", "approval_request_id", fkType()+" DEFAULT NULL")
 	addColumnIfNotExists(db, "bot_automation_runs", "resume_context", "TEXT NOT NULL DEFAULT '{}'")
-	migrateBotAutomationRunWaitingHuman(db)
-	migrateBotChatBindingObservePurpose(db)
-	migrateBotMemoryTrust(db)
-	// Real-usage accounting columns for automation runs (retrofit for DBs
-	// created before they existed). Fresh DBs get them from the schema files.
 	addColumnIfNotExists(db, "bot_automation_runs", "input_tokens", "INTEGER NOT NULL DEFAULT 0")
 	addColumnIfNotExists(db, "bot_automation_runs", "output_tokens", "INTEGER NOT NULL DEFAULT 0")
 	addColumnIfNotExists(db, "bot_automation_runs", "cache_creation_tokens", "INTEGER NOT NULL DEFAULT 0")
 	addColumnIfNotExists(db, "bot_automation_runs", "cache_read_tokens", "INTEGER NOT NULL DEFAULT 0")
 	addColumnIfNotExists(db, "bot_automation_runs", "attempts", "INTEGER NOT NULL DEFAULT 0")
+	migrateBotAutomationRunWaitingHuman(db)
+	migrateBotChatBindingObservePurpose(db)
+	migrateBotMemoryTrust(db)
 
 	indexes := []string{
 		`CREATE INDEX IF NOT EXISTS idx_bots_owner ON bots(owner_type, owner_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_projects_project ON bot_projects(project_id)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_projects_one_default ON bot_projects(bot_id) WHERE is_default = 1`,
-		`CREATE INDEX IF NOT EXISTS idx_bot_tasks_bot_activity ON bot_tasks(bot_id, last_activity_at DESC)`,
-		`CREATE INDEX IF NOT EXISTS idx_bot_tasks_project_activity ON bot_tasks(project_id, last_activity_at DESC)`,
-		`CREATE INDEX IF NOT EXISTS idx_bot_runs_bot_created ON bot_runs(bot_id, created_at DESC)`,
-		`CREATE INDEX IF NOT EXISTS idx_bot_runs_task ON bot_runs(task_id)`,
-		`CREATE INDEX IF NOT EXISTS idx_bot_runs_project_created ON bot_runs(project_id, created_at DESC)`,
-		`CREATE INDEX IF NOT EXISTS idx_bot_runs_trace ON bot_runs(trace_id)`,
-		`CREATE INDEX IF NOT EXISTS idx_bot_task_dependencies_bot ON bot_task_dependencies(bot_id)`,
-		`CREATE INDEX IF NOT EXISTS idx_bot_task_dependencies_depends_on ON bot_task_dependencies(depends_on_task_id)`,
-		`CREATE INDEX IF NOT EXISTS idx_bot_task_messages_task ON bot_task_messages(task_id, id)`,
-		`CREATE INDEX IF NOT EXISTS idx_bot_task_messages_bot_task_created ON bot_task_messages(bot_id, task_id, created_at)`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_task_messages_idempotency ON bot_task_messages(task_id, idempotency_key) WHERE idempotency_key <> ''`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_memories_scope ON bot_memories(bot_id, scope, scope_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_memories_dedup ON bot_memories(bot_id, scope, scope_id, dedup_key)`,
 		`CREATE INDEX IF NOT EXISTS idx_bot_memories_superseded ON bot_memories(superseded_by)`,
@@ -1968,19 +1177,19 @@ func migrateBots(db *sql.DB) {
 			slog.Warn("bot table index creation failed", "error", err)
 		}
 	}
-	// Existing Bot main/task workspaces created before full-open permissions
+	// Existing Bot main/task sessions created before full-open permissions
 	// defaulted to "default" (per-action approval prompts). Move them to
 	// bypassPermissions once so Bot agents run without repeated authorization.
 	w := Wrap(db)
 	if !migrationApplied(w, "bot_workspace_bypass_permissions_v1") {
-		if _, err := execMigration(db, `UPDATE workspace_env
+		if _, err := execMigration(db, `UPDATE session_env
 			SET value = 'bypassPermissions'
 			WHERE key = 'NIUNIU_PERMISSION_MODE'
 			  AND value = 'default'
-			  AND workspace_id IN (
-				SELECT main_workspace_id FROM bots WHERE main_workspace_id IS NOT NULL
+			  AND session_id IN (
+				SELECT id FROM sessions WHERE kind = 'main'
 				UNION
-				SELECT workspace_id FROM bot_tasks WHERE workspace_id IS NOT NULL
+				SELECT id FROM sessions WHERE bot_id IS NOT NULL AND kind IN ('agent','terminal')
 			  )`); err != nil {
 			slog.Warn("bot workspace permission upgrade failed", "error", err)
 		} else {
@@ -2057,10 +1266,6 @@ END`,
 	migrateBotMemoryVersionKinds(db)
 }
 
-// migrateBotMemoryVersionKinds widens the bot_memory_versions.kind CHECK to
-// admit per-operation versions (write/update/supersede/delete/restore/expire)
-// in addition to upkeep and undo. Dual-driver: Postgres swaps the named CHECK
-// constraint in place; SQLite has no ALTER-CHECK so the table is rebuilt.
 func migrateBotMemoryVersionKinds(db *sql.DB) {
 	if Driver == "postgres" {
 		w := Wrap(db)
@@ -2230,86 +1435,6 @@ func migrateAskUserRequestKind(db *sql.DB) error {
 	return nil
 }
 
-// migrateIntakeCompletion retrofits the intake/completion columns onto existing
-// databases. The eight new tables are created by schema.sql / schema_postgres.sql
-// on every startup (CREATE TABLE IF NOT EXISTS), so only the columns added to
-// pre-existing tables need handling here.
-//
-// Defaults preserve current behavior exactly: every legacy checklist row becomes
-// kind='task' with no brief, and every issue inherits the project completion
-// default (completion_profile_id NULL). No CHECK is added to these migration
-// columns (SQLite cannot add one via ALTER TABLE); fresh DBs get none either, so
-// the two paths stay equivalent.
-func migrateIntakeCompletion(db *sql.DB) {
-	fk := fkType()
-
-	addColumnIfNotExists(db, "issue_checklists", "kind", "TEXT NOT NULL DEFAULT 'task'")
-	addColumnIfNotExists(db, "issue_checklists", "brief_id", fk+" DEFAULT NULL REFERENCES task_briefs(id) ON DELETE SET NULL")
-	addColumnIfNotExists(db, "issues", "completion_profile_id", fk+" DEFAULT NULL REFERENCES completion_profiles(id) ON DELETE SET NULL")
-	// Source enablement moved from "mode = off" to an explicit switch: the card
-	// is now a global on/off, while IM chats carry their own mode. Backfill from
-	// the old representation so a source the user had turned off stays off.
-	hadEnabled, _ := columnExists(db, "intake_settings", "enabled")
-	addColumnIfNotExists(db, "intake_settings", "enabled", "INTEGER NOT NULL DEFAULT 1")
-	if !hadEnabled {
-		// One-shot: after the switch exists the UI owns it, so re-running this on
-		// every boot would flip a source the user later re-enabled back off.
-		if _, err := db.Exec(`UPDATE intake_settings SET enabled = 0 WHERE mode = 'off'`); err != nil {
-			slog.Warn("backfill intake_settings.enabled failed", "error", err)
-		}
-	}
-	addColumnIfNotExists(db, "intake_decisions", "conversation_ext_id", "TEXT NOT NULL DEFAULT ''")
-	addColumnIfNotExists(db, "intake_decisions", "consumed_at", "TIMESTAMP DEFAULT NULL")
-
-	// Indexes live here, not in the schema files: on an upgraded DB the schema
-	// runs BEFORE the columns above exist, so CREATE INDEX there would fail.
-	for _, idx := range []string{
-		`CREATE INDEX IF NOT EXISTS idx_issue_checklists_brief ON issue_checklists(brief_id)`,
-		`CREATE INDEX IF NOT EXISTS idx_issues_completion_profile ON issues(completion_profile_id)`,
-	} {
-		if _, err := db.Exec(idx); err != nil {
-			slog.Warn("create intake/completion index failed", "sql", idx, "error", err)
-		}
-	}
-}
-
-// migrateIntakeExecEventKind admits 'intake' to issue_exec_events.kind so an
-// intake event can be projected onto the existing ExecutionTimeline (design
-// §6.7.6: reuse the timeline, add intake/intervention copy only). Fresh DBs get
-// the widened CHECK from the schema files; SQLite cannot ALTER a CHECK, so
-// upgraded DBs are rebuilt from their stored DDL, and Postgres swaps the named
-// constraint in place.
-func migrateIntakeExecEventKind(db *sql.DB) {
-	const (
-		oldEnum = "('advance','gate','ask_user','terminal','cost','intervention')"
-		newEnum = "('advance','gate','ask_user','terminal','cost','intervention','intake')"
-	)
-	w := Wrap(db)
-	if migrationApplied(w, "allow_intake_exec_event_kind_v1") {
-		return
-	}
-
-	if Driver == "postgres" {
-		stmts := []string{
-			`ALTER TABLE issue_exec_events DROP CONSTRAINT IF EXISTS issue_exec_events_kind_check`,
-			`ALTER TABLE issue_exec_events ADD CONSTRAINT issue_exec_events_kind_check
-				CHECK (kind IN ('advance','gate','ask_user','terminal','cost','intervention','intake'))`,
-		}
-		for _, s := range stmts {
-			if _, err := db.Exec(s); err != nil {
-				slog.Warn("migrateIntakeExecEventKind (pg): step failed", "error", err)
-				return // leave marker unset; next start retries
-			}
-		}
-	} else if err := rebuildSQLiteWidenCheck(db, "issue_exec_events", oldEnum, newEnum); err != nil {
-		slog.Warn("migrateIntakeExecEventKind (sqlite): rebuild failed", "error", err)
-		return // leave marker unset; next start retries
-	}
-
-	markMigration(w, "allow_intake_exec_event_kind_v1")
-	slog.Info("migrateIntakeExecEventKind: issue_exec_events.kind widened for 'intake'")
-}
-
 // migrateIMBotAllowWechat relaxes the im_bot_channels.channel_type and
 // im_bot_onboarding_tokens.platform CHECK enums to include 'wechat'. Both are
 // marker-gated and dual-driver. On fresh installs the schema files already carry
@@ -2473,8 +1598,8 @@ func migrateAllowOmpCLITypePostgres(db *sql.DB) {
 	}
 	// Inline column CHECKs get the default name <table>_<column>_check.
 	stmts := []string{
-		`ALTER TABLE workspaces DROP CONSTRAINT IF EXISTS workspaces_cli_type_check`,
-		`ALTER TABLE workspaces ADD CONSTRAINT workspaces_cli_type_check
+		`ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_cli_type_check`,
+		`ALTER TABLE sessions ADD CONSTRAINT sessions_cli_type_check
 			CHECK (cli_type IN ('claude','codex','qwen','omp'))`,
 		`ALTER TABLE projects DROP CONSTRAINT IF EXISTS projects_default_cli_type_check`,
 		`ALTER TABLE projects ADD CONSTRAINT projects_default_cli_type_check
@@ -2499,7 +1624,7 @@ func migrateAllowOmpCLITypeSQLite(db *sql.DB, w *DB, oldEnum, newEnum string) {
 	if migrationApplied(w, "allow_omp_cli_type_v1") {
 		return
 	}
-	for _, table := range []string{"workspaces", "projects"} {
+	for _, table := range []string{"sessions", "projects"} {
 		if err := rebuildSQLiteWidenCheck(db, table, oldEnum, newEnum); err != nil {
 			slog.Warn("migrateAllowOmpCLIType (sqlite): rebuild failed", "table", table, "error", err)
 			return // leave marker unset; next start retries
@@ -2529,8 +1654,8 @@ func migrateAllowGooseCLITypePostgres(db *sql.DB) {
 		return
 	}
 	stmts := []string{
-		`ALTER TABLE workspaces DROP CONSTRAINT IF EXISTS workspaces_cli_type_check`,
-		`ALTER TABLE workspaces ADD CONSTRAINT workspaces_cli_type_check
+		`ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_cli_type_check`,
+		`ALTER TABLE sessions ADD CONSTRAINT sessions_cli_type_check
 			CHECK (cli_type IN ('claude','codex','qwen','omp','goose'))`,
 		`ALTER TABLE projects DROP CONSTRAINT IF EXISTS projects_default_cli_type_check`,
 		`ALTER TABLE projects ADD CONSTRAINT projects_default_cli_type_check
@@ -2552,7 +1677,7 @@ func migrateAllowGooseCLITypeSQLite(db *sql.DB, w *DB, oldEnum, newEnum string) 
 	if migrationApplied(w, "allow_goose_cli_type_v1") {
 		return
 	}
-	for _, table := range []string{"workspaces", "projects"} {
+	for _, table := range []string{"sessions", "projects"} {
 		if err := rebuildSQLiteWidenCheck(db, table, oldEnum, newEnum); err != nil {
 			slog.Warn("migrateAllowGooseCLIType (sqlite): rebuild failed", "table", table, "error", err)
 			return // leave marker unset; next start retries
@@ -2582,8 +1707,8 @@ func migrateAllowCursorCLITypePostgres(db *sql.DB) {
 		return
 	}
 	stmts := []string{
-		`ALTER TABLE workspaces DROP CONSTRAINT IF EXISTS workspaces_cli_type_check`,
-		`ALTER TABLE workspaces ADD CONSTRAINT workspaces_cli_type_check
+		`ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_cli_type_check`,
+		`ALTER TABLE sessions ADD CONSTRAINT sessions_cli_type_check
 			CHECK (cli_type IN ('claude','codex','qwen','omp','goose','cursor'))`,
 		`ALTER TABLE projects DROP CONSTRAINT IF EXISTS projects_default_cli_type_check`,
 		`ALTER TABLE projects ADD CONSTRAINT projects_default_cli_type_check
@@ -2605,7 +1730,7 @@ func migrateAllowCursorCLITypeSQLite(db *sql.DB, w *DB, oldEnum, newEnum string)
 	if migrationApplied(w, "allow_cursor_cli_type_v1") {
 		return
 	}
-	for _, table := range []string{"workspaces", "projects"} {
+	for _, table := range []string{"sessions", "projects"} {
 		if err := rebuildSQLiteWidenCheck(db, table, oldEnum, newEnum); err != nil {
 			slog.Warn("migrateAllowCursorCLIType (sqlite): rebuild failed", "table", table, "error", err)
 			return // leave marker unset; next start retries
@@ -2635,8 +1760,8 @@ func migrateAllowNiuniuCLITypePostgres(db *sql.DB) {
 		return
 	}
 	stmts := []string{
-		`ALTER TABLE workspaces DROP CONSTRAINT IF EXISTS workspaces_cli_type_check`,
-		`ALTER TABLE workspaces ADD CONSTRAINT workspaces_cli_type_check
+		`ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_cli_type_check`,
+		`ALTER TABLE sessions ADD CONSTRAINT sessions_cli_type_check
 			CHECK (cli_type IN ('claude','codex','qwen','omp','goose','cursor','niuniu'))`,
 		`ALTER TABLE projects DROP CONSTRAINT IF EXISTS projects_default_cli_type_check`,
 		`ALTER TABLE projects ADD CONSTRAINT projects_default_cli_type_check
@@ -2658,7 +1783,7 @@ func migrateAllowNiuniuCLITypeSQLite(db *sql.DB, w *DB, oldEnum, newEnum string)
 	if migrationApplied(w, "allow_niuniu_cli_type_v1") {
 		return
 	}
-	for _, table := range []string{"workspaces", "projects"} {
+	for _, table := range []string{"sessions", "projects"} {
 		if err := rebuildSQLiteWidenCheck(db, table, oldEnum, newEnum); err != nil {
 			slog.Warn("migrateAllowNiuniuCLIType (sqlite): rebuild failed", "table", table, "error", err)
 			return // leave marker unset; next start retries
@@ -2688,8 +1813,8 @@ func migrateAllowDshCLITypePostgres(db *sql.DB) {
 		return
 	}
 	stmts := []string{
-		`ALTER TABLE workspaces DROP CONSTRAINT IF EXISTS workspaces_cli_type_check`,
-		`ALTER TABLE workspaces ADD CONSTRAINT workspaces_cli_type_check
+		`ALTER TABLE sessions DROP CONSTRAINT IF EXISTS sessions_cli_type_check`,
+		`ALTER TABLE sessions ADD CONSTRAINT sessions_cli_type_check
 			CHECK (cli_type IN ('claude','codex','qwen','omp','goose','cursor','niuniu','dsh'))`,
 		`ALTER TABLE projects DROP CONSTRAINT IF EXISTS projects_default_cli_type_check`,
 		`ALTER TABLE projects ADD CONSTRAINT projects_default_cli_type_check
@@ -2711,7 +1836,7 @@ func migrateAllowDshCLITypeSQLite(db *sql.DB, w *DB, oldEnum, newEnum string) {
 	if migrationApplied(w, "allow_dsh_cli_type_v1") {
 		return
 	}
-	for _, table := range []string{"workspaces", "projects"} {
+	for _, table := range []string{"sessions", "projects"} {
 		if err := rebuildSQLiteWidenCheck(db, table, oldEnum, newEnum); err != nil {
 			slog.Warn("migrateAllowDshCLIType (sqlite): rebuild failed", "table", table, "error", err)
 			return // leave marker unset; next start retries
@@ -2876,6 +2001,24 @@ func rebuildSQLiteTableDDL(db *sql.DB, table, newDDL string) error {
 	}
 	rows.Close()
 
+	// Preserve triggers that reference this table (SQLite validates trigger
+	// bodies while dropping/renaming tables; e.g. projects' Q2 trigger
+	// references sessions).
+	var triggers []idx
+	trows, err := db.Query(`SELECT name, sql FROM sqlite_master WHERE type='trigger' AND sql IS NOT NULL AND (tbl_name=? OR sql LIKE ?)`, table, "%"+table+"%")
+	if err != nil {
+		return err
+	}
+	for trows.Next() {
+		var i idx
+		if err := trows.Scan(&i.name, &i.sql); err != nil {
+			trows.Close()
+			return err
+		}
+		triggers = append(triggers, i)
+	}
+	trows.Close()
+
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)
 	if err != nil {
@@ -2899,6 +2042,12 @@ func rebuildSQLiteTableDDL(db *sql.DB, table, newDDL string) error {
 		`DROP TABLE ` + table,
 		`ALTER TABLE ` + newName + ` RENAME TO ` + table,
 	}
+	for _, trg := range triggers {
+		if _, err := tx.Exec(`DROP TRIGGER IF EXISTS ` + trg.name); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
 	for _, s := range stmts {
 		if _, err := tx.Exec(s); err != nil {
 			_ = tx.Rollback()
@@ -2907,6 +2056,12 @@ func rebuildSQLiteTableDDL(db *sql.DB, table, newDDL string) error {
 	}
 	for _, i := range indexes {
 		if _, err := tx.Exec(i.sql); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
+	for _, trg := range triggers {
+		if _, err := tx.Exec(trg.sql); err != nil {
 			_ = tx.Rollback()
 			return err
 		}
@@ -2921,11 +2076,11 @@ func rebuildSQLiteTableDDL(db *sql.DB, table, newDDL string) error {
 // 4-value omp-only CHECK) are healed on the next startup.
 func migrateRepairCLITypeEnums(db *sql.DB) {
 	if Driver == "postgres" {
-		repairPostgresCLITypeConstraint(db, "workspaces", "workspaces_cli_type_check", "cli_type")
+		repairPostgresCLITypeConstraint(db, "sessions", "sessions_cli_type_check", "cli_type")
 		repairPostgresCLITypeConstraint(db, "projects", "projects_default_cli_type_check", "default_cli_type")
 		return
 	}
-	for _, table := range []string{"workspaces", "projects"} {
+	for _, table := range []string{"sessions", "projects"} {
 		if err := widenSQLiteCLITypeCheck(db, table, allCliTypeEnum); err != nil {
 			slog.Warn("migrateRepairCLITypeEnums (sqlite): repair failed", "table", table, "error", err)
 		}
@@ -3210,360 +2365,6 @@ func migrateIMBotChannelsDropProjectIDSQLite(db *sql.DB, w *DB) {
 	}
 	markMigration(w, "im_bot_channels_drop_project_id_v1")
 	slog.Info("migrateIMBotChannelsDropProjectID: im_bot_channels rebuilt without project_id")
-}
-
-// migrateWorkspaceStartQueueIndexes adds the secondary indexes for the
-// workspace_start_queue overflow queue. The partial UNIQUE index keeps a single
-// issue from being queued twice at once; both SQLite and PostgreSQL support the
-// partial-index WHERE clause. CREATE INDEX IF NOT EXISTS is cross-driver and the
-// statements carry no parameters, so raw db.Exec is dual-driver safe.
-func migrateWorkspaceStartQueueIndexes(db *sql.DB) {
-	stmts := []string{
-		`CREATE INDEX IF NOT EXISTS idx_wsq_owner_status
-			ON workspace_start_queue (owner_type, owner_id, status, enqueued_at)`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS uq_wsq_issue_queued
-			ON workspace_start_queue (issue_id) WHERE status = 'queued'`,
-	}
-	for _, s := range stmts {
-		if _, err := db.Exec(s); err != nil {
-			slog.Warn("create workspace_start_queue index failed",
-				"first_line", strings.SplitN(s, "\n", 2)[0], "error", err)
-		}
-	}
-}
-
-// migrateAINativeBoardStage4 implements the data-model delta for stage 4 (spec
-// 2026-06-05-ai-native-board-execution-design.md §22.4): a per-issue
-// floor_retry_count that bounds the auto (autohost) floor-gate self-fix loop so a
-// repeatedly-failing底线闸 escalates to a human instead of looping forever.
-//
-// Added migrate-only (NOT in schema.sql) on purpose, following the stage-1a
-// convention: the issues.* sqlc queries use explicit `SELECT id, column_id, ...`
-// lists expanded against schema.sql at generation time, and the Issue struct is
-// likewise generated from it. Adding floor_retry_count to the CREATE block would
-// widen every issues query + the Issue struct on the next `sqlc generate`. Stage 4
-// reads/writes this single field via anchored raw SQL (WHERE id = ?), which is
-// cross-dialect safe, so keeping it migration-only is side-effect free.
-//
-// The exec_status CHECK gains 'gate_checking'/'gate_blocked' (§11.3 option ①) in
-// the schema.sql / schema_postgres.sql CREATE blocks rather than here: exec_status
-// was itself added via an addColumnIfNotExists ALTER that carries NO CHECK (see
-// above), so upgraded DBs have no exec_status CHECK at all and already accept the
-// new values; only fresh DBs (which build from the CREATE block) need the wider set.
-func migrateAINativeBoardStage4(db *sql.DB) {
-	addColumnIfNotExists(db, "issues", "floor_retry_count", "INTEGER NOT NULL DEFAULT 0")
-}
-
-// migrateAINativeBoardStage7 backs the card-projection / intervention / failure
-// terminal-state / execution-timeline stage (spec §7/§19/§23.7):
-//
-//   - issues.exec_status_reason (nullable TEXT): the human-readable reason behind a
-//     terminal state (abandoned-with-reason, blocked-needs-human). Plain nullable
-//     column, so it goes in BOTH the schema CREATE blocks (fresh DBs) AND here via
-//     addColumnIfNotExists (upgraded DBs). No CHECK to retrofit.
-//   - The two NEW exec_status values ('waiting_input','abandoned') need NO migration:
-//     exec_status was added via a CHECK-less ALTER (see migrateAINativeBoardStage4
-//     header), so upgraded DBs already accept them; only the schema CREATE blocks
-//     (fresh DBs) gained the wider CHECK list.
-//   - issue_exec_events: a first-class append-only per-issue execution timeline
-//     (advance moves / gate results / ask_user round-trips / terminal transitions /
-//     cost). A brand-new table, so its CREATE + INDEX are safe in the schema files;
-//     this marker-gated CREATE covers upgraded DBs that passed the schema step at an
-//     older version.
-func migrateAINativeBoardStage7(db *sql.DB) {
-	addColumnIfNotExists(db, "issues", "exec_status_reason", "TEXT")
-
-	w := Wrap(db)
-	if migrationApplied(w, "ai_native_board_stage7_exec_events_v1") {
-		return
-	}
-	fk := fkType()
-	pkType := "INTEGER PRIMARY KEY AUTOINCREMENT"
-	realType := "REAL"
-	if Driver == "postgres" {
-		pkType = "BIGSERIAL PRIMARY KEY"
-		realType = "DOUBLE PRECISION"
-	}
-	stmts := []string{
-		`CREATE TABLE IF NOT EXISTS issue_exec_events (
-			id           ` + pkType + `,
-			issue_id     ` + fk + ` NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-			workspace_id ` + fk + `,
-			kind         TEXT NOT NULL CHECK (kind IN ('advance','gate','ask_user','terminal','cost','intervention')),
-			summary      TEXT NOT NULL,
-			detail_json  TEXT,
-			cost_usd     ` + realType + ` NOT NULL DEFAULT 0,
-			created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_issue_exec_events_issue ON issue_exec_events(issue_id, created_at)`,
-	}
-	ctx := context.Background()
-	for _, s := range stmts {
-		if _, err := w.ExecContext(ctx, s); err != nil {
-			slog.Error("create issue_exec_events table failed",
-				"first_line", strings.SplitN(s, "\n", 2)[0], "error", err)
-			return // leave marker unset; next start will retry
-		}
-	}
-	markMigration(w, "ai_native_board_stage7_exec_events_v1")
-}
-
-// migrateIssueCheckpoints creates the issue_checkpoints table backing the
-// autohost hidden-ref checkpoint system. One row per (checkpoint step, repo
-// worktree): the git snapshot itself is a commit pointed at by a hidden ref
-// (refs/niuniu/<ws>/<issue>/<step>) inside that repo, so this table only indexes
-// the metadata needed to render the timeline, diff a step (parent_hash..commit_hash)
-// and drive gate auto-revert (gate_status). Migrate-only + raw-SQL access (not
-// sqlc), following the issue_exec_events / issue_route_visits convention.
-func migrateIssueCheckpoints(db *sql.DB) {
-	w := Wrap(db)
-	if migrationApplied(w, "issue_checkpoints_v1") {
-		return
-	}
-	fk := fkType()
-	pkType := "INTEGER PRIMARY KEY AUTOINCREMENT"
-	if Driver == "postgres" {
-		pkType = "BIGSERIAL PRIMARY KEY"
-	}
-	stmts := []string{
-		`CREATE TABLE IF NOT EXISTS issue_checkpoints (
-			id            ` + pkType + `,
-			issue_id      ` + fk + ` NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-			workspace_id  ` + fk + ` NOT NULL,
-			repository_id ` + fk + `,
-			repo_name     TEXT NOT NULL DEFAULT '',
-			worktree_path TEXT NOT NULL DEFAULT '',
-			step          INTEGER NOT NULL,
-			kind          TEXT NOT NULL CHECK (kind IN ('advance','gate_pass','autohost_final','manual','epic_review_confirm')),
-			gate_status   TEXT NOT NULL DEFAULT '',
-			label         TEXT NOT NULL DEFAULT '',
-			git_ref       TEXT NOT NULL,
-			commit_hash   TEXT NOT NULL,
-			parent_hash   TEXT NOT NULL DEFAULT '',
-			created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_issue_checkpoints_issue ON issue_checkpoints(issue_id, step)`,
-	}
-	ctx := context.Background()
-	for _, s := range stmts {
-		if _, err := w.ExecContext(ctx, s); err != nil {
-			slog.Error("create issue_checkpoints table failed",
-				"first_line", strings.SplitN(s, "\n", 2)[0], "error", err)
-			return // leave marker unset; next start will retry
-		}
-	}
-	markMigration(w, "issue_checkpoints_v1")
-}
-
-// migrateIssueCheckpointsWorkspaceKey relaxes issue_checkpoints to support
-// issue-less workspaces: the product now allows a workspace to exist without a
-// linked issue, but v1 declared issue_id NOT NULL, so the workspace-scoped
-// checkpoint API had to reject them ("workspace has no linked issue"). v2 makes
-// issue_id nullable (kept as provenance when the workspace has an issue) and
-// adds the (workspace_id, step) index the workspace-keyed queries use.
-func migrateIssueCheckpointsWorkspaceKey(db *sql.DB) {
-	w := Wrap(db)
-	if migrationApplied(w, "issue_checkpoints_v2_workspace_key") {
-		return
-	}
-	ctx := context.Background()
-	if Driver == "postgres" {
-		stmts := []string{
-			`ALTER TABLE issue_checkpoints ALTER COLUMN issue_id DROP NOT NULL`,
-			`CREATE INDEX IF NOT EXISTS idx_issue_checkpoints_ws ON issue_checkpoints(workspace_id, step)`,
-		}
-		for _, s := range stmts {
-			if _, err := w.ExecContext(ctx, s); err != nil {
-				slog.Error("issue_checkpoints v2 (pg) failed",
-					"first_line", strings.SplitN(s, "\n", 2)[0], "error", err)
-				return
-			}
-		}
-		markMigration(w, "issue_checkpoints_v2_workspace_key")
-		return
-	}
-	// SQLite 无法就地放宽 NOT NULL，按标准流程整表重建（列序与 v1 完全一致，
-	// 显式按列拷贝以保留 id 与 created_at；显式 rowid 写入会同步推进
-	// sqlite_sequence，重命名后自增连续）。
-	stmts := []string{
-		`CREATE TABLE issue_checkpoints_v2 (
-			id            INTEGER PRIMARY KEY AUTOINCREMENT,
-			issue_id      BIGINT REFERENCES issues(id) ON DELETE CASCADE,
-			workspace_id  BIGINT NOT NULL,
-			repository_id BIGINT,
-			repo_name TEXT NOT NULL DEFAULT '',
-			worktree_path TEXT NOT NULL DEFAULT '',
-			step INTEGER NOT NULL,
-			kind TEXT NOT NULL CHECK (kind IN ('advance','gate_pass','autohost_final','manual','epic_review_confirm')),
-			gate_status TEXT NOT NULL DEFAULT '',
-			label TEXT NOT NULL DEFAULT '',
-			git_ref TEXT NOT NULL,
-			commit_hash TEXT NOT NULL,
-			parent_hash TEXT NOT NULL DEFAULT '',
-			created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-		)`,
-		`INSERT INTO issue_checkpoints_v2
-			(id, issue_id, workspace_id, repository_id, repo_name, worktree_path, step, kind,
-			 gate_status, label, git_ref, commit_hash, parent_hash, created_at)
-		 SELECT id, issue_id, workspace_id, repository_id, repo_name, worktree_path, step, kind,
-		        gate_status, label, git_ref, commit_hash, parent_hash, created_at
-		 FROM issue_checkpoints`,
-		`DROP TABLE issue_checkpoints`,
-		`ALTER TABLE issue_checkpoints_v2 RENAME TO issue_checkpoints`,
-		`CREATE INDEX IF NOT EXISTS idx_issue_checkpoints_issue ON issue_checkpoints(issue_id, step)`,
-		`CREATE INDEX IF NOT EXISTS idx_issue_checkpoints_ws ON issue_checkpoints(workspace_id, step)`,
-	}
-	for _, s := range stmts {
-		if _, err := w.ExecContext(ctx, s); err != nil {
-			slog.Error("issue_checkpoints v2 (sqlite) failed",
-				"first_line", strings.SplitN(s, "\n", 2)[0], "error", err)
-			return // leave marker unset; next start will retry
-		}
-	}
-	markMigration(w, "issue_checkpoints_v2_workspace_key")
-}
-
-// migrateIssueCheckpointsReviewConfirmKind widens the issue_checkpoints.kind
-// CHECK to admit 'epic_review_confirm' (the snapshot taken when the user
-// confirms an Epic review). Existing DBs created by v1/v2 carry the old CHECK,
-// so SQLite needs the standard table rebuild; Postgres can swap the constraint.
-func migrateIssueCheckpointsReviewConfirmKind(db *sql.DB) {
-	w := Wrap(db)
-	if migrationApplied(w, "issue_checkpoints_v3_review_confirm_kind") {
-		return
-	}
-	newEnum := "('advance','gate_pass','autohost_final','manual','epic_review_confirm')"
-	if Driver != "postgres" {
-		if err := rebuildSQLiteWidenCheck(db, "issue_checkpoints",
-			"('advance','gate_pass','autohost_final','manual')", newEnum); err != nil {
-			slog.Error("issue_checkpoints v3 (sqlite) failed", "error", err)
-			return
-		}
-		markMigration(w, "issue_checkpoints_v3_review_confirm_kind")
-		return
-	}
-	// Postgres: the inline column CHECK is auto-named <table>_<column>_check.
-	for _, s := range []string{
-		`ALTER TABLE issue_checkpoints DROP CONSTRAINT IF EXISTS issue_checkpoints_kind_check`,
-		`ALTER TABLE issue_checkpoints ADD CONSTRAINT issue_checkpoints_kind_check CHECK (kind IN ` + newEnum + `)`,
-	} {
-		if _, err := w.ExecContext(context.Background(), s); err != nil {
-			slog.Error("issue_checkpoints v3 (pg) failed",
-				"first_line", strings.SplitN(s, "\n", 2)[0], "error", err)
-			return
-		}
-	}
-	markMigration(w, "issue_checkpoints_v3_review_confirm_kind")
-}
-
-// migrateAINativeBoardStage8 implements the data-model delta for stage 8 (spec
-// 2026-06-05-ai-native-board-execution-design.md §23.6): harness_specs gains
-// code_probe_only, a flag marking a floor (applicability='always') spec as
-// build/test-class — i.e. only meaningful when the workspace produced a code diff.
-// When the floor gate finds no code diff (a pure doc/research issue), code_probe_only
-// specs are auto-N/A'd (neither fail nor silently pass) and a non-code "产出非空"
-// floor兜底 takes over, so doc-type issues still have a completion门槛.
-//
-// Migrate-only (NOT in schema.sql), following the stage-1a/4 convention: the floor
-// gate reads it via anchored raw SQL (WHERE id = ? / project_id = ?), never sqlc, so
-// keeping it out of the CREATE block avoids widening every harness_specs query +
-// the generated Spec struct on the next `sqlc generate`. The actual flag value for
-// the default code-class specs (build-test-pass / test-coverage) is set after
-// SeedDefaults at boot (server.New), since those rows may not exist yet here.
-func migrateAINativeBoardStage8(db *sql.DB) {
-	addColumnIfNotExists(db, "harness_specs", "code_probe_only", "INTEGER NOT NULL DEFAULT 0")
-}
-
-// migrateAINativeBoardStage1a implements stage 1a of the AI-native board model
-// (spec 2026-06-05-ai-native-board-execution-design.md §11/§17):
-//
-//   - columns gains op_primitive (the column's command primitive:
-//     none/instruct/complete) and when_to_use (AI-generated routing hint, nullable).
-//   - column_gate_specs gains applicability (if_routed/always). That table ALREADY
-//     exists (schema.sql) with shape (column_id, spec_id, position) and has live
-//     sqlc consumers + production data, so we ADD a column, NOT a CREATE TABLE, and
-//     keep position. Scheme B (§5.1): no enforcement column — whether a gate blocks
-//     is decided by the bound spec's severity, not per-column config.
-//
-// All three columns are added ONLY here via addColumnIfNotExists (driver-aware),
-// deliberately NOT in the schema.sql / schema_postgres.sql CREATE blocks (§11.1).
-// Two reasons:
-//  1. Both fresh and existing DBs take the identical ALTER path, so the CHECK
-//     constraint is enforced uniformly on SQLite and PostgreSQL — true parity,
-//     without the CHECK-retrofit gap that schema-block columns carry on upgraded
-//     DBs (addColumnIfNotExists cannot retrofit a CHECK to an existing table).
-//  2. The columns.* / column_gate_specs.* sqlc queries use `SELECT *` / `RETURNING
-//     *`, which sqlc expands against schema.sql at generation time. Adding these to
-//     the CREATE blocks would silently widen every one of those queries (and the
-//     generated Column struct) on the next `sqlc generate`. The sqlc wiring is a
-//     later stage's job; keeping the columns migration-only here is side-effect free
-//     at runtime (the already-expanded explicit column lists never select them).
-//
-// op_primitive is NOT left at its bare 'none' default (that would silently turn
-// every existing project's columns into parking lanes and stop all AI routing —
-// §11.1 / §17 review note). A one-time, marker-gated backfill derives the primitive
-// from each column's lifecycle_mapping (§17):
-//
-//	completed             -> complete   (terminal column)
-//	implement/test/review -> instruct   (working columns)
-//	otherwise             -> none       (backlog/created/spec/plan/empty)
-//
-// In-transit reconciliation (§17): this upgrade is a niuniu restart, which drops the
-// epic engine's in-memory wave state. (Historical note: in-transit harness_runs used
-// to be re-attached by PipelineRunner.RecoverOnStartup, removed in the workflow/
-// template-run decommission — template-run no longer exists.) Epics left
-// exec_status='running' by the retired mode-A wave engine have no in-process driver
-// after a restart, so we 收口 them to 'paused' (a clear, inert state) on this one-time
-// upgrade. Mode-B epics are driven by an orchestration agent whose session reconnects
-// on its own; this drain only matters for legacy mode-A in-transit rows. One-time,
-// marker-gated.
-func migrateAINativeBoardStage1a(db *sql.DB) {
-	// New columns. CHECK lives in the ALTER so it is enforced identically on fresh
-	// and upgraded DBs, both drivers. NOT NULL columns carry a non-NULL DEFAULT
-	// (SQLite's ADD COLUMN requirement); when_to_use is nullable (AI fills it later).
-	addColumnIfNotExists(db, "columns", "op_primitive",
-		"TEXT NOT NULL DEFAULT 'none' CHECK (op_primitive IN ('none','instruct','complete'))")
-	addColumnIfNotExists(db, "columns", "when_to_use", "TEXT")
-	addColumnIfNotExists(db, "column_gate_specs", "applicability",
-		"TEXT NOT NULL DEFAULT 'if_routed' CHECK (applicability IN ('if_routed','always'))")
-
-	w := Wrap(db)
-
-	// One-time op_primitive backfill from lifecycle_mapping. Marker-gated so a later
-	// restart never clobbers a primitive the user has since edited. No bound
-	// parameters — all literals — so the LIKE/CASE is identical on SQLite and PG.
-	// The lifecycle vocabulary (created/spec/spec-review/plan/plan-review/implement/
-	// implement-review/test/completed) makes these substrings unambiguous: 'test'
-	// only ever appears in 'test', 'review' covers the *-review stages, 'implement'
-	// covers implement + implement-review. Order matters: a column that reaches
-	// 'completed' is terminal -> 'complete' even if it also carried earlier stages.
-	if !migrationApplied(w, "columns_op_primitive_backfill_v1") {
-		if _, err := w.ExecContext(context.Background(), `
-			UPDATE columns SET op_primitive = CASE
-				WHEN lifecycle_mapping LIKE '%completed%' THEN 'complete'
-				WHEN lifecycle_mapping LIKE '%implement%'
-				  OR lifecycle_mapping LIKE '%test%'
-				  OR lifecycle_mapping LIKE '%review%' THEN 'instruct'
-				ELSE 'none'
-			END`); err != nil {
-			slog.Warn("backfill columns.op_primitive failed", "error", err)
-		} else {
-			markMigration(w, "columns_op_primitive_backfill_v1")
-		}
-	}
-
-	// One-time epic in-transit收口 (see function doc). issue_type='epic' guards the
-	// UPDATE: dispatched children also use exec_status='running', but they are driven
-	// independently (autohost) and the orchestration agent reconciles them on reconnect.
-	if !migrationApplied(w, "epic_running_drain_v1") {
-		if _, err := w.ExecContext(context.Background(),
-			`UPDATE issues SET exec_status = 'paused'
-			 WHERE issue_type = 'epic' AND exec_status = 'running'`); err != nil {
-			slog.Warn("drain in-transit running epics failed", "error", err)
-		} else {
-			markMigration(w, "epic_running_drain_v1")
-		}
-	}
 }
 
 // migrateExternalProviderJiraSupport extends the CHECK (provider IN ...)
@@ -3873,45 +2674,6 @@ func migrateExternalProviderDropProviderCheckSQLite(db *sql.DB) {
 		},
 	)
 
-	rebuildWithoutProviderCheck(
-		"external_user_identities",
-		`CREATE TABLE external_user_identities_new (
-			id            INTEGER PRIMARY KEY AUTOINCREMENT,
-			user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-			provider      TEXT NOT NULL,
-			external_user TEXT NOT NULL,
-			display_name  TEXT NOT NULL DEFAULT '',
-			avatar_url    TEXT NOT NULL DEFAULT '',
-			created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			UNIQUE(user_id, provider, external_user)
-		)`,
-		`INSERT INTO external_user_identities_new
-			SELECT id, user_id, provider, external_user, display_name, avatar_url,
-			       created_at, updated_at
-			FROM external_user_identities`,
-		[]string{
-			`CREATE INDEX IF NOT EXISTS idx_external_user_identities_provider_user
-				ON external_user_identities(provider, external_user)`,
-		},
-	)
-
-	rebuildWithoutProviderCheck(
-		"external_write_prefs",
-		`CREATE TABLE external_write_prefs_new (
-			id          INTEGER PRIMARY KEY AUTOINCREMENT,
-			user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-			provider    TEXT NOT NULL,
-			enabled     INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
-			created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			UNIQUE(user_id, provider)
-		)`,
-		`INSERT INTO external_write_prefs_new
-			SELECT id, user_id, provider, enabled, created_at, updated_at
-			FROM external_write_prefs`,
-		nil,
-	)
 }
 
 // migrateAPIWritePrefsOwnerScope re-scopes external_api_write_prefs from
@@ -4011,203 +2773,6 @@ func migrateAPIWritePrefsOwnerScopePostgres(db *sql.DB) {
 	}
 }
 
-// reconcileWorkspacesFKsSQLite rebuilds the workspaces table on SQLite when
-// the workspaces row in sqlite_master is missing the canonical `created_by ...
-// REFERENCES users(id) ON DELETE SET NULL` clause. This brings upgraded DBs
-// into sync with the schema.sql declaration (and with PostgreSQL's deferred-FK
-// pattern). It also incidentally restores any other FK that may have been
-// added by addColumnIfNotExists without REFERENCES, since the rebuild adopts
-// the canonical CREATE TABLE wholesale.
-//
-// Idempotent on three layers:
-//  1. Marker `workspaces_fk_reconcile_v1` short-circuits subsequent runs.
-//  2. The DDL string check skips the rebuild on fresh DBs (where schema.sql
-//     ran first and the FK is already present).
-//  3. The rebuild itself is a single transaction: any step failure rolls
-//     back to the original state and leaves the marker unset, so the next
-//     startup retries.
-func reconcileWorkspacesFKsSQLite(db *sql.DB) {
-	w := Wrap(db)
-	if migrationApplied(w, "workspaces_fk_reconcile_v1") {
-		return
-	}
-
-	// Detect whether the FK on created_by is present using PRAGMA
-	// foreign_key_list, which returns one row per declared FK with the
-	// originating column in `from`. A naive substring check on the table's
-	// CREATE statement would be fooled by current_session_user_id, which
-	// also REFERENCES users(id) ON DELETE SET NULL.
-	fkRows, err := db.Query(`PRAGMA foreign_key_list(workspaces)`)
-	if err != nil {
-		slog.Warn("reconcileWorkspacesFKsSQLite: foreign_key_list query failed", "error", err)
-		return
-	}
-	createdByFKPresent := false
-	for fkRows.Next() {
-		// pragma_foreign_key_list columns: id, seq, table, from, to, on_update, on_delete, match
-		var (
-			fkID, fkSeq                                int
-			fkTable, fkFrom, fkTo, onUpd, onDel, match string
-		)
-		if err := fkRows.Scan(&fkID, &fkSeq, &fkTable, &fkFrom, &fkTo, &onUpd, &onDel, &match); err != nil {
-			fkRows.Close()
-			slog.Warn("reconcileWorkspacesFKsSQLite: scan foreign_key_list row failed", "error", err)
-			return
-		}
-		if fkFrom == "created_by" && fkTable == "users" && onDel == "SET NULL" {
-			createdByFKPresent = true
-		}
-	}
-	fkRows.Close()
-
-	if createdByFKPresent {
-		// Already canonical. Set the marker so we don't re-check on every boot.
-		markMigration(w, "workspaces_fk_reconcile_v1")
-		return
-	}
-
-	// Need rebuild. Snapshot the indexes on the workspaces table so we can
-	// recreate them post-rename. Auto-indexes (PRIMARY KEY, UNIQUE columns)
-	// regenerate automatically and don't appear here.
-	type idxRow struct{ name, sql string }
-	rows, err := db.Query(
-		`SELECT name, sql FROM sqlite_master WHERE type='index' AND tbl_name='workspaces' AND sql IS NOT NULL`)
-	if err != nil {
-		slog.Warn("reconcileWorkspacesFKsSQLite: list indexes failed", "error", err)
-		return
-	}
-	var indexes []idxRow
-	for rows.Next() {
-		var r idxRow
-		if err := rows.Scan(&r.name, &r.sql); err != nil {
-			rows.Close()
-			slog.Warn("reconcileWorkspacesFKsSQLite: scan index failed", "error", err)
-			return
-		}
-		indexes = append(indexes, r)
-	}
-	rows.Close()
-
-	if _, err := db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
-		slog.Warn("reconcileWorkspacesFKsSQLite: disable FK failed", "error", err)
-		return
-	}
-	defer db.Exec(`PRAGMA foreign_keys = ON`) //nolint:errcheck
-
-	tx, err := db.Begin()
-	if err != nil {
-		slog.Warn("reconcileWorkspacesFKsSQLite: begin tx failed", "error", err)
-		return
-	}
-
-	// Canonical CREATE TABLE matching server/internal/store/schema.sql.
-	// Kept in sync manually — if schema.sql changes, update this string too.
-	// harness_id and team_id removed in Phase 7.
-	//
-	// mcp_servers added 2026-05-17 (per-workspace MCP config). The column is
-	// omitted from copyData on purpose: when reconcileWorkspacesFKsSQLite runs
-	// on a DB that pre-dates the mcp_servers migration, the old workspaces
-	// table has no such column, so SELECT-ing it would error. The new table's
-	// DEFAULT '[]' backfills every migrated row. On DBs where the migration
-	// already added the column, the same DEFAULT still applies because we
-	// don't list mcp_servers in the INSERT — the data on the old rows was
-	// '[]' anyway (every existing row was filled by the column default).
-	const canonicalCreate = `CREATE TABLE workspaces_new (
-		id             INTEGER PRIMARY KEY AUTOINCREMENT,
-		issue_id       INTEGER REFERENCES issues(id) ON DELETE SET NULL,
-		name           TEXT NOT NULL DEFAULT '',
-		path           TEXT NOT NULL,
-		status         TEXT NOT NULL DEFAULT 'created',
-		agent_pid      INTEGER DEFAULT NULL,
-		agent_status   TEXT DEFAULT 'idle',
-		session_id     TEXT DEFAULT NULL,
-		session_status TEXT DEFAULT 'idle',
-		owner_type               TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
-		owner_id                 INTEGER NOT NULL DEFAULT 0,
-		current_session_user_id  INTEGER DEFAULT NULL REFERENCES users(id) ON DELETE SET NULL,
-		created_by               INTEGER DEFAULT NULL REFERENCES users(id) ON DELETE SET NULL,
-		created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		updated_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		is_temporary   INTEGER NOT NULL DEFAULT 0,
-		is_archived    INTEGER NOT NULL DEFAULT 0,
-		archived_at    TIMESTAMP DEFAULT NULL,
-		mcp_servers TEXT NOT NULL DEFAULT '[]'
-	)`
-
-	// Explicit column list (both sides) — INSERT ... SELECT * is fragile if
-	// columns get reordered.
-	// harness_id and team_id removed in Phase 7.
-	// mcp_servers intentionally omitted — see canonicalCreate comment.
-	const copyData = `INSERT INTO workspaces_new (
-		id, issue_id, name, path, status, agent_pid, agent_status,
-		session_id, session_status,
-		owner_type, owner_id, current_session_user_id, created_by,
-		created_at, updated_at, is_temporary, is_archived, archived_at
-	) SELECT
-		id, issue_id, name, path, status, agent_pid, agent_status,
-		session_id, session_status,
-		owner_type, owner_id, current_session_user_id, created_by,
-		created_at, updated_at, is_temporary, is_archived, archived_at
-	FROM workspaces`
-
-	stmts := []string{
-		canonicalCreate,
-		copyData,
-		`DROP TABLE workspaces`,
-		`ALTER TABLE workspaces_new RENAME TO workspaces`,
-	}
-	for _, stmt := range stmts {
-		if _, err := tx.Exec(stmt); err != nil {
-			_ = tx.Rollback()
-			slog.Warn("reconcileWorkspacesFKsSQLite: rebuild step failed",
-				"error", err, "stmt_prefix", stmt[:min(60, len(stmt))])
-			return
-		}
-	}
-
-	// Recreate the indexes that were on the old table. Each preserved its
-	// CREATE INDEX SQL in sqlite_master.
-	for _, idx := range indexes {
-		if _, err := tx.Exec(idx.sql); err != nil {
-			_ = tx.Rollback()
-			slog.Warn("reconcileWorkspacesFKsSQLite: recreate index failed",
-				"index", idx.name, "error", err)
-			return
-		}
-	}
-
-	// Verify FK integrity post-rebuild. Any rows pointing at deleted users /
-	// teams / issues / harnesses surface here. We don't auto-clean — if this
-	// fires, an operator should investigate before retry. ROLLBACK keeps the
-	// DB in original state; marker stays unset so next startup tries again.
-	checkRows, err := tx.Query(`PRAGMA foreign_key_check(workspaces)`)
-	if err != nil {
-		_ = tx.Rollback()
-		slog.Warn("reconcileWorkspacesFKsSQLite: foreign_key_check query failed", "error", err)
-		return
-	}
-	var violations int
-	for checkRows.Next() {
-		violations++
-	}
-	checkRows.Close()
-	if violations > 0 {
-		_ = tx.Rollback()
-		slog.Error("reconcileWorkspacesFKsSQLite: FK check failed; aborting rebuild",
-			"violations", violations,
-			"hint", "existing rows reference deleted users/teams/issues/harnesses; clean orphans manually then retry on next startup")
-		return
-	}
-
-	if err := tx.Commit(); err != nil {
-		slog.Warn("reconcileWorkspacesFKsSQLite: commit failed", "error", err)
-		return
-	}
-	markMigration(w, "workspaces_fk_reconcile_v1")
-	slog.Info("reconcileWorkspacesFKsSQLite: rebuilt workspaces with canonical FKs",
-		"recreated_indexes", len(indexes))
-}
-
 // migrateSavedQueriesSourceNullable drops the NOT NULL constraint on
 // saved_queries.source_id so static / direct-result charts (which have no
 // backing data source) can be pinned with source_id = NULL. Editing the
@@ -4280,7 +2845,7 @@ func migrateSavedQueriesSourceNullable(db *sql.DB) error {
 		owner_type   TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
 		owner_id     INTEGER NOT NULL DEFAULT 0,
 		source_id    INTEGER REFERENCES data_sources(id) ON DELETE CASCADE,
-		workspace_id INTEGER REFERENCES workspaces(id) ON DELETE SET NULL,
+		session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
 		name         TEXT NOT NULL,
 		operation    TEXT NOT NULL DEFAULT '{}',
 		chart_spec   TEXT NOT NULL DEFAULT '{}',
@@ -4289,9 +2854,9 @@ func migrateSavedQueriesSourceNullable(db *sql.DB) error {
 		updated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 	)`
 	const copyData = `INSERT INTO saved_queries_new (
-		id, owner_type, owner_id, source_id, workspace_id, name, operation, chart_spec, snapshot, created_at, updated_at
+		id, owner_type, owner_id, source_id, session_id, name, operation, chart_spec, snapshot, created_at, updated_at
 	) SELECT
-		id, owner_type, owner_id, source_id, workspace_id, name, operation, chart_spec, snapshot, created_at, updated_at
+		id, owner_type, owner_id, source_id, session_id, name, operation, chart_spec, snapshot, created_at, updated_at
 	FROM saved_queries`
 
 	for _, stmt := range []string{
@@ -4329,114 +2894,6 @@ func migrateSavedQueriesSourceNullable(db *sql.DB) error {
 	slog.Info("migrateSavedQueriesSourceNullable: rebuilt saved_queries with nullable source_id",
 		"recreated_indexes", len(indexes))
 	return nil
-}
-
-// fixWorkspacesIssueFKPostgres re-creates the workspaces_issue_id_fkey constraint
-// with ON DELETE SET NULL so that deleting a project (which cascades to issues)
-// does not violate the FK and instead nullifies the workspace's issue reference.
-func fixWorkspacesIssueFKPostgres(db *sql.DB) {
-	var cnt int
-	err := db.QueryRow(`
-		SELECT COUNT(*) FROM information_schema.table_constraints
-		WHERE table_name = 'workspaces'
-		  AND constraint_name = 'workspaces_issue_id_fkey'
-		  AND constraint_type = 'FOREIGN KEY'`).Scan(&cnt)
-	if err != nil || cnt == 0 {
-		return
-	}
-	var deleteRule string
-	_ = db.QueryRow(`
-		SELECT rc.delete_rule FROM information_schema.referential_constraints rc
-		JOIN information_schema.table_constraints tc
-		  ON rc.constraint_name = tc.constraint_name
-		WHERE tc.table_name = 'workspaces' AND tc.constraint_name = 'workspaces_issue_id_fkey'`).Scan(&deleteRule)
-	if deleteRule == "SET NULL" {
-		return
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		slog.Warn("fixWorkspacesIssueFKPostgres: begin tx failed", "error", err)
-		return
-	}
-	if _, err := tx.Exec(`ALTER TABLE workspaces DROP CONSTRAINT workspaces_issue_id_fkey`); err != nil {
-		_ = tx.Rollback()
-		slog.Warn("drop workspaces_issue_id_fkey failed", "error", err)
-		return
-	}
-	if _, err := tx.Exec(`ALTER TABLE workspaces ADD CONSTRAINT workspaces_issue_id_fkey FOREIGN KEY (issue_id) REFERENCES issues(id) ON DELETE SET NULL`); err != nil {
-		_ = tx.Rollback()
-		slog.Warn("re-add workspaces_issue_id_fkey failed", "error", err)
-		return
-	}
-	if err := tx.Commit(); err != nil {
-		slog.Warn("fixWorkspacesIssueFKPostgres: commit failed", "error", err)
-	}
-}
-
-// fixWorkspacesIssueFKSQLite recreates the workspaces table with the corrected
-// ON DELETE SET NULL on issue_id. SQLite does not support ALTER CONSTRAINT so a
-// table-recreation is required. The operation is wrapped in a transaction with
-// foreign-key enforcement disabled to avoid constraint errors during the move.
-func fixWorkspacesIssueFKSQLite(db *sql.DB) {
-	var ddl string
-	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='workspaces'`).Scan(&ddl); err != nil {
-		return
-	}
-	if strings.Contains(ddl, "ON DELETE SET NULL") {
-		return // already migrated
-	}
-
-	// Disable FK enforcement for the duration of the table swap.
-	if _, err := db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
-		slog.Warn("fixWorkspacesIssueFKSQLite: disable FK failed", "error", err)
-		return
-	}
-	defer db.Exec(`PRAGMA foreign_keys = ON`) //nolint:errcheck
-
-	tx, err := db.Begin()
-	if err != nil {
-		slog.Warn("fixWorkspacesIssueFKSQLite: begin tx failed", "error", err)
-		return
-	}
-
-	// harness_id and team_id removed in Phase 7.
-	stmts := []string{
-		`CREATE TABLE workspaces_new (
-			id             INTEGER PRIMARY KEY AUTOINCREMENT,
-			issue_id       INTEGER REFERENCES issues(id) ON DELETE SET NULL,
-			name           TEXT NOT NULL DEFAULT '',
-			path           TEXT NOT NULL,
-			status         TEXT NOT NULL DEFAULT 'created',
-			agent_pid      INTEGER DEFAULT NULL,
-			agent_status   TEXT DEFAULT 'idle',
-			session_id     TEXT DEFAULT NULL,
-			session_status TEXT DEFAULT 'idle',
-			created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			updated_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			is_temporary   INTEGER NOT NULL DEFAULT 0,
-			is_archived    INTEGER NOT NULL DEFAULT 0,
-			archived_at    TIMESTAMP DEFAULT NULL
-		)`,
-		`INSERT INTO workspaces_new
-			SELECT id, issue_id, name, path, status, agent_pid, agent_status,
-			       session_id, session_status,
-			       created_at, updated_at, is_temporary, is_archived, archived_at
-			FROM workspaces`,
-		`DROP TABLE workspaces`,
-		`ALTER TABLE workspaces_new RENAME TO workspaces`,
-	}
-
-	for _, stmt := range stmts {
-		if _, err := tx.Exec(stmt); err != nil {
-			_ = tx.Rollback()
-			slog.Warn("fixWorkspacesIssueFKSQLite: migration step failed", "error", err, "stmt", stmt[:40])
-			return
-		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		slog.Warn("fixWorkspacesIssueFKSQLite: commit failed", "error", err)
-	}
 }
 
 // dropLegacyUniqueConstraints removes the global column-level UNIQUE on
@@ -4871,83 +3328,6 @@ func dropColumnIfExists(db *sql.DB, table, column string) error {
 	return nil
 }
 
-func migrateIssueAssigneeLabelsAddTables(db *sql.DB) {
-	w := Wrap(db)
-	if migrationApplied(w, "issue_assignee_labels_v1") {
-		return
-	}
-
-	fk := fkType()
-	pkType := "INTEGER PRIMARY KEY AUTOINCREMENT"
-	if Driver == "postgres" {
-		pkType = "BIGSERIAL PRIMARY KEY"
-	}
-
-	stmts := []string{
-		`CREATE TABLE IF NOT EXISTS labels (
-			id           ` + pkType + `,
-			project_id   ` + fk + ` NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-			name         TEXT NOT NULL,
-			color        TEXT NOT NULL,
-			description  TEXT NOT NULL DEFAULT '',
-			created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			created_by   ` + fk + ` NOT NULL REFERENCES users(id),
-			UNIQUE(project_id, name)
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_labels_project ON labels(project_id)`,
-		`CREATE TABLE IF NOT EXISTS issue_labels (
-			issue_id  ` + fk + ` NOT NULL REFERENCES issues(id)  ON DELETE CASCADE,
-			label_id  ` + fk + ` NOT NULL REFERENCES labels(id)  ON DELETE CASCADE,
-			PRIMARY KEY (issue_id, label_id)
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_issue_labels_label ON issue_labels(label_id)`,
-		`CREATE TABLE IF NOT EXISTS issue_assignees (
-			issue_id    ` + fk + ` NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-			user_id     ` + fk + ` NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
-			assigned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-			PRIMARY KEY (issue_id, user_id)
-		)`,
-		`CREATE INDEX IF NOT EXISTS idx_issue_assignees_user ON issue_assignees(user_id)`,
-	}
-	ctx := context.Background()
-	for _, s := range stmts {
-		if _, err := w.ExecContext(ctx, s); err != nil {
-			slog.Error("create issue-properties table failed",
-				"first_line", strings.SplitN(s, "\n", 2)[0], "error", err)
-			return // leave marker unset; next start will retry
-		}
-	}
-	markMigration(w, "issue_assignee_labels_v1")
-}
-
-// migrateIssueAssigneeLabelsDropLegacyColumns drops the deprecated
-// issues.labels / issues.assignee TEXT columns. Phase 1 migrated all consumers
-// to the new join tables; phase 2 finally removes the dead columns.
-//
-// Hard fail (panic) on DROP COLUMN error rather than silently logging:
-// a half-dropped schema would leave application code reading columns that
-// don't exist. Better to fail startup loudly than to limp along.
-func migrateIssueAssigneeLabelsDropLegacyColumns(db *sql.DB) {
-	w := Wrap(db)
-	if migrationApplied(w, "issue_assignee_labels_drop_legacy_v1") {
-		return
-	}
-
-	for _, col := range []string{"labels", "assignee"} {
-		exists, err := columnExists(db, "issues", col)
-		if err != nil {
-			panic(fmt.Sprintf("check issues.%s exists: %v", col, err))
-		}
-		if !exists {
-			continue
-		}
-		if _, err := db.Exec("ALTER TABLE issues DROP COLUMN " + col); err != nil {
-			panic(fmt.Sprintf("drop issues.%s: %v", col, err))
-		}
-	}
-	markMigration(w, "issue_assignee_labels_drop_legacy_v1")
-}
-
 // migrateLearningsToMemory copies existing project_learnings rows into the
 // owner-scoped memories table (#256), deriving owner from the parent project,
 // preserving timestamps, and creating a v1 version snapshot for each. category
@@ -4976,7 +3356,7 @@ func migrateLearningsToMemory(db *sql.DB) {
 	}
 
 	if _, err := w.ExecContext(ctx, `
-		INSERT INTO memories (owner_type, owner_id, project_id, workspace_id, mem_type, title, content, source, source_path, version, created_at, updated_at)
+		INSERT INTO memories (owner_type, owner_id, project_id, session_id, mem_type, title, content, source, source_path, version, created_at, updated_at)
 		SELECT p.owner_type, p.owner_id, pl.project_id, pl.workspace_id, pl.category, pl.title, pl.content, pl.source, '', 1, pl.created_at, pl.updated_at
 		FROM project_learnings pl
 		JOIN projects p ON p.id = pl.project_id
@@ -5079,8 +3459,8 @@ func widenTokenColumnsPostgres(db *sql.DB) {
 		return
 	}
 	cols := map[string][]string{
-		"workspace_stats":        {"total_duration_ms", "input_tokens", "output_tokens", "cache_creation_tokens", "cache_read_tokens"},
-		"workspace_token_hourly": {"input_tokens", "output_tokens", "cache_creation_tokens", "cache_read_tokens"},
+		"session_stats":        {"total_duration_ms", "input_tokens", "output_tokens", "cache_creation_tokens", "cache_read_tokens"},
+		"session_token_hourly": {"input_tokens", "output_tokens", "cache_creation_tokens", "cache_read_tokens"},
 	}
 	for table, names := range cols {
 		for _, col := range names {
@@ -5094,36 +3474,6 @@ func widenTokenColumnsPostgres(db *sql.DB) {
 			}
 		}
 	}
-}
-
-// backfillWorkspaceStats seeds workspace_stats once from existing
-// agent_messages (role counts) + workspace_costs (turns/duration). Token
-// lifetime totals are NOT backfilled (no historical per-type token detail);
-// they accrue forward. Idempotent via schema_migrations marker.
-func backfillWorkspaceStats(db *sql.DB) {
-	w := Wrap(db)
-	if migrationApplied(w, "workspace_stats_backfill_v1") {
-		return
-	}
-	_, err := w.ExecContext(context.Background(), `
-INSERT INTO workspace_stats (
-    workspace_id, owner_type, owner_id,
-    user_message_count, ai_message_count, interaction_count,
-    total_turns, total_duration_ms, last_activity_at, updated_at)
-SELECT w.id, w.owner_type, w.owner_id,
-       COALESCE(um.cnt,0), COALESCE(am.cnt,0), COALESCE(c.cnt,0),
-       COALESCE(c.turns,0), COALESCE(c.dur,0), w.updated_at, CURRENT_TIMESTAMP
-FROM workspaces w
-LEFT JOIN (SELECT workspace_id, COUNT(*) AS cnt FROM agent_messages WHERE role = 'user' GROUP BY workspace_id) um ON um.workspace_id = w.id
-LEFT JOIN (SELECT workspace_id, COUNT(*) AS cnt FROM agent_messages WHERE role = 'assistant' AND event_type = 'done' GROUP BY workspace_id) am ON am.workspace_id = w.id
-LEFT JOIN (SELECT workspace_id, COUNT(*) AS cnt, SUM(num_turns) AS turns, SUM(duration_ms) AS dur FROM workspace_costs GROUP BY workspace_id) c ON c.workspace_id = w.id
-ON CONFLICT(workspace_id) DO NOTHING`)
-	if err != nil {
-		slog.Warn("backfillWorkspaceStats failed", "error", err)
-		return
-	}
-	markMigration(w, "workspace_stats_backfill_v1")
-	slog.Info("backfillWorkspaceStats: seeded workspace_stats from existing data")
 }
 
 // ============================================================
@@ -5141,7 +3491,7 @@ func addScenesTables(db *sql.DB) {
 	// explicitly chosen to ignore, so the projection banner stops surfacing
 	// their pending/failed rows. Added 2026-06-14; idempotent on fresh DBs
 	// (already in schema.sql) via columnExists.
-	addColumnIfNotExists(db, "workspace_scene_projection", "dismissed_plugins", "TEXT NOT NULL DEFAULT '[]'")
+	addColumnIfNotExists(db, "session_scene_projection", "dismissed_plugins", "TEXT NOT NULL DEFAULT '[]'")
 }
 
 // addAssetSlugColumns adds the `slug TEXT NOT NULL DEFAULT ”` column to
@@ -5267,7 +3617,7 @@ func migrateLegacyToBaseLayer(db *sql.DB) {
 	ctx := context.Background()
 
 	rows, err := w.QueryContext(ctx,
-		`SELECT id, mcp_servers FROM workspaces WHERE is_archived = 0`)
+		`SELECT id, mcp_servers FROM sessions WHERE status <> 'archived'`)
 	if err != nil {
 		slog.Warn("migrateLegacyToBaseLayer: query workspaces failed", "error", err)
 		return
@@ -5304,8 +3654,8 @@ func migrateLegacyToBaseLayer(db *sql.DB) {
 		// partial unique index idx_ws_scene_layers_base ensures one base layer
 		// per workspace; conflicts here are normal under crash-restart retry.
 		if _, err := w.ExecContext(ctx,
-			`INSERT OR IGNORE INTO workspace_scene_layers
-				(workspace_id, scene_id, position, is_base, base_definition)
+			`INSERT OR IGNORE INTO session_scene_layers
+				(session_id, scene_id, position, is_base, base_definition)
 			 VALUES (?, NULL, 0, 1, ?)`,
 			r.id, string(defBytes),
 		); err != nil {
@@ -5639,13 +3989,6 @@ func migrateHarnessSpecsGlobalOnly(db *sql.DB) {
 	}
 
 	ctx := context.Background()
-	if _, err := w.ExecContext(ctx, `
-		DELETE FROM column_gate_specs
-		WHERE spec_id IN (SELECT id FROM harness_specs WHERE scope <> 'global')
-	`); err != nil {
-		slog.Warn("delete project-scope harness gate links failed", "error", err)
-		return
-	}
 	if _, err := w.ExecContext(ctx, `
 		DELETE FROM harness_checks
 		WHERE spec_id IN (SELECT id FROM harness_specs WHERE scope <> 'global')

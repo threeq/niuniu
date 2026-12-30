@@ -35,23 +35,24 @@ func testWorkspaceServiceListForUserCreatorFilter(t *testing.T, drv string) {
 	mustExec(`INSERT INTO organizations (id, slug, name, created_by) VALUES (10, 'acme', 'Acme', 1)`)
 	mustExec(`INSERT INTO org_members (org_id, user_id, role) VALUES (10, 1, 'admin'), (10, 2, 'member')`)
 	// Org workspaces: W1 created by alice, W2 created by bob.
-	mustExec(`INSERT INTO workspaces (id, name, path, owner_type, owner_id, created_by) VALUES
-		(101, 'w1', '/w1', 'org', 10, 1),
-		(102, 'w2', '/w2', 'org', 10, 2)`)
+	mustExec(`INSERT INTO projects (id, name, owner_type, owner_id) VALUES (101, 'p101', 'org', 10), (102, 'p102', 'org', 10), (103, 'p103', 'org', 10), (104, 'p104', 'org', 10), (105, 'p105', 'org', 10), (106, 'p106', 'org', 10)`)
+	mustExec(`INSERT INTO sessions (id, project_id, title, path, owner_type, owner_id, created_by) VALUES
+		(101, 101, 'w1', '/w1', 'org', 10, 1),
+		(102, 102, 'w2', '/w2', 'org', 10, 2)`)
 	// Personal workspace W3 in alice's space, NULL created_by (legacy).
-	mustExec(`INSERT INTO workspaces (id, name, path, owner_type, owner_id, created_by) VALUES
-		(103, 'w3', '/w3', 'user', 1, NULL)`)
+	mustExec(`INSERT INTO sessions (id, project_id, title, path, owner_type, owner_id, created_by) VALUES
+		(103, 103, 'w3', '/w3', 'user', 1, NULL)`)
 	// Personal workspace W4 in bob's space — alice cannot see.
-	mustExec(`INSERT INTO workspaces (id, name, path, owner_type, owner_id, created_by) VALUES
-		(104, 'w4', '/w4', 'user', 2, 2)`)
+	mustExec(`INSERT INTO sessions (id, project_id, title, path, owner_type, owner_id, created_by) VALUES
+		(104, 104, 'w4', '/w4', 'user', 2, 2)`)
 	// Bob's personal-space workspace W6 created by bob — alice must NOT see this
 	// even when she filters by creator=bob (Authz boundary).
-	mustExec(`INSERT INTO workspaces (id, name, path, owner_type, owner_id, created_by) VALUES
-		(106, 'w6', '/w6', 'user', 2, 2)`)
+	mustExec(`INSERT INTO sessions (id, project_id, title, path, owner_type, owner_id, created_by) VALUES
+		(106, 106, 'w6', '/w6', 'user', 2, 2)`)
 	// Org workspace W5 created by alice but NULL — should NOT match alice's "me" filter
 	// (NULL fallback only applies to personal-space rows).
-	mustExec(`INSERT INTO workspaces (id, name, path, owner_type, owner_id, created_by) VALUES
-		(105, 'w5', '/w5', 'org', 10, NULL)`)
+	mustExec(`INSERT INTO sessions (id, project_id, title, path, owner_type, owner_id, created_by) VALUES
+		(105, 105, 'w5', '/w5', 'org', 10, NULL)`)
 
 	cases := []struct {
 		name   string
