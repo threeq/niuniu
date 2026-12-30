@@ -129,6 +129,11 @@ func (d *IMBotDispatcher) handleBotWorkspaceEvent(ctx context.Context, ev event.
 	if d.svc == nil || d.svc.bots == nil {
 		return false
 	}
+	// A finished agent turn clears any "processing" marker placed on the inbound
+	// message that triggered it (both main and task workspaces).
+	if ev.Type == event.EventAgentDone || ev.Type == event.EventAgentFailed {
+		d.svc.clearProcessingReactions(ctx, ev.WorkspaceId)
+	}
 	wsRef := sql.NullInt64{Int64: ev.WorkspaceId, Valid: true}
 	if task, terr := d.q.GetBotTaskByWorkspace(ctx, wsRef); terr == nil {
 		// A stopped task consumes late agent outcomes without overwriting its

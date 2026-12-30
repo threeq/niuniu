@@ -74,6 +74,7 @@ func (s *IMBotService) handleBotBindingMain(ctx context.Context, channel store.I
 		return
 	}
 	details["workspace_id"] = ws.ID
+	s.reactProcessing(ctx, channel, ev, ws.ID)
 	// Record where this main-conversation turn came from so its reply returns
 	// only to this chat/thread/binding instead of broadcasting to every main
 	// binding of the Bot.
@@ -198,6 +199,9 @@ func (s *IMBotService) handleBotBindingTask(ctx context.Context, channel store.I
 			running := BotTaskStatusRunning
 			if updated, uerr := s.bots.UpdateBotTask(ctx, owner, bot.ID, task.ID, UpdateBotTaskInput{Status: &running}); uerr == nil {
 				task = updated
+				// Mark after the creation receipt above: on WeChat a receipt Push
+				// stops the typing heartbeat, so React must start it afterwards.
+				s.reactProcessing(ctx, channel, ev, task.WorkspaceID.Int64)
 			}
 		}
 	}

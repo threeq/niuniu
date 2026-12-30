@@ -138,6 +138,9 @@ func (s *BotService) stopBotTaskLocked(ctx context.Context, owner OwnerRef, bot 
 	}
 
 	if previousStatus != updated.Status || cancelledRuns > 0 {
+		if task.WorkspaceID.Valid {
+			s.clearProcessingReactionsForWorkspace(ctx, task.WorkspaceID.Int64)
+		}
 		_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventTaskStop, BotAssetActorOwner,
 			"task", "", nil, "task", "", 0, BotAuditOutcomeAllowed, "", map[string]any{
 				"task_id": updated.ID, "previous_status": previousStatus, "status": updated.Status,

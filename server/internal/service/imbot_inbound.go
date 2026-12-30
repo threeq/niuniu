@@ -106,6 +106,104 @@ func (s *IMBotService) deliverToWorkspace(ctx context.Context, channel store.ImB
 	return nil
 }
 
+// pendingReaction is a "processing" marker placed on an inbound IM message,
+// held until the workspace's agent finishes its turn so it can be removed.
+type pendingReaction struct {
+	channelID    int64
+	messageExtID string
+	reactionID   string
+}
+
+// reactProcessing best-effort marks an inbound message as "processing" so the
+// user sees the bot picked it up, and records the marker under wsID so
+// clearProcessingReactions can remove it when the agent turn ends. It is a
+// no-op when the platform message id is unknown, the adapter cannot react, or
+// the credential cannot be decrypted; a live reaction failure is logged only —
+// it must never block routing/delivery.
+func (s *IMBotService) reactProcessing(ctx context.Context, channel store.ImBotChannel, ev imbot.InboundEvent, wsID int64) {
+	if ev.MessageExtID == "" || wsID == 0 {
+		return
+	}
+	adapter, ok := s.adapters[imbot.ChannelType(channel.ChannelType)]
+	if !ok {
+		return
+	}
+	reactor, ok := adapter.(imbot.MessageReactor)
+	if !ok {
+		return
+	}
+	cred, err := s.decryptCred(channel.ChannelType, channel.CredentialEnc)
+	if err != nil {
+		slog.Warn("imbot: mark-processing credential decrypt failed", "channel", channel.ID, "error", err)
+		return
+	}
+	reactionID, err := reactor.React(ctx, cred, ev.MessageExtID, imbot.ReactionProcessing)
+	if err != nil {
+		slog.Warn("imbot: mark-processing reaction failed", "channel", channel.ID, "workspace", wsID, "error", err)
+		return
+	}
+	if reactionID != "" {
+		s.recordProcessingReaction(wsID, pendingReaction{
+			channelID: channel.ID, messageExtID: ev.MessageExtID, reactionID: reactionID,
+		})
+	}
+}
+
+// recordProcessingReaction remembers a placed marker under its workspace so
+// clearProcessingReactions can remove it on agent_done/agent_failed.
+func (s *IMBotService) recordProcessingReaction(wsID int64, pr pendingReaction) {
+	s.procMu.Lock()
+	defer s.procMu.Unlock()
+	if s.procReactions == nil {
+		s.procReactions = map[int64][]pendingReaction{}
+	}
+	s.procReactions[wsID] = append(s.procReactions[wsID], pr)
+}
+
+// ClearProcessingReactions removes every "processing" marker recorded for a
+// workspace. Best-effort and idempotent: markers placed in a previous process
+// run are not in memory and are simply left in place.
+func (s *IMBotService) ClearProcessingReactions(ctx context.Context, wsID int64) {
+	if s == nil {
+		return
+	}
+	s.clearProcessingReactions(ctx, wsID)
+}
+
+// clearProcessingReactions removes every "processing" marker recorded for a
+// workspace — called when the workspace's agent finishes a turn, so the status
+// marker disappears once the message is processed. Adapter/removal failures are
+// logged only; the marker map is cleared before calling out so repeated clears
+// never panic or re-fire.
+func (s *IMBotService) clearProcessingReactions(ctx context.Context, wsID int64) {
+	s.procMu.Lock()
+	prs := s.procReactions[wsID]
+	delete(s.procReactions, wsID)
+	s.procMu.Unlock()
+	for _, pr := range prs {
+		channel, err := s.q.GetIMBotChannel(ctx, pr.channelID)
+		if err != nil {
+			continue
+		}
+		adapter, ok := s.adapters[imbot.ChannelType(channel.ChannelType)]
+		if !ok {
+			continue
+		}
+		reactor, ok := adapter.(imbot.MessageReactor)
+		if !ok {
+			continue
+		}
+		cred, derr := s.decryptCred(channel.ChannelType, channel.CredentialEnc)
+		if derr != nil {
+			slog.Warn("imbot: clear-processing credential decrypt failed", "channel", channel.ID, "workspace", wsID, "error", derr)
+			continue
+		}
+		if err := reactor.RemoveReaction(ctx, cred, pr.messageExtID, pr.reactionID); err != nil {
+			slog.Warn("imbot: clear-processing reaction failed", "workspace", wsID, "channel", pr.channelID, "error", err)
+		}
+	}
+}
+
 // savedAttachment is one materialized inbound file, in the exact JSON shape the
 // agentproxy deliverer + WebUI expect (`{path,type,name,mimeType,size}` with a
 // workspace-relative path).
