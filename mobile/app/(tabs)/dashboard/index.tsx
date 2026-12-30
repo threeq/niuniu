@@ -7,16 +7,18 @@ import { useThemeColors } from '../../../src/theme/useTheme';
 import { spacing } from '../../../src/theme/tokens';
 import { useApi } from '../../../src/hooks/useApi';
 import { api } from '../../../src/api/client';
-import { Project, Workspace } from '../../../src/api/types';
-import { splitStatsByPosition } from '../../../src/utils/projectCardHelpers';
+import { sessionApi } from '../../../src/api/sessions';
+import { Project, Session } from '../../../src/api/types';
 import { useNotificationStore } from '../../../src/stores/notificationStore';
 import { QuickStats } from '../../../src/components/QuickStats';
-import { WorkspaceCard } from '../../../src/components/WorkspaceCard';
+import { SessionCard } from '../../../src/components/SessionCard';
 import { ProjectCard } from '../../../src/components/ProjectCard';
 import { SectionHeader } from '../../../src/components/SectionHeader';
 import { ActiveDesktopSwitcher } from '../../../src/components/ActiveDesktopSwitcher';
 import { FloatingNotificationButton } from '../../../src/components/FloatingNotificationButton';
 import { PageHeader } from '../../../src/components/PageHeader';
+
+const URGENT_STATUSES = ['attention', 'needs_review', 'waiting_human'];
 
 export default function DashboardScreen() {
   const colors = useThemeColors();
@@ -26,54 +28,43 @@ export default function DashboardScreen() {
 
   const { data: projects, loading: loadingProjects, refetch: refetchProjects } = useApi<Project[]>(
     () => api.get<Project[]>('/projects'),
-    []
+    [],
   );
 
-  const { data: workspaces, loading: loadingWorkspaces, refetch: refetchWorkspaces } = useApi<Workspace[]>(
-    () => api.get<Workspace[]>('/workspaces'),
-    []
+  const { data: sessions, loading: loadingSessions, refetch: refetchSessions } = useApi<Session[]>(
+    () => sessionApi.list(),
+    [],
   );
 
-  const loading = loadingProjects || loadingWorkspaces;
+  const loading = loadingProjects || loadingSessions;
 
   const onRefresh = useCallback(() => {
     refetchProjects();
-    refetchWorkspaces();
-  }, [refetchProjects, refetchWorkspaces]);
+    refetchSessions();
+  }, [refetchProjects, refetchSessions]);
 
   const [runningCollapsed, setRunningCollapsed] = useState(true);
 
-  // Surface workspaces that the user can act on: actively running, awaiting
-  // review, or needing attention. Mirrors web's project-layout.tsx
-  // visibleWsStatuses = ['attention', 'needs_review', 'running']. Skip
-  // completed / created — those are not "calls to action".
-  // Split into two groups: urgent (attention + needs_review) always-visible;
-  // running collapsible (default collapsed) since it's just "in progress",
-  // not a call to action.
-  const sortByUpdated = (a: Workspace, b: Workspace) =>
+  const sortByUpdated = (a: Session, b: Session) =>
     new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
-  const urgentWorkspaces = (workspaces ?? [])
-    .filter((w) => w.status === 'attention' || w.status === 'needs_review')
+  const urgentSessions = (sessions ?? [])
+    .filter((s) => URGENT_STATUSES.includes(s.status))
     .sort((a, b) => {
-      // attention first, then needs_review; tied → updated_at desc.
-      if (a.status !== b.status) return a.status === 'attention' ? -1 : 1;
+      if (a.status !== b.status) {
+        const ai = URGENT_STATUSES.indexOf(a.status);
+        const bi = URGENT_STATUSES.indexOf(b.status);
+        return ai - bi;
+      }
       return sortByUpdated(a, b);
     });
-  const runningWorkspaces = (workspaces ?? [])
-    .filter((w) => w.status === 'running')
+  const runningSessions = (sessions ?? [])
+    .filter((s) => s.status === 'running')
     .sort(sortByUpdated);
-  const totalActiveWorkspaces = urgentWorkspaces.length + runningWorkspaces.length;
+  const totalActiveSessions = urgentSessions.length + runningSessions.length;
 
-  const sortedProjects = (projects ?? []).sort(
-    (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+  const sortedProjects = [...(projects ?? [])].sort(
+    (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
   );
-
-  const totalOpenIssues = sortedProjects.reduce((sum, p) => {
-    const { todo, inProgress } = splitStatsByPosition(p.issue_stats);
-    return sum + todo + inProgress;
-  }, 0);
-
-  const runningCount = (workspaces ?? []).filter((w) => w.status === 'running').length;
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.bg.base, paddingTop: insets.top }]}>
@@ -94,33 +85,31 @@ export default function DashboardScreen() {
         <View style={styles.section}>
           <QuickStats
             items={[
-              { value: totalOpenIssues, label: 'Open' },
-              { value: runningCount, label: 'Running', color: colors.status.success },
-              { value: unreadCount, label: 'Unread', color: colors.brand.accent },
+              { value: urgentSessions.length, label: '待处理', color: colors.status.warning },
+              { value: runningSessions.length, label: '运行中', color: colors.status.success },
+              { value: unreadCount, label: '未读', color: colors.brand.accent },
             ]}
           />
         </View>
 
-        {/* Workspaces section — urgent (attention + needs_review) always
-            visible at top; running listed below as a collapsible sub-group
-            (default collapsed) since it's "in progress", not a call to
-            action. Sort within urgent: attention > needs_review > updated. */}
-        {totalActiveWorkspaces > 0 && (
+        {/* Sessions section — urgent (attention + needs_review + waiting_human)
+            always visible at top; running listed below as a collapsible sub-group. */}
+        {totalActiveSessions > 0 && (
           <View style={styles.section}>
             <SectionHeader
-              title="WORKSPACES"
-              actionLabel="View all →"
-              onAction={() => router.push('/(tabs)/workspaces')}
+              title="会话"
+              actionLabel="全部 →"
+              onAction={() => router.push('/(tabs)/sessions')}
             />
             <View style={{ gap: spacing.sm }}>
-              {urgentWorkspaces.map((w) => (
-                <WorkspaceCard
-                  key={w.id}
-                  ws={w}
-                  onPress={() => router.push(`/workspace/${w.id}`)}
+              {urgentSessions.map((s) => (
+                <SessionCard
+                  key={s.id}
+                  session={s}
+                  onPress={() => router.push(`/session/${s.id}`)}
                 />
               ))}
-              {runningWorkspaces.length > 0 && (
+              {runningSessions.length > 0 && (
                 <>
                   <Pressable
                     onPress={() => setRunningCollapsed((v) => !v)}
@@ -135,14 +124,14 @@ export default function DashboardScreen() {
                       color={colors.text.secondary}
                     />
                     <Text style={[styles.subGroupTitle, { color: colors.text.secondary }]}>
-                      运行中 ({runningWorkspaces.length})
+                      运行中 ({runningSessions.length})
                     </Text>
                   </Pressable>
-                  {!runningCollapsed && runningWorkspaces.map((w) => (
-                    <WorkspaceCard
-                      key={w.id}
-                      ws={w}
-                      onPress={() => router.push(`/workspace/${w.id}`)}
+                  {!runningCollapsed && runningSessions.map((s) => (
+                    <SessionCard
+                      key={s.id}
+                      session={s}
+                      onPress={() => router.push(`/session/${s.id}`)}
                     />
                   ))}
                 </>
@@ -153,7 +142,7 @@ export default function DashboardScreen() {
 
         {/* Projects */}
         <View style={styles.section}>
-          <SectionHeader title="PROJECTS" actionLabel="View all →" onAction={() => router.push('/(tabs)/projects')} />
+          <SectionHeader title="项目" actionLabel="全部 →" onAction={() => router.push('/(tabs)/projects')} />
           <View style={{ gap: spacing.sm }}>
             {sortedProjects.map((p) => (
               <ProjectCard
@@ -164,7 +153,6 @@ export default function DashboardScreen() {
             ))}
           </View>
         </View>
-
       </ScrollView>
       <FloatingNotificationButton />
     </View>

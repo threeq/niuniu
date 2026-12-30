@@ -131,7 +131,7 @@ export default function ProjectsScreen() {
         ListEmptyComponent={
           <EmptyState
             title="暂无项目"
-            description="创建项目来管理你的任务和看板"
+            description="创建项目来管理你的会话"
             actionLabel="创建第一个项目"
             onAction={openCreateSheet}
           />

@@ -41,13 +41,13 @@ export default function InboxScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
         {notifications.length === 0 ? (
-          <EmptyState title="No agent activity" description="Agent notifications will appear here" />
+          <EmptyState title="暂无通知" description="Agent 会话事件会显示在这里" />
         ) : (
           <View style={styles.list}>
             {notifications.map((n) => (
               <AgentCard
-                key={n.workspaceId}
-                name={n.workspaceName}
+                key={n.sessionId}
+                name={n.sessionName}
                 status={n.status}
                 summary={n.summary}
                 costUsd={n.costUsd}
@@ -55,8 +55,8 @@ export default function InboxScreen() {
                 updatedAt={n.updatedAt}
                 unread={!n.read}
                 onPress={() => {
-                  markRead(n.workspaceId);
-                  router.push(`/workspace/${n.workspaceId}`);
+                  markRead(n.sessionId);
+                  router.push(`/session/${n.sessionId}`);
                 }}
               />
             ))}

@@ -91,14 +91,14 @@ describe('Repository API calls', () => {
           branch: 'feature/chat',
           is_current: false,
           has_changes: true,
-          workspace_id: '1',
+          session_id: '1',
         },
       ];
       mockApi.get.mockResolvedValue(mockWorktrees);
 
       const result = await api.get<WorktreeEntry[]>('/repositories/1/worktrees');
       expect(result[0].has_changes).toBe(true);
-      expect(result[0].workspace_id).toBe('1');
+      expect(result[0].session_id).toBe('1');
     });
   });
 });

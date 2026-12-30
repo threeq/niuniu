@@ -6,15 +6,7 @@ import { StatusBadge } from './StatusBadge';
 import { Card } from './Card';
 import { formatRelativeTime } from '../utils/formatTime';
 
-// Keep mirrored with mobile/src/components/StatusBadge.tsx BadgeStatus.
-type AgentStatus =
-  | 'running'
-  | 'completed'
-  | 'failed'
-  | 'idle'
-  | 'needs_review'
-  | 'attention'
-  | 'created';
+import type { BadgeStatus as AgentStatus } from '../utils/sessionCardHelpers';
 
 interface AgentCardProps {
   name: string;
@@ -30,21 +22,26 @@ interface AgentCardProps {
 export function AgentCard({ name, status, summary, costUsd, turns, updatedAt, onPress, unread }: AgentCardProps) {
   const colors = useThemeColors();
 
-  const statusDotColor = {
-    running:      colors.status.success,
-    completed:    colors.status.success,
-    failed:       colors.status.error,
-    idle:         colors.text.tertiary,
-    needs_review: colors.status.warning,
-    attention:    colors.status.error,
-    created:      colors.text.tertiary,
-  }[status];
+  const statusDotColor: Record<string, string> = {
+    running:       colors.status.success,
+    done:          colors.status.success,
+    failed:        colors.status.error,
+    idle:          colors.text.tertiary,
+    needs_review:  colors.status.warning,
+    waiting_human: colors.status.warning,
+    attention:     colors.status.error,
+    queued:        colors.text.tertiary,
+    blocked:       colors.brand.accent,
+    cancelled:     colors.text.tertiary,
+    archived:      colors.text.tertiary,
+  };
+  const dotColor = statusDotColor[status] ?? colors.text.tertiary;
 
   return (
     <Pressable onPress={onPress}>
       <Card style={!unread && { opacity: 0.6 }}>
         <View style={styles.header}>
-          <View style={[styles.dot, { backgroundColor: statusDotColor }]} />
+          <View style={[styles.dot, { backgroundColor: dotColor }]} />
           <Text style={[styles.name, { color: colors.text.primary, fontWeight: unread ? '600' : '500' }]} numberOfLines={1}>
             {name}
           </Text>

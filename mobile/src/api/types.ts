@@ -1,80 +1,43 @@
-// API types — aligned with backend Go types
+// API types — aligned with backend Go types (unified Session model)
 
 export interface Project {
   id: number;
   name: string;
   description?: string;
-  issue_stats?: ColumnIssueStat[];
+  status?: string;
+  color?: string;
+  default_cli_type?: string;
   ws_stats?: WsStatusStat[];
   created_at: string;
   updated_at: string;
 }
 
-export interface ColumnIssueStat {
-  column_name: string;
-  count: number;
-}
-
-// Workspace count grouped by workspaces.status, e.g. { status: "running", count: 3 }.
-// Mirrors server/internal/api/response.go WsStatusStat. Used by ProjectCard
-// to surface attention / needs_review badges next to a project name.
+// Session count grouped by sessions.status, e.g. { status: "running", count: 3 }.
+// Mirrors server/internal/api/response.go WsStatusStat.
 export interface WsStatusStat {
   status: string;
   count: number;
 }
 
-export interface Column {
-  id: number;
-  project_id: number;
-  name: string;
-  position: number;
-  lifecycle_mapping: string;
-}
+export type SessionKind = 'main' | 'agent' | 'terminal';
 
-export interface Issue {
-  id: number;
-  column_id: number;
-  title: string;
-  description?: string;
-  priority: number;
-  labels?: string;
-  position: number;
-  lifecycle_status: string;
-  assignee?: string;
-  start_date?: string;
-  due_date?: string;
-  estimate_type?: string;
-  estimate?: number;
-  actual_time?: number;
-  created_at: string;
-  updated_at: string;
-  checklist_done?: number;
-  checklist_total?: number;
-}
+export type SessionStatus =
+  | 'queued'
+  | 'running'
+  | 'needs_review'
+  | 'waiting_human'
+  | 'attention'
+  | 'blocked'
+  | 'done'
+  | 'failed'
+  | 'cancelled'
+  | 'archived';
 
-export interface IssueChecklist {
-  id: number;
-  issue_id: number;
-  title: string;
-  is_completed: boolean;
-  position: number;
+export interface SessionRuntime {
+  agent_status?: string;
+  agent_session_id?: string;
+  runtime_status?: string;
 }
-
-export interface IssueComment {
-  id: number;
-  issue_id: number;
-  author: string;
-  content: string;
-  created_at: string;
-  updated_at: string;
-}
-
-// Mirrors server/web/src/types/api.ts WorkspaceStatus — the canonical workflow
-// state in the workspaces.status column. Distinct from agent_status which
-// describes the underlying Claude CLI process (running/idle/completed/error).
-// Server transitions: agent done → needs_review; agent error or
-// needs_review timeout → attention; manual → completed.
-export type WorkspaceStatus = 'created' | 'running' | 'needs_review' | 'attention' | 'completed';
 
 export interface TaskStatsDTO {
   total: number;
@@ -107,33 +70,62 @@ export interface WorktreeSidebarDTO {
   ahead_count: number;
 }
 
-export interface Workspace {
-  id: string;  // Backend sends string, not number
-  issue_id?: number;
+// Normalized unified Session shape. Mirrors server/internal/api
+// SessionResponse / WorkspaceResponse / BotTaskResponse.
+export interface Session {
+  id: string;
+  session_id: number;
+  kind: SessionKind;
+  title: string;
   name: string;
-  path: string;
-  status: string;
+  project_id: number | null;
+  project_name?: string | null;
+  bot_id: number | null;
+  bot_name?: string | null;
+  parent_session_id: number | null;
+  status: SessionStatus;
+  status_reason?: string;
+  source: string;
+  source_ref?: string;
+  goal_condition?: string;
+  contract?: unknown;
+  metadata?: Record<string, unknown> | null;
+  workspace_owned?: number;
+  auto_start?: number;
+  path?: string;
+  cli_type?: string;
+  runtime?: SessionRuntime;
   agent_status?: string;
-  session_status?: string;
-  loop_id?: number;
-  created_at: string;
-  updated_at: string;
-  // Extended fields from list API
-  issue_title?: string;
-  project_name?: string;
-  total_cost?: number;
-  total_turns?: number;
+  is_studio?: number;
+  is_archived?: number;
+  archived_at?: string | null;
   changes_count?: number;
   ahead_count?: number;
+  message_count?: number | null;
+  last_message_at?: string | null;
   schedule_count?: number;
   task_stats?: TaskStatsDTO;
   worktrees?: WorktreeSidebarDTO[];
   bg_tasks?: BgTaskAggregateDTO;
+  created_at: string;
+  updated_at: string;
+  last_activity_at?: string;
+  result?: unknown;
+}
+
+export interface ProjectSessionGroup {
+  bot_id: number | null;
+  bot_name: string | null;
+  sessions: Session[];
+}
+
+export interface ProjectSessionsResponse {
+  groups: ProjectSessionGroup[];
 }
 
 export interface AgentMessage {
   id: string;
-  workspaceId: number;
+  sessionId: number;
   role: string;
   content: string;
   messageId: string;
@@ -170,9 +162,19 @@ export interface AttachmentUploadResponse {
   mimeType: string;
 }
 
-export interface WorkspaceTask {
+export interface SessionQueueItem {
   id: number;
-  workspace_id: number;
+  session_id: number;
+  content: string;
+  position: number;
+  source: string;
+  attachments?: string | null;
+  created_at: string;
+}
+
+export interface SessionAgentTask {
+  id: number;
+  session_id: number;
   subject: string;
   description: string;
   status: string;
@@ -180,12 +182,109 @@ export interface WorkspaceTask {
   created_at: string;
 }
 
-export interface QueueItem {
+export interface SessionEvent {
   id: number;
-  workspace_id: number;
+  bot_id: number | null;
+  session_id: number;
+  run_id: number | null;
+  kind: string;
+  sender_role: string;
   content: string;
-  position: number;
-  source: string;
+  payload?: unknown;
+  message_id?: string | null;
+  thread_id?: string | null;
+  parent_message_id?: string | null;
+  created_at: string;
+}
+
+export interface SessionRun {
+  id: number;
+  bot_id: number | null;
+  session_id: number | null;
+  project_id: number | null;
+  trigger_type: string;
+  trigger_ref: string;
+  status: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  input_summary?: string;
+  output_summary?: string;
+  error?: string;
+  cost_usd?: number;
+  created_at: string;
+  updated_at?: string;
+}
+
+// ─── Bot types ──────────────────────────────────────────────────────
+
+export interface Bot {
+  id: number;
+  owner_type: string;
+  owner_id: number;
+  name: string;
+  description: string;
+  avatar: string;
+  default_project_id: number | null;
+  main_session_id: number | null;
+  status: string;
+  settings?: unknown;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BotProject {
+  bot_id: number;
+  project_id: number;
+  is_default: boolean;
+  role: string;
+  project_name?: string;
+  project_description?: string;
+  project_status?: string;
+}
+
+export interface BotMainResponse {
+  bot: Bot;
+  session: Session;
+  main_session_id: number;
+}
+
+export interface BotGroup {
+  id: number;
+  owner_type: string;
+  owner_id: number;
+  name: string;
+  description: string;
+  status: string;
+  settings?: unknown;
+  created_by?: number | null;
+  member_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BotGroupMember {
+  id: number;
+  group_id: number;
+  bot_id: number;
+  bot_name: string;
+  bot_avatar: string;
+  bot_status: string;
+  role: string;
+  enabled: boolean;
+  joined_at: string;
+}
+
+export interface BotGroupMessage {
+  id: number;
+  group_id: number;
+  sender_type: string;
+  sender_bot_id: number | null;
+  sender_bot_name: string;
+  sender_user_id: number | null;
+  to_bot_id: number | null;
+  to_bot_name: string;
+  kind: string;
+  content: string;
   created_at: string;
 }
 
@@ -215,57 +314,12 @@ export interface ServerConfig {
   authEnabled?: boolean;
 }
 
-export interface IssueActivity {
-  id: number;
-  issue_id: number;
-  action: string;
-  field: string;
-  old_value: string;
-  new_value: string;
-  author: string;
-  created_at: string;
-}
-
-export interface TimelineEntry {
-  type: 'activity' | 'comment';
-  activity?: IssueActivity;
-  comment?: IssueComment;
-  created_at: string;
-}
-
-export interface ExecutionPlan {
-  id: number;
-  project_id: number;
-  name: string;
-  status: string;
-  created_at: string;
-  updated_at: string;
-  groups?: ExecutionPlanGroup[];
-}
-
-export interface ExecutionPlanGroup {
-  id: number;
-  plan_id: number;
-  name: string;
-  position: number;
-  issues?: ExecutionPlanIssue[];
-}
-
-export interface ExecutionPlanIssue {
-  plan_id: number;
-  issue_id: number;
-  group_id: number;
-  display_order: number;
-  issue?: Issue;
-}
-
 export interface Notification {
   id: string;
   type: string;
   title: string;
   body: string;
-  workspace_id?: number;
-  issue_id?: number;
+  session_id?: number;
   read: boolean;
   created_at: string;
 }
@@ -317,7 +371,7 @@ export interface WorktreeEntry {
   branch: string;
   is_current: boolean;
   has_changes: boolean;
-  workspace_id?: string;
+  session_id?: string;
   workspace_path?: string;
 }
 

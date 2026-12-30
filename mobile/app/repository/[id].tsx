@@ -682,8 +682,8 @@ function WorktreeView({ repoId }: { repoId: string }) {
           >
             {item.path}
           </Text>
-          {item.workspace_id && (
-            <View style={styles.worktreeWorkspaceRow}>
+          {item.session_id && (
+            <View style={styles.worktreeSessionRow}>
               <Ionicons
                 name="cube-outline"
                 size={13}
@@ -691,12 +691,12 @@ function WorktreeView({ repoId }: { repoId: string }) {
               />
               <Text
                 style={[
-                  styles.worktreeWorkspaceText,
+                  styles.worktreeSessionText,
                   { color: colors.text.tertiary },
                 ]}
                 numberOfLines={1}
               >
-                工作空间 #{item.workspace_id}
+                会话 #{item.session_id}
               </Text>
             </View>
           )}
@@ -1131,14 +1131,14 @@ const styles = StyleSheet.create({
     ...typography.caption,
     paddingLeft: spacing.lg + spacing.sm,
   },
-  worktreeWorkspaceRow: {
+  worktreeSessionRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.xs,
     paddingLeft: spacing.lg + spacing.sm,
     marginTop: spacing.xs,
   },
-  worktreeWorkspaceText: {
+  worktreeSessionText: {
     ...typography.caption,
   },
 });

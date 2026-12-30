@@ -42,11 +42,11 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="workspaces"
+        name="sessions"
         options={{
-          title: '工作空间',
+          title: '会话',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="cube-outline" size={size - 2} color={color} />
+            <Ionicons name="chatbubbles-outline" size={size - 2} color={color} />
           ),
         }}
       />
