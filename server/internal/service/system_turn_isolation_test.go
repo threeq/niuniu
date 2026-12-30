@@ -31,11 +31,11 @@ func TestIMDispatcher_SystemTurnIgnoredOnMainConversation(t *testing.T) {
 	// System-synthesized turns must neither emit an IM message nor consume the
 	// pending user origin.
 	e.bus.Publish(event.OutputEvent{
-		Type: event.EventAgentDone, WorkspaceId: bot.MainWorkspaceID.Int64,
+		Type: event.EventAgentDone, WorkspaceId: bot.MainSessionID.Int64,
 		Content: "上下文已同步，当前无新的 IM 请求，等待你的下一步指示。", Ts: 1001, SystemTurn: true,
 	})
 	e.bus.Publish(event.OutputEvent{
-		Type: event.EventAgentFailed, WorkspaceId: bot.MainWorkspaceID.Int64,
+		Type: event.EventAgentFailed, WorkspaceId: bot.MainSessionID.Int64,
 		Content: "synthetic failure", Ts: 1002, SystemTurn: true,
 	})
 	settle()
@@ -45,7 +45,7 @@ func TestIMDispatcher_SystemTurnIgnoredOnMainConversation(t *testing.T) {
 
 	// The real user turn still routes FIFO to the original IM message.
 	e.bus.Publish(event.OutputEvent{
-		Type: event.EventAgentDone, WorkspaceId: bot.MainWorkspaceID.Int64,
+		Type: event.EventAgentDone, WorkspaceId: bot.MainSessionID.Int64,
 		Content: "收到，我会安排1月4日下午3点的UPMS升级沟通。", Ts: 1003,
 	})
 	waitTransferOutboundText(t, e.adapter, "收到，我会安排1月4日下午3点的UPMS升级沟通。")
@@ -82,11 +82,11 @@ func TestIMDispatcher_SystemTurnIgnoredOnTaskWorkspace(t *testing.T) {
 	d := e.newDispatcher(t, e.adapter)
 
 	e.bus.Publish(event.OutputEvent{
-		Type: event.EventAgentDone, WorkspaceId: task.WorkspaceID.Int64,
+		Type: event.EventAgentDone, WorkspaceId: task.ID,
 		Content: "上下文已同步，当前无新的 IM 请求，等待你的下一步指示。", Ts: 2001, SystemTurn: true,
 	})
 	e.bus.Publish(event.OutputEvent{
-		Type: event.EventAgentFailed, WorkspaceId: task.WorkspaceID.Int64,
+		Type: event.EventAgentFailed, WorkspaceId: task.ID,
 		Content: "synthetic failure", Ts: 2002, SystemTurn: true,
 	})
 	settle()
@@ -94,7 +94,7 @@ func TestIMDispatcher_SystemTurnIgnoredOnTaskWorkspace(t *testing.T) {
 	assert.Empty(t, pushes, "system turn must not push task result")
 	assert.Empty(t, replies, "system turn must not reply to task origin")
 
-	unchanged, err := e.q.GetBotTask(e.ctx, task.ID)
+	unchanged, err := e.q.GetSession(e.ctx, task.ID)
 	require.NoError(t, err)
 	assert.Equal(t, service.BotTaskStatusRunning, unchanged.Status)
 	runs, err := e.svc.ListBotRuns(e.ctx, e.owner1, bot.ID, service.BotRunListFilter{TaskID: &task.ID})
@@ -105,11 +105,11 @@ func TestIMDispatcher_SystemTurnIgnoredOnTaskWorkspace(t *testing.T) {
 
 	// The real turn completes the task and delivers its result.
 	e.bus.Publish(event.OutputEvent{
-		Type: event.EventAgentDone, WorkspaceId: task.WorkspaceID.Int64,
+		Type: event.EventAgentDone, WorkspaceId: task.ID,
 		Content: "修复完成", Ts: 2003,
 	})
 	waitTransferPush(t, e.adapter, 1, "修复完成")
-	done, err := e.q.GetBotTask(e.ctx, task.ID)
+	done, err := e.q.GetSession(e.ctx, task.ID)
 	require.NoError(t, err)
 	assert.Equal(t, service.BotTaskStatusDone, done.Status)
 	d.Stop()
@@ -134,7 +134,7 @@ func TestBotTaskManager_IgnoresSystemTurnOutcomes(t *testing.T) {
 	require.Equal(t, 1, started)
 
 	e.svc.HandleTaskAgentOutcome(e.ctx, event.OutputEvent{
-		Type: event.EventAgentDone, WorkspaceId: task.WorkspaceID.Int64,
+		Type: event.EventAgentDone, WorkspaceId: task.ID,
 		Content: "上下文已同步，当前无新的 IM 请求，等待你的下一步指示。", SystemTurn: true,
 	})
 	still, err := e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, task.ID)
@@ -147,7 +147,7 @@ func TestBotTaskManager_IgnoresSystemTurnOutcomes(t *testing.T) {
 	assert.Empty(t, runs[0].OutputSummary)
 
 	e.svc.HandleTaskAgentOutcome(e.ctx, event.OutputEvent{
-		Type: event.EventAgentFailed, WorkspaceId: task.WorkspaceID.Int64,
+		Type: event.EventAgentFailed, WorkspaceId: task.ID,
 		Content: "synthetic failure", SystemTurn: true,
 	})
 	still, err = e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, task.ID)
@@ -155,7 +155,7 @@ func TestBotTaskManager_IgnoresSystemTurnOutcomes(t *testing.T) {
 	assert.Equal(t, service.BotTaskStatusRunning, still.Status)
 
 	e.svc.HandleTaskAgentOutcome(e.ctx, event.OutputEvent{
-		Type: event.EventAgentDone, WorkspaceId: task.WorkspaceID.Int64,
+		Type: event.EventAgentDone, WorkspaceId: task.ID,
 		Content: "任务真正完成", CostUsd: 0.1,
 	})
 	done, err := e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, task.ID)

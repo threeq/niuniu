@@ -11,9 +11,9 @@ import (
 // fakeQuerier is a minimal in-memory stand-in for *store.Queries, exercising
 // the merge logic without a database.
 type fakeQuerier struct {
-	env           []store.WorkspaceEnv
+	env           []store.SessionEnv
 	envErr        error
-	projection    store.WorkspaceSceneProjection
+	projection    store.SessionSceneProjection
 	projErr       error
 	accounts      []store.EnvAccount
 	providers     []store.EnvProvider
@@ -22,16 +22,24 @@ type fakeQuerier struct {
 	cliType       string
 }
 
-func (f fakeQuerier) ListWorkspaceEnv(_ context.Context, _ int64) ([]store.WorkspaceEnv, error) {
+func (f fakeQuerier) ListSessionEnv(_ context.Context, _ int64) ([]store.SessionEnv, error) {
 	return f.env, f.envErr
 }
 
-func (f fakeQuerier) GetProjection(_ context.Context, _ int64) (store.WorkspaceSceneProjection, error) {
+func (f fakeQuerier) SessionGetProjection(_ context.Context, _ int64) (store.SessionSceneProjection, error) {
 	return f.projection, f.projErr
 }
 
-func (f fakeQuerier) GetWorkspace(_ context.Context, _ int64) (store.Workspace, error) {
-	return store.Workspace{EnvProviderGroup: f.groupBinding}, nil // personal owner (OwnerID=0) — tests inject accounts directly
+func (f fakeQuerier) GetSession(_ context.Context, _ int64) (store.Session, error) {
+	cli := f.cliType
+	if cli == "" {
+		cli = "claude"
+	}
+	var envPID = sql.NullInt64{}
+	if f.boundProvider != nil {
+		envPID = sql.NullInt64{Int64: f.boundProvider.ID, Valid: true}
+	}
+	return store.Session{EnvProviderGroup: f.groupBinding, CliType: cli, EnvProviderID: envPID}, nil // personal owner (OwnerID=0)
 }
 
 func (f fakeQuerier) ListEnvAccountsForOwners(_ context.Context, _ store.ListEnvAccountsForOwnersParams) ([]store.EnvAccount, error) {
@@ -54,20 +62,6 @@ func (f fakeQuerier) GetEnvProvider(_ context.Context, id int64) (store.EnvProvi
 	return store.EnvProvider{}, sql.ErrNoRows
 }
 
-func (f fakeQuerier) GetWorkspaceCliType(_ context.Context, _ int64) (string, error) {
-	if f.cliType == "" {
-		return "claude", nil
-	}
-	return f.cliType, nil
-}
-
-func (f fakeQuerier) GetWorkspaceEnvProviderID(_ context.Context, _ int64) (int64, error) {
-	if f.boundProvider != nil {
-		return f.boundProvider.ID, nil
-	}
-	return 0, nil
-}
-
 func (f fakeQuerier) SetProviderCooldown(_ context.Context, arg store.SetProviderCooldownParams) error {
 	for i := range f.providers {
 		if f.providers[i].ID == arg.ID {
@@ -88,7 +82,7 @@ func (f fakeQuerier) ClearProviderCooldown(_ context.Context, id int64) error {
 	return sql.ErrNoRows
 }
 
-func envMap(rows []store.WorkspaceEnv) map[string]string {
+func envMap(rows []store.SessionEnv) map[string]string {
 	m := map[string]string{}
 	for _, r := range rows {
 		m[r.Key] = r.Value
@@ -98,8 +92,8 @@ func envMap(rows []store.WorkspaceEnv) map[string]string {
 
 func TestResolve_SceneEnvAppliedWhenWorkspaceHasNone(t *testing.T) {
 	q := fakeQuerier{
-		env: []store.WorkspaceEnv{{WorkspaceID: 7, Key: "NIUNIU_PERMISSION_MODE", Value: "autohost"}},
-		projection: store.WorkspaceSceneProjection{ProjectedDefinition: `{
+		env: []store.SessionEnv{{SessionID: 7, Key: "NIUNIU_PERMISSION_MODE", Value: "autohost"}},
+		projection: store.SessionSceneProjection{ProjectedDefinition: `{
 			"assets": {"env_presets": [
 				{"slug": "provider", "env": {"ANTHROPIC_BASE_URL": "https://scene.example", "ANTHROPIC_AUTH_TOKEN": "scene-token"}}
 			]}
@@ -124,8 +118,8 @@ func TestResolve_SceneEnvAppliedWhenWorkspaceHasNone(t *testing.T) {
 
 func TestResolve_ExplicitWorkspaceEnvWinsOverScene(t *testing.T) {
 	q := fakeQuerier{
-		env: []store.WorkspaceEnv{{WorkspaceID: 7, Key: "ANTHROPIC_BASE_URL", Value: "https://user.override"}},
-		projection: store.WorkspaceSceneProjection{ProjectedDefinition: `{
+		env: []store.SessionEnv{{SessionID: 7, Key: "ANTHROPIC_BASE_URL", Value: "https://user.override"}},
+		projection: store.SessionSceneProjection{ProjectedDefinition: `{
 			"assets": {"env_presets": [
 				{"slug": "provider", "env": {"ANTHROPIC_BASE_URL": "https://scene.example"}}
 			]}
@@ -154,7 +148,7 @@ func TestResolve_ExplicitWorkspaceEnvWinsOverScene(t *testing.T) {
 
 func TestResolve_LaterEnvPresetWins(t *testing.T) {
 	q := fakeQuerier{
-		projection: store.WorkspaceSceneProjection{ProjectedDefinition: `{
+		projection: store.SessionSceneProjection{ProjectedDefinition: `{
 			"assets": {"env_presets": [
 				{"slug": "a", "env": {"K": "first"}},
 				{"slug": "b", "env": {"K": "second"}}
@@ -173,7 +167,7 @@ func TestResolve_LaterEnvPresetWins(t *testing.T) {
 
 func TestResolve_NoProjectionReturnsBaseUnchanged(t *testing.T) {
 	q := fakeQuerier{
-		env:     []store.WorkspaceEnv{{WorkspaceID: 7, Key: "FOO", Value: "bar"}},
+		env:     []store.SessionEnv{{SessionID: 7, Key: "FOO", Value: "bar"}},
 		projErr: sql.ErrNoRows,
 	}
 
@@ -189,15 +183,15 @@ func TestResolve_NoProjectionReturnsBaseUnchanged(t *testing.T) {
 func TestResolve_ListEnvErrorPropagates(t *testing.T) {
 	q := fakeQuerier{envErr: sql.ErrConnDone}
 	if _, err := Resolve(context.Background(), q, 7); err == nil {
-		t.Fatal("expected error to propagate when ListWorkspaceEnv fails")
+		t.Fatal("expected error to propagate when ListSessionEnv fails")
 	}
 }
 
 func TestResolve_AccountRefSubstituted(t *testing.T) {
 	q := fakeQuerier{
-		env: []store.WorkspaceEnv{
-			{WorkspaceID: 7, Key: "ANTHROPIC_AUTH_TOKEN", Value: "${ACCOUNT:DeepSeek}"},
-			{WorkspaceID: 7, Key: "ANTHROPIC_BASE_URL", Value: "https://api.deepseek.com/anthropic"},
+		env: []store.SessionEnv{
+			{SessionID: 7, Key: "ANTHROPIC_AUTH_TOKEN", Value: "${ACCOUNT:DeepSeek}"},
+			{SessionID: 7, Key: "ANTHROPIC_BASE_URL", Value: "https://api.deepseek.com/anthropic"},
 		},
 		accounts: []store.EnvAccount{{Name: "DeepSeek", ApiKey: "sk-real-secret"}},
 	}
@@ -216,8 +210,8 @@ func TestResolve_AccountRefSubstituted(t *testing.T) {
 
 func TestResolve_AccountRefMissingKeepsPlaceholder(t *testing.T) {
 	q := fakeQuerier{
-		env: []store.WorkspaceEnv{
-			{WorkspaceID: 7, Key: "ANTHROPIC_AUTH_TOKEN", Value: "${ACCOUNT:NoSuchAccount}"},
+		env: []store.SessionEnv{
+			{SessionID: 7, Key: "ANTHROPIC_AUTH_TOKEN", Value: "${ACCOUNT:NoSuchAccount}"},
 		},
 		accounts: []store.EnvAccount{{Name: "DeepSeek", ApiKey: "sk-real-secret"}},
 	}
@@ -266,9 +260,9 @@ func TestResolve_BoundProviderOverridesWorkspaceEnv(t *testing.T) {
 	prov := store.EnvProvider{ID: 5, Name: "DeepSeek",
 		BaseUrls: `{"anthropic":"https://api.deepseek.com/anthropic"}`, ApiKey: "${ACCOUNT:DeepSeek}", Model: "deepseek-v4", Enabled: 1}
 	q := fakeQuerier{
-		env: []store.WorkspaceEnv{
-			{WorkspaceID: 7, Key: "ANTHROPIC_BASE_URL", Value: "https://explicit.override"},
-			{WorkspaceID: 7, Key: "GIT_AUTHOR_NAME", Value: "keep-me"},
+		env: []store.SessionEnv{
+			{SessionID: 7, Key: "ANTHROPIC_BASE_URL", Value: "https://explicit.override"},
+			{SessionID: 7, Key: "GIT_AUTHOR_NAME", Value: "keep-me"},
 		},
 		boundProvider: &prov,
 		accounts:      []store.EnvAccount{{Name: "DeepSeek", ApiKey: "sk-real"}},
@@ -294,9 +288,9 @@ func TestResolve_NoBoundProviderUnchanged(t *testing.T) {
 	// Zero-regression guard: with no provider bound the output must equal the
 	// workspace_env rows exactly (byte-for-byte semantics of the old merge).
 	q := fakeQuerier{
-		env: []store.WorkspaceEnv{
-			{WorkspaceID: 7, Key: "ANTHROPIC_BASE_URL", Value: "https://user-set"},
-			{WorkspaceID: 7, Key: "NIUNIU_PERMISSION_MODE", Value: "autohost"},
+		env: []store.SessionEnv{
+			{SessionID: 7, Key: "ANTHROPIC_BASE_URL", Value: "https://user-set"},
+			{SessionID: 7, Key: "NIUNIU_PERMISSION_MODE", Value: "autohost"},
 		},
 		cliType: "claude",
 	}
@@ -318,7 +312,7 @@ func TestResolve_GroupBindingOverridesWorkspaceEnv(t *testing.T) {
 	second := store.EnvProvider{ID: 2, Name: "智谱-2", GroupName: "智谱",
 		BaseUrls: `{"anthropic":"https://open.bigmodel.cn/api/anthropic"}`, Model: "glm-5.1", Enabled: 1, GroupPosition: 1}
 	q := fakeQuerier{
-		env:          []store.WorkspaceEnv{{WorkspaceID: 7, Key: "ANTHROPIC_BASE_URL", Value: "https://stale.example"}},
+		env:          []store.SessionEnv{{SessionID: 7, Key: "ANTHROPIC_BASE_URL", Value: "https://stale.example"}},
 		groupBinding: "智谱",
 		providers:    []store.EnvProvider{first, second},
 		cliType:      "claude",
@@ -334,7 +328,7 @@ func TestResolve_GroupBindingOverridesWorkspaceEnv(t *testing.T) {
 
 func TestResolve_SceneProviderExpandedPerCliType(t *testing.T) {
 	q := fakeQuerier{
-		projection: store.WorkspaceSceneProjection{ProjectedDefinition: `{
+		projection: store.SessionSceneProjection{ProjectedDefinition: `{
 			"assets": {"providers": [{"name": "DeepSeek"}]}
 		}`},
 		providers: []store.EnvProvider{{
@@ -362,7 +356,7 @@ func TestResolve_SceneProviderExpandedPerCliType(t *testing.T) {
 
 func TestResolve_SceneProviderOpenAIProtocol(t *testing.T) {
 	q := fakeQuerier{
-		projection: store.WorkspaceSceneProjection{ProjectedDefinition: `{
+		projection: store.SessionSceneProjection{ProjectedDefinition: `{
 			"assets": {"providers": [{"name": "DeepSeekOpenAI"}]}
 		}`},
 		providers: []store.EnvProvider{{
@@ -391,7 +385,7 @@ func TestResolve_SceneProviderOpenAIProtocol(t *testing.T) {
 
 func TestSubstituteAccounts_SceneValueSubstituted(t *testing.T) {
 	accounts := []store.EnvAccount{{Name: "智谱", ApiKey: "zhipu-key"}}
-	rows := []store.WorkspaceEnv{
+	rows := []store.SessionEnv{
 		{Key: "ANTHROPIC_AUTH_TOKEN", Value: "${ACCOUNT:智谱}"},
 		{Key: "PLAIN", Value: "not-a-ref"},
 	}

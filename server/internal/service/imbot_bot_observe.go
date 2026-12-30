@@ -434,7 +434,7 @@ func (s *IMBotService) handleBotObserveAddressed(ctx context.Context, channel st
 // delivering the body to the task workspace. Returns a non-empty reason string
 // on failure (after optionally pushing a clarification/error to the chat when
 // notifyChat is true).
-func (s *IMBotService) createBotObserveTask(ctx context.Context, channel store.ImBotChannel, owner OwnerRef, bot store.Bot, binding store.BotChatBinding, ev imbot.InboundEvent, body, title, taskBody, trigger, sourceRef string) (int64, store.BotTask, string) {
+func (s *IMBotService) createBotObserveTask(ctx context.Context, channel store.ImBotChannel, owner OwnerRef, bot store.Bot, binding store.BotChatBinding, ev imbot.InboundEvent, body, title, taskBody, trigger, sourceRef string) (int64, store.Session, string) {
 	explicitProjectID, _ := extractExplicitBotProject(ev, body)
 	var boundDefault *int64
 	if binding.DefaultProjectID.Valid {
@@ -446,10 +446,10 @@ func (s *IMBotService) createBotObserveTask(ctx context.Context, channel store.I
 		BoundDefaultProjectID: boundDefault,
 	})
 	if err != nil {
-		return 0, store.BotTask{}, "project_resolution_failed"
+		return 0, store.Session{}, "project_resolution_failed"
 	}
 	if resolution.NeedsClarification || resolution.ProjectID == nil {
-		return 0, store.BotTask{}, "project_clarification_required"
+		return 0, store.Session{}, "project_clarification_required"
 	}
 	if strings.TrimSpace(title) == "" {
 		title = botTaskTitleFromText(taskBody)
@@ -482,13 +482,13 @@ func (s *IMBotService) createBotObserveTask(ctx context.Context, channel store.I
 	if err != nil {
 		var clar *ProjectClarificationError
 		if errors.As(err, &clar) {
-			return 0, store.BotTask{}, "project_clarification_required"
+			return 0, store.Session{}, "project_clarification_required"
 		}
 		slog.Warn("imbot: observe task create failed", "bot", bot.ID, "error", err)
-		return 0, store.BotTask{}, "task_create_failed"
+		return 0, store.Session{}, "task_create_failed"
 	}
-	if task.WorkspaceID.Valid && s.deliverer != nil {
-		if derr := s.deliverToWorkspace(ctx, channel, ev, task.WorkspaceID.Int64, taskBody); derr != nil {
+	if true && s.deliverer != nil {
+		if derr := s.deliverToWorkspace(ctx, channel, ev, task.ID, taskBody); derr != nil {
 			slog.Warn("imbot: observe task deliver failed", "task", task.ID, "error", derr)
 		} else {
 			running := BotTaskStatusRunning

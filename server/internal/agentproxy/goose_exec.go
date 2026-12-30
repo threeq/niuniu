@@ -22,7 +22,7 @@ import (
 // them — drive it explicitly. The turn-done signals (signalGooseTurnDone /
 // signalOMPTurnDone) and Stop flip it back to idle.
 func (s *WorkspaceSession) markAgentRunning(ctx context.Context) {
-	s.q.UpdateAgentStatus(ctx, store.UpdateAgentStatusParams{
+	s.q.UpdateSessionAgentStatus(ctx, store.UpdateSessionAgentStatusParams{
 		AgentPid:    sql.NullInt64{},
 		AgentStatus: sql.NullString{String: "running", Valid: true},
 		ID:          s.workspaceID,
@@ -31,7 +31,7 @@ func (s *WorkspaceSession) markAgentRunning(ctx context.Context) {
 
 // markAgentIdle is the turn-end counterpart of markAgentRunning.
 func (s *WorkspaceSession) markAgentIdle(ctx context.Context) {
-	s.q.UpdateAgentStatus(ctx, store.UpdateAgentStatusParams{
+	s.q.UpdateSessionAgentStatus(ctx, store.UpdateSessionAgentStatusParams{
 		AgentPid:    sql.NullInt64{},
 		AgentStatus: sql.NullString{String: "idle", Valid: true},
 		ID:          s.workspaceID,
@@ -185,10 +185,10 @@ func (s *WorkspaceSession) getOrStartGooseBackend(ctx context.Context, workDir s
 	// documents) as an MCP client. Best-effort — a missing niuniu-mcp binary
 	// leaves the agent running without the niuniu MCP surface.
 	if s.mcpWriter != nil {
-		projectID, _ := s.q.GetProjectIDForWorkspace(ctx, s.workspaceID)
+		projectID := sessionProjectID(ctx, s.q, s.workspaceID)
 		entry, err := s.mcpWriter.NiuniuMcpServer(config.MCPGenerateOptions{
 			ProjectID:    projectID,
-			WorkspaceID:  s.workspaceID,
+			WorkspaceID: s.workspaceID,
 			InboxDir:     filepath.Join(workDir, ".team", "inboxes"),
 			SessionToken: s.mcpToken(),
 		})
@@ -321,17 +321,17 @@ func (s *WorkspaceSession) recordGooseCost(ctx context.Context, ev agentbackend.
 		return
 	}
 	activeRunID := s.ActiveRunID()
-	s.q.CreateWorkspaceCost(ctx, store.CreateWorkspaceCostParams{
-		WorkspaceID:  s.workspaceID,
-		SessionID:    sql.NullString{String: s.sessionId, Valid: s.sessionId != ""},
+	s.q.CreateSessionCost(ctx, store.CreateSessionCostParams{
+		SessionID: s.workspaceID,
+		AgentSessionID: sql.NullString{String: s.sessionId, Valid: s.sessionId != ""},
 		MessageID:    sql.NullString{String: s.turnMsgId, Valid: true},
 		CostUsd:      ev.CostUSD,
 		NumTurns:     int64(ev.NumTurns),
 		DurationMs:   ev.DurationMs,
 		HarnessRunID: sql.NullInt64{Int64: activeRunID, Valid: activeRunID != 0},
 	})
-	if err := s.q.UpsertWorkspaceStatsAI(ctx, store.UpsertWorkspaceStatsAIParams{
-		WorkspaceID:     s.workspaceID,
+	if err := s.q.UpsertSessionStatsAI(ctx, store.UpsertSessionStatsAIParams{
+		SessionID:     s.workspaceID,
 		OwnerType:       s.ownerType,
 		OwnerID:         s.ownerID,
 		TotalTurns:      int64(ev.NumTurns),
@@ -339,7 +339,7 @@ func (s *WorkspaceSession) recordGooseCost(ctx context.Context, ev agentbackend.
 		InputTokens:     int64(ev.InputTokens),
 		OutputTokens:    int64(ev.OutputTokens),
 	}); err != nil {
-		slog.Warn("goose: UpsertWorkspaceStatsAI failed", "workspaceID", s.workspaceID, "error", err)
+		slog.Warn("goose: UpsertSessionStatsAI failed", "workspaceID", s.workspaceID, "error", err)
 	}
 	// DSH's ACP `session/prompt` response never carries billable tokens; the
 	// niuniu-dsh-bridge projects them into usage.jsonl and ingestDSHTurn
@@ -353,13 +353,13 @@ func (s *WorkspaceSession) recordGooseCost(ctx context.Context, ev agentbackend.
 	// Hourly history, per workspace and per subscription platform. goose's usage
 	// telemetry has no cache breakdown, so the cache columns stay 0 rather than
 	// being guessed.
-	if err := s.q.UpsertWorkspaceTokenHourly(ctx, store.UpsertWorkspaceTokenHourlyParams{
-		WorkspaceID:  s.workspaceID,
+	if err := s.q.UpsertSessionSessionTokenHourly(ctx, store.UpsertSessionSessionTokenHourlyParams{
+		SessionID:  s.workspaceID,
 		BucketHour:   time.Now().UTC().Truncate(time.Hour),
 		InputTokens:  int64(ev.InputTokens),
 		OutputTokens: int64(ev.OutputTokens),
 	}); err != nil {
-		slog.Warn("goose: UpsertWorkspaceTokenHourly failed", "workspaceID", s.workspaceID, "error", err)
+		slog.Warn("goose: UpsertSessionSessionTokenHourly failed", "workspaceID", s.workspaceID, "error", err)
 	}
 	s.mu.Lock()
 	usageProviderID := s.activeProviderID
@@ -378,9 +378,9 @@ func (s *WorkspaceSession) recordGooseCost(ctx context.Context, ev agentbackend.
 // workspace can transition to idle / attention.
 func (s *WorkspaceSession) signalGooseTurnDone(ctx context.Context, msgId string, isErr bool, result string) {
 	s.markAgentIdle(ctx)
-	s.q.UpdateSessionColumns(ctx, store.UpdateSessionColumnsParams{
-		SessionID:     sql.NullString{String: s.sessionId, Valid: s.sessionId != ""},
-		SessionStatus: sql.NullString{String: string(StatusIdle), Valid: true},
+	s.q.UpdateSessionAgentRuntime(ctx, store.UpdateSessionAgentRuntimeParams{
+		AgentSessionID:     sql.NullString{String: s.sessionId, Valid: s.sessionId != ""},
+		AgentRuntimeStatus: sql.NullString{String: string(StatusIdle), Valid: true},
 		ID:            s.workspaceID,
 	})
 	s.mu.Lock()

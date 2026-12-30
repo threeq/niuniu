@@ -41,13 +41,12 @@ type ManagedTaskRequest struct {
 // ManagedTaskResponse hands back the ids the SPA / agent need to
 // reference the new managed task (its backing plan + the bound cron schedule).
 type ManagedTaskResponse struct {
-	ScheduleID  int64      `json:"schedule_id"`
-	IssueID     int64      `json:"issue_id"`
-	WorkspaceID int64      `json:"workspace_id"`
-	ProjectID   int64      `json:"project_id"`
-	Name        string     `json:"name"`
-	CronExpr    string     `json:"cron_expr"`
-	NextRunAt   *time.Time `json:"next_run_at"`
+	ScheduleID int64      `json:"schedule_id"`
+	SessionID  int64      `json:"session_id"`
+	ProjectID  int64      `json:"project_id"`
+	Name       string     `json:"name"`
+	CronExpr   string     `json:"cron_expr"`
+	NextRunAt  *time.Time `json:"next_run_at"`
 }
 
 // CreateManagedTask: POST /mcp/managed-tasks
@@ -112,8 +111,8 @@ func (h *ManagedTaskHandler) CreateManagedTask(c *gin.Context) {
 
 	// Bind a cron schedule to the target workspace; its default_message is the
 	// recurring instruction delivered to the agent on every tick.
-	schedule, err := h.Q.CreateSchedule(ctx, store.CreateScheduleParams{
-		WorkspaceID:    plan.WorkspaceID,
+	schedule, err := h.Q.CreateSessionSchedule(ctx, store.CreateSessionScheduleParams{
+		SessionID:      plan.SessionID,
 		Name:           name,
 		DefaultMessage: description,
 		ScheduleType:   "cron",
@@ -140,55 +139,43 @@ func (h *ManagedTaskHandler) CreateManagedTask(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, ManagedTaskResponse{
-		ScheduleID:  schedule.ID,
-		IssueID:     plan.IssueID,
-		WorkspaceID: plan.WorkspaceID,
-		ProjectID:   plan.ProjectID,
-		Name:        name,
-		CronExpr:    cronExpr,
-		NextRunAt:   computeNextRunAt("cron", cronExpr, nil, nil, true),
+		ScheduleID: schedule.ID,
+		SessionID:  plan.SessionID,
+		ProjectID:  plan.ProjectID,
+		Name:       name,
+		CronExpr:   cronExpr,
+		NextRunAt:  computeNextRunAt("cron", cronExpr, nil, nil, true),
 	})
 }
 
-// resolveManagedTaskTarget picks the workspace the schedule binds to:
-//
-//   - attachToCurrent && a usable current task → reuse the current task's
-//     workspace (the task the agent is already working on becomes recurring);
-//     no new issue/workspace is created.
-//   - otherwise → provision a new task. When there is a current conversation the
-//     new task nests under its top-level ancestor (a subtask, mirroring how
-//     mid-conversation tasks are grouped); otherwise it's a top-level task.
-//
-// currentWsID is the agent's own workspace (from its MCP token); 0 when absent.
+// resolveManagedTaskTarget picks the session the schedule binds to: the
+// current session when attachToCurrent is set (updating its goal_condition in
+// place), otherwise a freshly provisioned no-repo managed-task session nested
+// under the current conversation's top-level ancestor when present.
 func (h *ManagedTaskHandler) resolveManagedTaskTarget(ctx context.Context, userID int64, owner service.OwnerRef, goalCondition, nameHint string, attachToCurrent bool, currentWsID int64, language string) (ManagedTaskPlanDTO, error) {
-	current, hasCurrent := h.currentTaskIssue(ctx, currentWsID)
-
-	// Attach the schedule to the current task in place. Point the issue's
-	// goal_condition at the per-run criterion so each scheduled run self-judges
-	// (autohost) against what the recurring job should accomplish, not the
-	// task's original one-shot goal.
+	current, hasCurrent := h.currentTaskSession(ctx, currentWsID)
 	if attachToCurrent && hasCurrent {
-		if err := h.Kanban.SetIssueGoalCondition(ctx, current.ID, goalCondition); err != nil {
+		if err := h.Workspace.SetSessionGoalCondition(ctx, current.ID, goalCondition); err != nil {
 			return ManagedTaskPlanDTO{}, err
 		}
 		title := current.Title
 		if title == "" {
 			title = strings.TrimSpace(nameHint)
 		}
+		var projectID int64
+		if current.ProjectID.Valid {
+			projectID = current.ProjectID.Int64
+		}
 		return ManagedTaskPlanDTO{
-			IssueID:     current.ID,
-			WorkspaceID: currentWsID,
-			ProjectID:   current.ProjectID,
-			Title:       title,
+			SessionID: current.ID,
+			ProjectID: projectID,
+			Title:     title,
 		}, nil
 	}
-
-	// Create a new task, nested under the current conversation when present
-	// (resolve to the top-level ancestor — CreateIssue caps at two levels).
 	parent := int64(0)
 	if hasCurrent {
-		if current.ParentIssueID.Valid && current.ParentIssueID.Int64 > 0 {
-			parent = current.ParentIssueID.Int64
+		if current.ParentSessionID.Valid && current.ParentSessionID.Int64 > 0 {
+			parent = current.ParentSessionID.Int64
 		} else {
 			parent = current.ID
 		}
@@ -196,20 +183,15 @@ func (h *ManagedTaskHandler) resolveManagedTaskTarget(ctx context.Context, userI
 	return h.createPlan(ctx, userID, owner, goalCondition, nameHint, parent, language)
 }
 
-// currentTaskIssue resolves the issue backing the agent's current workspace.
-// hasCurrent is false when there's no workspace context or it can't be resolved
-// (best-effort: a missing current task simply falls back to creating a new one).
-func (h *ManagedTaskHandler) currentTaskIssue(ctx context.Context, currentWsID int64) (service.IssueDetail, bool) {
-	if currentWsID <= 0 || h.Workspace == nil || h.Kanban == nil {
-		return service.IssueDetail{}, false
+// currentTaskSession resolves the session context of the calling agent.
+// hasCurrent is false when there is no usable current session.
+func (h *ManagedTaskHandler) currentTaskSession(ctx context.Context, currentWsID int64) (store.Session, bool) {
+	if currentWsID <= 0 || h.Workspace == nil {
+		return store.Session{}, false
 	}
 	ws, err := h.Workspace.Get(ctx, currentWsID)
-	if err != nil || !ws.IssueID.Valid || ws.IssueID.Int64 <= 0 {
-		return service.IssueDetail{}, false
-	}
-	issue, err := h.Kanban.GetIssue(ctx, ws.IssueID.Int64)
 	if err != nil {
-		return service.IssueDetail{}, false
+		return store.Session{}, false
 	}
-	return issue, true
+	return ws, true
 }

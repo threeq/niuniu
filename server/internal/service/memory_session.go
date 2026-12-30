@@ -153,8 +153,8 @@ func (s *MemoryService) ExtractFromSession(ctx context.Context, workspaceID, pro
 	}
 	defer mu.Unlock()
 
-	messages, err := s.q.ListAgentMessagesLatest(ctx, store.ListAgentMessagesLatestParams{
-		WorkspaceID: workspaceID,
+	messages, err := s.q.ListSessionMessagesLatest(ctx, store.ListSessionMessagesLatestParams{
+		SessionID: workspaceID,
 		Limit:       50,
 	})
 	if err != nil {

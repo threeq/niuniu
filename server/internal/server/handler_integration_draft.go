@@ -227,7 +227,7 @@ func (s *Server) handleDraftCreate(c *gin.Context, fromAgent bool) {
 	// row, never taken from the request.
 	if fromAgent && ownerType == "" {
 		if wsID := c.GetInt64("mcp_workspace_id"); wsID > 0 {
-			if ws, err := s.queries.GetWorkspace(c.Request.Context(), wsID); err == nil {
+			if ws, err := s.queries.GetSession(c.Request.Context(), wsID); err == nil {
 				ownerType, ownerID = ws.OwnerType, ws.OwnerID
 			}
 		}
@@ -350,7 +350,7 @@ func (s *Server) bindPublishedProvider(ctx context.Context, userID int64, ownerT
 	if err != nil || draft.Kind != service.DraftKindProvider {
 		return out
 	}
-	pid, err := s.queries.GetProjectIDForWorkspace(ctx, workspaceID)
+	pid, err := s.queries.GetSessionProjectIDValue(ctx, workspaceID)
 	if err != nil || pid <= 0 {
 		out.Error = "workspace has no linked project, so the provider could not be bound"
 		return out

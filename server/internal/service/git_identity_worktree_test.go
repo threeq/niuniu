@@ -34,17 +34,21 @@ func localConfig(t *testing.T, dir, key string) string {
 func insertTestWorktree(t *testing.T, db *sql.DB, workspaceID, repoID int64, path string) {
 	t.Helper()
 	_, err := db.ExecContext(context.Background(),
-		`INSERT INTO worktrees (workspace_id, repository_id, worktree_path, branch) VALUES (?, ?, ?, 'main')`,
+		`INSERT INTO session_worktrees (session_id, repository_id, worktree_path, branch) VALUES (?, ?, ?, 'main')`,
 		workspaceID, repoID, path)
 	require.NoError(t, err)
 }
 
 func insertTestWorkspace(t *testing.T, db *sql.DB, ownerID int64, path string) int64 {
 	t.Helper()
+	var projectID int64
+	require.NoError(t, db.QueryRowContext(context.Background(),
+		`INSERT INTO projects (name, owner_type, owner_id) VALUES ('git-id-p', 'user', ?) RETURNING id`,
+		ownerID).Scan(&projectID))
 	var id int64
 	err := db.QueryRowContext(context.Background(),
-		`INSERT INTO workspaces (name, path, owner_type, owner_id) VALUES ('ws', ?, 'user', ?) RETURNING id`,
-		path, ownerID).Scan(&id)
+		`INSERT INTO sessions (project_id, kind, title, path, status, owner_type, owner_id) VALUES (?, 'agent', 'ws', ?, 'queued', 'user', ?) RETURNING id`,
+		projectID, path, ownerID).Scan(&id)
 	require.NoError(t, err)
 	return id
 }

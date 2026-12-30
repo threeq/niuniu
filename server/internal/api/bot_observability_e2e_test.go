@@ -35,7 +35,7 @@ func TestBotObservabilityE2E_StatsEvalAuditAndSafetyControls(t *testing.T) {
 	base := "/api/bots/" + itoa(bot.ID)
 
 	// Task create + run lifecycle feed the stats endpoint.
-	w = botReq(t, h, http.MethodPost, base+"/tasks",
+	w = botReq(t, h, http.MethodPost, base+"/sessions",
 		`{"task_type":"agent","title":"审计任务","source":"user"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var task api.BotTaskResponse
@@ -159,7 +159,7 @@ func TestBotObservabilityE2E_StatsEvalAuditAndSafetyControls(t *testing.T) {
 	assert.True(t, ksResp.State.KillSwitchEnabled)
 	assert.Equal(t, "incident", ksResp.State.KillSwitchReason)
 
-	w = botReq(t, h, http.MethodPost, base+"/tasks",
+	w = botReq(t, h, http.MethodPost, base+"/sessions",
 		`{"task_type":"agent","title":"blocked","source":"user"}`)
 	assert.Equal(t, http.StatusForbidden, w.Code)
 	assert.Equal(t, "BOT_KILL_SWITCH_ENABLED", decodeErrorCode(t, w))

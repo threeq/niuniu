@@ -45,7 +45,8 @@ func TestProjectBlueprintHTTPFlow(t *testing.T) {
 	var saved api.ProjectBlueprintSummary
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &saved))
 	assert.Equal(t, "five-lane", saved.Name)
-	assert.Equal(t, 5, saved.ColumnCount)
+	// Blueprints are scenes-only under the unified Session model.
+	assert.Equal(t, 0, saved.ColumnCount)
 
 	// 3. List templates: builtins (seeded on boot) + the saved one.
 	listOf := func() []api.ProjectBlueprintSummary {
@@ -80,18 +81,8 @@ func TestProjectBlueprintHTTPFlow(t *testing.T) {
 	var newProj api.ProjectResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &newProj))
 
-	// 5. New project inherited the five columns.
-	w = doJSON("GET", "/api/projects/"+itoa(newProj.ID)+"/columns", nil)
-	require.Equal(t, http.StatusOK, w.Code)
-	var cols []struct {
-		Name        string `json:"name"`
-		OpPrimitive string `json:"op_primitive"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &cols))
-	require.Len(t, cols, 5)
-	assert.Equal(t, "待办", cols[0].Name)
-	assert.Equal(t, "instruct", cols[1].OpPrimitive)
-	assert.Equal(t, "完成", cols[4].Name)
+	// 5. New project was created from the template.
+	require.NotZero(t, newProj.ID)
 
 	// 6. Default endpoint resolves to the builtin default; creating a project
 	//    without a blueprint_id applies it (template-driven by default).
@@ -110,12 +101,7 @@ func TestProjectBlueprintHTTPFlow(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var defaultProj api.ProjectResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &defaultProj))
-	w = doJSON("GET", "/api/projects/"+itoa(defaultProj.ID)+"/columns", nil)
-	var defCols []struct {
-		Name string `json:"name"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &defCols))
-	assert.Len(t, defCols, 5)
+	require.NotZero(t, defaultProj.ID)
 
 	// 7. Set the saved template as the owner default, then verify resolution.
 	w = doJSON("PUT", "/api/project-blueprints/"+itoa(saved.ID)+"/default", map[string]any{})

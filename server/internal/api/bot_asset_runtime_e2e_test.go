@@ -32,8 +32,8 @@ func TestBotAssetRuntimeE2E_AssetsConsumedAndContextRefreshed(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainWS, err := q.GetWorkspace(ctx, *bot.MainWorkspaceID)
+	require.NotNil(t, bot.MainSessionID)
+	mainWS, err := q.GetSession(ctx, *bot.MainSessionID)
 	require.NoError(t, err)
 	base := "/api/bots/" + itoa(bot.ID)
 	instructionPath := filepath.Join(mainWS.Path, "CLAUDE.md")
@@ -61,7 +61,7 @@ func TestBotAssetRuntimeE2E_AssetsConsumedAndContextRefreshed(t *testing.T) {
 	w = botReq(t, h, http.MethodPost, base+"/assets",
 		`{"kind":"prompt_template","key":"task-tpl","content":"E2E {{project.name}} {{task.title}} {{input.x}}"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodPost, base+"/tasks",
+	w = botReq(t, h, http.MethodPost, base+"/sessions",
 		`{"title":"任务A","task_type":"agent","project_id":`+itoa(p1.ID)+`,"prompt_template_key":"task-tpl","template_input":{"x":"值"}}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var task api.BotTaskResponse
@@ -69,7 +69,7 @@ func TestBotAssetRuntimeE2E_AssetsConsumedAndContextRefreshed(t *testing.T) {
 	assert.Contains(t, string(task.Metadata), `"description":"E2E p1 任务A 值"`)
 	assert.Contains(t, string(task.Metadata), `"prompt_template_key":"task-tpl"`)
 	require.NotNil(t, task.WorkspaceID)
-	taskWS, err := q.GetWorkspace(ctx, *task.WorkspaceID)
+	taskWS, err := q.GetSession(ctx, *task.WorkspaceID)
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(taskWS.Path, "CLAUDE.md"))
 

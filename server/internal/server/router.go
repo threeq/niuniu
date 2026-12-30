@@ -63,16 +63,11 @@ func (s *Server) setupRoutes() {
 	// the per-binding signature (GitHub HMAC) or bearer secret is the sole
 	// authorization, exactly like the IM public webhook above. An unsigned or
 	// forged delivery is rejected with 401 and records nothing.
-	s.engine.POST("/api/integrations/github/webhook/:binding", s.intakeWebhookHandler.GitHub)
-	s.engine.POST("/api/integrations/webhook/:binding", s.intakeWebhookHandler.Webhook)
-	s.engine.POST("/api/integrations/email/:binding", s.intakeWebhookHandler.Email)
-	s.engine.POST("/api/integrations/ci/:binding", s.intakeWebhookHandler.CI)
 
 	// One-time intake secret link (design §10.1) — no auth: the unguessable,
 	// 15-minute, single-use token IS the authorization. It is consumed on the
 	// first read, so a refresh or a shared link fails; the response carries
 	// no-store / no-referrer headers.
-	s.engine.GET("/api/intake/sources/secret/:token", s.intakeHandler.ResolveIntakeSecret)
 
 	// Local credential proxy (issue #733): the loopback endpoint a projected
 	// MCP server is pointed at instead of carrying the secret itself. The
@@ -207,68 +202,6 @@ func (s *Server) setupRoutes() {
 		// the shared closure applies unchanged.
 		mcpGroup.Use(apipkg.MFAEnrollGuard(mfaSetupBlocked))
 
-		// Project tools
-		mcpGroup.GET("/projects/:id", s.projectHandler.Get)
-		mcpGroup.GET("/projects/:id/columns", s.kanbanHandler.ListColumns)
-		mcpGroup.GET("/projects/:id/issues", s.kanbanHandler.ListIssuesByProjectFiltered)
-		mcpGroup.POST("/projects/:id/issues/batch", s.kanbanHandler.BatchCreateIssues)
-		mcpGroup.GET("/issues/:id", s.kanbanHandler.GetIssue)
-		mcpGroup.GET("/issues/:id/checklists", s.issueChecklistHandler.List)
-		mcpGroup.GET("/issues/:id/comments", s.issueCommentHandler.List)
-
-		// Issue write tools (delete_issue / update_issue + label / move /
-		// lifecycle + checklist write). These reuse the exact same handler
-		// methods as the /api/issues routes — MCPTokenAuth has already resolved
-		// auth_user_id from the workspace's session, so each handler's
-		// CanAccessIssue gate enforces the same multi-tenant ownership rules as
-		// the UI (404 unknown issue, 403 cross-owner).
-		mcpGroup.PUT("/issues/:id", s.kanbanHandler.UpdateIssue)
-		// §23.5: deleting an issue is irreversible — force a user confirmation through
-		// the ask-user broker even under autohost/bypassPermissions before it runs.
-		mcpGroup.DELETE("/issues/:id",
-			apipkg.IrreversibleOpGate(s.askUserService, s.queries, "delete_issue"),
-			s.kanbanHandler.DeleteIssue)
-		mcpGroup.PUT("/issues/:id/move", s.kanbanHandler.MoveIssue)
-		mcpGroup.PUT("/issues/:id/lifecycle", s.kanbanHandler.UpdateIssueLifecycle)
-		// Executable Epic: set parent/issue_type/exec_wave/exec_status via MCP.
-		mcpGroup.PUT("/issues/:id/exec-fields", s.kanbanHandler.SetIssueExecFields)
-		// Executable Epic mode B: orchestration agent dispatches a child workspace.
-		mcpGroup.POST("/issues/:id/start-workspace", s.epicExecHandler.StartWorkspace)
-		// AI-native board: agent self-reports progress by moving a card; an
-		// `instruct` destination ensures the workspace + sends the column command.
-		mcpGroup.POST("/issues/:id/advance", s.epicExecHandler.AdvanceIssue)
-		// AI-native board: agent declares it cannot/should not do this issue and
-		// parks it back in the backlog with a reason (abandoned-with-reason, §19).
-		mcpGroup.POST("/issues/:id/abandon", s.epicExecHandler.AbandonIssue)
-		// Autohost 安全网: hidden-ref checkpoint timeline / diff / revert / manual
-		// snapshot, workspace-scoped so the agent needs only its own workspace id.
-		mcpGroup.GET("/workspaces/:id/checkpoints", s.checkpointHandler.TimelineForWorkspace)
-		mcpGroup.GET("/workspaces/:id/checkpoints/:cid/diff", s.checkpointHandler.DiffForWorkspace)
-		mcpGroup.POST("/workspaces/:id/checkpoints/revert", s.checkpointHandler.RevertForWorkspace)
-		mcpGroup.POST("/workspaces/:id/checkpoints", s.checkpointHandler.CreateForWorkspace)
-		// Review 闭环 (#623): reviewer marks 需修改; bounce back to implement lane and
-		// inject the two-layer review context (issue comments + unresolved diff comments).
-		mcpGroup.POST("/issues/:id/request-changes", s.epicExecHandler.RequestChanges)
-		// The positive counterpart (#683): record that a review PASSED, optionally
-		// resolving its line comments and advancing the card.
-		mcpGroup.POST("/issues/:id/approve-review", s.epicExecHandler.ApproveReview)
-		mcpGroup.PUT("/issues/:id/labels", s.issueHandler.SetLabels)
-		mcpGroup.POST("/issues/:id/checklists", s.issueChecklistHandler.Create)
-		// Checklist update/toggle/delete keys off the checklist row id (it resolves
-		// the parent issue for authz internally), mirroring /api/checklists/:checklistId.
-		mcpGroup.PUT("/checklists/:checklistId", s.issueChecklistHandler.Update)
-		mcpGroup.DELETE("/checklists/:checklistId", s.issueChecklistHandler.Delete)
-
-		// Batch issue mutations (MCP-side mirrors of /api/issues/batch/*).
-		mcpGroup.POST("/issues/batch/move", s.kanbanHandler.BatchMoveIssues)
-		mcpGroup.POST("/issues/batch/priority", s.kanbanHandler.BatchUpdatePriority)
-		// §23.5: batch delete is irreversible (hard-delete, no recovery) — same forced
-		// user confirmation as single delete.
-		mcpGroup.POST("/issues/batch/delete",
-			apipkg.IrreversibleOpGate(s.askUserService, s.queries, "batch_delete_issues"),
-			s.kanbanHandler.BatchDeleteIssues)
-		mcpGroup.POST("/issues/batch/labels", s.labelHandler.BatchSetIssueLabels)
-
 		// Local-runner tool dispatch (Epic #526 子B): the niuniu-mcp local_exec /
 		// local_read / local_sync tools tunnel here. Workspace is resolved from the
 		// session token (mcp_workspace_id), never a client-supplied id, so an agent
@@ -288,126 +221,126 @@ func (s *Server) setupRoutes() {
 		// Bot operational asset self-modification from a Bot conversation. Bot
 		// and owner are derived from the authenticated workspace; the server-
 		// side policy gate still enforces every lock and capability rule.
-		mcpGroup.POST("/workspaces/:id/bot/assets/modify", s.botHandler.MCPBotAssetSelfModify)
-		mcpGroup.POST("/workspaces/:id/bot/assets/:assetId/promote-automation", s.botHandler.MCPBotPromoteAutomationDraft)
+		mcpGroup.POST("/sessions/:id/bot/assets/modify", s.botHandler.MCPBotAssetSelfModify)
+		mcpGroup.POST("/sessions/:id/bot/assets/:assetId/promote-automation", s.botHandler.MCPBotPromoteAutomationDraft)
 		// Policy-gated Bot connector call from a Bot conversation workspace.
-		mcpGroup.POST("/workspaces/:id/bot/connectors/call", s.botHandler.MCPBotConnectorCall)
+		mcpGroup.POST("/sessions/:id/bot/connectors/call", s.botHandler.MCPBotConnectorCall)
 		// Formal Bot task creation/listing from the Bot main conversation.
 		// Bot and owner are derived from the authenticated workspace.
-		mcpGroup.POST("/workspaces/:id/bot/tasks", s.botHandler.MCPBotCreateTask)
+		mcpGroup.POST("/sessions/:id/bot/tasks", s.botHandler.MCPBotCreateTask)
 		// Proactive IM send from a Bot task/main workspace: Bot and owner are
 		// derived from the workspace token; targets must be this Bot's active
 		// bindings; external content requires owner approval.
-		mcpGroup.POST("/workspaces/:id/bot/im/messages", s.botHandler.MCPBotSendIMMessage)
-		mcpGroup.GET("/workspaces/:id/bot/im/bindings", s.botHandler.MCPBotListIMBindings)
-		mcpGroup.GET("/workspaces/:id/bot/tasks", s.botHandler.MCPBotListTasks)
-		mcpGroup.GET("/workspaces/:id/bot/tasks/:taskId", s.botHandler.MCPBotGetTask)
-		mcpGroup.POST("/workspaces/:id/bot/tasks/:taskId/start", s.botHandler.MCPBotStartTask)
-		mcpGroup.POST("/workspaces/:id/bot/tasks/:taskId/stop", s.botHandler.MCPBotStopTask)
-		mcpGroup.POST("/workspaces/:id/bot/tasks/:taskId/dependencies", s.botHandler.MCPBotUpdateTaskDependencies)
-		mcpGroup.POST("/workspaces/:id/bot/tasks/:taskId/cancel-subtree", s.botHandler.MCPBotCancelTaskSubtree)
-		mcpGroup.POST("/workspaces/:id/bot/tasks/:taskId/retry", s.botHandler.MCPBotRetryTask)
-		mcpGroup.GET("/workspaces/:id/bot/task-plan", s.botHandler.MCPBotTaskPlanStatus)
-		mcpGroup.DELETE("/workspaces/:id/bot/tasks/:taskId", s.botHandler.MCPBotDeleteTask)
+		mcpGroup.POST("/sessions/:id/bot/im/messages", s.botHandler.MCPBotSendIMMessage)
+		mcpGroup.GET("/sessions/:id/bot/im/bindings", s.botHandler.MCPBotListIMBindings)
+		mcpGroup.GET("/sessions/:id/bot/tasks", s.botHandler.MCPBotListTasks)
+		mcpGroup.GET("/sessions/:id/bot/tasks/:sessionId", s.botHandler.MCPBotGetTask)
+		mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/start", s.botHandler.MCPBotStartTask)
+		mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/stop", s.botHandler.MCPBotStopTask)
+		mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/dependencies", s.botHandler.MCPBotUpdateTaskDependencies)
+		mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/cancel-subtree", s.botHandler.MCPBotCancelTaskSubtree)
+		mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/retry", s.botHandler.MCPBotRetryTask)
+		mcpGroup.GET("/sessions/:id/bot/task-plan", s.botHandler.MCPBotTaskPlanStatus)
+		mcpGroup.DELETE("/sessions/:id/bot/tasks/:sessionId", s.botHandler.MCPBotDeleteTask)
 		// Task <-> main conversation message channel (task #52).
-		mcpGroup.GET("/workspaces/:id/bot/tasks/:taskId/messages", s.botHandler.MCPBotTaskMessages)
-		mcpGroup.POST("/workspaces/:id/bot/tasks/:taskId/messages", s.botHandler.MCPBotTaskSendMessage)
-		mcpGroup.POST("/workspaces/:id/bot/task/progress", s.botHandler.MCPBotTaskProgress)
-		mcpGroup.POST("/workspaces/:id/bot/task/question", s.botHandler.MCPBotTaskAskMain)
-		mcpGroup.POST("/workspaces/:id/bot/task/result", s.botHandler.MCPBotTaskReportResult)
+		mcpGroup.GET("/sessions/:id/bot/tasks/:sessionId/messages", s.botHandler.MCPBotTaskMessages)
+		mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/messages", s.botHandler.MCPBotTaskSendMessage)
+		mcpGroup.POST("/sessions/:id/bot/task/progress", s.botHandler.MCPBotTaskProgress)
+		mcpGroup.POST("/sessions/:id/bot/task/question", s.botHandler.MCPBotTaskAskMain)
+		mcpGroup.POST("/sessions/:id/bot/task/result", s.botHandler.MCPBotTaskReportResult)
 		// Bot<->Bot discussion group communication (task #53): discovery,
 		// member roster, send (broadcast or targeted delivery) and history.
 		// Bot and owner are derived from the MCP workspace token.
-		mcpGroup.GET("/workspaces/:id/bot/groups", s.botGroupHandler.MCPBotGroupList)
-		mcpGroup.GET("/workspaces/:id/bot/groups/:groupId/members", s.botGroupHandler.MCPBotGroupMembers)
-		mcpGroup.GET("/workspaces/:id/bot/groups/:groupId/messages", s.botGroupHandler.MCPBotGroupMessages)
-		mcpGroup.POST("/workspaces/:id/bot/groups/:groupId/messages", s.botGroupHandler.MCPBotGroupSend)
-		mcpGroup.POST("/workspaces/:id/bot/groups/:groupId/messages/:messageId/retry", s.botGroupHandler.MCPBotGroupRetryDelivery)
-		mcpGroup.GET("/workspaces/:id/bot/projects", s.botHandler.MCPBotListProjects)
+		mcpGroup.GET("/sessions/:id/bot/groups", s.botGroupHandler.MCPBotGroupList)
+		mcpGroup.GET("/sessions/:id/bot/groups/:groupId/members", s.botGroupHandler.MCPBotGroupMembers)
+		mcpGroup.GET("/sessions/:id/bot/groups/:groupId/messages", s.botGroupHandler.MCPBotGroupMessages)
+		mcpGroup.POST("/sessions/:id/bot/groups/:groupId/messages", s.botGroupHandler.MCPBotGroupSend)
+		mcpGroup.POST("/sessions/:id/bot/groups/:groupId/messages/:messageId/retry", s.botGroupHandler.MCPBotGroupRetryDelivery)
+		mcpGroup.GET("/sessions/:id/bot/projects", s.botHandler.MCPBotListProjects)
 		// One-call Bot overview + per-project progress (token-efficient main chat).
-		mcpGroup.GET("/workspaces/:id/bot/overview", s.botHandler.MCPBotOverview)
-		mcpGroup.GET("/workspaces/:id/bot/project-progress", s.botHandler.MCPBotProjectProgress)
+		mcpGroup.GET("/sessions/:id/bot/overview", s.botHandler.MCPBotOverview)
+		mcpGroup.GET("/sessions/:id/bot/project-progress", s.botHandler.MCPBotProjectProgress)
 		// Four-scope Bot memory MCP tools. Bot + owner are derived server-side
 		// from the authenticated workspace token; scope ids are validated against
 		// the Bot's linked projects/runs.
-		mcpGroup.GET("/workspaces/:id/bot/memories", s.botHandler.MCPBotMemorySearch)
-		mcpGroup.GET("/workspaces/:id/bot/memories/list", s.botHandler.MCPBotMemoryList)
-		mcpGroup.POST("/workspaces/:id/bot/memories", s.botHandler.MCPBotMemoryWrite)
-		mcpGroup.PATCH("/workspaces/:id/bot/memories/:memoryId", s.botHandler.MCPBotMemoryUpdate)
-		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/supersede", s.botHandler.MCPBotMemorySupersede)
-		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/forget", s.botHandler.MCPBotMemoryForget)
-		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/delete", s.botHandler.MCPBotMemoryForget)
-		mcpGroup.POST("/workspaces/:id/bot/memories/:memoryId/restore", s.botHandler.MCPBotMemoryRestore)
+		mcpGroup.GET("/sessions/:id/bot/memories", s.botHandler.MCPBotMemorySearch)
+		mcpGroup.GET("/sessions/:id/bot/memories/list", s.botHandler.MCPBotMemoryList)
+		mcpGroup.POST("/sessions/:id/bot/memories", s.botHandler.MCPBotMemoryWrite)
+		mcpGroup.PATCH("/sessions/:id/bot/memories/:memoryId", s.botHandler.MCPBotMemoryUpdate)
+		mcpGroup.POST("/sessions/:id/bot/memories/:memoryId/supersede", s.botHandler.MCPBotMemorySupersede)
+		mcpGroup.POST("/sessions/:id/bot/memories/:memoryId/forget", s.botHandler.MCPBotMemoryForget)
+		mcpGroup.POST("/sessions/:id/bot/memories/:memoryId/delete", s.botHandler.MCPBotMemoryForget)
+		mcpGroup.POST("/sessions/:id/bot/memories/:memoryId/restore", s.botHandler.MCPBotMemoryRestore)
 		// Bot management tools from the main conversation: automation CRUD /
 		// trigger / run records, Skill lifecycle, Connector CRUD and Bot memory
 		// management. Every call resolves Bot+Owner from the MCP workspace token
 		// and runs through the server-side management policy gate (main-chat only,
 		// bot-active/kill-switch, external-content owner approval, audit).
-		mcpGroup.GET("/workspaces/:id/bot/automations", s.botHandler.MCPBotListAutomations)
-		mcpGroup.POST("/workspaces/:id/bot/automations", s.botHandler.MCPBotCreateAutomation)
-		mcpGroup.GET("/workspaces/:id/bot/automations/:automationId", s.botHandler.MCPBotGetAutomation)
-		mcpGroup.PATCH("/workspaces/:id/bot/automations/:automationId", s.botHandler.MCPBotUpdateAutomation)
-		mcpGroup.DELETE("/workspaces/:id/bot/automations/:automationId", s.botHandler.MCPBotDeleteAutomation)
-		mcpGroup.POST("/workspaces/:id/bot/automations/:automationId/enable", s.botHandler.MCPBotEnableAutomation)
-		mcpGroup.POST("/workspaces/:id/bot/automations/:automationId/disable", s.botHandler.MCPBotDisableAutomation)
-		mcpGroup.POST("/workspaces/:id/bot/automations/:automationId/trigger", s.botHandler.MCPBotTriggerAutomation)
-		mcpGroup.GET("/workspaces/:id/bot/automations/:automationId/runs", s.botHandler.MCPBotListAutomationRuns)
-		mcpGroup.GET("/workspaces/:id/bot/automations/:automationId/runs/:runId", s.botHandler.MCPBotGetAutomationRun)
+		mcpGroup.GET("/sessions/:id/bot/automations", s.botHandler.MCPBotListAutomations)
+		mcpGroup.POST("/sessions/:id/bot/automations", s.botHandler.MCPBotCreateAutomation)
+		mcpGroup.GET("/sessions/:id/bot/automations/:automationId", s.botHandler.MCPBotGetAutomation)
+		mcpGroup.PATCH("/sessions/:id/bot/automations/:automationId", s.botHandler.MCPBotUpdateAutomation)
+		mcpGroup.DELETE("/sessions/:id/bot/automations/:automationId", s.botHandler.MCPBotDeleteAutomation)
+		mcpGroup.POST("/sessions/:id/bot/automations/:automationId/enable", s.botHandler.MCPBotEnableAutomation)
+		mcpGroup.POST("/sessions/:id/bot/automations/:automationId/disable", s.botHandler.MCPBotDisableAutomation)
+		mcpGroup.POST("/sessions/:id/bot/automations/:automationId/trigger", s.botHandler.MCPBotTriggerAutomation)
+		mcpGroup.GET("/sessions/:id/bot/automations/:automationId/runs", s.botHandler.MCPBotListAutomationRuns)
+		mcpGroup.GET("/sessions/:id/bot/automations/:automationId/runs/:runId", s.botHandler.MCPBotGetAutomationRun)
 
-		mcpGroup.GET("/workspaces/:id/bot/skills", s.botHandler.MCPBotListSkills)
-		mcpGroup.POST("/workspaces/:id/bot/skills", s.botHandler.MCPBotCreateSkill)
-		mcpGroup.GET("/workspaces/:id/bot/skills/:skillId", s.botHandler.MCPBotGetSkill)
-		mcpGroup.PATCH("/workspaces/:id/bot/skills/:skillId", s.botHandler.MCPBotUpdateSkill)
-		mcpGroup.POST("/workspaces/:id/bot/skills/:skillId/validate", s.botHandler.MCPBotValidateSkill)
-		mcpGroup.POST("/workspaces/:id/bot/skills/:skillId/test", s.botHandler.MCPBotTestSkill)
-		mcpGroup.POST("/workspaces/:id/bot/skills/:skillId/enable", s.botHandler.MCPBotEnableSkill)
-		mcpGroup.POST("/workspaces/:id/bot/skills/:skillId/disable", s.botHandler.MCPBotDisableSkill)
-		mcpGroup.GET("/workspaces/:id/bot/skills/:skillId/versions", s.botHandler.MCPBotListSkillVersions)
-		mcpGroup.POST("/workspaces/:id/bot/skills/:skillId/rollback", s.botHandler.MCPBotRollbackSkill)
+		mcpGroup.GET("/sessions/:id/bot/skills", s.botHandler.MCPBotListSkills)
+		mcpGroup.POST("/sessions/:id/bot/skills", s.botHandler.MCPBotCreateSkill)
+		mcpGroup.GET("/sessions/:id/bot/skills/:skillId", s.botHandler.MCPBotGetSkill)
+		mcpGroup.PATCH("/sessions/:id/bot/skills/:skillId", s.botHandler.MCPBotUpdateSkill)
+		mcpGroup.POST("/sessions/:id/bot/skills/:skillId/validate", s.botHandler.MCPBotValidateSkill)
+		mcpGroup.POST("/sessions/:id/bot/skills/:skillId/test", s.botHandler.MCPBotTestSkill)
+		mcpGroup.POST("/sessions/:id/bot/skills/:skillId/enable", s.botHandler.MCPBotEnableSkill)
+		mcpGroup.POST("/sessions/:id/bot/skills/:skillId/disable", s.botHandler.MCPBotDisableSkill)
+		mcpGroup.GET("/sessions/:id/bot/skills/:skillId/versions", s.botHandler.MCPBotListSkillVersions)
+		mcpGroup.POST("/sessions/:id/bot/skills/:skillId/rollback", s.botHandler.MCPBotRollbackSkill)
 
-		mcpGroup.GET("/workspaces/:id/bot/connectors", s.botHandler.MCPBotListConnectors)
-		mcpGroup.POST("/workspaces/:id/bot/connectors", s.botHandler.MCPBotCreateConnector)
-		mcpGroup.GET("/workspaces/:id/bot/connectors/:connectorId", s.botHandler.MCPBotGetConnector)
-		mcpGroup.PATCH("/workspaces/:id/bot/connectors/:connectorId", s.botHandler.MCPBotUpdateConnector)
-		mcpGroup.DELETE("/workspaces/:id/bot/connectors/:connectorId", s.botHandler.MCPBotDeleteConnector)
-		mcpGroup.POST("/workspaces/:id/bot/connectors/:connectorId/enable", s.botHandler.MCPBotEnableConnector)
-		mcpGroup.POST("/workspaces/:id/bot/connectors/:connectorId/disable", s.botHandler.MCPBotDisableConnector)
+		mcpGroup.GET("/sessions/:id/bot/connectors", s.botHandler.MCPBotListConnectors)
+		mcpGroup.POST("/sessions/:id/bot/connectors", s.botHandler.MCPBotCreateConnector)
+		mcpGroup.GET("/sessions/:id/bot/connectors/:connectorId", s.botHandler.MCPBotGetConnector)
+		mcpGroup.PATCH("/sessions/:id/bot/connectors/:connectorId", s.botHandler.MCPBotUpdateConnector)
+		mcpGroup.DELETE("/sessions/:id/bot/connectors/:connectorId", s.botHandler.MCPBotDeleteConnector)
+		mcpGroup.POST("/sessions/:id/bot/connectors/:connectorId/enable", s.botHandler.MCPBotEnableConnector)
+		mcpGroup.POST("/sessions/:id/bot/connectors/:connectorId/disable", s.botHandler.MCPBotDisableConnector)
 
-		mcpGroup.GET("/workspaces/:id/bot/memories/:memoryId", s.botHandler.MCPBotGetMemory)
-		mcpGroup.DELETE("/workspaces/:id/bot/memories/:memoryId", s.botHandler.MCPBotDeleteMemory)
-		mcpGroup.GET("/workspaces/:id/bot/memories/:memoryId/chain", s.botHandler.MCPBotMemoryChain)
-		mcpGroup.POST("/workspaces/:id/bot/memory-retrieve", s.botHandler.MCPBotRetrieveMemories)
-		mcpGroup.POST("/workspaces/:id/bot/memory-expire", s.botHandler.MCPBotExpireMemories)
-		mcpGroup.POST("/workspaces/:id/bot/memory-upkeep/run", s.botHandler.MCPBotRunMemoryUpkeep)
-		mcpGroup.GET("/workspaces/:id/bot/memory-versions", s.botHandler.MCPBotListMemoryVersions)
-		mcpGroup.GET("/workspaces/:id/bot/memory-versions/:versionId", s.botHandler.MCPBotGetMemoryVersion)
-		mcpGroup.GET("/workspaces/:id/bot/memory-versions/:versionId/diff", s.botHandler.MCPBotDiffMemoryVersion)
-		mcpGroup.POST("/workspaces/:id/bot/memory-versions/:versionId/undo", s.botHandler.MCPBotUndoMemoryVersion)
-		mcpGroup.GET("/workspaces/:id/team/blackboard", s.teamHandler.ListBlackboard)
-		mcpGroup.POST("/workspaces/:id/team/blackboard", s.teamHandler.WriteBlackboard)
-		mcpGroup.GET("/workspaces/:id/project-id", s.memoryHandler.GetWorkspaceProjectID)
+		mcpGroup.GET("/sessions/:id/bot/memories/:memoryId", s.botHandler.MCPBotGetMemory)
+		mcpGroup.DELETE("/sessions/:id/bot/memories/:memoryId", s.botHandler.MCPBotDeleteMemory)
+		mcpGroup.GET("/sessions/:id/bot/memories/:memoryId/chain", s.botHandler.MCPBotMemoryChain)
+		mcpGroup.POST("/sessions/:id/bot/memory-retrieve", s.botHandler.MCPBotRetrieveMemories)
+		mcpGroup.POST("/sessions/:id/bot/memory-expire", s.botHandler.MCPBotExpireMemories)
+		mcpGroup.POST("/sessions/:id/bot/memory-upkeep/run", s.botHandler.MCPBotRunMemoryUpkeep)
+		mcpGroup.GET("/sessions/:id/bot/memory-versions", s.botHandler.MCPBotListMemoryVersions)
+		mcpGroup.GET("/sessions/:id/bot/memory-versions/:versionId", s.botHandler.MCPBotGetMemoryVersion)
+		mcpGroup.GET("/sessions/:id/bot/memory-versions/:versionId/diff", s.botHandler.MCPBotDiffMemoryVersion)
+		mcpGroup.POST("/sessions/:id/bot/memory-versions/:versionId/undo", s.botHandler.MCPBotUndoMemoryVersion)
+		mcpGroup.GET("/sessions/:id/team/blackboard", s.teamHandler.ListBlackboard)
+		mcpGroup.POST("/sessions/:id/team/blackboard", s.teamHandler.WriteBlackboard)
+		mcpGroup.GET("/sessions/:id/project-id", s.memoryHandler.GetWorkspaceProjectID)
 
 		// White-box memory (owner derived from the workspace).
-		mcpGroup.GET("/workspaces/:id/memory", s.memoryHandler.MCPList)
-		mcpGroup.POST("/workspaces/:id/memory/generate", s.memoryHandler.MCPGenerate)
-		mcpGroup.POST("/workspaces/:id/memory/extract", s.memoryHandler.MCPExtract)
-		mcpGroup.POST("/workspaces/:id/memory/consolidate", s.memoryHandler.MCPConsolidate)
+		mcpGroup.GET("/sessions/:id/memory", s.memoryHandler.MCPList)
+		mcpGroup.POST("/sessions/:id/memory/generate", s.memoryHandler.MCPGenerate)
+		mcpGroup.POST("/sessions/:id/memory/extract", s.memoryHandler.MCPExtract)
+		mcpGroup.POST("/sessions/:id/memory/consolidate", s.memoryHandler.MCPConsolidate)
 		// Reversible memory mutation (soft-delete + versioned): lets an agent tidy
 		// its owner's memory library (update / archive / restore).
-		mcpGroup.POST("/workspaces/:id/memory/update", s.memoryHandler.MCPUpdateMemory)
-		mcpGroup.POST("/workspaces/:id/memory/delete", s.memoryHandler.MCPDeleteMemory)
-		mcpGroup.POST("/workspaces/:id/memory/restore", s.memoryHandler.MCPRestoreMemory)
+		mcpGroup.POST("/sessions/:id/memory/update", s.memoryHandler.MCPUpdateMemory)
+		mcpGroup.POST("/sessions/:id/memory/delete", s.memoryHandler.MCPDeleteMemory)
+		mcpGroup.POST("/sessions/:id/memory/restore", s.memoryHandler.MCPRestoreMemory)
 
 		// Knowledge base (KB base3): owner-scoped + project-bound FTS search.
 		// kb_list discovers the KBs a workspace can see; kb_search runs keyword
 		// retrieval across them. Owner + project derived from the workspace token.
-		mcpGroup.GET("/workspaces/:id/kb/list", s.kbHandler.MCPList)
-		mcpGroup.GET("/workspaces/:id/kb/search", s.kbHandler.MCPSearch)
+		mcpGroup.GET("/sessions/:id/kb/list", s.kbHandler.MCPList)
+		mcpGroup.GET("/sessions/:id/kb/search", s.kbHandler.MCPSearch)
 
 		// Harness gate — gate-check / checks / pre-commit (gate system, kept)
-		mcpGroup.POST("/workspaces/:id/harness/gate-check", s.harnessHandler.RunGateCheck)
-		mcpGroup.GET("/workspaces/:id/harness/checks", s.harnessHandler.ListChecks)
-		mcpGroup.POST("/workspaces/:id/harness/pre-commit-check", s.harnessHandler.PreCommitCheck)
+		mcpGroup.POST("/sessions/:id/harness/gate-check", s.harnessHandler.RunGateCheck)
+		mcpGroup.GET("/sessions/:id/harness/checks", s.harnessHandler.ListChecks)
+		mcpGroup.POST("/sessions/:id/harness/pre-commit-check", s.harnessHandler.PreCommitCheck)
 
 		// Managed tasks — the agent posts here (via the create_managed_task tool)
 		// to provision a recurring task in one call: backing issue + no-repo
@@ -420,8 +353,8 @@ func (s *Server) setupRoutes() {
 
 		// Cross-workspace agent messaging (same project). The sender is derived
 		// from the MCP bearer token (mcp_workspace_id), never from the body.
-		mcpGroup.GET("/peer-workspaces", s.workspaceMessageHandler.ListPeers)
-		mcpGroup.POST("/workspace-messages/send", s.workspaceMessageHandler.SendMessage)
+		mcpGroup.GET("/peer-sessions", s.sessionMessageHandler.ListPeers)
+		mcpGroup.POST("/session-messages/send", s.sessionMessageHandler.SendMessage)
 
 		// Permission prompt — niuniu-mcp shim posts here for every Claude CLI
 		// tool call gated by --permission-prompt-tool. Blocks until the user
@@ -436,12 +369,6 @@ func (s *Server) setupRoutes() {
 
 		// External credentials — MCP tools need provider connectivity status.
 		mcpGroup.GET("/external-credentials", s.extCredHandler.List)
-
-		// External-source bindings (read-only for AI). Lets list_external_sources
-		// discover which GitHub repo / TAPD workspace / Jira project this
-		// niuniu project maps to, so the agent can route call_external_api
-		// to the right provider + source_key.
-		mcpGroup.GET("/projects/:id/external-sources", s.extSourceHandler.List)
 
 		// Retired project-scoped IM Bot MCP tools (IM convergence task #28): these
 		// endpoints now fail closed with migration guidance toward the Bot-first
@@ -460,29 +387,6 @@ func (s *Server) setupRoutes() {
 		mcpGroup.GET("/projects/:id/imbot/pending-chats", s.imbotHandler.MCPProjectIMDeprecated)
 		mcpGroup.POST("/projects/:id/imbot/chats/:chatid/approve", s.imbotHandler.MCPProjectIMDeprecated)
 		mcpGroup.GET("/projects/:id/imbot/channels/:cid/status", s.imbotHandler.MCPProjectIMDeprecated)
-
-		// Intake + Completion MCP tunnels (design §6.9). Project-scoped routes
-		// share the :id wildcard with the imbot block above; decision routes are
-		// addressed by id alone and resolve their project before authorizing.
-		mcpGroup.GET("/projects/:id/intake/settings", s.intakeHandler.MCPGetSettings)
-		mcpGroup.POST("/projects/:id/intake/mode", s.intakeHandler.MCPSetMode)
-		mcpGroup.GET("/projects/:id/intake/decisions/pending", s.intakeHandler.MCPListPending)
-		mcpGroup.POST("/decisions/:did/accept", s.intakeHandler.MCPAcceptDecision)
-		mcpGroup.POST("/decisions/:did/ignore", s.intakeHandler.MCPIgnoreDecision)
-		// Intake binding management (design §10.3). Same handlers as the
-		// authenticated project API, so status codes and error bodies are
-		// identical for the UI and the agent.
-		mcpGroup.GET("/projects/:id/intake/sources", s.intakeHandler.ListSources)
-		mcpGroup.POST("/projects/:id/intake/sources", s.intakeHandler.CreateSource)
-		mcpGroup.POST("/projects/:id/intake/sources/:sid/test", s.intakeHandler.TestSource)
-		mcpGroup.POST("/projects/:id/intake/sources/:sid/rotate", s.intakeHandler.RotateSource)
-		mcpGroup.POST("/projects/:id/intake/sources/:sid/poll", s.intakeHandler.PollSource)
-		mcpGroup.DELETE("/projects/:id/intake/sources/:sid", s.intakeHandler.DeleteSource)
-		mcpGroup.PUT("/projects/:id/completion/settings", s.completionHandler.MCPSetPolicy)
-		mcpGroup.GET("/projects/:id/completion/profiles", s.completionHandler.MCPListProfiles)
-		mcpGroup.POST("/projects/:id/completion/profiles", s.completionHandler.MCPUpsertProfile)
-		mcpGroup.PUT("/issues/:id/completion-profile", s.completionHandler.MCPSetIssueProfile)
-		mcpGroup.GET("/issues/:id/brief", s.taskBriefHandler.GetBrief)
 
 		// External API proxy — universal MCP tool for AI-driven external
 		// API calls. Replaces all old L4 work-item MCP tools.
@@ -634,7 +538,6 @@ func (s *Server) setupRoutes() {
 
 		// "需要我处理的" view (spec §19): issues in a terminal needs-human exec_status
 		// (blocked-needs-human / waiting-user-input / abandoned) across accessible owners.
-		me.GET("/attention-issues", s.kanbanHandler.ListAttentionIssues)
 
 		// External provider credentials. Personal credentials are caller-scoped;
 		// org-owned credentials are managed by org admins (?owner_type=org for
@@ -822,7 +725,6 @@ func (s *Server) setupRoutes() {
 	api.PUT("/config", s.configHandler.Update)
 
 	// Global task-suggestion queue count: the SPA hides the nav entry when 0.
-	api.GET("/intake/pending-count", s.intakeHandler.PendingCount)
 
 	// Bot routes (design 2026-12-23 section 12): owner-scoped Bot CRUD,
 	// project associations, and base task/run endpoints.
@@ -867,24 +769,25 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/bindings/:bindingId/observe-config", s.botHandler.GetBindingObserveConfig)
 		bots.PUT("/:id/bindings/:bindingId/observe-config", s.botHandler.SetBindingObserveConfig)
 		bots.GET("/:id/observe/messages", s.botHandler.ListObserveMessages)
-		bots.GET("/:id/tasks", s.botHandler.ListTasks)
-		bots.POST("/:id/tasks", s.botHandler.CreateTask)
-		bots.POST("/:id/tasks/:taskId/start", s.botHandler.StartTask)
-		bots.POST("/:id/tasks/:taskId/stop", s.botHandler.StopTask)
-		bots.POST("/:id/tasks/:taskId/dependencies", s.botHandler.UpdateTaskDependencies)
-		bots.POST("/:id/tasks/:taskId/cancel-subtree", s.botHandler.CancelTaskSubtree)
-		bots.POST("/:id/tasks/:taskId/retry", s.botHandler.RetryTask)
-		bots.GET("/:id/task-plan", s.botHandler.GetTaskPlan)
-		bots.GET("/:id/tasks/:taskId/messages", s.botHandler.ListTaskMessages)
-		bots.POST("/:id/tasks/:taskId/messages", s.botHandler.PostTaskMessage)
-		bots.GET("/:id/tasks/:taskId", s.botHandler.GetTask)
-		bots.PATCH("/:id/tasks/:taskId", s.botHandler.UpdateTask)
-		bots.DELETE("/:id/tasks/:taskId", s.botHandler.DeleteTask)
-		bots.PUT("/:id/tasks/:taskId/workspace", s.botHandler.SetTaskWorkspace)
-		bots.POST("/:id/tasks/:taskId/archive", s.botHandler.ArchiveTask)
-		bots.POST("/:id/tasks/:taskId/restore", s.botHandler.RestoreTask)
-		bots.GET("/:id/tasks/:taskId/runs", s.botHandler.ListTaskRuns)
-		bots.POST("/:id/tasks/:taskId/runs", s.botHandler.CreateTaskRun)
+		bots.GET("/:id/main", s.botHandler.GetMain)
+		bots.GET("/:id/sessions", s.sessionHandler.ListByBot)
+		bots.POST("/:id/sessions", s.botHandler.CreateTask)
+		bots.GET("/:id/plan", s.botHandler.GetTaskPlan)
+		bots.GET("/:id/sessions/:sessionId", s.botHandler.GetTask)
+		bots.PATCH("/:id/sessions/:sessionId", s.botHandler.UpdateTask)
+		bots.DELETE("/:id/sessions/:sessionId", s.botHandler.DeleteTask)
+		bots.POST("/:id/sessions/:sessionId/start", s.botHandler.StartTask)
+		bots.POST("/:id/sessions/:sessionId/stop", s.botHandler.StopTask)
+		bots.POST("/:id/sessions/:sessionId/dependencies", s.botHandler.UpdateTaskDependencies)
+		bots.POST("/:id/sessions/:sessionId/cancel-subtree", s.botHandler.CancelTaskSubtree)
+		bots.POST("/:id/sessions/:sessionId/retry", s.botHandler.RetryTask)
+		bots.POST("/:id/sessions/:sessionId/archive", s.botHandler.ArchiveTask)
+		bots.POST("/:id/sessions/:sessionId/restore", s.botHandler.RestoreTask)
+		bots.GET("/:id/sessions/:sessionId/messages", s.botHandler.ListTaskMessages)
+		bots.POST("/:id/sessions/:sessionId/messages", s.botHandler.PostTaskMessage)
+		bots.GET("/:id/sessions/:sessionId/runs", s.botHandler.ListTaskRuns)
+		bots.POST("/:id/sessions/:sessionId/runs", s.botHandler.CreateTaskRun)
+		bots.PUT("/:id/sessions/:sessionId/workspace", s.botHandler.SetTaskWorkspace)
 		bots.GET("/:id/runs", s.botHandler.ListRuns)
 		bots.POST("/:id/runs", s.botHandler.CreateRun)
 		bots.GET("/:id/runs/:runId", s.botHandler.GetRun)
@@ -1034,11 +937,8 @@ func (s *Server) setupRoutes() {
 		projects.PUT("/:id/default-cli-type", s.projectHandler.UpdateDefaultCliType)
 		projects.PUT("/:id/env-provider", s.projectHandler.UpdateEnvProvider)
 
-		// Column routes under project
-		projects.GET("/:id/columns", s.kanbanHandler.ListColumns)
-		projects.POST("/:id/columns", s.kanbanHandler.CreateColumn)
-		projects.GET("/:id/issues", s.kanbanHandler.ListIssuesByProject)
-		projects.GET("/:id/bot-tasks", s.botHandler.ListProjectTasks)
+		// Unified Session list grouped by Bot (plus a no-Bot group).
+		projects.GET("/:id/sessions", s.sessionHandler.ListByProject)
 
 		// Save this project (its columns + default scenes) as a reusable
 		// blueprint / template. List + delete live at the top-level
@@ -1051,30 +951,12 @@ func (s *Server) setupRoutes() {
 		projects.DELETE("/:id/repositories/:repoID", s.projectHandler.RemoveRepository)
 		projects.PATCH("/:id/repositories/:repoID", s.projectHandler.UpdateRepository)
 
-		// Labels (Task 10): project-scoped CRUD. Update/Delete are admin-gated
-		// inside the service.
-		projects.GET("/:id/labels", s.labelHandler.List)
-		projects.POST("/:id/labels", s.labelHandler.Create)
-		projects.PATCH("/:id/labels/:label_id", s.labelHandler.Update)
-		projects.DELETE("/:id/labels/:label_id", s.labelHandler.Delete)
-
-		// Assignable users (Task 11): owner-resolved member list for the
-		// issue-detail assignee picker.
-		projects.GET("/:id/assignable-users", s.projectHandler.ListAssignableUsers)
-
 		// Project-level role (project admin) management — team edition only.
 		// Granting requires org admin; on a personal project the service rejects
 		// the mutation (no delegation outside an org).
 		projects.GET("/:id/members", s.approvalHandler.ListProjectMembers)
 		projects.POST("/:id/members", s.approvalHandler.GrantProjectMember)
 		projects.DELETE("/:id/members/:user_id", s.approvalHandler.RevokeProjectMember)
-
-		// External-source bindings (project ↔ GitHub repo / TAPD workspace / Jira).
-		// Browse / import are no longer exposed — AI handles those through MCP
-		// external-proxy after reading the binding here.
-		projects.GET("/:id/external-sources", s.extSourceHandler.List)
-		projects.POST("/:id/external-sources", s.extSourceHandler.Add)
-		projects.DELETE("/:id/external-sources/:sid", s.extSourceHandler.Delete)
 
 		// Project-scoped data-source (dataconn) association: bind/unbind the
 		// caller's data sources to this project so the project's agents see them.
@@ -1124,158 +1006,17 @@ func (s *Server) setupRoutes() {
 		projects.GET("/:id/floor", s.projectFloorHandler.GetFloor)
 		projects.PUT("/:id/floor", s.projectFloorHandler.SetFloor)
 
-		// Intake (任务来源) — design §6.9. Settings are per (project, source);
-		// decisions are the dry-run calibration queue.
-		projects.GET("/:id/intake/settings", s.intakeHandler.GetSettings)
-		projects.PUT("/:id/intake/settings", s.intakeHandler.PutSettings)
-		projects.PUT("/:id/intake/pause", s.intakeHandler.SetPause)
-		projects.GET("/:id/intake/calibration", s.intakeHandler.GetCalibration)
-		projects.GET("/:id/intake/rules", s.intakeHandler.ListRules)
-		projects.POST("/:id/intake/rules", s.intakeHandler.CreateRule)
-		projects.PUT("/:id/intake/rules/:rid", s.intakeHandler.UpdateRule)
-		projects.DELETE("/:id/intake/rules/:rid", s.intakeHandler.DeleteRule)
-		projects.GET("/:id/intake/policy-versions", s.intakeHandler.ListPolicyVersions)
-		// GitHub Source (个人版轮询, design §6.10): bound repos + event types.
-		projects.GET("/:id/intake/github", s.intakeHandler.GetGitHubConfig)
-		projects.PUT("/:id/intake/github", s.intakeHandler.PutGitHubConfig)
-		// Intake binding management (design §10.1): list/create/rotate/test/poll/
-		// delete for the ci/email/webhook kinds. The plaintext secret is only ever
-		// delivered through a one-time link, never in these responses.
-		projects.GET("/:id/intake/sources", s.intakeHandler.ListSources)
-		projects.POST("/:id/intake/sources", s.intakeHandler.CreateSource)
-		projects.POST("/:id/intake/sources/:sid/rotate", s.intakeHandler.RotateSource)
-		projects.POST("/:id/intake/sources/:sid/test", s.intakeHandler.TestSource)
-		projects.POST("/:id/intake/sources/:sid/poll", s.intakeHandler.PollSource)
-		projects.DELETE("/:id/intake/sources/:sid", s.intakeHandler.DeleteSource)
-		// Legacy alias kept for older clients; delegates to the same service.
-		projects.GET("/:id/intake/webhook", s.intakeHandler.ListWebhookBindings)
-		projects.POST("/:id/intake/webhook", s.intakeHandler.CreateWebhookBinding)
-		projects.DELETE("/:id/intake/webhook/:bid", s.intakeHandler.DeleteWebhookBinding)
-		projects.GET("/:id/intake/decisions", s.intakeHandler.ListDecisions)
-		projects.PATCH("/:id/intake/decisions/:did", s.intakeHandler.UpdateDecisionBrief)
-		projects.DELETE("/:id/intake/decisions/:did", s.intakeHandler.DeleteDecision)
-		projects.POST("/:id/intake/decisions/:did/accept", s.intakeHandler.AcceptDecision)
-		projects.POST("/:id/intake/decisions/:did/ignore", s.intakeHandler.IgnoreDecision)
-		// One CLI subprocess per call: same per-user budget as the issue route.
-		projects.POST("/:id/intake/decisions/:did/suggest-goal-condition",
-			auth.RateLimitUserMiddleware(0.1, 3),
-			s.intakeHandler.SuggestGoalCondition)
-
-		// Mission control — two independent metric panels over the same
-		// capabilities, plus the global intake pause switch (design §6.6 /
-		// §6.7.8). Cross-project, scoped to the caller's accessible projects.
-		api.GET("/mission-control", s.missionControlHandler.Get)
-		api.PUT("/mission-control/pause", s.missionControlHandler.SetPause)
-
-		// Completion (自动完成) — project default + named profiles. Independent of
-		// Intake: changing one never affects the other (§6.5).
-		projects.GET("/:id/completion/settings", s.completionHandler.GetSettings)
-		projects.PUT("/:id/completion/settings", s.completionHandler.PutSettings)
-		projects.GET("/:id/completion/profiles", s.completionHandler.ListProfiles)
-		projects.POST("/:id/completion/profiles", s.completionHandler.CreateProfile)
-		projects.PATCH("/:id/completion/profiles/:pid", s.completionHandler.UpdateProfile)
-		projects.DELETE("/:id/completion/profiles/:pid", s.completionHandler.DeleteProfile)
-
-	}
-
-	// Lifecycle groups (registered before /columns group to avoid /:id conflict)
-	api.GET("/columns/lifecycle-groups", s.kanbanHandler.ListLifecycleGroups)
-
-	// Column routes
-	columns := api.Group("/columns")
-	{
-		columns.GET("/:id/issues", s.kanbanHandler.ListIssues)
-		columns.POST("/:id/issues", s.kanbanHandler.CreateIssue)
-		columns.PUT("/:id", s.kanbanHandler.UpdateColumn)
-		columns.PUT("/:id/position", s.kanbanHandler.UpdateColumnPosition)
-		columns.DELETE("/:id", s.kanbanHandler.DeleteColumn)
-		columns.PUT("/:id/lifecycle-mapping", s.kanbanHandler.UpdateColumnLifecycleMapping)
-		columns.PUT("/:id/extension", s.kanbanHandler.UpdateColumnExtension)
-		columns.GET("/:id/gate-specs", s.kanbanHandler.ListColumnGateSpecs)
-		columns.PUT("/:id/gate-specs", s.kanbanHandler.ReplaceColumnGateSpecs)
-	}
-
-	// Issue routes
-	issues := api.Group("/issues")
-	{
-		issues.GET("/:id", s.kanbanHandler.GetIssue)
-		issues.PUT("/:id", s.kanbanHandler.UpdateIssue)
-		// PATCH is the documented shape for the completion_profile_id extension
-		// (design §6.9); PUT stays for existing callers.
-		issues.PATCH("/:id", s.kanbanHandler.UpdateIssue)
-		// Task Brief: current version + full history (null brief = not from Intake).
-		// PUT appends a version; acceptance rows and goal_condition refresh with it.
-		issues.GET("/:id/brief", s.taskBriefHandler.GetBrief)
-		issues.PUT("/:id/brief", s.taskBriefHandler.PutBrief)
-		issues.PUT("/:id/move", s.kanbanHandler.MoveIssue)
-		issues.PUT("/:id/lifecycle", s.kanbanHandler.UpdateIssueLifecycle)
-		// Executable Epic: set parent/issue_type/exec_wave/exec_status.
-		issues.PUT("/:id/exec-fields", s.kanbanHandler.SetIssueExecFields)
-		// Executable Epic: read derived progress (done/total/exec_status). The mode-A
-		// wave-engine execute/pause/resume routes were retired with that engine; an
-		// epic is now driven by its orchestration agent (workspace on the epic issue).
-		issues.GET("/:id/epic-progress", s.epicExecHandler.GetEpicProgress)
-		// Executable Epic mode B: dispatch a workspace for an issue.
-		issues.POST("/:id/start-workspace", s.epicExecHandler.StartWorkspace)
-		// AI-suggest goal_condition: spawns `claude -p`, per-user rate-limited
-		// (6 req/min, burst 3) to bound subprocess cost on the abuse model
-		// described in 2026-05-14-issue-goal-condition-ai-suggest-design.md.
-		issues.POST("/:id/suggest-goal-condition",
-			auth.RateLimitUserMiddleware(0.1, 3),
-			s.kanbanHandler.SuggestGoalCondition)
-		issues.DELETE("/:id", s.kanbanHandler.DeleteIssue)
-		issues.POST("/:id/workspace", s.workspaceHandler.CreateForIssue)
-		issues.GET("/:id/workspace", s.workspaceHandler.GetByIssue)
-		issues.GET("/:id/checklists", s.issueChecklistHandler.List)
-		issues.POST("/:id/checklists", s.issueChecklistHandler.Create)
-		issues.GET("/:id/comments", s.issueCommentHandler.List)
-		issues.POST("/:id/comments", s.issueCommentHandler.Create)
-		// Review 闭环 (#623): human reviewer marks 需修改 → bounce back to implement
-		// lane with the two-layer review context injected into the agent's continuation.
-		issues.POST("/:id/request-changes", s.epicExecHandler.RequestChanges)
-		// Approval — the positive review conclusion (#683 wave 1).
-		issues.POST("/:id/approve-review", s.epicExecHandler.ApproveReview)
-		issues.GET("/:id/timeline", s.issueTimelineHandler.GetTimeline)
-		// Per-issue execution timeline (spec §23.7): advance / gate / ask_user /
-		// terminal / intervention / cost events + cumulative cost.
-		issues.GET("/:id/exec-timeline", s.issueTimelineHandler.GetExecTimeline)
-
-		// Subresource setters (Task 12): replace the full assignees / labels set.
-		issues.PUT("/:id/assignees", s.issueHandler.SetAssignees)
-		issues.PUT("/:id/labels", s.issueHandler.SetLabels)
-
-		// Batch issue mutations (kanban bulk-actions toolbar + MCP #249).
-		// Each handler authorizes per-id via Authz.CanAccessIssue and
-		// returns {succeeded, skipped:[{id,reason}]} (HTTP 200 always).
-		issues.POST("/batch/move", s.kanbanHandler.BatchMoveIssues)
-		issues.POST("/batch/priority", s.kanbanHandler.BatchUpdatePriority)
-		issues.POST("/batch/delete", s.kanbanHandler.BatchDeleteIssues)
-		issues.POST("/batch/labels", s.labelHandler.BatchSetIssueLabels)
-
-	}
-
-	checklists := api.Group("/checklists")
-	{
-		checklists.PUT("/:checklistId", s.issueChecklistHandler.Update)
-		checklists.PUT("/:checklistId/position", s.issueChecklistHandler.UpdatePosition)
-		checklists.DELETE("/:checklistId", s.issueChecklistHandler.Delete)
-	}
-
-	issueComments := api.Group("/issue-comments")
-	{
-		issueComments.PUT("/:commentId", s.issueCommentHandler.Update)
-		issueComments.DELETE("/:commentId", s.issueCommentHandler.Delete)
 	}
 
 	// Workspace routes
-	workspaces := api.Group("/workspaces")
+	workspaces := api.Group("/sessions")
 	{
 		// Per-workspace MCP config endpoints (Phase 2)
-		workspaces.POST("/mcp/detect", s.workspaceMCPHandler.Detect)
-		workspaces.GET("/:id/mcp", s.workspaceMCPHandler.Get)
-		workspaces.PUT("/:id/mcp", s.workspaceMCPHandler.Put)
-		workspaces.PUT("/:id/mcp/strict", s.workspaceMCPHandler.PutStrict)
-		workspaces.POST("/:id/mcp/redetect", s.workspaceMCPHandler.Redetect)
+		workspaces.POST("/mcp/detect", s.sessionMCPHandler.Detect)
+		workspaces.GET("/:id/mcp", s.sessionMCPHandler.Get)
+		workspaces.PUT("/:id/mcp", s.sessionMCPHandler.Put)
+		workspaces.PUT("/:id/mcp/strict", s.sessionMCPHandler.PutStrict)
+		workspaces.POST("/:id/mcp/redetect", s.sessionMCPHandler.Redetect)
 
 		// Per-workspace quick actions: caller's personal/org actions plus the
 		// scene-provided group parsed live from the projection (not persisted).
@@ -1290,43 +1031,40 @@ func (s *Server) setupRoutes() {
 		workspaces.DELETE("/:id/checkpoints/:step", s.checkpointHandler.DeleteForWorkspace)
 
 		// 视频创作 P3 (plan §4.2): video-project thin API — aggregate read of
-		// <ws>/video-project/, revision-guarded product saves, change requests,
-		// and dispatch back to the owning/child issue.
+		// <ws>/video-project/, revision-guarded product saves and change requests.
 		workspaces.GET("/:id/video-project", s.videoProjectHandler.Get)
 		workspaces.PUT("/:id/video-project/products/:key", s.videoProjectHandler.PutProduct)
 		workspaces.POST("/:id/video-project/changes", s.videoProjectHandler.CreateChange)
-		workspaces.POST("/:id/video-project/changes/:changeId/dispatch", s.videoProjectHandler.DispatchChange)
 
-		workspaces.GET("", s.workspaceHandler.List)
+		workspaces.GET("", s.sessionHandler.List)
 		// Lazy git badges for the sidebar; literal segment before /:id.
-		workspaces.GET("/sidebar-git", s.workspaceHandler.SidebarGitStatus)
+		workspaces.GET("/sidebar-git", s.sessionHandler.SidebarGitStatus)
 		// Overview must come before /:id so the literal segment isn't shadowed.
-		workspaces.GET("/overview", s.workspaceHandler.Overview)
-		workspaces.GET("/overview/creators", s.workspaceHandler.OverviewCreators)
+		workspaces.GET("/overview", s.sessionHandler.Overview)
+		workspaces.GET("/overview/creators", s.sessionHandler.OverviewCreators)
 		// Per-user pinned workspace ids (literal segment, must precede /:id).
-		workspaces.GET("/pins", s.workspaceHandler.ListPins)
+		workspaces.GET("/pins", s.sessionHandler.ListPins)
 		// Literal segment must precede /:id so it is not shadowed.
-		workspaces.GET("/search", s.workspaceHandler.SearchContent)
-		workspaces.POST("", s.workspaceHandler.Create)
+		workspaces.GET("/search", s.sessionHandler.SearchContent)
+		workspaces.POST("", s.sessionHandler.Create)
 		// Literal segment must precede /:id so it is not shadowed.
-		workspaces.POST("/from-directory", s.workspaceHandler.CreateFromDirectory)
-		workspaces.GET("/available-issues", s.workspaceHandler.ListAvailableIssues)
-		workspaces.GET("/issue-defaults", s.workspaceHandler.GetIssueDefaults)
-		workspaces.GET("/project-defaults", s.workspaceHandler.GetProjectDefaults)
-		workspaces.GET("/archived", s.workspaceHandler.ListArchived)
-		workspaces.POST("/batch-delete", s.workspaceHandler.BatchDelete)
-		workspaces.GET("/:id", s.workspaceHandler.Get)
+		workspaces.POST("/from-directory", s.sessionHandler.CreateFromDirectory)
+		workspaces.GET("/project-defaults", s.sessionHandler.GetProjectDefaults)
+		workspaces.GET("/archived", s.sessionHandler.ListArchived)
+		workspaces.POST("/batch-delete", s.sessionHandler.BatchDelete)
+		workspaces.GET("/:id", s.sessionHandler.Get)
+		workspaces.PATCH("/:id", s.sessionHandler.Update)
 		workspaces.GET("/:id/token-usage", s.tokenUsageHandler.WorkspaceUsage)
-		workspaces.DELETE("/:id", s.workspaceHandler.Delete)
-		workspaces.GET("/:id/tree", s.workspaceHandler.GetTree)
+		workspaces.DELETE("/:id", s.sessionHandler.Delete)
+		workspaces.GET("/:id/tree", s.sessionHandler.GetTree)
 		// Drawer-style tree endpoints - order matters! /tree/main must come before /tree/worktrees/*
-		workspaces.GET("/:id/tree/main", s.workspaceHandler.GetMainTree)
-		workspaces.GET("/:id/tree/worktrees/*name", s.workspaceHandler.GetWorktreeTree)
-		workspaces.GET("/:id/tree/groups", s.workspaceHandler.ListWorktreeGroups)
+		workspaces.GET("/:id/tree/main", s.sessionHandler.GetMainTree)
+		workspaces.GET("/:id/tree/worktrees/*name", s.sessionHandler.GetWorktreeTree)
+		workspaces.GET("/:id/tree/groups", s.sessionHandler.ListWorktreeGroups)
 
 		// Repository management within workspace
-		workspaces.GET("/:id/repositories", s.workspaceHandler.ListRepositories)
-		workspaces.POST("/:id/repositories", s.workspaceHandler.AddRepository)
+		workspaces.GET("/:id/repositories", s.sessionHandler.ListRepositories)
+		workspaces.POST("/:id/repositories", s.sessionHandler.AddRepository)
 
 		// Knowledge-base mounting (KB as a first-class citizen): explicit
 		// per-workspace mounts materialized read-only into datasets/<name>.
@@ -1336,17 +1074,17 @@ func (s *Server) setupRoutes() {
 		workspaces.DELETE("/:id/kbs/:kbid", s.knowledgeBaseHandler.UnmountWorkspaceKB)
 
 		// Workspace settings
-		workspaces.PUT("/:id/name", s.workspaceHandler.UpdateName)
+		workspaces.PUT("/:id/name", s.sessionHandler.UpdateName)
 
 		// Per-user overview pin (置顶): toggle top-of-list placement.
-		workspaces.PUT("/:id/pin", s.workspaceHandler.Pin)
-		workspaces.DELETE("/:id/pin", s.workspaceHandler.Unpin)
+		workspaces.PUT("/:id/pin", s.sessionHandler.Pin)
+		workspaces.DELETE("/:id/pin", s.sessionHandler.Unpin)
 
 		// Environment variables
-		workspaces.GET("/:id/env", s.workspaceHandler.GetEnv)
-		workspaces.PUT("/:id/env", s.workspaceHandler.SetEnv)
+		workspaces.GET("/:id/env", s.sessionHandler.GetEnv)
+		workspaces.PUT("/:id/env", s.sessionHandler.SetEnv)
 		// Direct subscription-platform provider binding (issue #653 simplification)
-		workspaces.PUT("/:id/env-provider", s.workspaceHandler.SetEnvProvider)
+		workspaces.PUT("/:id/env-provider", s.sessionHandler.SetEnvProvider)
 
 		// Local-runner binding (Epic #526 子B): read state / save+trigger / unbind.
 		workspaces.GET("/:id/local-runner", s.localRunnerHandler.Get)
@@ -1391,10 +1129,10 @@ func (s *Server) setupRoutes() {
 			return s.licenseSvc.FeatureEnabled(f)
 		}, license.FeatureWorkspaceShare))
 		{
-			wsShares.POST("", s.workspaceShareHandler.Create)
-			wsShares.GET("", s.workspaceShareHandler.List)
-			wsShares.PATCH("/:shareId", s.workspaceShareHandler.Patch)
-			wsShares.DELETE("/:shareId", s.workspaceShareHandler.Revoke)
+			wsShares.POST("", s.sessionShareHandler.Create)
+			wsShares.GET("", s.sessionShareHandler.List)
+			wsShares.PATCH("/:shareId", s.sessionShareHandler.Patch)
+			wsShares.DELETE("/:shareId", s.sessionShareHandler.Revoke)
 		}
 
 		// Queue routes
@@ -1414,7 +1152,7 @@ func (s *Server) setupRoutes() {
 		workspaces.POST("/:id/schedules/:scheduleId/trigger", s.scheduleHandler.Trigger)
 
 		// Workspace tasks
-		workspaces.GET("/:id/workspace-tasks", s.workspaceTaskHandler.List)
+		workspaces.GET("/:id/workspace-tasks", s.sessionTaskHandler.List)
 
 		// Pinned chat messages — bookmarks rendered in the pin-message panel.
 		workspaces.GET("/:id/pinned-messages", s.pinnedMessageHandler.List)
@@ -1422,7 +1160,7 @@ func (s *Server) setupRoutes() {
 		workspaces.DELETE("/:id/pinned-messages/:pinId", s.pinnedMessageHandler.Delete)
 
 		// Changes summary
-		workspaces.GET("/:id/changes-summary", s.workspaceHandler.GetChangesSummary)
+		workspaces.GET("/:id/changes-summary", s.sessionHandler.GetChangesSummary)
 
 		// Project-ID lookup + session memory extraction (workspace-keyed).
 		workspaces.GET("/:id/project-id", s.memoryHandler.GetWorkspaceProjectID)
@@ -1430,24 +1168,40 @@ func (s *Server) setupRoutes() {
 		workspaces.GET("/:id/extract-learnings/status", s.memoryHandler.ExtractSessionStatus)
 
 		// Worktree commit history
-		workspaces.GET("/:id/worktrees/:name/commits", s.workspaceHandler.GetWorktreeCommits)
-		workspaces.GET("/:id/worktrees/:name/commits/:hash", s.workspaceHandler.GetWorktreeCommitDetail)
-		workspaces.GET("/:id/worktrees/:name/commits/:hash/diff", s.workspaceHandler.GetWorktreeCommitDiff)
+		workspaces.GET("/:id/worktrees/:name/commits", s.sessionHandler.GetWorktreeCommits)
+		workspaces.GET("/:id/worktrees/:name/commits/:hash", s.sessionHandler.GetWorktreeCommitDetail)
+		workspaces.GET("/:id/worktrees/:name/commits/:hash/diff", s.sessionHandler.GetWorktreeCommitDiff)
 
 		// Git operations on worktrees
-		workspaces.POST("/:id/worktrees/:name/commit", s.workspaceOpsHandler.Commit)
-		workspaces.POST("/:id/worktrees/:name/merge", s.workspaceOpsHandler.Merge)
-		workspaces.POST("/:id/worktrees/:name/push", s.workspaceOpsHandler.Push)
-		workspaces.POST("/:id/worktrees/:name/generate-commit-message", s.workspaceOpsHandler.GenerateCommitMessage)
-		workspaces.PUT("/:id/worktrees/:name/file", s.workspaceOpsHandler.WriteWorktreeFile)
+		workspaces.POST("/:id/worktrees/:name/commit", s.sessionOpsHandler.Commit)
+		workspaces.POST("/:id/worktrees/:name/merge", s.sessionOpsHandler.Merge)
+		workspaces.POST("/:id/worktrees/:name/push", s.sessionOpsHandler.Push)
+		workspaces.POST("/:id/worktrees/:name/generate-commit-message", s.sessionOpsHandler.GenerateCommitMessage)
+		workspaces.PUT("/:id/worktrees/:name/file", s.sessionOpsHandler.WriteWorktreeFile)
 
 		// Workspace completion
-		workspaces.POST("/:id/complete", s.workspaceOpsHandler.Complete)
-		workspaces.POST("/:id/mark-done", s.workspaceOpsHandler.MarkDone)
-		workspaces.POST("/:id/unmark-done", s.workspaceOpsHandler.UnmarkDone)
+		workspaces.POST("/:id/complete", s.sessionOpsHandler.Complete)
+		workspaces.POST("/:id/mark-done", s.sessionOpsHandler.MarkDone)
+		workspaces.POST("/:id/unmark-done", s.sessionOpsHandler.UnmarkDone)
 
 		// Workspace archive
-		workspaces.POST("/:id/archive", s.workspaceHandler.Archive)
+		workspaces.POST("/:id/archive", s.sessionHandler.Archive)
+		workspaces.POST("/:id/restore", s.sessionHandler.Restore)
+
+		// Session lifecycle (DAG / run / events) and goal_condition endpoints.
+		workspaces.GET("/:id/events", s.sessionHandler.ListEvents)
+		workspaces.GET("/:id/runs", s.sessionHandler.ListRuns)
+		workspaces.POST("/:id/start", s.sessionHandler.Start)
+		workspaces.POST("/:id/stop", s.sessionHandler.Stop)
+		workspaces.POST("/:id/retry", s.sessionHandler.Retry)
+		workspaces.POST("/:id/cancel-subtree", s.sessionHandler.CancelSubtree)
+		workspaces.POST("/:id/dependencies", s.sessionHandler.UpdateDependencies)
+		workspaces.GET("/:id/plan", s.sessionHandler.PlanStatus)
+		workspaces.GET("/:id/goal-condition", s.sessionHandler.GetGoalCondition)
+		workspaces.PUT("/:id/goal-condition", s.sessionHandler.SetGoalCondition)
+		workspaces.POST("/:id/suggest-goal-condition",
+			auth.RateLimitUserMiddleware(0.1, 3),
+			s.sessionHandler.SuggestGoalCondition)
 
 		// Repo-scoped git ops under workspace
 		workspaces.GET("/:id/repositories/:repo_id/git/branches", s.gitOpsHandler.GetBranches)
@@ -1456,7 +1210,7 @@ func (s *Server) setupRoutes() {
 		workspaces.GET("/:id/diff", s.reviewHandler.GetDiff)
 		workspaces.GET("/:id/repositories/:repo_id/diff", s.reviewHandler.GetRepoDiff)
 		workspaces.GET("/:id/comments", s.reviewHandler.ListComments)
-		workspaces.POST("/:id/comments", s.reviewHandler.CreateComment)
+		workspaces.POST("/:id/comments", s.reviewHandler.CreateSessionComment)
 
 		// Permission prompt — chat-side endpoints back the in-chat dialog.
 		workspaces.GET("/:id/permission-requests", s.permissionHandler.ListByWorkspace)
@@ -1600,7 +1354,7 @@ func (s *Server) setupRoutes() {
 	}
 
 	{
-		api.PUT("/workspaces/:id/codex-sandbox", apipkg.SetWorkspaceCodexSandbox(s.workspaceSvc, s.authzSvc))
+		api.PUT("/sessions/:id/codex-sandbox", apipkg.SetSessionCodexSandbox(s.sessionSvc, s.authzSvc))
 	}
 
 	// WebSocket routes — protected by auth (uses query param ?token= for WS/SSE)
@@ -1622,11 +1376,11 @@ func (s *Server) setupRoutes() {
 		// still owes enrollment keeps receiving the events that drive the
 		// enrollment page itself.
 		mfaEnrollRunGate := apipkg.MFAEnrollRunGate(mfaSetupBlocked)
-		ws.GET("/workspaces/:id/terminal", runGate, consentRunGate, mfaEnrollRunGate, s.agentHandler.Terminal)
+		ws.GET("/sessions/:id/terminal", runGate, consentRunGate, mfaEnrollRunGate, s.agentHandler.Terminal)
 		// Local-runner log stream (SPA consumer, read-only) + desktop reverse
 		// channel (run-class: gate on license + consent like other exec streams).
-		ws.GET("/workspaces/:id/local-runner/logs", s.localRunnerHandler.LogsStream)
-		ws.GET("/workspaces/:id/local-runner/runner", runGate, consentRunGate, mfaEnrollRunGate, s.localRunnerHandler.RunnerChannel)
+		ws.GET("/sessions/:id/local-runner/logs", s.localRunnerHandler.LogsStream)
+		ws.GET("/sessions/:id/local-runner/runner", runGate, consentRunGate, mfaEnrollRunGate, s.localRunnerHandler.RunnerChannel)
 		ws.GET("/repositories/:id/terminal", runGate, consentRunGate, mfaEnrollRunGate, s.repositoryHandler.Terminal)
 		// Interactive agent-CLI login hosted in the browser terminal (#677).
 		// Admin-only: the server has ONE shared $HOME, so ~/.claude and ~/.codex
@@ -1659,8 +1413,8 @@ func (s *Server) setupRoutes() {
 		repositories.DELETE("/:id/branches", s.repositoryHandler.DeleteBranch)
 		repositories.PUT("/:id/branches/checkout", s.repositoryHandler.CheckoutBranch)
 		repositories.PUT("/:id/branches/checkout-remote", s.repositoryHandler.CheckoutRemoteBranch)
-		repositories.GET("/:id/worktrees", s.repositoryHandler.ListWorktrees)
-		repositories.POST("/:id/worktrees", s.repositoryHandler.CreateWorktree)
+		repositories.GET("/:id/worktrees", s.repositoryHandler.ListSessionSessionWorktrees)
+		repositories.POST("/:id/worktrees", s.repositoryHandler.CreateSessionWorktree)
 		repositories.DELETE("/:id/worktrees/:worktree_id", s.repositoryHandler.RemoveWorktree)
 		repositories.GET("/:id/git/status", s.gitOpsHandler.GetRepoStatus)
 		repositories.GET("/:id/graph", s.repositoryHandler.GetGraph)
@@ -1724,7 +1478,6 @@ func (s *Server) setupRoutes() {
 	// AI prompt generation
 	api.POST("/ai/generate-prompt", s.promptGenHandler.GeneratePrompt)
 	api.POST("/ai/optimize-prompt", s.promptGenHandler.OptimizePrompt)
-	api.POST("/ai/suggest-column-op", s.promptGenHandler.SuggestColumnOp)
 
 	// Env presets
 	envPresets := api.Group("/env-presets")
@@ -1831,7 +1584,7 @@ func (s *Server) setupRoutes() {
 	}
 	// In-workspace "data" view: panels pinned from this workspace. Same :id param
 	// name as the other /workspaces/:id routes (Gin requires consistency).
-	api.GET("/workspaces/:id/panels", s.dashboardHandler.ListWorkspacePanels)
+	api.GET("/sessions/:id/panels", s.dashboardHandler.ListWorkspacePanels)
 
 	// White-box memory (owner-scoped, versioned, traceable).
 	memories := api.Group("/memories")
@@ -1851,13 +1604,13 @@ func (s *Server) setupRoutes() {
 	}
 
 	// Per-workspace scene layer + projection routes.
-	wsScenes := api.Group("/workspaces/:id")
+	wsScenes := api.Group("/sessions/:id")
 	{
 		wsScenes.GET("/scene-layers", s.workspaceSceneHandler.ListLayers)
 		wsScenes.POST("/scene-layers", s.workspaceSceneHandler.Attach)
 		wsScenes.PATCH("/scene-layers/:layerID", s.workspaceSceneHandler.Move)
 		wsScenes.DELETE("/scene-layers/:layerID", s.workspaceSceneHandler.Detach)
-		wsScenes.GET("/scene-projection", s.workspaceSceneHandler.GetProjection)
+		wsScenes.GET("/scene-projection", s.workspaceSceneHandler.SessionGetProjection)
 		wsScenes.POST("/scene-projection/recompute", s.workspaceSceneHandler.Recompute)
 		// User-initiated plugin install. Scene Apply only records the plan;
 		// this endpoint actually runs `claude plugin install` after the

@@ -366,10 +366,10 @@ func (s *BotMemoryHubService) homePath() (string, error) {
 type botMemoryHubContext struct {
 	owner       OwnerRef
 	bot         store.Bot
-	workspace   *store.Workspace
+	workspace   *store.Session
 	isMain      bool
-	task        *store.BotTask
-	run         *store.BotRun
+	task        *store.Session
+	run         *store.SessionRun
 	projectID   int64
 	projectName string
 }
@@ -413,7 +413,7 @@ func (s *BotMemoryHubService) resolveContext(ctx context.Context, owner OwnerRef
 		}
 	}
 	if in.RunID != nil && *in.RunID > 0 {
-		run, err := s.q.GetBotRunForOwner(ctx, store.GetBotRunForOwnerParams{
+		run, err := s.q.GetSessionRunForOwner(ctx, store.GetSessionRunForOwnerParams{
 			ID:        *in.RunID,
 			OwnerType: owner.Type,
 			OwnerID:   owner.ID,
@@ -424,23 +424,23 @@ func (s *BotMemoryHubService) resolveContext(ctx context.Context, owner OwnerRef
 		if err != nil {
 			return nil, err
 		}
-		if run.BotID != bot.ID {
+		if nullInt64Value(run.BotID) != bot.ID {
 			return nil, ErrBotRunNotFound
 		}
-		if rc.projectID > 0 && rc.projectID != run.ProjectID {
+		if rc.projectID > 0 && rc.projectID != nullInt64Value(run.ProjectID) {
 			return nil, ErrBotContextProjectMismatch
 		}
 		if rc.projectID == 0 {
-			if err := loadProject(run.ProjectID); err != nil {
+			if err := loadProject(nullInt64Value(run.ProjectID)); err != nil {
 				return nil, err
 			}
 		}
 		rc.run = &run
 	}
 
-	var ws *store.Workspace
+	var ws *store.Session
 	if in.WorkspaceID != nil && *in.WorkspaceID > 0 {
-		loaded, err := s.q.GetWorkspace(ctx, *in.WorkspaceID)
+		loaded, err := s.q.GetSession(ctx, *in.WorkspaceID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrBotInvalidWorkspace
 		}
@@ -451,17 +451,17 @@ func (s *BotMemoryHubService) resolveContext(ctx context.Context, owner OwnerRef
 			return nil, ErrBotOwnerMismatch
 		}
 		ws = &loaded
-		if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == loaded.ID {
+		if bot.MainSessionID.Valid && bot.MainSessionID.Int64 == loaded.ID {
 			rc.isMain = true
 		} else {
-			task, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: loaded.ID, Valid: true})
+			task, err := s.q.GetSession(ctx, loaded.ID)
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil, ErrBotInvalidWorkspace
 			}
 			if err != nil {
 				return nil, err
 			}
-			if task.BotID != bot.ID || task.OwnerType != owner.Type || task.OwnerID != owner.ID {
+			if nullInt64Value(task.BotID) != bot.ID || task.OwnerType != owner.Type || task.OwnerID != owner.ID {
 				return nil, ErrBotInvalidWorkspace
 			}
 			rc.task = &task
@@ -476,21 +476,21 @@ func (s *BotMemoryHubService) resolveContext(ctx context.Context, owner OwnerRef
 				}
 			}
 		}
-	} else if rc.run != nil && rc.run.TaskID.Valid {
-		if task, err := s.q.GetBotTaskForOwner(ctx, store.GetBotTaskForOwnerParams{
-			ID:        rc.run.TaskID.Int64,
+	} else if rc.run != nil && rc.run.SessionID.Valid {
+		if task, err := s.q.GetSessionForOwner(ctx, store.GetSessionForOwnerParams{
+			ID:        rc.run.SessionID.Int64,
 			OwnerType: owner.Type,
 			OwnerID:   owner.ID,
-		}); err == nil && task.BotID == bot.ID && task.WorkspaceID.Valid {
-			if loaded, werr := s.q.GetWorkspace(ctx, task.WorkspaceID.Int64); werr == nil &&
+		}); err == nil && nullInt64Value(task.BotID) == bot.ID && true {
+			if loaded, werr := s.q.GetSession(ctx, task.ID); werr == nil &&
 				loaded.OwnerType == owner.Type && loaded.OwnerID == owner.ID {
 				ws = &loaded
 				rc.task = &task
 			}
 		}
 	}
-	if ws == nil && bot.MainWorkspaceID.Valid {
-		if loaded, err := s.q.GetWorkspace(ctx, bot.MainWorkspaceID.Int64); err == nil &&
+	if ws == nil && bot.MainSessionID.Valid {
+		if loaded, err := s.q.GetSession(ctx, bot.MainSessionID.Int64); err == nil &&
 			loaded.OwnerType == owner.Type && loaded.OwnerID == owner.ID {
 			ws = &loaded
 			rc.isMain = true
@@ -505,7 +505,7 @@ func (s *BotMemoryHubService) resolveContext(ctx context.Context, owner OwnerRef
 	return rc, nil
 }
 
-func (s *BotMemoryHubService) validateHubWorkspacePath(owner OwnerRef, ws store.Workspace) error {
+func (s *BotMemoryHubService) validateHubWorkspacePath(owner OwnerRef, ws store.Session) error {
 	if s.dataDir == "" {
 		return nil
 	}
@@ -896,10 +896,10 @@ func (s *BotMemoryHubService) Overview(ctx context.Context, owner OwnerRef, botI
 	out.Layers = append(out.Layers, projectLayer)
 
 	// Run layer + runs list.
-	tasks, _ := s.q.ListBotTasksByBotForOwner(ctx, store.ListBotTasksByBotForOwnerParams{
+	tasks, _ := s.q.ListSessionsByBotForOwner(ctx, store.ListSessionsByBotForOwnerParams{
 		BotID: botID, OwnerType: owner.Type, OwnerID: owner.ID,
 	})
-	taskByID := make(map[int64]store.BotTask, len(tasks))
+	taskByID := make(map[int64]store.Session, len(tasks))
 	for _, t := range tasks {
 		taskByID[t.ID] = t
 	}
@@ -935,14 +935,14 @@ func (s *BotMemoryHubService) Overview(ctx context.Context, owner OwnerRef, botI
 	}
 	out.Layers = append(out.Layers, runLayer)
 
-	runs, _ := s.q.ListBotRunsByBot(ctx, botID)
+	runs, _ := s.q.ListSessionRunsByBot(ctx, botID)
 	runInfos := make([]BotMemoryRunInfo, 0, len(runs))
 	for _, run := range runs {
 		info := BotMemoryRunInfo{
 			ID:            run.ID,
-			TaskID:        int64PtrValue(run.TaskID),
-			ProjectID:     run.ProjectID,
-			ProjectName:   projectName(run.ProjectID),
+			TaskID:        int64PtrValue(run.SessionID),
+			ProjectID:     nullInt64Value(run.ProjectID),
+			ProjectName:   projectName(nullInt64Value(run.ProjectID)),
 			Status:        run.Status,
 			TriggerType:   run.TriggerType,
 			TriggerRef:    run.TriggerRef,
@@ -955,11 +955,12 @@ func (s *BotMemoryHubService) Overview(ctx context.Context, owner OwnerRef, botI
 			UpdatedAt:     run.UpdatedAt,
 			Counts:        countBotMemoryRows(runMemRows[run.ID], now, nil),
 		}
-		if run.TaskID.Valid {
-			if task, ok := taskByID[run.TaskID.Int64]; ok {
+		if run.SessionID.Valid {
+			if task, ok := taskByID[run.SessionID.Int64]; ok {
 				info.TaskTitle = task.Title
 				info.TaskStatus = task.Status
-				info.WorkspaceID = int64PtrValue(task.WorkspaceID)
+				taskID := task.ID
+				info.WorkspaceID = &taskID
 			}
 		}
 		runInfos = append(runInfos, info)
@@ -981,12 +982,12 @@ func (s *BotMemoryHubService) Overview(ctx context.Context, owner OwnerRef, botI
 	out.Runs = runInfos
 
 	// Workspaces list for context selection (main + task workspaces).
-	if rc.bot.MainWorkspaceID.Valid {
-		if ws, werr := s.q.GetWorkspace(ctx, rc.bot.MainWorkspaceID.Int64); werr == nil &&
+	if rc.bot.MainSessionID.Valid {
+		if ws, werr := s.q.GetSession(ctx, rc.bot.MainSessionID.Int64); werr == nil &&
 			ws.OwnerType == owner.Type && ws.OwnerID == owner.ID {
 			item := BotMemoryWorkspaceInfo{
 				ID:     ws.ID,
-				Name:   ws.Name,
+				Name:   ws.Title,
 				IsMain: true,
 				Path:   displayLocalPath(home, ws.Path),
 			}
@@ -997,16 +998,16 @@ func (s *BotMemoryHubService) Overview(ctx context.Context, owner OwnerRef, botI
 		}
 	}
 	for _, t := range tasks {
-		if !t.WorkspaceID.Valid {
+		if !true {
 			continue
 		}
-		ws, werr := s.q.GetWorkspace(ctx, t.WorkspaceID.Int64)
+		ws, werr := s.q.GetSession(ctx, t.ID)
 		if werr != nil || ws.OwnerType != owner.Type || ws.OwnerID != owner.ID {
 			continue
 		}
 		item := BotMemoryWorkspaceInfo{
 			ID:        ws.ID,
-			Name:      ws.Name,
+			Name:      ws.Title,
 			TaskID:    func() *int64 { id := t.ID; return &id }(),
 			TaskTitle: t.Title,
 			Path:      displayLocalPath(home, ws.Path),
@@ -1118,7 +1119,7 @@ func (s *BotMemoryHubService) Overview(ctx context.Context, owner OwnerRef, botI
 	if rc.workspace != nil {
 		id := rc.workspace.ID
 		ctxInfo.WorkspaceID = &id
-		ctxInfo.WorkspaceName = rc.workspace.Name
+		ctxInfo.WorkspaceName = rc.workspace.Title
 		ctxInfo.WorkspacePath = displayLocalPath(home, rc.workspace.Path)
 	}
 	if rc.projectID > 0 {
@@ -1178,7 +1179,7 @@ func (s *BotMemoryHubService) readSessionMemory(rc *botMemoryHubContext, home st
 		return out
 	}
 	out.WorkspaceID = rc.workspace.ID
-	out.WorkspaceName = rc.workspace.Name
+	out.WorkspaceName = rc.workspace.Title
 	out.WorkspacePath = displayLocalPath(home, rc.workspace.Path)
 	out.Available = true
 	if home == "" {
@@ -1847,7 +1848,7 @@ func (s *BotMemoryHubService) readLocalMemory(rc *botMemoryHubContext, home stri
 		return out
 	}
 	out.WorkspaceID = &rc.workspace.ID
-	out.WorkspaceName = rc.workspace.Name
+	out.WorkspaceName = rc.workspace.Title
 	wsPath := rc.workspace.Path
 	if abs, err := filepath.Abs(wsPath); err == nil {
 		wsPath = abs
@@ -2012,7 +2013,7 @@ func (s *BotMemoryHubService) ProjectMemoryContext(ctx context.Context, owner Ow
 		return BotProjectMemoryContext{}, err
 	}
 	out.WorkspaceID = &ws.ID
-	out.WorkspaceName = ws.Name
+	out.WorkspaceName = ws.Title
 	out.IsMain = botWorkspaceIsMain(rc.bot, ws.ID)
 	wsPath := ws.Path
 	if abs, aerr := filepath.Abs(wsPath); aerr == nil {
@@ -2035,10 +2036,10 @@ func (s *BotMemoryHubService) ProjectMemoryContext(ctx context.Context, owner Ow
 }
 
 func botWorkspaceIsMain(bot store.Bot, workspaceID int64) bool {
-	return bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == workspaceID
+	return bot.MainSessionID.Valid && bot.MainSessionID.Int64 == workspaceID
 }
 
-func (s *BotMemoryHubService) findProjectWorkspace(ctx context.Context, owner OwnerRef, projectID int64) (*store.Workspace, error) {
+func (s *BotMemoryHubService) findProjectWorkspace(ctx context.Context, owner OwnerRef, projectID int64) (*store.Session, error) {
 	var wsID int64
 	err := s.db.QueryRowContext(ctx, `
 		SELECT w.id
@@ -2052,7 +2053,7 @@ func (s *BotMemoryHubService) findProjectWorkspace(ctx context.Context, owner Ow
 	if err != nil {
 		return nil, err
 	}
-	ws, err := s.q.GetWorkspace(ctx, wsID)
+	ws, err := s.q.GetSession(ctx, wsID)
 	if err != nil {
 		return nil, err
 	}

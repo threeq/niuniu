@@ -90,7 +90,7 @@ func (s *Server) dataProxyQuery(c *gin.Context) {
 		OwnerType:   ws.OwnerType,
 		OwnerID:     ws.OwnerID,
 		UserID:      userID,
-		SessionID:   ws.SessionID.String,
+		SessionID:   ws.AgentSessionID.String,
 		OrgIDs:      orgIDs,
 		SourceID:    sourceID,
 		Statement:   req.Statement,
@@ -292,21 +292,21 @@ func (s *Server) dataProxyCreateSource(c *gin.Context) {
 // context, loads and returns the workspace row. Both data proxy handlers share
 // this auth + workspace-lookup logic. Returns ok=false and writes an error
 // response if anything is missing or the workspace cannot be loaded.
-func (s *Server) resolveDataProxySession(c *gin.Context) (userID int64, ws store.Workspace, ok bool) {
+func (s *Server) resolveDataProxySession(c *gin.Context) (userID int64, ws store.Session, ok bool) {
 	userID = c.GetInt64("auth_user_id")
 	if userID == 0 {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "authentication required", "code": "UNAUTHORIZED"})
-		return 0, store.Workspace{}, false
+		return 0, store.Session{}, false
 	}
 	wsID := c.GetInt64("mcp_workspace_id")
 	if wsID == 0 {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "no workspace context", "code": "UNAUTHORIZED"})
-		return 0, store.Workspace{}, false
+		return 0, store.Session{}, false
 	}
-	ws, err := s.queries.GetWorkspace(c.Request.Context(), wsID)
+	ws, err := s.queries.GetSession(c.Request.Context(), wsID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "workspace lookup: " + err.Error(), "code": "internal"})
-		return 0, store.Workspace{}, false
+		return 0, store.Session{}, false
 	}
 	return userID, ws, true
 }
@@ -314,7 +314,7 @@ func (s *Server) resolveDataProxySession(c *gin.Context) (userID int64, ws store
 // wsOrgIDs derives the orgIDs slice for owner-filtered queries from a workspace
 // row: org-owned workspaces make the org's sources visible; personal workspaces
 // return nil (caller's personal sources only).
-func wsOrgIDs(ws store.Workspace) []int64 {
+func wsOrgIDs(ws store.Session) []int64 {
 	if ws.OwnerType == "org" {
 		return []int64{ws.OwnerID}
 	}

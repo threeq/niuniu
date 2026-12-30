@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"testing"
 
@@ -22,14 +23,13 @@ func TestStartAgent_UnsupportedPTYCliTypes(t *testing.T) {
 
 	for _, cliType := range []string{"niuniu", "dsh"} {
 		t.Run(cliType, func(t *testing.T) {
-			ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-				Name: "pty-" + cliType, Path: t.TempDir(), Status: "created",
-				OwnerType: "user", OwnerID: 0, CliType: cliType, Language: "en",
-			})
+			ws, err := q.CreateSession(ctx, store.CreateSessionParams{
+				Title: "pty-" + cliType, Path: t.TempDir(), Status: "queued",
+				OwnerType: "user", OwnerID: 0, CliType: cliType, Language: "en", ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 			require.NoError(t, err)
 
 			w := botReq(t, srv.Engine(), http.MethodPost,
-				"/api/workspaces/"+itoa(ws.ID)+"/agent/start", `{}`)
+				"/api/sessions/"+itoa(ws.ID)+"/agent/start", `{}`)
 			assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 			assert.Equal(t, "AGENT_PTY_UNSUPPORTED", decodeErrorCode(t, w))
 		})

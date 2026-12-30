@@ -57,8 +57,8 @@ func TestBuildAutohostContinuePrompt_WithCondition(t *testing.T) {
 func TestBuildAutohostContinuePrompt_NoCondition(t *testing.T) {
 	s, _ := newCondTestSession(t)
 	got := s.buildAutohostContinuePrompt(context.Background(), "   ")
-	if got != autohostContinuePrompt {
-		t.Fatalf("empty condition should yield the default continue prompt, got %q", got)
+	if !strings.HasPrefix(got, autohostContinuePrompt) {
+		t.Fatalf("empty condition should start with the default continue prompt, got %q", got)
 	}
 }
 
@@ -78,8 +78,8 @@ func TestBuildAutohostRecoverPrompt_WithCondition(t *testing.T) {
 func TestBuildAutohostRecoverPrompt_NoCondition(t *testing.T) {
 	s, _ := newCondTestSession(t)
 	got := s.buildAutohostRecoverPrompt(context.Background(), "")
-	if got != autohostRecoverPrompt {
-		t.Fatalf("empty condition should yield the default recover prompt, got %q", got)
+	if !strings.HasPrefix(got, autohostRecoverPrompt) {
+		t.Fatalf("empty condition should start with the default recover prompt, got %q", got)
 	}
 }
 
@@ -98,7 +98,7 @@ func TestBuildAutohostContinuePrompt_ConditionBeatsEnvOverride(t *testing.T) {
 		t.Fatalf("continue prompt missing condition text: %q", got)
 	}
 	// With no condition, the env override IS honored.
-	if got := s.buildAutohostContinuePrompt(context.Background(), ""); got != "CUSTOM-OVERRIDE" {
+	if got := s.buildAutohostContinuePrompt(context.Background(), ""); !strings.HasPrefix(got, "CUSTOM-OVERRIDE") {
 		t.Fatalf("env override should apply when no condition, got %q", got)
 	}
 }

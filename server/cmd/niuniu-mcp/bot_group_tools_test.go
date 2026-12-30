@@ -57,7 +57,7 @@ func TestBotGroupTools_RegisteredAndForwarded(t *testing.T) {
 		t.Fatalf("bot_group_list error: %+v", res.Content)
 	}
 	got := last()
-	if got.Method != http.MethodGet || got.Path != "/mcp/workspaces/42/bot/groups" {
+	if got.Method != http.MethodGet || got.Path != "/mcp/sessions/42/bot/groups" {
 		t.Fatalf("list forwarded to %s %s", got.Method, got.Path)
 	}
 
@@ -71,7 +71,7 @@ func TestBotGroupTools_RegisteredAndForwarded(t *testing.T) {
 		t.Fatalf("bot_group_members error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodGet || got.Path != "/mcp/workspaces/42/bot/groups/7/members" {
+	if got.Method != http.MethodGet || got.Path != "/mcp/sessions/42/bot/groups/7/members" {
 		t.Fatalf("members forwarded to %s %s", got.Method, got.Path)
 	}
 
@@ -95,7 +95,7 @@ func TestBotGroupTools_RegisteredAndForwarded(t *testing.T) {
 		t.Fatalf("bot_group_send error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodPost || got.Path != "/mcp/workspaces/42/bot/groups/7/messages" {
+	if got.Method != http.MethodPost || got.Path != "/mcp/sessions/42/bot/groups/7/messages" {
 		t.Fatalf("send forwarded to %s %s", got.Method, got.Path)
 	}
 	var body map[string]any
@@ -146,7 +146,7 @@ func TestBotGroupTools_RegisteredAndForwarded(t *testing.T) {
 		t.Fatalf("bot_group_messages error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodGet || got.Path != "/mcp/workspaces/42/bot/groups/7/messages" {
+	if got.Method != http.MethodGet || got.Path != "/mcp/sessions/42/bot/groups/7/messages" {
 		t.Fatalf("messages forwarded to %s %s", got.Method, got.Path)
 	}
 	q, err := url.ParseQuery(got.Query)
@@ -169,7 +169,7 @@ func TestBotGroupTools_RegisteredAndForwarded(t *testing.T) {
 		t.Fatalf("bot_group_retry_delivery error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodPost || got.Path != "/mcp/workspaces/42/bot/groups/7/messages/33/retry" {
+	if got.Method != http.MethodPost || got.Path != "/mcp/sessions/42/bot/groups/7/messages/33/retry" {
 		t.Fatalf("retry forwarded to %s %s", got.Method, got.Path)
 	}
 	body = map[string]any{}

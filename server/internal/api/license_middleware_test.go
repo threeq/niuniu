@@ -46,8 +46,8 @@ func TestRunGateBlocksWhenLocked(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.Use(LicenseRunGate(func() bool { return true }))
-	r.GET("/ws/workspaces/1/terminal", func(c *gin.Context) { c.Status(http.StatusOK) })
-	if got := do(r, "GET", "/ws/workspaces/1/terminal"); got != http.StatusForbidden {
+	r.GET("/ws/sessions/1/terminal", func(c *gin.Context) { c.Status(http.StatusOK) })
+	if got := do(r, "GET", "/ws/sessions/1/terminal"); got != http.StatusForbidden {
 		t.Fatalf("run gate must block WS handshake when locked, got %d", got)
 	}
 }
@@ -56,8 +56,8 @@ func TestRunGateAllowsWhenActive(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.Use(LicenseRunGate(func() bool { return false }))
-	r.GET("/ws/workspaces/1/terminal", func(c *gin.Context) { c.Status(http.StatusOK) })
-	if got := do(r, "GET", "/ws/workspaces/1/terminal"); got != http.StatusOK {
+	r.GET("/ws/sessions/1/terminal", func(c *gin.Context) { c.Status(http.StatusOK) })
+	if got := do(r, "GET", "/ws/sessions/1/terminal"); got != http.StatusOK {
 		t.Fatalf("run gate must allow WS handshake when active, got %d", got)
 	}
 }

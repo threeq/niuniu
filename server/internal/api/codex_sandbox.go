@@ -38,11 +38,11 @@ type codexSandboxBody struct {
 	ApprovalPolicy *string `json:"approval_policy"`
 }
 
-// SetWorkspaceCodexSandbox handles PUT /api/workspaces/:id/codex-sandbox.
+// SetSessionCodexSandbox handles PUT /api/workspaces/:id/codex-sandbox.
 // Both fields are optional pointers — omit means "no change". Only allowed
 // when the workspace is cli_type='codex'.
-func SetWorkspaceCodexSandbox(
-	wsSvc *service.WorkspaceService,
+func SetSessionCodexSandbox(
+	wsSvc *service.SessionService,
 	authz *service.Authz,
 ) gin.HandlerFunc {
 	return func(c *gin.Context) {

@@ -18,7 +18,7 @@ import (
 // resulting rows in blackboard_entries / inbox.
 type TeamHandler struct {
 	Q            *store.Queries
-	WorkspaceSvc *service.WorkspaceService
+	WorkspaceSvc *service.SessionService
 	EventBus     *event.Bus
 	InboxSvc     *service.InboxService
 	Authz        *service.Authz

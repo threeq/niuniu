@@ -83,7 +83,7 @@ func (s *WorkspaceSession) recordTurnModelUsage(
 		OwnerType:           s.ownerType,
 		OwnerID:             s.ownerID,
 		ProjectID:           s.projectID,
-		WorkspaceID:         s.workspaceID,
+		WorkspaceID: s.workspaceID,
 		AgentCLI:            s.cliType,
 		ModelName:           s.resolveUsageModelName(ctx, providerID),
 		ProviderID:          providerID,

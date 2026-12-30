@@ -70,7 +70,7 @@ func NewCapabilityBackendEnvResolver(q *store.Queries, svc *CapabilityBackendSer
 // workspace-scoped rows.
 func (r *CapabilityBackendEnvResolver) ResolveCapabilityEnv(ctx context.Context, module string, workspaceID int64) (map[string]string, error) {
 	userID := int64(0)
-	if ws, err := r.q.GetWorkspace(ctx, workspaceID); err != nil {
+	if ws, err := r.q.GetSession(ctx, workspaceID); err != nil {
 		slog.Debug("capability env: workspace lookup failed; resolving with user 0",
 			"workspace_id", workspaceID, "err", err)
 	} else if ws.CreatedBy.Valid {

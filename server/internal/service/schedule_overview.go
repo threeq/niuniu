@@ -243,11 +243,11 @@ func (s *ScheduleOverviewService) OverviewForBot(ctx context.Context, owner Owne
 
 	// 2. Workspaces owned by this Bot: main workspace + task workspaces.
 	for _, wsID := range s.botWorkspaceIDs(ctx, owner, bot) {
-		ws, werr := s.q.GetWorkspace(ctx, wsID)
+		ws, werr := s.q.GetSession(ctx, wsID)
 		if werr != nil {
 			continue
 		}
-		if ws.OwnerType != owner.Type || ws.OwnerID != owner.ID || ws.IsArchived == 1 {
+		if ws.OwnerType != owner.Type || ws.OwnerID != owner.ID || ws.Status == SessionStatusArchived {
 			continue
 		}
 		meta := s.loadWorkspaceMeta(ctx, owner, ws)
@@ -255,7 +255,7 @@ func (s *ScheduleOverviewService) OverviewForBot(ctx context.Context, owner Owne
 			projectIDs[meta.projectID] = true
 		}
 
-		schedules, serr := s.q.ListSchedules(ctx, ws.ID)
+		schedules, serr := s.q.ListSessionSessionSchedules(ctx, ws.ID)
 		if serr != nil {
 			slog.Warn("schedule overview: list schedules failed", "workspace_id", ws.ID, "err", serr)
 			continue
@@ -281,13 +281,13 @@ func (s *ScheduleOverviewService) OverviewForBot(ctx context.Context, owner Owne
 	for _, projectID := range managedProjectIDs {
 		projectIDs[projectID] = true
 		for _, wsID := range s.workspaceIDsForProject(ctx, owner, projectID) {
-			ws, werr := s.q.GetWorkspace(ctx, wsID)
+			ws, werr := s.q.GetSession(ctx, wsID)
 			if werr != nil {
 				continue
 			}
 			meta := s.loadWorkspaceMeta(ctx, owner, ws)
 			meta.isManaged = true
-			schedules, serr := s.q.ListSchedules(ctx, ws.ID)
+			schedules, serr := s.q.ListSessionSessionSchedules(ctx, ws.ID)
 			if serr != nil {
 				continue
 			}
@@ -325,7 +325,7 @@ func (s *ScheduleOverviewService) OverviewForWorkspace(ctx context.Context, owne
 	if err := normalizeOwner(owner); err != nil {
 		return ScheduleOverview{}, err
 	}
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ScheduleOverview{}, ErrScheduleOverviewWorkspaceNotFound
 	}
@@ -362,7 +362,7 @@ func (s *ScheduleOverviewService) OverviewForWorkspace(ctx context.Context, owne
 		}
 	}
 
-	schedules, err := s.q.ListSchedules(ctx, ws.ID)
+	schedules, err := s.q.ListSessionSessionSchedules(ctx, ws.ID)
 	if err != nil {
 		return ScheduleOverview{}, err
 	}
@@ -510,9 +510,9 @@ func (s *ScheduleOverviewService) collectBotAutomations(ctx context.Context, own
 			}
 		}
 		if trig.WorkspaceID > 0 {
-			if ws, werr := s.q.GetWorkspace(ctx, trig.WorkspaceID); werr == nil && ws.OwnerType == owner.Type && ws.OwnerID == owner.ID {
+			if ws, werr := s.q.GetSession(ctx, trig.WorkspaceID); werr == nil && ws.OwnerType == owner.Type && ws.OwnerID == owner.ID {
 				item.WorkspaceID = scheduleInt64Ptr(ws.ID)
-				item.WorkspaceName = ws.Name
+				item.WorkspaceName = ws.Title
 			}
 		}
 
@@ -591,7 +591,7 @@ func stripCronTZPrefix(expr string) string {
 // ---------------------------------------------------------------------------
 
 type workspaceMeta struct {
-	ws           store.Workspace
+	ws           store.Session
 	projectID    int64
 	projectName  string
 	projectOwner OwnerRef
@@ -604,7 +604,7 @@ func (m workspaceMeta) ownerMatches(owner OwnerRef) bool {
 	return m.hasProject && m.projectOwner.Type == owner.Type && m.projectOwner.ID == owner.ID
 }
 
-func (s *ScheduleOverviewService) loadWorkspaceMeta(ctx context.Context, owner OwnerRef, ws store.Workspace) workspaceMeta {
+func (s *ScheduleOverviewService) loadWorkspaceMeta(ctx context.Context, owner OwnerRef, ws store.Session) workspaceMeta {
 	meta := workspaceMeta{ws: ws}
 	if s.db == nil {
 		return meta
@@ -645,18 +645,18 @@ func (s *ScheduleOverviewService) botWorkspaceIDs(ctx context.Context, owner Own
 			ids = append(ids, id)
 		}
 	}
-	if bot.MainWorkspaceID.Valid {
-		add(bot.MainWorkspaceID.Int64)
+	if bot.MainSessionID.Valid {
+		add(bot.MainSessionID.Int64)
 	}
-	tasks, err := s.q.ListBotTasksByBotForOwner(ctx, store.ListBotTasksByBotForOwnerParams{
+	tasks, err := s.q.ListSessionsByBotForOwner(ctx, store.ListSessionsByBotForOwnerParams{
 		BotID:     bot.ID,
 		OwnerType: owner.Type,
 		OwnerID:   owner.ID,
 	})
 	if err == nil {
 		for _, t := range tasks {
-			if t.WorkspaceID.Valid {
-				add(t.WorkspaceID.Int64)
+			if true {
+				add(t.ID)
 			}
 		}
 	}
@@ -737,13 +737,13 @@ func (s *ScheduleOverviewService) workspaceIDsForProject(ctx context.Context, ow
 	return ids
 }
 
-func (s *ScheduleOverviewService) workspaceScheduleItem(ctx context.Context, owner OwnerRef, meta workspaceMeta, sched store.WorkspaceSchedule, now time.Time) (ScheduleOverviewItem, bool) {
+func (s *ScheduleOverviewService) workspaceScheduleItem(ctx context.Context, owner OwnerRef, meta workspaceMeta, sched store.SessionSchedule, now time.Time) (ScheduleOverviewItem, bool) {
 	enabled := sched.Enabled != 0
 
 	// Zombie guards: enabled rows whose workspace is archived (archive clears
 	// the path and disables schedules) or whose registration the scheduler lost
 	// must not appear as live tasks.
-	if enabled && meta.ws.IsArchived == 1 {
+	if enabled && meta.ws.Status == SessionStatusArchived {
 		return ScheduleOverviewItem{}, false
 	}
 	if enabled && s.runtime != nil && !s.runtime.IsWorkspaceScheduleRegistered(sched.ID) {
@@ -767,7 +767,7 @@ func (s *ScheduleOverviewService) workspaceScheduleItem(ctx context.Context, own
 		TriggerKind:   "schedule",
 		ActionKind:    sched.ActionKind,
 		WorkspaceID:   &wsID,
-		WorkspaceName: meta.ws.Name,
+		WorkspaceName: meta.ws.Title,
 		Capabilities:  manageableCapabilities(scheduleManageableWorkspace),
 		CreatedAt:     scheduleTimePtr(sched.CreatedAt),
 		UpdatedAt:     scheduleTimePtr(sched.UpdatedAt),
@@ -825,7 +825,7 @@ func (s *ScheduleOverviewService) workspaceScheduleItem(ctx context.Context, own
 	return item, true
 }
 
-func computeScheduleNextRun(sched store.WorkspaceSchedule, now time.Time) *time.Time {
+func computeScheduleNextRun(sched store.SessionSchedule, now time.Time) *time.Time {
 	if sched.Enabled == 0 {
 		return nil
 	}
@@ -916,8 +916,8 @@ func (s *ScheduleOverviewService) collectAgentNative(owner OwnerRef, meta worksp
 // validatedWorkspaceRoot returns the canonical workspace directory only when it
 // is exactly the owner-scoped workspace path and cannot escape through
 // symlinks. Returns ok=false for archived / missing / foreign workspaces.
-func (s *ScheduleOverviewService) validatedWorkspaceRoot(owner OwnerRef, ws store.Workspace) (string, bool) {
-	if s.dataDir == "" || ws.IsArchived == 1 || strings.TrimSpace(ws.Path) == "" {
+func (s *ScheduleOverviewService) validatedWorkspaceRoot(owner OwnerRef, ws store.Session) (string, bool) {
+	if s.dataDir == "" || ws.Status == SessionStatusArchived || strings.TrimSpace(ws.Path) == "" {
 		return "", false
 	}
 	if ws.OwnerType != owner.Type || ws.OwnerID != owner.ID {
@@ -953,7 +953,7 @@ func (s *ScheduleOverviewService) validatedWorkspaceRoot(owner OwnerRef, ws stor
 	return resolved, true
 }
 
-func (s *ScheduleOverviewService) nativeFilesForWorkspace(owner OwnerRef, ws store.Workspace) []nativeFileRef {
+func (s *ScheduleOverviewService) nativeFilesForWorkspace(owner OwnerRef, ws store.Session) []nativeFileRef {
 	root, ok := s.validatedWorkspaceRoot(owner, ws)
 	if !ok {
 		return nil
@@ -1308,8 +1308,8 @@ func nativeTaskItem(owner OwnerRef, meta workspaceMeta, ref nativeFileRef, task 
 		LastError:     task.LastError,
 		TriggerKind:   "native",
 		WorkspaceID:   &wsID,
-		WorkspaceName: meta.ws.Name,
-		SessionID:     firstNonEmptyString(task.SessionID, nsString(meta.ws.SessionID)),
+		WorkspaceName: meta.ws.Title,
+		SessionID:     firstNonEmptyString(task.SessionID, nsString(meta.ws.AgentSessionID)),
 		Engine:        ref.engine,
 		StoragePath:   ref.relPath,
 		Capabilities: ScheduleOverviewCapabilities{

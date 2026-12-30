@@ -719,7 +719,7 @@ func (s *RepositoryService) GetBranchInfo(ctx context.Context, id string) (Branc
 	current, _ := git.CurrentBranch(repo.Path)
 
 	// Exclude branches checked out in worktrees
-	worktrees, _ := git.ListWorktrees(repo.Path)
+	worktrees, _ := git.ListSessionSessionWorktrees(repo.Path)
 	if len(worktrees) > 1 { // >1 because main worktree is always listed
 		wtBranches := make(map[string]bool)
 		for _, wt := range worktrees {
@@ -943,7 +943,7 @@ func (s *RepositoryService) DeleteBranch(ctx context.Context, id, branchName str
 	}
 
 	// Check if a worktree is using this branch and remove it first
-	worktrees, _ := git.ListWorktrees(repo.Path)
+	worktrees, _ := git.ListSessionSessionWorktrees(repo.Path)
 	for _, wt := range worktrees {
 		wtBranch := strings.TrimPrefix(wt.Branch, "refs/heads/")
 		if wtBranch == branchName {
@@ -952,10 +952,10 @@ func (s *RepositoryService) DeleteBranch(ctx context.Context, id, branchName str
 	}
 
 	// Also clean up DB worktree records for this branch
-	dbWorktrees, _ := s.q.ListWorktreesByRepository(ctx, repoID)
+	dbWorktrees, _ := s.q.ListSessionSessionWorktreesByRepository(ctx, repoID)
 	for _, dbWt := range dbWorktrees {
 		if dbWt.Branch == branchName {
-			_ = s.q.DeleteWorktree(ctx, dbWt.ID)
+			_ = s.q.DeleteSessionWorktree(ctx, dbWt.ID)
 		}
 	}
 
@@ -986,8 +986,8 @@ type WorktreeWithWorkspace struct {
 	WorkspacePath string `json:"workspace_path,omitempty"`
 }
 
-// ListWorktrees returns all worktrees for the repository with workspace associations.
-func (s *RepositoryService) ListWorktrees(ctx context.Context, id string) ([]WorktreeWithWorkspace, error) {
+// ListSessionSessionWorktrees returns all worktrees for the repository with workspace associations.
+func (s *RepositoryService) ListSessionSessionWorktrees(ctx context.Context, id string) ([]WorktreeWithWorkspace, error) {
 	repoID, err := s.parseRepoID(id)
 	if err != nil {
 		return nil, err
@@ -998,13 +998,13 @@ func (s *RepositoryService) ListWorktrees(ctx context.Context, id string) ([]Wor
 	}
 
 	// Get git worktrees
-	gitWorktrees, err := git.ListWorktrees(repo.Path)
+	gitWorktrees, err := git.ListSessionSessionWorktrees(repo.Path)
 	if err != nil {
 		return nil, err
 	}
 
 	// Get workspace associations for this repository
-	wsRepos, err := s.q.ListWorktreesByRepositoryWithWorkspace(ctx, repoID)
+	wsRepos, err := s.q.ListSessionSessionWorktreesByRepositoryWithSession(ctx, repoID)
 	if err != nil {
 		// If error, just return worktrees without workspace info
 		result := make([]WorktreeWithWorkspace, len(gitWorktrees))
@@ -1032,7 +1032,7 @@ func (s *RepositoryService) ListWorktrees(ctx context.Context, id string) ([]Wor
 			workspacePath string
 		}{
 			id:            wr.ID,
-			workspaceID:   wr.WorkspaceID,
+			workspaceID:   wr.SessionID,
 			workspacePath: wr.WorkspacePath,
 		}
 	}
@@ -1056,8 +1056,8 @@ func (s *RepositoryService) ListWorktrees(ctx context.Context, id string) ([]Wor
 	return result, nil
 }
 
-// CreateWorktree creates a new worktree.
-func (s *RepositoryService) CreateWorktree(ctx context.Context, id, worktreePath, branch string) error {
+// CreateSessionWorktree creates a new worktree.
+func (s *RepositoryService) CreateSessionWorktree(ctx context.Context, id, worktreePath, branch string) error {
 	repoID, err := s.parseRepoID(id)
 	if err != nil {
 		return err
@@ -1086,7 +1086,7 @@ func (s *RepositoryService) RemoveWorktree(ctx context.Context, id, worktreeID s
 		return err
 	}
 
-	wt, err := s.q.GetWorktree(ctx, wtID)
+	wt, err := s.q.GetSessionWorktree(ctx, wtID)
 	if err != nil {
 		return err
 	}
@@ -1108,7 +1108,7 @@ func (s *RepositoryService) RemoveWorktree(ctx context.Context, id, worktreeID s
 		_ = git.DeleteBranch(repo.Path, wt.Branch)
 	}
 
-	return s.q.DeleteWorktree(ctx, wtID)
+	return s.q.DeleteSessionWorktree(ctx, wtID)
 }
 
 type RepositoryDetail struct {

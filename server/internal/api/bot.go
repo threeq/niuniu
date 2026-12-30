@@ -77,7 +77,7 @@ type BotResponse struct {
 	Description      string          `json:"description"`
 	Avatar           string          `json:"avatar"`
 	DefaultProjectID *int64          `json:"default_project_id"`
-	MainWorkspaceID  *int64          `json:"main_workspace_id"`
+	MainSessionID    *int64          `json:"main_session_id"`
 	Status           string          `json:"status"`
 	Settings         json.RawMessage `json:"settings"`
 	CreatedAt        time.Time       `json:"created_at"`
@@ -101,8 +101,7 @@ type BotTaskResponse struct {
 	OwnerType      string          `json:"owner_type"`
 	OwnerID        int64           `json:"owner_id"`
 	ProjectID      *int64          `json:"project_id"`
-	IssueID        *int64          `json:"issue_id"`
-	WorkspaceID    *int64          `json:"workspace_id"`
+	WorkspaceID    *int64          `json:"session_id"`
 	TaskType       string          `json:"task_type"`
 	Title          string          `json:"title"`
 	Status         string          `json:"status"`
@@ -120,19 +119,19 @@ type BotTaskResponse struct {
 	// Structured Task Contract (metadata.task_contract), terminal result
 	// summary (metadata.task_result) and newest progress/question/result
 	// message are exposed for the main conversation and task page (task #52).
-	Contract       json.RawMessage        `json:"contract,omitempty"`
-	Result         json.RawMessage        `json:"result,omitempty"`
-	LatestProgress *BotTaskMessageSummary `json:"latest_progress,omitempty"`
-	AutoStart      bool                   `json:"auto_start"`
-	ParentTaskID   *int64                 `json:"parent_task_id,omitempty"`
-	CreatedAt      time.Time              `json:"created_at"`
-	UpdatedAt      time.Time              `json:"updated_at"`
+	Contract        json.RawMessage        `json:"contract,omitempty"`
+	Result          json.RawMessage        `json:"result,omitempty"`
+	LatestProgress  *BotTaskMessageSummary `json:"latest_progress,omitempty"`
+	AutoStart       bool                   `json:"auto_start"`
+	ParentSessionID *int64                 `json:"parent_session_id,omitempty"`
+	CreatedAt       time.Time              `json:"created_at"`
+	UpdatedAt       time.Time              `json:"updated_at"`
 }
 
 type BotRunResponse struct {
 	ID                  int64      `json:"id"`
 	BotID               int64      `json:"bot_id"`
-	TaskID              *int64     `json:"task_id"`
+	TaskID              *int64     `json:"session_id"`
 	ProjectID           int64      `json:"project_id"`
 	TriggerType         string     `json:"trigger_type"`
 	TriggerRef          string     `json:"trigger_ref"`
@@ -185,7 +184,7 @@ func toBotResponse(b store.Bot) BotResponse {
 		Description:      b.Description,
 		Avatar:           b.Avatar,
 		DefaultProjectID: nullableInt64(b.DefaultProjectID),
-		MainWorkspaceID:  nullableInt64(b.MainWorkspaceID),
+		MainSessionID:    nullableInt64(b.MainSessionID),
 		Status:           b.Status,
 		Settings:         rawJSONOrEmpty(b.Settings),
 		CreatedAt:        b.CreatedAt,
@@ -211,36 +210,35 @@ func toBotProjectRowResponse(bp store.ListBotProjectsRow) BotProjectResponse {
 		Role:               bp.Role,
 		CreatedAt:          bp.CreatedAt,
 		ProjectName:        bp.ProjectName,
-		ProjectDescription: bp.ProjectDescription.String,
+		ProjectDescription: bp.ProjectDescription,
 		ProjectStatus:      bp.ProjectStatus,
 	}
 }
 
-func toBotTaskResponse(t store.BotTask) BotTaskResponse {
+func toBotTaskResponse(t store.Session) BotTaskResponse {
 	return BotTaskResponse{
-		ID:             t.ID,
-		BotID:          t.BotID,
-		OwnerType:      t.OwnerType,
-		OwnerID:        t.OwnerID,
-		ProjectID:      nullableInt64(t.ProjectID),
-		IssueID:        nullableInt64(t.IssueID),
-		WorkspaceID:    nullableInt64(t.WorkspaceID),
-		TaskType:       t.TaskType,
-		Title:          t.Title,
-		Status:         t.Status,
-		Source:         t.Source,
-		SourceRef:      t.SourceRef,
-		CreatedBy:      nullableInt64(t.CreatedBy),
-		BotRunID:       nullableInt64(t.BotRunID),
-		LastActivityAt: t.LastActivityAt,
-		ArchivedAt:     nullableTime(t.ArchivedAt),
-		Metadata:       rawJSONOrEmpty(t.Metadata),
-		Contract:       taskContractRaw(t.Metadata),
-		Result:         service.TaskResultFromMetadata(t.Metadata),
-		AutoStart:      t.AutoStart != 0,
-		ParentTaskID:   nullableInt64(t.ParentTaskID),
-		CreatedAt:      t.CreatedAt,
-		UpdatedAt:      t.UpdatedAt,
+		ID:              t.ID,
+		BotID:           nullInt64Int(t.BotID),
+		OwnerType:       t.OwnerType,
+		OwnerID:         t.OwnerID,
+		ProjectID:       nullableInt64(t.ProjectID),
+		WorkspaceID:     nullableInt64(sql.NullInt64{Int64: t.ID, Valid: t.ID > 0}),
+		TaskType:        t.Kind,
+		Title:           t.Title,
+		Status:          t.Status,
+		Source:          t.Source,
+		SourceRef:       t.SourceRef,
+		CreatedBy:       nullableInt64(t.CreatedBy),
+		BotRunID:        nil,
+		LastActivityAt:  t.LastActivityAt,
+		ArchivedAt:      nullableTime(t.ArchivedAt),
+		Metadata:        rawJSONOrEmpty(t.Metadata),
+		Contract:        taskContractRaw(t.Metadata),
+		Result:          service.TaskResultFromMetadata(t.Metadata),
+		AutoStart:       t.AutoStart != 0,
+		ParentSessionID: nullableInt64(t.ParentSessionID),
+		CreatedAt:       t.CreatedAt,
+		UpdatedAt:       t.UpdatedAt,
 	}
 }
 
@@ -258,8 +256,8 @@ func taskContractRaw(metadata string) json.RawMessage {
 
 // taskResponse enriches a single task response with the aggregated git
 // change/ahead counts of its workspace.
-func (h *BotHandler) taskResponse(ctx context.Context, t store.BotTask) BotTaskResponse {
-	responses := h.taskResponses(ctx, []store.BotTask{t})
+func (h *BotHandler) taskResponse(ctx context.Context, t store.Session) BotTaskResponse {
+	responses := h.taskResponses(ctx, []store.Session{t})
 	if len(responses) == 0 {
 		return toBotTaskResponse(t)
 	}
@@ -268,7 +266,7 @@ func (h *BotHandler) taskResponse(ctx context.Context, t store.BotTask) BotTaskR
 
 // taskResponses converts tasks to responses and batch-computes the aggregated
 // workspace git counts once for the whole list.
-func (h *BotHandler) taskResponses(ctx context.Context, tasks []store.BotTask) []BotTaskResponse {
+func (h *BotHandler) taskResponses(ctx context.Context, tasks []store.Session) []BotTaskResponse {
 	resp := make([]BotTaskResponse, 0, len(tasks))
 	if len(tasks) == 0 {
 		return resp
@@ -277,16 +275,16 @@ func (h *BotHandler) taskResponses(ctx context.Context, tasks []store.BotTask) [
 	if h.svc != nil {
 		ids := make([]int64, 0, len(tasks))
 		for _, t := range tasks {
-			if t.WorkspaceID.Valid && t.WorkspaceID.Int64 > 0 {
-				ids = append(ids, t.WorkspaceID.Int64)
+			if t.ID > 0 {
+				ids = append(ids, t.ID)
 			}
 		}
 		git = h.svc.WorkspaceGitSummaries(ctx, ids)
 	}
 	for _, t := range tasks {
 		row := toBotTaskResponse(t)
-		if t.WorkspaceID.Valid {
-			if g, ok := git[t.WorkspaceID.Int64]; ok {
+		if t.ID > 0 {
+			if g, ok := git[t.ID]; ok {
 				row.ChangesCount = g.ChangesCount
 				row.AheadCount = g.AheadCount
 			}
@@ -308,12 +306,12 @@ func (h *BotHandler) taskResponses(ctx context.Context, tasks []store.BotTask) [
 	return resp
 }
 
-func toBotRunResponse(r store.BotRun) BotRunResponse {
+func toBotRunResponse(r store.SessionRun) BotRunResponse {
 	return BotRunResponse{
 		ID:                  r.ID,
-		BotID:               r.BotID,
-		TaskID:              nullableInt64(r.TaskID),
-		ProjectID:           r.ProjectID,
+		BotID:               nullInt64Int(r.BotID),
+		TaskID:              nullableInt64(r.SessionID),
+		ProjectID:           nullInt64Int(r.ProjectID),
 		TriggerType:         r.TriggerType,
 		TriggerRef:          r.TriggerRef,
 		Status:              r.Status,
@@ -746,7 +744,7 @@ type createBotRequest struct {
 	Description      string          `json:"description"`
 	Avatar           string          `json:"avatar"`
 	DefaultProjectID *int64          `json:"default_project_id"`
-	MainWorkspaceID  *int64          `json:"main_workspace_id"`
+	MainSessionID    *int64          `json:"main_session_id"`
 	Status           string          `json:"status"`
 	Settings         json.RawMessage `json:"settings"`
 	ProjectIDs       []int64         `json:"project_ids"`
@@ -802,7 +800,7 @@ func (h *BotHandler) Create(c *gin.Context) {
 		Description:      req.Description,
 		Avatar:           req.Avatar,
 		DefaultProjectID: req.DefaultProjectID,
-		MainWorkspaceID:  req.MainWorkspaceID,
+		MainSessionID:    req.MainSessionID,
 		Status:           req.Status,
 		Settings:         string(req.Settings),
 		ProjectIDs:       req.ProjectIDs,
@@ -855,7 +853,7 @@ type updateBotRequest struct {
 	Status           *string         `json:"status"`
 	Settings         json.RawMessage `json:"settings"`
 	DefaultProjectID json.RawMessage `json:"default_project_id"`
-	MainWorkspaceID  json.RawMessage `json:"main_workspace_id"`
+	MainSessionID    json.RawMessage `json:"main_session_id"`
 }
 
 func (h *BotHandler) Update(c *gin.Context) {
@@ -892,14 +890,14 @@ func (h *BotHandler) Update(c *gin.Context) {
 			in.DefaultProjectID = val
 		}
 	}
-	if present, val, clear, err := parseOptionalNullableInt64(req.MainWorkspaceID); err != nil {
+	if present, val, clear, err := parseOptionalNullableInt64(req.MainSessionID); err != nil {
 		BadRequest(c, "invalid main_workspace_id")
 		return
 	} else if present {
 		if clear {
 			in.ClearMainWorkspace = true
 		} else {
-			in.MainWorkspaceID = val
+			in.MainSessionID = val
 		}
 	}
 	bot, err := h.svc.UpdateBot(c.Request.Context(), owner, id, in)
@@ -1025,8 +1023,7 @@ type createBotTaskRequest struct {
 	Title                 string          `json:"title" binding:"required"`
 	ProjectID             *int64          `json:"project_id"`
 	BoundDefaultProjectID *int64          `json:"bound_default_project_id"`
-	IssueID               *int64          `json:"issue_id"`
-	WorkspaceID           *int64          `json:"workspace_id"`
+	SessionID             *int64          `json:"session_id"`
 	Source                string          `json:"source"`
 	SourceRef             string          `json:"source_ref"`
 	CreatedBy             *int64          `json:"created_by"`
@@ -1036,14 +1033,14 @@ type createBotTaskRequest struct {
 	TemplateInput         map[string]any  `json:"template_input"`
 	Sandbox               bool            `json:"sandbox"`
 	// Structured Task Contract (task #52); optional and backward compatible.
-	Goal         string                    `json:"goal"`
-	ContextRefs  json.RawMessage           `json:"context_refs"`
-	Constraints  service.BotTaskStringList `json:"constraints"`
-	Acceptance   service.BotTaskStringList `json:"acceptance"`
-	Artifacts    service.BotTaskStringList `json:"artifacts"`
-	ParentTaskID *int64                    `json:"parent_task_id"`
-	DependsOn    []int64                   `json:"depends_on"`
-	AutoStart    *bool                     `json:"auto_start"`
+	Goal            string                    `json:"goal"`
+	ContextRefs     json.RawMessage           `json:"context_refs"`
+	Constraints     service.BotTaskStringList `json:"constraints"`
+	Acceptance      service.BotTaskStringList `json:"acceptance"`
+	Artifacts       service.BotTaskStringList `json:"artifacts"`
+	ParentSessionID *int64                    `json:"parent_session_id"`
+	DependsOn       []int64                   `json:"depends_on"`
+	AutoStart       *bool                     `json:"auto_start"`
 	// Host paths are never accepted for task workspaces. Terminal tasks are
 	// either provisioned in an owner-controlled workspace (project worktree or
 	// Bot sandbox) or linked by workspace_id to an already validated workspace.
@@ -1117,8 +1114,7 @@ func (h *BotHandler) CreateTask(c *gin.Context) {
 		BotID:                 botID,
 		ProjectID:             req.ProjectID,
 		BoundDefaultProjectID: req.BoundDefaultProjectID,
-		IssueID:               req.IssueID,
-		WorkspaceID:           req.WorkspaceID,
+		WorkspaceID:           req.SessionID,
 		TaskType:              req.TaskType,
 		Title:                 req.Title,
 		Source:                req.Source,
@@ -1134,7 +1130,7 @@ func (h *BotHandler) CreateTask(c *gin.Context) {
 		Constraints:           req.Constraints,
 		Acceptance:            req.Acceptance,
 		Artifacts:             req.Artifacts,
-		ParentTaskID:          req.ParentTaskID,
+		ParentTaskID:          req.ParentSessionID,
 		DependsOn:             req.DependsOn,
 		AutoStart:             req.AutoStart,
 	})
@@ -1154,7 +1150,7 @@ func (h *BotHandler) GetTask(c *gin.Context) {
 	if !ok {
 		return
 	}
-	taskID, ok := parseBotIDParam(c, "taskId")
+	taskID, ok := parseBotIDParam(c, "sessionId")
 	if !ok {
 		return
 	}
@@ -1169,7 +1165,6 @@ func (h *BotHandler) GetTask(c *gin.Context) {
 type updateBotTaskRequest struct {
 	Title     *string         `json:"title"`
 	ProjectID *int64          `json:"project_id"`
-	IssueID   *int64          `json:"issue_id"`
 	Status    *string         `json:"status"`
 	Metadata  json.RawMessage `json:"metadata"`
 }
@@ -1183,7 +1178,7 @@ func (h *BotHandler) UpdateTask(c *gin.Context) {
 	if !ok {
 		return
 	}
-	taskID, ok := parseBotIDParam(c, "taskId")
+	taskID, ok := parseBotIDParam(c, "sessionId")
 	if !ok {
 		return
 	}
@@ -1195,7 +1190,6 @@ func (h *BotHandler) UpdateTask(c *gin.Context) {
 	in := service.UpdateBotTaskInput{
 		Title:     req.Title,
 		ProjectID: req.ProjectID,
-		IssueID:   req.IssueID,
 		Status:    req.Status,
 	}
 	if len(req.Metadata) > 0 {
@@ -1219,7 +1213,7 @@ func (h *BotHandler) DeleteTask(c *gin.Context) {
 	if !ok {
 		return
 	}
-	taskID, ok := parseBotIDParam(c, "taskId")
+	taskID, ok := parseBotIDParam(c, "sessionId")
 	if !ok {
 		return
 	}
@@ -1239,7 +1233,7 @@ func (h *BotHandler) setTaskStatus(c *gin.Context, status string) {
 	if !ok {
 		return
 	}
-	taskID, ok := parseBotIDParam(c, "taskId")
+	taskID, ok := parseBotIDParam(c, "sessionId")
 	if !ok {
 		return
 	}
@@ -1279,7 +1273,7 @@ func (h *BotHandler) ListProjectTasks(c *gin.Context) {
 	if raw := strings.TrimSpace(c.Query("include_archived")); raw == "1" || strings.EqualFold(raw, "true") {
 		includeArchived = true
 	}
-	filtered := make([]store.BotTask, 0, len(tasks))
+	filtered := make([]store.Session, 0, len(tasks))
 	for _, t := range tasks {
 		if !includeArchived && t.Status == service.BotTaskStatusArchived {
 			continue
@@ -1298,7 +1292,7 @@ func (h *BotHandler) ListTaskRuns(c *gin.Context) {
 	if !ok {
 		return
 	}
-	taskID, ok := parseBotIDParam(c, "taskId")
+	taskID, ok := parseBotIDParam(c, "sessionId")
 	if !ok {
 		return
 	}
@@ -1326,7 +1320,7 @@ func (h *BotHandler) CreateTaskRun(c *gin.Context) {
 	if !ok {
 		return
 	}
-	taskID, ok := parseBotIDParam(c, "taskId")
+	taskID, ok := parseBotIDParam(c, "sessionId")
 	if !ok {
 		return
 	}
@@ -1340,7 +1334,7 @@ func (h *BotHandler) CreateTaskRun(c *gin.Context) {
 			req.AssetVersionDigest = digest
 		}
 	}
-	run, err := h.svc.CreateBotRun(c.Request.Context(), service.CreateBotRunInput{
+	run, err := h.svc.CreateSessionRun(c.Request.Context(), service.CreateBotRunInput{
 		Owner:                 owner,
 		BotID:                 botID,
 		TaskID:                &taskID,
@@ -1360,7 +1354,7 @@ func (h *BotHandler) CreateTaskRun(c *gin.Context) {
 }
 
 type setBotTaskWorkspaceRequest struct {
-	WorkspaceID *int64 `json:"workspace_id"`
+	SessionID *int64 `json:"session_id"`
 }
 
 func (h *BotHandler) SetTaskWorkspace(c *gin.Context) {
@@ -1372,7 +1366,7 @@ func (h *BotHandler) SetTaskWorkspace(c *gin.Context) {
 	if !ok {
 		return
 	}
-	taskID, ok := parseBotIDParam(c, "taskId")
+	taskID, ok := parseBotIDParam(c, "sessionId")
 	if !ok {
 		return
 	}
@@ -1381,7 +1375,7 @@ func (h *BotHandler) SetTaskWorkspace(c *gin.Context) {
 		BadRequest(c, err.Error())
 		return
 	}
-	task, err := h.svc.SetBotTaskWorkspace(c.Request.Context(), owner, botID, taskID, req.WorkspaceID)
+	task, err := h.svc.SetBotTaskWorkspace(c.Request.Context(), owner, botID, taskID, req.SessionID)
 	if err != nil {
 		writeBotError(c, err)
 		return
@@ -1399,10 +1393,10 @@ func (h *BotHandler) ListRuns(c *gin.Context) {
 		return
 	}
 	var filter service.BotRunListFilter
-	if raw := strings.TrimSpace(c.Query("task_id")); raw != "" {
+	if raw := strings.TrimSpace(c.Query("session_id")); raw != "" {
 		id, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || id <= 0 {
-			BadRequest(c, "invalid task_id")
+			BadRequest(c, "invalid session_id")
 			return
 		}
 		filter.TaskID = &id
@@ -1421,7 +1415,7 @@ func (h *BotHandler) ListRuns(c *gin.Context) {
 }
 
 type createBotRunRequest struct {
-	TaskID                *int64 `json:"task_id"`
+	TaskID                *int64 `json:"session_id"`
 	ProjectID             *int64 `json:"project_id"`
 	BoundDefaultProjectID *int64 `json:"bound_default_project_id"`
 	TriggerType           string `json:"trigger_type"`
@@ -1450,7 +1444,7 @@ func (h *BotHandler) CreateRun(c *gin.Context) {
 			req.AssetVersionDigest = digest
 		}
 	}
-	run, err := h.svc.CreateBotRun(c.Request.Context(), service.CreateBotRunInput{
+	run, err := h.svc.CreateSessionRun(c.Request.Context(), service.CreateBotRunInput{
 		Owner:                 owner,
 		BotID:                 botID,
 		TaskID:                req.TaskID,
@@ -1482,7 +1476,7 @@ func (h *BotHandler) GetRun(c *gin.Context) {
 	if !ok {
 		return
 	}
-	run, err := h.svc.GetBotRun(c.Request.Context(), owner, botID, runID)
+	run, err := h.svc.GetSessionRun(c.Request.Context(), owner, botID, runID)
 	if err != nil {
 		writeBotError(c, err)
 		return
@@ -1540,9 +1534,9 @@ func (h *BotHandler) UpdateRun(c *gin.Context) {
 // the Bot and its fixed hidden main-conversation workspace so clients can open
 // the existing workspace chat UI (messages/approvals/session endpoints).
 type BotMainOpenResponse struct {
-	Bot             BotResponse       `json:"bot"`
-	Workspace       WorkspaceResponse `json:"workspace"`
-	MainWorkspaceID int64             `json:"main_workspace_id"`
+	Bot           BotResponse       `json:"bot"`
+	Workspace     WorkspaceResponse `json:"workspace"`
+	MainSessionID int64             `json:"main_session_id"`
 }
 
 func (h *BotHandler) OpenMain(c *gin.Context) {
@@ -1560,16 +1554,16 @@ func (h *BotHandler) OpenMain(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, BotMainOpenResponse{
-		Bot:             toBotResponse(bot),
-		Workspace:       toWorkspaceResponse(ws),
-		MainWorkspaceID: ws.ID,
+		Bot:           toBotResponse(bot),
+		Workspace:     toWorkspaceResponse(ws),
+		MainSessionID: ws.ID,
 	})
 }
 
 type botMainResetResponse struct {
 	Bot               BotResponse       `json:"bot"`
 	Workspace         WorkspaceResponse `json:"workspace"`
-	MainWorkspaceID   int64             `json:"main_workspace_id"`
+	MainSessionID     int64             `json:"main_session_id"`
 	PreviousSessionID string            `json:"previous_session_id,omitempty"`
 	SessionReset      bool              `json:"session_reset"`
 	HistoryPreserved  bool              `json:"history_preserved"`
@@ -1599,9 +1593,39 @@ func (h *BotHandler) ResetMain(c *gin.Context) {
 	c.JSON(http.StatusOK, botMainResetResponse{
 		Bot:               toBotResponse(res.Bot),
 		Workspace:         toWorkspaceResponse(res.Workspace),
-		MainWorkspaceID:   res.Workspace.ID,
+		MainSessionID:     res.Workspace.ID,
 		PreviousSessionID: res.PreviousSessionID,
 		SessionReset:      true,
 		HistoryPreserved:  true,
+	})
+}
+
+func nullInt64Int(n sql.NullInt64) int64 {
+	if !n.Valid {
+		return 0
+	}
+	return n.Int64
+}
+
+// GetMain GET /api/bots/:id/main — resolves (lazily provisions) the Bot's main
+// conversation session and returns it in the canonical Session shape.
+func (h *BotHandler) GetMain(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	bot, ws, err := h.svc.OpenMainWorkspace(c.Request.Context(), owner, botID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"bot":             toBotResponse(bot),
+		"session":         toSessionResponse(ws),
+		"main_session_id": ws.ID,
 	})
 }

@@ -103,7 +103,7 @@ func TestBotManagementToolsRegistered(t *testing.T) {
 
 func TestBotAutomationToolsForwarding(t *testing.T) {
 	s, fake := newBotManagementTestServer(t)
-	base := "/mcp/workspaces/7/bot/automations"
+	base := "/mcp/sessions/7/bot/automations"
 
 	callBotManagementTool(t, s, "bot_automation_create", map[string]any{
 		"name":         "daily",
@@ -201,7 +201,7 @@ func TestBotAutomationToolsForwarding(t *testing.T) {
 
 func TestBotSkillToolsForwarding(t *testing.T) {
 	s, fake := newBotManagementTestServer(t)
-	base := "/mcp/workspaces/7/bot/skills"
+	base := "/mcp/sessions/7/bot/skills"
 
 	callBotManagementTool(t, s, "bot_skill_create", map[string]any{
 		"key": "k1", "name": "n1", "content": "hello skill", "scope": "project", "project_id": float64(2),
@@ -263,7 +263,7 @@ func TestBotSkillToolsForwarding(t *testing.T) {
 
 func TestBotConnectorToolsForwarding(t *testing.T) {
 	s, fake := newBotManagementTestServer(t)
-	base := "/mcp/workspaces/7/bot/connectors"
+	base := "/mcp/sessions/7/bot/connectors"
 
 	callBotManagementTool(t, s, "bot_connector_create", map[string]any{
 		"kind": "mcp", "key": "demo", "target_ref": "mcp.server.demo",
@@ -318,7 +318,7 @@ func TestBotConnectorToolsForwarding(t *testing.T) {
 
 func TestBotMemoryManagementToolsForwarding(t *testing.T) {
 	s, fake := newBotManagementTestServer(t)
-	base := "/mcp/workspaces/7/bot"
+	base := "/mcp/sessions/7/bot"
 
 	callBotManagementTool(t, s, "bot_memory_list", map[string]any{
 		"scope": "bot", "query": "简报", "include_deleted": true, "limit": float64(20),

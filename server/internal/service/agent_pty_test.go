@@ -38,7 +38,7 @@ func TestAgentManager_StartRejectsUnsupportedPTYCliTypes(t *testing.T) {
 			_, running := m.GetProcess(ws.ID)
 			assert.False(t, running, "no PTY process may be started")
 
-			cur, gerr := q.GetWorkspace(ctx, ws.ID)
+			cur, gerr := q.GetSession(ctx, ws.ID)
 			require.NoError(t, gerr)
 			assert.NotEqual(t, "running", cur.AgentStatus.String)
 		})

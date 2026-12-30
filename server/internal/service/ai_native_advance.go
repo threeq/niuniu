@@ -186,7 +186,7 @@ func (s *EpicExecutionService) AdvanceIssue(ctx context.Context, in AdvanceIssue
 		// single AI-advance choke point so the agent routes to the review lane
 		// instead. Resolved fresh from the DB, so a profile change applies to
 		// the very next advance without an agent restart.
-		eff, perr := completion.ResolveCompletionPolicy(ctx, s.q, issue)
+		eff, perr := completion.ResolveCompletionPolicy(ctx, s.q, store.Session{})
 		if perr != nil {
 			// Fail closed: an unresolvable policy must not be read as "no review
 			// required". Deny the done-lane move and surface the configuration
@@ -209,7 +209,7 @@ func (s *EpicExecutionService) AdvanceIssue(ctx context.Context, in AdvanceIssue
 				"该任务按自动完成策略需要人工审查，不能直接移动到完成列「%s」。请改为移动到「%s」列，由人工审查通过后再进入完成。",
 				target.name, reviewName)
 			slog.Info("advance_issue: refused move to complete column (review required)",
-				"issueID", in.IssueID, "to", targetID, "profile", eff.ProfileName)
+				"issueID", in.IssueID, "to", targetID)
 			if s.execEvents != nil {
 				s.execEvents.Record(ctx, ExecEvent{
 					IssueID: in.IssueID, Kind: "intervention",
@@ -372,7 +372,7 @@ func (s *EpicExecutionService) AdvanceIssue(ctx context.Context, in AdvanceIssue
 		// it no longer hides them from the pending view (#683 wave 1), so an unfixed
 		// comment reappears next round until a reviewer resolves it.
 		for _, id := range consumedDiffIDs {
-			if err := s.q.MarkCommentSent(ctx, id); err != nil {
+			if err := s.q.MarkSessionCommentSent(ctx, id); err != nil {
 				slog.Warn("advance_issue: mark diff comment delivered", "commentID", id, "error", err)
 			}
 		}
@@ -439,7 +439,7 @@ func (s *EpicExecutionService) OnIssueCreated(ctx context.Context, issueID, call
 // whether the issue is an actionable task. It always persists any inferred
 // goal_condition (so a later manual start is pre-filled), then either kicks off
 // the agent (actionable) or records a withheld-kickoff intervention event.
-func (s *EpicExecutionService) classifyAndKickoff(ctx context.Context, ws store.Workspace, issue store.Issue, col columnOp, reused bool, callerUserID int64) {
+func (s *EpicExecutionService) classifyAndKickoff(ctx context.Context, ws store.Session, issue store.Issue, col columnOp, reused bool, callerUserID int64) {
 	if s.goalSuggester == nil {
 		s.recordKickoffSkipped(ctx, issue.ID, ws.ID, "判定不可用：未接入推断服务")
 		return
@@ -481,7 +481,7 @@ func (s *EpicExecutionService) classifyAndKickoff(ctx context.Context, ws store.
 // agent" half that the create path defers until the actionable verdict.
 // When the haiku classify call returned an empty GoalCondition, fall back to
 // the issue title+description so the autohost judge always has a target.
-func (s *EpicExecutionService) kickoffStandaloneIssue(ctx context.Context, ws store.Workspace, issue store.Issue, col columnOp, goal string) {
+func (s *EpicExecutionService) kickoffStandaloneIssue(ctx context.Context, ws store.Session, issue store.Issue, col columnOp, goal string) {
 	if goal == "" {
 		goal = composeIssueMarkdown(issue.Title, nullStringVal(issue.Description))
 	}
@@ -535,7 +535,7 @@ func (s *EpicExecutionService) DispatchInstructColumn(ctx context.Context, issue
 // immediately placed in autohost + goal seeded (drag path = true; create path = false,
 // because the create path runs the actionable classify gate async first).
 // Returns the workspace and whether it was reused.
-func (s *EpicExecutionService) EnsureWorkspaceForIssue(ctx context.Context, issueID, callerUserID int64, autoStartStandalone bool) (store.Workspace, bool, error) {
+func (s *EpicExecutionService) EnsureWorkspaceForIssue(ctx context.Context, issueID, callerUserID int64, autoStartStandalone bool) (store.Session, bool, error) {
 	if existing, ok := s.activeWorkspaceForIssue(ctx, issueID); ok {
 		slog.Info("ensureWorkspace: reused existing workspace", "issueID", issueID, "workspaceID", existing.ID)
 		if issue, err := s.q.GetIssue(ctx, issueID); err == nil {
@@ -545,7 +545,7 @@ func (s *EpicExecutionService) EnsureWorkspaceForIssue(ctx context.Context, issu
 	}
 	res, err := s.createWorkspaceForIssue(ctx, issueID, callerUserID, nil)
 	if err != nil {
-		return store.Workspace{}, false, err
+		return store.Session{}, false, err
 	}
 	ws := res.Workspace
 	slog.Info("ensureWorkspace: created workspace", "issueID", issueID, "workspaceID", ws.ID)
@@ -575,10 +575,10 @@ func (s *EpicExecutionService) EnsureWorkspaceForIssue(ctx context.Context, issu
 // the drag/create paths it needs no executor column — it is the programmatic way
 // to spin up and run an agent for a freshly created issue (e.g. the memory
 // maintenance task). Returns the workspace.
-func (s *EpicExecutionService) StartStandaloneIssueWithPrompt(ctx context.Context, issueID, callerUserID int64, prompt string) (store.Workspace, error) {
+func (s *EpicExecutionService) StartStandaloneIssueWithPrompt(ctx context.Context, issueID, callerUserID int64, prompt string) (store.Session, error) {
 	ws, _, err := s.EnsureWorkspaceForIssue(ctx, issueID, callerUserID, true)
 	if err != nil {
-		return store.Workspace{}, err
+		return store.Session{}, err
 	}
 	s.sendKickoff(ctx, ws, prompt)
 	return ws, nil
@@ -591,7 +591,7 @@ func (s *EpicExecutionService) StartStandaloneIssueWithPrompt(ctx context.Contex
 // refines it asynchronously (the judge first runs only after the agent idles, well
 // after a ~tens-of-seconds inference, so the refined goal almost always wins; a
 // lost race just leaves the perfectly-usable fallback in place).
-func (s *EpicExecutionService) startStandaloneAutohost(ctx context.Context, ws store.Workspace, issue store.Issue, callerUserID int64) {
+func (s *EpicExecutionService) startStandaloneAutohost(ctx context.Context, ws store.Session, issue store.Issue, callerUserID int64) {
 	hadGoal := strings.TrimSpace(issue.GoalCondition) != ""
 	s.enableAutohost(ctx, ws.ID, issue, composeIssueMarkdown(issue.Title, nullStringVal(issue.Description)))
 	if hadGoal || s.goalSuggester == nil {
@@ -699,7 +699,7 @@ func (s *EpicExecutionService) reviewColumnName(ctx context.Context, projectID i
 // SetCompletionDirtyChecker overrides the uncommitted-code probe used by the
 // AdvanceIssue complete-column gate. Tests inject a fake; production leaves it
 // nil (= the git-status probe). Nil-safe.
-func (s *EpicExecutionService) SetCompletionDirtyChecker(f func(ctx context.Context, ws store.Workspace) (bool, string)) {
+func (s *EpicExecutionService) SetCompletionDirtyChecker(f func(ctx context.Context, ws store.Session) (bool, string)) {
 	s.dirtyChecker = f
 }
 
@@ -744,9 +744,9 @@ func (s *EpicExecutionService) completionDirty(ctx context.Context, issueID int6
 // repo, git binary missing) never blocks the move, so non-git workspaces and the
 // fake workspaces in tests keep their previous behaviour; the gate fires only on
 // definite dirt.
-func (s *EpicExecutionService) gitWorkspaceDirty(ctx context.Context, ws store.Workspace) (bool, string) {
+func (s *EpicExecutionService) gitWorkspaceDirty(ctx context.Context, ws store.Session) (bool, string) {
 	var paths []string
-	if wts, err := s.q.ListWorktrees(ctx, ws.ID); err == nil && len(wts) > 0 {
+	if wts, err := s.q.ListSessionSessionWorktrees(ctx, ws.ID); err == nil && len(wts) > 0 {
 		for _, wt := range wts {
 			paths = append(paths, wt.WorktreePath)
 		}
@@ -873,7 +873,7 @@ func (s *EpicExecutionService) flipWorkspaceAttention(ctx context.Context, issue
 		return
 	}
 	for _, from := range []string{"running", "needs_review", "created"} {
-		if err := s.q.UpdateWorkspaceStatusConditional(ctx, store.UpdateWorkspaceStatusConditionalParams{
+		if _, err := s.q.UpdateSessionStatusIfIn(ctx, store.UpdateSessionStatusIfInParams{
 			Status: "attention", ID: ws.ID, Status_2: from,
 		}); err != nil {
 			slog.Warn("flip workspace attention", "workspaceID", ws.ID, "from", from, "error", err)
@@ -975,20 +975,20 @@ func (s *EpicExecutionService) backlogColumn(ctx context.Context, projectID int6
 // non-empty reason also flips the workspace to attention (a terminal escalation
 // such as ask_user timeout); a plain status (e.g. restore to running) does not.
 func (s *EpicExecutionService) ProjectIssueExecForWorkspace(ctx context.Context, workspaceID int64, status, reason string) {
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
-	if err != nil || !ws.IssueID.Valid {
+	ws, err := s.q.GetSession(ctx, workspaceID)
+	if err != nil || !ws.ProjectID.Valid {
 		return
 	}
 	if reason != "" {
 		if err := s.q.SetIssueExecStatusWithReason(ctx, store.SetIssueExecStatusWithReasonParams{
-			ExecStatus: status, ExecStatusReason: sql.NullString{String: reason, Valid: true}, ID: ws.IssueID.Int64,
+			ExecStatus: status, ExecStatusReason: sql.NullString{String: reason, Valid: true}, ID: ws.ProjectID.Int64,
 		}); err != nil {
 			slog.Warn("project issue exec (reason)", "workspaceID", workspaceID, "error", err)
 		}
-		s.flipWorkspaceAttention(ctx, ws.IssueID.Int64)
+		s.flipWorkspaceAttention(ctx, ws.ProjectID.Int64)
 		return
 	}
-	if err := s.q.SetIssueExecStatus(ctx, store.SetIssueExecStatusParams{ExecStatus: status, ID: ws.IssueID.Int64}); err != nil {
+	if err := s.q.SetIssueExecStatus(ctx, store.SetIssueExecStatusParams{ExecStatus: status, ID: ws.ProjectID.Int64}); err != nil {
 		slog.Warn("project issue exec", "workspaceID", workspaceID, "error", err)
 	}
 }

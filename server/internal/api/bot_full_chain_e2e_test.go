@@ -55,8 +55,8 @@ func TestBotE2E_FullChain(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
 	base := "/api/bots/" + itoa(bot.ID)
 
 	// Main conversation opens and stays hidden from the regular workspace list.
@@ -64,16 +64,16 @@ func TestBotE2E_FullChain(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var mainOpen api.BotMainOpenResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &mainOpen))
-	assert.Equal(t, mainID, mainOpen.MainWorkspaceID)
+	assert.Equal(t, mainID, mainOpen.MainSessionID)
 	assert.Nil(t, mainOpen.Workspace.IssueID)
-	w = botReq(t, h, http.MethodGet, "/api/workspaces", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions", "")
 	require.Equal(t, http.StatusOK, w.Code)
 	var workspaces []api.WorkspaceResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &workspaces))
 	for _, ws := range workspaces {
 		assert.NotEqual(t, itoa(mainID), ws.ID, "main workspace must stay hidden")
 	}
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(mainID)+"/messages?limit=10", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(mainID)+"/messages?limit=10", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
 	// Multi-project: associate a third project.
@@ -86,19 +86,11 @@ func TestBotE2E_FullChain(t *testing.T) {
 	assert.Len(t, links, 3)
 
 	// ------------------------------------------------- 2. Agent/Terminal tasks
-	col, err := q.CreateColumn(ctx, store.CreateColumnParams{
-		ProjectID: p2.ID, Name: "Todo", Position: 0, LifecycleMapping: "created",
-	})
-	require.NoError(t, err)
-	w = botReq(t, h, http.MethodPost, "/api/columns/"+itoa(col.ID)+"/issues", `{"title":"Bot 任务跟踪"}`)
-	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-	var issueID int64
-	require.NoError(t, db.QueryRow(`SELECT id FROM issues WHERE column_id = ? ORDER BY id DESC LIMIT 1`, col.ID).Scan(&issueID))
 
-	// Agent task created from main chat, bound to p2 and linked to an issue.
-	w = botReq(t, h, http.MethodPost, base+"/tasks",
+	// Agent task created from main chat, bound to p2.
+	w = botReq(t, h, http.MethodPost, base+"/sessions",
 		`{"task_type":"agent","title":"修复登录页构建失败","source":"bot","source_ref":"main:msg-1",`+
-			`"project_id":`+itoa(p2.ID)+`,"issue_id":`+itoa(issueID)+`,"metadata":{"description":"修复构建"}}`)
+			`"project_id":`+itoa(p2.ID)+`,"metadata":{"description":"修复构建"}}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var agentTask api.BotTaskResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &agentTask))
@@ -106,13 +98,11 @@ func TestBotE2E_FullChain(t *testing.T) {
 	assert.NotEqual(t, mainID, *agentTask.WorkspaceID)
 	require.NotNil(t, agentTask.ProjectID)
 	assert.Equal(t, p2.ID, *agentTask.ProjectID)
-	require.NotNil(t, agentTask.IssueID)
-	assert.Equal(t, issueID, *agentTask.IssueID)
 	assert.Equal(t, "bot", agentTask.Source)
 	assert.Equal(t, "main:msg-1", agentTask.SourceRef)
 
 	// Terminal task bound to p3 and an unbound sandbox terminal task.
-	w = botReq(t, h, http.MethodPost, base+"/tasks",
+	w = botReq(t, h, http.MethodPost, base+"/sessions",
 		`{"task_type":"terminal","title":"检查服务器磁盘占用","source":"user","project_id":`+itoa(p3.ID)+
 			`,"metadata":{"suggested_commands":["df -h"]}}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
@@ -125,7 +115,7 @@ func TestBotE2E_FullChain(t *testing.T) {
 	assert.NotEqual(t, mainID, *termTask.WorkspaceID)
 	assert.Contains(t, string(termTask.Metadata), "df -h")
 
-	w = botReq(t, h, http.MethodPost, base+"/tasks",
+	w = botReq(t, h, http.MethodPost, base+"/sessions",
 		`{"task_type":"terminal","title":"独立沙箱任务","source":"bot","sandbox":true}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var sandboxTask api.BotTaskResponse
@@ -134,33 +124,28 @@ func TestBotE2E_FullChain(t *testing.T) {
 	require.NotNil(t, sandboxTask.WorkspaceID)
 
 	// Visibility: the same workspace is visible from both Bot and project side.
-	w = botReq(t, h, http.MethodGet, base+"/tasks", "")
+	w = botReq(t, h, http.MethodGet, base+"/sessions", "")
 	require.Equal(t, http.StatusOK, w.Code)
-	var botTasks []api.BotTaskResponse
+	var botTasks []api.SessionResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &botTasks))
 	assert.Len(t, botTasks, 3)
-	w = botReq(t, h, http.MethodGet, "/api/projects/"+itoa(p2.ID)+"/bot-tasks", "")
-	require.Equal(t, http.StatusOK, w.Code)
-	var projectTasks []api.BotTaskResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &projectTasks))
+	projectTasks := projectSessionsFlat(t, h, p2.ID, "")
 	require.Len(t, projectTasks, 1)
 	assert.Equal(t, agentTask.ID, projectTasks[0].ID)
-	assert.Equal(t, *agentTask.WorkspaceID, *projectTasks[0].WorkspaceID)
+	assert.Equal(t, *agentTask.WorkspaceID, projectTasks[0].ID)
 
 	// Status update syncs to the project view.
-	w = botReq(t, h, http.MethodPatch, base+"/tasks/"+itoa(agentTask.ID), `{"status":"running"}`)
+	w = botReq(t, h, http.MethodPatch, base+"/sessions/"+itoa(agentTask.ID), `{"status":"running"}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodPatch, base+"/tasks/"+itoa(agentTask.ID), `{"status":"done"}`)
+	w = botReq(t, h, http.MethodPatch, base+"/sessions/"+itoa(agentTask.ID), `{"status":"done"}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodGet, "/api/projects/"+itoa(p2.ID)+"/bot-tasks", "")
-	require.Equal(t, http.StatusOK, w.Code)
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &projectTasks))
+	projectTasks = projectSessionsFlat(t, h, p2.ID, "")
 	require.Len(t, projectTasks, 1)
 	assert.Equal(t, "done", projectTasks[0].Status)
 
 	// Run lifecycle bound to the task and project.
 	w = botReq(t, h, http.MethodPost, base+"/runs",
-		`{"task_id":`+itoa(agentTask.ID)+`,"project_id":`+itoa(p2.ID)+
+		`{"session_id":`+itoa(agentTask.ID)+`,"project_id":`+itoa(p2.ID)+
 			`,"trigger_type":"message","trigger_ref":"main:msg-1","input_summary":"修复登录页构建"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var run api.BotRunResponse
@@ -553,7 +538,7 @@ func TestBotE2E_FullChain(t *testing.T) {
 	// Kill switch blocks task creation, automation triggers and self-modification.
 	w = botReq(t, h, http.MethodPost, base+"/kill-switch", `{"enabled":true,"reason":"incident"}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodPost, base+"/tasks",
+	w = botReq(t, h, http.MethodPost, base+"/sessions",
 		`{"task_type":"agent","title":"blocked","source":"user"}`)
 	assert.Equal(t, http.StatusForbidden, w.Code)
 	assert.Equal(t, "BOT_KILL_SWITCH_ENABLED", decodeErrorCode(t, w))

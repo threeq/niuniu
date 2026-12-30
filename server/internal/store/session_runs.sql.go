@@ -285,11 +285,11 @@ func (q *Queries) GetSessionRunForOwner(ctx context.Context, arg GetSessionRunFo
 
 const listSessionRunsByBot = `-- name: ListSessionRunsByBot :many
 SELECT id, bot_id, session_id, project_id, trigger_type, trigger_ref, status, started_at, finished_at, input_summary, output_summary, error, cost_usd, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, asset_version_digest, trace_id, created_at, updated_at FROM session_runs
-WHERE bot_id = ?
+WHERE bot_id = CAST(?1 AS BIGINT)
 ORDER BY created_at DESC, id DESC
 `
 
-func (q *Queries) ListSessionRunsByBot(ctx context.Context, botID sql.NullInt64) ([]SessionRun, error) {
+func (q *Queries) ListSessionRunsByBot(ctx context.Context, botID int64) ([]SessionRun, error) {
 	rows, err := q.db.QueryContext(ctx, listSessionRunsByBot, botID)
 	if err != nil {
 		return nil, err
@@ -336,13 +336,13 @@ func (q *Queries) ListSessionRunsByBot(ctx context.Context, botID sql.NullInt64)
 
 const listSessionRunsByBotAndSession = `-- name: ListSessionRunsByBotAndSession :many
 SELECT id, bot_id, session_id, project_id, trigger_type, trigger_ref, status, started_at, finished_at, input_summary, output_summary, error, cost_usd, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, asset_version_digest, trace_id, created_at, updated_at FROM session_runs
-WHERE bot_id = ? AND session_id = ?
+WHERE bot_id = CAST(?1 AS BIGINT) AND session_id = CAST(?2 AS BIGINT)
 ORDER BY created_at DESC, id DESC
 `
 
 type ListSessionRunsByBotAndSessionParams struct {
-	BotID     sql.NullInt64 `json:"bot_id"`
-	SessionID sql.NullInt64 `json:"session_id"`
+	BotID     int64 `json:"bot_id"`
+	SessionID int64 `json:"session_id"`
 }
 
 func (q *Queries) ListSessionRunsByBotAndSession(ctx context.Context, arg ListSessionRunsByBotAndSessionParams) ([]SessionRun, error) {
@@ -392,13 +392,13 @@ func (q *Queries) ListSessionRunsByBotAndSession(ctx context.Context, arg ListSe
 
 const listSessionRunsByBotAndStatus = `-- name: ListSessionRunsByBotAndStatus :many
 SELECT id, bot_id, session_id, project_id, trigger_type, trigger_ref, status, started_at, finished_at, input_summary, output_summary, error, cost_usd, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, asset_version_digest, trace_id, created_at, updated_at FROM session_runs
-WHERE bot_id = ? AND status = ?
+WHERE bot_id = CAST(?1 AS BIGINT) AND status = CAST(?2 AS TEXT)
 ORDER BY created_at DESC, id DESC
 `
 
 type ListSessionRunsByBotAndStatusParams struct {
-	BotID  sql.NullInt64 `json:"bot_id"`
-	Status string        `json:"status"`
+	BotID  int64  `json:"bot_id"`
+	Status string `json:"status"`
 }
 
 func (q *Queries) ListSessionRunsByBotAndStatus(ctx context.Context, arg ListSessionRunsByBotAndStatusParams) ([]SessionRun, error) {
@@ -448,11 +448,11 @@ func (q *Queries) ListSessionRunsByBotAndStatus(ctx context.Context, arg ListSes
 
 const listSessionRunsBySession = `-- name: ListSessionRunsBySession :many
 SELECT id, bot_id, session_id, project_id, trigger_type, trigger_ref, status, started_at, finished_at, input_summary, output_summary, error, cost_usd, input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens, asset_version_digest, trace_id, created_at, updated_at FROM session_runs
-WHERE session_id = ?
+WHERE session_id = CAST(?1 AS BIGINT)
 ORDER BY created_at DESC, id DESC
 `
 
-func (q *Queries) ListSessionRunsBySession(ctx context.Context, sessionID sql.NullInt64) ([]SessionRun, error) {
+func (q *Queries) ListSessionRunsBySession(ctx context.Context, sessionID int64) ([]SessionRun, error) {
 	rows, err := q.db.QueryContext(ctx, listSessionRunsBySession, sessionID)
 	if err != nil {
 		return nil, err

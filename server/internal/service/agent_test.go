@@ -38,21 +38,17 @@ func TestBroadcastWorkspaceStatusChanged_Enrichment(t *testing.T) {
 		(2, 'bob',   'x', 'Bob'),
 		(3, 'carol', 'x', 'Carol')`)
 	mustExec(`INSERT INTO projects (id, name, owner_type, owner_id) VALUES (10, 'p', 'org', 5)`)
-	mustExec(`INSERT INTO columns (id, project_id, name, position) VALUES (20, 10, 'todo', 0)`)
-	mustExec(`INSERT INTO issues (id, column_id, title, position) VALUES (30, 20, 't', 0)`)
-	mustExec(`INSERT INTO issue_assignees (issue_id, user_id) VALUES (30, 2), (30, 3)`)
-
-	// Workspace W101: creator alice (1), linked to issue 30 → assignees bob (2), carol (3).
-	// Expected should_alert_user_ids: {1, 2, 3} (deduped).
-	mustExec(`INSERT INTO workspaces (id, issue_id, name, path, owner_type, owner_id, created_by) VALUES
-		(101, 30, 'w1', '/w1', 'org', 5, 1)`)
+	// Session W101: creator alice (1). Under the unified Session model alert
+	// recipients come from the session creator.
+	mustExec(`INSERT INTO sessions (id, project_id, kind, title, path, status, owner_type, owner_id, created_by) VALUES
+		(101, 10, 'agent', 'w1', '/w1', 'running', 'org', 5, 1)`)
 
 	hub := notify.NewNotificationHub()
 	t.Cleanup(hub.Stop)
 
 	// Register a connection that has org 5 in its accessible-owner set, so
 	// the broadcast is not filtered out by canSeeOwner.
-	ch := hub.Register("test-window", /*userID=*/ 1, /*orgIDs=*/ []int64{5})
+	ch := hub.Register("test-window" /*userID=*/, 1 /*orgIDs=*/, []int64{5})
 	defer hub.Unregister("test-window")
 
 	mgr := NewAgentManager(q, nil)
@@ -105,8 +101,8 @@ func TestBroadcastWorkspaceStatusChanged_Enrichment(t *testing.T) {
 			}
 			ids = append(ids, int64(f))
 		}
-		if !setEq(ids, []int64{1, 2, 3}) {
-			t.Errorf("should_alert_user_ids: want {1,2,3} (creator + 2 assignees deduped), got %v", ids)
+		if !setEq(ids, []int64{1}) {
+			t.Errorf("should_alert_user_ids: want {1} (session creator), got %v", ids)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for broadcast")

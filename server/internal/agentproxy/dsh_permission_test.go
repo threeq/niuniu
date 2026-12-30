@@ -91,15 +91,15 @@ func (f *fakeDSHPermissionGate) Request(
 func newDSHPermTestSession(t *testing.T, mode string, gate PermissionGate) *WorkspaceSession {
 	t.Helper()
 	q := setupDispatchDB(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "dsh-permission-test",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:      "dsh-permission-test",
 		Path:      t.TempDir(),
 		Status:    "running",
 		OwnerType: "user",
 		OwnerID:   1,
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	setWorkspaceEnv(t, q, ws.ID, "NIUNIU_PERMISSION_MODE", mode)
 	return &WorkspaceSession{

@@ -85,7 +85,7 @@ func (s *ReviewService) getDiff(ctx context.Context, workspaceID int64, keepPatc
 // repo lazily).
 func (s *ReviewService) computeWorkspaceDiff(ctx context.Context, workspaceID int64, keepPatch bool) ([]RepoDiff, error) {
 	// Get all worktrees for the workspace.
-	worktrees, err := s.q.ListWorktrees(ctx, workspaceID)
+	worktrees, err := s.q.ListSessionSessionWorktrees(ctx, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("list workspace repos: %w", err)
 	}
@@ -186,7 +186,7 @@ func (s *ReviewService) computeWorkspaceDiff(ctx context.Context, workspaceID in
 // the only valid match set for reverse-resolving a stale worktree association.
 // Errors degrade to an empty set (reverse lookup then simply finds no match).
 func (s *ReviewService) workspaceOwnerRepos(ctx context.Context, workspaceID int64) []store.Repository {
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		return []store.Repository{}
 	}
@@ -209,8 +209,8 @@ func (s *ReviewService) workspaceOwnerRepos(ctx context.Context, workspaceID int
 // viewer renders both through one code path.
 func (s *ReviewService) GetRepoDiff(ctx context.Context, workspaceID, repoID int64) ([]git.FileDiff, error) {
 	// Direct association first.
-	wt, err := s.q.GetWorktreeByWorkspaceAndRepo(ctx, store.GetWorktreeByWorkspaceAndRepoParams{
-		WorkspaceID:  workspaceID,
+	wt, err := s.q.GetSessionWorktreeBySessionAndRepo(ctx, store.GetSessionWorktreeBySessionAndRepoParams{
+		SessionID:  workspaceID,
 		RepositoryID: repoID,
 	})
 	if err != nil {
@@ -256,21 +256,21 @@ func matchRepoByWorktree(worktreePath string, repos []store.Repository) (store.R
 // findWorktreeBySourceRepo locates the workspace worktree whose on-disk source
 // repo matches repoID — the inverse of matchRepoByWorktree, used when a group's
 // repository_id was reverse-resolved and so has no direct (workspace, repo) row.
-func (s *ReviewService) findWorktreeBySourceRepo(ctx context.Context, workspaceID, repoID int64) (store.Worktree, error) {
+func (s *ReviewService) findWorktreeBySourceRepo(ctx context.Context, workspaceID, repoID int64) (store.SessionWorktree, error) {
 	repo, err := s.q.GetRepository(ctx, repoID)
 	if err != nil {
-		return store.Worktree{}, err
+		return store.SessionWorktree{}, err
 	}
-	worktrees, err := s.q.ListWorktrees(ctx, workspaceID)
+	worktrees, err := s.q.ListSessionSessionWorktrees(ctx, workspaceID)
 	if err != nil {
-		return store.Worktree{}, err
+		return store.SessionWorktree{}, err
 	}
 	for _, wt := range worktrees {
 		if repoMatchesSource(repo, git.ResolveWorktreeSource(wt.WorktreePath)) {
 			return wt, nil
 		}
 	}
-	return store.Worktree{}, fmt.Errorf("no worktree in workspace %d matches repository %d source", workspaceID, repoID)
+	return store.SessionWorktree{}, fmt.Errorf("no worktree in workspace %d matches repository %d source", workspaceID, repoID)
 }
 
 // summariseDiffs strips the line-level payload (hunks + raw_patch) from a file
@@ -313,8 +313,8 @@ func worktreeDiff(worktreePath, base string) ([]git.FileDiff, error) {
 }
 
 // ListComments returns all comments for a workspace.
-func (s *ReviewService) ListComments(ctx context.Context, workspaceID int64) ([]store.Comment, error) {
-	return s.q.ListCommentsByWorkspace(ctx, workspaceID)
+func (s *ReviewService) ListComments(ctx context.Context, workspaceID int64) ([]store.SessionComment, error) {
+	return s.q.ListSessionSessionCommentsBySession(ctx, workspaceID)
 }
 
 // AnchoredComment pairs a stored comment with its anchor re-resolved against the
@@ -322,7 +322,7 @@ func (s *ReviewService) ListComments(ctx context.Context, workspaceID int64) ([]
 // raw line_number: a comment whose file changed is either relocated or flagged
 // outdated, never presented as if it still pointed where it was written.
 type AnchoredComment struct {
-	store.Comment
+	store.SessionComment
 	Anchor CommentAnchor `json:"anchor"`
 }
 
@@ -332,7 +332,7 @@ type AnchoredComment struct {
 // instead of another content search; the persist is best-effort and a failure
 // only costs a re-search, never correctness.
 func (s *ReviewService) ListCommentsWithAnchors(ctx context.Context, workspaceID int64) ([]AnchoredComment, error) {
-	comments, err := s.q.ListCommentsByWorkspace(ctx, workspaceID)
+	comments, err := s.q.ListSessionSessionCommentsBySession(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -349,7 +349,7 @@ func (s *ReviewService) ListCommentsWithAnchors(ctx context.Context, workspaceID
 			// the comment-time snapshot: it is the evidence of what the reviewer
 			// actually saw, and overwriting it with current content would destroy the
 			// "原文 vs 现在" comparison that answers whether the point was addressed.
-			if err := s.q.UpdateCommentAnchor(ctx, store.UpdateCommentAnchorParams{
+			if err := s.q.UpdateSessionCommentAnchor(ctx, store.UpdateSessionCommentAnchorParams{
 				LineNumber: sql.NullInt64{Int64: anchor.EffectiveLine, Valid: true},
 				BlobSha:    anchor.CurrentBlobSha,
 				ID:         c.ID,
@@ -360,7 +360,7 @@ func (s *ReviewService) ListCommentsWithAnchors(ctx context.Context, workspaceID
 				c.BlobSha = anchor.CurrentBlobSha
 			}
 		}
-		out = append(out, AnchoredComment{Comment: c, Anchor: anchor})
+		out = append(out, AnchoredComment{SessionComment: c, Anchor: anchor})
 	}
 	return out, nil
 }
@@ -376,7 +376,7 @@ func (s *ReviewService) ListCommentsWithAnchors(ctx context.Context, workspaceID
 // comment's repo refers to.
 func worktreePathsByRepo(ctx context.Context, q *store.Queries, workspaceID int64) map[string]string {
 	paths := map[string]string{}
-	worktrees, err := q.ListWorktrees(ctx, workspaceID)
+	worktrees, err := q.ListSessionSessionWorktrees(ctx, workspaceID)
 	if err != nil {
 		return paths
 	}
@@ -419,12 +419,12 @@ type CreateCommentInput struct {
 	ContextLines string
 }
 
-// CreateComment creates a new comment for a workspace, pinning the anchor at
+// CreateSessionComment creates a new comment for a workspace, pinning the anchor at
 // creation time: the commit, the blob of the exact content the reviewer saw, and
 // a snapshot of the surrounding lines. Those three are what let a later read
 // relocate the comment or honestly call it outdated instead of silently
 // re-pointing at whatever now occupies the line (#683 wave 1).
-func (s *ReviewService) CreateComment(ctx context.Context, workspaceID int64, input CreateCommentInput) (store.Comment, error) {
+func (s *ReviewService) CreateSessionComment(ctx context.Context, workspaceID int64, input CreateCommentInput) (store.SessionComment, error) {
 	var lineNumber sql.NullInt64
 	if input.LineNumber != nil {
 		lineNumber = sql.NullInt64{Int64: int64(*input.LineNumber), Valid: true}
@@ -448,8 +448,8 @@ func (s *ReviewService) CreateComment(ctx context.Context, workspaceID int64, in
 		}
 	}
 
-	return s.q.CreateComment(ctx, store.CreateCommentParams{
-		WorkspaceID:  workspaceID,
+	return s.q.CreateSessionComment(ctx, store.CreateSessionCommentParams{
+		SessionID:  workspaceID,
 		Repo:         input.Repo,
 		FilePath:     input.FilePath,
 		LineNumber:   lineNumber,
@@ -466,16 +466,16 @@ func (s *ReviewService) CreateComment(ctx context.Context, workspaceID int64, in
 // sent says the agent was told, not that anything was fixed, and the two flags
 // never write to each other. resolvedBy is the reviewer identity, kept for the
 // audit trail and cleared on reopen.
-func (s *ReviewService) SetCommentResolved(ctx context.Context, commentID int64, resolved bool, resolvedBy string) (store.Comment, error) {
+func (s *ReviewService) SetCommentResolved(ctx context.Context, commentID int64, resolved bool, resolvedBy string) (store.SessionComment, error) {
 	if !resolved {
-		return s.q.UnresolveComment(ctx, commentID)
+		return s.q.UnresolveSessionComment(ctx, commentID)
 	}
 	by := strings.TrimSpace(resolvedBy)
 	if by == "" {
 		by = "审查"
 	}
 	by = truncateRunes(by, 200)
-	return s.q.ResolveComment(ctx, store.ResolveCommentParams{ResolvedBy: by, ID: commentID})
+	return s.q.ResolveSessionComment(ctx, store.ResolveSessionCommentParams{ResolvedBy: by, ID: commentID})
 }
 
 // truncateRunes caps a string at maxBytes WITHOUT splitting a multi-byte rune.
@@ -504,11 +504,11 @@ func truncateRunes(s string, maxBytes int) string {
 // can authorize the caller against that workspace before acting on the comment
 // (the /comments/:id routes carry no workspace in the path).
 func (s *ReviewService) CommentWorkspaceID(ctx context.Context, commentID int64) (int64, error) {
-	comment, err := s.q.GetComment(ctx, commentID)
+	comment, err := s.q.GetSessionComment(ctx, commentID)
 	if err != nil {
 		return 0, err
 	}
-	return comment.WorkspaceID, nil
+	return comment.SessionID, nil
 }
 
 func (s *ReviewService) SendCommentToAgent(ctx context.Context, commentID int64) error {
@@ -517,13 +517,13 @@ func (s *ReviewService) SendCommentToAgent(ctx context.Context, commentID int64)
 	}
 
 	// Get comment from DB
-	comment, err := s.q.GetComment(ctx, commentID)
+	comment, err := s.q.GetSessionComment(ctx, commentID)
 	if err != nil {
 		return fmt.Errorf("get comment: %w", err)
 	}
 
 	// Resolve the workspace path: the proxy needs the worktree dir to run the CLI.
-	ws, err := s.q.GetWorkspace(ctx, comment.WorkspaceID)
+	ws, err := s.q.GetSession(ctx, comment.SessionID)
 	if err != nil {
 		return fmt.Errorf("get workspace: %w", err)
 	}
@@ -542,12 +542,12 @@ func (s *ReviewService) SendCommentToAgent(ctx context.Context, commentID int64)
 	// A review comment is an explicit manual user send: open the Enqueue gate in
 	// case an autohost resume is holding it closed, then deliver (queues if a
 	// loop is live, otherwise starts one).
-	s.agentProxy.PrepareUserSend(ctx, comment.WorkspaceID)
-	if _, _, err := s.agentProxy.Deliver(ctx, comment.WorkspaceID, ws.Path, instruction, ""); err != nil {
+	s.agentProxy.PrepareUserSend(ctx, comment.SessionID)
+	if _, _, err := s.agentProxy.Deliver(ctx, comment.SessionID, ws.Path, instruction, ""); err != nil {
 		return fmt.Errorf("send to agent: %w", err)
 	}
-	MarkWorkspaceInputSource(comment.WorkspaceID, WorkspaceInputSourceGitHub)
+	MarkWorkspaceInputSource(comment.SessionID, WorkspaceInputSourceGitHub)
 
 	// Mark as sent
-	return s.q.MarkCommentSent(ctx, commentID)
+	return s.q.MarkSessionCommentSent(ctx, commentID)
 }

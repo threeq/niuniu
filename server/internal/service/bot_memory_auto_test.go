@@ -29,8 +29,8 @@ func activeMemories(t *testing.T, env *botTestEnv, mem *service.BotMemoryService
 func TestBotMemoryAuto_UserCorrectionAndMainReflection(t *testing.T) {
 	env, mem, auto := newAutoMemoryEnv(t)
 	bot := env.newBot(t, env.owner1, "auto-chat-bot")
-	require.True(t, bot.MainWorkspaceID.Valid)
-	wsID := bot.MainWorkspaceID.Int64
+	require.True(t, bot.MainSessionID.Valid)
+	wsID := bot.MainSessionID.Int64
 
 	// A user correction in the main conversation becomes a user-scoped memory.
 	res, err := auto.CaptureUserMessage(env.ctx, wsID, "row-1", "不对，以后都用 pnpm 管理前端依赖")
@@ -60,8 +60,8 @@ func TestBotMemoryAuto_UserCorrectionAndMainReflection(t *testing.T) {
 
 	insertMsg := func(id, role, content, messageID string) {
 		t.Helper()
-		require.NoError(t, env.q.CreateAgentMessage(env.ctx, store.CreateAgentMessageParams{
-			ID: id, WorkspaceID: wsID, Role: role, Content: content,
+		require.NoError(t, env.q.CreateSessionMessage(env.ctx, store.CreateSessionMessageParams{
+			ID: id, SessionID: wsID, Role: role, Content: content,
 			MessageID: messageID, EventType: "text",
 		}))
 	}
@@ -111,7 +111,7 @@ func TestBotMemoryAuto_TaskAndRunOutcomes(t *testing.T) {
 		Source: service.BotTaskSourceUser, SourceRef: "chat:1",
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
+	require.True(t, task.ID != 0)
 
 	running := service.BotTaskStatusRunning
 	_, err = env.svc.UpdateBotTask(env.ctx, env.owner1, bot.ID, task.ID, service.UpdateBotTaskInput{Status: &running})
@@ -140,7 +140,7 @@ func TestBotMemoryAuto_TaskAndRunOutcomes(t *testing.T) {
 	assert.Len(t, activeMemories(t, env, mem, bot.ID), 1)
 
 	// Agent outcome event for the same task workspace reuses the same memory.
-	auto.CaptureWorkspaceAgentOutcome(env.ctx, task.WorkspaceID.Int64, true, "done")
+	auto.CaptureWorkspaceAgentOutcome(env.ctx, task.ID, true, "done")
 	assert.Len(t, activeMemories(t, env, mem, bot.ID), 1)
 
 	// A failing task workspace outcome records a traceable failure memory.
@@ -150,8 +150,8 @@ func TestBotMemoryAuto_TaskAndRunOutcomes(t *testing.T) {
 		Source: service.BotTaskSourceUser, SourceRef: "chat:2",
 	})
 	require.NoError(t, err)
-	require.True(t, failTask.WorkspaceID.Valid)
-	auto.CaptureWorkspaceAgentOutcome(env.ctx, failTask.WorkspaceID.Int64, false, "exit status 1: integration suite failed")
+	require.True(t, failTask.ID != 0)
+	auto.CaptureWorkspaceAgentOutcome(env.ctx, failTask.ID, false, "exit status 1: integration suite failed")
 	rows = activeMemories(t, env, mem, bot.ID)
 	require.Len(t, rows, 2)
 	var failed *store.BotMemory
@@ -167,7 +167,7 @@ func TestBotMemoryAuto_TaskAndRunOutcomes(t *testing.T) {
 	assert.Equal(t, "task_result", failed.Kind)
 
 	// Standalone run outcome becomes a project-scoped run memory.
-	run, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	run, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: bot.ID, ExplicitProjectID: int64Ptr(env.p2.ID),
 	})
 	require.NoError(t, err)
@@ -244,8 +244,8 @@ func TestBotMemoryAuto_AutomationFeedback(t *testing.T) {
 func TestBotMemoryAuto_SafetyGateAndKillSwitch(t *testing.T) {
 	env, mem, auto := newAutoMemoryEnv(t)
 	bot := env.newBot(t, env.owner1, "safe-bot")
-	require.True(t, bot.MainWorkspaceID.Valid)
-	wsID := bot.MainWorkspaceID.Int64
+	require.True(t, bot.MainSessionID.Valid)
+	wsID := bot.MainSessionID.Int64
 
 	// Secrets are rejected by the memory safety gate.
 	_, err := auto.CaptureUserMessage(env.ctx, wsID, "secret-1",

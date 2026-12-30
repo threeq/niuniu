@@ -57,7 +57,7 @@ func TestBotMemoryLayersE2E_AllLayersAndConfirmedReset(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 
 	// Task + workspace + run.
-	w = botReq(t, h, http.MethodPost, base+"/tasks",
+	w = botReq(t, h, http.MethodPost, base+"/sessions",
 		`{"task_type":"agent","title":"层级面板任务","project_id":`+itoa(p.ID)+`}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var task api.BotTaskResponse
@@ -65,7 +65,7 @@ func TestBotMemoryLayersE2E_AllLayersAndConfirmedReset(t *testing.T) {
 	require.NotNil(t, task.WorkspaceID)
 
 	w = botReq(t, h, http.MethodPost, base+"/runs",
-		`{"task_id":`+itoa(task.ID)+`,"project_id":`+itoa(p.ID)+`,"trigger_type":"bot","input_summary":"运行上下文"}`)
+		`{"session_id":`+itoa(task.ID)+`,"project_id":`+itoa(p.ID)+`,"trigger_type":"bot","input_summary":"运行上下文"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var run api.BotRunResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &run))
@@ -73,7 +73,7 @@ func TestBotMemoryLayersE2E_AllLayersAndConfirmedReset(t *testing.T) {
 		`{"scope":"run","scope_id":`+itoa(run.ID)+`,"content":"RUN-API-MEMORY"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 
-	ws, err := q.GetWorkspace(ctx, *task.WorkspaceID)
+	ws, err := q.GetSession(ctx, *task.WorkspaceID)
 	require.NoError(t, err)
 	escaped := strings.Map(func(r rune) rune {
 		switch {

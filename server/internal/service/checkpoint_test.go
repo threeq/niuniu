@@ -55,14 +55,7 @@ func setupCheckpointTest(t *testing.T) *ckptTestEnv {
 	q := store.New(db)
 	ctx := context.Background()
 
-	activitySvc := service.NewIssueActivityService(q)
-	kanban := service.NewKanbanService(db, q, activitySvc, nil, nil)
-
-	proj, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "p", OwnerType: "user", OwnerID: 1})
-	require.NoError(t, err)
-	col, err := q.CreateColumn(ctx, store.CreateColumnParams{ProjectID: proj.ID, Name: "实现", Position: 0})
-	require.NoError(t, err)
-	issue, err := kanban.CreateIssue(ctx, col.ID, "checkpoint test", "", 0, 0, "", "", "", 0, nil, "task", 0, nil, nil, 0)
+	_, err = q.CreateProject(ctx, store.CreateProjectParams{Name: "p", OwnerType: "user", OwnerID: 1})
 	require.NoError(t, err)
 
 	// Real git repo used as the workspace path.
@@ -76,18 +69,16 @@ func setupCheckpointTest(t *testing.T) *ckptTestEnv {
 	gitRun(t, repoDir, "add", "-A")
 	gitRun(t, repoDir, "commit", "-q", "-m", "init")
 
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		IssueID:   sql.NullInt64{Int64: issue.ID, Valid: true},
-		Name:      "ws",
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
+		Title:     "ws",
 		Path:      repoDir,
 		Status:    "running",
 		OwnerType: "user",
-		OwnerID:   1,
-	})
+		OwnerID:   1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	require.NoError(t, err)
 
 	svc := service.NewCheckpointService(store.Wrap(db), q)
-	return &ckptTestEnv{svc: svc, q: q, ctx: ctx, repoDir: repoDir, issueID: issue.ID, wsID: ws.ID}
+	return &ckptTestEnv{svc: svc, q: q, ctx: ctx, repoDir: repoDir, issueID: 0, wsID: ws.ID}
 }
 
 // TestCheckpointService_TimelineDiffRevert exercises the full autohost 安全网 flow:
@@ -140,12 +131,12 @@ func TestCheckpointService_TimelineDiffRevert(t *testing.T) {
 	require.True(t, paths["added.txt"], "expected added.txt in step2 diff")
 
 	// LastPassingStep is step 2.
-	step, ok := e.svc.LastPassingStep(e.ctx, e.issueID)
+	step, ok := e.svc.LastPassingStep(e.ctx, e.wsID)
 	require.True(t, ok)
 	require.Equal(t, 2, step)
 
 	// Revert to last passing wipes the bad v3 change, restoring v2 + added.txt.
-	revStep, ok, err := e.svc.RevertToLastPassing(e.ctx, e.issueID)
+	revStep, ok, err := e.svc.RevertToLastPassing(e.ctx, e.wsID)
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, 2, revStep)
@@ -192,14 +183,12 @@ func TestCheckpointService_ReviewUnchangedSinceConfirmed(t *testing.T) {
 
 	// Workspace-scoped: a different workspace must never inherit this
 	// confirmation (unreviewed content could otherwise slip past the gate).
-	otherWS, err := e.q.CreateWorkspace(e.ctx, store.CreateWorkspaceParams{
-		IssueID:   sql.NullInt64{Int64: e.issueID, Valid: true},
-		Name:      "other",
+	otherWS, err := e.q.CreateSession(e.ctx, store.CreateSessionParams{
+		Title:     "other",
 		Path:      e.repoDir,
 		Status:    "running",
 		OwnerType: "user",
-		OwnerID:   1,
-	})
+		OwnerID:   1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	require.NoError(t, err)
 	require.False(t, e.svc.ReviewUnchangedSinceConfirmed(e.ctx, otherWS.ID))
 }
@@ -275,14 +264,12 @@ func TestCheckpointService_IssuelessWorkspace(t *testing.T) {
 	codePath := filepath.Join(e.repoDir, "code.txt")
 
 	// 第二个工作空间：不关联任何 issue，复用同一 repo 目录。
-	ws2, err := e.q.CreateWorkspace(e.ctx, store.CreateWorkspaceParams{
-		IssueID:   sql.NullInt64{},
-		Name:      "ws-issueless",
+	ws2, err := e.q.CreateSession(e.ctx, store.CreateSessionParams{
+		Title:     "ws-issueless",
 		Path:      e.repoDir,
 		Status:    "running",
 		OwnerType: "user",
-		OwnerID:   1,
-	})
+		OwnerID:   1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	require.NoError(t, err)
 
 	// 无 issue 快照：不报错，行落在 workspace 键上。

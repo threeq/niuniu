@@ -68,7 +68,7 @@ func (s *WorkspaceSession) buildQwenOneShotExec(ctx context.Context, workDir str
 	s.mu.Unlock()
 
 	var worktreeDirs []string
-	if worktrees, wtErr := s.q.ListWorktrees(ctx, s.workspaceID); wtErr != nil {
+	if worktrees, wtErr := s.q.ListSessionSessionWorktrees(ctx, s.workspaceID); wtErr != nil {
 		slog.Warn("qwen chat: failed to list worktrees", "workspaceID", s.workspaceID, "err", wtErr)
 	} else {
 		for _, wt := range worktrees {
@@ -91,10 +91,10 @@ func (s *WorkspaceSession) buildQwenOneShotExec(ctx context.Context, workDir str
 	// "project" MCP scope) — the same file the Claude path writes — so the
 	// agent gets the niuniu tool surface (board / memory / documents / …).
 	if s.mcpWriter != nil {
-		projectID, _ := s.q.GetProjectIDForWorkspace(ctx, s.workspaceID)
+		projectID := sessionProjectID(ctx, s.q, s.workspaceID)
 		mcpOpts := config.MCPGenerateOptions{
 			ProjectID:    projectID,
-			WorkspaceID:  s.workspaceID,
+			WorkspaceID: s.workspaceID,
 			InboxDir:     filepath.Join(workDir, ".team", "inboxes"),
 			SessionToken: s.mcpToken(),
 		}

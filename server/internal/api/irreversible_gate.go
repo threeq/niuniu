@@ -50,7 +50,7 @@ func IrreversibleOpGate(broker IrreversibleAskBroker, q *store.Queries, opLabel 
 		var ownerType string
 		var ownerID int64
 		if q != nil {
-			if ws, err := q.GetWorkspace(c.Request.Context(), wsID); err == nil {
+			if ws, err := q.GetSession(c.Request.Context(), wsID); err == nil {
 				ownerType, ownerID = ws.OwnerType, ws.OwnerID
 			}
 		}

@@ -371,14 +371,14 @@ func botMemoryIdleSince(m store.BotMemory) time.Time {
 }
 
 func botMemoryRunExpired(ctx context.Context, qtx *store.Queries, botID int64, m store.BotMemory, now time.Time, maxAge time.Duration) bool {
-	run, err := qtx.GetBotRun(ctx, m.ScopeID)
+	run, err := qtx.GetSessionRun(ctx, m.ScopeID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true
 	}
 	if err != nil {
 		return false
 	}
-	if run.BotID != botID {
+	if nullInt64Value(run.BotID) != botID {
 		return true
 	}
 	switch run.Status {

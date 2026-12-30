@@ -88,21 +88,21 @@ func (s *SceneLayerService) lockFor(wsID int64) *sync.Mutex {
 // Idempotent: subsequent calls re-fetch the existing row without touching DB
 // state. Returns the row's base_definition for callers that want to mutate
 // and re-save (UpdateMCPServers shim).
-func (s *SceneLayerService) EnsureBaseLayer(ctx context.Context, wsID int64) (store.WorkspaceSceneLayer, error) {
-	got, err := s.q.GetBaseLayer(ctx, wsID)
+func (s *SceneLayerService) EnsureBaseLayer(ctx context.Context, wsID int64) (store.SessionSceneLayer, error) {
+	got, err := s.q.SessionGetBaseLayer(ctx, wsID)
 	if err == nil {
 		return got, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return store.WorkspaceSceneLayer{}, fmt.Errorf("get base layer: %w", err)
+		return store.SessionSceneLayer{}, fmt.Errorf("get base layer: %w", err)
 	}
-	if err := s.q.InsertBaseLayer(ctx, store.InsertBaseLayerParams{
-		WorkspaceID:    wsID,
+	if err := s.q.SessionInsertBaseLayer(ctx, store.SessionInsertBaseLayerParams{
+		SessionID:    wsID,
 		BaseDefinition: emptyBaseDefinition,
 	}); err != nil {
-		return store.WorkspaceSceneLayer{}, fmt.Errorf("insert base layer: %w", err)
+		return store.SessionSceneLayer{}, fmt.Errorf("insert base layer: %w", err)
 	}
-	return s.q.GetBaseLayer(ctx, wsID)
+	return s.q.SessionGetBaseLayer(ctx, wsID)
 }
 
 // SaveBaseDefinition replaces the base layer's payload. Combines
@@ -115,8 +115,8 @@ func (s *SceneLayerService) SaveBaseDefinition(ctx context.Context, wsID int64, 
 	if _, err := s.EnsureBaseLayer(ctx, wsID); err != nil {
 		return err
 	}
-	return s.q.UpdateBaseLayer(ctx, store.UpdateBaseLayerParams{
-		WorkspaceID:    wsID,
+	return s.q.SessionUpdateBaseLayer(ctx, store.SessionUpdateBaseLayerParams{
+		SessionID:    wsID,
 		BaseDefinition: body,
 	})
 }
@@ -140,14 +140,14 @@ func (s *SceneLayerService) Attach(ctx context.Context, wsID, sceneID int64, pos
 	if position != nil {
 		pos = int64(*position)
 	} else {
-		next, err := s.q.NextLayerPosition(ctx, wsID)
+		next, err := s.q.SessionNextLayerPosition(ctx, wsID)
 		if err != nil {
 			return nil, fmt.Errorf("next position: %w", err)
 		}
 		pos = next
 	}
-	if _, err := s.q.AttachLayer(ctx, store.AttachLayerParams{
-		WorkspaceID: wsID,
+	if _, err := s.q.SessionAttachLayer(ctx, store.SessionAttachLayerParams{
+		SessionID: wsID,
 		SceneID:     sql.NullInt64{Int64: sceneID, Valid: true},
 		Position:    pos,
 	}); err != nil {
@@ -161,20 +161,20 @@ func (s *SceneLayerService) Detach(ctx context.Context, wsID, layerID int64) (*A
 	lock := s.lockFor(wsID)
 	lock.Lock()
 	defer lock.Unlock()
-	if err := s.q.DetachLayer(ctx, layerID); err != nil {
+	if err := s.q.SessionDetachLayer(ctx, layerID); err != nil {
 		return nil, fmt.Errorf("detach layer: %w", err)
 	}
 	return s.projector.Apply(ctx, wsID)
 }
 
 // Move re-orders a layer. Position semantics inherit from
-// UpdateLayerPosition — caller is responsible for keeping the per-workspace
+// SessionUpdateLayerPosition — caller is responsible for keeping the per-workspace
 // positions unique (the partial-unique index will reject duplicates).
 func (s *SceneLayerService) Move(ctx context.Context, wsID, layerID int64, newPos int) (*ApplyResult, error) {
 	lock := s.lockFor(wsID)
 	lock.Lock()
 	defer lock.Unlock()
-	if err := s.q.UpdateLayerPosition(ctx, store.UpdateLayerPositionParams{
+	if err := s.q.SessionUpdateLayerPosition(ctx, store.SessionUpdateLayerPositionParams{
 		ID:       layerID,
 		Position: int64(newPos),
 	}); err != nil {
@@ -185,6 +185,6 @@ func (s *SceneLayerService) Move(ctx context.Context, wsID, layerID int64, newPo
 
 // List returns the workspace's layers in position-asc order, base first
 // (base has position=0 and is_base=1).
-func (s *SceneLayerService) List(ctx context.Context, wsID int64) ([]store.WorkspaceSceneLayer, error) {
-	return s.q.ListLayersForWorkspace(ctx, wsID)
+func (s *SceneLayerService) List(ctx context.Context, wsID int64) ([]store.SessionSceneLayer, error) {
+	return s.q.ListLayersForSession(ctx, wsID)
 }

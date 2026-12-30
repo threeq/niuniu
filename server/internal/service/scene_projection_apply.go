@@ -1,7 +1,7 @@
 // Package service: SceneProjector — orchestrates Recompute → Apply for a
 // workspace's scene stack.
 //
-// Recompute reads ListLayersForWorkspace, decodes each layer's definition
+// Recompute reads ListLayersForSession, decodes each layer's definition
 // (base via base_definition JSON, scene layers via the joined scene's
 // definition column), and folds them in position-asc order into a Projection
 // via the existing Projection.MergeFrom logic.
@@ -85,7 +85,7 @@ func NewSceneProjector(
 // Recompute walks the layer stack and produces the merged Projection.
 // Pure function of (DB state) — no side effects.
 func (p *SceneProjector) Recompute(ctx context.Context, wsID int64) (*Projection, error) {
-	layers, err := p.q.ListLayersForWorkspace(ctx, wsID)
+	layers, err := p.q.ListLayersForSession(ctx, wsID)
 	if err != nil {
 		return nil, fmt.Errorf("list layers: %w", err)
 	}
@@ -152,7 +152,7 @@ func (p *SceneProjector) expandKnowledgeBases(ctx context.Context, wsID int64, d
 	if len(def.KnowledgeBases) == 0 {
 		return
 	}
-	ws, err := p.q.GetWorkspace(ctx, wsID)
+	ws, err := p.q.GetSession(ctx, wsID)
 	if err != nil {
 		return
 	}
@@ -230,7 +230,7 @@ func kbMcpServerName(kb store.KnowledgeBase) string {
 // ApplyResult rather than aborting the call, so the SPA can surface a
 // "partial apply" banner with retry CTAs.
 func (p *SceneProjector) Apply(ctx context.Context, wsID int64) (*ApplyResult, error) {
-	ws, err := p.q.GetWorkspace(ctx, wsID)
+	ws, err := p.q.GetSession(ctx, wsID)
 	if err != nil {
 		return nil, fmt.Errorf("load workspace: %w", err)
 	}
@@ -275,10 +275,10 @@ func (p *SceneProjector) Apply(ctx context.Context, wsID int64) (*ApplyResult, e
 		// harness group whenever a worktree actually exists. multi-agent stays
 		// hidden regardless (a no-repo workspace is single-agent with or without a repo).
 		disableGroups := proj.DisableToolGroups
-		if wts, werr := p.q.ListWorktrees(ctx, ws.ID); werr == nil && len(wts) > 0 {
+		if wts, werr := p.q.ListSessionSessionWorktrees(ctx, ws.ID); werr == nil && len(wts) > 0 {
 			disableGroups = dropToolGroup(disableGroups, sceneToolGroupHarness)
 		}
-		projectID, _ := p.q.GetProjectIDForWorkspace(ctx, ws.ID)
+		projectID, _ := p.q.GetSessionProjectIDValue(ctx, ws.ID)
 		opts := config.MCPGenerateOptions{
 			ProjectID:         projectID,
 			WorkspaceID:       ws.ID,
@@ -418,12 +418,12 @@ func (p *SceneProjector) Apply(ctx context.Context, wsID int64) (*ApplyResult, e
 	//    digest differs from the new one, the agent must be restarted to pick
 	//    up the new MCP/plugin set.
 	digest := proj.Digest()
-	prev, _ := p.q.GetProjection(ctx, wsID)
+	prev, _ := p.q.SessionGetProjection(ctx, wsID)
 	restartRequired := prev.Digest != "" && prev.Digest != digest
 
 	// 6b. Drop rows the user has dismissed for this workspace so the banner
 	//     stops surfacing plugins they explicitly chose to ignore. The
-	//     dismissed list is preserved across recomputes (UpsertProjection
+	//     dismissed list is preserved across recomputes (SessionUpsertProjection
 	//     never touches the dismissed_plugins column).
 	dismissed := decodeDismissedPlugins(prev.DismissedPlugins)
 	installPlan = filterDismissedResults(installPlan, dismissed)
@@ -440,8 +440,8 @@ func (p *SceneProjector) Apply(ctx context.Context, wsID int64) (*ApplyResult, e
 	if restartRequired {
 		restartFlag = 1
 	}
-	if err := p.q.UpsertProjection(ctx, store.UpsertProjectionParams{
-		WorkspaceID:         wsID,
+	if err := p.q.SessionUpsertProjection(ctx, store.SessionUpsertProjectionParams{
+		SessionID:         wsID,
 		Digest:              digest,
 		ProjectedDefinition: string(body),
 		MissingCredentials:  string(missingJSON),
@@ -455,7 +455,7 @@ func (p *SceneProjector) Apply(ctx context.Context, wsID int64) (*ApplyResult, e
 	//    pre-scene UI (spec §6.5) keeps reading the same list. Failure is
 	//    non-fatal — the next direct UpdateMCPServers will re-converge.
 	mcpJSON, _ := json.Marshal(proj.MCPNames)
-	if err := p.q.UpdateWorkspaceMcpServers(ctx, store.UpdateWorkspaceMcpServersParams{
+	if err := p.q.UpdateSessionMcpServers(ctx, store.UpdateSessionMcpServersParams{
 		McpServers: string(mcpJSON),
 		ID:         wsID,
 	}); err != nil {
@@ -504,7 +504,7 @@ func (p *SceneProjector) InstallPlugins(ctx context.Context, wsID int64, sources
 	if p.pluginInst == nil {
 		return nil, fmt.Errorf("plugin installer not wired")
 	}
-	ws, err := p.q.GetWorkspace(ctx, wsID)
+	ws, err := p.q.GetSession(ctx, wsID)
 	if err != nil {
 		return nil, fmt.Errorf("load workspace: %w", err)
 	}
@@ -546,11 +546,11 @@ func (p *SceneProjector) InstallPlugins(ctx context.Context, wsID int64, sources
 	}
 	// Honor existing dismissals so an install attempt on a non-dismissed
 	// plugin doesn't resurrect dismissed rows into the banner.
-	prev, _ := p.q.GetProjection(ctx, wsID)
+	prev, _ := p.q.SessionGetProjection(ctx, wsID)
 	full = filterDismissedResults(full, decodeDismissedPlugins(prev.DismissedPlugins))
 	failuresJSON := InstallResultsToJSON(full)
-	if err := p.q.UpsertProjection(ctx, store.UpsertProjectionParams{
-		WorkspaceID:         wsID,
+	if err := p.q.SessionUpsertProjection(ctx, store.SessionUpsertProjectionParams{
+		SessionID:         wsID,
 		Digest:              proj.Digest(),
 		ProjectedDefinition: mustMarshal(proj),
 		MissingCredentials:  mustMarshal(p.findMissingCredentials(ctx, OwnerRef{Type: ws.OwnerType, ID: ws.OwnerID}, nullInt64Value(ws.CreatedBy), proj.RequiredCredentials)),
@@ -582,7 +582,7 @@ func (p *SceneProjector) InstallPlugins(ctx context.Context, wsID int64, sources
 // marketplace in the source) — without it the pending/failed banner is sticky.
 //
 // The dismissed list is stored in its own column and is never overwritten by
-// Apply's UpsertProjection, so dismissals survive recompute. The list is not
+// Apply's SessionUpsertProjection, so dismissals survive recompute. The list is not
 // constrained to currently-declared sources: dismissing a plugin that later
 // disappears from the scene is harmless (the filter is a membership test).
 func (p *SceneProjector) SetPluginDismissed(ctx context.Context, wsID int64, source string, dismissed bool) (*ApplyResult, error) {
@@ -590,14 +590,14 @@ func (p *SceneProjector) SetPluginDismissed(ctx context.Context, wsID int64, sou
 	if source == "" {
 		return nil, fmt.Errorf("source is required")
 	}
-	row, err := p.q.GetProjection(ctx, wsID)
+	row, err := p.q.SessionGetProjection(ctx, wsID)
 	if err != nil {
 		// No projection row yet — run Apply once to create it, then retry. This
-		// keeps SetDismissedPlugins' UPDATE (which needs an existing row) valid.
+		// keeps SessionSetDismissedPlugins' UPDATE (which needs an existing row) valid.
 		if _, aerr := p.Apply(ctx, wsID); aerr != nil {
 			return nil, fmt.Errorf("ensure projection: %w", aerr)
 		}
-		row, err = p.q.GetProjection(ctx, wsID)
+		row, err = p.q.SessionGetProjection(ctx, wsID)
 		if err != nil {
 			return nil, fmt.Errorf("load projection: %w", err)
 		}
@@ -617,9 +617,9 @@ func (p *SceneProjector) SetPluginDismissed(ctx context.Context, wsID int64, sou
 	}
 	sort.Strings(list)
 	encoded, _ := json.Marshal(list)
-	if err := p.q.SetDismissedPlugins(ctx, store.SetDismissedPluginsParams{
+	if err := p.q.SessionSetDismissedPlugins(ctx, store.SessionSetDismissedPluginsParams{
 		DismissedPlugins: string(encoded),
-		WorkspaceID:      wsID,
+		SessionID:      wsID,
 	}); err != nil {
 		return nil, fmt.Errorf("persist dismissed plugins: %w", err)
 	}
@@ -673,11 +673,11 @@ func filterDismissedResults(in []PluginInstallResult, dismissed []string) []Plug
 // terminal (the SkillsGate-style workflow). Codex workspaces are skipped — their
 // plugins are never installed via the CLI, so there is nothing to reconcile.
 func (p *SceneProjector) ReconcileInstallStatus(ctx context.Context, wsID int64) ([]PluginInstallResult, bool, error) {
-	ws, err := p.q.GetWorkspace(ctx, wsID)
+	ws, err := p.q.GetSession(ctx, wsID)
 	if err != nil {
 		return nil, false, fmt.Errorf("load workspace: %w", err)
 	}
-	row, err := p.q.GetProjection(ctx, wsID)
+	row, err := p.q.SessionGetProjection(ctx, wsID)
 	if err != nil {
 		// No cached projection row — nothing to reconcile.
 		return nil, false, nil
@@ -702,8 +702,8 @@ func (p *SceneProjector) ReconcileInstallStatus(ctx context.Context, wsID int64)
 		changed = true
 	}
 	if changed {
-		if err := p.q.UpsertProjection(ctx, store.UpsertProjectionParams{
-			WorkspaceID:         wsID,
+		if err := p.q.SessionUpsertProjection(ctx, store.SessionUpsertProjectionParams{
+			SessionID:         wsID,
 			Digest:              row.Digest,
 			ProjectedDefinition: row.ProjectedDefinition,
 			MissingCredentials:  row.MissingCredentials,
@@ -751,7 +751,7 @@ const SceneProjectionTopic = "scene_projection_updated"
 
 // resolveConfigDir returns the Claude config dir for a workspace's projection.
 // Multi-account switching removed: always the host's global ~/.claude/ ("").
-func (p *SceneProjector) resolveConfigDir(ws store.Workspace) string {
+func (p *SceneProjector) resolveConfigDir(ws store.Session) string {
 	_ = ws
 	return ""
 }
@@ -802,7 +802,7 @@ func (p *SceneProjector) writeScenePromptFile(mdPath string, proj *Projection) e
 // they don't already exist for the owner. Each newly-created asset is
 // recorded in scene_asset_imports so a later Detach can clean them up.
 // (Cleanup is out of M1 scope; the rows act as provenance markers only.)
-func (p *SceneProjector) importAssets(ctx context.Context, ws store.Workspace, proj *Projection) {
+func (p *SceneProjector) importAssets(ctx context.Context, ws store.Session, proj *Projection) {
 	owner := OwnerRef{Type: ws.OwnerType, ID: ws.OwnerID}
 
 	for _, ep := range proj.Assets.EnvPresets {
@@ -839,7 +839,7 @@ func (p *SceneProjector) importAssets(ctx context.Context, ws store.Workspace, p
 // stamped `managed_by` so it is cleaned up on the next recompute. To survive a
 // CLI switch, ALL CLIs' managed agents are cleared first (user agents are
 // preserved); only the active CLI's directory is then populated.
-func (p *SceneProjector) materializeWorkspaceAgents(ctx context.Context, ws store.Workspace, wsDir string, proj *Projection) {
+func (p *SceneProjector) materializeWorkspaceAgents(ctx context.Context, ws store.Session, wsDir string, proj *Projection) {
 	// Always clear stale niuniu-managed agents across every CLI directory so
 	// detached scenes — and a changed CliType — leave no residue behind.
 	for _, ct := range agentCliTypes {

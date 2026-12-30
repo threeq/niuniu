@@ -72,7 +72,7 @@ func (s *BotAutomationService) saveAutomationRunWaiting(
 	if actionResult.Task != nil {
 		taskID = sql.NullInt64{Int64: actionResult.Task.ID, Valid: true}
 		details["task_id"] = actionResult.Task.ID
-		details["task_type"] = actionResult.Task.TaskType
+		details["task_type"] = actionResult.Task.Kind
 		details["title"] = actionResult.Task.Title
 		details["source_ref"] = actionResult.Task.SourceRef
 	}
@@ -329,7 +329,7 @@ func (s *BotAutomationService) resumeSuspendedRun(ctx context.Context, run store
 	if result.Task != nil {
 		taskID = sql.NullInt64{Int64: result.Task.ID, Valid: true}
 		merged["task_id"] = result.Task.ID
-		merged["task_type"] = result.Task.TaskType
+		merged["task_type"] = result.Task.Kind
 		merged["title"] = result.Task.Title
 		merged["source_ref"] = result.Task.SourceRef
 	}

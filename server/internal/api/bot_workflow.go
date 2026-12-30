@@ -59,7 +59,7 @@ func toBotWorkflowRunResponse(view service.BotWorkflowRunView) BotWorkflowRunRes
 		OwnerType:       r.OwnerType,
 		OwnerID:         r.OwnerID,
 		ProjectID:       nullableInt64(r.ProjectID),
-		TaskID:          nullableInt64(r.TaskID),
+		TaskID:          nullableInt64(r.SessionID),
 		WorkflowKey:     r.WorkflowKey,
 		TriggerType:     r.TriggerType,
 		TriggerRef:      r.TriggerRef,

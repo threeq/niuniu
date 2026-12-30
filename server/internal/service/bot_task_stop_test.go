@@ -100,7 +100,7 @@ func TestBotService_StopBotTask_RunningAndWaitingHumanCancelRun(t *testing.T) {
 				Source: service.BotTaskSourceBot,
 			})
 			require.NoError(t, err)
-			require.True(t, task.WorkspaceID.Valid)
+			require.True(t, task.ID != 0)
 			startedTask, run, err := e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, task.ID)
 			require.NoError(t, err)
 			require.Equal(t, service.BotTaskStatusRunning, startedTask.Status)
@@ -115,7 +115,7 @@ func TestBotService_StopBotTask_RunningAndWaitingHumanCancelRun(t *testing.T) {
 			assert.True(t, res.Stopped)
 			assert.Equal(t, 1, res.CancelledRuns)
 			assert.Equal(t, service.BotTaskStatusCancelled, res.Task.Status)
-			assert.Equal(t, []int64{task.WorkspaceID.Int64}, stopper.snapshot())
+			assert.Equal(t, []int64{task.ID}, stopper.snapshot())
 
 			runs, err := e.svc.ListBotRuns(e.ctx, e.owner1, bot.ID, service.BotRunListFilter{TaskID: &task.ID})
 			require.NoError(t, err)
@@ -128,11 +128,11 @@ func TestBotService_StopBotTask_RunningAndWaitingHumanCancelRun(t *testing.T) {
 			// Late agent_done / agent_failed from the cancelled session must not
 			// overwrite the stopped task or the cancelled run.
 			e.svc.HandleTaskAgentOutcome(e.ctx, event.OutputEvent{
-				Type: event.EventAgentDone, WorkspaceId: task.WorkspaceID.Int64,
+				Type: event.EventAgentDone, WorkspaceId: task.ID,
 				Content: "late done", CostUsd: 1.5, InputTokens: 99, OutputTokens: 42,
 			})
 			e.svc.HandleTaskAgentOutcome(e.ctx, event.OutputEvent{
-				Type: event.EventAgentFailed, WorkspaceId: task.WorkspaceID.Int64,
+				Type: event.EventAgentFailed, WorkspaceId: task.ID,
 				Content: "late failed",
 			})
 			got, err := e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, task.ID)
@@ -161,7 +161,7 @@ func TestBotService_StopBotTask_IsolatesTasksAndRejectsUnauthorized(t *testing.T
 		in.ProjectIDs = []int64{e.other.ID}
 	})
 
-	mkTask := func(title string) store.BotTask {
+	mkTask := func(title string) store.Session {
 		t.Helper()
 		task, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
 			Owner: e.owner1, BotID: bot.ID, ProjectID: int64Ptr(e.p1.ID),
@@ -182,7 +182,7 @@ func TestBotService_StopBotTask_IsolatesTasksAndRejectsUnauthorized(t *testing.T
 	res, err := e.svc.StopBotTask(e.ctx, e.owner1, bot.ID, task1.ID)
 	require.NoError(t, err)
 	assert.True(t, res.Stopped)
-	assert.Equal(t, []int64{task1.WorkspaceID.Int64}, stopper.snapshot())
+	assert.Equal(t, []int64{task1.ID}, stopper.snapshot())
 	task2Reloaded, err := e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, task2.ID)
 	require.NoError(t, err)
 	assert.Equal(t, service.BotTaskStatusRunning, task2Reloaded.Status)
@@ -193,7 +193,7 @@ func TestBotService_StopBotTask_IsolatesTasksAndRejectsUnauthorized(t *testing.T
 
 	// Completed / archived / failed tasks are idempotent no-ops.
 	e.svc.HandleTaskAgentOutcome(e.ctx, event.OutputEvent{
-		Type: event.EventAgentDone, WorkspaceId: task2.WorkspaceID.Int64, Content: "done",
+		Type: event.EventAgentDone, WorkspaceId: task2.ID, Content: "done",
 	})
 	res, err = e.svc.StopBotTask(e.ctx, e.owner1, bot.ID, task2.ID)
 	require.NoError(t, err)
@@ -219,9 +219,9 @@ func TestBotService_StopBotTask_IsolatesTasksAndRejectsUnauthorized(t *testing.T
 	assert.ErrorIs(t, err, service.ErrBotTaskNotFound)
 
 	// The Bot main conversation session is never addressable as a task.
-	_, err = e.svc.StopBotTask(e.ctx, e.owner1, bot.ID, bot.MainWorkspaceID.Int64)
+	_, err = e.svc.StopBotTask(e.ctx, e.owner1, bot.ID, bot.MainSessionID.Int64)
 	assert.ErrorIs(t, err, service.ErrBotTaskNotFound)
-	assert.ErrorIs(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, bot.MainWorkspaceID.Int64), service.ErrBotTaskNotFound)
+	assert.ErrorIs(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, bot.MainSessionID.Int64), service.ErrBotTaskNotFound)
 }
 
 func TestBotService_DeleteBotTask_StopsRunningAndCleansTaskWorkspace(t *testing.T) {
@@ -239,9 +239,9 @@ func TestBotService_DeleteBotTask_StopsRunningAndCleansTaskWorkspace(t *testing.
 		Source: service.BotTaskSourceBot,
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
-	wsID := task.WorkspaceID.Int64
-	ws, err := e.q.GetWorkspace(e.ctx, wsID)
+	require.True(t, task.ID != 0)
+	wsID := task.ID
+	ws, err := e.q.GetSession(e.ctx, wsID)
 	require.NoError(t, err)
 	_, run, err := e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, task.ID)
 	require.NoError(t, err)
@@ -256,7 +256,7 @@ func TestBotService_DeleteBotTask_StopsRunningAndCleansTaskWorkspace(t *testing.
 	// Task row is gone.
 	_, err = e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, task.ID)
 	assert.ErrorIs(t, err, service.ErrBotTaskNotFound)
-	_, err = e.q.GetBotTask(e.ctx, task.ID)
+	_, err = e.q.GetSession(e.ctx, task.ID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 
 	// Run history is retained, cancelled, with task_id SET NULL.
@@ -268,7 +268,7 @@ func TestBotService_DeleteBotTask_StopsRunningAndCleansTaskWorkspace(t *testing.
 	assert.Contains(t, errText, "stopped")
 
 	// Task-exclusive workspace record + directory are cleaned up to free disk.
-	_, err = e.q.GetWorkspace(e.ctx, wsID)
+	_, err = e.q.GetSession(e.ctx, wsID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 	assert.NoDirExists(t, ws.Path)
 
@@ -283,7 +283,7 @@ func TestBotService_DeleteBotTask_StopsRunningAndCleansTaskWorkspace(t *testing.
 	e.svc.HandleTaskAgentOutcome(e.ctx, event.OutputEvent{
 		Type: event.EventAgentDone, WorkspaceId: wsID, Content: "late done",
 	})
-	_, err = e.q.GetBotTaskByWorkspace(e.ctx, sql.NullInt64{Int64: wsID, Valid: true})
+	_, err = e.q.GetSession(e.ctx, wsID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 	var runCount int
 	require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM session_runs WHERE bot_id = ?`, bot.ID).Scan(&runCount))
@@ -301,19 +301,19 @@ func TestBotService_DeleteBotTask_StopsRunningAndCleansTaskWorkspace(t *testing.
 		TaskType: service.BotTaskTypeAgent, Title: "已完成任务", Source: service.BotTaskSourceBot,
 	})
 	require.NoError(t, err)
-	doneWS, err := e.q.GetWorkspace(e.ctx, doneTask.WorkspaceID.Int64)
+	doneWS, err := e.q.GetSession(e.ctx, doneTask.ID)
 	require.NoError(t, err)
 	_, doneRun, err := e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, doneTask.ID)
 	require.NoError(t, err)
 	e.svc.HandleTaskAgentOutcome(e.ctx, event.OutputEvent{
-		Type: event.EventAgentDone, WorkspaceId: doneTask.WorkspaceID.Int64, Content: "finished",
+		Type: event.EventAgentDone, WorkspaceId: doneTask.ID, Content: "finished",
 	})
 	require.NoError(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, doneTask.ID))
 	assert.Len(t, stopper.snapshot(), 1, "completed task delete must not stop session")
 	require.NoError(t, e.db.QueryRow(`SELECT session_id, status FROM session_runs WHERE id = ?`, doneRun.ID).Scan(&taskID, &status))
 	assert.False(t, taskID.Valid)
 	assert.Equal(t, service.BotRunStatusDone, status)
-	_, err = e.q.GetWorkspace(e.ctx, doneWS.ID)
+	_, err = e.q.GetSession(e.ctx, doneWS.ID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 	assert.NoDirExists(t, doneWS.Path)
 
@@ -323,17 +323,17 @@ func TestBotService_DeleteBotTask_StopsRunningAndCleansTaskWorkspace(t *testing.
 		TaskType: service.BotTaskTypeAgent, Title: "排队任务", Source: service.BotTaskSourceBot,
 	})
 	require.NoError(t, err)
-	queuedWS, err := e.q.GetWorkspace(e.ctx, queuedTask.WorkspaceID.Int64)
+	queuedWS, err := e.q.GetSession(e.ctx, queuedTask.ID)
 	require.NoError(t, err)
 	require.NoError(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, queuedTask.ID))
-	_, err = e.q.GetBotTask(e.ctx, queuedTask.ID)
+	_, err = e.q.GetSession(e.ctx, queuedTask.ID)
 	assert.True(t, errors.Is(err, sql.ErrNoRows))
-	_, err = e.q.GetWorkspace(e.ctx, queuedWS.ID)
+	_, err = e.q.GetSession(e.ctx, queuedWS.ID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 	assert.NoDirExists(t, queuedWS.Path)
 
 	// Bot main workspace remains untouched.
-	mainWS, err := e.q.GetWorkspace(e.ctx, bot.MainWorkspaceID.Int64)
+	mainWS, err := e.q.GetSession(e.ctx, bot.MainSessionID.Int64)
 	require.NoError(t, err)
 	assert.DirExists(t, mainWS.Path)
 }

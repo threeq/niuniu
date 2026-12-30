@@ -33,11 +33,10 @@ func setupMCPMemoryWrite(t *testing.T) (*gin.Engine, string, int64, *sql.DB) {
 	mustExec(t, db, `INSERT INTO memories (id, owner_type, owner_id, mem_type, title, content, source) VALUES (1,'user',1,'gotcha','m1','c1','manual')`)
 	mustExec(t, db, `INSERT INTO memories (id, owner_type, owner_id, mem_type, title, content, source) VALUES (2,'user',2,'gotcha','m2','c2','manual')`)
 
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "ws1", Path: "/tmp/ws1", Status: "created", OwnerType: "user", OwnerID: 1,
-	})
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
+		Title: "ws1", Path: "/tmp/ws1", Status: "queued", OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	require.NoError(t, err)
-	mustExec(t, db, `UPDATE workspaces SET current_session_user_id=1 WHERE id=?`, ws.ID)
+	mustExec(t, db, `UPDATE sessions SET current_session_user_id=1 WHERE id=?`, ws.ID)
 
 	memSvc := service.NewMemoryService(q, db, "claude")
 	authz := service.NewAuthz(q, db)
@@ -48,9 +47,9 @@ func setupMCPMemoryWrite(t *testing.T) (*gin.Engine, string, int64, *sql.DB) {
 	g := r.Group("/mcp")
 	g.Use(api.LocalhostOnly())
 	g.Use(api.MCPTokenAuth(mcpSess, store.New(db)))
-	g.POST("/workspaces/:id/memory/update", memHandler.MCPUpdateMemory)
-	g.POST("/workspaces/:id/memory/delete", memHandler.MCPDeleteMemory)
-	g.POST("/workspaces/:id/memory/restore", memHandler.MCPRestoreMemory)
+	g.POST("/sessions/:id/memory/update", memHandler.MCPUpdateMemory)
+	g.POST("/sessions/:id/memory/delete", memHandler.MCPDeleteMemory)
+	g.POST("/sessions/:id/memory/restore", memHandler.MCPRestoreMemory)
 
 	return r, mintMCPToken(t, db, ws.ID), ws.ID, db
 }
@@ -78,7 +77,7 @@ func memIsDeleted(t *testing.T, db *sql.DB, id int64) bool {
 // reversible (deleted_at toggles, the row is not erased).
 func TestMCPMemory_DeleteAndRestoreOwn(t *testing.T) {
 	r, token, wsID, db := setupMCPMemoryWrite(t)
-	base := "/mcp/workspaces/" + strconv.FormatInt(wsID, 10) + "/memory"
+	base := "/mcp/sessions/" + strconv.FormatInt(wsID, 10) + "/memory"
 
 	w := memMCPPost(t, r, base+"/delete", token, `{"id":1}`)
 	require.Equal(t, 200, w.Code, "body=%s", w.Body.String())
@@ -93,7 +92,7 @@ func TestMCPMemory_DeleteAndRestoreOwn(t *testing.T) {
 // not-found and the row is left intact.
 func TestMCPMemory_CrossTenantDenied(t *testing.T) {
 	r, token, wsID, db := setupMCPMemoryWrite(t)
-	base := "/mcp/workspaces/" + strconv.FormatInt(wsID, 10) + "/memory"
+	base := "/mcp/sessions/" + strconv.FormatInt(wsID, 10) + "/memory"
 
 	w := memMCPPost(t, r, base+"/delete", token, `{"id":2}`)
 	require.Equal(t, 404, w.Code, "cross-tenant delete must be 404, body=%s", w.Body.String())
@@ -103,7 +102,7 @@ func TestMCPMemory_CrossTenantDenied(t *testing.T) {
 // Update edits the owner's memory; an omitted field keeps its prior value.
 func TestMCPMemory_UpdateOwn(t *testing.T) {
 	r, token, wsID, _ := setupMCPMemoryWrite(t)
-	base := "/mcp/workspaces/" + strconv.FormatInt(wsID, 10) + "/memory"
+	base := "/mcp/sessions/" + strconv.FormatInt(wsID, 10) + "/memory"
 
 	w := memMCPPost(t, r, base+"/update", token, `{"id":1,"content":"corrected"}`)
 	require.Equal(t, 200, w.Code, "body=%s", w.Body.String())

@@ -86,7 +86,7 @@ func TestBotFirst_MainTaskObserveNotifyDispatch(t *testing.T) {
 	})
 	calls := e.deliverer.snapshot()
 	require.Len(t, calls, 1)
-	assert.Equal(t, bot.MainWorkspaceID.Int64, calls[0].WorkspaceID)
+	assert.Equal(t, bot.MainSessionID.Int64, calls[0].WorkspaceID)
 	assert.Contains(t, calls[0].Content, "你好主对话")
 	origin := parseIMOrigin(t, calls[0].Content)
 	assert.Equal(t, float64(ch.ID), origin["channel_id"])
@@ -385,7 +385,7 @@ func TestBotFirst_MultiBotGroupRules(t *testing.T) {
 		IsGroup: true, Mentioned: true, Text: "帮我看看", Kind: "message", EventID: "mb-1",
 	})
 	require.Len(t, e.deliverer.snapshot(), 1)
-	assert.Equal(t, bot1.MainWorkspaceID.Int64, e.deliverer.snapshot()[0].WorkspaceID)
+	assert.Equal(t, bot1.MainSessionID.Int64, e.deliverer.snapshot()[0].WorkspaceID)
 	assert.Empty(t, observe.snapshot())
 
 	// Not @-mentioned -> observe only (no main delivery) for bot1's binding.
@@ -429,7 +429,7 @@ func TestBotFirst_MultiBotGroupRules(t *testing.T) {
 	})
 	calls := e.deliverer.snapshot()
 	require.Len(t, calls, 2)
-	assert.Equal(t, bot2.MainWorkspaceID.Int64, calls[1].WorkspaceID)
+	assert.Equal(t, bot2.MainSessionID.Int64, calls[1].WorkspaceID)
 
 	// Mention back on channel 1 still triggers bot1.
 	e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
@@ -438,7 +438,7 @@ func TestBotFirst_MultiBotGroupRules(t *testing.T) {
 	})
 	calls = e.deliverer.snapshot()
 	require.Len(t, calls, 3)
-	assert.Equal(t, bot1.MainWorkspaceID.Int64, calls[2].WorkspaceID)
+	assert.Equal(t, bot1.MainSessionID.Int64, calls[2].WorkspaceID)
 }
 
 func TestBotFirst_BotAuthoredIgnoredAndIdempotent(t *testing.T) {

@@ -57,43 +57,43 @@ func testWorkspaceServiceListForUserCreatorFilter(t *testing.T, drv string) {
 	cases := []struct {
 		name   string
 		userID int64
-		filter WorkspaceListFilter
+		filter SessionListFilter
 		want   []int64 // expected workspace IDs
 	}{
 		{
 			name:   "no filter returns all accessible",
 			userID: 1,
-			filter: WorkspaceListFilter{},
+			filter: SessionListFilter{},
 			want:   []int64{101, 102, 103, 105},
 		},
 		{
 			name:   "creator=alice (me) returns alice's org + her personal NULL",
 			userID: 1,
-			filter: WorkspaceListFilter{CreatorID: int64Ptr(1)},
+			filter: SessionListFilter{CreatorID: int64Ptr(1)},
 			want:   []int64{101, 103},
 		},
 		{
 			name:   "creator=bob filters to bob's org-visible only -- Authz boundary excludes W6",
 			userID: 1,
-			filter: WorkspaceListFilter{CreatorID: int64Ptr(2)},
+			filter: SessionListFilter{CreatorID: int64Ptr(2)},
 			want:   []int64{102}, // NOT 104 (alice can't see bob's personal) and NOT 106
 		},
 		{
 			name:   "creator=999 (unknown) returns empty",
 			userID: 1,
-			filter: WorkspaceListFilter{CreatorID: int64Ptr(999)},
+			filter: SessionListFilter{CreatorID: int64Ptr(999)},
 			want:   []int64{},
 		},
 		{
 			name:   "bob creator=me sees own personal + own org",
 			userID: 2,
-			filter: WorkspaceListFilter{CreatorID: int64Ptr(2)},
+			filter: SessionListFilter{CreatorID: int64Ptr(2)},
 			want:   []int64{102, 104, 106},
 		},
 		{
 			name:   "alice creator=me does NOT match org NULL w5",
 			userID: 1,
-			filter: WorkspaceListFilter{CreatorID: int64Ptr(1)},
+			filter: SessionListFilter{CreatorID: int64Ptr(1)},
 			want:   []int64{101, 103}, // explicitly excludes 105
 		},
 	}

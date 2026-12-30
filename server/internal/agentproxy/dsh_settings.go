@@ -40,7 +40,7 @@ func (s *WorkspaceSession) dshSettings(ctx context.Context) dshbackend.Settings 
 	if s.q == nil {
 		return settings
 	}
-	rows, err := s.q.ListWorkspaceEnv(ctx, s.workspaceID)
+	rows, err := s.q.ListSessionEnv(ctx, s.workspaceID)
 	if err != nil {
 		return settings
 	}

@@ -193,7 +193,7 @@ func (p *AgentProxy) RefreshBotContext(ctx context.Context, workspaceID int64) (
 	if p == nil || p.botContextResolver == nil || workspaceID <= 0 {
 		return res, nil
 	}
-	ws, err := p.q.GetWorkspace(ctx, workspaceID)
+	ws, err := p.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return res, nil
@@ -274,11 +274,11 @@ func (s *WorkspaceSession) enqueueBotContextNotice(ctx context.Context, notice, 
 			return true, existingID, nil
 		}
 		// Still queued? Coalesce the pending turn onto the newest context.
-		if _, err := s.q.GetQueueItem(ctx, existingID); err == nil {
-			if uerr := s.q.UpdateQueueItemContent(ctx, store.UpdateQueueItemContentParams{
+		if _, err := s.q.GetSessionSessionQueueItem(ctx, existingID); err == nil {
+			if uerr := s.q.UpdateSessionSessionQueueItemContent(ctx, store.UpdateSessionSessionQueueItemContentParams{
 				Content:     notice,
 				ID:          existingID,
-				WorkspaceID: s.workspaceID,
+				SessionID: s.workspaceID,
 			}); uerr != nil {
 				return false, 0, fmt.Errorf("update queued bot context notice: %w", uerr)
 			}
@@ -301,12 +301,12 @@ func (s *WorkspaceSession) enqueueBotContextNotice(ctx context.Context, notice, 
 		}
 		s.mu.Unlock()
 	}
-	maxPos, err := s.q.GetMaxQueuePosition(ctx, s.workspaceID)
+	maxPos, err := s.q.GetMaxSessionQueuePosition(ctx, s.workspaceID)
 	if err != nil {
 		return false, 0, fmt.Errorf("get max queue position: %w", err)
 	}
-	item, err := s.q.CreateQueueItem(ctx, store.CreateQueueItemParams{
-		WorkspaceID: s.workspaceID,
+	item, err := s.q.CreateSessionSessionQueueItem(ctx, store.CreateSessionSessionQueueItemParams{
+		SessionID: s.workspaceID,
 		Content:     notice,
 		Position:    maxPos + 1000,
 		Source:      "user",

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"database/sql"
 	"context"
 	"fmt"
 	"os"
@@ -18,7 +19,7 @@ import (
 // anchoring a comment so it can never silently drift.
 
 // reviewWorkspaceWithRepo wires a workspace whose single worktree is a real git
-// repo, so CreateComment can pin a commit/blob and snapshot context the way it
+// repo, so CreateSessionComment can pin a commit/blob and snapshot context the way it
 // does in production.
 func reviewWorkspaceWithRepo(t *testing.T, svc *ReviewService, q *store.Queries, filename, content string) (int64, string, string) {
 	t.Helper()
@@ -30,21 +31,20 @@ func reviewWorkspaceWithRepo(t *testing.T, svc *ReviewService, q *store.Queries,
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "ws", Path: dir, Status: "active", OwnerType: "user", OwnerID: 1, CliType: "claude",
-	})
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
+		Title: "ws", Path: dir, Status: "queued", OwnerType: "user", OwnerID: 1, CliType: "claude", ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.CreateWorktree(ctx, store.CreateWorktreeParams{
-		WorkspaceID: ws.ID, RepositoryID: repo.ID, WorktreePath: dir, Branch: "main", BaseBranch: "main",
+	if _, err := q.CreateSessionWorktree(ctx, store.CreateSessionWorktreeParams{
+		SessionID: ws.ID, RepositoryID: repo.ID, WorktreePath: dir, Branch: "main", BaseBranch: "main",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	return ws.ID, dir, repo.Name
 }
 
-// CreateComment must pin the anchor at creation: without a blob and a snapshot
+// CreateSessionComment must pin the anchor at creation: without a blob and a snapshot
 // there is nothing to detect drift against later.
 func TestCreateComment_PinsAnchorAtCreation(t *testing.T) {
 	svc, q := setupReviewTest(t)
@@ -52,7 +52,7 @@ func TestCreateComment_PinsAnchorAtCreation(t *testing.T) {
 	wsID, _, repoName := reviewWorkspaceWithRepo(t, svc, q, "main.go", anchorSrc)
 
 	line := 6
-	c, err := svc.CreateComment(ctx, wsID, CreateCommentInput{
+	c, err := svc.CreateSessionComment(ctx, wsID, CreateCommentInput{
 		Repo: repoName, FilePath: "main.go", LineNumber: &line, Content: "use a raw concat",
 	})
 	if err != nil {
@@ -88,7 +88,7 @@ func TestCreateComment_DeletedLineIsCommentable(t *testing.T) {
 
 	line := 6
 	snapshot := `{"before":["func greet(name string) string {"],"line":"\treturn fmt.Sprintf(\"hello %s\", name)","after":["}"]}`
-	c, err := svc.CreateComment(ctx, wsID, CreateCommentInput{
+	c, err := svc.CreateSessionComment(ctx, wsID, CreateCommentInput{
 		Repo: repoName, FilePath: "main.go", LineNumber: &line,
 		Content:      "you shouldn't have deleted this",
 		Side:         CommentSideOld,
@@ -132,14 +132,14 @@ func TestListCommentsWithAnchors_ReportsDriftInsteadOfHiding(t *testing.T) {
 	wsID, dir, repoName := reviewWorkspaceWithRepo(t, svc, q, "main.go", anchorSrc)
 
 	shifted := 6
-	moved, err := svc.CreateComment(ctx, wsID, CreateCommentInput{
+	moved, err := svc.CreateSessionComment(ctx, wsID, CreateCommentInput{
 		Repo: repoName, FilePath: "main.go", LineNumber: &shifted, Content: "this one moves",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	gone := 10
-	vanished, err := svc.CreateComment(ctx, wsID, CreateCommentInput{
+	vanished, err := svc.CreateSessionComment(ctx, wsID, CreateCommentInput{
 		Repo: repoName, FilePath: "main.go", LineNumber: &gone, Content: "this one disappears",
 	})
 	if err != nil {
@@ -187,7 +187,7 @@ func main() {
 
 	// The relocated comment is re-pinned in the DB, so the next read is a cheap
 	// blob match rather than another content search.
-	stored, err := q.GetComment(ctx, moved.ID)
+	stored, err := q.GetSessionComment(ctx, moved.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestSetCommentResolved_IndependentOfDelivery(t *testing.T) {
 	wsID, _, repoName := reviewWorkspaceWithRepo(t, svc, q, "main.go", anchorSrc)
 
 	line := 6
-	c, err := svc.CreateComment(ctx, wsID, CreateCommentInput{
+	c, err := svc.CreateSessionComment(ctx, wsID, CreateCommentInput{
 		Repo: repoName, FilePath: "main.go", LineNumber: &line, Content: "fix",
 	})
 	if err != nil {
@@ -226,7 +226,7 @@ func TestSetCommentResolved_IndependentOfDelivery(t *testing.T) {
 	if err := svc.SendCommentToAgent(ctx, c.ID); err != nil {
 		t.Fatal(err)
 	}
-	after, err := q.GetComment(ctx, c.ID)
+	after, err := q.GetSessionComment(ctx, c.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +273,7 @@ func TestListCommentsWithAnchors_RepinKeepsOriginalSnapshot(t *testing.T) {
 	wsID, dir, repoName := reviewWorkspaceWithRepo(t, svc, q, "main.go", anchorSrc)
 
 	line := 6
-	c, err := svc.CreateComment(ctx, wsID, CreateCommentInput{
+	c, err := svc.CreateSessionComment(ctx, wsID, CreateCommentInput{
 		Repo: repoName, FilePath: "main.go", LineNumber: &line, Content: "这里要改",
 	})
 	if err != nil {
@@ -298,7 +298,7 @@ func greet(name, greeting string) string {
 		t.Fatal(err)
 	}
 
-	stored, err := q.GetComment(ctx, c.ID)
+	stored, err := q.GetSessionComment(ctx, c.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestSetCommentResolved_LongChineseReviewerStaysValidUTF8(t *testing.T) {
 	wsID, _, repoName := reviewWorkspaceWithRepo(t, svc, q, "main.go", anchorSrc)
 
 	line := 6
-	c, err := svc.CreateComment(ctx, wsID, CreateCommentInput{
+	c, err := svc.CreateSessionComment(ctx, wsID, CreateCommentInput{
 		Repo: repoName, FilePath: "main.go", LineNumber: &line, Content: "fix",
 	})
 	if err != nil {
@@ -385,7 +385,7 @@ func TestListCommentsWithAnchors_DoesNotRehashPerComment(t *testing.T) {
 	const n = 25
 	for i := 0; i < n; i++ {
 		line := 6
-		if _, err := svc.CreateComment(ctx, wsID, CreateCommentInput{
+		if _, err := svc.CreateSessionComment(ctx, wsID, CreateCommentInput{
 			Repo: repoName, FilePath: "main.go", LineNumber: &line,
 			Content: fmt.Sprintf("comment %d", i),
 		}); err != nil {
@@ -421,7 +421,7 @@ func TestListCommentsWithAnchors_CacheDoesNotLeakAcrossCalls(t *testing.T) {
 	wsID, dir, repoName := reviewWorkspaceWithRepo(t, svc, q, "main.go", anchorSrc)
 
 	line := 6
-	if _, err := svc.CreateComment(ctx, wsID, CreateCommentInput{
+	if _, err := svc.CreateSessionComment(ctx, wsID, CreateCommentInput{
 		Repo: repoName, FilePath: "main.go", LineNumber: &line, Content: "fix",
 	}); err != nil {
 		t.Fatal(err)
@@ -454,14 +454,13 @@ func TestListCommentsWithAnchors_UnresolvableRepoIsOutdated(t *testing.T) {
 	svc, q := setupReviewTest(t)
 	ctx := context.Background()
 
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "ws", Path: t.TempDir(), Status: "active", OwnerType: "user", OwnerID: 1, CliType: "claude",
-	})
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
+		Title: "ws", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 1, CliType: "claude", ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
 	if err != nil {
 		t.Fatal(err)
 	}
 	line := 3
-	if _, err := svc.CreateComment(ctx, ws.ID, CreateCommentInput{
+	if _, err := svc.CreateSessionComment(ctx, ws.ID, CreateCommentInput{
 		Repo: "ghost", FilePath: "a.go", LineNumber: &line, Content: "?",
 	}); err != nil {
 		t.Fatal(err)
@@ -491,7 +490,7 @@ func TestCreateComment_RejectsPathEscape(t *testing.T) {
 	}
 
 	line := 2
-	c, err := svc.CreateComment(ctx, wsID, CreateCommentInput{
+	c, err := svc.CreateSessionComment(ctx, wsID, CreateCommentInput{
 		Repo: repoName, FilePath: "../" + filepath.Base(secret), LineNumber: &line, Content: "peek",
 	})
 	if err != nil {

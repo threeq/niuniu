@@ -334,29 +334,10 @@ func TestListProjectsWithStats(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	col1, err := q.CreateColumn(ctx, store.CreateColumnParams{
-		ProjectID: p1.ID, Name: "待办", Position: 0,
-	})
-	require.NoError(t, err)
-
-	col2, err := q.CreateColumn(ctx, store.CreateColumnParams{
-		ProjectID: p1.ID, Name: "完成", Position: 1,
-	})
-	require.NoError(t, err)
-
-	_, err = q.CreateIssue(ctx, store.CreateIssueParams{
-		ColumnID: col1.ID, Title: "Issue 1", Position: 0,
-	})
-	require.NoError(t, err)
-
-	issue2, err := q.CreateIssue(ctx, store.CreateIssueParams{
-		ColumnID: col2.ID, Title: "Issue 2", Position: 0,
-	})
-	require.NoError(t, err)
-
-	_, err = q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		IssueID:   sql.NullInt64{Int64: issue2.ID, Valid: true},
-		Name:      "WS 1",
+	_, err = q.CreateSession(ctx, store.CreateSessionParams{
+		Kind:      "agent",
+		ProjectID: sql.NullInt64{Int64: p1.ID, Valid: true},
+		Title:     "WS 1",
 		Path:      t.TempDir(),
 		Status:    "running",
 		OwnerType: "user",
@@ -378,13 +359,8 @@ func TestListProjectsWithStats(t *testing.T) {
 		r := response[0]
 		assert.Equal(t, p1.ID, r.ID)
 
-		// Issue stats present
-		require.NotNil(t, r.IssueStats)
-		require.Len(t, r.IssueStats, 2)
-		assert.Equal(t, "待办", r.IssueStats[0].ColumnName)
-		assert.Equal(t, int64(1), r.IssueStats[0].Count)
-		assert.Equal(t, "完成", r.IssueStats[1].ColumnName)
-		assert.Equal(t, int64(1), r.IssueStats[1].Count)
+		// Legacy issue stats are gone under the unified Session model.
+		assert.Nil(t, r.IssueStats)
 
 		// Workspace stats present
 		require.NotNil(t, r.WsStats)

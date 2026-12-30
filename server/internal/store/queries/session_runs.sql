@@ -18,22 +18,22 @@ WHERE r.id = ? AND b.owner_type = ? AND b.owner_id = ?;
 
 -- name: ListSessionRunsByBot :many
 SELECT * FROM session_runs
-WHERE bot_id = ?
+WHERE bot_id = CAST(sqlc.arg(bot_id) AS BIGINT)
 ORDER BY created_at DESC, id DESC;
 
 -- name: ListSessionRunsByBotAndSession :many
 SELECT * FROM session_runs
-WHERE bot_id = ? AND session_id = ?
+WHERE bot_id = CAST(sqlc.arg(bot_id) AS BIGINT) AND session_id = CAST(sqlc.arg(session_id) AS BIGINT)
 ORDER BY created_at DESC, id DESC;
 
 -- name: ListSessionRunsByBotAndStatus :many
 SELECT * FROM session_runs
-WHERE bot_id = ? AND status = ?
+WHERE bot_id = CAST(sqlc.arg(bot_id) AS BIGINT) AND status = CAST(sqlc.arg(status) AS TEXT)
 ORDER BY created_at DESC, id DESC;
 
 -- name: ListSessionRunsBySession :many
 SELECT * FROM session_runs
-WHERE session_id = ?
+WHERE session_id = CAST(sqlc.arg(session_id) AS BIGINT)
 ORDER BY created_at DESC, id DESC;
 
 -- name: StartSessionRun :one

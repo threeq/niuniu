@@ -109,7 +109,7 @@ func TestBotAutomation_SendIMMessageBindingsTemplateAndBackflow(t *testing.T) {
 	assert.Contains(t, res.Run.Details, `"binding_ids":[`+bindingItoa(taskBinding.ID)+`]`)
 
 	// 4. target=origin routes back to the chat/thread the workspace originated from.
-	require.True(t, bot.MainWorkspaceID.Valid)
+	require.True(t, bot.MainSessionID.Valid)
 	e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
 		ChannelID: ch.ID, ChatExtID: "oc_main", ActorExtID: "u_ok",
 		Text: "来自主对话", Kind: "message", EventID: "auto-origin-1",
@@ -157,8 +157,8 @@ func TestBotAutomation_SendIMMessageUntrustedApprovalGate(t *testing.T) {
 		ChannelID: ch.ID, ExternalChatID: "oc_notify", Purpose: service.BotChatBindingPurposeNotify,
 		Allowlist: json.RawMessage(`["u_ok"]`),
 	})
-	require.True(t, bot.MainWorkspaceID.Valid)
-	mainWS := bot.MainWorkspaceID.Int64
+	require.True(t, bot.MainSessionID.Valid)
+	mainWS := bot.MainSessionID.Int64
 
 	auto := e.createIMAuto(t, e.owner1, bot.ID, "外部转发",
 		`{"type":"send_im_message","target":"notify","message":"转发: {{payload.body}}"}`)
@@ -320,7 +320,7 @@ func TestBotAutomation_SendIMApprovalBindingRoutingAndCallback(t *testing.T) {
 		ChannelID: ch.ID, ExternalChatID: "oc_main", Purpose: service.BotChatBindingPurposeMain,
 		Allowlist: json.RawMessage(`["u_ok"]`),
 	})
-	require.True(t, bot.MainWorkspaceID.Valid)
+	require.True(t, bot.MainSessionID.Valid)
 
 	// 1. target=notify routes the approval card to the notify binding; the IM
 	// approve callback drives the waiting run to continue.

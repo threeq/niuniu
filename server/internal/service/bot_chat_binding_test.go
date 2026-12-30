@@ -274,7 +274,7 @@ func TestBotChatBinding_MainRoutingAndAllowlist(t *testing.T) {
 		Purpose:   service.BotChatBindingPurposeMain,
 		Allowlist: json.RawMessage(`["u_ok"]`),
 	})
-	require.True(t, bot.MainWorkspaceID.Valid)
+	require.True(t, bot.MainSessionID.Valid)
 
 	e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
 		ChannelID: ch.ID, ChatExtID: "oc_main", ActorExtID: "u_ok",
@@ -282,7 +282,7 @@ func TestBotChatBinding_MainRoutingAndAllowlist(t *testing.T) {
 	})
 	calls := e.deliverer.snapshot()
 	require.Len(t, calls, 1)
-	assert.Equal(t, bot.MainWorkspaceID.Int64, calls[0].WorkspaceID)
+	assert.Equal(t, bot.MainSessionID.Int64, calls[0].WorkspaceID)
 	assert.Contains(t, calls[0].Content, "你好，主对话")
 
 	// Unlisted actor is rejected: no delivery, denial message pushed and audited.
@@ -341,10 +341,10 @@ func TestBotChatBinding_TaskRoutingProjectResolutionAndAllowlist(t *testing.T) {
 	assert.Equal(t, service.BotTaskStatusRunning, task.Status)
 	assert.Contains(t, task.SourceRef, "im:")
 	assert.Contains(t, task.Metadata, `"resolution_source":"binding_default"`)
-	require.True(t, task.WorkspaceID.Valid)
+	require.True(t, task.ID != 0)
 	calls := e.deliverer.snapshot()
 	require.Len(t, calls, 1)
-	assert.Equal(t, task.WorkspaceID.Int64, calls[0].WorkspaceID)
+	assert.Equal(t, task.ID, calls[0].WorkspaceID)
 	assert.Contains(t, calls[0].Content, "修复登录页构建失败")
 
 	// 2. Explicit project (raw metadata) wins over binding default.
@@ -426,7 +426,7 @@ func TestBotChatBinding_TaskRoutingProjectResolutionAndAllowlist(t *testing.T) {
 	assert.Len(t, tasks, 3)
 }
 
-func findTaskByTitle(t *testing.T, tasks []store.BotTask, title string) store.BotTask {
+func findTaskByTitle(t *testing.T, tasks []store.Session, title string) store.Session {
 	t.Helper()
 	for _, task := range tasks {
 		if task.Title == title {
@@ -434,7 +434,7 @@ func findTaskByTitle(t *testing.T, tasks []store.BotTask, title string) store.Bo
 		}
 	}
 	t.Fatalf("task with title %q not found", title)
-	return store.BotTask{}
+	return store.Session{}
 }
 
 func TestBotChatBinding_NotifyPurposeAndTaskNotifications(t *testing.T) {
@@ -489,7 +489,7 @@ func TestBotChatBinding_NotifyPurposeAndTaskNotifications(t *testing.T) {
 
 	// Dispatcher result notification: agent done updates the task status and
 	// pushes the result to the notify binding.
-	require.True(t, task.WorkspaceID.Valid)
+	require.True(t, task.ID != 0)
 	bus := event.NewBus()
 	d := service.NewIMBotDispatcher(bus, e.q, e.imbot, map[imbot.ChannelType]imbot.ChannelAdapter{
 		imbot.ChannelLark: e.adapter,
@@ -497,19 +497,19 @@ func TestBotChatBinding_NotifyPurposeAndTaskNotifications(t *testing.T) {
 	d.Start()
 	defer d.Stop()
 	before := len(e.adapter.snapshot())
-	bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "发布完成", WorkspaceId: task.WorkspaceID.Int64})
+	bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "发布完成", WorkspaceId: task.ID})
 	pushes = waitForBindingPush(t, e.adapter, before, "发布完成")
 	assert.Contains(t, pushes[len(pushes)-1].Text, "发布完成")
-	updated, err := e.q.GetBotTask(e.ctx, task.ID)
+	updated, err := e.q.GetSession(e.ctx, task.ID)
 	require.NoError(t, err)
 	assert.Equal(t, service.BotTaskStatusDone, updated.Status)
 
 	// Failure result updates status to failed and notifies too.
 	before = len(e.adapter.snapshot())
-	bus.Publish(event.OutputEvent{Type: event.EventAgentFailed, Content: "编译失败", WorkspaceId: task.WorkspaceID.Int64})
+	bus.Publish(event.OutputEvent{Type: event.EventAgentFailed, Content: "编译失败", WorkspaceId: task.ID})
 	pushes = waitForBindingPush(t, e.adapter, before, "编译失败")
 	assert.Contains(t, pushes[len(pushes)-1].Text, "编译失败")
-	updated, err = e.q.GetBotTask(e.ctx, task.ID)
+	updated, err = e.q.GetSession(e.ctx, task.ID)
 	require.NoError(t, err)
 	assert.Equal(t, service.BotTaskStatusFailed, updated.Status)
 }
@@ -540,7 +540,7 @@ func TestBotChatBinding_ApprovalCallbacksVerifySourceAndPermissions(t *testing.T
 		Purpose:   service.BotChatBindingPurposeNotify,
 		Allowlist: json.RawMessage(`["u_ok"]`),
 	})
-	require.True(t, bot.MainWorkspaceID.Valid)
+	require.True(t, bot.MainSessionID.Valid)
 
 	// 1. Approval card is pushed with callback buttons and answered through the
 	// existing ask-user callback path.
@@ -575,7 +575,7 @@ func TestBotChatBinding_ApprovalCallbacksVerifySourceAndPermissions(t *testing.T
 
 	// 2. Approval request belonging to another owner's workspace is rejected.
 	otherBot := e.newBot(t, e.owner2, "other-approval-bot")
-	otherWS := otherBot.MainWorkspaceID.Int64
+	otherWS := otherBot.MainSessionID.Int64
 	var foreignReqID int64
 	require.NoError(t, e.db.QueryRowContext(e.ctx,
 		`INSERT INTO agent_ask_user_requests (session_id, owner_type, owner_id, agent_session_id, questions_json, status, kind, requested_at, expires_at)
@@ -597,8 +597,8 @@ func TestBotChatBinding_ApprovalCallbacksVerifySourceAndPermissions(t *testing.T
 		Title: "权限请求", ProjectID: int64Ptr(e.p1.ID), Source: service.BotTaskSourceIM,
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
-	permReqID := seedBindingPermissionRequest(t, e.db, task.WorkspaceID.Int64, "user", 1)
+	require.True(t, task.ID != 0)
+	permReqID := seedBindingPermissionRequest(t, e.db, task.ID, "user", 1)
 	e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
 		ChannelID: ch.ID, ChatExtID: "oc_approval", ActorExtID: "u_ok",
 		Kind: "action_callback", CallbackData: "permission:approve:" + bindingItoa(permReqID),
@@ -618,7 +618,7 @@ func TestBotChatBinding_ApprovalCallbacksVerifySourceAndPermissions(t *testing.T
 
 	// A request on another Bot's workspace (same owner) is also rejected.
 	bot2 := e.newBot(t, e.owner1, "second-bot")
-	otherBotReqID := seedBindingPermissionRequest(t, e.db, bot2.MainWorkspaceID.Int64, "user", 1)
+	otherBotReqID := seedBindingPermissionRequest(t, e.db, bot2.MainSessionID.Int64, "user", 1)
 	e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
 		ChannelID: ch.ID, ChatExtID: "oc_approval", ActorExtID: "u_ok",
 		Kind: "action_callback", CallbackData: "permission:approve:" + bindingItoa(otherBotReqID),
@@ -628,7 +628,7 @@ func TestBotChatBinding_ApprovalCallbacksVerifySourceAndPermissions(t *testing.T
 	assert.Equal(t, "pending", permReq.Status, "another Bot's permission request must not be decided")
 
 	// Denial callback works for the owning Bot.
-	denyReqID := seedBindingPermissionRequest(t, e.db, task.WorkspaceID.Int64, "user", 1)
+	denyReqID := seedBindingPermissionRequest(t, e.db, task.ID, "user", 1)
 	e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
 		ChannelID: ch.ID, ChatExtID: "oc_approval", ActorExtID: "u_ok",
 		Kind: "action_callback", CallbackData: "permission:deny:" + bindingItoa(denyReqID),
@@ -708,7 +708,7 @@ func TestBotChatBinding_ThreadSpecificBindingAndBotDefault(t *testing.T) {
 	})
 	calls := e.deliverer.snapshot()
 	require.Len(t, calls, 2)
-	assert.Equal(t, tasks[0].WorkspaceID.Int64, calls[0].WorkspaceID)
-	assert.Equal(t, bot.MainWorkspaceID.Int64, calls[1].WorkspaceID)
+	assert.Equal(t, tasks[0].ID, calls[0].WorkspaceID)
+	assert.Equal(t, bot.MainSessionID.Int64, calls[1].WorkspaceID)
 	assert.Contains(t, calls[1].Content, "主对话消息")
 }

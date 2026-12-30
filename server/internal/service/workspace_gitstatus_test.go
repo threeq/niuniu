@@ -88,27 +88,26 @@ func makeBrokenWorktreeWorkspace(t *testing.T, q *store.Queries, name string) (w
 		t.Fatalf("write .git: %v", err)
 	}
 
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      name,
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Title:      name,
 		Path:      wsDir,
-		Status:    "created",
+		Status: "queued",
 		OwnerType: "user",
-		OwnerID:   1,
-	})
+		OwnerID:   1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	return ws.ID, wt
 }
 
-func newWorkspaceServiceForGitStatus(t *testing.T, q *store.Queries) *WorkspaceService {
+func newWorkspaceServiceForGitStatus(t *testing.T, q *store.Queries) *SessionService {
 	t.Helper()
 	dataDir := t.TempDir()
 	cfg := &config.WorkspaceConfig{BaseDir: filepath.Join(dataDir, "workspaces")}
 	if err := os.MkdirAll(cfg.BaseDir, 0o755); err != nil {
 		t.Fatalf("mkdir base: %v", err)
 	}
-	return NewWorkspaceService(q, nil, cfg, dataDir, nil, nil)
+	return NewSessionService(q, nil, cfg, dataDir, nil, nil)
 }
 
 // TestGetWorktreeGitStatus_BrokenWorktreeReturnsBrokenFlag verifies the
@@ -160,15 +159,14 @@ func TestGetWorktreeGitStatus_MissingPathStillErrors(t *testing.T) {
 
 	// Workspace whose path exists but has NO .worktrees subdir.
 	wsDir := t.TempDir()
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "no-worktree",
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Title:      "no-worktree",
 		Path:      wsDir,
-		Status:    "created",
+		Status: "queued",
 		OwnerType: "user",
-		OwnerID:   1,
-	})
+		OwnerID:   1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	svc := newWorkspaceServiceForGitStatus(t, q)
@@ -208,20 +206,20 @@ func TestSidebarGitStatus_ReportsPerWorkspaceCounts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateProject: %v", err)
 	}
-	ws, err := q.CreateSessionWorkspace(context.Background(), store.CreateSessionWorkspaceParams{
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
-		Name:      "lazy-git-ws",
+		Title:      "lazy-git-ws",
 		Path:      wsDir,
-		Status:    "created",
+		Status: "queued",
 		OwnerType: "user",
 		OwnerID:   1,
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	svc := newWorkspaceServiceForGitStatus(t, q)
-	got := svc.sidebarGitStatus(context.Background(), []store.Workspace{ws})
+	got := svc.sidebarGitStatus(context.Background(), []store.Session{ws})
 	if len(got) != 1 {
 		t.Fatalf("expected 1 workspace status, got %d", len(got))
 	}
@@ -277,16 +275,16 @@ func TestSidebarGitStatus_IgnoresSyncMergeCommits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateProject: %v", err)
 	}
-	ws, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
-		Name:      "sync-merge-ws",
+		Title:      "sync-merge-ws",
 		Path:      wsDir,
-		Status:    "created",
+		Status: "queued",
 		OwnerType: "user",
 		OwnerID:   1,
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	repo, err := q.CreateRepository(ctx, store.CreateRepositoryParams{
 		Name:      "repo",
@@ -297,18 +295,18 @@ func TestSidebarGitStatus_IgnoresSyncMergeCommits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateRepository: %v", err)
 	}
-	if _, err := q.CreateWorktree(ctx, store.CreateWorktreeParams{
-		WorkspaceID:  ws.ID,
+	if _, err := q.CreateSessionWorktree(ctx, store.CreateSessionWorktreeParams{
+		SessionID:  ws.ID,
 		RepositoryID: repo.ID,
 		WorktreePath: wtPath,
 		Branch:       "feat",
 		BaseBranch:   "main",
 	}); err != nil {
-		t.Fatalf("CreateWorktree: %v", err)
+		t.Fatalf("CreateSessionWorktree: %v", err)
 	}
 
 	svc := newWorkspaceServiceForGitStatus(t, q)
-	got := svc.sidebarGitStatus(ctx, []store.Workspace{ws})
+	got := svc.sidebarGitStatus(ctx, []store.Session{ws})
 	if len(got) != 1 || len(got[0].Worktrees) != 1 {
 		t.Fatalf("sidebarGitStatus = %+v, want 1 workspace with 1 worktree", got)
 	}
@@ -371,16 +369,16 @@ func TestSidebarGitStatus_IgnoresCommitsAlreadyInBase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateProject: %v", err)
 	}
-	ws, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
-		Name:      "contained-work-ws",
+		Title:      "contained-work-ws",
 		Path:      wsDir,
-		Status:    "created",
+		Status: "queued",
 		OwnerType: "user",
 		OwnerID:   1,
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	repo, err := q.CreateRepository(ctx, store.CreateRepositoryParams{
 		Name:      "repo",
@@ -391,18 +389,18 @@ func TestSidebarGitStatus_IgnoresCommitsAlreadyInBase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateRepository: %v", err)
 	}
-	if _, err := q.CreateWorktree(ctx, store.CreateWorktreeParams{
-		WorkspaceID:  ws.ID,
+	if _, err := q.CreateSessionWorktree(ctx, store.CreateSessionWorktreeParams{
+		SessionID:  ws.ID,
 		RepositoryID: repo.ID,
 		WorktreePath: wtPath,
 		Branch:       "feat",
 		BaseBranch:   "main",
 	}); err != nil {
-		t.Fatalf("CreateWorktree: %v", err)
+		t.Fatalf("CreateSessionWorktree: %v", err)
 	}
 
 	svc := newWorkspaceServiceForGitStatus(t, q)
-	got := svc.sidebarGitStatus(ctx, []store.Workspace{ws})
+	got := svc.sidebarGitStatus(ctx, []store.Session{ws})
 	if len(got) != 1 || len(got[0].Worktrees) != 1 {
 		t.Fatalf("sidebarGitStatus = %+v, want 1 workspace with 1 worktree", got)
 	}
@@ -441,15 +439,14 @@ func TestGetWorktreeGitStatus_HealthyWorktreeUnchanged(t *testing.T) {
 	}
 	mustGit(t, parentRepo, "worktree", "add", "-b", "feat", wtPath)
 
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "healthy-ws",
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Title:      "healthy-ws",
 		Path:      wsDir,
-		Status:    "created",
+		Status: "queued",
 		OwnerType: "user",
-		OwnerID:   1,
-	})
+		OwnerID:   1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	svc := newWorkspaceServiceForGitStatus(t, q)

@@ -3,11 +3,12 @@
 // registration time. No project_id argument is exposed to the agent.
 //
 // Tool surface:
-//   imbot_request_credential_link — generate a one-time credential submission URL
-//   imbot_test_channel            — verify channel connectivity
-//   imbot_list_pending_chats      — list chats awaiting approval
-//   imbot_approve_chat            — approve a pending chat (records the caller)
-//   imbot_channel_status          — get current status of a channel
+//
+//	imbot_request_credential_link — generate a one-time credential submission URL
+//	imbot_test_channel            — verify channel connectivity
+//	imbot_list_pending_chats      — list chats awaiting approval
+//	imbot_approve_chat            — approve a pending chat (records the caller)
+//	imbot_channel_status          — get current status of a channel
 package main
 
 import (

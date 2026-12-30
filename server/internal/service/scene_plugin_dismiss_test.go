@@ -37,7 +37,7 @@ func TestSetPluginDismissed_PersistsAndSurvivesRecompute(t *testing.T) {
 	assert.Equal(t, []string{"document-skills@claude-plugins-official"}, res.DismissedPlugins)
 
 	// Persisted in its own column.
-	row, err := store.New(db).GetProjection(ctx, ws.ID)
+	row, err := store.New(db).SessionGetProjection(ctx, ws.ID)
 	require.NoError(t, err)
 	assert.Equal(t, `["document-skills@claude-plugins-official"]`, row.DismissedPlugins)
 
@@ -50,7 +50,7 @@ func TestSetPluginDismissed_PersistsAndSurvivesRecompute(t *testing.T) {
 	restored, err := projector.SetPluginDismissed(ctx, ws.ID, "document-skills@claude-plugins-official", false)
 	require.NoError(t, err)
 	assert.Empty(t, restored.DismissedPlugins)
-	row, err = store.New(db).GetProjection(ctx, ws.ID)
+	row, err = store.New(db).SessionGetProjection(ctx, ws.ID)
 	require.NoError(t, err)
 	assert.Equal(t, `[]`, row.DismissedPlugins)
 }

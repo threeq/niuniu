@@ -129,7 +129,7 @@ func instructionFileForCLI(cliType string) string {
 		return "AGENTS.md"
 	case "qwen":
 		// Must match the primary instruction file written for qwen workspaces in
-		// WorkspaceService.generateWorkspaceAgentInstructions, so the board menu
+		// SessionService.generateWorkspaceAgentInstructions, so the board menu
 		// lands where the qwen agent actually reads it.
 		return "QWEN.md"
 	case "omp", "goose":

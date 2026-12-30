@@ -94,11 +94,11 @@ func TestBotMemoryService_ScopeIsolation(t *testing.T) {
 	botB := env.newBot(t, env.owner1, "bot-b")
 	botOther := env.newBot(t, env.owner2, "bot-other")
 
-	runA1, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	runA1, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: botA.ID, ExplicitProjectID: int64Ptr(env.p1.ID),
 	})
 	require.NoError(t, err)
-	runA2, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	runA2, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: botA.ID, ExplicitProjectID: int64Ptr(env.p2.ID),
 	})
 	require.NoError(t, err)

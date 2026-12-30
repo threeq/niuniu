@@ -72,7 +72,7 @@ type BotIMOrigin struct {
 	// is fed back into the main conversation instead of being pushed to the
 	// IM origin directly.
 	Delegated       bool  `json:"delegated,omitempty"`
-	MainWorkspaceID int64 `json:"main_workspace_id,omitempty"`
+	MainSessionID int64 `json:"main_workspace_id,omitempty"`
 }
 
 // HasTarget reports whether the origin names a usable chat/channel.
@@ -133,7 +133,7 @@ func attachIMOrigin(metadata string, origin BotIMOrigin) (string, error) {
 // taskIMOrigin extracts the IM origin recorded on a task. It understands both
 // the canonical nested im_origin object and the legacy flat keys written by
 // earlier IM task-creation code.
-func taskIMOrigin(task store.BotTask) (BotIMOrigin, bool) {
+func taskIMOrigin(task store.Session) (BotIMOrigin, bool) {
 	raw := strings.TrimSpace(task.Metadata)
 	if raw == "" {
 		return BotIMOrigin{}, false
@@ -221,7 +221,7 @@ func lookupBindingReplyPolicyColumn(ctx context.Context, db *store.DB, bindingID
 // resolveTaskReplyPolicy returns the snapshotted policy for an IM-origin task.
 // It falls back to the still-existing binding's current setting when the task
 // predates the snapshot.
-func (s *IMBotService) resolveTaskReplyPolicy(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, origin BotIMOrigin) string {
+func (s *IMBotService) resolveTaskReplyPolicy(ctx context.Context, owner OwnerRef, bot store.Bot, task store.Session, origin BotIMOrigin) string {
 	if origin.ReplyPolicy != "" && IsValidBotReplyPolicy(origin.ReplyPolicy) {
 		return NormalizeBotReplyPolicy(origin.ReplyPolicy)
 	}
@@ -304,7 +304,7 @@ type compactIMOrigin struct {
 	EventID           string `json:"e,omitempty"`
 	SourceRef         string `json:"f,omitempty"`
 	Delegated         bool   `json:"d,omitempty"`
-	MainWorkspaceID   int64  `json:"w,omitempty"`
+	MainSessionID   int64  `json:"w,omitempty"`
 }
 
 func compactIMOrigins(origins []BotIMOrigin) []compactIMOrigin {
@@ -315,7 +315,7 @@ func compactIMOrigins(origins []BotIMOrigin) []compactIMOrigin {
 			ThreadID: o.ThreadID, ExternalMessageID: o.ExternalMessageID,
 			BindingID: o.BindingID, SenderID: o.SenderID, SenderName: o.SenderName,
 			ReplyPolicy: o.ReplyPolicy, EventID: o.EventID, SourceRef: o.SourceRef,
-			Delegated: o.Delegated, MainWorkspaceID: o.MainWorkspaceID,
+			Delegated: o.Delegated, MainSessionID: o.MainSessionID,
 		}
 	}
 	return out
@@ -329,7 +329,7 @@ func expandIMOrigins(list []compactIMOrigin) []BotIMOrigin {
 			ThreadID: c.ThreadID, ExternalMessageID: c.ExternalMessageID,
 			BindingID: c.BindingID, SenderID: c.SenderID, SenderName: c.SenderName,
 			ReplyPolicy: NormalizeBotReplyPolicy(c.ReplyPolicy), EventID: c.EventID,
-			SourceRef: c.SourceRef, Delegated: c.Delegated, MainWorkspaceID: c.MainWorkspaceID,
+			SourceRef: c.SourceRef, Delegated: c.Delegated, MainSessionID: c.MainSessionID,
 		}
 		if o.HasTarget() {
 			out = append(out, o)
@@ -649,7 +649,7 @@ func sanitizeOutboundText(s string) string {
 // --- task outcome helpers ---------------------------------------------------
 
 type botTaskOutcomeNotifier interface {
-	NotifyBotTaskOutcome(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, eventKind, content, turnRef string)
+	NotifyBotTaskOutcome(ctx context.Context, owner OwnerRef, bot store.Bot, task store.Session, eventKind, content, turnRef string)
 }
 
 func shortContentHash(s string) string {
@@ -679,7 +679,7 @@ func botTaskResultPhase(eventKind string) string {
 // task progress/question/answer can route its reply back to the original IM
 // chat. Never sends to IM directly; the main conversation remains the sole IM
 // speaker (#46).
-func (s *IMBotService) RestoreTaskMainOrigin(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask) {
+func (s *IMBotService) RestoreTaskMainOrigin(ctx context.Context, owner OwnerRef, bot store.Bot, task store.Session) {
 	if s == nil || s.bots == nil || s.q == nil {
 		return
 	}
@@ -693,19 +693,19 @@ func (s *IMBotService) RestoreTaskMainOrigin(ctx context.Context, owner OwnerRef
 	if s.resolveTaskReplyPolicy(ctx, owner, bot, task, origin) == BotReplyPolicyNone {
 		return
 	}
-	mainWSID := origin.MainWorkspaceID
-	if bot.MainWorkspaceID.Valid {
+	mainWSID := origin.MainSessionID
+	if bot.MainSessionID.Valid {
 		if mainWSID == 0 {
-			mainWSID = bot.MainWorkspaceID.Int64
+			mainWSID = bot.MainSessionID.Int64
 		}
-		if mainWSID != bot.MainWorkspaceID.Int64 {
+		if mainWSID != bot.MainSessionID.Int64 {
 			return
 		}
 	}
 	if mainWSID <= 0 {
 		return
 	}
-	ws, err := s.q.GetWorkspace(ctx, mainWSID)
+	ws, err := s.q.GetSession(ctx, mainWSID)
 	if err != nil || ws.OwnerType != owner.Type || ws.OwnerID != owner.ID {
 		return
 	}

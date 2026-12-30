@@ -19,9 +19,9 @@ func newLocalRunnerSvc(t *testing.T) (*LocalRunnerService, *store.Queries, int64
 	q := store.New(rawDB)
 	proj, err := q.CreateProject(context.Background(), store.CreateProjectParams{Name: "local-runner", OwnerType: "user", OwnerID: 1})
 	require.NoError(t, err)
-	ws, err := q.CreateSessionWorkspace(context.Background(), store.CreateSessionWorkspaceParams{
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
-		Path:      "/tmp/ws", OwnerType: "user", OwnerID: 1, Status: "created",
+		Path:      "/tmp/ws", OwnerType: "user", OwnerID: 1, Status: "queued",
 	})
 	require.NoError(t, err)
 	wsID := ws.ID

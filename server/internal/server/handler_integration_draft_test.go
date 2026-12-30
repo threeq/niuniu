@@ -71,7 +71,7 @@ func newDraftBindingTestServer(t *testing.T) (*Server, *sql.DB) {
 func TestBindPublishedProvider_RejectsInaccessibleWorkspace(t *testing.T) {
 	srv, db := newDraftBindingTestServer(t)
 	if _, err := db.Exec(
-		`INSERT INTO workspaces (id, path, owner_type, owner_id) VALUES (7, '/tmp/ws', 'user', 2)`); err != nil {
+		`INSERT INTO sessions (id, path, owner_type, owner_id, project_id) VALUES (7, '/tmp/ws', 'user', 2, 1)`); err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}
 
@@ -94,7 +94,7 @@ func TestBindPublishedProvider_RejectsInaccessibleWorkspace(t *testing.T) {
 func TestBindPublishedProvider_AllowsAccessibleWorkspace(t *testing.T) {
 	srv, db := newDraftBindingTestServer(t)
 	if _, err := db.Exec(
-		`INSERT INTO workspaces (id, path, owner_type, owner_id) VALUES (7, '/tmp/ws', 'user', 1)`); err != nil {
+		`INSERT INTO sessions (id, path, owner_type, owner_id, project_id) VALUES (7, '/tmp/ws', 'user', 1, 1)`); err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}
 

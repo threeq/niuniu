@@ -39,29 +39,29 @@ type WorktreeResult struct {
 	Branch       string
 }
 
-func (s *WorktreeService) List(ctx context.Context, workspaceID, repoID int64) ([]store.Worktree, error) {
+func (s *WorktreeService) List(ctx context.Context, workspaceID, repoID int64) ([]store.SessionWorktree, error) {
 	switch {
 	case workspaceID > 0 && repoID > 0:
-		return s.q.ListWorktreesByWorkspaceAndRepo(ctx, store.ListWorktreesByWorkspaceAndRepoParams{
-			WorkspaceID:  workspaceID,
+		return s.q.ListSessionSessionWorktreesBySessionAndRepo(ctx, store.ListSessionSessionWorktreesBySessionAndRepoParams{
+			SessionID:  workspaceID,
 			RepositoryID: repoID,
 		})
 	case workspaceID > 0:
-		return s.q.ListWorktrees(ctx, workspaceID)
+		return s.q.ListSessionSessionWorktrees(ctx, workspaceID)
 	case repoID > 0:
-		return s.q.ListWorktreesByRepository(ctx, repoID)
+		return s.q.ListSessionSessionWorktreesByRepository(ctx, repoID)
 	default:
-		return s.q.ListAllWorktrees(ctx)
+		return s.q.ListAllSessionSessionWorktrees(ctx)
 	}
 }
 
 func (s *WorktreeService) Create(ctx context.Context, input CreateWorktreeInput) (*WorktreeResult, error) {
 	// Get workspace
-	ws, err := s.q.GetWorkspace(ctx, input.WorkspaceID)
+	ws, err := s.q.GetSession(ctx, input.WorkspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("workspace not found: %w", err)
 	}
-	if _, err := s.q.GetBotByMainWorkspace(ctx, sql.NullInt64{Int64: input.WorkspaceID, Valid: true}); err == nil {
+	if _, err := s.q.GetBotByAnySession(ctx, input.WorkspaceID); err == nil {
 		return nil, ErrWorkspaceBotMainBoundary
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
@@ -98,8 +98,8 @@ func (s *WorktreeService) Create(ctx context.Context, input CreateWorktreeInput)
 	}
 
 	// Create DB record
-	wsRepo, err := s.q.CreateWorktree(ctx, store.CreateWorktreeParams{
-		WorkspaceID:  input.WorkspaceID,
+	wsRepo, err := s.q.CreateSessionWorktree(ctx, store.CreateSessionWorktreeParams{
+		SessionID:  input.WorkspaceID,
 		RepositoryID: input.RepositoryID,
 		WorktreePath: worktreePath,
 		Branch:       wtBranch,
@@ -112,7 +112,7 @@ func (s *WorktreeService) Create(ctx context.Context, input CreateWorktreeInput)
 
 	return &WorktreeResult{
 		ID:           wsRepo.ID,
-		WorkspaceID:  wsRepo.WorkspaceID,
+		WorkspaceID:  wsRepo.SessionID,
 		RepositoryID: wsRepo.RepositoryID,
 		WorktreePath: wsRepo.WorktreePath,
 		Branch:       wsRepo.Branch,
@@ -120,7 +120,7 @@ func (s *WorktreeService) Create(ctx context.Context, input CreateWorktreeInput)
 }
 
 func (s *WorktreeService) Remove(ctx context.Context, id int64) error {
-	wsRepo, err := s.q.GetWorktree(ctx, id)
+	wsRepo, err := s.q.GetSessionWorktree(ctx, id)
 	if err != nil {
 		return fmt.Errorf("worktree not found: %w", err)
 	}
@@ -134,7 +134,7 @@ func (s *WorktreeService) Remove(ctx context.Context, id int64) error {
 		return fmt.Errorf("git worktree remove: %w", err)
 	}
 
-	return s.q.DeleteWorktree(ctx, id)
+	return s.q.DeleteSessionWorktree(ctx, id)
 }
 
 func (s *WorktreeService) GetTree(ctx context.Context, worktreePath string) (*TreeResult, error) {
@@ -142,7 +142,7 @@ func (s *WorktreeService) GetTree(ctx context.Context, worktreePath string) (*Tr
 }
 
 func (s *WorktreeService) GetStatus(ctx context.Context, id int64) (*GitStatusResult, error) {
-	worktree, err := s.q.GetWorktree(ctx, id)
+	worktree, err := s.q.GetSessionWorktree(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("worktree not found: %w", err)
 	}

@@ -44,12 +44,12 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
 
 	// 2. The Bot has exactly one hidden main workspace, excluded from the
 	// regular workspace list, and clicking the Bot opens it.
-	w = botReq(t, h, http.MethodGet, "/api/workspaces", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var workspaces []api.WorkspaceResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &workspaces))
@@ -61,17 +61,17 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var mainOpen api.BotMainOpenResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &mainOpen))
-	assert.Equal(t, mainID, mainOpen.MainWorkspaceID)
+	assert.Equal(t, mainID, mainOpen.MainSessionID)
 	assert.Nil(t, mainOpen.Workspace.IssueID)
 	// Existing conversation APIs open the main workspace directly.
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(mainID)+"/messages?limit=10", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(mainID)+"/messages?limit=10", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
 	// Main workspace is chat-only: terminal and project operations are blocked.
-	w = botReq(t, h, http.MethodGet, "/ws/workspaces/"+itoa(mainID)+"/terminal", "")
+	w = botReq(t, h, http.MethodGet, "/ws/sessions/"+itoa(mainID)+"/terminal", "")
 	assert.Equal(t, http.StatusForbidden, w.Code)
 	assert.Equal(t, "BOT_MAIN_WORKSPACE_BOUNDARY", decodeErrorCode(t, w))
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(mainID)+"/repositories",
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(mainID)+"/repositories",
 		`{"repository_id":"1","branch":"main"}`)
 	assert.Equal(t, http.StatusConflict, w.Code)
 
@@ -87,7 +87,7 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 
 	// 4. Create an Agent task from the main chat: no explicit project, resolves
 	// to the Bot default (p1). Source and source_ref are recorded.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions",
 		`{"task_type":"agent","title":"修复登录页构建失败","source":"bot","source_ref":"main:msg-1"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var agentTask api.BotTaskResponse
@@ -101,7 +101,7 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 	assert.NotEqual(t, mainID, agentWSID)
 
 	// 5. Create a Terminal task explicitly bound to p2.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions",
 		`{"task_type":"terminal","title":"检查服务器磁盘占用","project_id":`+itoa(p2.ID)+`,"source":"im","source_ref":"im:chat-42"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var termTask api.BotTaskResponse
@@ -114,7 +114,7 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 	termWSID := *termTask.WorkspaceID
 
 	// Project resolution branch "binding default" wins over the Bot default.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions",
 		`{"task_type":"agent","title":"绑定默认项目","bound_default_project_id":`+itoa(p3.ID)+`,"source":"automation","source_ref":"auto:9"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var boundTask api.BotTaskResponse
@@ -123,14 +123,14 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 	assert.Equal(t, p3.ID, *boundTask.ProjectID)
 
 	// 6. Terminal task using the Bot controlled sandbox (unbound, no project).
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions",
 		`{"task_type":"terminal","title":"Bot 沙箱","sandbox":true,"source":"user"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var sandboxTask api.BotTaskResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &sandboxTask))
 	assert.Nil(t, sandboxTask.ProjectID)
 	require.NotNil(t, sandboxTask.WorkspaceID)
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(*sandboxTask.WorkspaceID), "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(*sandboxTask.WorkspaceID), "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var sandboxWS api.WorkspaceResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &sandboxWS))
@@ -140,7 +140,7 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 
 	// The unbound terminal sandbox workspace stays out of the normal workspace
 	// list; only project-bound task workspaces appear there.
-	w = botReq(t, h, http.MethodGet, "/api/workspaces", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &workspaces))
 	for _, item := range workspaces {
@@ -150,37 +150,32 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 
 	// 7. Visibility: all tasks appear under the Bot; project-bound tasks appear
 	// on the matching project side pointing at the same workspace.
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/tasks", "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/sessions", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var botTasks []api.BotTaskResponse
+	var botTasks []api.SessionResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &botTasks))
 	assert.Len(t, botTasks, 4)
 
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/tasks?task_type=terminal", "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/sessions?task_type=terminal", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var terminalTasks []api.BotTaskResponse
+	var terminalTasks []api.SessionResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &terminalTasks))
 	assert.Len(t, terminalTasks, 2)
 
-	projectTasks := func(projectID int64) []api.BotTaskResponse {
+	projectTasks := func(projectID int64) []api.SessionResponse {
 		t.Helper()
-		w := botReq(t, h, http.MethodGet, "/api/projects/"+itoa(projectID)+"/bot-tasks", "")
-		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-		var out []api.BotTaskResponse
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &out))
-		return out
+		return projectSessionsFlat(t, h, projectID, "")
 	}
 	p1Tasks := projectTasks(p1.ID)
 	require.Len(t, p1Tasks, 1)
 	assert.Equal(t, agentTask.ID, p1Tasks[0].ID)
-	require.NotNil(t, p1Tasks[0].WorkspaceID)
-	assert.Equal(t, agentWSID, *p1Tasks[0].WorkspaceID)
+	require.NotZero(t, p1Tasks[0].ID)
+	assert.Equal(t, agentWSID, p1Tasks[0].ID)
 
 	p2Tasks := projectTasks(p2.ID)
 	require.Len(t, p2Tasks, 1)
 	assert.Equal(t, termTask.ID, p2Tasks[0].ID)
-	require.NotNil(t, p2Tasks[0].WorkspaceID)
-	assert.Equal(t, termWSID, *p2Tasks[0].WorkspaceID)
+	assert.Equal(t, termWSID, p2Tasks[0].ID)
 
 	p3Tasks := projectTasks(p3.ID)
 	require.Len(t, p3Tasks, 1)
@@ -188,20 +183,20 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 
 	// 8. Status sync: updating the task once is reflected on both the Bot side
 	// and the project side, and in the generic workspace metadata.
-	w = botReq(t, h, http.MethodPatch, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(agentTask.ID),
+	w = botReq(t, h, http.MethodPatch, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(agentTask.ID),
 		`{"status":"running"}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(agentTask.ID), "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(agentTask.ID), "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &agentTask))
 	assert.Equal(t, "running", agentTask.Status)
 	p1Tasks = projectTasks(p1.ID)
 	require.Len(t, p1Tasks, 1)
 	assert.Equal(t, "running", p1Tasks[0].Status)
-	assert.Equal(t, agentWSID, *p1Tasks[0].WorkspaceID)
+	assert.Equal(t, agentWSID, p1Tasks[0].ID)
 
 	// 9. Open the Agent task conversation surface via existing workspace APIs.
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(agentWSID), "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(agentWSID), "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var agentWS api.WorkspaceResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &agentWS))
@@ -210,26 +205,26 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 	assert.Equal(t, agentTask.ID, *agentWS.BotTaskID)
 	assert.Equal(t, "agent", agentWS.BotTaskType)
 	assert.Equal(t, "running", agentWS.BotTaskStatus)
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(agentWSID)+"/messages?limit=10", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(agentWSID)+"/messages?limit=10", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
 	// 10. Open the Terminal task terminal surface: manual restart/stop work and
 	// agent sessions are refused on terminal task workspaces.
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(termWSID)+"/agent/start", `{}`)
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(termWSID)+"/agent/start", `{}`)
 	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.Equal(t, "TERMINAL_TASK_AGENT_DISABLED", decodeErrorCode(t, w))
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(termWSID)+"/terminal/restart", "")
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(termWSID)+"/terminal/restart", "")
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(termWSID)+"/agent/status", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(termWSID)+"/agent/status", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var statusResp map[string]string
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &statusResp))
 	assert.Equal(t, "running", statusResp["status"])
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(termWSID)+"/terminal/stop", "")
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(termWSID)+"/terminal/stop", "")
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 
 	// Terminal task updates stay in sync across sides too.
-	w = botReq(t, h, http.MethodPatch, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(termTask.ID),
+	w = botReq(t, h, http.MethodPatch, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(termTask.ID),
 		`{"status":"waiting_human"}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	p2Tasks = projectTasks(p2.ID)
@@ -238,7 +233,7 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 
 	// 11. Multi-Run history under a task, with trigger source tracking.
 	for i, trigger := range []string{"message", "bot"} {
-		w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(agentTask.ID)+"/runs",
+		w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(agentTask.ID)+"/runs",
 			`{"trigger_type":"`+trigger+`","trigger_ref":"ref-`+itoa(int64(i+1))+`"}`)
 		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 		var run api.BotRunResponse
@@ -247,26 +242,26 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 		assert.Equal(t, trigger, run.TriggerType)
 		assert.Equal(t, "ref-"+itoa(int64(i+1)), run.TriggerRef)
 	}
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(agentTask.ID)+"/runs", "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(agentTask.ID)+"/runs", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var runs []api.BotRunResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &runs))
 	assert.Len(t, runs, 2)
 
 	// 12. Archive/restore preserves the task's Run history.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(agentTask.ID)+"/archive", "")
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(agentTask.ID)+"/archive", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/tasks", "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/sessions", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &botTasks))
 	for _, tk := range botTasks {
 		assert.NotEqual(t, agentTask.ID, tk.ID, "archived task hidden by default")
 	}
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(agentTask.ID)+"/runs", "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(agentTask.ID)+"/runs", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &runs))
 	assert.Len(t, runs, 2)
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(agentTask.ID)+"/restore", "")
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(agentTask.ID)+"/restore", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &agentTask))
 	assert.Equal(t, "queued", agentTask.Status)
@@ -283,7 +278,7 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var clarBot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &clarBot))
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(clarBot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(clarBot.ID)+"/sessions",
 		`{"task_type":"agent","title":"needs project"}`)
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	assert.Equal(t, "PROJECT_CLARIFICATION_REQUIRED", decodeErrorCode(t, w))
@@ -291,20 +286,20 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	assert.Equal(t, "PROJECT_CLARIFICATION_REQUIRED", decodeErrorCode(t, w))
 	var gotTasks, gotRuns int
-	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM bot_tasks WHERE bot_id = ?`, clarBot.ID).Scan(&gotTasks))
-	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM bot_runs WHERE bot_id = ?`, clarBot.ID).Scan(&gotRuns))
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE bot_id = ? AND kind IN ('agent','terminal')`, clarBot.ID).Scan(&gotTasks))
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM session_runs WHERE bot_id = ?`, clarBot.ID).Scan(&gotRuns))
 	assert.Equal(t, 0, gotTasks)
 	assert.Equal(t, 0, gotRuns)
 
 	// 14. Terminal sandbox boundary: arbitrary host paths are rejected and a
 	// tampered terminal workspace fails closed.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions",
 		`{"task_type":"terminal","title":"escape","workspace_path":"/etc"}`)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Equal(t, "WORKSPACE_PATH_NOT_ALLOWED", decodeErrorCode(t, w))
-	_, err := db.Exec(`UPDATE workspaces SET path = ? WHERE id = ?`, t.TempDir(), *sandboxTask.WorkspaceID)
+	_, err := db.Exec(`UPDATE sessions SET path = ? WHERE id = ?`, t.TempDir(), *sandboxTask.WorkspaceID)
 	require.NoError(t, err)
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(*sandboxTask.WorkspaceID)+"/terminal/restart", "")
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(*sandboxTask.WorkspaceID)+"/terminal/restart", "")
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.Equal(t, "WORKSPACE_PATH_NOT_ALLOWED", decodeErrorCode(t, w))
 
@@ -316,9 +311,9 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 	var otherBots []api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &otherBots))
 	assert.Empty(t, otherBots)
-	w = botReq(t, h, http.MethodGet, "/api/projects/"+itoa(p1.ID)+"/bot-tasks?owner=user:2", "")
+	w = botReq(t, h, http.MethodGet, "/api/projects/"+itoa(p1.ID)+"/sessions?owner=user:2", "")
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks?owner=user:1",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions?owner=user:1",
 		`{"task_type":"agent","title":"steal","project_id":`+itoa(p1.ID)+`}`)
 	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 }

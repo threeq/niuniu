@@ -153,7 +153,7 @@ func deriveBotWorkspaceSource(ctx context.Context, q *store.Queries, db *store.D
 	if workspaceID <= 0 {
 		return BotAssetSourceToolOutput, ""
 	}
-	ws, err := q.GetWorkspace(ctx, workspaceID)
+	ws, err := q.GetSession(ctx, workspaceID)
 	if err != nil {
 		return BotAssetSourceToolOutput, ""
 	}
@@ -167,7 +167,7 @@ func deriveBotWorkspaceSource(ctx context.Context, q *store.Queries, db *store.D
 		return recorded, ref
 	}
 
-	if task, terr := q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: workspaceID, Valid: true}); terr == nil {
+	if task, terr := q.GetSession(ctx, workspaceID); terr == nil {
 		source := BotAssetSourceFromTaskSource(task.Source, task.SourceRef, task.Metadata)
 		ref := task.SourceRef
 		// Automation tasks occasionally predate metadata propagation; resolve
@@ -186,15 +186,15 @@ func deriveBotWorkspaceSource(ctx context.Context, q *store.Queries, db *store.D
 					}
 				}
 			}
-			if task.BotRunID.Valid {
-				if run, rerr := q.GetBotRun(ctx, task.BotRunID.Int64); rerr == nil {
+			if latestSessionRunID(ctx, q, task.ID).Valid {
+				if run, rerr := q.GetSessionRun(ctx, latestSessionRunID(ctx, q, task.ID).Int64); rerr == nil {
 					if run.TriggerType == BotTriggerIM || run.TriggerType == BotTriggerWebhook {
 						source = BotAssetSourceFromAutomationTrigger(run.TriggerType, "")
 					}
 				}
 			}
-		} else if task.BotRunID.Valid {
-			if run, rerr := q.GetBotRun(ctx, task.BotRunID.Int64); rerr == nil {
+		} else if latestSessionRunID(ctx, q, task.ID).Valid {
+			if run, rerr := q.GetSessionRun(ctx, latestSessionRunID(ctx, q, task.ID).Int64); rerr == nil {
 				if run.TriggerType == BotTriggerIM || run.TriggerType == BotTriggerWebhook {
 					source = BotAssetSourceFromAutomationTrigger(run.TriggerType, "")
 				}
@@ -205,8 +205,8 @@ func deriveBotWorkspaceSource(ctx context.Context, q *store.Queries, db *store.D
 		return BotAssetSourceToolOutput, ""
 	}
 
-	if ws.IssueID.Valid {
-		if issue, ierr := q.GetIssue(ctx, ws.IssueID.Int64); ierr == nil && issue.ExternalSource.Valid {
+	if ws.ProjectID.Valid {
+		if issue, ierr := q.GetIssue(ctx, ws.ProjectID.Int64); ierr == nil && issue.ExternalSource.Valid {
 			if source := botAssetSourceFromIssueExternal(issue.ExternalSource.String); source != "" {
 				return source, issue.ExternalID.String
 			}

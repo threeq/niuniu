@@ -50,10 +50,10 @@ func doResolve(t *testing.T, h *FileTreeHandler, wsID int64, ref string) (int, m
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.GET("/workspaces/:id/resolve-file", h.ResolveFile)
+	r.GET("/sessions/:id/resolve-file", h.ResolveFile)
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet,
-		fmt.Sprintf("/workspaces/%d/resolve-file?ref=%s", wsID, url.QueryEscape(ref)), nil)
+		fmt.Sprintf("/sessions/%d/resolve-file?ref=%s", wsID, url.QueryEscape(ref)), nil)
 	r.ServeHTTP(w, req)
 	if w.Code == http.StatusOK {
 		var body map[string]any

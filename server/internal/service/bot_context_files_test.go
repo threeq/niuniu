@@ -75,8 +75,8 @@ func TestBotConfigFiles_MainWorkspaceSoulAndMemoryIndex(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	require.True(t, bot.MainWorkspaceID.Valid)
-	res, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainWorkspaceID.Int64)
+	require.True(t, bot.MainSessionID.Valid)
+	res, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainSessionID.Int64)
 	require.NoError(t, err)
 	files := generatedFileMap(t, res)
 	require.Contains(t, files, "SOUL.md")
@@ -159,9 +159,9 @@ func TestBotConfigFiles_TaskWorkspaceScopesAndRunScope(t *testing.T) {
 		Title: "任务A", ProjectID: &env.p1.ID, Source: service.BotTaskSourceUser,
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
+	require.True(t, task.ID != 0)
 
-	res, err := ctxSvc.WorkspaceBotContext(env.ctx, task.WorkspaceID.Int64)
+	res, err := ctxSvc.WorkspaceBotContext(env.ctx, task.ID)
 	require.NoError(t, err)
 	files := generatedFileMap(t, res)
 	require.Contains(t, files, "SOUL.md")
@@ -184,7 +184,7 @@ func TestBotConfigFiles_TaskWorkspaceScopesAndRunScope(t *testing.T) {
 	assert.NotContains(t, files["MEMORY.md"], "任务A")
 
 	// Run-bound task includes the run scope topic as well.
-	run, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	run, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: bot.ID, ExplicitProjectID: &env.p1.ID,
 	})
 	require.NoError(t, err)
@@ -198,8 +198,8 @@ func TestBotConfigFiles_TaskWorkspaceScopesAndRunScope(t *testing.T) {
 		Title: "运行任务", ProjectID: &env.p1.ID, BotRunID: &run.ID, Source: service.BotTaskSourceAutomation,
 	})
 	require.NoError(t, err)
-	require.True(t, runTask.WorkspaceID.Valid)
-	runRes, err := ctxSvc.WorkspaceBotContext(env.ctx, runTask.WorkspaceID.Int64)
+	require.True(t, runTask.ID != 0)
+	runRes, err := ctxSvc.WorkspaceBotContext(env.ctx, runTask.ID)
 	require.NoError(t, err)
 	runFiles := generatedFileMap(t, runRes)
 	require.Contains(t, runFiles, "memory/run.md")
@@ -210,7 +210,7 @@ func TestBotConfigFiles_TaskWorkspaceScopesAndRunScope(t *testing.T) {
 func TestBotConfigFiles_EmptyStates(t *testing.T) {
 	env, _, ctxSvc, _ := newBotConfigFilesEnv(t)
 	bot := env.newBot(t, env.owner1, "空配置助手")
-	res, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainWorkspaceID.Int64)
+	res, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainSessionID.Int64)
 	require.NoError(t, err)
 	files := generatedFileMap(t, res)
 	require.Contains(t, files, "SOUL.md")
@@ -249,7 +249,7 @@ func TestBotConfigFiles_SensitiveValuesFiltered(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	res, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainWorkspaceID.Int64)
+	res, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainSessionID.Int64)
 	require.NoError(t, err)
 	files := generatedFileMap(t, res)
 	all := files["SOUL.md"] + files["MEMORY.md"] + files["memory/bot.md"] + files["memory/user.md"]
@@ -264,7 +264,7 @@ func TestBotConfigFiles_MutationsAndSoulUpdatesReflected(t *testing.T) {
 		in.Settings = `{"soul_core":"CORE-V1"}`
 	})
 	filesFor := func() map[string]string {
-		res, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainWorkspaceID.Int64)
+		res, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainSessionID.Int64)
 		require.NoError(t, err)
 		return generatedFileMap(t, res)
 	}
@@ -309,7 +309,7 @@ func TestBotConfigFiles_AssetVersionSource(t *testing.T) {
 		Content: "CORE-ASSET-V1",
 	})
 	require.NoError(t, err)
-	res, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainWorkspaceID.Int64)
+	res, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainSessionID.Int64)
 	require.NoError(t, err)
 	soul := generatedFileMap(t, res)["SOUL.md"]
 	assert.Contains(t, soul, "CORE-ASSET-V1")
@@ -343,8 +343,8 @@ func TestBotConfigFiles_MemoryMutationAndCreationTriggerRefresh(t *testing.T) {
 	bot := env.newBot(t, env.owner1, "刷新助手", func(in *service.CreateBotInput) {
 		in.ProjectIDs = []int64{env.p1.ID}
 	})
-	require.True(t, bot.MainWorkspaceID.Valid)
-	mainID := bot.MainWorkspaceID.Int64
+	require.True(t, bot.MainSessionID.Valid)
+	mainID := bot.MainSessionID.Int64
 	assert.Contains(t, rec.snapshot(), mainID, "bot creation should refresh the main workspace")
 
 	task, err := env.svc.CreateBotTask(env.ctx, service.CreateBotTaskInput{
@@ -352,8 +352,8 @@ func TestBotConfigFiles_MemoryMutationAndCreationTriggerRefresh(t *testing.T) {
 		Title: "任务A", ProjectID: &env.p1.ID, Source: service.BotTaskSourceUser,
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
-	taskWS := task.WorkspaceID.Int64
+	require.True(t, task.ID != 0)
+	taskWS := task.ID
 	assert.Contains(t, rec.snapshot(), taskWS, "task creation should refresh the task workspace")
 
 	written, err := memSvc.Write(env.ctx, service.WriteBotMemoryInput{
@@ -378,7 +378,7 @@ func TestBotConfigFiles_MemoryMutationAndCreationTriggerRefresh(t *testing.T) {
 func TestBotConfigFiles_AreSafeIfWorkspaceMissing(t *testing.T) {
 	env, _, ctxSvc, _ := newBotConfigFilesEnv(t)
 	bot := env.newBot(t, env.owner1, "路径安全")
-	res, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainWorkspaceID.Int64)
+	res, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainSessionID.Int64)
 	require.NoError(t, err)
 	for _, f := range res.GeneratedFiles {
 		assert.False(t, strings.HasPrefix(f.Path, "/"))

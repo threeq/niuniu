@@ -16,14 +16,14 @@ import (
 func newTodoWriteTestSession(t *testing.T) *WorkspaceSession {
 	t.Helper()
 	q := setupDispatchDB(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "todowrite-test-ws",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:      "todowrite-test-ws",
 		Path:      t.TempDir(),
 		Status:    "created",
 		OwnerType: "user",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	hub := NewSessionHub()
 	t.Cleanup(hub.Stop)
@@ -44,12 +44,12 @@ func newTodoWriteTestSession(t *testing.T) *WorkspaceSession {
 // the task list as the UI would see it.
 func listVisibleTaskSubjects(t *testing.T, s *WorkspaceSession) []string {
 	t.Helper()
-	rows, err := s.q.ListWorkspaceTasksByBatch(context.Background(), store.ListWorkspaceTasksByBatchParams{
-		WorkspaceID: s.workspaceID,
+	rows, err := s.q.ListSessionTasksByBatch(context.Background(), store.ListSessionTasksByBatchParams{
+		SessionID: s.workspaceID,
 		BatchID:     s.taskBatchId,
 	})
 	if err != nil {
-		t.Fatalf("ListWorkspaceTasksByBatch: %v", err)
+		t.Fatalf("ListSessionTasksByBatch: %v", err)
 	}
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
@@ -216,12 +216,12 @@ func TestTodoWrite_ReorderDoesNotMisrenameTasks(t *testing.T) {
 		todosJSON([2]string{"C", "pending"}, [2]string{"B", "pending"}, [2]string{"A", "pending"}),
 		"msg2")
 
-	rows, err := s.q.ListWorkspaceTasksByBatch(context.Background(), store.ListWorkspaceTasksByBatchParams{
-		WorkspaceID: s.workspaceID,
+	rows, err := s.q.ListSessionTasksByBatch(context.Background(), store.ListSessionTasksByBatchParams{
+		SessionID: s.workspaceID,
 		BatchID:     s.taskBatchId,
 	})
 	if err != nil {
-		t.Fatalf("ListWorkspaceTasksByBatch: %v", err)
+		t.Fatalf("ListSessionTasksByBatch: %v", err)
 	}
 	if len(rows) != 3 {
 		t.Fatalf("expected 3 visible tasks after reorder, got %d", len(rows))
@@ -249,8 +249,8 @@ func TestTodoWrite_StatusUpdatesPersist(t *testing.T) {
 	s.handleTodoWrite(ctx, "toolu_2", todosJSON([2]string{"X", "in_progress"}), "msg2")
 	s.handleTodoWrite(ctx, "toolu_3", todosJSON([2]string{"X", "completed"}), "msg3")
 
-	rows, err := s.q.ListWorkspaceTasksByBatch(context.Background(), store.ListWorkspaceTasksByBatchParams{
-		WorkspaceID: s.workspaceID,
+	rows, err := s.q.ListSessionTasksByBatch(context.Background(), store.ListSessionTasksByBatchParams{
+		SessionID: s.workspaceID,
 		BatchID:     s.taskBatchId,
 	})
 	if err != nil {
@@ -281,8 +281,8 @@ func TestTodoWrite_DuplicateContentInSameArray(t *testing.T) {
 		todosJSON([2]string{"dup", "pending"}, [2]string{"dup", "in_progress"}),
 		"msg1")
 
-	rows, err := s.q.ListWorkspaceTasksByBatch(context.Background(), store.ListWorkspaceTasksByBatchParams{
-		WorkspaceID: s.workspaceID,
+	rows, err := s.q.ListSessionTasksByBatch(context.Background(), store.ListSessionTasksByBatchParams{
+		SessionID: s.workspaceID,
 		BatchID:     s.taskBatchId,
 	})
 	if err != nil {

@@ -54,19 +54,19 @@ func TestBotTaskMessageTools_RegisteredAndForwarded(t *testing.T) {
 
 	// Contract fields on bot_task_create are forwarded.
 	res := callBotTaskTool(t, s, "bot_task_create", map[string]any{
-		"title":          "契约任务",
-		"goal":           "目标 A",
-		"context_refs":   []any{"msg:1", map[string]any{"type": "issue", "id": float64(5)}},
-		"constraints":    []any{"约束1", "约束2"},
-		"acceptance":     "验收1",
-		"artifacts":      []any{"产物1"},
-		"parent_task_id": float64(9),
+		"title":             "契约任务",
+		"goal":              "目标 A",
+		"context_refs":      []any{"msg:1", map[string]any{"type": "issue", "id": float64(5)}},
+		"constraints":       []any{"约束1", "约束2"},
+		"acceptance":        "验收1",
+		"artifacts":         []any{"产物1"},
+		"parent_session_id": float64(9),
 	})
 	if res.IsError {
 		t.Fatalf("bot_task_create returned error: %+v", res.Content)
 	}
 	got := last()
-	if got.Method != http.MethodPost || got.Path != "/mcp/workspaces/42/bot/tasks" {
+	if got.Method != http.MethodPost || got.Path != "/mcp/sessions/42/bot/tasks" {
 		t.Fatalf("create forwarded to %s %s", got.Method, got.Path)
 	}
 	var createBody map[string]any
@@ -85,20 +85,20 @@ func TestBotTaskMessageTools_RegisteredAndForwarded(t *testing.T) {
 	if len(stringListArg(createBody["acceptance"])) != 1 {
 		t.Fatalf("acceptance not forwarded: %+v", createBody)
 	}
-	if createBody["parent_task_id"] != float64(9) {
-		t.Fatalf("parent_task_id not forwarded: %+v", createBody)
+	if createBody["parent_session_id"] != float64(9) {
+		t.Fatalf("parent_session_id not forwarded: %+v", createBody)
 	}
 
 	// Main -> task send.
 	res = callBotTaskTool(t, s, "bot_task_send_message", map[string]any{
-		"task_id": float64(7), "text": "追加指令", "kind": "answer",
+		"session_id": float64(7), "text": "追加指令", "kind": "answer",
 		"idempotency_key": "k1",
 	})
 	if res.IsError {
 		t.Fatalf("bot_task_send_message error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodPost || got.Path != "/mcp/workspaces/42/bot/tasks/7/messages" {
+	if got.Method != http.MethodPost || got.Path != "/mcp/sessions/42/bot/tasks/7/messages" {
 		t.Fatalf("send_message forwarded to %s %s", got.Method, got.Path)
 	}
 	if !strings.Contains(got.Body, `"text":"追加指令"`) || !strings.Contains(got.Body, `"kind":"answer"`) {
@@ -106,12 +106,12 @@ func TestBotTaskMessageTools_RegisteredAndForwarded(t *testing.T) {
 	}
 
 	// Timeline read with since_id.
-	res = callBotTaskTool(t, s, "bot_task_messages", map[string]any{"task_id": float64(7), "since_id": float64(3)})
+	res = callBotTaskTool(t, s, "bot_task_messages", map[string]any{"session_id": float64(7), "since_id": float64(3)})
 	if res.IsError {
 		t.Fatalf("bot_task_messages error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodGet || got.Path != "/mcp/workspaces/42/bot/tasks/7/messages" || got.Query != "since_id=3" {
+	if got.Method != http.MethodGet || got.Path != "/mcp/sessions/42/bot/tasks/7/messages" || got.Query != "since_id=3" {
 		t.Fatalf("messages forwarded to %s %s?%s", got.Method, got.Path, got.Query)
 	}
 
@@ -121,7 +121,7 @@ func TestBotTaskMessageTools_RegisteredAndForwarded(t *testing.T) {
 		t.Fatalf("bot_task_progress error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodPost || got.Path != "/mcp/workspaces/42/bot/task/progress" || !strings.Contains(got.Body, "进度 50%") {
+	if got.Method != http.MethodPost || got.Path != "/mcp/sessions/42/bot/task/progress" || !strings.Contains(got.Body, "进度 50%") {
 		t.Fatalf("progress forwarded to %s %s body=%s", got.Method, got.Path, got.Body)
 	}
 
@@ -133,7 +133,7 @@ func TestBotTaskMessageTools_RegisteredAndForwarded(t *testing.T) {
 		t.Fatalf("bot_task_ask_main error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodPost || got.Path != "/mcp/workspaces/42/bot/task/question" {
+	if got.Method != http.MethodPost || got.Path != "/mcp/sessions/42/bot/task/question" {
 		t.Fatalf("ask_main forwarded to %s %s", got.Method, got.Path)
 	}
 	if !strings.Contains(got.Body, `"question":"要继续吗？"`) || !strings.Contains(got.Body, `"options":["是","否"]`) {
@@ -149,7 +149,7 @@ func TestBotTaskMessageTools_RegisteredAndForwarded(t *testing.T) {
 		t.Fatalf("bot_task_report_result error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodPost || got.Path != "/mcp/workspaces/42/bot/task/result" {
+	if got.Method != http.MethodPost || got.Path != "/mcp/sessions/42/bot/task/result" {
 		t.Fatalf("report_result forwarded to %s %s", got.Method, got.Path)
 	}
 	for _, want := range []string{"完成", `"status":"done"`, "a.md", "x.go", "go test ok"} {
@@ -166,7 +166,7 @@ func TestBotTaskMessageTools_RegisteredAndForwarded(t *testing.T) {
 		name string
 		args map[string]any
 	}{
-		{"bot_task_send_message", map[string]any{"task_id": float64(7)}},
+		{"bot_task_send_message", map[string]any{"session_id": float64(7)}},
 		{"bot_task_messages", map[string]any{}},
 		{"bot_task_progress", map[string]any{}},
 		{"bot_task_ask_main", map[string]any{}},

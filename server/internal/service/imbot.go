@@ -217,7 +217,7 @@ func (s *IMBotService) SetObserveClock(fn func() time.Time) { s.observeNowFn = f
 // that need to pass a real workDir to MessageDeliverer.Deliver. Returns an
 // empty string and a non-nil error when the workspace is not found.
 func (s *IMBotService) WorkspacePath(ctx context.Context, workspaceID int64) (string, error) {
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		return "", err
 	}

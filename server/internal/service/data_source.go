@@ -205,7 +205,7 @@ func (s *DataSourceService) Create(ctx context.Context, in CreateDataSourceInput
 // source. ErrWorkspaceNoProject if the workspace has no project linkage;
 // otherwise the same errors as Create (ErrDataSourceKindUnsupported,
 // ErrDataSourceNameTaken).
-func (s *DataSourceService) CreateForWorkspace(ctx context.Context, ws store.Workspace, userID int64, in CreateDataSourceInput) (*DataSourceDTO, error) {
+func (s *DataSourceService) CreateForWorkspace(ctx context.Context, ws store.Session, userID int64, in CreateDataSourceInput) (*DataSourceDTO, error) {
 	// This is the agent-facing (MCP tool) create path, so the config passes
 	// through the model context on its way here. Reject any secret material up
 	// front and point the caller at the out-of-band secure link: a secret typed
@@ -214,7 +214,7 @@ func (s *DataSourceService) CreateForWorkspace(ctx context.Context, ws store.Wor
 		return nil, fmt.Errorf("%w: %s. Pass secrets through the secure link instead: call request_credential_link(kind=\"data_source\", name=%q, kind=...) so the user enters them on a one-time page, then create the source with only the non-secret fields (host, port, database, user, options.scheme, …)",
 			ErrConfigCarriesSecret, strings.Join(names, ", "), strings.TrimSpace(in.Name))
 	}
-	pid, err := s.q.GetProjectIDForWorkspace(ctx, ws.ID)
+	pid, err := s.q.GetSessionProjectIDValue(ctx, ws.ID)
 	if err != nil || pid <= 0 {
 		return nil, ErrWorkspaceNoProject
 	}
@@ -408,7 +408,7 @@ func (s *DataSourceService) RemoveBinding(ctx context.Context, id, userID int64,
 // visibility path, exactly like external sources). A source not bound to the
 // project is omitted (the "not visible to all agents" rule). Owner visibility
 // is re-checked as defense in depth.
-func (s *DataSourceService) ListForWorkspace(ctx context.Context, ws store.Workspace, userID int64, orgIDs []int64) ([]DataSourceDTO, error) {
+func (s *DataSourceService) ListForWorkspace(ctx context.Context, ws store.Session, userID int64, orgIDs []int64) ([]DataSourceDTO, error) {
 	ids, err := s.visibleSourceIDs(ctx, ws)
 	if err != nil {
 		return nil, err
@@ -431,8 +431,8 @@ func (s *DataSourceService) ListForWorkspace(ctx context.Context, ws store.Works
 // sorted ascending for stable output. Project is the sole visibility path
 // (workspace -> issue -> column -> project, 1:1). A workspace with no project
 // linkage (e.g. a directory-source workspace with no issue) sees nothing.
-func (s *DataSourceService) visibleSourceIDs(ctx context.Context, ws store.Workspace) ([]int64, error) {
-	pid, err := s.q.GetProjectIDForWorkspace(ctx, ws.ID)
+func (s *DataSourceService) visibleSourceIDs(ctx context.Context, ws store.Session) ([]int64, error) {
+	pid, err := s.q.GetSessionProjectIDValue(ctx, ws.ID)
 	if err != nil || pid <= 0 {
 		// No project linkage -> no visible sources (not an error).
 		return nil, nil
@@ -452,7 +452,7 @@ func (s *DataSourceService) visibleSourceIDs(ctx context.Context, ws store.Works
 // that is BOTH owner-accessible AND visible to the workspace (bound to it, its
 // project, or an attached scene). This gates the run_data_query proxy so an
 // agent cannot reach an unbound source by guessing its numeric id or name.
-func (s *DataSourceService) ResolveSourceIDForWorkspace(ctx context.Context, nameOrID string, ws store.Workspace, userID int64, orgIDs []int64) (int64, error) {
+func (s *DataSourceService) ResolveSourceIDForWorkspace(ctx context.Context, nameOrID string, ws store.Session, userID int64, orgIDs []int64) (int64, error) {
 	ref := strings.TrimSpace(nameOrID)
 	if ref == "" {
 		return 0, ErrDataSourceNotFound

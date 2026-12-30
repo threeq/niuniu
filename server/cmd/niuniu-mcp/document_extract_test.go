@@ -89,15 +89,15 @@ func equalInts(a, b []int) bool {
 
 func TestDetectFormat(t *testing.T) {
 	cases := map[string]string{
-		"/a/b/c.pdf":  "pdf",
-		"/a/b/c.PDF":  "pdf",
-		"/x.docx":     "docx",
-		"/x.xlsx":     "xlsx",
-		"/x.pptx":     "pptx",
-		"/x.txt":      "",
-		"/x.rtf":      "",
-		"/no-ext":     "",
-		"/x.doc":      "", // legacy binary formats are not handled
+		"/a/b/c.pdf": "pdf",
+		"/a/b/c.PDF": "pdf",
+		"/x.docx":    "docx",
+		"/x.xlsx":    "xlsx",
+		"/x.pptx":    "pptx",
+		"/x.txt":     "",
+		"/x.rtf":     "",
+		"/no-ext":    "",
+		"/x.doc":     "", // legacy binary formats are not handled
 	}
 	for path, want := range cases {
 		if got := detectFormat(path); got != want {

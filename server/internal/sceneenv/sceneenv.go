@@ -28,9 +28,9 @@ import (
 // Querier is the subset of *store.Queries this package needs. *store.Queries
 // satisfies it, and tests can supply a fake.
 type Querier interface {
-	ListWorkspaceEnv(ctx context.Context, workspaceID int64) ([]store.WorkspaceEnv, error)
-	GetProjection(ctx context.Context, workspaceID int64) (store.WorkspaceSceneProjection, error)
-	GetWorkspace(ctx context.Context, id int64) (store.Workspace, error)
+	ListSessionEnv(ctx context.Context, sessionID int64) ([]store.SessionEnv, error)
+	SessionGetProjection(ctx context.Context, sessionID int64) (store.SessionSceneProjection, error)
+	GetSession(ctx context.Context, id int64) (store.Session, error)
 	// ListEnvAccountsForOwners / ListEnvProvidersForOwners scope to the owner
 	// (personal id + member orgs + system-wide owner_id=0 defaults). Resolve uses
 	// these instead of the global ListEnv* so a workspace only ever resolves
@@ -39,8 +39,6 @@ type Querier interface {
 	ListEnvAccountsForOwners(ctx context.Context, arg store.ListEnvAccountsForOwnersParams) ([]store.EnvAccount, error)
 	ListEnvProvidersForOwners(ctx context.Context, arg store.ListEnvProvidersForOwnersParams) ([]store.EnvProvider, error)
 	GetEnvProvider(ctx context.Context, id int64) (store.EnvProvider, error)
-	GetWorkspaceCliType(ctx context.Context, workspaceID int64) (string, error)
-	GetWorkspaceEnvProviderID(ctx context.Context, workspaceID int64) (int64, error)
 	// SetProviderCooldown / ClearProviderCooldown persist a provider's
 	// rate-limit cooldown (see MarkProviderCooldown). *store.Queries satisfies
 	// this.
@@ -79,7 +77,7 @@ type projectedDefinition struct {
 // SceneProviders decodes the workspace's cached scene projection and returns the
 // names of the provider assets it declares (empty on any failure/no projection).
 func SceneProviders(ctx context.Context, q Querier, wsID int64) []string {
-	row, err := q.GetProjection(ctx, wsID)
+	row, err := q.SessionGetProjection(ctx, wsID)
 	if err != nil || row.ProjectedDefinition == "" {
 		return nil
 	}
@@ -102,7 +100,7 @@ func SceneProviders(ctx context.Context, q Querier, wsID int64) []string {
 // when no projection is cached, the cache is unreadable, or it declares no env
 // presets — every failure mode degrades to "no scene env".
 func SceneVars(ctx context.Context, q Querier, wsID int64) map[string]string {
-	row, err := q.GetProjection(ctx, wsID)
+	row, err := q.SessionGetProjection(ctx, wsID)
 	if err != nil || row.ProjectedDefinition == "" {
 		return map[string]string{}
 	}
@@ -126,7 +124,7 @@ func SceneVars(ctx context.Context, q Querier, wsID int64) map[string]string {
 // workspace_env, then the bound provider's own keys re-applied last — the
 // freshest provider resolution wins over workspace_env for the keys the
 // provider emits (see below). This is the env source every agent spawn path
-// should use instead of a bare ListWorkspaceEnv so mounted providers/scenes
+// should use instead of a bare ListSessionEnv so mounted providers/scenes
 // actually reach the agent.
 //
 // Any env value that is a "${ACCOUNT:<name>}" reference is then replaced with
@@ -134,8 +132,8 @@ func SceneVars(ctx context.Context, q Querier, wsID int64) map[string]string {
 // keep the literal placeholder so the agent fails loudly if an account is
 // missing. The merge is key-deduplicated (higher precedence wins) so no KEY
 // appears twice.
-func Resolve(ctx context.Context, q Querier, wsID int64) ([]store.WorkspaceEnv, error) {
-	base, err := q.ListWorkspaceEnv(ctx, wsID)
+func Resolve(ctx context.Context, q Querier, wsID int64) ([]store.SessionEnv, error) {
+	base, err := q.ListSessionEnv(ctx, wsID)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +144,10 @@ func Resolve(ctx context.Context, q Querier, wsID int64) ([]store.WorkspaceEnv, 
 	// personal workspace OwnerID=ws.OwnerID + no orgs (personal + defaults).
 	accountParams, providerParams := ownerScopeParams(ctx, q, wsID)
 	accounts, _ := q.ListEnvAccountsForOwners(ctx, accountParams)
-	cliType, _ := q.GetWorkspaceCliType(ctx, wsID)
+	cliType := ""
+	if sess, serr := q.GetSession(ctx, wsID); serr == nil {
+		cliType = sess.CliType
+	}
 	scene := SceneVars(ctx, q, wsID)
 	merged := map[string]string{}
 
@@ -211,9 +212,9 @@ func Resolve(ctx context.Context, q Querier, wsID int64) ([]store.WorkspaceEnv, 
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	out := make([]store.WorkspaceEnv, 0, len(keys))
+	out := make([]store.SessionEnv, 0, len(keys))
 	for _, k := range keys {
-		out = append(out, store.WorkspaceEnv{WorkspaceID: wsID, Key: k, Value: merged[k]})
+		out = append(out, store.SessionEnv{SessionID: wsID, Key: k, Value: merged[k]})
 	}
 	return SubstituteAccounts(accounts, out), nil
 }
@@ -231,14 +232,17 @@ func ActiveProviderEnv(ctx context.Context, q Querier, wsID int64) map[string]st
 	}
 	accountParams, _ := ownerScopeParams(ctx, q, wsID)
 	accounts, _ := q.ListEnvAccountsForOwners(ctx, accountParams)
-	cliType, _ := q.GetWorkspaceCliType(ctx, wsID)
+	cliType := ""
+	if sess, serr := q.GetSession(ctx, wsID); serr == nil {
+		cliType = sess.CliType
+	}
 	raw := ExpandProvider(p, cliType, accounts, true)
 	if len(raw) == 0 {
 		return nil
 	}
-	rows := make([]store.WorkspaceEnv, 0, len(raw))
+	rows := make([]store.SessionEnv, 0, len(raw))
 	for k, v := range raw {
-		rows = append(rows, store.WorkspaceEnv{WorkspaceID: wsID, Key: k, Value: v})
+		rows = append(rows, store.SessionEnv{SessionID: wsID, Key: k, Value: v})
 	}
 	resolved := SubstituteAccounts(accounts, rows)
 	out := make(map[string]string, len(resolved))
@@ -254,7 +258,7 @@ func ActiveProviderEnv(ctx context.Context, q Querier, wsID int64) map[string]st
 // does not exist (or has an empty key) the placeholder is left in place so the
 // agent fails loudly rather than silently using an empty credential. The input
 // slice is not mutated; a new slice is returned.
-func SubstituteAccounts(accounts []store.EnvAccount, rows []store.WorkspaceEnv) []store.WorkspaceEnv {
+func SubstituteAccounts(accounts []store.EnvAccount, rows []store.SessionEnv) []store.SessionEnv {
 	if len(rows) == 0 {
 		return rows
 	}
@@ -262,7 +266,7 @@ func SubstituteAccounts(accounts []store.EnvAccount, rows []store.WorkspaceEnv) 
 	for _, a := range accounts {
 		byName[a.Name] = a.ApiKey
 	}
-	out := make([]store.WorkspaceEnv, len(rows))
+	out := make([]store.SessionEnv, len(rows))
 	for i, e := range rows {
 		out[i] = e
 		if !isAccountRef(e.Value) {

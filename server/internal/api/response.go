@@ -597,6 +597,20 @@ type WorktreeSidebarDTO struct {
 // WorkspaceResponse represents a workspace in the system
 type WorkspaceResponse struct {
 	ID               string               `json:"id"`
+	SessionID        int64                `json:"session_id"`
+	Kind             string               `json:"kind"`
+	Title            string               `json:"title"`
+	ProjectID        *int64               `json:"project_id,omitempty"`
+	ParentSessionID  *int64               `json:"parent_session_id,omitempty"`
+	StatusReason     string               `json:"status_reason"`
+	Source           string               `json:"source"`
+	SourceRef        string               `json:"source_ref"`
+	GoalCondition    string               `json:"goal_condition"`
+	Contract         json.RawMessage      `json:"contract,omitempty"`
+	WorkspaceOwned   int64                `json:"workspace_owned"`
+	AutoStart        int64                `json:"auto_start"`
+	Metadata         json.RawMessage      `json:"metadata,omitempty"`
+	Runtime          SessionRuntimeDTO    `json:"runtime"`
 	Name             string               `json:"name" example:"My Workspace"`
 	IssueID          *string              `json:"issue_id,omitempty"`
 	Path             string               `json:"path" example:"/path/to/workspace"`
@@ -659,7 +673,14 @@ type WorkspaceResponse struct {
 	UpdatedAt           time.Time `json:"updated_at" example:"2026-03-17T12:00:00Z"`
 }
 
-func toWorkspaceResponse(w store.Workspace) WorkspaceResponse {
+func archivedFlag(status string) int64 {
+	if status == service.SessionStatusArchived {
+		return 1
+	}
+	return 0
+}
+
+func toWorkspaceResponse(w store.Session) WorkspaceResponse {
 	var pid *int64
 	if w.AgentPid.Valid {
 		pid = &w.AgentPid.Int64
@@ -669,8 +690,8 @@ func toWorkspaceResponse(w store.Workspace) WorkspaceResponse {
 		agentStatus = w.AgentStatus.String
 	}
 	var issueID *string
-	if w.IssueID.Valid {
-		idStr := strconv.FormatInt(w.IssueID.Int64, 10)
+	if w.ProjectID.Valid {
+		idStr := strconv.FormatInt(w.ProjectID.Int64, 10)
 		issueID = &idStr
 	}
 	var archivedAt *time.Time
@@ -690,14 +711,33 @@ func toWorkspaceResponse(w store.Workspace) WorkspaceResponse {
 	}
 	return WorkspaceResponse{
 		ID:                  strconv.FormatInt(w.ID, 10),
-		Name:                w.Name,
+		SessionID:           w.ID,
+		Kind:                w.Kind,
+		Title:               w.Title,
+		ProjectID:           nullableInt64(w.ProjectID),
+		BotID:               nullableInt64(w.BotID),
+		ParentSessionID:     nullableInt64(w.ParentSessionID),
+		StatusReason:        w.StatusReason,
+		Source:              w.Source,
+		SourceRef:           w.SourceRef,
+		GoalCondition:       w.GoalCondition,
+		Contract:            rawJSONOrEmpty(w.ContractJson),
+		WorkspaceOwned:      w.WorkspaceOwned,
+		AutoStart:           w.AutoStart,
+		Metadata:            rawJSONOrEmpty(w.Metadata),
+		Runtime: SessionRuntimeDTO{
+			AgentStatus:    w.AgentStatus.String,
+			AgentSessionID: w.AgentSessionID.String,
+			RuntimeStatus:  w.AgentRuntimeStatus.String,
+		},
+		Name:                w.Title,
 		IssueID:             issueID,
 		Path:                w.Path,
 		Status:              w.Status,
 		AgentPid:            pid,
 		AgentStatus:         agentStatus,
 		Owner:               ownerDTOFromRef(w.OwnerType, w.OwnerID),
-		IsArchived:          w.IsArchived,
+		IsArchived:          archivedFlag(w.Status),
 		IsStudio:            w.IsStudio,
 		ArchivedAt:          archivedAt,
 		CreatedBy:           createdBy,
@@ -751,7 +791,7 @@ func normalizeCliType(v string) string {
 	}
 }
 
-func toWorkspaceResponses(ws []store.Workspace) []WorkspaceResponse {
+func toWorkspaceResponses(ws []store.Session) []WorkspaceResponse {
 	out := make([]WorkspaceResponse, len(ws))
 	for i, w := range ws {
 		out[i] = toWorkspaceResponse(w)
@@ -761,7 +801,7 @@ func toWorkspaceResponses(ws []store.Workspace) []WorkspaceResponse {
 
 // toWorkspaceResponsesWithLookup builds responses for a page of workspaces
 // using a pre-fetched ownerLookup to avoid N+1 owner name queries.
-func toWorkspaceResponsesWithLookup(ws []store.Workspace, lk *ownerLookup) []WorkspaceResponse {
+func toWorkspaceResponsesWithLookup(ws []store.Session, lk *ownerLookup) []WorkspaceResponse {
 	out := make([]WorkspaceResponse, len(ws))
 	for i, w := range ws {
 		resp := toWorkspaceResponse(w)
@@ -792,7 +832,7 @@ type SidebarMeta struct {
 	BotTaskProjectID *int64
 }
 
-func toWorkspaceResponseWithMeta(w store.Workspace, meta SidebarMeta) WorkspaceResponse {
+func toWorkspaceResponseWithMeta(w store.Session, meta SidebarMeta) WorkspaceResponse {
 	resp := toWorkspaceResponse(w)
 	resp.ChangesCount = meta.ChangesCount
 	resp.AheadCount = meta.AheadCount
@@ -861,7 +901,7 @@ type CommentResponse struct {
 	Anchor *service.CommentAnchor `json:"anchor,omitempty"`
 }
 
-func toCommentResponse(c store.Comment) CommentResponse {
+func toCommentResponse(c store.SessionComment) CommentResponse {
 	var lineNum *int64
 	if c.LineNumber.Valid {
 		lineNum = &c.LineNumber.Int64
@@ -876,7 +916,7 @@ func toCommentResponse(c store.Comment) CommentResponse {
 	}
 	return CommentResponse{
 		ID:           c.ID,
-		WorkspaceID:  c.WorkspaceID,
+		WorkspaceID:  c.SessionID,
 		Repo:         c.Repo,
 		FilePath:     c.FilePath,
 		LineNumber:   lineNum,
@@ -893,7 +933,7 @@ func toCommentResponse(c store.Comment) CommentResponse {
 	}
 }
 
-func toCommentResponses(cs []store.Comment) []CommentResponse {
+func toCommentResponses(cs []store.SessionComment) []CommentResponse {
 	out := make([]CommentResponse, len(cs))
 	for i, c := range cs {
 		out[i] = toCommentResponse(c)
@@ -907,7 +947,7 @@ func toCommentResponses(cs []store.Comment) []CommentResponse {
 func toAnchoredCommentResponses(cs []service.AnchoredComment) []CommentResponse {
 	out := make([]CommentResponse, len(cs))
 	for i, c := range cs {
-		r := toCommentResponse(c.Comment)
+		r := toCommentResponse(c.SessionComment)
 		anchor := c.Anchor
 		r.Anchor = &anchor
 		out[i] = r

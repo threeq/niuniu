@@ -61,7 +61,7 @@ func (h *FileTreeHandler) ResolveFile(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	ws, err := h.queries.GetWorkspace(ctx, workspaceID)
+	ws, err := h.queries.GetSession(ctx, workspaceID)
 	if err != nil {
 		InternalError(c, err)
 		return

@@ -46,29 +46,25 @@ func makeAttachmentHandlerForTest(t *testing.T) (*AttachmentHandler, string, int
 	}
 	store.Migrate(db)
 
-	// Insert a minimal workspace row; all other columns have defaults.
+	// Insert a minimal session row bound to a project.
+	var projID int64
+	if err := db.QueryRow(`INSERT INTO projects (name) VALUES ('att-p') RETURNING id`).Scan(&projID); err != nil {
+		t.Fatalf("insert project: %v", err)
+	}
 	var wsID int64
 	err = db.QueryRow(
-		`INSERT INTO workspaces (path, name) VALUES (?, ?) RETURNING id`,
-		wsDir, "test-workspace",
+		`INSERT INTO sessions (project_id, path, title, kind, status) VALUES (?, ?, ?, 'agent', 'queued') RETURNING id`,
+		projID, wsDir, "test-workspace",
 	).Scan(&wsID)
 	if err != nil {
-		// Fallback for SQLite builds without RETURNING support.
-		res, err2 := db.Exec(
-			`INSERT INTO workspaces (path, name) VALUES (?, ?)`,
-			wsDir, "test-workspace",
-		)
-		if err2 != nil {
-			t.Fatalf("insert workspace: %v", err2)
-		}
-		wsID, _ = res.LastInsertId()
+		t.Fatalf("insert session: %v", err)
 	}
 
 	queries := store.New(db)
-	// nil cfg, notifyHub, authz are safe: CheckNotArchived only calls q.GetWorkspace.
-	workspaceSvc := service.NewWorkspaceService(queries, db, nil, "", nil, nil)
+	// nil cfg, notifyHub, authz are safe: CheckNotArchived only calls q.GetSession.
+	sessionSvc := service.NewSessionService(queries, db, nil, "", nil, nil)
 
-	h := NewAttachmentHandler(queries, workspaceSvc)
+	h := NewAttachmentHandler(queries, sessionSvc)
 	return h, wsDir, wsID
 }
 
@@ -130,13 +126,13 @@ func doUpload(t *testing.T, handler *AttachmentHandler, wsID int64, fixturePath 
 	gin.SetMode(gin.TestMode)
 
 	body, contentType := makeMultipart(t, fixturePath)
-	url := fmt.Sprintf("/workspaces/%d/attachments", wsID)
+	url := fmt.Sprintf("/sessions/%d/attachments", wsID)
 	req := httptest.NewRequest(http.MethodPost, url, body)
 	req.Header.Set("Content-Type", contentType)
 	rec := httptest.NewRecorder()
 
 	router := gin.New()
-	router.POST("/workspaces/:id/attachments", handler.Upload)
+	router.POST("/sessions/:id/attachments", handler.Upload)
 	router.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {

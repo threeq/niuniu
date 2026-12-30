@@ -153,11 +153,11 @@ func TestBotContextAssembler_ScopeLoadTiming(t *testing.T) {
 	bot := env.newBot(t, env.owner1, "timing-bot")
 	botB := env.newBot(t, env.owner1, "other-bot")
 
-	runP1, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	runP1, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: bot.ID, ExplicitProjectID: int64Ptr(env.p1.ID),
 	})
 	require.NoError(t, err)
-	runP2, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	runP2, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: bot.ID, ExplicitProjectID: int64Ptr(env.p2.ID),
 	})
 	require.NoError(t, err)
@@ -236,7 +236,7 @@ func TestBotContextAssembler_ScopeLoadTiming(t *testing.T) {
 	}
 
 	// A brand-new Run inherits none of the previous Run's temporary memory.
-	newRun, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	newRun, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: bot.ID, ExplicitProjectID: int64Ptr(env.p1.ID),
 	})
 	require.NoError(t, err)
@@ -353,7 +353,7 @@ func TestBotContextAssembler_ValidationAndWorkspaceResolution(t *testing.T) {
 	})
 	require.ErrorIs(t, err, service.ErrBotNotFound)
 
-	runP2, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	runP2, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: bot.ID, ExplicitProjectID: int64Ptr(env.p2.ID),
 	})
 	require.NoError(t, err)
@@ -364,8 +364,8 @@ func TestBotContextAssembler_ValidationAndWorkspaceResolution(t *testing.T) {
 	require.ErrorIs(t, err, service.ErrBotContextProjectMismatch)
 
 	// Main workspace resolves to main_chat timing: bot + user memories.
-	require.True(t, bot.MainWorkspaceID.Valid)
-	mainRes, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainWorkspaceID.Int64)
+	require.True(t, bot.MainSessionID.Valid)
+	mainRes, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainSessionID.Int64)
 	require.NoError(t, err)
 	require.NotNil(t, mainRes)
 	assert.Equal(t, service.BotContextSurfaceMainChat, mainRes.Surface)
@@ -381,15 +381,17 @@ func TestBotContextAssembler_ValidationAndWorkspaceResolution(t *testing.T) {
 	assert.Nil(t, none)
 
 	// Task workspace without a current run loads bot + task project only.
-	taskWS := env.newWorkspace(t, env.owner1, "task-ws")
-	task, err := env.q.CreateBotTask(env.ctx, store.CreateBotTaskParams{
-		BotID: bot.ID, OwnerType: env.owner1.Type, OwnerID: env.owner1.ID,
-		ProjectID:   sql.NullInt64{Int64: env.p1.ID, Valid: true},
-		WorkspaceID: sql.NullInt64{Int64: taskWS.ID, Valid: true},
-		TaskType:    service.BotTaskTypeAgent, Title: "修复登录页", Status: service.BotTaskStatusQueued,
-		Source: service.BotTaskSourceUser, Metadata: `{"description":"登录页构建失败"}`,
+	task, err := env.q.CreateSession(env.ctx, store.CreateSessionParams{
+		BotID: sql.NullInt64{Int64: bot.ID, Valid: true}, OwnerType: env.owner1.Type, OwnerID: env.owner1.ID,
+		ProjectID: sql.NullInt64{Int64: env.p1.ID, Valid: true},
+		Kind:      "agent", Title: "修复登录页", Status: service.BotTaskStatusQueued,
+		Source: service.BotTaskSourceUser,
 	})
 	require.NoError(t, err)
+	require.NoError(t, env.q.UpdateSessionMetadata(env.ctx, store.UpdateSessionMetadataParams{
+		Metadata: `{"description":"登录页构建失败"}`, ID: task.ID,
+	}))
+	taskWS := task
 	taskRes, err := ctxSvc.WorkspaceBotContext(env.ctx, taskWS.ID)
 	require.NoError(t, err)
 	require.NotNil(t, taskRes)
@@ -402,15 +404,12 @@ func TestBotContextAssembler_ValidationAndWorkspaceResolution(t *testing.T) {
 	assert.NotContains(t, taskRes.Prompt, "WS-USER-MEMORY")
 
 	// A task with a current Run loads run-scoped memory for that Run exactly.
-	runP1, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	runP1, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: bot.ID, ExplicitProjectID: int64Ptr(env.p1.ID),
 	})
 	require.NoError(t, err)
 	write(service.BotMemoryScopeRun, runP1.ID, "WS-RUN-CURRENT-MEMORY")
-	_, err = env.q.SetBotTaskRun(env.ctx, store.SetBotTaskRunParams{
-		BotRunID: sql.NullInt64{Int64: runP1.ID, Valid: true}, ID: task.ID,
-	})
-	require.NoError(t, err)
+	require.NoError(t, env.q.AttachSessionRunToSession(env.ctx, runP1.ID, task.ID))
 	runRes, err := ctxSvc.WorkspaceBotContext(env.ctx, taskWS.ID)
 	require.NoError(t, err)
 	require.NotNil(t, runRes)

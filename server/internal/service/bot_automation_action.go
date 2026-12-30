@@ -198,7 +198,7 @@ type botAutomationSuspension struct {
 }
 
 type botAutomationActionResult struct {
-	Task        *store.BotTask
+	Task        *store.Session
 	Details     map[string]any
 	Waiting     bool
 	WorkflowRun *store.BotWorkflowRun
@@ -491,12 +491,12 @@ func (s *BotAutomationService) executeSendIMNotificationAction(
 	}
 	if sender, ok := s.im.(botAutomationIMBotMessageSender); ok {
 		originWSID := int64(0)
-		if bot.MainWorkspaceID.Valid {
-			originWSID = bot.MainWorkspaceID.Int64
+		if bot.MainSessionID.Valid {
+			originWSID = bot.MainSessionID.Int64
 		}
 		if run.SessionID.Valid {
-			if task, terr := s.q.GetBotTask(ctx, run.SessionID.Int64); terr == nil && task.WorkspaceID.Valid {
-				originWSID = task.WorkspaceID.Int64
+			if task, terr := s.q.GetSession(ctx, run.SessionID.Int64); terr == nil && true {
+				originWSID = task.ID
 			}
 		}
 		res, err := sender.SendBotAutomationIMMessage(ctx, owner, bot.ID, BotIMSendInput{
@@ -640,8 +640,8 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 	if btnSender, ok := s.im.(botAutomationIMBindingButtonSender); ok && useBindingDelivery {
 		originWSID := mainWS.ID
 		if run.SessionID.Valid {
-			if task, terr := s.q.GetBotTask(ctx, run.SessionID.Int64); terr == nil && task.WorkspaceID.Valid {
-				originWSID = task.WorkspaceID.Int64
+			if task, terr := s.q.GetSession(ctx, run.SessionID.Int64); terr == nil && true {
+				originWSID = task.ID
 			}
 		}
 		res, derr := btnSender.SendBotIMMessageWithButtons(ctx, owner, bot.ID, BotIMSendInput{

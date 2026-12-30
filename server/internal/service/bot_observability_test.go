@@ -28,17 +28,17 @@ func TestBotObservabilityStatsAggregation(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	run1, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	run1, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: bot.ID, ExplicitProjectID: int64Ptr(env.p1.ID),
 		TriggerType: service.BotTriggerMessage, TriggerRef: "msg-1",
 	})
 	require.NoError(t, err)
-	run2, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	run2, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: bot.ID, ExplicitProjectID: int64Ptr(env.p1.ID),
 		TriggerType: service.BotTriggerAutomation, TriggerRef: "auto-1",
 	})
 	require.NoError(t, err)
-	run3, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	run3, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: bot.ID, ExplicitProjectID: int64Ptr(env.p2.ID),
 		TriggerType: service.BotTriggerManual, TriggerRef: "manual-1",
 	})
@@ -393,7 +393,7 @@ func TestBotSafetyControlsEnforceAndAudit(t *testing.T) {
 		TaskType: service.BotTaskTypeAgent, Title: "blocked task",
 	})
 	assert.ErrorIs(t, err, service.ErrBotKillSwitchEnabled)
-	_, err = e.svc.CreateBotRun(e.ctx, service.CreateBotRunInput{
+	_, err = e.svc.CreateSessionRun(e.ctx, service.CreateBotRunInput{
 		Owner: e.owner1, BotID: bot.ID, ExplicitProjectID: int64Ptr(e.p1.ID),
 	})
 	assert.ErrorIs(t, err, service.ErrBotKillSwitchEnabled)
@@ -434,7 +434,7 @@ func TestBotSafetyControlsEnforceAndAudit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, service.BotStatusPaused, paused.Status)
 	assert.Equal(t, service.BotAuditEventBotPause, pauseEv.EventType)
-	_, err = e.svc.CreateBotRun(e.ctx, service.CreateBotRunInput{
+	_, err = e.svc.CreateSessionRun(e.ctx, service.CreateBotRunInput{
 		Owner: e.owner1, BotID: bot.ID, ExplicitProjectID: int64Ptr(e.p1.ID),
 	})
 	assert.ErrorIs(t, err, service.ErrBotPolicyBotInactive)

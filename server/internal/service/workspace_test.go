@@ -66,7 +66,7 @@ type seedRepo struct {
 // N repositories, and links them via project_repositories. Returns the created
 // issue ID and a map of repo name → repo ID.
 // The project name is derived from the first repo name to stay unique across sub-tests.
-func seedIssueProjectRepos(t *testing.T, q *store.Queries, repos []seedRepo) (issueID int64, repoIDs map[string]int64) {
+func seedIssueProjectRepos(t *testing.T, q *store.Queries, repos []seedRepo) (projectID int64, repoIDs map[string]int64) {
 	t.Helper()
 	ctx := context.Background()
 	projName := "proj"
@@ -74,10 +74,6 @@ func seedIssueProjectRepos(t *testing.T, q *store.Queries, repos []seedRepo) (is
 		projName = "proj-" + repos[0].name
 	}
 	proj, err := q.CreateProject(ctx, store.CreateProjectParams{Name: projName, OwnerType: "user"})
-	require.NoError(t, err)
-	col, err := q.CreateColumn(ctx, store.CreateColumnParams{ProjectID: proj.ID, Name: "todo", Position: 0})
-	require.NoError(t, err)
-	issue, err := q.CreateIssue(ctx, store.CreateIssueParams{ColumnID: col.ID, Title: "t", Position: 0})
 	require.NoError(t, err)
 	repoIDs = map[string]int64{}
 	for _, r := range repos {
@@ -95,7 +91,7 @@ func seedIssueProjectRepos(t *testing.T, q *store.Queries, repos []seedRepo) (is
 		}))
 		repoIDs[r.name] = rep.ID
 	}
-	return issue.ID, repoIDs
+	return proj.ID, repoIDs
 }
 
 // setupTestDB opens an in-memory SQLite database, applies the schema, and
@@ -113,23 +109,23 @@ func setupTestDB(t *testing.T) *sql.DB {
 	return db
 }
 
-func TestGetIssueDefaultRepos(t *testing.T) {
+func TestGetProjectDefaultRepos(t *testing.T) {
 	ctx := context.Background()
 	db := setupTestDB(t)
 	q := store.New(db)
 
 	t.Run("returns repos with preferred branch", func(t *testing.T) {
-		issueID, ids := seedIssueProjectRepos(t, q, []seedRepo{
+		projectID, ids := seedIssueProjectRepos(t, q, []seedRepo{
 			{name: "alpha", defaultBranch: "main"},
 			{name: "beta", defaultBranch: "trunk"},
 		})
-		svc := &WorkspaceService{q: q, repoSvc: &fakeBranchFetcher{
+		svc := &SessionService{q: q, repoSvc: &fakeBranchFetcher{
 			byID: map[string]BranchInfo{
 				strconv.FormatInt(ids["alpha"], 10): {Branches: []string{"main", "dev"}},
 				strconv.FormatInt(ids["beta"], 10):  {Branches: []string{"feature", "trunk"}},
 			},
 		}}
-		got, err := svc.GetIssueDefaultRepos(ctx, issueID)
+		got, err := svc.GetProjectDefaultRepos(ctx, projectID)
 		require.NoError(t, err)
 		require.Len(t, got, 2)
 		// ORDER BY r.name → alpha, beta
@@ -140,11 +136,11 @@ func TestGetIssueDefaultRepos(t *testing.T) {
 	})
 
 	t.Run("skips repos whose branch fetch fails", func(t *testing.T) {
-		issueID, ids := seedIssueProjectRepos(t, q, []seedRepo{
+		projectID, ids := seedIssueProjectRepos(t, q, []seedRepo{
 			{name: "gamma", defaultBranch: "main"},
 			{name: "delta", defaultBranch: "trunk"},
 		})
-		svc := &WorkspaceService{q: q, repoSvc: &fakeBranchFetcher{
+		svc := &SessionService{q: q, repoSvc: &fakeBranchFetcher{
 			byID: map[string]BranchInfo{
 				strconv.FormatInt(ids["delta"], 10): {Branches: []string{"trunk"}},
 			},
@@ -152,7 +148,7 @@ func TestGetIssueDefaultRepos(t *testing.T) {
 				strconv.FormatInt(ids["gamma"], 10): errors.New("boom"),
 			},
 		}}
-		got, err := svc.GetIssueDefaultRepos(ctx, issueID)
+		got, err := svc.GetProjectDefaultRepos(ctx, projectID)
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		require.Equal(t, "delta", got[0].Repository.Name)
@@ -162,13 +158,9 @@ func TestGetIssueDefaultRepos(t *testing.T) {
 		// Just an issue with no project_repositories entries.
 		proj, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "lonely", OwnerType: "user"})
 		require.NoError(t, err)
-		col, err := q.CreateColumn(ctx, store.CreateColumnParams{ProjectID: proj.ID, Name: "todo", Position: 0})
-		require.NoError(t, err)
-		issue, err := q.CreateIssue(ctx, store.CreateIssueParams{ColumnID: col.ID, Title: "t", Position: 0})
-		require.NoError(t, err)
 
-		svc := &WorkspaceService{q: q, repoSvc: &fakeBranchFetcher{}}
-		got, err := svc.GetIssueDefaultRepos(ctx, issue.ID)
+		svc := &SessionService{q: q, repoSvc: &fakeBranchFetcher{}}
+		got, err := svc.GetProjectDefaultRepos(ctx, proj.ID)
 		require.NoError(t, err)
 		require.Len(t, got, 0)
 	})
@@ -177,15 +169,15 @@ func TestGetIssueDefaultRepos(t *testing.T) {
 		// Repo has default_branch "main"; the project pinned the binding to
 		// "master" via project_repositories.default_branch. Branches list
 		// contains both. Expect PreferredBranch = "master" (project-level wins).
-		issueID, ids := seedIssueProjectRepos(t, q, []seedRepo{
+		projectID, ids := seedIssueProjectRepos(t, q, []seedRepo{
 			{name: "epsilon", defaultBranch: "main", projectDefaultBranch: "master"},
 		})
-		svc := &WorkspaceService{q: q, repoSvc: &fakeBranchFetcher{
+		svc := &SessionService{q: q, repoSvc: &fakeBranchFetcher{
 			byID: map[string]BranchInfo{
 				strconv.FormatInt(ids["epsilon"], 10): {Branches: []string{"main", "master", "dev"}},
 			},
 		}}
-		got, err := svc.GetIssueDefaultRepos(ctx, issueID)
+		got, err := svc.GetProjectDefaultRepos(ctx, projectID)
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		require.Equal(t, "master", got[0].PreferredBranch, "project-level override must win over repo default")
@@ -194,15 +186,15 @@ func TestGetIssueDefaultRepos(t *testing.T) {
 	t.Run("falls back to repo default when project override is empty", func(t *testing.T) {
 		// Repo has default_branch "develop"; project hasn't configured an
 		// override (empty string). Expect PreferredBranch = "develop".
-		issueID, ids := seedIssueProjectRepos(t, q, []seedRepo{
+		projectID, ids := seedIssueProjectRepos(t, q, []seedRepo{
 			{name: "zeta", defaultBranch: "develop"}, // projectDefaultBranch defaults to ""
 		})
-		svc := &WorkspaceService{q: q, repoSvc: &fakeBranchFetcher{
+		svc := &SessionService{q: q, repoSvc: &fakeBranchFetcher{
 			byID: map[string]BranchInfo{
 				strconv.FormatInt(ids["zeta"], 10): {Branches: []string{"develop", "main"}},
 			},
 		}}
-		got, err := svc.GetIssueDefaultRepos(ctx, issueID)
+		got, err := svc.GetProjectDefaultRepos(ctx, projectID)
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		require.Equal(t, "develop", got[0].PreferredBranch)
@@ -210,8 +202,8 @@ func TestGetIssueDefaultRepos(t *testing.T) {
 }
 
 // newWorkspaceServiceForTest opens an in-memory SQLite DB, applies the schema,
-// creates a temp data dir, and returns a WorkspaceService ready for Create tests.
-func newWorkspaceServiceForTest(t *testing.T) (*WorkspaceService, *sql.DB) {
+// creates a temp data dir, and returns a SessionService ready for Create tests.
+func newWorkspaceServiceForTest(t *testing.T) (*SessionService, *sql.DB) {
 	t.Helper()
 	db := openWorkspaceTestDB(t)
 	q := store.New(db)
@@ -222,7 +214,7 @@ func newWorkspaceServiceForTest(t *testing.T) (*WorkspaceService, *sql.DB) {
 	if err := os.MkdirAll(cfg.BaseDir, 0755); err != nil {
 		t.Fatalf("create base dir: %v", err)
 	}
-	svc := NewWorkspaceService(q, nil, cfg, dataDir, nil, nil)
+	svc := NewSessionService(q, nil, cfg, dataDir, nil, nil)
 	return svc, db
 }
 
@@ -241,7 +233,7 @@ func TestWorkspaceService_Create_StampsCreatedByFromCaller(t *testing.T) {
 	pid := createProjectForWorkspaceTest(t, q, "user", 42)
 
 	uid := int64(42)
-	res, err := svc.Create(context.Background(), CreateWorkspaceInput{
+	res, err := svc.Create(context.Background(), CreateSessionInput{
 		ProjectID: &pid,
 		Name:      "ws1",
 		OwnerType: "user",
@@ -265,7 +257,7 @@ func TestWorkspaceService_Create_FallsBackToOwnerForPersonalWhenCreatedByMissing
 	q := store.New(db)
 	pid := createProjectForWorkspaceTest(t, q, "user", 77)
 
-	res, err := svc.Create(context.Background(), CreateWorkspaceInput{
+	res, err := svc.Create(context.Background(), CreateSessionInput{
 		ProjectID: &pid,
 		Name:      "ws-personal",
 		OwnerType: "user",
@@ -289,7 +281,7 @@ func TestWorkspaceService_Create_OrgWithoutCreatedByLeavesNull(t *testing.T) {
 	q := store.New(db)
 	pid := createProjectForWorkspaceTest(t, q, "org", 5)
 
-	res, err := svc.Create(context.Background(), CreateWorkspaceInput{
+	res, err := svc.Create(context.Background(), CreateSessionInput{
 		ProjectID: &pid,
 		Name:      "ws-org",
 		OwnerType: "org",
@@ -309,7 +301,7 @@ func TestWorkspaceService_Create_OrgWithoutCreatedByLeavesNull(t *testing.T) {
 }
 
 // TestWorkspaceService_Create_WithMCPServers verifies that the MCPServers
-// field on CreateWorkspaceInput is JSON-encoded and persisted to the
+// field on CreateSessionInput is JSON-encoded and persisted to the
 // workspaces.mcp_servers column. mcpGen is intentionally unwired here — the
 // .mcp.json generation is non-fatal and tested separately in mcp_test.go;
 // this test focuses on the DB persistence contract.
@@ -317,7 +309,7 @@ func TestWorkspaceService_Create_WithMCPServers(t *testing.T) {
 	svc, db := newWorkspaceServiceForTest(t)
 	pid := createProjectForWorkspaceTest(t, store.New(db), "user", 1)
 
-	res, err := svc.Create(context.Background(), CreateWorkspaceInput{
+	res, err := svc.Create(context.Background(), CreateSessionInput{
 		ProjectID:  &pid,
 		Name:       "test-ws-with-mcp",
 		OwnerType:  "user",
@@ -328,7 +320,7 @@ func TestWorkspaceService_Create_WithMCPServers(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	got, err := svc.q.GetWorkspace(context.Background(), res.Workspace.ID)
+	got, err := svc.q.GetSession(context.Background(), res.Workspace.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +337,7 @@ func TestWorkspaceService_Create_CodexWritesAgentsMD(t *testing.T) {
 	svc, db := newWorkspaceServiceForTest(t)
 	pid := createProjectForWorkspaceTest(t, store.New(db), "user", 1)
 
-	res, err := svc.Create(context.Background(), CreateWorkspaceInput{
+	res, err := svc.Create(context.Background(), CreateSessionInput{
 		ProjectID: &pid,
 		Name:      "codex-ws",
 		OwnerType: "user",
@@ -401,7 +393,7 @@ func TestWorkspaceService_Create_CodexDoesNotAutoAttachSuperpowers(t *testing.T)
 	svc.SetSceneLayerService(NewSceneLayerService(db, projector))
 	svc.SetSceneProjector(projector)
 
-	res, err := svc.Create(ctx, CreateWorkspaceInput{
+	res, err := svc.Create(ctx, CreateSessionInput{
 		ProjectID: &pid,
 		Name:      "codex-no-auto-scene-ws",
 		OwnerType: "user",
@@ -412,9 +404,9 @@ func TestWorkspaceService_Create_CodexDoesNotAutoAttachSuperpowers(t *testing.T)
 		t.Fatalf("Create: %v", err)
 	}
 
-	layers, err := q.ListLayersForWorkspace(ctx, res.Workspace.ID)
+	layers, err := q.ListLayersForSession(ctx, res.Workspace.ID)
 	if err != nil {
-		t.Fatalf("ListLayersForWorkspace: %v", err)
+		t.Fatalf("ListLayersForSession: %v", err)
 	}
 	// Only the base layer should be present — no codex-superpowers auto-attach.
 	if len(layers) != 1 {
@@ -454,7 +446,7 @@ func TestWorkspaceService_GetWorkspaceEnvIncludesProjectDefaultSceneEnv(t *testi
 	require.NoError(t, err)
 
 	creator := int64(2)
-	res, err := svc.Create(ctx, CreateWorkspaceInput{
+	res, err := svc.Create(ctx, CreateSessionInput{
 		ProjectID: &project.ID,
 		Name:      "member-workspace",
 		OwnerType: "org",
@@ -462,13 +454,13 @@ func TestWorkspaceService_GetWorkspaceEnvIncludesProjectDefaultSceneEnv(t *testi
 		CreatedBy: &creator,
 	})
 	require.NoError(t, err)
-	require.NoError(t, q.SetWorkspaceEnv(ctx, store.SetWorkspaceEnvParams{
-		WorkspaceID: res.Workspace.ID,
+	require.NoError(t, q.SetSessionEnv(ctx, store.SetSessionEnvParams{
+		SessionID: res.Workspace.ID,
 		Key:         "ANTHROPIC_AUTH_TOKEN",
 		Value:       "member-token",
 	}))
 
-	env, err := svc.GetWorkspaceEnv(ctx, res.Workspace.ID)
+	env, err := svc.GetSessionEnv(ctx, res.Workspace.ID)
 	require.NoError(t, err)
 	require.Equal(t, "https://scene.example", env["ANTHROPIC_BASE_URL"])
 	require.Equal(t, "member-token", env["ANTHROPIC_AUTH_TOKEN"], "explicit workspace env must override scene env")
@@ -486,14 +478,14 @@ func TestWorkspaceService_GenerateWorkspaceAgentInstructions_CodexPrefersRepoAge
 	ctx := context.Background()
 	db := setupTestDB(t)
 	q := store.New(db)
-	svc := &WorkspaceService{q: q}
+	svc := &SessionService{q: q}
 
 	wsDir := t.TempDir()
 	repoDir := filepath.Join(wsDir, ".worktrees", "alpha")
 	require.NoError(t, os.MkdirAll(repoDir, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "AGENTS.md"), []byte("# Alpha Repo\n\n- Follow repo rules first.\n- Keep tests green.\n"), 0o644))
 
-	svc.generateWorkspaceAgentInstructions(ctx, wsDir, "codex-ws", "codex", []WorkspaceRepoResult{
+	svc.generateWorkspaceAgentInstructions(ctx, wsDir, "codex-ws", "codex", []SessionRepoResult{
 		{RepositoryID: 1, WorktreePath: repoDir, Branch: "main"},
 	}, false, "zh-CN")
 
@@ -526,12 +518,12 @@ func TestWorkspaceService_GenerateWorkspaceAgentInstructions_BranchDiscipline(t 
 	ctx := context.Background()
 	db := setupTestDB(t)
 	q := store.New(db)
-	svc := &WorkspaceService{q: q}
+	svc := &SessionService{q: q}
 
 	wsDir := t.TempDir()
 	repoDir := filepath.Join(wsDir, ".worktrees", "alpha")
 	require.NoError(t, os.MkdirAll(repoDir, 0o755))
-	svc.generateWorkspaceAgentInstructions(ctx, wsDir, "ws", "claude", []WorkspaceRepoResult{
+	svc.generateWorkspaceAgentInstructions(ctx, wsDir, "ws", "claude", []SessionRepoResult{
 		{RepositoryID: 1, WorktreePath: repoDir, Branch: "ws-1/main", BaseBranch: "main"},
 	}, false, "zh-CN")
 
@@ -607,13 +599,13 @@ func TestWorkspaceService_GenerateInstructions_InjectsLanguage(t *testing.T) {
 	ctx := context.Background()
 	db := setupTestDB(t)
 	q := store.New(db)
-	svc := &WorkspaceService{q: q}
+	svc := &SessionService{q: q}
 
 	// Multi-repo (claude) workspace.
 	multiDir := t.TempDir()
 	repoDir := filepath.Join(multiDir, ".worktrees", "alpha")
 	require.NoError(t, os.MkdirAll(repoDir, 0o755))
-	svc.generateWorkspaceAgentInstructions(ctx, multiDir, "ws", "claude", []WorkspaceRepoResult{
+	svc.generateWorkspaceAgentInstructions(ctx, multiDir, "ws", "claude", []SessionRepoResult{
 		{RepositoryID: 1, WorktreePath: repoDir, Branch: "main"},
 	}, false, "zh-CN")
 	multi, err := os.ReadFile(filepath.Join(multiDir, "CLAUDE.md"))
@@ -641,7 +633,7 @@ func TestWorkspaceService_Create_NoRepo(t *testing.T) {
 	q := store.New(db)
 	pid := createProjectForWorkspaceTest(t, q, "user", 1)
 
-	res, err := svc.Create(ctx, CreateWorkspaceInput{
+	res, err := svc.Create(ctx, CreateSessionInput{
 		ProjectID: &pid,
 		Name:      "office-task",
 		OwnerType: "user",
@@ -656,7 +648,7 @@ func TestWorkspaceService_Create_NoRepo(t *testing.T) {
 	require.Empty(t, res.Errors)
 
 	// No worktree rows for a no-repo workspace.
-	wts, err := q.ListWorktrees(ctx, res.Workspace.ID)
+	wts, err := q.ListSessionSessionWorktrees(ctx, res.Workspace.ID)
 	require.NoError(t, err)
 	require.Empty(t, wts, "no-repo workspace must have zero worktrees")
 
@@ -675,7 +667,7 @@ func TestWorkspaceService_Create_PersistsLanguage(t *testing.T) {
 	q := store.New(db)
 	pid := createProjectForWorkspaceTest(t, q, "user", 1)
 
-	res, err := svc.Create(ctx, CreateWorkspaceInput{
+	res, err := svc.Create(ctx, CreateSessionInput{
 		ProjectID: &pid,
 		Name:      "lang-task",
 		OwnerType: "user",
@@ -686,7 +678,7 @@ func TestWorkspaceService_Create_PersistsLanguage(t *testing.T) {
 	require.NoError(t, err)
 
 	// Persisted on the row for epic inheritance.
-	ws, err := q.GetWorkspace(ctx, res.Workspace.ID)
+	ws, err := q.GetSession(ctx, res.Workspace.ID)
 	require.NoError(t, err)
 	require.Equal(t, "zh-CN", ws.Language)
 
@@ -701,7 +693,7 @@ func TestWorkspaceService_GenerateWorkspaceAgentInstructions_NiuniuAndDSHUseAgen
 	for _, cliType := range []string{"niuniu", "dsh", "codex", "cursor"} {
 		t.Run(cliType, func(t *testing.T) {
 			ctx := context.Background()
-			svc := &WorkspaceService{q: store.New(setupTestDB(t))}
+			svc := &SessionService{q: store.New(setupTestDB(t))}
 			wsDir := t.TempDir()
 			svc.generateWorkspaceAgentInstructions(ctx, wsDir, cliType+"-ws", cliType, nil, true, "en")
 			data, err := os.ReadFile(filepath.Join(wsDir, "AGENTS.md"))

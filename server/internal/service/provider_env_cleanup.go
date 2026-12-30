@@ -22,7 +22,7 @@ func pruneProviderDerivedWorkspaceEnv(ctx context.Context, q *store.Queries, wor
 	if q == nil || workspaceID <= 0 || len(providerEnv) == 0 {
 		return
 	}
-	rows, err := q.ListWorkspaceEnv(ctx, workspaceID)
+	rows, err := q.ListSessionEnv(ctx, workspaceID)
 	if err != nil {
 		slog.Warn("provider env cleanup: list workspace env failed",
 			"workspace_id", workspaceID, "error", err)
@@ -33,8 +33,8 @@ func pruneProviderDerivedWorkspaceEnv(ctx context.Context, q *store.Queries, wor
 		if !ok || val == "" || val != row.Value {
 			continue
 		}
-		if err := q.DeleteWorkspaceEnv(ctx, store.DeleteWorkspaceEnvParams{
-			WorkspaceID: workspaceID,
+		if err := q.DeleteSessionEnv(ctx, store.DeleteSessionEnvParams{
+			SessionID: workspaceID,
 			Key:         row.Key,
 		}); err != nil {
 			slog.Warn("provider env cleanup: delete stale env failed",
@@ -53,7 +53,7 @@ func cleanupWorkspaceProviderResidue(ctx context.Context, q *store.Queries, work
 
 // unbindWorkspaceProvider clears the workspace's direct provider binding.
 func unbindWorkspaceProvider(ctx context.Context, q *store.Queries, workspaceID int64) error {
-	return q.SetWorkspaceEnvProvider(ctx, store.SetWorkspaceEnvProviderParams{
+	return q.SetSessionEnvProvider(ctx, store.SetSessionEnvProviderParams{
 		ID:            workspaceID,
 		EnvProviderID: sql.NullInt64{},
 	})

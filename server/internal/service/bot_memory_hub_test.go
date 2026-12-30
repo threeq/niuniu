@@ -43,8 +43,8 @@ func TestBotMemoryHubService_OwnerIsolation(t *testing.T) {
 	require.ErrorIs(t, err, service.ErrBotNotFound)
 
 	// A Bot cannot read a workspace owned by another owner, even if the ID exists.
-	require.True(t, otherBot.MainWorkspaceID.Valid)
-	wsID := otherBot.MainWorkspaceID.Int64
+	require.True(t, otherBot.MainSessionID.Valid)
+	wsID := otherBot.MainSessionID.Int64
 	_, err = hub.SessionMemory(env.ctx, env.owner1, bot.ID, service.BotMemoryHubQuery{WorkspaceID: &wsID})
 	require.ErrorIs(t, err, service.ErrBotOwnerMismatch)
 
@@ -53,7 +53,7 @@ func TestBotMemoryHubService_OwnerIsolation(t *testing.T) {
 	// Give it the canonical owner path so path validation passes only if ownership check did.
 	canonical := env.owner1.WorkspacePath(env.dataDir, wsOther.ID)
 	require.NoError(t, os.MkdirAll(canonical, 0o755))
-	_, err = env.q.UpdateWorkspacePath(env.ctx, store.UpdateWorkspacePathParams{ID: wsOther.ID, Path: canonical})
+	_, err = env.q.UpdateSessionPath(env.ctx, store.UpdateSessionPathParams{ID: wsOther.ID, Path: canonical})
 	require.NoError(t, err)
 	_, err = hub.SessionMemory(env.ctx, env.owner1, bot.ID, service.BotMemoryHubQuery{WorkspaceID: &wsOther.ID})
 	require.ErrorIs(t, err, service.ErrBotInvalidWorkspace)
@@ -68,13 +68,13 @@ func TestBotMemoryHubService_OwnerIsolation(t *testing.T) {
 func TestBotMemoryHubService_WorkspacePathValidation(t *testing.T) {
 	env, hub, _ := newHubTestEnv(t)
 	bot := env.newBot(t, env.owner1, "path-bot")
-	require.True(t, bot.MainWorkspaceID.Valid)
-	wsID := bot.MainWorkspaceID.Int64
-	ws, err := env.q.GetWorkspace(env.ctx, wsID)
+	require.True(t, bot.MainSessionID.Valid)
+	wsID := bot.MainSessionID.Int64
+	ws, err := env.q.GetSession(env.ctx, wsID)
 	require.NoError(t, err)
 
 	// Tamper the persisted path to point outside the owner workspace root.
-	_, err = env.q.UpdateWorkspacePath(env.ctx, store.UpdateWorkspacePathParams{ID: wsID, Path: "/tmp/outside-workspace"})
+	_, err = env.q.UpdateSessionPath(env.ctx, store.UpdateSessionPathParams{ID: wsID, Path: "/tmp/outside-workspace"})
 	require.NoError(t, err)
 	_, err = hub.Overview(env.ctx, env.owner1, bot.ID, service.BotMemoryHubQuery{WorkspaceID: &wsID})
 	require.ErrorIs(t, err, service.ErrBotWorkspacePathNotAllowed)
@@ -86,7 +86,7 @@ func TestBotMemoryHubService_WorkspacePathValidation(t *testing.T) {
 	require.ErrorIs(t, err, service.ErrBotWorkspacePathNotAllowed)
 
 	// Restore the canonical path for the remaining assertions.
-	_, err = env.q.UpdateWorkspacePath(env.ctx, store.UpdateWorkspacePathParams{ID: wsID, Path: ws.Path})
+	_, err = env.q.UpdateSessionPath(env.ctx, store.UpdateSessionPathParams{ID: wsID, Path: ws.Path})
 	require.NoError(t, err)
 
 	// A symlinked project memory directory escaping the workspace is ignored.
@@ -113,7 +113,7 @@ func TestBotMemoryHubService_WorkspacePathValidation(t *testing.T) {
 func TestBotMemoryHubService_SessionSymlinksAndReset(t *testing.T) {
 	env, hub, home := newHubTestEnv(t)
 	bot := env.newBot(t, env.owner1, "session-bot")
-	ws, err := env.q.GetWorkspace(env.ctx, bot.MainWorkspaceID.Int64)
+	ws, err := env.q.GetSession(env.ctx, bot.MainSessionID.Int64)
 	require.NoError(t, err)
 
 	stateDir := filepath.Join(home, ".niuniu-agent", "projects", escapePathForHubTest(ws.Path))

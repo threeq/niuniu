@@ -341,7 +341,7 @@ func NewBotMemoryLayersService(q *store.Queries, rawDB *sql.DB, memories *BotMem
 }
 
 type memoryLayerWorkspace struct {
-	ws        store.Workspace
+	ws        store.Session
 	isMain    bool
 	projectID int64
 }
@@ -361,8 +361,8 @@ func (s *BotMemoryLayersService) getBotForOwner(ctx context.Context, owner Owner
 	return bot, err
 }
 
-func (s *BotMemoryLayersService) listWorkspaces(ctx context.Context, owner OwnerRef, bot store.Bot) ([]memoryLayerWorkspace, map[int64]store.BotTask, error) {
-	tasks, err := s.q.ListBotTasksByBotForOwner(ctx, store.ListBotTasksByBotForOwnerParams{
+func (s *BotMemoryLayersService) listWorkspaces(ctx context.Context, owner OwnerRef, bot store.Bot) ([]memoryLayerWorkspace, map[int64]store.Session, error) {
+	tasks, err := s.q.ListSessionsByBotForOwner(ctx, store.ListSessionsByBotForOwnerParams{
 		BotID:     bot.ID,
 		OwnerType: owner.Type,
 		OwnerID:   owner.ID,
@@ -370,7 +370,7 @@ func (s *BotMemoryLayersService) listWorkspaces(ctx context.Context, owner Owner
 	if err != nil {
 		return nil, nil, err
 	}
-	taskByID := make(map[int64]store.BotTask, len(tasks))
+	taskByID := make(map[int64]store.Session, len(tasks))
 	for _, t := range tasks {
 		taskByID[t.ID] = t
 	}
@@ -380,7 +380,7 @@ func (s *BotMemoryLayersService) listWorkspaces(ctx context.Context, owner Owner
 		if wsID <= 0 || seen[wsID] {
 			return
 		}
-		ws, werr := s.q.GetWorkspace(ctx, wsID)
+		ws, werr := s.q.GetSession(ctx, wsID)
 		if werr != nil {
 			return
 		}
@@ -390,18 +390,18 @@ func (s *BotMemoryLayersService) listWorkspaces(ctx context.Context, owner Owner
 		seen[wsID] = true
 		out = append(out, memoryLayerWorkspace{ws: ws, isMain: isMain, projectID: projectID})
 	}
-	if bot.MainWorkspaceID.Valid {
-		add(bot.MainWorkspaceID.Int64, true, 0)
+	if bot.MainSessionID.Valid {
+		add(bot.MainSessionID.Int64, true, 0)
 	}
 	for _, t := range tasks {
-		if !t.WorkspaceID.Valid {
+		if !true {
 			continue
 		}
 		var pid int64
 		if t.ProjectID.Valid {
 			pid = t.ProjectID.Int64
 		}
-		add(t.WorkspaceID.Int64, false, pid)
+		add(t.ID, false, pid)
 	}
 	return out, taskByID, nil
 }
@@ -619,7 +619,7 @@ func (s *BotMemoryLayersService) Snapshot(ctx context.Context, in BotMemoryLayer
 			runMemoryIDs[m.ScopeID] = append(runMemoryIDs[m.ScopeID], m.ID)
 		}
 	}
-	runs, rerr := s.q.ListBotRunsByBot(ctx, bot.ID)
+	runs, rerr := s.q.ListSessionRunsByBot(ctx, bot.ID)
 	if rerr != nil {
 		return BotMemoryLayersSnapshot{}, rerr
 	}
@@ -682,8 +682,8 @@ func (s *BotMemoryLayersService) Snapshot(ctx context.Context, in BotMemoryLayer
 }
 
 func buildRunMemoryContext(
-	run store.BotRun,
-	tasks map[int64]store.BotTask,
+	run store.SessionRun,
+	tasks map[int64]store.Session,
 	workspaces []memoryLayerWorkspace,
 	projectNames map[int64]string,
 	memoryIDs []int64,
@@ -695,8 +695,8 @@ func buildRunMemoryContext(
 		Status:        run.Status,
 		TriggerType:   run.TriggerType,
 		TriggerRef:    run.TriggerRef,
-		ProjectID:     run.ProjectID,
-		ProjectName:   projectNames[run.ProjectID],
+		ProjectID:     nullInt64Value(run.ProjectID),
+		ProjectName:   projectNames[nullInt64Value(run.ProjectID)],
 		InputSummary:  run.InputSummary,
 		OutputSummary: run.OutputSummary,
 		Error:         run.Error,
@@ -716,14 +716,14 @@ func buildRunMemoryContext(
 		rc.MemoryIDs = []int64{}
 	}
 	wsID := int64(0)
-	if run.TaskID.Valid {
-		if task, ok := tasks[run.TaskID.Int64]; ok {
+	if run.SessionID.Valid {
+		if task, ok := tasks[run.SessionID.Int64]; ok {
 			id := task.ID
 			rc.TaskID = &id
 			rc.TaskTitle = task.Title
 			rc.TaskStatus = task.Status
-			if task.WorkspaceID.Valid {
-				wsID = task.WorkspaceID.Int64
+			if true {
+				wsID = task.ID
 			}
 		}
 	}
@@ -732,7 +732,7 @@ func buildRunMemoryContext(
 		rc.WorkspaceID = &id
 		for _, w := range workspaces {
 			if w.ws.ID == wsID {
-				rc.WorkspaceName = w.ws.Name
+				rc.WorkspaceName = w.ws.Title
 				break
 			}
 		}
@@ -748,12 +748,12 @@ func buildRunMemoryContext(
 
 func (s *BotMemoryLayersService) readWorkspaceTaskSteps(ctx context.Context, wsID int64) []WorkspaceTaskStep {
 	out := []WorkspaceTaskStep{}
-	batchID, err := s.q.GetLatestBatchId(ctx, wsID)
+	batchID, err := s.q.SessionGetLatestBatchId(ctx, wsID)
 	if err != nil || strings.TrimSpace(batchID) == "" {
 		return out
 	}
-	rows, err := s.q.ListWorkspaceTasksByBatch(ctx, store.ListWorkspaceTasksByBatchParams{
-		WorkspaceID: wsID,
+	rows, err := s.q.ListSessionTasksByBatch(ctx, store.ListSessionTasksByBatchParams{
+		SessionID: wsID,
 		BatchID:     batchID,
 	})
 	if err != nil {
@@ -776,11 +776,11 @@ func (s *BotMemoryLayersService) readWorkspaceTaskSteps(ctx context.Context, wsI
 	return out
 }
 
-func readLearningsFile(ws store.Workspace, projectID int64) LearningsFile {
+func readLearningsFile(ws store.Session, projectID int64) LearningsFile {
 	path := filepath.Join(ws.Path, ".learnings.generated.md")
 	out := LearningsFile{
 		WorkspaceID:   ws.ID,
-		WorkspaceName: ws.Name,
+		WorkspaceName: ws.Title,
 		WorkspacePath: ws.Path,
 		ProjectID:     projectID,
 		Path:          path,
@@ -803,7 +803,7 @@ func (s *BotMemoryLayersService) readSessionMemory(ctx context.Context, w memory
 	ws := w.ws
 	out := SessionMemoryContext{
 		WorkspaceID:   ws.ID,
-		WorkspaceName: ws.Name,
+		WorkspaceName: ws.Title,
 		WorkspacePath: ws.Path,
 		IsMain:        w.isMain,
 		CliType:       ws.CliType,
@@ -813,14 +813,14 @@ func (s *BotMemoryLayersService) readSessionMemory(ctx context.Context, w memory
 		pid := w.projectID
 		out.ProjectID = &pid
 	}
-	if ws.SessionID.Valid {
-		out.SessionID = ws.SessionID.String
+	if ws.AgentSessionID.Valid {
+		out.SessionID = ws.AgentSessionID.String
 	}
 	if ws.AgentStatus.Valid {
 		out.AgentStatus = ws.AgentStatus.String
 	}
-	if ws.SessionStatus.Valid {
-		out.SessionStatus = ws.SessionStatus.String
+	if ws.AgentRuntimeStatus.Valid {
+		out.SessionStatus = ws.AgentRuntimeStatus.String
 	}
 	out.SessionState = readCompactStateFile(filepath.Join(out.StateDir, "session-state.json"))
 	out.DbSnapshots = s.readDbSessionSnapshots(ctx, ws.ID)
@@ -1048,10 +1048,10 @@ func (s *BotMemoryLayersService) readDbSessionSnapshots(ctx context.Context, wsI
 }
 
 func (s *BotMemoryLayersService) readSessionMessages(ctx context.Context, wsID int64, query string) ([]SessionMessage, int) {
-	total64, _ := s.q.CountAgentMessages(ctx, wsID)
+	total64, _ := s.q.CountSessionMessages(ctx, wsID)
 	total := int(total64)
-	rows, err := s.q.ListAgentMessagesLatest(ctx, store.ListAgentMessagesLatestParams{
-		WorkspaceID: wsID,
+	rows, err := s.q.ListSessionMessagesLatest(ctx, store.ListSessionMessagesLatestParams{
+		SessionID: wsID,
 		Limit:       int64(memoryLayerMaxMessages),
 	})
 	if err != nil {
@@ -1119,7 +1119,7 @@ func (s *BotMemoryLayersService) readAgentNative(workspaces []memoryLayerWorkspa
 		stateDir := memoryLayerAgentStateDir(w.ws.Path)
 		pl := NativeProjectLayer{
 			WorkspaceID:   w.ws.ID,
-			WorkspaceName: w.ws.Name,
+			WorkspaceName: w.ws.Title,
 			WorkspacePath: w.ws.Path,
 			Dir:           dir,
 			Exists:        layer.Exists,
@@ -1306,12 +1306,12 @@ func nativeMemoryStatus(lifecycle string, expiresAt *time.Time) string {
 	return lc
 }
 
-func readClaudeAutoMemory(ws store.Workspace, query string) OtherEngineMemory {
+func readClaudeAutoMemory(ws store.Session, query string) OtherEngineMemory {
 	key := memoryLayerClaudeProjectKey(ws.Path)
 	out := OtherEngineMemory{
 		Engine:        "claude",
 		WorkspaceID:   ws.ID,
-		WorkspaceName: ws.Name,
+		WorkspaceName: ws.Title,
 		WorkspacePath: ws.Path,
 		Dirs:          []string{},
 		Entries:       []OtherEngineEntry{},
@@ -1803,10 +1803,10 @@ func (s *BotMemoryLayersService) resetSessionLayer(ctx context.Context, selected
 				_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_agent_state WHERE session_id = ?`, w.ws.ID).Scan(&n)
 				res.RemovedRows += n
 			}
-			if err := s.q.DeleteWorkspaceSessionStates(ctx, w.ws.ID); err == nil {
-				_ = s.q.UpdateSessionColumns(ctx, store.UpdateSessionColumnsParams{
-					SessionID:     sql.NullString{},
-					SessionStatus: sql.NullString{String: "idle", Valid: true},
+			if err := s.q.DeleteSessionSessionAgentStates(ctx, w.ws.ID); err == nil {
+				_ = s.q.UpdateSessionAgentRuntime(ctx, store.UpdateSessionAgentRuntimeParams{
+					AgentSessionID:     sql.NullString{},
+					AgentRuntimeStatus: sql.NullString{String: "idle", Valid: true},
 					ID:            w.ws.ID,
 				})
 			}
@@ -1822,7 +1822,7 @@ func (s *BotMemoryLayersService) resetSessionLayer(ctx context.Context, selected
 			res.RemovedEntries += removed
 		}
 		if target == MemoryResetTargetAll || target == MemoryResetTargetMessages {
-			count, _ := s.q.CountAgentMessages(ctx, w.ws.ID)
+			count, _ := s.q.CountSessionMessages(ctx, w.ws.ID)
 			if _, err := s.db.ExecContext(ctx, `DELETE FROM session_messages WHERE session_id = ?`, w.ws.ID); err == nil {
 				res.RemovedRows += count
 			}

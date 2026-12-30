@@ -22,7 +22,7 @@ import (
 // No-op when the column has no if_routed specs, no executor is wired, or the issue
 // has no active workspace. Called in a detached goroutine from MoveIssueRunAware;
 // panics are recovered so a gate crash never takes down the server.
-func (s *WorkspaceOpsService) RunExitGate(ctx context.Context, issueID, srcColumnID int64) {
+func (s *SessionOpsService) RunExitGate(ctx context.Context, issueID, srcColumnID int64) {
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("exit gate: panic recovered", "issueID", issueID, "panic", r, "stack", string(debug.Stack()))
@@ -39,7 +39,6 @@ func (s *WorkspaceOpsService) RunExitGate(ctx context.Context, issueID, srcColum
 	if !ok {
 		return
 	}
-	s.recordIssueExec(ctx, ws, "gate", "列出口闸: 开始检查")
 
 	paths := s.worktreePaths(ctx, ws)
 	total := len(specs) * len(paths)
@@ -78,7 +77,6 @@ specLoop:
 
 	s.publishFloorDone(ws, passed, failures)
 	if passed {
-		s.recordIssueExec(ctx, ws, "gate", "列出口闸: 通过")
 		return
 	}
 
@@ -86,23 +84,22 @@ specLoop:
 	// and the timeline. Do NOT roll back the move; the AI/human decides whether to
 	// rework based on the gate result.
 	reason := summarizeGateFailures(failures)
-	if ws.IssueID.Valid {
+	if ws.ProjectID.Valid {
 		if err := s.q.SetIssueExecStatusWithReason(ctx, store.SetIssueExecStatusWithReasonParams{
 			ExecStatus:       "gate_blocked",
 			ExecStatusReason: sql.NullString{String: reason, Valid: true},
-			ID:               ws.IssueID.Int64,
+			ID:               ws.ProjectID.Int64,
 		}); err != nil {
 			slog.Warn("exit gate: set exec_status gate_blocked", "issueID", issueID, "error", err)
 		}
 	}
-	s.recordIssueExec(ctx, ws, "gate", "列出口闸: 阻断 - "+reason+gateFailureOutputTail(failures))
 	slog.Info("exit gate: blocked", "issueID", issueID, "srcColumn", srcColumnID, "failures", len(failures))
 }
 
 // listExitSpecs resolves srcColumnID's enabled applicability='if_routed' specs.
 // applicability is migrate-only (not in sqlc), so this is raw SQL. column_id anchors
 // the only bound parameter to a typed column (PG-safe, no 42P18).
-func (s *WorkspaceOpsService) listExitSpecs(ctx context.Context, columnID int64) []floorSpec {
+func (s *SessionOpsService) listExitSpecs(ctx context.Context, columnID int64) []floorSpec {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT cgs.spec_id, hs.severity, hs.code_probe_only
 		FROM column_gate_specs cgs
@@ -129,15 +126,15 @@ func (s *WorkspaceOpsService) listExitSpecs(ctx context.Context, columnID int64)
 }
 
 // activeWorkspaceForIssueOps returns the issue's non-archived workspace (1:1).
-func (s *WorkspaceOpsService) activeWorkspaceForIssueOps(ctx context.Context, issueID int64) (store.Workspace, bool) {
-	wss, err := s.q.GetWorkspacesByIssue(ctx, sql.NullInt64{Int64: issueID, Valid: true})
+func (s *SessionOpsService) activeWorkspaceForIssueOps(ctx context.Context, issueID int64) (store.Session, bool) {
+	wss, err := s.q.ListSessionsByProject(ctx, issueID)
 	if err != nil {
-		return store.Workspace{}, false
+		return store.Session{}, false
 	}
 	for _, w := range wss {
-		if w.IsArchived == 0 {
+		if w.Status != SessionStatusArchived {
 			return w, true
 		}
 	}
-	return store.Workspace{}, false
+	return store.Session{}, false
 }

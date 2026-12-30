@@ -13,7 +13,7 @@ import (
 )
 
 func registerBotSkillTools(s *server.MCPServer, api *apiClient, wsid string) {
-	base := "/mcp/workspaces/" + wsid + "/bot/skills"
+	base := "/mcp/sessions/" + wsid + "/bot/skills"
 
 	s.AddTool(
 		mcp.NewTool("bot_skill_list",

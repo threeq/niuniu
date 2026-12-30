@@ -145,9 +145,9 @@ func runRealCLISmoke(t *testing.T, cliType string) {
 		"fake-model", "${ACCOUNT:real-cli-"+cliType+"}")
 
 	bot := env.createBot(cliType, provider.ID)
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
-	mainWS, err := env.q.GetWorkspace(ctx, mainID)
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
+	mainWS, err := env.q.GetSession(ctx, mainID)
 	require.NoError(t, err)
 
 	env.writeMemory(bot.ID, map[string]any{

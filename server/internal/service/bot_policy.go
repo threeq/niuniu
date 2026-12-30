@@ -877,7 +877,7 @@ func (s *BotPolicyService) resolveBotApproval(ctx context.Context, spec botAppro
 			return "denied", req.ID, nil
 		}
 	}
-	if s.approvals == nil || !spec.Bot.MainWorkspaceID.Valid || spec.Bot.MainWorkspaceID.Int64 <= 0 {
+	if s.approvals == nil || !spec.Bot.MainSessionID.Valid || spec.Bot.MainSessionID.Int64 <= 0 {
 		return "denied", 0, ErrBotPolicyApprovalUnavailable
 	}
 	questions := []event.AskUserQuestion{{
@@ -897,7 +897,7 @@ func (s *BotPolicyService) resolveBotApproval(ctx context.Context, spec botAppro
 		"source_type": normalizeSourceType(spec.SourceType),
 		"trigger_ref": spec.TriggerRef,
 	}
-	reqID, err := s.approvals.CreatePendingRequest(ctx, spec.Bot.MainWorkspaceID.Int64,
+	reqID, err := s.approvals.CreatePendingRequest(ctx, spec.Bot.MainSessionID.Int64,
 		spec.Bot.OwnerType, spec.Bot.OwnerID, fmt.Sprintf("bot_policy:%s:%d", spec.ActionType, spec.Bot.ID),
 		spec.Kind, metadata, questions)
 	if err != nil {
@@ -969,16 +969,16 @@ func (s *BotPolicyService) resolveBotByWorkspace(ctx context.Context, workspaceI
 		return OwnerRef{}, store.Bot{}, ErrBotPolicyInvalidRequest
 	}
 	wsRef := sql.NullInt64{Int64: workspaceID, Valid: true}
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return OwnerRef{}, store.Bot{}, ErrBotPolicyInvalidRequest
 		}
 		return OwnerRef{}, store.Bot{}, err
 	}
-	bot, err := s.q.GetBotByMainWorkspace(ctx, wsRef)
+	bot, err := s.q.GetBotByAnySession(ctx, wsRef.Int64)
 	if errors.Is(err, sql.ErrNoRows) {
-		bot, err = s.q.GetBotByTaskWorkspace(ctx, wsRef)
+		bot, err = s.q.GetBotBySession(ctx, wsRef.Int64)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return OwnerRef{}, store.Bot{}, ErrBotPolicyInvalidRequest

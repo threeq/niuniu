@@ -456,7 +456,7 @@ func (s *BotMemoryService) resolveScope(ctx context.Context, owner OwnerRef, bot
 		if scopeID <= 0 {
 			return "", 0, ErrBotMemoryInvalidScopeID
 		}
-		run, err := s.q.GetBotRunForOwner(ctx, store.GetBotRunForOwnerParams{
+		run, err := s.q.GetSessionRunForOwner(ctx, store.GetSessionRunForOwnerParams{
 			ID:        scopeID,
 			OwnerType: owner.Type,
 			OwnerID:   owner.ID,
@@ -467,7 +467,7 @@ func (s *BotMemoryService) resolveScope(ctx context.Context, owner OwnerRef, bot
 		if err != nil {
 			return "", 0, err
 		}
-		if run.BotID != bot.ID {
+		if nullInt64Value(run.BotID) != bot.ID {
 			return "", 0, ErrBotMemoryInvalidScopeID
 		}
 		return scope, scopeID, nil

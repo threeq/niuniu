@@ -145,7 +145,7 @@ func (h *FileTreeHandler) SearchContent(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	ws, err := h.queries.GetWorkspace(ctx, workspaceID)
+	ws, err := h.queries.GetSession(ctx, workspaceID)
 	if err != nil {
 		InternalError(c, fmt.Errorf("workspace not found: %w", err))
 		return
@@ -840,6 +840,7 @@ func normalizeRel(p string) string {
 	if p == "" {
 		return ""
 	}
+	p = strings.ReplaceAll(p, "\\", "/")
 	p = filepath.ToSlash(p)
 	p = strings.TrimPrefix(p, "./")
 	// ripgrep on Windows reports `.\dir\file`; ToSlash already handled the
@@ -1025,12 +1026,14 @@ func gitGrepDir(ctx context.Context, gitPath string, sr searchRoot, opts content
 // under-matching would still surface an error, just a vaguer one.
 func isGitPatternError(stderr string) bool {
 	s := strings.ToLower(stderr)
-	if !strings.Contains(s, "-e option") && !strings.Contains(s, "regex") {
+	if !strings.Contains(s, "-e option") && !strings.Contains(s, "regex") &&
+		!strings.Contains(s, "unmatched") && !strings.Contains(s, "parenthes") {
 		return false
 	}
 	for _, needle := range []string{
 		"unmatched",
 		"invalid",
+		"not balanced",
 		"trailing backslash",
 		"brace not balanced",
 		"bracket",

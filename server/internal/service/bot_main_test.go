@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func workspaceIDs(ws []store.Workspace) map[int64]bool {
+func workspaceIDs(ws []store.Session) map[int64]bool {
 	out := make(map[int64]bool, len(ws))
 	for _, w := range ws {
 		out[w.ID] = true
@@ -20,7 +20,7 @@ func workspaceIDs(ws []store.Workspace) map[int64]bool {
 	return out
 }
 
-func sidebarIDs(metas []service.WorkspaceSidebarMeta) map[int64]bool {
+func sidebarIDs(metas []service.SessionSidebarMeta) map[int64]bool {
 	out := make(map[int64]bool, len(metas))
 	for _, m := range metas {
 		out[m.Workspace.ID] = true
@@ -34,26 +34,27 @@ func TestBotService_MainWorkspaceProvisioningAndIsolation(t *testing.T) {
 		in.DefaultProjectID = int64Ptr(e.p1.ID)
 		in.Settings = `{"language":"zh-CN","cli_type":"claude"}`
 	})
-	require.True(t, bot.MainWorkspaceID.Valid)
-	mainID := bot.MainWorkspaceID.Int64
+	require.True(t, bot.MainSessionID.Valid)
+	mainID := bot.MainSessionID.Int64
 
-	ws, err := e.q.GetWorkspace(e.ctx, mainID)
+	ws, err := e.q.GetSession(e.ctx, mainID)
 	require.NoError(t, err)
-	assert.False(t, ws.IssueID.Valid, "main workspace must be issue-less")
+	assert.False(t, ws.ProjectID.Valid, "main workspace must not be bound to a project")
+	assert.Equal(t, "main", ws.Kind)
 	assert.Equal(t, e.owner1.Type, ws.OwnerType)
 	assert.Equal(t, e.owner1.ID, ws.OwnerID)
-	assert.Contains(t, ws.Name, "主对话")
+	assert.Contains(t, ws.Title, "主对话")
 	assert.Equal(t, "claude", ws.CliType)
-	assert.Equal(t, int64(0), ws.IsArchived)
+	assert.NotEqual(t, service.SessionStatusArchived, ws.Status)
 	_, statErr := os.Stat(ws.Path)
 	assert.NoError(t, statErr, "main workspace dir must exist")
 
 	// No worktrees on the main workspace; approval-based permission mode; boundary instructions.
-	wts, err := e.q.ListWorktrees(e.ctx, mainID)
+	wts, err := e.q.ListSessionSessionWorktrees(e.ctx, mainID)
 	require.NoError(t, err)
 	assert.Empty(t, wts)
-	envs, err := e.q.GetWorkspaceEnv(e.ctx, store.GetWorkspaceEnvParams{
-		WorkspaceID: mainID, Key: "NIUNIU_PERMISSION_MODE",
+	envs, err := e.q.GetSessionEnv(e.ctx, store.GetSessionEnvParams{
+		SessionID: mainID, Key: "NIUNIU_PERMISSION_MODE",
 	})
 	require.NoError(t, err)
 	require.Len(t, envs, 1)
@@ -71,14 +72,14 @@ func TestBotService_MainWorkspaceProvisioningAndIsolation(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, sidebarIDs(metas)[mainID], "main workspace hidden from sidebar meta")
 
-	forUser, err := e.wsSvc.ListForUser(e.ctx, e.owner1.ID, service.WorkspaceListFilter{})
+	forUser, err := e.wsSvc.ListForUser(e.ctx, e.owner1.ID, service.SessionListFilter{})
 	require.NoError(t, err)
 	assert.False(t, workspaceIDs(forUser)[mainID], "main workspace hidden from owner list")
-	userMetas, err := e.wsSvc.ListWithSidebarMetaForUser(e.ctx, e.owner1.ID, service.WorkspaceListFilter{})
+	userMetas, err := e.wsSvc.ListWithSidebarMetaForUser(e.ctx, e.owner1.ID, service.SessionListFilter{})
 	require.NoError(t, err)
 	assert.False(t, sidebarIDs(userMetas)[mainID], "main workspace hidden from owner sidebar meta")
 
-	otherList, err := e.wsSvc.ListForUser(e.ctx, e.owner2.ID, service.WorkspaceListFilter{})
+	otherList, err := e.wsSvc.ListForUser(e.ctx, e.owner2.ID, service.SessionListFilter{})
 	require.NoError(t, err)
 	assert.Empty(t, otherList, "other owner sees no main workspace")
 
@@ -125,7 +126,7 @@ func TestBotService_MainConversationResetAndContextIsolation(t *testing.T) {
 	bot := e.newBot(t, e.owner1, "bot", func(in *service.CreateBotInput) {
 		in.DefaultProjectID = int64Ptr(e.p1.ID)
 	})
-	mainID := bot.MainWorkspaceID.Int64
+	mainID := bot.MainSessionID.Int64
 
 	// A Bot task has its own workspace and independent context.
 	taskWS := e.newWorkspace(t, e.owner1, "task-ws")
@@ -134,12 +135,12 @@ func TestBotService_MainConversationResetAndContextIsolation(t *testing.T) {
 		Title: "agent task", ProjectID: int64Ptr(e.p1.ID), WorkspaceID: int64Ptr(taskWS.ID),
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
+	require.True(t, task.ID != 0)
 
 	setSession := func(wsID int64, sid string) {
-		require.NoError(t, e.q.UpdateSessionColumns(e.ctx, store.UpdateSessionColumnsParams{
-			SessionID:     sql.NullString{String: sid, Valid: true},
-			SessionStatus: sql.NullString{String: "idle", Valid: true},
+		require.NoError(t, e.q.UpdateSessionAgentRuntime(e.ctx, store.UpdateSessionAgentRuntimeParams{
+			AgentSessionID:     sql.NullString{String: sid, Valid: true},
+			AgentRuntimeStatus: sql.NullString{String: "idle", Valid: true},
 			ID:            wsID,
 		}))
 	}
@@ -147,8 +148,8 @@ func TestBotService_MainConversationResetAndContextIsolation(t *testing.T) {
 	setSession(taskWS.ID, "task-session-1")
 
 	insertMsg := func(id string, wsID int64, content string) {
-		require.NoError(t, e.q.CreateAgentMessage(e.ctx, store.CreateAgentMessageParams{
-			ID: id, WorkspaceID: wsID, Role: "user", Content: content,
+		require.NoError(t, e.q.CreateSessionMessage(e.ctx, store.CreateSessionMessageParams{
+			ID: id, SessionID: wsID, Role: "user", Content: content,
 			MessageID: "m-" + id, EventType: "text",
 		}))
 	}
@@ -160,26 +161,26 @@ func TestBotService_MainConversationResetAndContextIsolation(t *testing.T) {
 	assert.Equal(t, "main-session-1", res.PreviousSessionID)
 	assert.Equal(t, mainID, res.Workspace.ID)
 
-	mainWS, err := e.q.GetWorkspace(e.ctx, mainID)
+	mainWS, err := e.q.GetSession(e.ctx, mainID)
 	require.NoError(t, err)
-	assert.False(t, mainWS.SessionID.Valid, "main session cleared")
-	assert.Equal(t, "idle", mainWS.SessionStatus.String)
+	assert.False(t, mainWS.AgentSessionID.Valid, "main session cleared")
+	assert.Equal(t, "idle", mainWS.AgentRuntimeStatus.String)
 
 	// Task session is untouched — no context cross-talk.
-	taskAfter, err := e.q.GetWorkspace(e.ctx, taskWS.ID)
+	taskAfter, err := e.q.GetSession(e.ctx, taskWS.ID)
 	require.NoError(t, err)
-	assert.True(t, taskAfter.SessionID.Valid)
-	assert.Equal(t, "task-session-1", taskAfter.SessionID.String)
+	assert.True(t, taskAfter.AgentSessionID.Valid)
+	assert.Equal(t, "task-session-1", taskAfter.AgentSessionID.String)
 
 	// History is preserved for both main chat and task.
-	mainMsgs, err := e.q.ListAgentMessagesLatest(e.ctx, store.ListAgentMessagesLatestParams{
-		WorkspaceID: mainID, Limit: 10,
+	mainMsgs, err := e.q.ListSessionMessagesLatest(e.ctx, store.ListSessionMessagesLatestParams{
+		SessionID: mainID, Limit: 10,
 	})
 	require.NoError(t, err)
 	require.Len(t, mainMsgs, 1)
 	assert.Equal(t, "main hello", mainMsgs[0].Content)
-	taskMsgs, err := e.q.ListAgentMessagesLatest(e.ctx, store.ListAgentMessagesLatestParams{
-		WorkspaceID: taskWS.ID, Limit: 10,
+	taskMsgs, err := e.q.ListSessionMessagesLatest(e.ctx, store.ListSessionMessagesLatestParams{
+		SessionID: taskWS.ID, Limit: 10,
 	})
 	require.NoError(t, err)
 	require.Len(t, taskMsgs, 1)
@@ -206,24 +207,24 @@ func TestBotService_LazyMainWorkspaceProvisioningAndDeleteCleanup(t *testing.T) 
 		Status: service.BotStatusActive, Settings: "{}",
 	})
 	require.NoError(t, err)
-	require.False(t, legacy.MainWorkspaceID.Valid)
+	require.False(t, legacy.MainSessionID.Valid)
 
 	opened, ws, err := e.svc.OpenMainWorkspace(e.ctx, e.owner1, legacy.ID)
 	require.NoError(t, err)
-	require.True(t, opened.MainWorkspaceID.Valid)
-	assert.Equal(t, ws.ID, opened.MainWorkspaceID.Int64)
-	assert.False(t, ws.IssueID.Valid)
+	require.True(t, opened.MainSessionID.Valid)
+	assert.Equal(t, ws.ID, opened.MainSessionID.Int64)
+	assert.False(t, ws.ProjectID.Valid)
 
 	// Idempotent: opening again reuses the same workspace.
 	opened2, ws2, err := e.svc.OpenMainWorkspace(e.ctx, e.owner1, legacy.ID)
 	require.NoError(t, err)
 	assert.Equal(t, ws.ID, ws2.ID)
-	assert.Equal(t, ws.ID, opened2.MainWorkspaceID.Int64)
+	assert.Equal(t, ws.ID, opened2.MainSessionID.Int64)
 
 	// Deleting the Bot removes its hidden main workspace so no orphan leaks
 	// back into normal workspace lists.
 	require.NoError(t, e.svc.DeleteBot(e.ctx, e.owner1, legacy.ID))
-	_, err = e.q.GetWorkspace(e.ctx, ws.ID)
+	_, err = e.q.GetSession(e.ctx, ws.ID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 	_, statErr := os.Stat(ws.Path)
 	assert.True(t, os.IsNotExist(statErr), "main workspace directory should be cleaned up")

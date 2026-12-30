@@ -10,8 +10,8 @@ import (
 func TestRuntimeRegistrationQueries(t *testing.T) {
 	s, q, wsID := newSchedulerForTest(t)
 
-	sched, err := q.CreateSchedule(context.Background(), store.CreateScheduleParams{
-		WorkspaceID:    wsID,
+	sched, err := q.CreateSessionSchedule(context.Background(), store.CreateSessionScheduleParams{
+		SessionID:    wsID,
 		Name:           "runtime-check",
 		DefaultMessage: "hi",
 		ScheduleType:   "cron",

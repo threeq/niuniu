@@ -76,6 +76,35 @@ func (q *Queries) ArchiveSessionClearingPath(ctx context.Context, id int64) erro
 	return err
 }
 
+const countActiveSessionsForBot = `-- name: CountActiveSessionsForBot :one
+SELECT CAST(COUNT(*) AS INTEGER) FROM sessions
+WHERE bot_id = ? AND status IN ('running', 'waiting_human')
+`
+
+func (q *Queries) CountActiveSessionsForBot(ctx context.Context, botID sql.NullInt64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveSessionsForBot, botID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countActiveSessionsForOwner = `-- name: CountActiveSessionsForOwner :one
+SELECT CAST(COUNT(*) AS INTEGER) FROM sessions
+WHERE owner_type = ? AND owner_id = ? AND status IN ('running', 'waiting_human')
+`
+
+type CountActiveSessionsForOwnerParams struct {
+	OwnerType string `json:"owner_type"`
+	OwnerID   int64  `json:"owner_id"`
+}
+
+func (q *Queries) CountActiveSessionsForOwner(ctx context.Context, arg CountActiveSessionsForOwnerParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveSessionsForOwner, arg.OwnerType, arg.OwnerID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countSessionsByStatus = `-- name: CountSessionsByStatus :many
 SELECT status, CAST(COUNT(*) AS INTEGER) AS count
 FROM sessions
@@ -160,11 +189,11 @@ INSERT INTO sessions (
     mcp_servers, strict_mcp_config, language, env_provider_id, env_provider_group,
     created_by, metadata
 ) VALUES (
-    ?, ?, ?, ?, ?, ?,
-    ?, ?, ?, ?, ?,
-    ?, ?, ?, ?, ?,
-    ?, ?, COALESCE(NULLIF(CAST(?21 AS TEXT), ''), 'claude'), 'danger-full-access', 'never',
-    '[]', 0, CAST(?22 AS TEXT), ?, '', ?, '{}'
+    COALESCE(NULLIF(CAST(?1 AS TEXT), ''), 'user'), ?2, COALESCE(NULLIF(CAST(?3 AS TEXT), ''), 'agent'), ?4, ?5, ?6,
+    ?7, ?8, ?9, COALESCE(NULLIF(CAST(?10 AS TEXT), ''), 'queued'), ?11,
+    COALESCE(NULLIF(CAST(?12 AS TEXT), ''), 'user'), ?13, ?14, ?15, ?16,
+    ?17, ?18, COALESCE(NULLIF(CAST(?19 AS TEXT), ''), 'claude'), 'danger-full-access', 'never',
+    '[]', 0, CAST(?20 AS TEXT), ?21, '', ?22, '{}'
 )
 RETURNING id, owner_type, owner_id, kind, project_id, bot_id, parent_session_id, title, goal_condition, contract_json, status, status_reason, source, source_ref, auto_start, workspace_owned, path, is_temporary, is_studio, cli_type, codex_sandbox_mode, codex_approval_policy, mcp_servers, strict_mcp_config, language, env_provider_id, env_provider_group, active_env_provider_name, created_by, current_session_user_id, agent_pid, agent_status, agent_session_id, agent_runtime_status, metadata, last_activity_at, archived_at, created_at, updated_at
 `
@@ -274,10 +303,10 @@ func (q *Queries) DeleteSession(ctx context.Context, id int64) error {
 }
 
 const getMainSessionByBot = `-- name: GetMainSessionByBot :one
-SELECT id, owner_type, owner_id, kind, project_id, bot_id, parent_session_id, title, goal_condition, contract_json, status, status_reason, source, source_ref, auto_start, workspace_owned, path, is_temporary, is_studio, cli_type, codex_sandbox_mode, codex_approval_policy, mcp_servers, strict_mcp_config, language, env_provider_id, env_provider_group, active_env_provider_name, created_by, current_session_user_id, agent_pid, agent_status, agent_session_id, agent_runtime_status, metadata, last_activity_at, archived_at, created_at, updated_at FROM sessions WHERE bot_id = ? AND kind = 'main' LIMIT 1
+SELECT id, owner_type, owner_id, kind, project_id, bot_id, parent_session_id, title, goal_condition, contract_json, status, status_reason, source, source_ref, auto_start, workspace_owned, path, is_temporary, is_studio, cli_type, codex_sandbox_mode, codex_approval_policy, mcp_servers, strict_mcp_config, language, env_provider_id, env_provider_group, active_env_provider_name, created_by, current_session_user_id, agent_pid, agent_status, agent_session_id, agent_runtime_status, metadata, last_activity_at, archived_at, created_at, updated_at FROM sessions WHERE bot_id = CAST(?1 AS BIGINT) AND kind = 'main' LIMIT 1
 `
 
-func (q *Queries) GetMainSessionByBot(ctx context.Context, botID sql.NullInt64) (Session, error) {
+func (q *Queries) GetMainSessionByBot(ctx context.Context, botID int64) (Session, error) {
 	row := q.db.QueryRowContext(ctx, getMainSessionByBot, botID)
 	var i Session
 	err := row.Scan(
@@ -380,6 +409,24 @@ func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
 	return i, err
 }
 
+const getSessionCodexConfig = `-- name: GetSessionCodexConfig :one
+SELECT cli_type, codex_sandbox_mode, codex_approval_policy
+FROM sessions WHERE id = ?
+`
+
+type GetSessionCodexConfigRow struct {
+	CliType             string `json:"cli_type"`
+	CodexSandboxMode    string `json:"codex_sandbox_mode"`
+	CodexApprovalPolicy string `json:"codex_approval_policy"`
+}
+
+func (q *Queries) GetSessionCodexConfig(ctx context.Context, id int64) (GetSessionCodexConfigRow, error) {
+	row := q.db.QueryRowContext(ctx, getSessionCodexConfig, id)
+	var i GetSessionCodexConfigRow
+	err := row.Scan(&i.CliType, &i.CodexSandboxMode, &i.CodexApprovalPolicy)
+	return i, err
+}
+
 const getSessionForOwner = `-- name: GetSessionForOwner :one
 SELECT id, owner_type, owner_id, kind, project_id, bot_id, parent_session_id, title, goal_condition, contract_json, status, status_reason, source, source_ref, auto_start, workspace_owned, path, is_temporary, is_studio, cli_type, codex_sandbox_mode, codex_approval_policy, mcp_servers, strict_mcp_config, language, env_provider_id, env_provider_group, active_env_provider_name, created_by, current_session_user_id, agent_pid, agent_status, agent_session_id, agent_runtime_status, metadata, last_activity_at, archived_at, created_at, updated_at FROM sessions WHERE id = ? AND owner_type = ? AND owner_id = ?
 `
@@ -446,6 +493,75 @@ func (q *Queries) GetSessionProjectID(ctx context.Context, id int64) (sql.NullIn
 	var project_id sql.NullInt64
 	err := row.Scan(&project_id)
 	return project_id, err
+}
+
+const listArchivedSessions = `-- name: ListArchivedSessions :many
+SELECT id, owner_type, owner_id, kind, project_id, bot_id, parent_session_id, title, goal_condition, contract_json, status, status_reason, source, source_ref, auto_start, workspace_owned, path, is_temporary, is_studio, cli_type, codex_sandbox_mode, codex_approval_policy, mcp_servers, strict_mcp_config, language, env_provider_id, env_provider_group, active_env_provider_name, created_by, current_session_user_id, agent_pid, agent_status, agent_session_id, agent_runtime_status, metadata, last_activity_at, archived_at, created_at, updated_at FROM sessions
+WHERE status = 'archived'
+ORDER BY archived_at DESC, id DESC
+`
+
+func (q *Queries) ListArchivedSessions(ctx context.Context) ([]Session, error) {
+	rows, err := q.db.QueryContext(ctx, listArchivedSessions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Session{}
+	for rows.Next() {
+		var i Session
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.Kind,
+			&i.ProjectID,
+			&i.BotID,
+			&i.ParentSessionID,
+			&i.Title,
+			&i.GoalCondition,
+			&i.ContractJson,
+			&i.Status,
+			&i.StatusReason,
+			&i.Source,
+			&i.SourceRef,
+			&i.AutoStart,
+			&i.WorkspaceOwned,
+			&i.Path,
+			&i.IsTemporary,
+			&i.IsStudio,
+			&i.CliType,
+			&i.CodexSandboxMode,
+			&i.CodexApprovalPolicy,
+			&i.McpServers,
+			&i.StrictMcpConfig,
+			&i.Language,
+			&i.EnvProviderID,
+			&i.EnvProviderGroup,
+			&i.ActiveEnvProviderName,
+			&i.CreatedBy,
+			&i.CurrentSessionUserID,
+			&i.AgentPid,
+			&i.AgentStatus,
+			&i.AgentSessionID,
+			&i.AgentRuntimeStatus,
+			&i.Metadata,
+			&i.LastActivityAt,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listArchivedSessionsByOwner = `-- name: ListArchivedSessionsByOwner :many
@@ -522,15 +638,281 @@ func (q *Queries) ListArchivedSessionsByOwner(ctx context.Context, arg ListArchi
 	return items, nil
 }
 
+const listProjectSessionsForMessaging = `-- name: ListProjectSessionsForMessaging :many
+SELECT s.id AS session_id, s.title, s.status, s.agent_status, s.kind,
+       COALESCE(s.project_id, 0) AS project_id
+FROM sessions s
+WHERE s.project_id = ? AND s.status NOT IN ('archived', 'done')
+ORDER BY s.created_at DESC
+`
+
+type ListProjectSessionsForMessagingRow struct {
+	SessionID   int64          `json:"session_id"`
+	Title       string         `json:"title"`
+	Status      string         `json:"status"`
+	AgentStatus sql.NullString `json:"agent_status"`
+	Kind        string         `json:"kind"`
+	ProjectID   int64          `json:"project_id"`
+}
+
+func (q *Queries) ListProjectSessionsForMessaging(ctx context.Context, projectID sql.NullInt64) ([]ListProjectSessionsForMessagingRow, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectSessionsForMessaging, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectSessionsForMessagingRow{}
+	for rows.Next() {
+		var i ListProjectSessionsForMessagingRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.Title,
+			&i.Status,
+			&i.AgentStatus,
+			&i.Kind,
+			&i.ProjectID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessions = `-- name: ListSessions :many
+SELECT id, owner_type, owner_id, kind, project_id, bot_id, parent_session_id, title, goal_condition, contract_json, status, status_reason, source, source_ref, auto_start, workspace_owned, path, is_temporary, is_studio, cli_type, codex_sandbox_mode, codex_approval_policy, mcp_servers, strict_mcp_config, language, env_provider_id, env_provider_group, active_env_provider_name, created_by, current_session_user_id, agent_pid, agent_status, agent_session_id, agent_runtime_status, metadata, last_activity_at, archived_at, created_at, updated_at FROM sessions
+WHERE status <> 'archived' AND kind <> 'main' AND is_temporary = 0
+ORDER BY last_activity_at DESC, id DESC
+`
+
+// All non-archived, non-main, non-temporary sessions (generic session list).
+func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
+	rows, err := q.db.QueryContext(ctx, listSessions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Session{}
+	for rows.Next() {
+		var i Session
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.Kind,
+			&i.ProjectID,
+			&i.BotID,
+			&i.ParentSessionID,
+			&i.Title,
+			&i.GoalCondition,
+			&i.ContractJson,
+			&i.Status,
+			&i.StatusReason,
+			&i.Source,
+			&i.SourceRef,
+			&i.AutoStart,
+			&i.WorkspaceOwned,
+			&i.Path,
+			&i.IsTemporary,
+			&i.IsStudio,
+			&i.CliType,
+			&i.CodexSandboxMode,
+			&i.CodexApprovalPolicy,
+			&i.McpServers,
+			&i.StrictMcpConfig,
+			&i.Language,
+			&i.EnvProviderID,
+			&i.EnvProviderGroup,
+			&i.ActiveEnvProviderName,
+			&i.CreatedBy,
+			&i.CurrentSessionUserID,
+			&i.AgentPid,
+			&i.AgentStatus,
+			&i.AgentSessionID,
+			&i.AgentRuntimeStatus,
+			&i.Metadata,
+			&i.LastActivityAt,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSessionsByBot = `-- name: ListSessionsByBot :many
 SELECT id, owner_type, owner_id, kind, project_id, bot_id, parent_session_id, title, goal_condition, contract_json, status, status_reason, source, source_ref, auto_start, workspace_owned, path, is_temporary, is_studio, cli_type, codex_sandbox_mode, codex_approval_policy, mcp_servers, strict_mcp_config, language, env_provider_id, env_provider_group, active_env_provider_name, created_by, current_session_user_id, agent_pid, agent_status, agent_session_id, agent_runtime_status, metadata, last_activity_at, archived_at, created_at, updated_at FROM sessions
-WHERE bot_id = ? AND kind IN ('agent', 'terminal')
+WHERE bot_id = CAST(?1 AS BIGINT) AND kind IN ('agent', 'terminal')
 ORDER BY last_activity_at DESC, id DESC
 `
 
 // Bot task list: main conversation excluded, project + unbound tasks included.
-func (q *Queries) ListSessionsByBot(ctx context.Context, botID sql.NullInt64) ([]Session, error) {
+func (q *Queries) ListSessionsByBot(ctx context.Context, botID int64) ([]Session, error) {
 	rows, err := q.db.QueryContext(ctx, listSessionsByBot, botID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Session{}
+	for rows.Next() {
+		var i Session
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.Kind,
+			&i.ProjectID,
+			&i.BotID,
+			&i.ParentSessionID,
+			&i.Title,
+			&i.GoalCondition,
+			&i.ContractJson,
+			&i.Status,
+			&i.StatusReason,
+			&i.Source,
+			&i.SourceRef,
+			&i.AutoStart,
+			&i.WorkspaceOwned,
+			&i.Path,
+			&i.IsTemporary,
+			&i.IsStudio,
+			&i.CliType,
+			&i.CodexSandboxMode,
+			&i.CodexApprovalPolicy,
+			&i.McpServers,
+			&i.StrictMcpConfig,
+			&i.Language,
+			&i.EnvProviderID,
+			&i.EnvProviderGroup,
+			&i.ActiveEnvProviderName,
+			&i.CreatedBy,
+			&i.CurrentSessionUserID,
+			&i.AgentPid,
+			&i.AgentStatus,
+			&i.AgentSessionID,
+			&i.AgentRuntimeStatus,
+			&i.Metadata,
+			&i.LastActivityAt,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessionsByBotAndStatus = `-- name: ListSessionsByBotAndStatus :many
+SELECT id, owner_type, owner_id, kind, project_id, bot_id, parent_session_id, title, goal_condition, contract_json, status, status_reason, source, source_ref, auto_start, workspace_owned, path, is_temporary, is_studio, cli_type, codex_sandbox_mode, codex_approval_policy, mcp_servers, strict_mcp_config, language, env_provider_id, env_provider_group, active_env_provider_name, created_by, current_session_user_id, agent_pid, agent_status, agent_session_id, agent_runtime_status, metadata, last_activity_at, archived_at, created_at, updated_at FROM sessions
+WHERE bot_id = CAST(?1 AS BIGINT) AND status = CAST(?2 AS TEXT)
+ORDER BY id ASC
+`
+
+type ListSessionsByBotAndStatusParams struct {
+	BotID  int64  `json:"bot_id"`
+	Status string `json:"status"`
+}
+
+func (q *Queries) ListSessionsByBotAndStatus(ctx context.Context, arg ListSessionsByBotAndStatusParams) ([]Session, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionsByBotAndStatus, arg.BotID, arg.Status)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Session{}
+	for rows.Next() {
+		var i Session
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.Kind,
+			&i.ProjectID,
+			&i.BotID,
+			&i.ParentSessionID,
+			&i.Title,
+			&i.GoalCondition,
+			&i.ContractJson,
+			&i.Status,
+			&i.StatusReason,
+			&i.Source,
+			&i.SourceRef,
+			&i.AutoStart,
+			&i.WorkspaceOwned,
+			&i.Path,
+			&i.IsTemporary,
+			&i.IsStudio,
+			&i.CliType,
+			&i.CodexSandboxMode,
+			&i.CodexApprovalPolicy,
+			&i.McpServers,
+			&i.StrictMcpConfig,
+			&i.Language,
+			&i.EnvProviderID,
+			&i.EnvProviderGroup,
+			&i.ActiveEnvProviderName,
+			&i.CreatedBy,
+			&i.CurrentSessionUserID,
+			&i.AgentPid,
+			&i.AgentStatus,
+			&i.AgentSessionID,
+			&i.AgentRuntimeStatus,
+			&i.Metadata,
+			&i.LastActivityAt,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessionsByBotForOwner = `-- name: ListSessionsByBotForOwner :many
+SELECT id, owner_type, owner_id, kind, project_id, bot_id, parent_session_id, title, goal_condition, contract_json, status, status_reason, source, source_ref, auto_start, workspace_owned, path, is_temporary, is_studio, cli_type, codex_sandbox_mode, codex_approval_policy, mcp_servers, strict_mcp_config, language, env_provider_id, env_provider_group, active_env_provider_name, created_by, current_session_user_id, agent_pid, agent_status, agent_session_id, agent_runtime_status, metadata, last_activity_at, archived_at, created_at, updated_at FROM sessions
+WHERE bot_id = CAST(?1 AS BIGINT) AND owner_type = CAST(?2 AS TEXT) AND owner_id = CAST(?3 AS BIGINT) AND kind IN ('agent', 'terminal')
+ORDER BY last_activity_at DESC, id DESC
+`
+
+type ListSessionsByBotForOwnerParams struct {
+	BotID     int64  `json:"bot_id"`
+	OwnerType string `json:"owner_type"`
+	OwnerID   int64  `json:"owner_id"`
+}
+
+func (q *Queries) ListSessionsByBotForOwner(ctx context.Context, arg ListSessionsByBotForOwnerParams) ([]Session, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionsByBotForOwner, arg.BotID, arg.OwnerType, arg.OwnerID)
 	if err != nil {
 		return nil, err
 	}
@@ -676,6 +1058,81 @@ ORDER BY last_activity_at DESC, id DESC
 // Project area list: main conversation excluded, grouped by bot_id in the UI.
 func (q *Queries) ListSessionsByProject(ctx context.Context, projectID int64) ([]Session, error) {
 	rows, err := q.db.QueryContext(ctx, listSessionsByProject, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Session{}
+	for rows.Next() {
+		var i Session
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.Kind,
+			&i.ProjectID,
+			&i.BotID,
+			&i.ParentSessionID,
+			&i.Title,
+			&i.GoalCondition,
+			&i.ContractJson,
+			&i.Status,
+			&i.StatusReason,
+			&i.Source,
+			&i.SourceRef,
+			&i.AutoStart,
+			&i.WorkspaceOwned,
+			&i.Path,
+			&i.IsTemporary,
+			&i.IsStudio,
+			&i.CliType,
+			&i.CodexSandboxMode,
+			&i.CodexApprovalPolicy,
+			&i.McpServers,
+			&i.StrictMcpConfig,
+			&i.Language,
+			&i.EnvProviderID,
+			&i.EnvProviderGroup,
+			&i.ActiveEnvProviderName,
+			&i.CreatedBy,
+			&i.CurrentSessionUserID,
+			&i.AgentPid,
+			&i.AgentStatus,
+			&i.AgentSessionID,
+			&i.AgentRuntimeStatus,
+			&i.Metadata,
+			&i.LastActivityAt,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessionsByProjectForOwner = `-- name: ListSessionsByProjectForOwner :many
+SELECT id, owner_type, owner_id, kind, project_id, bot_id, parent_session_id, title, goal_condition, contract_json, status, status_reason, source, source_ref, auto_start, workspace_owned, path, is_temporary, is_studio, cli_type, codex_sandbox_mode, codex_approval_policy, mcp_servers, strict_mcp_config, language, env_provider_id, env_provider_group, active_env_provider_name, created_by, current_session_user_id, agent_pid, agent_status, agent_session_id, agent_runtime_status, metadata, last_activity_at, archived_at, created_at, updated_at FROM sessions
+WHERE project_id = ? AND owner_type = ? AND owner_id = ? AND kind IN ('agent', 'terminal')
+ORDER BY last_activity_at DESC, id DESC
+`
+
+type ListSessionsByProjectForOwnerParams struct {
+	ProjectID sql.NullInt64 `json:"project_id"`
+	OwnerType string        `json:"owner_type"`
+	OwnerID   int64         `json:"owner_id"`
+}
+
+func (q *Queries) ListSessionsByProjectForOwner(ctx context.Context, arg ListSessionsByProjectForOwnerParams) ([]Session, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionsByProjectForOwner, arg.ProjectID, arg.OwnerType, arg.OwnerID)
 	if err != nil {
 		return nil, err
 	}
@@ -1503,6 +1960,34 @@ type UpdateSessionStatusConditionalParams struct {
 
 func (q *Queries) UpdateSessionStatusConditional(ctx context.Context, arg UpdateSessionStatusConditionalParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateSessionStatusConditional,
+		arg.Status,
+		arg.StatusReason,
+		arg.ID,
+		arg.Status_2,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateSessionStatusIfIn = `-- name: UpdateSessionStatusIfIn :execrows
+UPDATE sessions
+SET status = ?, status_reason = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+WHERE id = ? AND status = ?
+`
+
+type UpdateSessionStatusIfInParams struct {
+	Status       string `json:"status"`
+	StatusReason string `json:"status_reason"`
+	ID           int64  `json:"id"`
+	Status_2     string `json:"status_2"`
+}
+
+// Conditional status transition: only applies when the current status matches
+// the expected status. Used by the concurrent-safe state machine.
+func (q *Queries) UpdateSessionStatusIfIn(ctx context.Context, arg UpdateSessionStatusIfInParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateSessionStatusIfIn,
 		arg.Status,
 		arg.StatusReason,
 		arg.ID,

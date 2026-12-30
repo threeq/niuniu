@@ -136,11 +136,11 @@ func (s *AskUserService) recordAskEvent(ctx context.Context, workspaceID int64, 
 	if s.execEvents == nil || s.db == nil {
 		return
 	}
-	ws, err := store.New(s.db).GetWorkspace(ctx, workspaceID)
-	if err != nil || !ws.IssueID.Valid {
+	ws, err := store.New(s.db).GetSession(ctx, workspaceID)
+	if err != nil || !ws.ProjectID.Valid {
 		return
 	}
-	s.execEvents.Record(ctx, ExecEvent{IssueID: ws.IssueID.Int64, WorkspaceID: workspaceID, Kind: "ask_user", Summary: summary})
+	s.execEvents.Record(ctx, ExecEvent{IssueID: ws.ProjectID.Int64, WorkspaceID: workspaceID, Kind: "ask_user", Summary: summary})
 }
 
 // SetIssueExecProjector wires the waiting-user-input / restore projection used by

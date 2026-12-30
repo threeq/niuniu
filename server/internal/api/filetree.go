@@ -70,7 +70,7 @@ func (h *FileTreeHandler) Search(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	ws, err := h.queries.GetWorkspace(ctx, workspaceID)
+	ws, err := h.queries.GetSession(ctx, workspaceID)
 	if err != nil {
 		InternalError(c, fmt.Errorf("workspace not found: %w", err))
 		return

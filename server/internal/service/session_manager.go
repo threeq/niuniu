@@ -1,0 +1,228 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/niuniu-dev/niuniu/internal/event"
+	"github.com/niuniu-dev/niuniu/internal/store"
+)
+
+// StartTaskAutomation starts the Bot task lifecycle manager:
+//   - subscribes to agent_done/agent_failed events and writes the real outcome
+//     (task status, run finish state, output, error, tokens, cost) back to the
+//     owning Bot task and active BotRun;
+//   - periodically auto-starts queued Agent tasks created by Bot/automation
+//     sources so tasks created from the main conversation run without manual
+//     clicks. Manual UI tasks and Terminal tasks stay manual.
+//
+// Safe to call once per server; subsequent calls are no-ops.
+func (s *BotService) StartTaskAutomation(ctx context.Context, bus *event.Bus) {
+	s.taskAutoOnce.Do(func() {
+		go func() {
+			var ch chan event.OutputEvent
+			if bus != nil {
+				ch = bus.Subscribe()
+			}
+			// Restart recovery: reconcile persisted DAG state immediately so
+			// ready tasks and blocked dependents are resumed without waiting for
+			// the first ticker tick.
+			c0, cancel0 := context.WithTimeout(context.Background(), 30*time.Second)
+			if _, err := s.ReconcileBotTaskDAG(c0); err != nil {
+				slog.Warn("bot task manager: startup DAG reconcile failed", "error", err)
+			}
+			cancel0()
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					if ch != nil {
+						bus.Unsubscribe(ch)
+					}
+					return
+				case ev, ok := <-ch:
+					if !ok {
+						ch = nil
+						continue
+					}
+					if ev.Type != event.EventAgentDone && ev.Type != event.EventAgentFailed {
+						continue
+					}
+					c, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+					s.HandleTaskAgentOutcome(c, ev)
+					cancel()
+				case <-ticker.C:
+					c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					if _, err := s.AutoStartQueuedAgentTasks(c); err != nil {
+						slog.Warn("bot task manager: auto-start queued tasks failed", "error", err)
+					}
+					cancel()
+				}
+			}
+		}()
+	})
+}
+
+// AutoStartQueuedAgentTasks reconciles the Bot task DAG and starts up to the
+// concurrency limit of ready auto-start Agent tasks. It returns how many tasks
+// were started. Retained as the entry point for existing callers/tests; the
+// full DAG scheduler is ReconcileBotTaskDAG.
+func (s *BotService) AutoStartQueuedAgentTasks(ctx context.Context) (int, error) {
+	res, err := s.ReconcileBotTaskDAG(ctx)
+	if err != nil {
+		return res.Started, err
+	}
+	return res.Started, nil
+}
+
+// HandleTaskAgentOutcome writes an agent turn completion/failure back to the
+// Bot task + active BotRun owned by the event's workspace.
+func (s *BotService) HandleTaskAgentOutcome(ctx context.Context, ev event.OutputEvent) {
+	if ev.Type != event.EventAgentDone && ev.Type != event.EventAgentFailed {
+		return
+	}
+	// Server-synthesized turns (autohost / bot-context-update) are not task
+	// outcomes; ignoring them prevents spurious done/failed transitions or DAG
+	// advancement.
+	if ev.SystemTurn {
+		return
+	}
+	if ev.WorkspaceId <= 0 || s.q == nil {
+		return
+	}
+	wsRef := sql.NullInt64{Int64: ev.WorkspaceId, Valid: true}
+	task, err := s.q.GetSession(ctx, wsRef.Int64)
+	if err != nil || task.Kind != BotTaskTypeAgent {
+		return
+	}
+	// A stopped task must not be overwritten by a late agent outcome from the
+	// cancelled session.
+	if task.Status == BotTaskStatusCancelled {
+		return
+	}
+	previousStatus := task.Status
+	toolStatus, toolReported := taskResultReportedByTool(task)
+	status := BotTaskStatusDone
+	runStatus := BotRunStatusDone
+	errMsg := ""
+	if ev.Type == event.EventAgentFailed {
+		status = BotTaskStatusFailed
+		runStatus = BotRunStatusFailed
+		errMsg = strings.TrimSpace(ev.Content)
+		if errMsg == "" {
+			errMsg = "agent task failed"
+		}
+	}
+	output := strings.TrimSpace(ev.Content)
+	if len(output) > 4000 {
+		output = output[:4000]
+	}
+	alreadyReported := toolReported && toolStatus == status && previousStatus == status
+	if task.Status != BotTaskStatusArchived {
+		updated, uerr := s.q.UpdateSessionStatusIfActive(ctx, task.ID, status)
+		switch {
+		case uerr == nil:
+			task = updated
+			_ = s.q.TouchSessionActivity(ctx, task.ID)
+		case errors.Is(uerr, sql.ErrNoRows):
+			// The task was cancelled/archived between the read and the write.
+			if fresh, ferr := s.q.GetSession(ctx, task.ID); ferr == nil && fresh.Status == BotTaskStatusCancelled {
+				return
+			}
+		default:
+			slog.Warn("bot task manager: update task status failed", "task_id", task.ID, "error", uerr)
+		}
+	}
+
+	// Find the active run for this task (linked run first, then newest non-terminal).
+	var active *store.SessionRun
+	latestRun := latestSessionRunID(ctx, s.q, task.ID)
+	if latestRun.Valid {
+		if r, rerr := s.q.GetSessionRun(ctx, latestRun.Int64); rerr == nil && !IsTerminalBotRunStatus(r.Status) {
+			active = &r
+		}
+	}
+	if active == nil {
+		runs, rerr := s.q.ListSessionRunsByBotAndSession(ctx, store.ListSessionRunsByBotAndSessionParams{
+			BotID:     nullInt64Value(task.BotID),
+			SessionID: task.ID,
+		})
+		if rerr == nil {
+			for i := range runs {
+				if !IsTerminalBotRunStatus(runs[i].Status) {
+					active = &runs[i]
+					break
+				}
+			}
+		}
+	}
+	var outcomeRunID sql.NullInt64
+	if active != nil {
+		outcomeRunID = sql.NullInt64{Int64: active.ID, Valid: true}
+		if _, ferr := s.q.FinishActiveSessionRun(ctx, store.FinishActiveSessionRunParams{
+			Status:              runStatus,
+			OutputSummary:       output,
+			Error:               errMsg,
+			CostUsd:             ev.CostUsd,
+			InputTokens:         int64(ev.InputTokens),
+			OutputTokens:        int64(ev.OutputTokens),
+			CacheCreationTokens: int64(ev.CacheCreationTokens),
+			CacheReadTokens:     int64(ev.CacheReadTokens),
+			ID:                  active.ID,
+		}); ferr != nil && !errors.Is(ferr, sql.ErrNoRows) {
+			slog.Warn("bot task manager: finish run failed", "run_id", active.ID, "error", ferr)
+		}
+	} else if latestRun.Valid {
+		outcomeRunID = latestRun
+	}
+	if fresh, ferr := s.q.GetSession(ctx, task.ID); ferr == nil {
+		if fresh.Status == BotTaskStatusCancelled {
+			return
+		}
+		task = fresh
+	}
+	recordedOutcome := false
+	if !alreadyReported {
+		s.recordTaskStatusMessage(ctx, task, previousStatus, status, outcomeRunID.Int64)
+		recordedOutcome = s.recordTaskOutcomeResult(ctx, task, outcomeRunID, status, output, errMsg, eventTurnRef(ev))
+	}
+	alreadyReported = alreadyReported || (previousStatus == status && !recordedOutcome)
+	bot, berr := s.q.GetBot(ctx, task.BotID.Int64)
+	if !alreadyReported && s.notifier != nil && berr == nil {
+		owner := OwnerRef{Type: task.OwnerType, ID: task.OwnerID}
+		eventKind := "result_done"
+		if status == BotTaskStatusFailed {
+			eventKind = "result_failed"
+		}
+		if outcomeNotifier, ok := s.notifier.(botTaskOutcomeNotifier); ok {
+			outcomeNotifier.NotifyBotTaskOutcome(ctx, owner, bot, task, eventKind, ev.Content, eventTurnRef(ev))
+		} else {
+			s.notifier.NotifyBotTaskProgress(ctx, owner, bot, task, "status_changed")
+		}
+	}
+	if !alreadyReported && berr == nil {
+		// Non-IM tasks get the terminal result delivered into the main
+		// conversation as well (IM-origin tasks keep their existing #46 path
+		// through the notifier so the main conversation stays the only IM
+		// speaker).
+		if _, hasOrigin := taskIMOrigin(task); !hasOrigin {
+			summary := output
+			if strings.TrimSpace(summary) == "" && status == BotTaskStatusFailed {
+				summary = errMsg
+			}
+			if derr := s.deliverTaskResultToMain(ctx, OwnerRef{Type: task.OwnerType, ID: task.OwnerID}, bot, task, status, summary); derr != nil {
+				slog.Warn("bot task manager: deliver result to main failed", "task_id", task.ID, "error", derr)
+			}
+		}
+	}
+	if berr == nil {
+		// Terminal outcome may unblock (done / continue) or block (failed with
+		// on_failure=block) downstream DAG tasks.
+		s.reconcileTaskDependentsBestEffort(ctx, OwnerRef{Type: task.OwnerType, ID: task.OwnerID}, bot, task.ID)
+	}
+}

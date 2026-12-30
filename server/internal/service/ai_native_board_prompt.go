@@ -342,8 +342,8 @@ func renderAutohostSentinel(goalCondition string) string {
 // injectBoardMenu writes the issue's pruned board menu into the workspace's CLI
 // instruction file (best-effort: a missing path / write error is logged, never
 // fatal). The estimated token cost is logged as the §16 chain-budget seam.
-func (s *EpicExecutionService) injectBoardMenu(ctx context.Context, ws store.Workspace, issue store.Issue) {
-	if s.db == nil || ws.Path == "" || !ws.IssueID.Valid {
+func (s *EpicExecutionService) injectBoardMenu(ctx context.Context, ws store.Session, issue store.Issue) {
+	if s.db == nil || ws.Path == "" || !ws.ProjectID.Valid {
 		return
 	}
 	col, err := s.q.GetColumn(ctx, issue.ColumnID)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/niuniu-dev/niuniu/internal/api"
+	"github.com/niuniu-dev/niuniu/internal/event"
 	"github.com/niuniu-dev/niuniu/internal/service"
 	"github.com/niuniu-dev/niuniu/internal/store"
 	testutil "github.com/niuniu-dev/niuniu/internal/testing"
@@ -107,9 +108,9 @@ func TestBotAutomationE2E_CRUDTriggerRunsAndConstraints(t *testing.T) {
 	assert.Equal(t, "定时巡检", trigger.Task.Title)
 
 	// Task appears in the Bot task list.
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/tasks", "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/sessions", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var tasks []api.BotTaskResponse
+	var tasks []api.SessionResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &tasks))
 	require.Len(t, tasks, 1)
 	assert.Equal(t, trigger.Task.ID, tasks[0].ID)
@@ -123,8 +124,8 @@ func TestBotAutomationE2E_CRUDTriggerRunsAndConstraints(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &dup))
 	assert.True(t, dup.Deduplicated)
 	assert.Equal(t, trigger.Run.ID, dup.Run.ID)
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/tasks", "")
-	var tasksAfter []api.BotTaskResponse
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/sessions", "")
+	var tasksAfter []api.SessionResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &tasksAfter))
 	assert.Len(t, tasksAfter, 1)
 
@@ -149,17 +150,18 @@ func TestBotAutomationE2E_CRUDTriggerRunsAndConstraints(t *testing.T) {
 	assert.Equal(t, "BOT_AUTOMATION_RATE_LIMITED", errResp.Error.Code)
 	assert.Contains(t, w.Body.String(), "hint")
 
-	// Event trigger end-to-end: creating an issue in p1 fires the automation.
-	col, err := q.CreateColumn(ctx, store.CreateColumnParams{
-		ProjectID: p1.ID, Name: "Todo", Position: 0, LifecycleMapping: "created",
-	})
-	require.NoError(t, err)
-	// Raise the rate cap so the issue event can pass the hourly limit.
+	// Event trigger end-to-end: a project event in p1 fires the automation.
+	// Raise the rate cap so the event can pass the hourly limit.
 	w = botReq(t, h, http.MethodPatch, "/api/bots/"+itoa(bot.ID)+"/automations/"+itoa(auto.ID),
 		`{"action_spec":{"type":"create_task","task_type":"agent","title":"定时巡检","limits":{"max_concurrency":10}}}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodPost, "/api/columns/"+itoa(col.ID)+"/issues", `{"title":"触发事件的任务"}`)
-	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	srv.EventBus().Publish(event.OutputEvent{
+		Type: event.EventIssueCreated,
+		Automation: &event.AutomationEventData{
+			Kind: event.EventIssueCreated, OwnerType: p1.OwnerType, OwnerID: p1.OwnerID,
+			ProjectID: p1.ID, SourceRef: "created-1",
+		},
+	})
 	require.Eventually(t, func() bool {
 		req := botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/automations/"+itoa(auto.ID)+"/runs", "")
 		if req.Code != http.StatusOK {
@@ -192,9 +194,9 @@ func TestBotAutomationE2E_CRUDTriggerRunsAndConstraints(t *testing.T) {
 	errResp = decodeAutomationError(t, w.Body.Bytes())
 	assert.Equal(t, "BOT_AUTOMATION_NO_PROJECT", errResp.Error.Code)
 	assert.Contains(t, w.Body.String(), "hint")
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot2.ID)+"/tasks", "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot2.ID)+"/sessions", "")
 	require.Equal(t, http.StatusOK, w.Code)
-	var noTasks []api.BotTaskResponse
+	var noTasks []api.SessionResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &noTasks))
 	assert.Empty(t, noTasks)
 	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot2.ID)+"/automations/"+itoa(noProj.ID)+"/runs", "")
@@ -331,12 +333,13 @@ func TestBotAutomationE2E_DeadLetterListAndDiscard(t *testing.T) {
 	var auto api.BotAutomationResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &auto))
 
-	col, err := q.CreateColumn(ctx, store.CreateColumnParams{
-		ProjectID: p1.ID, Name: "Todo", Position: 0, LifecycleMapping: "created",
+	srv.EventBus().Publish(event.OutputEvent{
+		Type: event.EventIssueCreated,
+		Automation: &event.AutomationEventData{
+			Kind: event.EventIssueCreated, OwnerType: p1.OwnerType, OwnerID: p1.OwnerID,
+			ProjectID: p1.ID, SourceRef: "dead-1",
+		},
 	})
-	require.NoError(t, err)
-	w = botReq(t, h, http.MethodPost, "/api/columns/"+itoa(col.ID)+"/issues", `{"title":"触发死信"}`)
-	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 
 	var letters []api.BotAutomationDeadLetterResponse
 	require.Eventually(t, func() bool {

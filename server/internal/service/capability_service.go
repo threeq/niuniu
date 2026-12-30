@@ -115,7 +115,7 @@ func (s *CapabilityService) EnsureDataSourceByID(ctx context.Context, id, userID
 // providers (project_external_sources) — in the deterministic order
 // RenderCapabilityAgentBlock expects. Best-effort per source: one failing lookup
 // does not drop the rest.
-func (s *CapabilityService) ResolveForWorkspace(ctx context.Context, ws store.Workspace, userID int64, orgIDs []int64) ([]*CapabilityDoc, error) {
+func (s *CapabilityService) ResolveForWorkspace(ctx context.Context, ws store.Session, userID int64, orgIDs []int64) ([]*CapabilityDoc, error) {
 	var docs []*CapabilityDoc
 
 	if s.sources != nil {
@@ -130,7 +130,7 @@ func (s *CapabilityService) ResolveForWorkspace(ctx context.Context, ws store.Wo
 	}
 
 	if s.providers != nil && s.extSrc != nil {
-		pid, err := s.q.GetProjectIDForWorkspace(ctx, ws.ID)
+		pid, err := s.q.GetSessionProjectIDValue(ctx, ws.ID)
 		if err == nil && pid > 0 {
 			if bindings, berr := s.extSrc.List(ctx, pid); berr == nil {
 				seen := map[string]bool{}
@@ -167,7 +167,7 @@ func (s *CapabilityService) ResolveForWorkspace(ctx context.Context, ws store.Wo
 // live session user when known, else the creator, else the owner for a personal
 // workspace. Org-owned workspaces make the org's sources visible.
 func (s *CapabilityService) WorkspaceCapabilities(ctx context.Context, workspaceID int64) ([]*CapabilityDoc, error) {
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}

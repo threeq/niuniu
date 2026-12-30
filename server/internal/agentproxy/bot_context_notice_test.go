@@ -12,16 +12,16 @@ import (
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
 
-func newBotContextTestProxy(t *testing.T) (*AgentProxy, *store.Queries, store.Workspace, *stubBotContextResolver) {
+func newBotContextTestProxy(t *testing.T) (*AgentProxy, *store.Queries, store.Session, *stubBotContextResolver) {
 	t.Helper()
 	ctx := context.Background()
 	q := setupDispatchDB(t)
 	dir := t.TempDir()
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "bot-notice", Path: dir, Status: "created", OwnerType: "user", CliType: "claude",
+	ws, err := createTestSession(ctx, q, store.CreateSessionParams{
+		Title: "bot-notice", Path: dir, Status: "created", OwnerType: "user", CliType: "claude",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	resolver := &stubBotContextResolver{prompt: "## SOUL-core\n\nP0", digest: "d0"}
 	p := NewAgentProxy(q, nil)
@@ -51,7 +51,7 @@ func TestRefreshBotContext_NoticeMatrix(t *testing.T) {
 		if err != nil || !strings.Contains(string(data), "P1") {
 			t.Fatalf("instruction file not refreshed: %v %q", err, string(data))
 		}
-		items, _ := q.ListQueueItems(ctx, ws.ID)
+		items, _ := q.ListSessionSessionSessionQueueItems(ctx, ws.ID)
 		if len(items) != 0 {
 			t.Fatalf("no-session refresh must not queue notices: %+v", items)
 		}
@@ -100,7 +100,7 @@ func TestRefreshBotContext_NoticeMatrix(t *testing.T) {
 		if !strings.Contains(notice, "P2") || strings.Contains(notice, "P1") {
 			t.Fatalf("pending notice not coalesced to latest digest: %q", notice)
 		}
-		items, _ := q.ListQueueItems(ctx, ws.ID)
+		items, _ := q.ListSessionSessionSessionQueueItems(ctx, ws.ID)
 		if len(items) != 0 {
 			t.Fatalf("idle refresh must not queue notices: %+v", items)
 		}
@@ -142,9 +142,9 @@ func TestRefreshBotContext_NoticeMatrix(t *testing.T) {
 			} else if res.QueueID != firstID {
 				t.Fatalf("busy #%d: expected coalesced queueId %d, got %d", i, firstID, res.QueueID)
 			}
-			items, err := q.ListQueueItems(ctx, ws.ID)
+			items, err := q.ListSessionSessionSessionQueueItems(ctx, ws.ID)
 			if err != nil {
-				t.Fatalf("ListQueueItems: %v", err)
+				t.Fatalf("ListSessionSessionSessionQueueItems: %v", err)
 			}
 			if len(items) != 1 {
 				t.Fatalf("busy #%d: expected exactly 1 coalesced notice, got %d: %+v", i, len(items), items)
@@ -162,15 +162,15 @@ func TestRefreshBotContext_NoticeMatrix(t *testing.T) {
 		if res.Queued || res.Pending {
 			t.Fatalf("same digest while busy must not notify again: %+v", res)
 		}
-		items, _ := q.ListQueueItems(ctx, ws.ID)
+		items, _ := q.ListSessionSessionSessionQueueItems(ctx, ws.ID)
 		if len(items) != 1 {
 			t.Fatalf("same digest must keep one queued notice, got %d", len(items))
 		}
 
 		// The loop dequeued the notice (now processing it): a newer digest must
 		// create a fresh queue item instead of being dropped by stale tracking.
-		if _, err := q.DequeueMessage(ctx, ws.ID); err != nil {
-			t.Fatalf("DequeueMessage: %v", err)
+		if _, err := q.SessionDequeueMessage(ctx, ws.ID); err != nil {
+			t.Fatalf("SessionDequeueMessage: %v", err)
 		}
 		setResolverContext(resolver, "BUSY-4", "dbusy4")
 		res, err = p.RefreshBotContext(ctx, ws.ID)
@@ -180,7 +180,7 @@ func TestRefreshBotContext_NoticeMatrix(t *testing.T) {
 		if !res.Queued || res.QueueID <= 0 || res.QueueID == firstID {
 			t.Fatalf("expected fresh queue item after prior notice was dequeued: %+v (oldID=%d)", res, firstID)
 		}
-		items, _ = q.ListQueueItems(ctx, ws.ID)
+		items, _ = q.ListSessionSessionSessionQueueItems(ctx, ws.ID)
 		if len(items) != 1 || !strings.Contains(items[0].Content, "BUSY-4") {
 			t.Fatalf("fresh notice missing BUSY-4: %+v", items)
 		}
@@ -200,7 +200,7 @@ func TestRefreshBotContext_NoticeMatrix(t *testing.T) {
 		if res.Queued || res.Pending {
 			t.Fatalf("changed=true with same digest must not enqueue duplicate notice: %+v", res)
 		}
-		items, _ = q.ListQueueItems(ctx, ws.ID)
+		items, _ = q.ListSessionSessionSessionQueueItems(ctx, ws.ID)
 		if len(items) != 1 {
 			t.Fatalf("expected still one queued notice, got %d", len(items))
 		}
@@ -227,7 +227,7 @@ func TestRefreshBotContext_NoticeMatrix(t *testing.T) {
 		if !res.LiveSession || !res.Pending || res.Queued {
 			t.Fatalf("loop-ended refresh must hold pending notice, got %+v", res)
 		}
-		items, _ := q.ListQueueItems(ctx, ws.ID)
+		items, _ := q.ListSessionSessionSessionQueueItems(ctx, ws.ID)
 		if len(items) != 0 {
 			t.Fatalf("loop-ended refresh must not enqueue into dead queue: %+v", items)
 		}
@@ -282,9 +282,9 @@ func TestRefreshBotContext_NoticeMatrix(t *testing.T) {
 		if got := atomic.LoadInt32(&queuedCount); got != 1 {
 			t.Fatalf("exactly one concurrent refresh may report Queued, got %d", got)
 		}
-		items, err := q.ListQueueItems(ctx, ws.ID)
+		items, err := q.ListSessionSessionSessionQueueItems(ctx, ws.ID)
 		if err != nil {
-			t.Fatalf("ListQueueItems: %v", err)
+			t.Fatalf("ListSessionSessionSessionQueueItems: %v", err)
 		}
 		if len(items) != 1 || !strings.Contains(items[0].Content, "CONCURRENT") {
 			t.Fatalf("expected exactly one coalesced notice, got %d items: %+v", len(items), items)
@@ -331,16 +331,16 @@ func TestRefreshBotContext_BusyCoalesceRepeated(t *testing.T) {
 			} else if res.QueueID != wantID {
 				t.Fatalf("cycle %d write %d: queueId changed %d -> %d", cycle, write, wantID, res.QueueID)
 			}
-			items, err := q.ListQueueItems(ctx, ws.ID)
+			items, err := q.ListSessionSessionSessionQueueItems(ctx, ws.ID)
 			if err != nil {
-				t.Fatalf("ListQueueItems: %v", err)
+				t.Fatalf("ListSessionSessionSessionQueueItems: %v", err)
 			}
 			if len(items) != 1 || !strings.Contains(items[0].Content, label) {
 				t.Fatalf("cycle %d write %d: expected single latest notice, got %d items", cycle, write, len(items))
 			}
 		}
-		if _, err := q.DequeueMessage(ctx, ws.ID); err != nil {
-			t.Fatalf("cycle %d DequeueMessage: %v", cycle, err)
+		if _, err := q.SessionDequeueMessage(ctx, ws.ID); err != nil {
+			t.Fatalf("cycle %d SessionDequeueMessage: %v", cycle, err)
 		}
 	}
 }

@@ -3,10 +3,11 @@
 // credentials and data sources.
 //
 // Tool surface:
-//   request_credential_link — mint a one-time link the user opens to submit a
-//                             secret; the agent never sees the value
-//   credential_status       — ask whether a target already holds a credential
-//                             (boolean only, never the value)
+//
+//	request_credential_link — mint a one-time link the user opens to submit a
+//	                          secret; the agent never sees the value
+//	credential_status       — ask whether a target already holds a credential
+//	                          (boolean only, never the value)
 //
 // Both are project-scoped: the pid closure from main.go is captured at
 // registration time; no project_id argument is exposed to the agent.

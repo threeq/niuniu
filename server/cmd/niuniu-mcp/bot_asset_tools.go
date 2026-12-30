@@ -52,7 +52,7 @@ func registerBotAssetTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if base, ok := args["base_version"].(float64); ok && base > 0 {
 				payload["base_version"] = int64(base)
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/assets/modify", payload)
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/assets/modify", payload)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -73,7 +73,7 @@ func registerBotAssetTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if !ok || raw <= 0 {
 				return mcp.NewToolResultError("asset_id is required"), nil
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/assets/"+strconv.FormatInt(int64(raw), 10)+"/promote-automation", map[string]any{})
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/assets/"+strconv.FormatInt(int64(raw), 10)+"/promote-automation", map[string]any{})
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}

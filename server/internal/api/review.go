@@ -13,14 +13,14 @@ import (
 
 type ReviewHandler struct {
 	reviewSvc    *service.ReviewService
-	workspaceSvc *service.WorkspaceService
+	sessionSvc *service.SessionService
 	Authz        *service.Authz
 }
 
-func NewReviewHandler(reviewSvc *service.ReviewService, workspaceSvc *service.WorkspaceService) *ReviewHandler {
+func NewReviewHandler(reviewSvc *service.ReviewService, sessionSvc *service.SessionService) *ReviewHandler {
 	return &ReviewHandler{
 		reviewSvc:    reviewSvc,
-		workspaceSvc: workspaceSvc,
+		sessionSvc: sessionSvc,
 	}
 }
 
@@ -154,7 +154,7 @@ type CreateCommentRequest struct {
 	ContextLines string `json:"context_lines"`
 }
 
-// CreateComment creates a new comment for a workspace.
+// CreateSessionComment creates a new comment for a workspace.
 // @Summary      Create a comment
 // @Description  Create a new comment for a workspace
 // @Tags         Review
@@ -166,7 +166,7 @@ type CreateCommentRequest struct {
 // @Failure      400     {object}  Error
 // @Failure      500     {object}  Error
 // @Router       /workspaces/{id}/comments [post]
-func (h *ReviewHandler) CreateComment(c *gin.Context) {
+func (h *ReviewHandler) CreateSessionComment(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
 		BadRequest(c, "invalid workspace ID")
@@ -180,7 +180,7 @@ func (h *ReviewHandler) CreateComment(c *gin.Context) {
 		}
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -195,7 +195,7 @@ func (h *ReviewHandler) CreateComment(c *gin.Context) {
 		return
 	}
 
-	comment, err := h.reviewSvc.CreateComment(c.Request.Context(), workspaceID, service.CreateCommentInput{
+	comment, err := h.reviewSvc.CreateSessionComment(c.Request.Context(), workspaceID, service.CreateCommentInput{
 		Repo:         req.Repo,
 		FilePath:     req.FilePath,
 		LineNumber:   req.LineNumber,

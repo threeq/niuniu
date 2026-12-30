@@ -42,9 +42,9 @@ func runAgentDoneRaceCase(t *testing.T, cliType string) {
 	}
 
 	bot := env.createBot(cliType, providerID)
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
-	mainWS, err := env.q.GetWorkspace(ctx, mainID)
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
+	mainWS, err := env.q.GetSession(ctx, mainID)
 	require.NoError(t, err)
 
 	ch := env.subscribeEvents()
@@ -70,7 +70,7 @@ func runAgentDoneRaceCase(t *testing.T, cliType string) {
 			return r.Event == "prompt" && filepath.Clean(r.Cwd) == filepath.Clean(mainWS.Path) && strings.Contains(r.Text, marker)
 		})
 	}
-	items, err := env.q.ListQueueItems(ctx, mainID)
+	items, err := env.q.ListSessionSessionSessionQueueItems(ctx, mainID)
 	require.NoError(t, err)
 	assert.Empty(t, items, "no message may remain stranded in the queue after immediate sends")
 
@@ -116,7 +116,7 @@ func runAgentDoneRaceCase(t *testing.T, cliType string) {
 		}
 	}
 	assert.Equal(t, 1, updatePrompts, "multiple busy-window memory writes must coalesce into a single bot-context-update turn")
-	items, err = env.q.ListQueueItems(ctx, mainID)
+	items, err = env.q.ListSessionSessionSessionQueueItems(ctx, mainID)
 	require.NoError(t, err)
 	assert.Empty(t, items, "queue must be drained after the coalesced notice turn")
 }

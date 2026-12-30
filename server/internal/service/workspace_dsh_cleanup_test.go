@@ -24,7 +24,7 @@ func TestWorkspaceDeleteCleansDSHHome(t *testing.T) {
 	proj, err := svc.q.CreateProject(ctx, store.CreateProjectParams{Name: "dsh-p", OwnerType: "user", OwnerID: 1})
 	require.NoError(t, err)
 	create := func(name string) int64 {
-		res, err := svc.Create(ctx, CreateWorkspaceInput{
+		res, err := svc.Create(ctx, CreateSessionInput{
 			ProjectID: &proj.ID,
 			Name:      name,
 			OwnerType: "user",

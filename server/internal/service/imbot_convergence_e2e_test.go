@@ -133,7 +133,7 @@ func TestIMConvergence_ScenarioB_MultiAppMultiBotGroup(t *testing.T) {
 	e.imbot.HandleInbound(e.ctx, observeGroupEvent(chA.ID, "oc_group_x", "scenB-1", "u_owner", "Bot A 帮我看看", true))
 	calls := e.deliverer.snapshot()
 	require.Len(t, calls, beforeDeliver+1)
-	assert.Equal(t, botA.MainWorkspaceID.Int64, calls[len(calls)-1].WorkspaceID)
+	assert.Equal(t, botA.MainSessionID.Int64, calls[len(calls)-1].WorkspaceID)
 	assert.Equal(t, 0, convergenceTaskCount(t, e, e.owner1, botB.ID))
 
 	// @mention on connection B → only Bot B responds (observe respond mode task).
@@ -141,8 +141,8 @@ func TestIMConvergence_ScenarioB_MultiAppMultiBotGroup(t *testing.T) {
 	require.Equal(t, 1, convergenceTaskCount(t, e, e.owner1, botB.ID))
 	afterB := e.deliverer.snapshot()
 	require.Len(t, afterB, beforeDeliver+2)
-	assert.Equal(t, botA.MainWorkspaceID.Int64, afterB[beforeDeliver].WorkspaceID)
-	assert.NotEqual(t, botA.MainWorkspaceID.Int64, afterB[len(afterB)-1].WorkspaceID,
+	assert.Equal(t, botA.MainSessionID.Int64, afterB[beforeDeliver].WorkspaceID)
+	assert.NotEqual(t, botA.MainSessionID.Int64, afterB[len(afterB)-1].WorkspaceID,
 		"Bot B must not deliver to Bot A's main conversation")
 	// The addressed message is recorded as untrusted observation context.
 	msgs, err := e.svc.ListBotObserveMessages(e.ctx, e.owner1, botB.ID, service.BotObserveMessageFilter{ExternalChatID: "oc_group_x"})

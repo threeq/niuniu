@@ -11,12 +11,12 @@ import (
 	niutest "github.com/niuniu-dev/niuniu/internal/testing"
 )
 
-func newShareSvc(t *testing.T, env *niutest.IsolationEnv) (*service.WorkspaceShareService, *[]*time.Time) {
+func newShareSvc(t *testing.T, env *niutest.IsolationEnv) (*service.SessionShareService, *[]*time.Time) {
 	t.Helper()
 	q := store.Wrap(env.DB).Queries()
 	secret := []byte("test-secret-bytes-0123456789abcdef")
 	settings := service.NewServerSettingsService(store.Wrap(env.DB))
-	svc := service.NewWorkspaceShareService(q, settings, secret)
+	svc := service.NewSessionShareService(q, settings, secret)
 	// now 注入：测试通过推进这个指针控制时间。
 	now := time.Now().UTC()
 	times := []*time.Time{&now}

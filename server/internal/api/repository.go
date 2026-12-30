@@ -658,7 +658,7 @@ func (h *RepositoryHandler) CheckoutRemoteBranch(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"branch": local})
 }
 
-// ListWorktrees returns all worktrees
+// ListSessionSessionWorktrees returns all worktrees
 // @Summary      List worktrees
 // @Description  Get all worktrees for a repository
 // @Tags         Repositories
@@ -669,17 +669,17 @@ func (h *RepositoryHandler) CheckoutRemoteBranch(c *gin.Context) {
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
 // @Router       /repositories/{id}/worktrees [get]
-func (h *RepositoryHandler) ListWorktrees(c *gin.Context) {
-	worktrees, err := h.svc.ListWorktrees(c.Request.Context(), c.Param("id"))
+func (h *RepositoryHandler) ListSessionSessionWorktrees(c *gin.Context) {
+	worktrees, err := h.svc.ListSessionSessionWorktrees(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		slog.Warn("ListWorktrees failed", "id", c.Param("id"), "error", err)
+		slog.Warn("ListSessionSessionWorktrees failed", "id", c.Param("id"), "error", err)
 		NotFound(c, "REPOSITORY")
 		return
 	}
 	c.JSON(http.StatusOK, worktrees)
 }
 
-// CreateWorktree creates a new worktree
+// CreateSessionWorktree creates a new worktree
 // @Summary      Create worktree
 // @Description  Create a new worktree for the repository
 // @Tags         Repositories
@@ -692,7 +692,7 @@ func (h *RepositoryHandler) ListWorktrees(c *gin.Context) {
 // @Failure      404      {object}  Error
 // @Failure      500      {object}  Error
 // @Router       /repositories/{id}/worktrees [post]
-func (h *RepositoryHandler) CreateWorktree(c *gin.Context) {
+func (h *RepositoryHandler) CreateSessionWorktree(c *gin.Context) {
 	var req struct {
 		Path   string `json:"path" binding:"required"`
 		Branch string `json:"branch" binding:"required"`
@@ -701,7 +701,7 @@ func (h *RepositoryHandler) CreateWorktree(c *gin.Context) {
 		BadRequest(c, err.Error())
 		return
 	}
-	if err := h.svc.CreateWorktree(c.Request.Context(), c.Param("id"), req.Path, req.Branch); err != nil {
+	if err := h.svc.CreateSessionWorktree(c.Request.Context(), c.Param("id"), req.Path, req.Branch); err != nil {
 		InternalError(c, err)
 		return
 	}

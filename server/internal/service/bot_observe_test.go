@@ -175,7 +175,7 @@ func TestBotObserve_ReplyModeDeliversToMainWorkspace(t *testing.T) {
 	bot := e.newBot(t, e.owner1, "reply-bot", func(in *service.CreateBotInput) {
 		in.DefaultProjectID = int64Ptr(e.p1.ID)
 	})
-	require.True(t, bot.MainWorkspaceID.Valid)
+	require.True(t, bot.MainSessionID.Valid)
 	ch := e.newChannel(t, e.owner1, "reply-ch")
 	cfg := service.DefaultBotObserveConfig()
 	cfg.RespondMode = service.BotObserveRespondModeReply
@@ -186,7 +186,7 @@ func TestBotObserve_ReplyModeDeliversToMainWorkspace(t *testing.T) {
 	e.imbot.HandleInbound(e.ctx, observeGroupEvent(ch.ID, "oc_reply", "r1", "u_ok", "帮我看看这个", true))
 	calls := e.deliverer.snapshot()
 	require.Len(t, calls, 1)
-	assert.Equal(t, bot.MainWorkspaceID.Int64, calls[0].WorkspaceID)
+	assert.Equal(t, bot.MainSessionID.Int64, calls[0].WorkspaceID)
 	assert.Contains(t, calls[0].Content, "帮我看看这个")
 	tasks, err := e.svc.ListBotTasks(e.ctx, e.owner1, bot.ID, service.BotTaskListFilter{})
 	require.NoError(t, err)

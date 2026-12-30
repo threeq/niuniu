@@ -46,19 +46,18 @@ func TestSendCommentToAgentRoutesThroughProxy(t *testing.T) {
 	svc, q := setupReviewTest(t)
 	ctx := context.Background()
 
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name:      "ws",
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
+		Title:      "ws",
 		Path:      "/tmp/ws-path",
-		Status:    "active",
+		Status: "queued",
 		OwnerType: "user",
 		OwnerID:   1,
-		CliType:   "claude",
-	})
+		CliType:   "claude", ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	comment, err := svc.CreateComment(ctx, ws.ID, CreateCommentInput{
+	comment, err := svc.CreateSessionComment(ctx, ws.ID, CreateCommentInput{
 		Repo:     "niuniu",
 		FilePath: "a.go",
 		Content:  "please fix this",
@@ -87,7 +86,7 @@ func TestSendCommentToAgentRoutesThroughProxy(t *testing.T) {
 		t.Errorf("delivered body missing comment/location: %q", fp.deliverBody)
 	}
 
-	got, err := q.GetComment(ctx, comment.ID)
+	got, err := q.GetSessionComment(ctx, comment.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,9 +207,8 @@ func TestGetDiff(t *testing.T) {
 	workspaceDiffCache.InvalidateAll()
 
 	mkWorkspace := func(ownerID int64) int64 {
-		ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-			Name: "ws", Path: t.TempDir(), Status: "created", OwnerType: "user", OwnerID: ownerID,
-		})
+		ws, err := q.CreateSession(ctx, store.CreateSessionParams{
+			Title: "ws", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: ownerID, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -227,8 +225,8 @@ func TestGetDiff(t *testing.T) {
 		return r
 	}
 	mkWorktree := func(wsID, repoID int64, dir string) {
-		if _, err := q.CreateWorktree(ctx, store.CreateWorktreeParams{
-			WorkspaceID: wsID, RepositoryID: repoID, WorktreePath: dir, Branch: "main", BaseBranch: "main",
+		if _, err := q.CreateSessionWorktree(ctx, store.CreateSessionWorktreeParams{
+			SessionID: wsID, RepositoryID: repoID, WorktreePath: dir, Branch: "main", BaseBranch: "main",
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -328,11 +326,11 @@ func TestGetRepoDiff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{Name: "ws", Path: t.TempDir(), Status: "created", OwnerType: "user", OwnerID: 1})
+		ws, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "ws", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := q.CreateWorktree(ctx, store.CreateWorktreeParams{WorkspaceID: ws.ID, RepositoryID: repo.ID, WorktreePath: dir, Branch: "main", BaseBranch: "main"}); err != nil {
+		if _, err := q.CreateSessionWorktree(ctx, store.CreateSessionWorktreeParams{SessionID: ws.ID, RepositoryID: repo.ID, WorktreePath: dir, Branch: "main", BaseBranch: "main"}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -362,12 +360,12 @@ func TestGetRepoDiff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{Name: "ws", Path: t.TempDir(), Status: "created", OwnerType: "user", OwnerID: 1})
+		ws, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "ws", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
 		if err != nil {
 			t.Fatal(err)
 		}
 		// Worktree row references a dangling id, so there is no (ws, repo.ID) row.
-		if _, err := q.CreateWorktree(ctx, store.CreateWorktreeParams{WorkspaceID: ws.ID, RepositoryID: 888888, WorktreePath: dir, Branch: "main", BaseBranch: "main"}); err != nil {
+		if _, err := q.CreateSessionWorktree(ctx, store.CreateSessionWorktreeParams{SessionID: ws.ID, RepositoryID: 888888, WorktreePath: dir, Branch: "main", BaseBranch: "main"}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -408,22 +406,22 @@ func TestDiffPathsAgreeOnStructure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolvedWS, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{Name: "resolved", Path: t.TempDir(), Status: "created", OwnerType: "user", OwnerID: 1})
+	resolvedWS, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "resolved", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.CreateWorktree(ctx, store.CreateWorktreeParams{
-		WorkspaceID: resolvedWS.ID, RepositoryID: repo.ID, WorktreePath: resolvedDir, Branch: "main", BaseBranch: "main",
+	if _, err := q.CreateSessionWorktree(ctx, store.CreateSessionWorktreeParams{
+		SessionID: resolvedWS.ID, RepositoryID: repo.ID, WorktreePath: resolvedDir, Branch: "main", BaseBranch: "main",
 	}); err != nil {
 		t.Fatal(err)
 	}
 	// Owner 2 has no registered repo for its worktree, so its group is unresolved.
-	orphanWS, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{Name: "orphan", Path: t.TempDir(), Status: "created", OwnerType: "user", OwnerID: 2})
+	orphanWS, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "orphan", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 2, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := q.CreateWorktree(ctx, store.CreateWorktreeParams{
-		WorkspaceID: orphanWS.ID, RepositoryID: 777777, WorktreePath: orphanDir, Branch: "main", BaseBranch: "main",
+	if _, err := q.CreateSessionWorktree(ctx, store.CreateSessionWorktreeParams{
+		SessionID: orphanWS.ID, RepositoryID: 777777, WorktreePath: orphanDir, Branch: "main", BaseBranch: "main",
 	}); err != nil {
 		t.Fatal(err)
 	}

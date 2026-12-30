@@ -344,7 +344,7 @@ func (s *HarnessService) RunForWorkspace(ctx context.Context, workspaceID int64,
 	}
 
 	// Resolve workspace.path so command-* specs run in the user's checkout.
-	wsRow, _ := s.q.GetWorkspace(ctx, workspaceID)
+	wsRow, _ := s.q.GetSession(ctx, workspaceID)
 
 	results := s.checkRunner.RunAll(ctx, filtered, harness.CheckOpts{
 		Phase:         triggerOn,

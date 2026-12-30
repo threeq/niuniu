@@ -31,15 +31,15 @@ func setupBotManagementTest(t *testing.T) (*gin.Engine, *sql.DB, *store.Queries,
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	token := mintMCPToken(t, db, *bot.MainWorkspaceID)
+	require.NotNil(t, bot.MainSessionID)
+	token := mintMCPToken(t, db, *bot.MainSessionID)
 	return h, db, q, project.ID, bot, token
 }
 
 func TestBotManagementMCP_AutomationLifecycle(t *testing.T) {
 	h, _, _, projectID, bot, token := setupBotManagementTest(t)
-	mainID := *bot.MainWorkspaceID
-	base := "/mcp/workspaces/" + itoa(mainID) + "/bot/automations"
+	mainID := *bot.MainSessionID
+	base := "/mcp/sessions/" + itoa(mainID) + "/bot/automations"
 
 	createBody := `{"name":"每日巡检","project_id":` + itoa(projectID) + `,` +
 		`"schedule_spec":{"type":"daily","time":"09:00"},` +
@@ -115,8 +115,8 @@ func TestBotManagementMCP_AutomationLifecycle(t *testing.T) {
 
 func TestBotManagementMCP_SkillAndConnectorLifecycle(t *testing.T) {
 	h, _, _, _, bot, token := setupBotManagementTest(t)
-	mainID := *bot.MainWorkspaceID
-	skillBase := "/mcp/workspaces/" + itoa(mainID) + "/bot/skills"
+	mainID := *bot.MainSessionID
+	skillBase := "/mcp/sessions/" + itoa(mainID) + "/bot/skills"
 
 	// Skill create/get/list/validate/disable/enable/update/versions/rollback.
 	w := mcpBotReq(t, h, http.MethodPost, skillBase, token,
@@ -159,7 +159,7 @@ func TestBotManagementMCP_SkillAndConnectorLifecycle(t *testing.T) {
 	require.GreaterOrEqual(t, len(versions), 2)
 
 	// Connector create/get/update/disable/enable/delete.
-	connBase := "/mcp/workspaces/" + itoa(mainID) + "/bot/connectors"
+	connBase := "/mcp/sessions/" + itoa(mainID) + "/bot/connectors"
 	w = mcpBotReq(t, h, http.MethodPost, connBase, token,
 		`{"kind":"mcp","key":"demo-mcp","name":"Demo MCP","target_ref":"mcp.server.demo","allowed_operations":["read"],"approval_mode":"sensitive"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
@@ -187,8 +187,8 @@ func TestBotManagementMCP_SkillAndConnectorLifecycle(t *testing.T) {
 
 func TestBotManagementMCP_MemoryLifecycle(t *testing.T) {
 	h, _, _, _, bot, token := setupBotManagementTest(t)
-	mainID := *bot.MainWorkspaceID
-	base := "/mcp/workspaces/" + itoa(mainID) + "/bot"
+	mainID := *bot.MainSessionID
+	base := "/mcp/sessions/" + itoa(mainID) + "/bot"
 
 	// Seed a memory through the Bot API (the Bot memory write pipeline owns creation).
 	w := botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/memories",
@@ -242,8 +242,8 @@ func TestBotManagementMCP_MemoryLifecycle(t *testing.T) {
 
 func TestBotManagementMCP_ExternalContentRequiresApproval(t *testing.T) {
 	h, _, q, projectID, bot, token := setupBotManagementTest(t)
-	mainID := *bot.MainWorkspaceID
-	base := "/mcp/workspaces/" + itoa(mainID) + "/bot/automations"
+	mainID := *bot.MainSessionID
+	base := "/mcp/sessions/" + itoa(mainID) + "/bot/automations"
 	t.Cleanup(func() { service.ClearWorkspaceInputSource(mainID) })
 
 	// Simulate external content (IM) delivered into the main conversation. Even
@@ -301,7 +301,7 @@ func TestBotManagementMCP_MainWorkspaceOnlyAndAuthz(t *testing.T) {
 	ctx := context.Background()
 
 	// Create a formal task via MCP so we get a task workspace token.
-	w := mcpBotReq(t, h, http.MethodPost, "/mcp/workspaces/"+itoa(*bot.MainWorkspaceID)+"/bot/tasks", token,
+	w := mcpBotReq(t, h, http.MethodPost, "/mcp/sessions/"+itoa(*bot.MainSessionID)+"/bot/tasks", token,
 		`{"title":"子任务","task_type":"agent","project_id":`+itoa(projectID)+`}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var task api.BotTaskResponse
@@ -310,14 +310,14 @@ func TestBotManagementMCP_MainWorkspaceOnlyAndAuthz(t *testing.T) {
 	taskToken := mintMCPToken(t, db, *task.WorkspaceID)
 
 	// Task workspaces cannot perform Bot management actions.
-	w = mcpBotReq(t, h, http.MethodGet, "/mcp/workspaces/"+itoa(*task.WorkspaceID)+"/bot/automations", taskToken, "")
+	w = mcpBotReq(t, h, http.MethodGet, "/mcp/sessions/"+itoa(*task.WorkspaceID)+"/bot/automations", taskToken, "")
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.Equal(t, "BOT_MANAGEMENT_MAIN_CHAT_ONLY", decodeErrorCode(t, w))
 
 	// A token for an unrelated workspace cannot target the main workspace.
-	other, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{Name: "other", Path: "/tmp/other", Status: "created", OwnerType: "user", OwnerID: 0})
+	other, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "other", Path: "/tmp/other", Status: "queued", OwnerType: "user", OwnerID: 0, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	require.NoError(t, err)
 	otherToken := mintMCPToken(t, db, other.ID)
-	w = mcpBotReq(t, h, http.MethodGet, "/mcp/workspaces/"+itoa(*bot.MainWorkspaceID)+"/bot/skills", otherToken, "")
+	w = mcpBotReq(t, h, http.MethodGet, "/mcp/sessions/"+itoa(*bot.MainSessionID)+"/bot/skills", otherToken, "")
 	assert.Equal(t, http.StatusForbidden, w.Code)
 }

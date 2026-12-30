@@ -21,12 +21,12 @@ func TestParseCreatorParam(t *testing.T) {
 	}
 
 	cases := []struct {
-		name        string
-		q           string
-		callerID    int64
-		wantNil     bool
-		wantValue   int64
-		wantErr     bool
+		name      string
+		q         string
+		callerID  int64
+		wantNil   bool
+		wantValue int64
+		wantErr   bool
 	}{
 		{"empty returns nil", "", 7, true, 0, false},
 		{"me returns caller", "created_by=me", 7, false, 7, false},

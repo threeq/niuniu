@@ -6,6 +6,7 @@ package api_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -49,11 +50,10 @@ func setupCredOnboardingAPI(t *testing.T) (r *gin.Engine, tok1 string, proj1 int
 	svc := service.NewCredentialOnboardingService(q, ext, ds)
 	handler := api.NewCredentialOnboardingHandler(svc, authz)
 
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "ws1", Path: "/tmp/ws1", Status: "created", OwnerType: "user", OwnerID: 1,
-	})
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
+		Title: "ws1", Path: "/tmp/ws1", Status: "queued", OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	require.NoError(t, err)
-	mustExec(t, db, `UPDATE workspaces SET current_session_user_id=1 WHERE id=?`, ws.ID)
+	mustExec(t, db, `UPDATE sessions SET current_session_user_id=1 WHERE id=?`, ws.ID)
 
 	r = gin.New()
 	// Public, token-authenticated surface (mounted outside the api group).

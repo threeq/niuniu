@@ -107,15 +107,15 @@ func TestMFAEnrollRunGate(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	blocked := gin.New()
 	blocked.Use(MFAEnrollRunGate(func(*gin.Context) bool { return true }))
-	blocked.GET("/ws/workspaces/1/terminal", func(c *gin.Context) { c.Status(http.StatusOK) })
-	if got := do(blocked, "GET", "/ws/workspaces/1/terminal"); got != http.StatusForbidden {
+	blocked.GET("/ws/sessions/1/terminal", func(c *gin.Context) { c.Status(http.StatusOK) })
+	if got := do(blocked, "GET", "/ws/sessions/1/terminal"); got != http.StatusForbidden {
 		t.Fatalf("run gate must block WS handshake while enrollment is owed, got %d", got)
 	}
 
 	allowed := gin.New()
 	allowed.Use(MFAEnrollRunGate(func(*gin.Context) bool { return false }))
-	allowed.GET("/ws/workspaces/1/terminal", func(c *gin.Context) { c.Status(http.StatusOK) })
-	if got := do(allowed, "GET", "/ws/workspaces/1/terminal"); got != http.StatusOK {
+	allowed.GET("/ws/sessions/1/terminal", func(c *gin.Context) { c.Status(http.StatusOK) })
+	if got := do(allowed, "GET", "/ws/sessions/1/terminal"); got != http.StatusOK {
 		t.Fatalf("run gate must allow WS handshake once enrolled, got %d", got)
 	}
 }

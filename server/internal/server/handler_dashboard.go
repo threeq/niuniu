@@ -37,7 +37,7 @@ func (s *Server) mcpDashboardContext(c *gin.Context) (userID, wsID int64, ownerT
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "no workspace context", "code": "UNAUTHORIZED"})
 		return
 	}
-	ws, err := s.queries.GetWorkspace(c.Request.Context(), wsID)
+	ws, err := s.queries.GetSession(c.Request.Context(), wsID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "workspace lookup: " + err.Error(), "code": "internal"})
 		return
@@ -88,7 +88,7 @@ func (s *Server) dashboardPin(c *gin.Context) {
 		ref = strconv.FormatInt(req.SourceID, 10)
 	}
 	if ref != "" {
-		ws, werr := s.queries.GetWorkspace(c.Request.Context(), wsID)
+		ws, werr := s.queries.GetSession(c.Request.Context(), wsID)
 		if werr != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "workspace lookup: " + werr.Error(), "code": "internal"})
 			return

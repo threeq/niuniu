@@ -42,7 +42,7 @@ func TestBotService_StartBotTaskLaunchesAgentAndTracksRun(t *testing.T) {
 		Metadata: `{"description":"先读 README","instructions":"只读检查并总结"}`,
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
+	require.True(t, task.ID != 0)
 
 	startedTask, run, err := e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, task.ID)
 	require.NoError(t, err)
@@ -50,7 +50,7 @@ func TestBotService_StartBotTaskLaunchesAgentAndTracksRun(t *testing.T) {
 	assert.Equal(t, service.BotRunStatusRunning, run.Status)
 	assert.True(t, run.StartedAt.Valid)
 	require.Len(t, deliverer.calls, 1)
-	assert.Equal(t, task.WorkspaceID.Int64, deliverer.calls[0].workspaceID)
+	assert.Equal(t, task.ID, deliverer.calls[0].workspaceID)
 	assert.Contains(t, deliverer.calls[0].content, "实现功能 A")
 	assert.Contains(t, deliverer.calls[0].content, "只读检查并总结")
 	assert.True(t, strings.Contains(deliverer.calls[0].content, "任务 #"))
@@ -58,8 +58,10 @@ func TestBotService_StartBotTaskLaunchesAgentAndTracksRun(t *testing.T) {
 	stored, err := e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, task.ID)
 	require.NoError(t, err)
 	assert.Equal(t, service.BotTaskStatusRunning, stored.Status)
-	require.True(t, stored.BotRunID.Valid)
-	assert.Equal(t, run.ID, stored.BotRunID.Int64)
+	runs, err := e.q.ListSessionRunsBySession(e.ctx, task.ID)
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	assert.Equal(t, run.ID, runs[0].ID)
 
 	_, _, err = e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, task.ID)
 	assert.ErrorIs(t, err, service.ErrBotTaskAlreadyRunning)

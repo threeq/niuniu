@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -30,24 +31,19 @@ func TestBotTaskWorkspaceProjectID_API(t *testing.T) {
 	proj, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "p", OwnerType: "user", OwnerID: 1})
 	require.NoError(t, err)
 
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "bot-task", Path: t.TempDir(), Status: "created", OwnerType: "user", OwnerID: 1, CliType: "claude",
-	})
-	require.NoError(t, err)
-	unboundWS, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "bot-main", Path: t.TempDir(), Status: "created", OwnerType: "user", OwnerID: 1, CliType: "claude",
-	})
-	require.NoError(t, err)
 	var botID int64
 	require.NoError(t, db.QueryRowContext(ctx,
 		`INSERT INTO bots (owner_type, owner_id, name) VALUES ('user', 1, 'b') RETURNING id`).Scan(&botID))
-	_, err = db.ExecContext(ctx,
-		`INSERT INTO bot_tasks (bot_id, owner_type, owner_id, project_id, workspace_id, task_type, title, status, source)
-		 VALUES (?, 'user', 1, ?, ?, 'agent', 't', 'queued', 'user')`, botID, proj.ID, ws.ID)
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
+		BotID:     sql.NullInt64{Int64: botID, Valid: true},
+		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
+		Kind:      "agent", Title: "bot-task", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 1, CliType: "claude",
+	})
 	require.NoError(t, err)
-	_, err = db.ExecContext(ctx,
-		`INSERT INTO bot_tasks (bot_id, owner_type, owner_id, project_id, workspace_id, task_type, title, status, source)
-		 VALUES (?, 'user', 1, NULL, ?, 'terminal', 't', 'queued', 'user')`, botID, unboundWS.ID)
+	unboundWS, err := q.CreateSession(ctx, store.CreateSessionParams{
+		BotID: sql.NullInt64{Int64: botID, Valid: true},
+		Kind:  "terminal", Title: "bot-main", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 1, CliType: "claude",
+	})
 	require.NoError(t, err)
 
 	// Project-bound KB + unbound KB owned by the workspace owner.
@@ -77,8 +73,8 @@ func TestBotTaskWorkspaceProjectID_API(t *testing.T) {
 	g := r.Group("/mcp")
 	g.Use(api.LocalhostOnly())
 	g.Use(api.MCPTokenAuth(mcpSess, store.New(db)))
-	g.GET("/workspaces/:id/project-id", memHandler.GetWorkspaceProjectID)
-	g.GET("/workspaces/:id/kb/list", kbHandler.MCPList)
+	g.GET("/sessions/:id/project-id", memHandler.GetWorkspaceProjectID)
+	g.GET("/sessions/:id/kb/list", kbHandler.MCPList)
 
 	get := func(path, token string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -92,7 +88,7 @@ func TestBotTaskWorkspaceProjectID_API(t *testing.T) {
 	wsID := strconv.FormatInt(ws.ID, 10)
 	token := mintMCPToken(t, db, ws.ID)
 
-	w := get("/mcp/workspaces/"+wsID+"/project-id", token)
+	w := get("/mcp/sessions/"+wsID+"/project-id", token)
 	require.Equal(t, http.StatusOK, w.Code, "body=%s", w.Body.String())
 	var pidResp struct {
 		Data struct {
@@ -104,7 +100,7 @@ func TestBotTaskWorkspaceProjectID_API(t *testing.T) {
 	require.NotNil(t, pidResp.Data.ProjectID)
 	require.Equal(t, proj.ID, *pidResp.Data.ProjectID)
 
-	w = get("/mcp/workspaces/"+wsID+"/kb/list", token)
+	w = get("/mcp/sessions/"+wsID+"/kb/list", token)
 	require.Equal(t, http.StatusOK, w.Code, "body=%s", w.Body.String())
 	var kbs []struct {
 		ID   int64  `json:"id"`
@@ -116,7 +112,7 @@ func TestBotTaskWorkspaceProjectID_API(t *testing.T) {
 	require.Equal(t, "bound-kb", kbs[0].Name)
 
 	// Unbound Bot workspace keeps project_id=null + Bot memory hint.
-	unboundPath := "/mcp/workspaces/" + strconv.FormatInt(unboundWS.ID, 10) + "/project-id"
+	unboundPath := "/mcp/sessions/" + strconv.FormatInt(unboundWS.ID, 10) + "/project-id"
 	w = get(unboundPath, mintMCPToken(t, db, unboundWS.ID))
 	require.Equal(t, http.StatusOK, w.Code, "body=%s", w.Body.String())
 	var unboundResp struct {

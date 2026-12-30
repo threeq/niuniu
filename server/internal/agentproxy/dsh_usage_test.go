@@ -150,8 +150,8 @@ func TestApplyDSHUsageRecords(t *testing.T) {
 
 	s.applyDSHEvents(ctx, nil, usage)
 
-	rows, err := s.q.ListWorkspaceTokenHourly(ctx, store.ListWorkspaceTokenHourlyParams{
-		WorkspaceID:  s.workspaceID,
+	rows, err := s.q.ListSessionSessionTokenHourly(ctx, store.ListSessionSessionTokenHourlyParams{
+		SessionID:  s.workspaceID,
 		BucketHour:   at.Add(-time.Hour),
 		BucketHour_2: at.Add(time.Hour),
 	})
@@ -235,7 +235,7 @@ func TestDSHMissingBridgeMarksEstimated(t *testing.T) {
 
 	var estimated, interactions int64
 	err := s.db.QueryRowContext(context.Background(),
-		`SELECT estimated, interaction_count FROM model_usage_hourly WHERE workspace_id = ? AND agent_cli = 'dsh'`,
+		`SELECT estimated, interaction_count FROM model_usage_hourly WHERE session_id = ? AND agent_cli = 'dsh'`,
 		s.workspaceID).Scan(&estimated, &interactions)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, estimated)

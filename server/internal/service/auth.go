@@ -347,7 +347,7 @@ func (s *AuthService) userOwnedResource(ctx context.Context, userID int64) (stri
 	// harness_specs is intentionally absent: it is a single global library, not
 	// an owner-scoped resource, so it never blocks user deletion.
 	tables := []string{
-		"projects", "repositories", "workspaces",
+		"projects", "repositories", "sessions",
 		"env_presets", "quick_actions",
 		"agents",
 	}

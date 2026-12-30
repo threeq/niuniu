@@ -46,7 +46,7 @@ func TestBotMemoryLayersService_SnapshotAllLayers(t *testing.T) {
 		in.DefaultProjectID = int64Ptr(env.p1.ID)
 		in.ProjectIDs = []int64{env.p1.ID}
 	})
-	mainWS, err := env.q.GetWorkspace(env.ctx, bot.MainWorkspaceID.Int64)
+	mainWS, err := env.q.GetSession(env.ctx, bot.MainSessionID.Int64)
 	require.NoError(t, err)
 
 	task, err := env.svc.CreateBotTask(env.ctx, service.CreateBotTaskInput{
@@ -55,17 +55,17 @@ func TestBotMemoryLayersService_SnapshotAllLayers(t *testing.T) {
 		Metadata: `{"description":"让侧边栏显示所有记忆层次"}`,
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
-	taskWS, err := env.q.GetWorkspace(env.ctx, task.WorkspaceID.Int64)
+	require.True(t, task.ID != 0)
+	taskWS, err := env.q.GetSession(env.ctx, task.ID)
 	require.NoError(t, err)
 
-	run, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	run, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: bot.ID, TaskID: &task.ID,
 		TriggerType: service.BotTriggerBot, TriggerRef: "task:test",
 		InputSummary: "执行统一记忆面板任务",
 	})
 	require.NoError(t, err)
-	run, err = env.q.StartBotRun(env.ctx, run.ID)
+	run, err = env.q.StartSessionRun(env.ctx, run.ID)
 	require.NoError(t, err)
 
 	// 1. Four-scope bot memories + core.
@@ -122,8 +122,8 @@ func TestBotMemoryLayersService_SnapshotAllLayers(t *testing.T) {
 		"---\nname: Claude Topic\ndescription: CLAUDE-OTHER-ENGINE\n---\n\nClaude body\n")
 
 	// 6. DB session state, chat messages and workspace tasks.
-	require.NoError(t, env.q.UpsertSessionState(env.ctx, store.UpsertSessionStateParams{
-		WorkspaceID: taskWS.ID, SessionID: "sess-1", RepoStates: "{}", LastUserMsg: "继续实现",
+	require.NoError(t, env.q.UpsertSessionAgentState(env.ctx, store.UpsertSessionAgentStateParams{
+		SessionID: taskWS.ID, AgentSessionID: "sess-1", RepoStates: "{}", LastUserMsg: "继续实现",
 	}))
 	_, err = env.db.Exec(`INSERT INTO session_messages (id, session_id, role, content, message_id, event_type) VALUES (?,?,?,?,?,?)`,
 		"msg-1", taskWS.ID, "user", "DB-MESSAGE-CONTENT", "m1", "text")
@@ -266,8 +266,8 @@ func TestBotMemoryLayersService_ResetSessionAndNativeWithAudit(t *testing.T) {
 		TaskType: service.BotTaskTypeAgent, Title: "清理测试任务",
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
-	ws, err := env.q.GetWorkspace(env.ctx, task.WorkspaceID.Int64)
+	require.True(t, task.ID != 0)
+	ws, err := env.q.GetSession(env.ctx, task.ID)
 	require.NoError(t, err)
 	stateDir := testAgentStateDir(t, home, ws.Path)
 	testWriteFile(t, filepath.Join(stateDir, "session-state.json"), `{"goal":"x","key_decisions":[],"open_items":[],"compactions":1}`)
@@ -292,8 +292,8 @@ func TestBotMemoryLayersService_ResetSessionAndNativeWithAudit(t *testing.T) {
 	assert.Equal(t, service.BotAuditOutcomeDenied, events[0].Outcome)
 
 	// Confirmed session reset removes files and DB rows.
-	require.NoError(t, env.q.UpsertSessionState(env.ctx, store.UpsertSessionStateParams{
-		WorkspaceID: ws.ID, SessionID: "s1", RepoStates: "{}", LastUserMsg: "hello",
+	require.NoError(t, env.q.UpsertSessionAgentState(env.ctx, store.UpsertSessionAgentStateParams{
+		SessionID: ws.ID, AgentSessionID: "s1", RepoStates: "{}", LastUserMsg: "hello",
 	}))
 	_, err = env.db.Exec(`INSERT INTO session_messages (id, session_id, role, content, message_id, event_type) VALUES (?,?,?,?,?,?)`,
 		"m-reset", ws.ID, "user", "hello", "m1", "text")
@@ -311,7 +311,7 @@ func TestBotMemoryLayersService_ResetSessionAndNativeWithAudit(t *testing.T) {
 	assert.True(t, os.IsNotExist(statErr))
 	_, statErr = os.Stat(filepath.Join(stateDir, "history"))
 	assert.True(t, os.IsNotExist(statErr))
-	remaining, err := env.q.CountAgentMessages(env.ctx, ws.ID)
+	remaining, err := env.q.CountSessionMessages(env.ctx, ws.ID)
 	require.NoError(t, err)
 	assert.Zero(t, remaining)
 

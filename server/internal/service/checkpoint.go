@@ -23,7 +23,7 @@ import (
 // known-good baseline instead of a whole-column rollback.
 //
 // The git objects/refs live in each repo worktree (see internal/git/checkpoint.go);
-// this service owns the issue_checkpoints metadata table (migrate-only, raw SQL —
+// this service owns the session_checkpoints metadata table (migrate-only, raw SQL —
 // see store/migrate.go migrateIssueCheckpoints) that indexes them for querying.
 type CheckpointService struct {
 	db *store.DB
@@ -118,7 +118,7 @@ func (s *CheckpointService) Snapshot(ctx context.Context, issueID, workspaceID i
 
 	var repos []CheckpointRepo
 	for _, t := range targets {
-		requested := s.lastCommitForRepo(ctx, issueID, t.repositoryID)
+		requested := s.lastCommitForRepo(ctx, workspaceID, t.repositoryID)
 		ref := git.CheckpointRef(wsStr, issueStr, step)
 		commit, actualParent, err := git.WriteCheckpoint(t.worktreePath, ref, requested, msg)
 		if err != nil {
@@ -129,7 +129,7 @@ func (s *CheckpointService) Snapshot(ctx context.Context, issueID, workspaceID i
 		// Persist the parent the commit was ACTUALLY built on (WriteCheckpoint falls
 		// back to HEAD/parentless when the requested parent does not resolve), so the
 		// stored metadata never diverges from the commit object.
-		id, err := s.insertRow(ctx, issueID, workspaceID, t, step, kind, gateStatus, label, ref, commit, actualParent)
+		id, err := s.insertRow(ctx, workspaceID, t, step, kind, gateStatus, label, ref, commit, actualParent)
 		if err != nil {
 			slog.Warn("checkpoint: persist row failed", "issueID", issueID, "repo", t.repoName, "error", err)
 			continue
@@ -163,9 +163,9 @@ func (s *CheckpointService) ReviewUnchangedSinceConfirmed(ctx context.Context, w
 		return false
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT worktree_path, commit_hash FROM issue_checkpoints
-		WHERE workspace_id = ? AND kind = ? AND step = (
-			SELECT MAX(step) FROM issue_checkpoints WHERE workspace_id = ? AND kind = ?
+		SELECT worktree_path, commit_hash FROM session_checkpoints
+		WHERE session_id = ? AND kind = ? AND step = (
+			SELECT MAX(step) FROM session_checkpoints WHERE session_id = ? AND kind = ?
 		)`, workspaceID, CheckpointKindEpicReviewConfirm, workspaceID, CheckpointKindEpicReviewConfirm)
 	if err != nil {
 		slog.Warn("checkpoint: review-confirm lookup failed", "workspaceID", workspaceID, "error", err)
@@ -206,7 +206,7 @@ func (s *CheckpointService) ReviewUnchangedSinceConfirmed(ctx context.Context, w
 // Timeline returns the workspace's checkpoint steps in ascending order, each
 // grouping its per-repo snapshots. Workspace-keyed: workspaces may exist without
 // a linked issue (their rows carry a NULL issue_id), and rows for issueful
-// workspaces carry workspace_id regardless.
+// workspaces carry session_id regardless.
 func (s *CheckpointService) Timeline(ctx context.Context, workspaceID int64) ([]CheckpointStep, error) {
 	if s == nil || s.db == nil {
 		return nil, nil
@@ -214,7 +214,7 @@ func (s *CheckpointService) Timeline(ctx context.Context, workspaceID int64) ([]
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, repository_id, repo_name, worktree_path, git_ref, commit_hash, parent_hash,
 		       step, kind, gate_status, label, created_at
-		FROM issue_checkpoints WHERE workspace_id = ? ORDER BY step ASC, id ASC`, workspaceID)
+		FROM session_checkpoints WHERE session_id = ? ORDER BY step ASC, id ASC`, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("checkpoint timeline: %w", err)
 	}
@@ -273,7 +273,7 @@ func (s *CheckpointService) StepDiff(ctx context.Context, checkpointID int64) ([
 	}
 	var wtPath, commit string
 	err := s.db.QueryRowContext(ctx,
-		`SELECT worktree_path, commit_hash FROM issue_checkpoints WHERE id = ?`,
+		`SELECT worktree_path, commit_hash FROM session_checkpoints WHERE id = ?`,
 		checkpointID).Scan(&wtPath, &commit)
 	if err != nil {
 		return nil, fmt.Errorf("checkpoint diff: load row %d: %w", checkpointID, err)
@@ -303,8 +303,8 @@ func (s *CheckpointService) Revert(ctx context.Context, workspaceID int64, step 
 		return nil, fmt.Errorf("checkpoint revert: service unavailable")
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT repository_id, repo_name, worktree_path, commit_hash FROM issue_checkpoints
-		 WHERE workspace_id = ? AND step = ? ORDER BY id ASC`, workspaceID, step)
+		`SELECT repository_id, repo_name, worktree_path, commit_hash FROM session_checkpoints
+		 WHERE session_id = ? AND step = ? ORDER BY id ASC`, workspaceID, step)
 	if err != nil {
 		return nil, fmt.Errorf("checkpoint revert: load step: %w", err)
 	}
@@ -349,8 +349,8 @@ func (s *CheckpointService) Delete(ctx context.Context, workspaceID int64, step 
 		return fmt.Errorf("checkpoint delete: service unavailable")
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT worktree_path, git_ref FROM issue_checkpoints
-		 WHERE workspace_id = ? AND step = ? ORDER BY id ASC`, workspaceID, step)
+		`SELECT worktree_path, git_ref FROM session_checkpoints
+		 WHERE session_id = ? AND step = ? ORDER BY id ASC`, workspaceID, step)
 	if err != nil {
 		return fmt.Errorf("checkpoint delete: load step: %w", err)
 	}
@@ -381,7 +381,7 @@ func (s *CheckpointService) Delete(ctx context.Context, workspaceID int64, step 
 		}
 	}
 	if _, err := s.db.ExecContext(ctx,
-		`DELETE FROM issue_checkpoints WHERE workspace_id = ? AND step = ?`, workspaceID, step); err != nil {
+		`DELETE FROM session_checkpoints WHERE session_id = ? AND step = ?`, workspaceID, step); err != nil {
 		return fmt.Errorf("checkpoint delete: delete rows: %w", err)
 	}
 	slog.Info("checkpoint: deleted", "workspaceID", workspaceID, "step", step, "repos", len(targets))
@@ -397,7 +397,7 @@ func (s *CheckpointService) LastPassingStep(ctx context.Context, issueID int64) 
 	}
 	var step sql.NullInt64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT MAX(step) FROM issue_checkpoints WHERE issue_id = ? AND gate_status = ?`,
+		`SELECT MAX(step) FROM session_checkpoints WHERE session_id = ? AND gate_status = ?`,
 		issueID, CheckpointGateStatusPass).Scan(&step)
 	if err != nil || !step.Valid {
 		return 0, false
@@ -413,10 +413,10 @@ func (s *CheckpointService) RevertToLastPassing(ctx context.Context, issueID int
 		return 0, false, nil
 	}
 	// 工作空间 1:1 于 issue，但 timeline/revert 现在按 workspace 键控——从该步
-	// 的行里取 workspace_id（无 issue 的工作空间不会走 gate 自动回滚路径）。
+	// 的行里取 session_id（无 issue 的工作空间不会走 gate 自动回滚路径）。
 	var wsID int64
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT workspace_id FROM issue_checkpoints WHERE issue_id = ? AND step = ? LIMIT 1`,
+		`SELECT session_id FROM session_checkpoints WHERE session_id = ? AND step = ? LIMIT 1`,
 		issueID, step).Scan(&wsID); err != nil {
 		return 0, false, fmt.Errorf("checkpoint revert: resolve workspace: %w", err)
 	}
@@ -433,7 +433,7 @@ func (s *CheckpointService) CheckpointWorkspaceID(ctx context.Context, checkpoin
 	}
 	var wsID int64
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT workspace_id FROM issue_checkpoints WHERE id = ?`, checkpointID).Scan(&wsID); err != nil {
+		`SELECT session_id FROM session_checkpoints WHERE id = ?`, checkpointID).Scan(&wsID); err != nil {
 		return 0, false
 	}
 	return wsID, true
@@ -446,21 +446,21 @@ func (s *CheckpointService) CheckpointWorkspaceID(ctx context.Context, checkpoin
 // bare worktree rows, then to the workspace path itself so a single-dir / test
 // workspace still gets one checkpoint.
 func (s *CheckpointService) repoTargets(ctx context.Context, workspaceID int64) []checkpointRepoTarget {
-	if withRepo, err := s.q.ListWorktreesWithRepository(ctx, workspaceID); err == nil && len(withRepo) > 0 {
+	if withRepo, err := s.q.ListSessionSessionWorktreesWithRepository(ctx, workspaceID); err == nil && len(withRepo) > 0 {
 		out := make([]checkpointRepoTarget, 0, len(withRepo))
 		for _, w := range withRepo {
 			out = append(out, checkpointRepoTarget{repositoryID: w.RepositoryID, repoName: w.RName, worktreePath: w.WorktreePath})
 		}
 		return out
 	}
-	if bare, err := s.q.ListWorktrees(ctx, workspaceID); err == nil && len(bare) > 0 {
+	if bare, err := s.q.ListSessionSessionWorktrees(ctx, workspaceID); err == nil && len(bare) > 0 {
 		out := make([]checkpointRepoTarget, 0, len(bare))
 		for _, w := range bare {
 			out = append(out, checkpointRepoTarget{repositoryID: w.RepositoryID, worktreePath: w.WorktreePath})
 		}
 		return out
 	}
-	if ws, err := s.q.GetWorkspace(ctx, workspaceID); err == nil && strings.TrimSpace(ws.Path) != "" {
+	if ws, err := s.q.GetSession(ctx, workspaceID); err == nil && strings.TrimSpace(ws.Path) != "" {
 		return []checkpointRepoTarget{{worktreePath: ws.Path}}
 	}
 	return nil
@@ -470,7 +470,7 @@ func (s *CheckpointService) repoTargets(ctx context.Context, workspaceID int64) 
 func (s *CheckpointService) nextStep(ctx context.Context, workspaceID int64) int {
 	var maxStep sql.NullInt64
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT MAX(step) FROM issue_checkpoints WHERE workspace_id = ?`, workspaceID).Scan(&maxStep); err != nil {
+		`SELECT MAX(step) FROM session_checkpoints WHERE session_id = ?`, workspaceID).Scan(&maxStep); err != nil {
 		slog.Warn("checkpoint: read max step", "workspaceID", workspaceID, "error", err)
 		return 1
 	}
@@ -492,13 +492,13 @@ func (s *CheckpointService) lastCommitForRepo(ctx context.Context, workspaceID, 
 	)
 	if repositoryID == 0 {
 		err = s.db.QueryRowContext(ctx,
-			`SELECT commit_hash FROM issue_checkpoints
-			 WHERE workspace_id = ? AND repository_id IS NULL ORDER BY step DESC, id DESC LIMIT 1`,
+			`SELECT commit_hash FROM session_checkpoints
+			 WHERE session_id = ? AND repository_id IS NULL ORDER BY step DESC, id DESC LIMIT 1`,
 			workspaceID).Scan(&commit)
 	} else {
 		err = s.db.QueryRowContext(ctx,
-			`SELECT commit_hash FROM issue_checkpoints
-			 WHERE workspace_id = ? AND repository_id = ? ORDER BY step DESC, id DESC LIMIT 1`,
+			`SELECT commit_hash FROM session_checkpoints
+			 WHERE session_id = ? AND repository_id = ? ORDER BY step DESC, id DESC LIMIT 1`,
 			workspaceID, repositoryID).Scan(&commit)
 	}
 	if err != nil {
@@ -511,16 +511,16 @@ func (s *CheckpointService) lastCommitForRepo(ctx context.Context, workspaceID, 
 // INSERT ... RETURNING id (supported by both modernc SQLite ≥3.35 and Postgres, and
 // used elsewhere in the store) rather than LastInsertId, which the pgx driver does
 // not implement — with LastInsertId the returned id was silently 0 on Postgres.
-func (s *CheckpointService) insertRow(ctx context.Context, issueID, workspaceID int64, t checkpointRepoTarget,
+func (s *CheckpointService) insertRow(ctx context.Context, workspaceID int64, t checkpointRepoTarget,
 	step int, kind, gateStatus, label, ref, commit, parent string) (int64, error) {
 	var id int64
 	err := s.db.QueryRowContext(ctx, `
-		INSERT INTO issue_checkpoints
-			(issue_id, workspace_id, repository_id, repo_name, worktree_path, step, kind,
+		INSERT INTO session_checkpoints
+			(session_id, repository_id, repo_name, worktree_path, step, kind,
 			 gate_status, label, git_ref, commit_hash, parent_hash)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		RETURNING id`,
-		nullableID(issueID), workspaceID, nullableID(t.repositoryID), t.repoName, t.worktreePath, step, kind,
+		workspaceID, nullableID(t.repositoryID), t.repoName, t.worktreePath, step, kind,
 		gateStatus, label, ref, commit, parent).Scan(&id)
 	if err != nil {
 		return 0, err

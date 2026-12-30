@@ -79,9 +79,9 @@ func TestRealNiuniuAgent_MockProvider(t *testing.T) {
 		map[string]string{"anthropic": mock.URL}, "fake-model", "${ACCOUNT:real-niuniu-acct}")
 
 	bot := env.createBot("niuniu", provider.ID)
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
-	mainWS, err := env.q.GetWorkspace(ctx, mainID)
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
+	mainWS, err := env.q.GetSession(ctx, mainID)
 	require.NoError(t, err)
 
 	env.writeMemory(bot.ID, map[string]any{

@@ -337,7 +337,7 @@ func botDurationSummary(durations []float64) BotDurationStats {
 	}
 }
 
-func normalizeBotFailureReason(run store.BotRun) string {
+func normalizeBotFailureReason(run store.SessionRun) string {
 	reason := strings.TrimSpace(run.Error)
 	if idx := strings.IndexByte(reason, '\n'); idx >= 0 {
 		reason = strings.TrimSpace(reason[:idx])
@@ -372,11 +372,11 @@ func (s *BotObservabilityService) GetStats(ctx context.Context, owner OwnerRef, 
 		return BotStats{}, fmt.Errorf("%w: until must not precede since", ErrBotPolicyInvalidRequest)
 	}
 
-	runs, err := s.q.ListBotRunsByBot(ctx, bot.ID)
+	runs, err := s.q.ListSessionRunsByBot(ctx, bot.ID)
 	if err != nil {
 		return BotStats{}, err
 	}
-	tasks, err := s.q.ListBotTasksByBotForOwner(ctx, store.ListBotTasksByBotForOwnerParams{
+	tasks, err := s.q.ListSessionsByBotForOwner(ctx, store.ListSessionsByBotForOwnerParams{
 		BotID: bot.ID, OwnerType: owner.Type, OwnerID: owner.ID,
 	})
 	if err != nil {
@@ -424,7 +424,7 @@ func (s *BotObservabilityService) GetStats(ctx context.Context, owner OwnerRef, 
 
 	var durations []float64
 	for _, run := range runs {
-		if filter.ProjectID != nil && run.ProjectID != *filter.ProjectID {
+		if filter.ProjectID != nil && nullInt64Value(run.ProjectID) != *filter.ProjectID {
 			continue
 		}
 		if !inRange(run.CreatedAt) {
@@ -459,7 +459,7 @@ func (s *BotObservabilityService) GetStats(ctx context.Context, owner OwnerRef, 
 			durations = append(durations, durationMS)
 		}
 
-		acc := getProjectAcc(run.ProjectID)
+		acc := getProjectAcc(nullInt64Value(run.ProjectID))
 		acc.runCount++
 		acc.cost += run.CostUsd
 		acc.tokens.add(run.InputTokens, run.OutputTokens, run.CacheCreationTokens, run.CacheReadTokens)
@@ -506,7 +506,7 @@ func (s *BotObservabilityService) GetStats(ctx context.Context, owner OwnerRef, 
 		}
 		stats.Tasks.Total++
 		stats.Tasks.ByStatus[task.Status]++
-		stats.Tasks.ByType[task.TaskType]++
+		stats.Tasks.ByType[task.Kind]++
 		switch task.Status {
 		case BotTaskStatusDone:
 			stats.Tasks.Completed++

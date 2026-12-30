@@ -109,7 +109,7 @@ func TestDecodeNativeTaskFlexibleFields(t *testing.T) {
 func TestNativeFilesForWorkspacePathSafety(t *testing.T) {
 	dataDir := t.TempDir()
 	owner := OwnerRef{Type: "user", ID: 7}
-	ws := store.Workspace{ID: 11, OwnerType: "user", OwnerID: 7}
+	ws := store.Session{ID: 11, OwnerType: "user", OwnerID: 7}
 	ws.Path = owner.WorkspacePath(dataDir, ws.ID)
 	require.NoError(t, os.MkdirAll(filepath.Join(ws.Path, ".claude"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(ws.Path, ".claude", "scheduled_tasks.json"), []byte(`{"tasks":[]}`), 0o644))
@@ -153,13 +153,13 @@ func TestNativeFilesForWorkspacePathSafety(t *testing.T) {
 	assert.False(t, ok)
 
 	// A workspace path belonging to a different owner is rejected.
-	foreign := store.Workspace{ID: ws.ID, OwnerType: "user", OwnerID: 8, Path: ws.Path}
+	foreign := store.Session{ID: ws.ID, OwnerType: "user", OwnerID: 8, Path: ws.Path}
 	_, ok = svc.validatedWorkspaceRoot(owner, foreign)
 	assert.False(t, ok)
 
 	// An archived workspace (path cleared) is rejected.
 	archived := ws
-	archived.IsArchived = 1
+	archived.Status = SessionStatusArchived
 	_, ok = svc.validatedWorkspaceRoot(owner, archived)
 	assert.False(t, ok)
 }

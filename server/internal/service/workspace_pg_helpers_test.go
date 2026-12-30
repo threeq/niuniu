@@ -34,7 +34,7 @@ func openWorkspaceTestDBForDriver(t *testing.T, drv string) *sql.DB {
 //
 // Uses store.NewQueries(db) (driver-aware) rather than store.New(db) so
 // generated sqlc queries route through the placeholder rewriter on PG.
-func newWorkspaceServiceForTestDriver(t *testing.T, drv string) (*WorkspaceService, *sql.DB) {
+func newWorkspaceServiceForTestDriver(t *testing.T, drv string) (*SessionService, *sql.DB) {
 	t.Helper()
 	db := openWorkspaceTestDBForDriver(t, drv)
 	q := store.NewQueries(db)
@@ -45,6 +45,6 @@ func newWorkspaceServiceForTestDriver(t *testing.T, drv string) (*WorkspaceServi
 	if err := os.MkdirAll(cfg.BaseDir, 0o755); err != nil {
 		t.Fatalf("create base dir: %v", err)
 	}
-	svc := NewWorkspaceService(q, db, cfg, dataDir, nil, nil)
+	svc := NewSessionService(q, db, cfg, dataDir, nil, nil)
 	return svc, db
 }

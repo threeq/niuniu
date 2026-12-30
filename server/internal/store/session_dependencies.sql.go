@@ -82,11 +82,11 @@ func (q *Queries) DeleteSessionDependenciesForTask(ctx context.Context, arg Dele
 
 const listSessionDependenciesByBot = `-- name: ListSessionDependenciesByBot :many
 SELECT id, bot_id, owner_type, owner_id, session_id, depends_on_session_id, on_failure, created_by, created_at FROM session_dependencies
-WHERE bot_id = ?
+WHERE bot_id = CAST(?1 AS BIGINT)
 ORDER BY id ASC
 `
 
-func (q *Queries) ListSessionDependenciesByBot(ctx context.Context, botID sql.NullInt64) ([]SessionDependency, error) {
+func (q *Queries) ListSessionDependenciesByBot(ctx context.Context, botID int64) ([]SessionDependency, error) {
 	rows, err := q.db.QueryContext(ctx, listSessionDependenciesByBot, botID)
 	if err != nil {
 		return nil, err

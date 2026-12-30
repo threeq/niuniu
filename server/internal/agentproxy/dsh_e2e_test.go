@@ -89,8 +89,8 @@ func dshE2EFakeBinary(t *testing.T) string {
 func newE2ESession(t *testing.T, cliType string, mutate ...func(*WorkspaceSession)) *WorkspaceSession {
 	t.Helper()
 	db, q := setupDispatchDBRaw(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "dsh-e2e-" + cliType,
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:     "dsh-e2e-" + cliType,
 		Path:      t.TempDir(),
 		Status:    "created",
 		OwnerType: "user",
@@ -183,7 +183,7 @@ func addE2EProvider(t *testing.T, q *store.Queries, ownerID int64, name, group s
 // bindE2EProvider binds the workspace to a specific provider (primary).
 func bindE2EProvider(t *testing.T, q *store.Queries, workspaceID, providerID int64) {
 	t.Helper()
-	require.NoError(t, q.SetWorkspaceEnvProvider(context.Background(), store.SetWorkspaceEnvProviderParams{
+	require.NoError(t, q.SetSessionEnvProvider(context.Background(), store.SetSessionEnvProviderParams{
 		ID:            workspaceID,
 		EnvProviderID: sql.NullInt64{Int64: providerID, Valid: true},
 	}))
@@ -271,7 +271,7 @@ func TestDSHE2ECreateOpenArchive(t *testing.T) {
 	evs := waitDSHTurnDone(t, sub)
 	require.Equal(t, "hello world", assistantText(evs))
 
-	ws, err := s.q.GetWorkspace(ctx, s.workspaceID)
+	ws, err := s.q.GetSession(ctx, s.workspaceID)
 	require.NoError(t, err)
 	require.Equal(t, "running", ws.Status, "sending the first turn must open the workspace")
 
@@ -283,10 +283,11 @@ func TestDSHE2ECreateOpenArchive(t *testing.T) {
 	require.Nil(t, s.dshBackend, "archive path must tear down the DSH process")
 	s.mu.Unlock()
 
-	require.NoError(t, s.q.ArchiveWorkspace(ctx, s.workspaceID))
-	ws, err = s.q.GetWorkspace(ctx, s.workspaceID)
+	err = s.q.ArchiveSessionClearingPath(ctx, s.workspaceID)
 	require.NoError(t, err)
-	require.EqualValues(t, 1, ws.IsArchived)
+	ws, err = s.q.GetSession(ctx, s.workspaceID)
+	require.NoError(t, err)
+	require.Equal(t, "archived", ws.Status)
 	require.Equal(t, "", ws.Path)
 	require.DirExists(t, homeRoot, "archive keeps the DSH home so the session can be resumed")
 }
@@ -539,8 +540,8 @@ func TestDSHE2EUsageAndBudget(t *testing.T) {
 	require.NoError(t, s.runDSHBackendTurn(ctx, s.workDir, "hello", "msg-usage"))
 	require.Equal(t, 1, countFileLines(t, promptMarker))
 
-	rows, err := s.q.ListWorkspaceTokenHourly(ctx, store.ListWorkspaceTokenHourlyParams{
-		WorkspaceID:  s.workspaceID,
+	rows, err := s.q.ListSessionSessionTokenHourly(ctx, store.ListSessionSessionTokenHourlyParams{
+		SessionID:    s.workspaceID,
 		BucketHour:   at.Add(-time.Hour),
 		BucketHour_2: at.Add(time.Hour),
 	})
@@ -566,7 +567,7 @@ func TestDSHE2EUsageAndBudget(t *testing.T) {
 
 	var estimated int64
 	require.NoError(t, s.db.QueryRowContext(ctx,
-		`SELECT estimated FROM model_usage_hourly WHERE workspace_id = ? AND agent_cli = 'dsh'`,
+		`SELECT estimated FROM model_usage_hourly WHERE session_id = ? AND agent_cli = 'dsh'`,
 		s.workspaceID).Scan(&estimated))
 	require.Zero(t, estimated, "bridge-reported usage must not be marked estimated")
 
@@ -666,15 +667,11 @@ func TestDSHE2EMcpInjectedAndAdvanceCallable(t *testing.T) {
 
 	callCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	_, status, err := client.CallTool(callCtx, "advance_issue", map[string]any{
-		"issue_id":  float64(42),
-		"to_column": "完成",
-		"reason":    "e2e",
-	})
+	_, status, err := client.CallTool(callCtx, "list_sessions", map[string]any{})
 	require.NoError(t, err)
 	require.Equal(t, 200, status)
-	require.Equal(t, "/mcp/issues/42/advance", gotPath)
-	require.Contains(t, gotBody, `"to_column":"完成"`)
+	require.Equal(t, "/mcp/peer-sessions", gotPath)
+	_ = gotBody
 	require.Equal(t, "Bearer e2e-token", gotAuth)
 
 	// The DSH edge: session/new carries niuniu-mcp and the scene server.
@@ -845,15 +842,15 @@ func TestDSHE2ENonDshEnginesUnchanged(t *testing.T) {
 
 	// A workspace created without an explicit cli_type still defaults to claude.
 	_, q := setupDispatchDBRaw(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "legacy-default",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:     "legacy-default",
 		Path:      t.TempDir(),
 		Status:    "created",
 		OwnerType: "user",
 		OwnerID:   1,
 	})
 	require.NoError(t, err)
-	cliType, err := q.GetWorkspaceCliType(context.Background(), ws.ID)
+	cliType, err := q.GetSessionCliType(context.Background(), ws.ID)
 	require.NoError(t, err)
 	require.Equal(t, "claude", cliType)
 

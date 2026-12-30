@@ -14,23 +14,23 @@ import (
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
 
-// WorkspaceCreator is the narrow subset of WorkspaceService the Epic execution
+// WorkspaceCreator is the narrow subset of SessionService the Epic execution
 // engine needs to spin up a workspace per child issue. Defined as an interface
 // so tests can inject a fake that records Create calls without touching disk.
-// *WorkspaceService already satisfies it.
+// *SessionService already satisfies it.
 type WorkspaceCreator interface {
-	Create(ctx context.Context, input CreateWorkspaceInput) (*WorkspaceResult, error)
-	// SetWorkspaceEnv sets a workspace env var. The engine uses it to put Epic
+	Create(ctx context.Context, input CreateSessionInput) (*SessionResult, error)
+	// SetSessionEnv sets a workspace env var. The engine uses it to put Epic
 	// workspaces into autohost mode (NIUNIU_PERMISSION_MODE=autohost) so their
 	// agents loop until the goal_condition judge says done.
-	SetWorkspaceEnv(ctx context.Context, workspaceID int64, key, value string) error
+	SetSessionEnv(ctx context.Context, workspaceID int64, key, value string) error
 }
 
 // WorkspaceCompleter requests completion of a workspace through the single
 // completion choke point (RequestWorkspaceCompletion): it runs the project's
 // column-native floor gate and only finalizes (status=completed + issue
 // lifecycle=completed + publishes workspace_completed) when the底线 is green.
-// *WorkspaceOpsService satisfies it. The engine uses it to auto-complete an
+// *SessionOpsService satisfies it. The engine uses it to auto-complete an
 // Epic-managed workspace when its agent finishes autonomously (terminal autohost
 // done) — bypassing the human needs_review gate but NOT the floor gate (§22.7).
 type WorkspaceCompleter interface {
@@ -47,13 +47,13 @@ type ReviewConfirmer interface {
 	// ConfirmEpicReview blocks until the user answers (or the request times out /
 	// is cancelled). Returns true ONLY on an explicit confirm; false (with nil error)
 	// on decline/timeout/cancel so the epic stays in review for the user to act on.
-	ConfirmEpicReview(ctx context.Context, ws store.Workspace, epic store.Issue, children []store.Issue) (bool, error)
+	ConfirmEpicReview(ctx context.Context, ws store.Session, epic store.Issue, children []store.Issue) (bool, error)
 }
 
 // WorkspaceMerger is the narrow surface the Epic engine needs to commit a child
 // workspace's worktree(s) and merge them into the epic feature branch when the
 // child auto-completes, so later waves build on the integrated result.
-// *WorkspaceOpsService satisfies it. Optional (nil in tests): when nil the
+// *SessionOpsService satisfies it. Optional (nil in tests): when nil the
 // engine skips the commit/merge step entirely (fake-based tests do no real git).
 type WorkspaceMerger interface {
 	// CommitWorktree commits any pending work in the named worktree.
@@ -135,7 +135,7 @@ type EpicExecutionService struct {
 	// code before allowing a move into a `complete` column. nil = the default
 	// git-status probe (gitWorkspaceDirty). Tests inject a fake via
 	// SetCompletionDirtyChecker. See ai_native_advance.go.
-	dirtyChecker func(ctx context.Context, ws store.Workspace) (bool, string)
+	dirtyChecker func(ctx context.Context, ws store.Session) (bool, string)
 
 	// reviewUnchangedChecker overrides the "content unchanged since the user
 	// confirmed this epic" predicate for a workspace. nil = the checkpoints-backed
@@ -254,7 +254,7 @@ func epicIDForIssue(issue store.Issue) (epicID int64, isEpicManaged bool) {
 }
 
 // NewEpicExecutionService constructs the engine. db/q follow the driver-aware
-// store pattern (db is wrapped once here). wsCreator is *WorkspaceService in
+// store pattern (db is wrapped once here). wsCreator is *SessionService in
 // production, a fake in tests. bus may be nil (Start becomes a no-op).
 func NewEpicExecutionService(db *sql.DB, q *store.Queries, kanban *KanbanService, wsCreator WorkspaceCreator, bus *event.Bus) *EpicExecutionService {
 	return &EpicExecutionService{
@@ -285,7 +285,7 @@ func composeEpicIntegrationPrompt(epic store.Issue) string {
 }
 
 // EpicCreateOpts carries the optional client-provided dialog fields across the
-// epic-managed delegation (WorkspaceService.Create → createWorkspaceForIssue,
+// epic-managed delegation (SessionService.Create → createWorkspaceForIssue,
 // spec 2026-09-28 §2b). The delegation used to drop everything the HTTP create
 // dialog offered (CliType/MCPServers/Name/repo subset); these fields restore
 // what the client explicitly chose while keeping the branch semantics intact —
@@ -314,10 +314,10 @@ type EpicCreateOpts struct {
 // callerUserID is the human who triggered creation when known (0 = none, e.g.
 // the async start_workspace MCP / queue-drain paths). When > 0 it becomes the
 // explicit workspace creator (step 1 of 工作空间创建人确定顺序), taking precedence
-// over the issue/epic created_by fallback resolved inside WorkspaceService.Create.
+// over the issue/epic created_by fallback resolved inside SessionService.Create.
 // opts (optional, nil = engine defaults) carries the HTTP dialog's explicit
 // choices through the delegation — see EpicCreateOpts.
-func (s *EpicExecutionService) createWorkspaceForIssue(ctx context.Context, issueID, callerUserID int64, opts *EpicCreateOpts) (*WorkspaceResult, error) {
+func (s *EpicExecutionService) createWorkspaceForIssue(ctx context.Context, issueID, callerUserID int64, opts *EpicCreateOpts) (*SessionResult, error) {
 	issue, err := s.q.GetIssue(ctx, issueID)
 	if err != nil {
 		return nil, fmt.Errorf("load issue %d: %w", issueID, err)
@@ -400,7 +400,7 @@ func (s *EpicExecutionService) createWorkspaceForIssue(ctx context.Context, issu
 	if callerUserID > 0 {
 		createdBy = &callerUserID
 	}
-	return s.wsCreator.Create(ctx, CreateWorkspaceInput{
+	return s.wsCreator.Create(ctx, CreateSessionInput{
 		IssueID:    &issueID,
 		Name:       name,
 		Repos:      repos,
@@ -412,7 +412,7 @@ func (s *EpicExecutionService) createWorkspaceForIssue(ctx context.Context, issu
 		// above. Empty would default to claude at the workspace SQL layer.
 		CliType:  cliType,
 		Language: language,
-		// Mark the input as engine-resolved so WorkspaceService.Create's
+		// Mark the input as engine-resolved so SessionService.Create's
 		// epic-managed delegation (spec 2026-09-28 §2b) does not recurse.
 		epicReposResolved: true,
 	})
@@ -446,14 +446,14 @@ func filterRepoSubset(repos, subset []RepoBranch) []RepoBranch {
 }
 
 // EpicCreateDelegate exposes createWorkspaceForIssue as the delegate
-// WorkspaceService.Create uses to funnel creations for epic-managed issues
+// SessionService.Create uses to funnel creations for epic-managed issues
 // (spec 2026-09-28 §2b): both HTTP create paths converge on Create, which
 // hands epic/child issues over to this so branches are always derived from
 // epic/<id> and the scenario-b cascade runs. Wired once at boot (server.New),
 // after both services are constructed. opts carries the HTTP dialog's explicit
 // CliType/MCPServers/Name/repo-subset choices through (branch picks are still
 // ignored — branches stay epic-derived).
-func (s *EpicExecutionService) EpicCreateDelegate() func(ctx context.Context, issueID, callerUserID int64, opts *EpicCreateOpts) (*WorkspaceResult, error) {
+func (s *EpicExecutionService) EpicCreateDelegate() func(ctx context.Context, issueID, callerUserID int64, opts *EpicCreateOpts) (*SessionResult, error) {
 	return s.createWorkspaceForIssue
 }
 
@@ -532,23 +532,23 @@ func (s *EpicExecutionService) StartQueuedWorkspace(ctx context.Context, issueID
 // activeWorkspaceForIssue returns the issue's existing non-archived workspace, if
 // any. The engine uses it to reuse a workspace on re-execute / re-dispatch rather
 // than creating a duplicate (workspace<->issue is 1:1).
-func (s *EpicExecutionService) activeWorkspaceForIssue(ctx context.Context, issueID int64) (store.Workspace, bool) {
-	wss, err := s.q.GetWorkspacesByIssue(ctx, sql.NullInt64{Int64: issueID, Valid: true})
+func (s *EpicExecutionService) activeWorkspaceForIssue(ctx context.Context, issueID int64) (store.Session, bool) {
+	wss, err := s.q.ListSessionsByProject(ctx, issueID)
 	if err != nil {
-		return store.Workspace{}, false
+		return store.Session{}, false
 	}
 	for _, w := range wss {
-		if w.IsArchived == 0 {
+		if w.Status != SessionStatusArchived {
 			return w, true
 		}
 	}
-	return store.Workspace{}, false
+	return store.Session{}, false
 }
 
 // NOTE: there is no separate "mode B" entrypoint. Orchestration is not a mode —
 // it is what a workspace ON an Epic issue becomes. Creating such a workspace
 // (manually via the normal create-workspace flow, or programmatically) triggers
-// WorkspaceService's post-create hook -> OnWorkspaceCreated, which marks the epic
+// SessionService's post-create hook -> OnWorkspaceCreated, which marks the epic
 // running and kicks off the orchestration agent. The agent then dispatches
 // children via the start_workspace MCP tool (StartWorkspaceForIssue).
 
@@ -631,7 +631,7 @@ func (s *EpicExecutionService) resolveEpicRepos(ctx context.Context, epicID int6
 // resolveEpicControlRepos resolves the epic's project repos for the epic's OWN
 // orchestration/review workspace. Since the unified-branch change (spec
 // 2026-09-28 §1) the worktree CHECKS OUT the epic feature branch (epic/<epicID>)
-// directly — CheckoutExisting tells WorkspaceService.Create to skip the
+// directly — CheckoutExisting tells SessionService.Create to skip the
 // ws-<id>/ fork — so the control workspace sits on the very branch children
 // merge into and sees each integration the moment it lands. The diff BASE stays
 // the project default branch (the real baseline). When a repo has no resolvable
@@ -689,7 +689,7 @@ func (s *EpicExecutionService) ensureEpicBranch(ctx context.Context, epicID int6
 	return nil
 }
 
-// OnWorkspaceCreated is the post-creation hook wired into WorkspaceService.Create.
+// OnWorkspaceCreated is the post-creation hook wired into SessionService.Create.
 // It auto-links a freshly created workspace by its issue type — the single place
 // that decides what (if anything) to send the new agent, so manual and automatic
 // creation behave identically:
@@ -701,13 +701,13 @@ func (s *EpicExecutionService) ensureEpicBranch(ctx context.Context, epicID int6
 //     start_workspace dispatch, and manual creation alike).
 //   - Standalone issue -> nothing; the user drives it manually (Run button).
 //
-// Best-effort: it runs in its own goroutine (see WorkspaceService.Create) and
+// Best-effort: it runs in its own goroutine (see SessionService.Create) and
 // only logs on failure.
-func (s *EpicExecutionService) OnWorkspaceCreated(ctx context.Context, ws store.Workspace) {
-	if !ws.IssueID.Valid {
+func (s *EpicExecutionService) OnWorkspaceCreated(ctx context.Context, ws store.Session) {
+	if !ws.ProjectID.Valid {
 		return
 	}
-	issue, err := s.q.GetIssue(ctx, ws.IssueID.Int64)
+	issue, err := s.q.GetIssue(ctx, ws.ProjectID.Int64)
 	if err != nil {
 		slog.Warn("epic OnWorkspaceCreated: load issue", "workspaceID", ws.ID, "error", err)
 		return
@@ -753,7 +753,7 @@ func (s *EpicExecutionService) OnWorkspaceCreated(ctx context.Context, ws store.
 		// reaches a terminal state. OnAgentDone's pending-children guard keeps
 		// these idle pauses from being mistaken for "orchestration finished".
 		s.enableAutohost(ctx, ws.ID, issue, composeOrchestrationGoal(issue))
-		if err := s.wsCreator.SetWorkspaceEnv(ctx, ws.ID, "NIUNIU_AUTOHOST_BUDGET", "0"); err != nil {
+		if err := s.wsCreator.SetSessionEnv(ctx, ws.ID, "NIUNIU_AUTOHOST_BUDGET", "0"); err != nil {
 			slog.Warn("epic OnWorkspaceCreated: disable autohost continue budget", "workspaceID", ws.ID, "error", err)
 		}
 		s.injectBoardMenu(ctx, ws, issue)
@@ -788,7 +788,7 @@ func (s *EpicExecutionService) OnWorkspaceCreated(ctx context.Context, ws store.
 // a target. Must be called BEFORE sendKickoff (the agent reads env + goal at
 // spawn). Best-effort: failures are logged only.
 func (s *EpicExecutionService) enableAutohost(ctx context.Context, workspaceID int64, issue store.Issue, goal string) {
-	if err := s.wsCreator.SetWorkspaceEnv(ctx, workspaceID, "NIUNIU_PERMISSION_MODE", "autohost"); err != nil {
+	if err := s.wsCreator.SetSessionEnv(ctx, workspaceID, "NIUNIU_PERMISSION_MODE", "autohost"); err != nil {
 		slog.Warn("epic enableAutohost: set env", "workspaceID", workspaceID, "error", err)
 	}
 	if strings.TrimSpace(issue.GoalCondition) == "" && strings.TrimSpace(goal) != "" {
@@ -850,11 +850,11 @@ func (s *EpicExecutionService) OnAgentDone(ctx context.Context, workspaceID int6
 	if s.completer == nil {
 		return
 	}
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
-	if err != nil || !ws.IssueID.Valid {
+	ws, err := s.q.GetSession(ctx, workspaceID)
+	if err != nil || !ws.ProjectID.Valid {
 		return
 	}
-	issue, err := s.q.GetIssue(ctx, ws.IssueID.Int64)
+	issue, err := s.q.GetIssue(ctx, ws.ProjectID.Int64)
 	if err != nil {
 		return
 	}
@@ -934,7 +934,7 @@ func (s *EpicExecutionService) OnAgentDone(ctx context.Context, workspaceID int6
 // (spec §22.7/§23.1). On decline / timeout / cancel / error the epic is left in
 // review (needs_review) for the user to act on — never silently finalized. Runs in its
 // own goroutine; the in-flight guard (begin/endEpicConfirm) prevents a duplicate ask.
-func (s *EpicExecutionService) confirmEpicReviewThenComplete(ctx context.Context, ws store.Workspace, epic store.Issue, children []store.Issue) {
+func (s *EpicExecutionService) confirmEpicReviewThenComplete(ctx context.Context, ws store.Session, epic store.Issue, children []store.Issue) {
 	defer s.endEpicConfirm(epic.ID)
 	ok, err := s.reviewConfirmer.ConfirmEpicReview(ctx, ws, epic, children)
 	if err != nil {
@@ -1005,7 +1005,7 @@ func (s *EpicExecutionService) mergeChildIntoEpic(ctx context.Context, workspace
 	defer s.mergeMu.Unlock()
 	epicID := child.ParentIssueID.Int64
 	branch := epicBranchName(epicID)
-	worktrees, err := s.q.ListWorktrees(ctx, workspaceID)
+	worktrees, err := s.q.ListSessionSessionWorktrees(ctx, workspaceID)
 	if err != nil {
 		slog.Error("epic mergeChildIntoEpic: list worktrees", "workspaceID", workspaceID, "error", err)
 		return s.failChildIntegration(ctx, epicID, child.ID)
@@ -1074,7 +1074,7 @@ func (s *EpicExecutionService) syncEpicWorkspaceLocked(ctx context.Context, epic
 		return // epic ran without an active workspace (e.g. headless); nothing to sync
 	}
 	branch := epicBranchName(epicID)
-	worktrees, err := s.q.ListWorktrees(ctx, epicWs.ID)
+	worktrees, err := s.q.ListSessionSessionWorktrees(ctx, epicWs.ID)
 	if err != nil {
 		slog.Warn("epic syncEpicWorkspace: list worktrees", "epicID", epicID, "workspaceID", epicWs.ID, "error", err)
 		return
@@ -1147,7 +1147,7 @@ func worktreeNameFromPath(p string) string {
 // sendKickoff delivers message to the workspace agent. Queues if the session is
 // running, starts a SendLoop otherwise. No-op when proxy not wired or workspace
 // has no path.
-func (s *EpicExecutionService) sendKickoff(ctx context.Context, ws store.Workspace, message string) {
+func (s *EpicExecutionService) sendKickoff(ctx context.Context, ws store.Session, message string) {
 	if s.agentProxy == nil || ws.ID == 0 || ws.Path == "" || message == "" {
 		return
 	}
@@ -1283,8 +1283,8 @@ func (s *EpicExecutionService) terminateEpic(ctx context.Context, epicID int64, 
 //     is not left dangling 'running'.
 //
 // Failure signal: EventWorkspaceCompleted is published with success=true by
-// WorkspaceOpsService.MarkWorkspaceDone (completed) and with success=false by
-// WorkspaceService.Archive when an issue-linked workspace is torn down without
+// SessionOpsService.MarkWorkspaceDone (completed) and with success=false by
+// SessionService.Archive when an issue-linked workspace is torn down without
 // completing (abandoned).
 func (s *EpicExecutionService) OnWorkspaceCompleted(ctx context.Context, issueID int64, success bool) {
 	child, err := s.q.GetIssue(ctx, issueID)

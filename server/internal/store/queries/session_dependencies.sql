@@ -14,7 +14,7 @@ ORDER BY id ASC;
 
 -- name: ListSessionDependenciesByBot :many
 SELECT * FROM session_dependencies
-WHERE bot_id = ?
+WHERE bot_id = CAST(sqlc.arg(bot_id) AS BIGINT)
 ORDER BY id ASC;
 
 -- name: ListSessionDependents :many

@@ -18,21 +18,21 @@ func refreshBotOwnedWorkspaces(ctx context.Context, q *store.Queries, refresher 
 	}
 	seen := map[int64]bool{}
 	var workspaceIDs []int64
-	if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 > 0 {
-		seen[bot.MainWorkspaceID.Int64] = true
-		workspaceIDs = append(workspaceIDs, bot.MainWorkspaceID.Int64)
+	if bot.MainSessionID.Valid && bot.MainSessionID.Int64 > 0 {
+		seen[bot.MainSessionID.Int64] = true
+		workspaceIDs = append(workspaceIDs, bot.MainSessionID.Int64)
 	}
-	tasks, err := q.ListBotTasksByBotForOwner(ctx, store.ListBotTasksByBotForOwnerParams{
+	tasks, err := q.ListSessionsByBotForOwner(ctx, store.ListSessionsByBotForOwnerParams{
 		BotID: bot.ID, OwnerType: bot.OwnerType, OwnerID: bot.OwnerID,
 	})
 	if err != nil {
 		slog.Warn("bot context: refresh task list failed", "bot_id", bot.ID, "error", err)
 	}
 	for _, task := range tasks {
-		if !task.WorkspaceID.Valid || task.WorkspaceID.Int64 <= 0 || task.Status == BotTaskStatusArchived {
+		if !true || task.ID <= 0 || task.Status == BotTaskStatusArchived {
 			continue
 		}
-		wsID := task.WorkspaceID.Int64
+		wsID := task.ID
 		if seen[wsID] {
 			continue
 		}

@@ -434,7 +434,17 @@ type BotProject struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-type BotRecord struct {
+type BotSafetyControl struct {
+	ID                int64     `json:"id"`
+	OwnerType         string    `json:"owner_type"`
+	OwnerID           int64     `json:"owner_id"`
+	KillSwitchEnabled int64     `json:"kill_switch_enabled"`
+	Reason            string    `json:"reason"`
+	UpdatedBy         string    `json:"updated_by"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
+type BotTableRow struct {
 	ID               int64         `json:"id"`
 	OwnerType        string        `json:"owner_type"`
 	OwnerID          int64         `json:"owner_id"`
@@ -448,17 +458,7 @@ type BotRecord struct {
 	UpdatedAt        time.Time     `json:"updated_at"`
 }
 
-type BotSafetyControl struct {
-	ID                int64     `json:"id"`
-	OwnerType         string    `json:"owner_type"`
-	OwnerID           int64     `json:"owner_id"`
-	KillSwitchEnabled int64     `json:"kill_switch_enabled"`
-	Reason            string    `json:"reason"`
-	UpdatedBy         string    `json:"updated_by"`
-	UpdatedAt         time.Time `json:"updated_at"`
-}
-
-type BotWorkflowRunRecord struct {
+type BotWorkflowRun struct {
 	ID              int64         `json:"id"`
 	AutomationID    sql.NullInt64 `json:"automation_id"`
 	AutomationRunID sql.NullInt64 `json:"automation_run_id"`

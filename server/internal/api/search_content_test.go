@@ -47,16 +47,16 @@ func makeSearchHandlerForTest(t *testing.T) (*FileTreeHandler, string, int64) {
 	}
 	store.Migrate(db)
 
+	var projID int64
+	if err := db.QueryRow(`INSERT INTO projects (name) VALUES ('search-p') RETURNING id`).Scan(&projID); err != nil {
+		t.Fatalf("insert project: %v", err)
+	}
 	var wsID int64
 	if err := db.QueryRow(
-		`INSERT INTO workspaces (path, name) VALUES (?, ?) RETURNING id`,
-		wsDir, "search-test-workspace",
+		`INSERT INTO sessions (project_id, path, title, kind, status) VALUES (?, ?, ?, 'agent', 'queued') RETURNING id`,
+		projID, wsDir, "search-test-workspace",
 	).Scan(&wsID); err != nil {
-		res, err2 := db.Exec(`INSERT INTO workspaces (path, name) VALUES (?, ?)`, wsDir, "search-test-workspace")
-		if err2 != nil {
-			t.Fatalf("insert workspace: %v", err2)
-		}
-		wsID, _ = res.LastInsertId()
+		t.Fatalf("insert workspace: %v", err)
 	}
 
 	return NewFileTreeHandler(store.New(db)), wsDir, wsID

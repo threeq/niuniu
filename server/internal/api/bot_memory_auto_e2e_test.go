@@ -64,18 +64,18 @@ func TestBotMemoryAutoPipeline_NoManualMemoryAPICalls(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
 	mainToken := mintMCPToken(t, db, mainID)
 	botBase := "/api/bots/" + itoa(bot.ID)
 
 	// 1. Task completion produces a task_result memory without any memory API call.
-	w = botReq(t, h, http.MethodPost, botBase+"/tasks",
+	w = botReq(t, h, http.MethodPost, botBase+"/sessions",
 		`{"task_type":"agent","title":"自动记忆任务","project_id":`+itoa(project.ID)+`}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var task api.BotTaskResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &task))
-	w = botReq(t, h, http.MethodPatch, botBase+"/tasks/"+itoa(task.ID), `{"status":"done"}`)
+	w = botReq(t, h, http.MethodPatch, botBase+"/sessions/"+itoa(task.ID), `{"status":"done"}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
 	taskMem := waitForBotMemory(t, h, bot.ID, func(m api.BotMemoryResponse) bool {
@@ -115,8 +115,8 @@ func TestBotMemoryAutoPipeline_NoManualMemoryAPICalls(t *testing.T) {
 	// captured from the agent_done event on the shared event bus.
 	insertMsg := func(id, role, content, messageID string) {
 		t.Helper()
-		require.NoError(t, q.CreateAgentMessage(ctx, store.CreateAgentMessageParams{
-			ID: id, WorkspaceID: mainID, Role: role, Content: content,
+		require.NoError(t, q.CreateSessionMessage(ctx, store.CreateSessionMessageParams{
+			ID: id, SessionID: mainID, Role: role, Content: content,
 			MessageID: messageID, EventType: "text",
 		}))
 	}
@@ -170,7 +170,7 @@ func TestBotMemoryAutoPipeline_NoManualMemoryAPICalls(t *testing.T) {
 
 	// 4. An agent can search the auto-written memories through bot_memory_search
 	// and correct one via bot_memory_update.
-	w = mcpBotReq(t, h, http.MethodGet, "/mcp/workspaces/"+itoa(mainID)+"/bot/memories?query=smoke", mainToken, "")
+	w = mcpBotReq(t, h, http.MethodGet, "/mcp/sessions/"+itoa(mainID)+"/bot/memories?query=smoke", mainToken, "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var searchResp mcpBotMemorySearchResp
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &searchResp))
@@ -182,7 +182,7 @@ func TestBotMemoryAutoPipeline_NoManualMemoryAPICalls(t *testing.T) {
 	}
 	assert.True(t, seenCorrection, "agent must find the auto-written correction via bot_memory_search")
 
-	w = mcpBotReq(t, h, http.MethodPatch, "/mcp/workspaces/"+itoa(mainID)+"/bot/memories/"+itoa(correction.ID), mainToken,
+	w = mcpBotReq(t, h, http.MethodPatch, "/mcp/sessions/"+itoa(mainID)+"/bot/memories/"+itoa(correction.ID), mainToken,
 		`{"content":"用户偏好：发布前先运行 smoke tests 并检查回滚步骤","confidence":0.95,"source_type":"user_correction"}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var corrected api.BotMemoryResponse

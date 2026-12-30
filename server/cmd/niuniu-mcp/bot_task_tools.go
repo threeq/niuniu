@@ -21,12 +21,11 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			mcp.WithDescription("Create a formal Bot task (persisted in Bot task storage and visible in the Bot task list / project side). "+
 				"Use this whenever a user asks to create an Agent or Terminal task. "+
 				"Agent tasks must resolve a target project via the Bot project resolution order (explicit project_id, otherwise Bot default, otherwise the call returns PROJECT_CLARIFICATION_REQUIRED). "+
-				"Only use from the Bot main conversation. Never claim a task was created unless this tool returns a task id."),
+				"Only use from the Bot main conversation. Never claim a task was created unless this tool returns a session id."),
 			mcp.WithString("title", mcp.Description("Task title"), mcp.Required()),
 			mcp.WithString("task_type", mcp.Description("Task type: agent (default) | terminal")),
 			mcp.WithNumber("project_id", mcp.Description("Explicit target project id; omit to use the Bot default project")),
 			mcp.WithString("project_name", mcp.Description("Explicit target project name (resolved among the Bot's associated projects, e.g. from bot_project_list)")),
-			mcp.WithNumber("issue_id", mcp.Description("Optional issue id in the target project")),
 			mcp.WithString("description", mcp.Description("Task description / goal")),
 			mcp.WithString("instructions", mcp.Description("Detailed instructions for the task")),
 			mcp.WithString("prompt_template_key", mcp.Description("Optional prompt_template asset key used to render the task instructions")),
@@ -37,8 +36,8 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			mcp.WithArray("constraints", mcp.Description("Constraints the task must respect (string array)")),
 			mcp.WithArray("acceptance", mcp.Description("Acceptance criteria for the task (string array)")),
 			mcp.WithArray("artifacts", mcp.Description("Expected artifacts/deliverables (string array)")),
-			mcp.WithNumber("parent_task_id", mcp.Description("Optional parent task id (DAG parent link; must belong to the same Bot/Owner)")),
-			mcp.WithArray("depends_on", mcp.Description("Optional upstream task ids this task depends on (same Bot/Owner). When non-empty the task starts blocked and is auto-started once all dependencies complete.")),
+			mcp.WithNumber("parent_session_id", mcp.Description("Optional parent session id (DAG parent link; must belong to the same Bot/Owner)")),
+			mcp.WithArray("depends_on", mcp.Description("Optional upstream session ids this task depends on (same Bot/Owner). When non-empty the task starts blocked and is auto-started once all dependencies complete.")),
 			mcp.WithBoolean("auto_start", mcp.Description("Whether the DAG scheduler may auto-start this Agent task once dependencies are satisfied (defaults to true for Bot/automation tasks, false for manual tasks)")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -54,7 +53,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if v, ok := args["project_name"].(string); ok && v != "" {
 				payload["project_name"] = v
 			}
-			for _, key := range []string{"project_id", "issue_id"} {
+			for _, key := range []string{"project_id"} {
 				if v, ok := args[key].(float64); ok && v > 0 {
 					payload[key] = int64(v)
 				}
@@ -85,8 +84,8 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 					payload[key] = list
 				}
 			}
-			if v, ok := args["parent_task_id"].(float64); ok && v > 0 {
-				payload["parent_task_id"] = int64(v)
+			if v, ok := args["parent_session_id"].(float64); ok && v > 0 {
+				payload["parent_session_id"] = int64(v)
 			}
 			if deps := numberListArg(args["depends_on"]); len(deps) > 0 {
 				payload["depends_on"] = deps
@@ -94,7 +93,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if v, ok := args["auto_start"].(bool); ok {
 				payload["auto_start"] = v
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/tasks", payload)
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/tasks", payload)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -107,7 +106,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			mcp.WithDescription("List the projects associated with this Bot (id, name, default flag) so the main conversation can map a project name to its project id before creating tasks."),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			data, err := api.get("/mcp/workspaces/" + wsid + "/bot/projects")
+			data, err := api.get("/mcp/sessions/" + wsid + "/bot/projects")
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -117,7 +116,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 
 	s.AddTool(
 		mcp.NewTool("bot_task_list",
-			mcp.WithDescription("List this Bot's formal tasks (newest activity first) so the main conversation can report real task ids and statuses."),
+			mcp.WithDescription("List this Bot's formal tasks (newest activity first) so the main conversation can report real session ids and statuses."),
 			mcp.WithString("task_type", mcp.Description("Filter by task type: agent | terminal")),
 			mcp.WithString("status", mcp.Description("Filter by status: queued | running | waiting_human | done | failed | cancelled | archived")),
 			mcp.WithBoolean("include_archived", mcp.Description("Include archived tasks")),
@@ -134,7 +133,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if v, ok := args["include_archived"].(bool); ok && v {
 				q.Set("include_archived", "true")
 			}
-			path := "/mcp/workspaces/" + wsid + "/bot/tasks"
+			path := "/mcp/sessions/" + wsid + "/bot/tasks"
 			if enc := q.Encode(); enc != "" {
 				path += "?" + enc
 			}
@@ -151,15 +150,15 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			mcp.WithDescription("Start an Agent task: creates a BotRun, launches the task workspace agent with the task title/description/instructions, "+
 				"and moves the task + run to running. Use this after bot_task_create (or for any queued/failed/done/cancelled Agent task) so the task actually executes. "+
 				"Terminal tasks are manual-only and cannot be auto-started. Returns the updated task and run."),
-			mcp.WithNumber("task_id", mcp.Description("Bot task id to start"), mcp.Required()),
+			mcp.WithNumber("session_id", mcp.Description("Session id (Bot task) to start"), mcp.Required()),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
-			raw, ok := args["task_id"].(float64)
+			raw, ok := args["session_id"].(float64)
 			if !ok || raw <= 0 {
-				return mcp.NewToolResultError("task_id is required"), nil
+				return mcp.NewToolResultError("session_id is required"), nil
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/start", map[string]any{})
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/start", map[string]any{})
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -174,15 +173,15 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 				"Idempotent: a queued task is marked cancelled; a task already done/failed/cancelled/archived with no active run is returned unchanged with stopped=false. "+
 				"Never stops the Bot main conversation or tasks owned by another Bot/Owner. "+
 				"Returns JSON: {task, stopped, cancelled_runs}."),
-			mcp.WithNumber("task_id", mcp.Description("Bot task id to stop"), mcp.Required()),
+			mcp.WithNumber("session_id", mcp.Description("Session id (Bot task) to stop"), mcp.Required()),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
-			raw, ok := args["task_id"].(float64)
+			raw, ok := args["session_id"].(float64)
 			if !ok || raw <= 0 {
-				return mcp.NewToolResultError("task_id is required"), nil
+				return mcp.NewToolResultError("session_id is required"), nil
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/stop", map[string]any{})
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/stop", map[string]any{})
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -198,18 +197,18 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 				"Deleting a task also removes its task-exclusive workspace to free disk space: git worktrees and branches, the workspace directory, and the workspace record. "+
 				"The Bot main conversation workspace and issue-linked shared project workspaces are preserved; manually linked/reused workspaces are detached but not deleted. "+
 				"If workspace cleanup fails, an error is returned and the task record is kept so deletion can be retried. "+
-				"Run history rows are kept with task_id set to null. "+
+				"Run history rows are kept with session_id set to null. "+
 				"Never deletes the Bot main conversation or tasks owned by another Bot/Owner. "+
-				"Returns JSON: {task_id, deleted}."),
-			mcp.WithNumber("task_id", mcp.Description("Bot task id to delete"), mcp.Required()),
+				"Returns JSON: {session_id, deleted}."),
+			mcp.WithNumber("session_id", mcp.Description("Session id (Bot task) to delete"), mcp.Required()),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
-			raw, ok := args["task_id"].(float64)
+			raw, ok := args["session_id"].(float64)
 			if !ok || raw <= 0 {
-				return mcp.NewToolResultError("task_id is required"), nil
+				return mcp.NewToolResultError("session_id is required"), nil
 			}
-			data, err := api.delete("/mcp/workspaces/" + wsid + "/bot/tasks/" + strconv.FormatInt(int64(raw), 10))
+			data, err := api.delete("/mcp/sessions/" + wsid + "/bot/tasks/" + strconv.FormatInt(int64(raw), 10))
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -220,15 +219,15 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 	s.AddTool(
 		mcp.NewTool("bot_task_get",
 			mcp.WithDescription("Get one formal Bot task by id, including its project, workspace, status and metadata."),
-			mcp.WithNumber("task_id", mcp.Description("Bot task id"), mcp.Required()),
+			mcp.WithNumber("session_id", mcp.Description("Session id (Bot task)"), mcp.Required()),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
-			raw, ok := args["task_id"].(float64)
+			raw, ok := args["session_id"].(float64)
 			if !ok || raw <= 0 {
-				return mcp.NewToolResultError("task_id is required"), nil
+				return mcp.NewToolResultError("session_id is required"), nil
 			}
-			data, err := api.get("/mcp/workspaces/" + wsid + "/bot/tasks/" + strconv.FormatInt(int64(raw), 10))
+			data, err := api.get("/mcp/sessions/" + wsid + "/bot/tasks/" + strconv.FormatInt(int64(raw), 10))
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -239,19 +238,19 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 	s.AddTool(
 		mcp.NewTool("bot_task_update_dependencies",
 			mcp.WithDescription("Dynamically replace a Bot task's DAG dependencies (or only change on_failure) — only available from the Bot main conversation. "+
-				"depends_on lists upstream task ids in the same Bot/Owner that must finish before this task can start. "+
+				"depends_on lists upstream session ids in the same Bot/Owner that must finish before this task can start. "+
 				"Self-dependencies, cross-Bot/Owner targets and cycles are rejected. Tasks that are running/waiting_human/done/archived cannot be modified. "+
 				"If depends_on is omitted, only on_failure is updated on existing edges. "+
 				"Returns JSON: {task, depends_on}."),
-			mcp.WithNumber("task_id", mcp.Description("Bot task id to update"), mcp.Required()),
-			mcp.WithArray("depends_on", mcp.Description("Complete replacement list of upstream task ids (empty array removes all dependencies)")),
+			mcp.WithNumber("session_id", mcp.Description("Session id (Bot task) to update"), mcp.Required()),
+			mcp.WithArray("depends_on", mcp.Description("Complete replacement list of upstream session ids (empty array removes all dependencies)")),
 			mcp.WithString("on_failure", mcp.Description("Downstream handling policy when an upstream fails/cancels: block (default) | continue")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
-			raw, ok := args["task_id"].(float64)
+			raw, ok := args["session_id"].(float64)
 			if !ok || raw <= 0 {
-				return mcp.NewToolResultError("task_id is required"), nil
+				return mcp.NewToolResultError("session_id is required"), nil
 			}
 			payload := map[string]any{}
 			if v, ok := args["depends_on"]; ok && v != nil {
@@ -260,7 +259,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if v, ok := args["on_failure"].(string); ok && strings.TrimSpace(v) != "" {
 				payload["on_failure"] = strings.TrimSpace(v)
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/dependencies", payload)
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/dependencies", payload)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -272,16 +271,16 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 		mcp.NewTool("bot_task_cancel_subtree",
 			mcp.WithDescription("Cancel a Bot task and every transitive downstream task in its DAG subtree (only available from the Bot main conversation). "+
 				"Running tasks have their active runs/sessions stopped (same semantics as bot_task_stop); already terminal tasks are left unchanged. Idempotent. "+
-				"Returns JSON: {root_task_id, cancelled_task_ids, skipped_task_ids, cancelled_runs, tasks}."),
-			mcp.WithNumber("task_id", mcp.Description("Root task id of the subtree to cancel"), mcp.Required()),
+				"Returns JSON: {root_session_id, cancelled_session_ids, skipped_session_ids, cancelled_runs, sessions}."),
+			mcp.WithNumber("session_id", mcp.Description("Root session id of the subtree to cancel"), mcp.Required()),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
-			raw, ok := args["task_id"].(float64)
+			raw, ok := args["session_id"].(float64)
 			if !ok || raw <= 0 {
-				return mcp.NewToolResultError("task_id is required"), nil
+				return mcp.NewToolResultError("session_id is required"), nil
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/cancel-subtree", map[string]any{})
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/cancel-subtree", map[string]any{})
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -295,15 +294,15 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 				"When its dependencies are satisfied the task is reset to queued and started with a new run (subject to kill switch, Bot active status and concurrency limits); "+
 				"otherwise it is reset to blocked and scheduled once prerequisites resolve. "+
 				"Returns JSON: {task, run} (run omitted when still blocked/deferred)."),
-			mcp.WithNumber("task_id", mcp.Description("Bot task id to retry"), mcp.Required()),
+			mcp.WithNumber("session_id", mcp.Description("Session id (Bot task) to retry"), mcp.Required()),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
-			raw, ok := args["task_id"].(float64)
+			raw, ok := args["session_id"].(float64)
 			if !ok || raw <= 0 {
-				return mcp.NewToolResultError("task_id is required"), nil
+				return mcp.NewToolResultError("session_id is required"), nil
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/retry", map[string]any{})
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/retry", map[string]any{})
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -314,15 +313,15 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 	s.AddTool(
 		mcp.NewTool("bot_task_plan_status",
 			mcp.WithDescription("Inspect this Bot's task DAG: every task's status, depends_on edges (with on_failure), blocked/ready state and reason, "+
-				"dependents, latest result and progress summary, plus ready/blocked/running task id lists. "+
+				"dependents, latest result and progress summary, plus ready/blocked/running session id lists. "+
 				"Use this to decide how to re-plan (bot_task_update_dependencies / bot_task_retry / bot_task_cancel_subtree)."),
-			mcp.WithNumber("task_id", mcp.Description("Optional focus task id to include focus_task_id in the response")),
+			mcp.WithNumber("session_id", mcp.Description("Optional focus session id to include focus_session_id in the response")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
-			path := "/mcp/workspaces/" + wsid + "/bot/task-plan"
-			if v, ok := args["task_id"].(float64); ok && v > 0 {
-				path += "?task_id=" + strconv.FormatInt(int64(v), 10)
+			path := "/mcp/sessions/" + wsid + "/bot/task-plan"
+			if v, ok := args["session_id"].(float64); ok && v > 0 {
+				path += "?session_id=" + strconv.FormatInt(int64(v), 10)
 			}
 			data, err := api.get(path)
 			if err != nil {

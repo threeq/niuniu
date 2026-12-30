@@ -311,9 +311,9 @@ func buildAdminUserService(cfg *config.Config, db *sql.DB) *service.AdminUserSer
 	authz := service.NewAuthz(q, db)
 	projectSvc := service.NewProjectService(q, db, nil, authz)
 	repoSvc := service.NewRepositoryService(q, db, authz, cfg.DataDir)
-	workspaceSvc := service.NewWorkspaceService(q, db, &cfg.Workspace, cfg.DataDir, nil, authz)
+	sessionSvc := service.NewSessionService(q, db, &cfg.Workspace, cfg.DataDir, nil, authz)
 	orgSvc := service.NewOrgService(q, db, authz)
-	return service.NewAdminUserService(q, db, cfg.DataDir, projectSvc, workspaceSvc, repoSvc, orgSvc, authz)
+	return service.NewAdminUserService(q, db, cfg.DataDir, projectSvc, sessionSvc, repoSvc, orgSvc, authz)
 }
 
 func handleListUserResources() {
@@ -364,7 +364,7 @@ func handleListUserResources() {
 	}
 	fmt.Printf("Workspaces (%d):\n", len(summary.Workspaces))
 	for _, w := range summary.Workspaces {
-		fmt.Printf("  - #%d %s (status=%s)\n", w.ID, w.Name, w.Status)
+		fmt.Printf("  - #%d %s (status=%s)\n", w.ID, w.Title, w.Status)
 	}
 	fmt.Printf("Repositories (%d):\n", len(summary.Repositories))
 	for _, r := range summary.Repositories {

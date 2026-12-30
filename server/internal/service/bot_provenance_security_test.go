@@ -13,8 +13,8 @@ import (
 func TestBotAssetService_SelfModifyFromWorkspaceDerivesSourceServerSide(t *testing.T) {
 	env, svc := newBotAssetEnv(t)
 	bot := env.newBot(t, env.owner1, "provenance-bot")
-	require.True(t, bot.MainWorkspaceID.Valid)
-	mainID := bot.MainWorkspaceID.Int64
+	require.True(t, bot.MainSessionID.Valid)
+	mainID := bot.MainSessionID.Int64
 
 	// An IM-triggered main conversation cannot silently self-report user_message.
 	require.NoError(t, svc.RecordWorkspaceProvenance(env.ctx, mainID,
@@ -69,9 +69,9 @@ func TestBotAssetService_SelfModifyFromWorkspaceTaskProvenance(t *testing.T) {
 		Title: "from im", Source: service.BotTaskSourceIM, SourceRef: "im:3:evt-9",
 	})
 	require.NoError(t, err)
-	require.True(t, imTask.WorkspaceID.Valid)
+	require.True(t, imTask.ID != 0)
 	res, err := svc.SelfModifyFromWorkspace(env.ctx, service.WorkspaceSelfModifyInput{
-		WorkspaceID: imTask.WorkspaceID.Int64,
+		WorkspaceID: imTask.ID,
 		Kind:        service.BotAssetKindSOP,
 		Key:         "im-task",
 		Patch:       map[string]any{"content": "from IM task"},
@@ -90,9 +90,9 @@ func TestBotAssetService_SelfModifyFromWorkspaceTaskProvenance(t *testing.T) {
 		Metadata:  `{"trigger_type":"webhook","event_kind":"webhook.received","event_source_ref":"webhook:11:evt-2"}`,
 	})
 	require.NoError(t, err)
-	require.True(t, autoTask.WorkspaceID.Valid)
+	require.True(t, autoTask.ID != 0)
 	res, err = svc.SelfModifyFromWorkspace(env.ctx, service.WorkspaceSelfModifyInput{
-		WorkspaceID: autoTask.WorkspaceID.Int64,
+		WorkspaceID: autoTask.ID,
 		Kind:        service.BotAssetKindWorkingPolicy,
 		Key:         "webhook-task",
 		Patch:       map[string]any{"content": "from webhook task"},
@@ -114,15 +114,15 @@ func TestBotPolicy_ConnectorOutputTaintsSelfModify(t *testing.T) {
 	require.NoError(t, err)
 	e.invoker.res = service.BotPolicyConnectorResult{Output: map[string]any{"items": []any{"external"}}}
 
-	require.True(t, bot.MainWorkspaceID.Valid)
+	require.True(t, bot.MainSessionID.Valid)
 	_, err = e.policy.InvokeConnectorForWorkspace(e.ctx, service.WorkspaceBotConnectorCallInput{
-		WorkspaceID: bot.MainWorkspaceID.Int64, Connector: "github", Operation: "listIssues",
+		WorkspaceID: bot.MainSessionID.Int64, Connector: "github", Operation: "listIssues",
 	})
 	require.NoError(t, err)
 
 	assets := service.NewBotAssetService(e.q, e.db)
 	res, err := assets.SelfModifyFromWorkspace(e.ctx, service.WorkspaceSelfModifyInput{
-		WorkspaceID: bot.MainWorkspaceID.Int64,
+		WorkspaceID: bot.MainSessionID.Int64,
 		Kind:        service.BotAssetKindSoulLearned,
 		Key:         "after-connector",
 		Patch:       map[string]any{"content": "from connector output"},

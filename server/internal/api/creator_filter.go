@@ -16,7 +16,7 @@ import (
 //	otherwise      -> (nil, error)
 //
 // Returning *int64 (vs an "ok" bool + int64) lets callers pass
-// straight into WorkspaceListFilter.CreatorID.
+// straight into SessionListFilter.CreatorID.
 func parseCreatorParam(c *gin.Context, callerID int64) (*int64, error) {
 	raw := c.Query("created_by")
 	switch raw {

@@ -49,13 +49,13 @@ type ShareEventHub interface {
 // token 不存在/已撤销/已过期统一 404 SHARE_NOT_FOUND（不区分原因，防枚举）。
 // feature 门（团队版）在 router 层挂 LicenseFeatureGate。
 type SharePublicHandler struct {
-	svc    *service.WorkspaceShareService
+	svc    *service.SessionShareService
 	q      *store.Queries
 	sender ShareChatSender // 对话通道；nil 时 chat 端点恒 503
 	hub    ShareEventHub   // 事件流；nil 时 events 端点恒 503
 }
 
-func NewSharePublicHandler(svc *service.WorkspaceShareService, q *store.Queries, sender ShareChatSender, hub ShareEventHub) *SharePublicHandler {
+func NewSharePublicHandler(svc *service.SessionShareService, q *store.Queries, sender ShareChatSender, hub ShareEventHub) *SharePublicHandler {
 	return &SharePublicHandler{svc: svc, q: q, sender: sender, hub: hub}
 }
 
@@ -201,28 +201,28 @@ func (h *SharePublicHandler) Messages(c *gin.Context) {
 
 	ctx := c.Request.Context()
 	after, before := c.Query("after"), c.Query("before")
-	var rows []store.AgentMessage
+	var rows []store.SessionMessage
 	var err error
 	switch {
 	case after != "":
-		rows, err = h.q.ListAgentMessagesAfter(ctx, store.ListAgentMessagesAfterParams{
-			WorkspaceID: resolved.WorkspaceID,
+		rows, err = h.q.ListSessionMessagesAfter(ctx, store.ListSessionMessagesAfterParams{
+			SessionID: resolved.WorkspaceID,
 			ID:          after,
 			ID_2:        after,
 			ID_3:        after,
 			Limit:       limit + 1,
 		})
 	case before != "":
-		rows, err = h.q.ListAgentMessagesBefore(ctx, store.ListAgentMessagesBeforeParams{
-			WorkspaceID: resolved.WorkspaceID,
+		rows, err = h.q.ListSessionMessagesBefore(ctx, store.ListSessionMessagesBeforeParams{
+			SessionID: resolved.WorkspaceID,
 			ID:          before,
 			ID_2:        before,
 			ID_3:        before,
 			Limit:       limit + 1,
 		})
 	default:
-		rows, err = h.q.ListAgentMessagesLatest(ctx, store.ListAgentMessagesLatestParams{
-			WorkspaceID: resolved.WorkspaceID,
+		rows, err = h.q.ListSessionMessagesLatest(ctx, store.ListSessionMessagesLatestParams{
+			SessionID: resolved.WorkspaceID,
 			Limit:       limit + 1,
 		})
 	}

@@ -83,20 +83,15 @@ func NewCompletionService(db *sql.DB, q *store.Queries) *CompletionService {
 	return &CompletionService{db: store.Wrap(db), q: q, resolver: completion.NewResolver(q)}
 }
 
-// ResolvePolicy returns the effective policy for an issue (issue profile >
-// project default). It reads current rows on every call, so a change applies on
-// the next turn without restarting the agent.
-func (s *CompletionService) ResolvePolicy(ctx context.Context, issue store.Issue) (completion.EffectivePolicy, error) {
-	return s.resolver.Resolve(ctx, issue)
+// ResolvePolicy returns the effective autohost policy for a session
+// (sessions.metadata.autohost over the built-in defaults).
+func (s *CompletionService) ResolvePolicy(ctx context.Context, session store.Session) (completion.EffectivePolicy, error) {
+	return s.resolver.Resolve(ctx, session)
 }
 
-// ResolveIssuePolicy is the issue-id form of ResolvePolicy.
-func (s *CompletionService) ResolveIssuePolicy(ctx context.Context, issueID int64) (completion.EffectivePolicy, error) {
-	issue, err := s.q.GetIssue(ctx, issueID)
-	if err != nil {
-		return completion.EffectivePolicy{}, err
-	}
-	return s.resolver.Resolve(ctx, issue)
+// ResolveSessionPolicy is the session-id form of ResolvePolicy.
+func (s *CompletionService) ResolveSessionPolicy(ctx context.Context, sessionID int64) (completion.EffectivePolicy, error) {
+	return s.resolver.ResolveSessionID(ctx, sessionID)
 }
 
 // defaultCompletionPolicy mirrors the creation defaults in §6.8.

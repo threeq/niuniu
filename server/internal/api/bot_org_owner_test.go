@@ -53,7 +53,7 @@ func setupOrgBotRouter(t *testing.T) (*gin.Engine, *sql.DB, *store.Queries) {
 
 	authz := service.NewAuthz(q, db)
 	dataDir := t.TempDir()
-	wsSvc := service.NewWorkspaceService(q, db, &config.WorkspaceConfig{
+	wsSvc := service.NewSessionService(q, db, &config.WorkspaceConfig{
 		BaseDir: filepath.Join(dataDir, "workspaces"),
 	}, dataDir, nil, authz)
 	botSvc := service.NewBotService(q, db, authz)
@@ -98,11 +98,11 @@ func setupOrgBotRouter(t *testing.T) (*gin.Engine, *sql.DB, *store.Queries) {
 	g.POST("/bots/:id/projects", h.AddProject)
 	g.DELETE("/bots/:id/projects/:projectId", h.RemoveProject)
 	g.POST("/bots/:id/projects/:projectId/default", h.SetDefaultProject)
-	g.GET("/bots/:id/tasks", h.ListTasks)
-	g.POST("/bots/:id/tasks", h.CreateTask)
-	g.GET("/bots/:id/tasks/:taskId", h.GetTask)
-	g.PATCH("/bots/:id/tasks/:taskId", h.UpdateTask)
-	g.DELETE("/bots/:id/tasks/:taskId", h.DeleteTask)
+	g.GET("/bots/:id/sessions", h.ListTasks)
+	g.POST("/bots/:id/sessions", h.CreateTask)
+	g.GET("/bots/:id/sessions/:sessionId", h.GetTask)
+	g.PATCH("/bots/:id/sessions/:sessionId", h.UpdateTask)
+	g.DELETE("/bots/:id/sessions/:sessionId", h.DeleteTask)
 	g.GET("/bots/:id/runs", h.ListRuns)
 	g.POST("/bots/:id/runs", h.CreateRun)
 	g.GET("/bots/:id/memories", h.ListMemories)
@@ -211,7 +211,7 @@ func TestBotHandler_OrgSharedBotOwnerScope(t *testing.T) {
 	require.Len(t, links, 1)
 
 	// Task + run subresources work for a plain member.
-	w = orgBotReq(t, r, http.MethodPost, base+"/tasks", "2",
+	w = orgBotReq(t, r, http.MethodPost, base+"/sessions", "2",
 		`{"task_type":"agent","title":"team task","source":"user"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var task api.BotTaskResponse
@@ -219,7 +219,7 @@ func TestBotHandler_OrgSharedBotOwnerScope(t *testing.T) {
 	assert.Equal(t, orgBot.ID, task.BotID)
 	require.NotNil(t, task.ProjectID)
 	assert.Equal(t, int64(2), *task.ProjectID)
-	w = orgBotReq(t, r, http.MethodGet, base+"/tasks", "1", "")
+	w = orgBotReq(t, r, http.MethodGet, base+"/sessions", "1", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	w = orgBotReq(t, r, http.MethodPost, base+"/runs", "2",
 		`{"trigger_type":"manual","trigger_ref":"t1"}`)
@@ -259,8 +259,8 @@ func TestBotHandler_OrgSharedBotOwnerScope(t *testing.T) {
 		{http.MethodPatch, base, `{"name":"stolen"}`},
 		{http.MethodDelete, base, ""},
 		{http.MethodGet, base + "/projects", ""},
-		{http.MethodPost, base + "/tasks", `{"task_type":"terminal","title":"x"}`},
-		{http.MethodGet, base + "/tasks", ""},
+		{http.MethodPost, base + "/sessions", `{"task_type":"terminal","title":"x"}`},
+		{http.MethodGet, base + "/sessions", ""},
 		{http.MethodGet, base + "/memories", ""},
 		{http.MethodPost, base + "/memories", `{"scope":"bot","content":"x"}`},
 		{http.MethodGet, base + "/stats", ""},
@@ -271,7 +271,7 @@ func TestBotHandler_OrgSharedBotOwnerScope(t *testing.T) {
 	// Explicit owner scope is rejected with 403.
 	w = orgBotReq(t, r, http.MethodGet, base+"?owner=org:10", "3", "")
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
-	w = orgBotReq(t, r, http.MethodPost, base+"/tasks?owner=org:10", "3",
+	w = orgBotReq(t, r, http.MethodPost, base+"/sessions?owner=org:10", "3",
 		`{"task_type":"terminal","title":"x"}`)
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 

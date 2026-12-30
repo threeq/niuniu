@@ -45,12 +45,11 @@ func permRESTSetup(t *testing.T) (*gin.Engine, *sql.DB, int64) {
 	db := openPermREST(t)
 
 	q := store.New(db)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "ws", Path: "/tmp/ws", Status: "created",
-		OwnerType: "user", OwnerID: 1,
-	})
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Title: "ws", Path: "/tmp/ws", Status: "queued",
+		OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	bus := event.NewBus()
@@ -76,9 +75,9 @@ func permRESTSetup(t *testing.T) (*gin.Engine, *sql.DB, int64) {
 		c.Set("auth_user_id", uid)
 		c.Next()
 	})
-	r.GET("/api/workspaces/:id/permission-requests", handler.ListByWorkspace)
+	r.GET("/api/sessions/:id/permission-requests", handler.ListByWorkspace)
 	r.POST("/api/agent-permission-decisions/:requestID", handler.Decide)
-	r.GET("/api/workspaces/:id/permission-allowlist", handler.ListAllowlist)
+	r.GET("/api/sessions/:id/permission-allowlist", handler.ListAllowlist)
 	r.DELETE("/api/permission-allowlist/:entryID", handler.DeleteAllowlist)
 	return r, db, ws.ID
 }
@@ -93,9 +92,9 @@ func seedPendingRequest(t *testing.T, db *sql.DB, wsID int64, toolName string) i
 		OwnerType:      "user",
 		OwnerID:        1,
 		AgentSessionID: "sess",
-		ToolName:    toolName,
-		ToolInput:   `{"command":"echo hi"}`,
-		ExpiresAt:   time.Now().Add(time.Hour),
+		ToolName:       toolName,
+		ToolInput:      `{"command":"echo hi"}`,
+		ExpiresAt:      time.Now().Add(time.Hour),
 	})
 	if err != nil {
 		t.Fatalf("InsertPermissionRequest: %v", err)
@@ -108,7 +107,7 @@ func TestREST_ListPermissionRequests(t *testing.T) {
 	seedPendingRequest(t, db, wsID, "Bash")
 	seedPendingRequest(t, db, wsID, "Bash")
 
-	req := httptest.NewRequest(http.MethodGet, "/api/workspaces/"+strconv.FormatInt(wsID, 10)+"/permission-requests", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/sessions/"+strconv.FormatInt(wsID, 10)+"/permission-requests", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
@@ -208,13 +207,13 @@ func TestREST_DecidePermission_AlreadyDecided_409(t *testing.T) {
 func TestREST_ListAllowlist(t *testing.T) {
 	r, db, wsID := permRESTSetup(t)
 	if _, err := db.ExecContext(context.Background(),
-		`INSERT INTO agent_permission_allowlist (workspace_id, tool_name, matcher_kind, matcher_value, created_by)
+		`INSERT INTO agent_permission_allowlist (session_id, tool_name, matcher_kind, matcher_value, created_by)
 		 VALUES (?, 'Bash', 'prefix', 'npm test', 1)`, wsID); err != nil {
 		t.Fatalf("seed allowlist: %v", err)
 	}
 
 	req := httptest.NewRequest(http.MethodGet,
-		"/api/workspaces/"+strconv.FormatInt(wsID, 10)+"/permission-allowlist", nil)
+		"/api/sessions/"+strconv.FormatInt(wsID, 10)+"/permission-allowlist", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
@@ -229,7 +228,7 @@ func TestREST_ListAllowlist(t *testing.T) {
 func TestREST_DeleteAllowlist(t *testing.T) {
 	r, db, wsID := permRESTSetup(t)
 	res, err := db.ExecContext(context.Background(),
-		`INSERT INTO agent_permission_allowlist (workspace_id, tool_name, matcher_kind, matcher_value, created_by)
+		`INSERT INTO agent_permission_allowlist (session_id, tool_name, matcher_kind, matcher_value, created_by)
 		 VALUES (?, 'Bash', 'prefix', 'npm test', 1)`, wsID)
 	if err != nil {
 		t.Fatalf("seed: %v", err)
@@ -260,15 +259,14 @@ func TestREST_DeleteAllowlist_OtherWorkspace_403(t *testing.T) {
 
 	// Create a SECOND workspace owned by user 2, and an allowlist entry on it.
 	q := store.New(db)
-	ws2, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "ws-other", Path: "/tmp/ws-other", Status: "created",
-		OwnerType: "user", OwnerID: 2,
-	})
+	ws2, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Title: "ws-other", Path: "/tmp/ws-other", Status: "queued",
+		OwnerType: "user", OwnerID: 2, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
-		t.Fatalf("CreateWorkspace user 2: %v", err)
+		t.Fatalf("CreateSession user 2: %v", err)
 	}
 	res, err := db.ExecContext(context.Background(),
-		`INSERT INTO agent_permission_allowlist (workspace_id, tool_name, matcher_kind, matcher_value, created_by)
+		`INSERT INTO agent_permission_allowlist (session_id, tool_name, matcher_kind, matcher_value, created_by)
 		 VALUES (?, 'Bash', 'prefix', 'npm run', 2)`, ws2.ID)
 	if err != nil {
 		t.Fatalf("seed: %v", err)

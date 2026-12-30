@@ -148,10 +148,10 @@ func (s *WorkspaceSession) getOrStartCursorBackend(ctx context.Context, workDir 
 	// documents) as an MCP client, handed over at session/new. Best-effort — a
 	// missing niuniu-mcp binary leaves the agent running without niuniu's tools.
 	if s.mcpWriter != nil {
-		projectID, _ := s.q.GetProjectIDForWorkspace(ctx, s.workspaceID)
+		projectID := sessionProjectID(ctx, s.q, s.workspaceID)
 		entry, err := s.mcpWriter.NiuniuMcpServer(config.MCPGenerateOptions{
 			ProjectID:    projectID,
-			WorkspaceID:  s.workspaceID,
+			WorkspaceID: s.workspaceID,
 			InboxDir:     filepath.Join(workDir, ".team", "inboxes"),
 			SessionToken: s.mcpToken(),
 		})

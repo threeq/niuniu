@@ -17,12 +17,12 @@ type QueueHandler struct {
 	db           *sql.DB
 	notifyHub    *notify.NotificationHub
 	broadcast    func(workspaceID int64, eventType, content string) // SSE broadcast
-	workspaceSvc *service.WorkspaceService
+	sessionSvc *service.SessionService
 	Authz        *service.Authz
 }
 
-func NewQueueHandler(q *store.Queries, db *sql.DB, notifyHub *notify.NotificationHub, broadcast func(workspaceID int64, eventType, content string), workspaceSvc *service.WorkspaceService) *QueueHandler {
-	return &QueueHandler{q: q, db: db, notifyHub: notifyHub, broadcast: broadcast, workspaceSvc: workspaceSvc}
+func NewQueueHandler(q *store.Queries, db *sql.DB, notifyHub *notify.NotificationHub, broadcast func(workspaceID int64, eventType, content string), sessionSvc *service.SessionService) *QueueHandler {
+	return &QueueHandler{q: q, db: db, notifyHub: notifyHub, broadcast: broadcast, sessionSvc: sessionSvc}
 }
 
 func (h *QueueHandler) List(c *gin.Context) {
@@ -38,13 +38,13 @@ func (h *QueueHandler) List(c *gin.Context) {
 			return
 		}
 	}
-	items, err := h.q.ListQueueItems(c.Request.Context(), workspaceID)
+	items, err := h.q.ListSessionSessionSessionQueueItems(c.Request.Context(), workspaceID)
 	if err != nil {
 		InternalError(c, err)
 		return
 	}
 	if items == nil {
-		items = []store.WorkspaceQueue{}
+		items = []store.SessionQueue{}
 	}
 	c.JSON(http.StatusOK, items)
 }
@@ -63,7 +63,7 @@ func (h *QueueHandler) Create(c *gin.Context) {
 		}
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -80,9 +80,9 @@ func (h *QueueHandler) Create(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	maxPos, _ := h.q.GetMaxQueuePosition(ctx, workspaceID)
-	item, err := h.q.CreateQueueItem(ctx, store.CreateQueueItemParams{
-		WorkspaceID: workspaceID,
+	maxPos, _ := h.q.GetMaxSessionQueuePosition(ctx, workspaceID)
+	item, err := h.q.CreateSessionSessionQueueItem(ctx, store.CreateSessionSessionQueueItemParams{
+		SessionID: workspaceID,
 		Content:     req.Content,
 		Position:    maxPos + 1000,
 		Source:      "user",
@@ -109,7 +109,7 @@ func (h *QueueHandler) Update(c *gin.Context) {
 		}
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -130,10 +130,10 @@ func (h *QueueHandler) Update(c *gin.Context) {
 		BadRequest(c, "content is required")
 		return
 	}
-	if err := h.q.UpdateQueueItemContent(c.Request.Context(), store.UpdateQueueItemContentParams{
+	if err := h.q.UpdateSessionSessionQueueItemContent(c.Request.Context(), store.UpdateSessionSessionQueueItemContentParams{
 		Content:     req.Content,
 		ID:          queueID,
-		WorkspaceID: workspaceID,
+		SessionID: workspaceID,
 	}); err != nil {
 		InternalError(c, err)
 		return
@@ -156,7 +156,7 @@ func (h *QueueHandler) Reorder(c *gin.Context) {
 		}
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -184,10 +184,10 @@ func (h *QueueHandler) Reorder(c *gin.Context) {
 	defer tx.Rollback()
 	qtx := store.NewQueriesTx(tx)
 	for _, item := range req.Items {
-		if err := qtx.UpdateQueueItemPosition(ctx, store.UpdateQueueItemPositionParams{
+		if err := qtx.UpdateSessionSessionQueueItemPosition(ctx, store.UpdateSessionSessionQueueItemPositionParams{
 			Position:    item.Position,
 			ID:          item.ID,
-			WorkspaceID: workspaceID,
+			SessionID: workspaceID,
 		}); err != nil {
 			InternalError(c, err)
 			return
@@ -215,7 +215,7 @@ func (h *QueueHandler) Delete(c *gin.Context) {
 		}
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -229,9 +229,9 @@ func (h *QueueHandler) Delete(c *gin.Context) {
 		BadRequest(c, "invalid queue ID")
 		return
 	}
-	if err := h.q.DeleteQueueItem(c.Request.Context(), store.DeleteQueueItemParams{
+	if err := h.q.DeleteSessionSessionQueueItem(c.Request.Context(), store.DeleteSessionSessionQueueItemParams{
 		ID:          queueID,
-		WorkspaceID: workspaceID,
+		SessionID: workspaceID,
 	}); err != nil {
 		InternalError(c, err)
 		return

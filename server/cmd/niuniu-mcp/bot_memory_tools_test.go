@@ -155,12 +155,12 @@ func TestBotMemoryTools_RegisteredAndForwarded(t *testing.T) {
 		if r.auth != "Bearer test-token" {
 			t.Fatalf("missing auth header on %s %s", r.method, r.path)
 		}
-		if !strings.HasPrefix(r.path, "/mcp/workspaces/77/bot/memories") {
+		if !strings.HasPrefix(r.path, "/mcp/sessions/77/bot/memories") {
 			t.Fatalf("unexpected path %s", r.path)
 		}
 	}
 
-	if reqs[0].method != http.MethodGet || reqs[0].path != "/mcp/workspaces/77/bot/memories" ||
+	if reqs[0].method != http.MethodGet || reqs[0].path != "/mcp/sessions/77/bot/memories" ||
 		!strings.Contains(reqs[0].query, "q=smoke+tests") || !strings.Contains(reqs[0].query, "scope=bot") ||
 		!strings.Contains(reqs[0].query, "kind=preference") || !strings.Contains(reqs[0].query, "limit=5") {
 		t.Fatalf("unexpected search request: %+v", reqs[0])
@@ -171,28 +171,28 @@ func TestBotMemoryTools_RegisteredAndForwarded(t *testing.T) {
 		reqs[1].body["source_ref"] != "msg:9" || reqs[1].body["supersedes_id"] != float64(4) {
 		t.Fatalf("unexpected write request: %+v", reqs[1])
 	}
-	if reqs[2].method != http.MethodPatch || reqs[2].path != "/mcp/workspaces/77/bot/memories/5" ||
+	if reqs[2].method != http.MethodPatch || reqs[2].path != "/mcp/sessions/77/bot/memories/5" ||
 		reqs[2].body["clear_expiry"] != true || reqs[2].body["confidence"] != 0.9 {
 		t.Fatalf("unexpected update request: %+v", reqs[2])
 	}
-	if reqs[3].method != http.MethodPost || reqs[3].path != "/mcp/workspaces/77/bot/memories/5/supersede" ||
+	if reqs[3].method != http.MethodPost || reqs[3].path != "/mcp/sessions/77/bot/memories/5/supersede" ||
 		reqs[3].body["content"] != "replacement" || reqs[3].body["source_type"] != "user_correction" {
 		t.Fatalf("unexpected supersede request: %+v", reqs[3])
 	}
-	if reqs[4].method != http.MethodPost || reqs[4].path != "/mcp/workspaces/77/bot/memories/6/forget" ||
+	if reqs[4].method != http.MethodPost || reqs[4].path != "/mcp/sessions/77/bot/memories/6/forget" ||
 		reqs[4].body["reason"] != "obsolete" {
 		t.Fatalf("unexpected forget request: %+v", reqs[4])
 	}
-	if reqs[5].method != http.MethodGet || reqs[5].path != "/mcp/workspaces/77/bot/memories/list" ||
+	if reqs[5].method != http.MethodGet || reqs[5].path != "/mcp/sessions/77/bot/memories/list" ||
 		!strings.Contains(reqs[5].query, "include_deleted=true") || !strings.Contains(reqs[5].query, "scope=all") ||
 		!strings.Contains(reqs[5].query, "limit=10") {
 		t.Fatalf("unexpected list request: %+v", reqs[5])
 	}
-	if reqs[6].method != http.MethodPost || reqs[6].path != "/mcp/workspaces/77/bot/memories/7/delete" ||
+	if reqs[6].method != http.MethodPost || reqs[6].path != "/mcp/sessions/77/bot/memories/7/delete" ||
 		reqs[6].body["reason"] != "cleanup" {
 		t.Fatalf("unexpected delete request: %+v", reqs[6])
 	}
-	if reqs[7].method != http.MethodPost || reqs[7].path != "/mcp/workspaces/77/bot/memories/7/restore" {
+	if reqs[7].method != http.MethodPost || reqs[7].path != "/mcp/sessions/77/bot/memories/7/restore" {
 		t.Fatalf("unexpected restore request: %+v", reqs[7])
 	}
 

@@ -163,7 +163,7 @@ func NewLocalRunnerService(q *store.Queries, db *store.DB, notifyHub *notify.Not
 // GetConfig returns the persisted config, or (nil, nil) when the workspace has
 // no runner binding yet.
 func (s *LocalRunnerService) GetConfig(ctx context.Context, wsID int64) (*LocalRunnerConfig, error) {
-	row, err := s.q.GetWorkspaceLocalRunner(ctx, wsID)
+	row, err := s.q.GetSessionLocalRunner(ctx, wsID)
 	if err != nil {
 		// No row is not an error to callers — it means "unbound".
 		if errors.Is(err, sql.ErrNoRows) {
@@ -185,8 +185,8 @@ func (s *LocalRunnerService) SaveConfig(ctx context.Context, wsID int64, cfg Loc
 	if err != nil {
 		return nil, fmt.Errorf("encode allowed_commands: %w", err)
 	}
-	row, err := s.q.UpsertWorkspaceLocalRunner(ctx, store.UpsertWorkspaceLocalRunnerParams{
-		WorkspaceID:        wsID,
+	row, err := s.q.UpsertSessionLocalRunner(ctx, store.UpsertSessionLocalRunnerParams{
+		SessionID:        wsID,
 		LocalDir:           cfg.LocalDir,
 		PromptSnippet:      cfg.PromptSnippet,
 		AllowedCommands:    string(encoded),
@@ -205,7 +205,7 @@ func (s *LocalRunnerService) SaveConfig(ctx context.Context, wsID int64, cfg Loc
 // DeleteConfig unbinds the runner: clears the persisted config and tears down
 // any live reverse-channel connection (工具集撤出 on unbind).
 func (s *LocalRunnerService) DeleteConfig(ctx context.Context, wsID int64) error {
-	if err := s.q.DeleteWorkspaceLocalRunner(ctx, wsID); err != nil {
+	if err := s.q.DeleteSessionLocalRunner(ctx, wsID); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -615,14 +615,14 @@ func (s *LocalRunnerService) workspaceOwner(ctx context.Context, wsID int64) (st
 	if s.q == nil {
 		return "", 0, false
 	}
-	ws, err := s.q.GetWorkspace(ctx, wsID)
+	ws, err := s.q.GetSession(ctx, wsID)
 	if err != nil {
 		return "", 0, false
 	}
 	return ws.OwnerType, ws.OwnerID, true
 }
 
-func rowToConfig(row store.WorkspaceLocalRunner) LocalRunnerConfig {
+func rowToConfig(row store.SessionLocalRunner) LocalRunnerConfig {
 	cmds := []string{}
 	if row.AllowedCommands != "" && row.AllowedCommands != "null" {
 		_ = json.Unmarshal([]byte(row.AllowedCommands), &cmds)

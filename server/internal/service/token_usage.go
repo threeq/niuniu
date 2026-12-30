@@ -24,8 +24,8 @@ func NewTokenUsageService(q *store.Queries) *TokenUsageService { return &TokenUs
 
 // WorkspaceSeries returns hourly buckets for one workspace in [from, to).
 func (s *TokenUsageService) WorkspaceSeries(ctx context.Context, workspaceID int64, from, to time.Time) ([]TokenBucket, error) {
-	rows, err := s.q.ListWorkspaceTokenHourly(ctx, store.ListWorkspaceTokenHourlyParams{
-		WorkspaceID:  workspaceID,
+	rows, err := s.q.ListSessionSessionTokenHourly(ctx, store.ListSessionSessionTokenHourlyParams{
+		SessionID:  workspaceID,
 		BucketHour:   from.UTC(),
 		BucketHour_2: to.UTC(),
 	})
@@ -49,7 +49,7 @@ func (s *TokenUsageService) WorkspaceSeries(ctx context.Context, workspaceID int
 // OwnerSeries returns hourly buckets summed across all workspaces owned by
 // (ownerType, ownerID) in [from, to).
 func (s *TokenUsageService) OwnerSeries(ctx context.Context, ownerType string, ownerID int64, from, to time.Time) ([]TokenBucket, error) {
-	rows, err := s.q.ListOwnerTokenHourly(ctx, store.ListOwnerTokenHourlyParams{
+	rows, err := s.q.ListOwnerSessionTokenHourly(ctx, store.ListOwnerSessionTokenHourlyParams{
 		OwnerType:    ownerType,
 		OwnerID:      ownerID,
 		BucketHour:   from.UTC(),

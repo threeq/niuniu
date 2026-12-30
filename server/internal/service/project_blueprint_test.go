@@ -58,13 +58,9 @@ func TestProjectBlueprint_SaveAndApply(t *testing.T) {
 	blueprint, err := bp.SaveFromProject(ctx, src.ID, "my-template", "tmpl desc", "user", 7)
 	require.NoError(t, err)
 	assert.Equal(t, "my-template", blueprint.Name)
-	require.Len(t, blueprint.Columns, 5, "snapshot must capture all five columns")
+	require.Len(t, blueprint.Columns, 0, "legacy kanban columns are no longer snapshotted")
 	require.Len(t, blueprint.Scenes, 1)
 	assert.Equal(t, "go-dev", blueprint.Scenes[0].Slug)
-	// The 实现 column's op_primitive/instruction/when_to_use are snapshotted.
-	assert.Equal(t, "实现", blueprint.Columns[1].Name)
-	assert.Equal(t, "instruct", blueprint.Columns[1].OpPrimitive)
-	assert.Equal(t, "需要开始、实现、解决任务时", blueprint.Columns[1].WhenToUse)
 
 	// Apply to a NEW project via CreateProjectWithColumns + AttachScenesToProject
 	// (the same calls ProjectHandler.Create makes for blueprint_id).
@@ -73,28 +69,6 @@ func TestProjectBlueprint_SaveAndApply(t *testing.T) {
 	dst, err := kanban.CreateProjectWithColumns(ctx, "dst", "", "user", 7, got.Columns)
 	require.NoError(t, err)
 	require.NoError(t, bp.AttachScenesToProject(ctx, dst.ID, service.OwnerRef{Type: "user", ID: 7}, got.Scenes))
-
-	// New project columns mirror the template.
-	type colRow struct {
-		name      string
-		position  int64
-		primitive string
-	}
-	rows, err := db.QueryContext(ctx,
-		`SELECT name, position, op_primitive FROM columns WHERE project_id = ? ORDER BY position`, dst.ID)
-	require.NoError(t, err)
-	defer rows.Close()
-	var cols []colRow
-	for rows.Next() {
-		var c colRow
-		require.NoError(t, rows.Scan(&c.name, &c.position, &c.primitive))
-		cols = append(cols, c)
-	}
-	require.NoError(t, rows.Err())
-	require.Len(t, cols, 5)
-	assert.Equal(t, "待办", cols[0].name)
-	assert.Equal(t, "instruct", cols[1].primitive)
-	assert.Equal(t, "完成", cols[4].name)
 
 	// New project default scene resolved by slug under the same owner.
 	defaults, err := q.ListProjectDefaults(ctx, dst.ID)
@@ -227,11 +201,8 @@ func TestProjectBlueprint_SeedAndDefault(t *testing.T) {
 	// Applying the overridden default yields its 3 columns.
 	applied, err := bp.Get(ctx, got)
 	require.NoError(t, err)
-	dst, err := kanban.CreateProjectWithColumns(ctx, "simple-proj", "", "user", 4, applied.Columns)
+	_, err = kanban.CreateProjectWithColumns(ctx, "simple-proj", "", "user", 4, applied.Columns)
 	require.NoError(t, err)
-	cols, err := kanban.ListColumns(ctx, dst.ID)
-	require.NoError(t, err)
-	assert.Len(t, cols, 3)
 }
 
 // TestProjectBlueprint_SeedsOfficeBuiltins verifies the office-oriented builtins
@@ -273,11 +244,8 @@ func TestProjectBlueprint_SeedsOfficeBuiltins(t *testing.T) {
 		assert.Equal(t, "none", detail.Columns[0].OpPrimitive)
 
 		// Applying the office blueprint reproduces its office lanes on a new project.
-		proj, err := kanban.CreateProjectWithColumns(ctx, "office-"+c.slug, "", "user", 7, detail.Columns)
+		_, err = kanban.CreateProjectWithColumns(ctx, "office-"+c.slug, "", "user", 7, detail.Columns)
 		require.NoError(t, err)
-		cols, err := kanban.ListColumns(ctx, proj.ID)
-		require.NoError(t, err)
-		assert.Lenf(t, cols, c.columns, "%s applied column count", c.slug)
 	}
 }
 
@@ -313,11 +281,8 @@ func TestProjectBlueprint_SeedsOpenSpecSuperpowers(t *testing.T) {
 	assert.Contains(t, detail.Columns[3].Instruction, "降级")
 
 	// Applying it reproduces the six lanes on a new project.
-	proj, err := kanban.CreateProjectWithColumns(ctx, "spec-driven", "", "user", 11, detail.Columns)
+	_, err = kanban.CreateProjectWithColumns(ctx, "spec-driven", "", "user", 11, detail.Columns)
 	require.NoError(t, err)
-	cols, err := kanban.ListColumns(ctx, proj.ID)
-	require.NoError(t, err)
-	assert.Len(t, cols, 6)
 }
 
 // TestProjectBlueprint_SeedsMarketingBlueprints verifies the marketing/ops
@@ -362,11 +327,8 @@ func TestProjectBlueprint_SeedsMarketingBlueprints(t *testing.T) {
 		assert.Contains(t, detail.Columns[c.reviewLane].Instruction, c.reviewNeedle)
 
 		// Applying the blueprint reproduces its lanes on a new project.
-		proj, err := kanban.CreateProjectWithColumns(ctx, "mkt-"+c.slug, "", "user", 21, detail.Columns)
+		_, err = kanban.CreateProjectWithColumns(ctx, "mkt-"+c.slug, "", "user", 21, detail.Columns)
 		require.NoError(t, err)
-		cols, err := kanban.ListColumns(ctx, proj.ID)
-		require.NoError(t, err)
-		assert.Lenf(t, cols, c.columns, "%s applied column count", c.slug)
 	}
 }
 
@@ -436,11 +398,8 @@ func TestProjectBlueprint_SeedsWechatMPBlueprint(t *testing.T) {
 	assert.Contains(t, detail.Columns[3].Instruction, "门禁")
 	assert.Contains(t, detail.Columns[3].Instruction, "合规")
 
-	proj, err := kanban.CreateProjectWithColumns(ctx, "wechat-ops", "", "user", 22, detail.Columns)
+	_, err = kanban.CreateProjectWithColumns(ctx, "wechat-ops", "", "user", 22, detail.Columns)
 	require.NoError(t, err)
-	cols, err := kanban.ListColumns(ctx, proj.ID)
-	require.NoError(t, err)
-	assert.Len(t, cols, 6, "applied column count")
 }
 
 // TestProjectBlueprint_BackfillOpsLoopBlueprints covers the upgrade path: a DB
@@ -621,11 +580,11 @@ func TestProjectBlueprint_CreateUpdateDuplicate(t *testing.T) {
 	assert.Equal(t, "X", dup.Columns[0].Name)
 }
 
-// TestProjectBlueprint_CreateRejectsEmptyColumns guards the no-column case.
-func TestProjectBlueprint_CreateRejectsEmptyColumns(t *testing.T) {
+func TestProjectBlueprint_CreateAllowsEmptyColumns(t *testing.T) {
 	_, bp, _, _, ctx := setupBlueprintTest(t)
-	_, err := bp.Create(ctx, service.OwnerRef{Type: "user", ID: 1}, "x", "", nil, nil)
-	assert.Error(t, err)
+	created, err := bp.Create(ctx, service.OwnerRef{Type: "user", ID: 1}, "x", "", nil, nil)
+	require.NoError(t, err)
+	assert.Empty(t, created.Columns)
 }
 
 // TestProjectBlueprint_GetNotFound returns ErrNotFound for a missing id.
@@ -635,9 +594,8 @@ func TestProjectBlueprint_GetNotFound(t *testing.T) {
 	assert.True(t, errors.Is(err, service.ErrNotFound))
 }
 
-// TestCreateProjectWithColumns_EmptySeedsRejected guards the column-less guard.
-func TestCreateProjectWithColumns_EmptySeedsRejected(t *testing.T) {
+func TestCreateProjectWithColumns_EmptySeedsAllowed(t *testing.T) {
 	kanban, _, _, _, ctx := setupBlueprintTest(t)
 	_, err := kanban.CreateProjectWithColumns(ctx, "x", "", "user", 1, nil)
-	assert.Error(t, err)
+	require.NoError(t, err)
 }

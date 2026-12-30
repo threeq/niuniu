@@ -30,6 +30,7 @@ func Migrate(db *sql.DB) {
 		slog.Error("session unification migration failed", "error", err)
 		return
 	}
+	ensureSessionCheckpointsTable(db)
 
 	// A-class additive retrofits (existing databases).
 	addColumnIfNotExists(db, "im_bot_onboarding_tokens", "issued_by_user_id", fk+" DEFAULT NULL REFERENCES users(id) ON DELETE CASCADE")
@@ -488,6 +489,39 @@ func normalizeLegacyAllowlist(raw string) string {
 // there; existing bindings, observe configs, observe messages
 // (event_key=legacy:<id>) and requests are detected and skipped on re-run, and
 // repeated startups remain idempotent.
+// ensureSessionCheckpointsTable creates the Phase 2 session-keyed checkpoint
+// table on upgraded databases that predate the unified Session schema.
+func ensureSessionCheckpointsTable(db *sql.DB) {
+	pk := "INTEGER PRIMARY KEY AUTOINCREMENT"
+	if Driver == "postgres" {
+		pk = "BIGSERIAL PRIMARY KEY"
+	}
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS session_checkpoints (
+			id            ` + pk + `,
+			session_id    INTEGER NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+			repository_id INTEGER DEFAULT NULL REFERENCES repositories (id) ON DELETE SET NULL,
+			repo_name     TEXT NOT NULL DEFAULT '',
+			worktree_path TEXT NOT NULL DEFAULT '',
+			step          INTEGER NOT NULL,
+			kind          TEXT NOT NULL CHECK (kind IN ('advance','gate_pass','autohost_final','manual','epic_review_confirm')),
+			gate_status   TEXT NOT NULL DEFAULT '',
+			label         TEXT NOT NULL DEFAULT '',
+			git_ref       TEXT NOT NULL,
+			commit_hash   TEXT NOT NULL,
+			parent_hash   TEXT NOT NULL DEFAULT '',
+			created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_session_checkpoints_session ON session_checkpoints(session_id, step)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil {
+			slog.Warn("ensureSessionCheckpointsTable failed", "error", err)
+			return
+		}
+	}
+}
+
 func MigrateIMBotLegacyChats(db *sql.DB) error {
 	w := Wrap(db)
 	ctx := context.Background()

@@ -159,9 +159,9 @@ func TestSendLoopReleasesRunningBeforeAgentDonePublication(t *testing.T) {
 	if got := atomic.LoadInt32(&turns); got != 2 {
 		t.Fatalf("turns = %d, want 2", got)
 	}
-	items, err := s.q.ListQueueItems(ctx, s.workspaceID)
+	items, err := s.q.ListSessionSessionSessionQueueItems(ctx, s.workspaceID)
 	if err != nil {
-		t.Fatalf("ListQueueItems: %v", err)
+		t.Fatalf("ListSessionSessionSessionQueueItems: %v", err)
 	}
 	if len(items) != 0 {
 		t.Fatalf("expected empty queue, got %+v", items)
@@ -232,9 +232,9 @@ func TestAgentDoneImmediateSendRepeated(t *testing.T) {
 	if got := atomic.LoadInt32(&turns); got != iterations {
 		t.Fatalf("turns = %d, want %d", got, iterations)
 	}
-	items, err := s.q.ListQueueItems(ctx, s.workspaceID)
+	items, err := s.q.ListSessionSessionSessionQueueItems(ctx, s.workspaceID)
 	if err != nil {
-		t.Fatalf("ListQueueItems: %v", err)
+		t.Fatalf("ListSessionSessionSessionQueueItems: %v", err)
 	}
 	if len(items) != 0 {
 		t.Fatalf("expected empty queue after immediate sends, got %d items", len(items))

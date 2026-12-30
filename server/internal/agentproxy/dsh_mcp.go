@@ -63,10 +63,10 @@ func (s *WorkspaceSession) dshMcpServers(ctx context.Context, workDir string) []
 		return nil
 	}
 
-	projectID, _ := s.q.GetProjectIDForWorkspace(ctx, s.workspaceID)
+	projectID := sessionProjectID(ctx, s.q, s.workspaceID)
 	opts := config.MCPGenerateOptions{
 		ProjectID:    projectID,
-		WorkspaceID:  s.workspaceID,
+		WorkspaceID: s.workspaceID,
 		InboxDir:     filepath.Join(workDir, ".team", "inboxes"),
 		SessionToken: s.sessionToken,
 	}

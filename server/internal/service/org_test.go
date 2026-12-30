@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/niuniu-dev/niuniu/internal/pgtest"
@@ -444,83 +443,6 @@ func TestOrgServiceCreate_ExplicitSlugCollisionReturnsConflict(t *testing.T) {
 	assert.True(t, errors.Is(err, ErrSlugConflict),
 		"expected ErrSlugConflict for explicit slug collision, got %v", err)
 }
-
-// TestOrgService_RemoveMember_ClearsIssueAssignees verifies that removing a
-// member from an org clears that user's assignments on issues belonging to
-// projects owned by *that* org, while leaving their assignments in other orgs
-// or in personal projects untouched. Also confirms that an audit row with
-// action="member.removed.assignee_cleanup" and matching cleared_count is
-// written when at least one row is cleared.
-func TestOrgService_RemoveMember_ClearsIssueAssignees(t *testing.T) {
-	db := openOrgTestDB(t)
-	q := store.New(db)
-	authz := NewAuthz(q, db)
-	s := NewOrgService(q, db, authz)
-	ctx := context.Background()
-
-	owner := orgRMCreateUser(t, db, "owner-rmica")
-	member := orgRMCreateUser(t, db, "member-rmica")
-	other := orgRMCreateUser(t, db, "other-rmica")
-	org := orgRMCreateOrg(t, db, "o-rmica", owner)
-	otherOrg := orgRMCreateOrg(t, db, "o2-rmica", other)
-	orgRMAddOrgMember(t, db, org, member, "member")
-	orgRMAddOrgMember(t, db, otherOrg, member, "member")
-
-	proj1 := orgRMCreateProject(t, db, "org", org, "p1-rmica")
-	col1 := orgRMCreateColumn(t, db, proj1, "todo")
-	issue1 := orgRMCreateIssue(t, db, col1, "i1")
-	orgRMAssign(t, db, issue1, member)
-
-	proj2 := orgRMCreateProject(t, db, "org", otherOrg, "p2-rmica")
-	col2 := orgRMCreateColumn(t, db, proj2, "todo")
-	issue2 := orgRMCreateIssue(t, db, col2, "i2")
-	orgRMAssign(t, db, issue2, member)
-
-	personalProj := orgRMCreateProject(t, db, "user", member, "personal-rmica")
-	personalCol := orgRMCreateColumn(t, db, personalProj, "todo")
-	personalIssue := orgRMCreateIssue(t, db, personalCol, "ip")
-	orgRMAssign(t, db, personalIssue, member)
-
-	if err := s.RemoveMember(ctx, owner, "owner-rmica", org, member); err != nil {
-		t.Fatal(err)
-	}
-
-	if orgRMIsAssigned(t, db, issue1, member) {
-		t.Errorf("issue1 still has member assigned")
-	}
-	if !orgRMIsAssigned(t, db, issue2, member) {
-		t.Errorf("issue2 (other org) lost assignment unexpectedly")
-	}
-	if !orgRMIsAssigned(t, db, personalIssue, member) {
-		t.Errorf("personal issue lost assignment unexpectedly")
-	}
-
-	// Audit row check.
-	var found bool
-	var payload string
-	rows, err := db.Query(`SELECT action, payload FROM org_audit_log WHERE org_id = ?`, org)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var action, p string
-		if err := rows.Scan(&action, &p); err != nil {
-			t.Fatal(err)
-		}
-		if action == "member.removed.assignee_cleanup" {
-			found = true
-			payload = p
-		}
-	}
-	if !found {
-		t.Errorf("expected member.removed.assignee_cleanup audit row, got none")
-	}
-	if !strings.Contains(payload, `"cleared_count":1`) {
-		t.Errorf("payload missing cleared_count=1: %q", payload)
-	}
-}
-
 // File-local helpers for TestOrgService_RemoveMember_ClearsIssueAssignees.
 // Named with the orgRM prefix so they don't collide with package-shared
 // fixtures and are easy to grep in isolation.

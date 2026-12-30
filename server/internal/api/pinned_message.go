@@ -35,10 +35,10 @@ type pinnedMessageDTO struct {
 	CreatedAt   int64  `json:"created_at"`
 }
 
-func toPinnedMessageDTO(r store.PinnedMessage) pinnedMessageDTO {
+func toPinnedMessageDTO(r store.SessionPinnedMessage) pinnedMessageDTO {
 	return pinnedMessageDTO{
 		ID:          r.ID,
-		WorkspaceID: r.WorkspaceID,
+		WorkspaceID: r.SessionID,
 		MessageID:   r.MessageID,
 		Role:        r.Role,
 		Preview:     r.Preview,
@@ -74,7 +74,7 @@ func (h *PinnedMessageHandler) List(c *gin.Context) {
 	if !ok {
 		return
 	}
-	rows, err := store.New(h.DB).ListPinnedMessages(c.Request.Context(), wsID)
+	rows, err := store.New(h.DB).ListSessionSessionPinnedMessages(c.Request.Context(), wsID)
 	if err != nil {
 		InternalError(c, err)
 		return
@@ -107,8 +107,8 @@ func (h *PinnedMessageHandler) Create(c *gin.Context) {
 	if len(preview) > previewMaxLen {
 		preview = preview[:previewMaxLen]
 	}
-	row, err := store.New(h.DB).CreatePinnedMessage(c.Request.Context(), store.CreatePinnedMessageParams{
-		WorkspaceID: wsID,
+	row, err := store.New(h.DB).CreateSessionPinnedMessage(c.Request.Context(), store.CreateSessionPinnedMessageParams{
+		SessionID: wsID,
 		MessageID:   b.MessageID,
 		Role:        b.Role,
 		Preview:     preview,
@@ -133,9 +133,9 @@ func (h *PinnedMessageHandler) Delete(c *gin.Context) {
 	}
 	// Scoped by workspace_id so a pin id from another workspace can't be
 	// deleted even though the caller passed an authorized :id.
-	if err := store.New(h.DB).DeletePinnedMessage(c.Request.Context(), store.DeletePinnedMessageParams{
+	if err := store.New(h.DB).DeleteSessionPinnedMessage(c.Request.Context(), store.DeleteSessionPinnedMessageParams{
 		ID:          pinID,
-		WorkspaceID: wsID,
+		SessionID: wsID,
 	}); err != nil {
 		InternalError(c, err)
 		return

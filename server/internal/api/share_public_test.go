@@ -23,7 +23,7 @@ import (
 // newSharePublicHarness 建一个 SharePublicHandler + 已插入一条 agent_messages
 // 的 sqlite 环境，返回 (handler, share token, password)。
 // allowChat=true 时分享带 allow_chat=1；sender 传给 handler。
-func newSharePublicHarnessOpts(t *testing.T, allowChat bool, sender ShareChatSender) (*SharePublicHandler, *service.WorkspaceShareService, string, string) {
+func newSharePublicHarnessOpts(t *testing.T, allowChat bool, sender ShareChatSender) (*SharePublicHandler, *service.SessionShareService, string, string) {
 	t.Helper()
 
 	db, err := sql.Open("sqlite", ":memory:?_foreign_keys=ON")
@@ -37,9 +37,15 @@ func newSharePublicHarnessOpts(t *testing.T, allowChat bool, sender ShareChatSen
 	store.Migrate(db)
 	q := store.New(db)
 
-	wsID, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
+	if _, err := db.Exec(`INSERT INTO projects (id, name) VALUES (1, 'share-project')`); err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
+	wsID, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Kind:      "agent",
+		ProjectID: sql.NullInt64{Int64: 1, Valid: true},
+		Title:     "share-ws",
 		Path:      t.TempDir(),
-		Name:      "share-ws",
+		Status:    "queued",
 		OwnerType: "user",
 	})
 	if err != nil {
@@ -47,7 +53,7 @@ func newSharePublicHarnessOpts(t *testing.T, allowChat bool, sender ShareChatSen
 	}
 
 	settings := service.NewServerSettingsService(store.Wrap(db))
-	svc := service.NewWorkspaceShareService(q, settings, []byte("test-secret-0123456789abcdef"))
+	svc := service.NewSessionShareService(q, settings, []byte("test-secret-0123456789abcdef"))
 	password := "pass1234"
 	info, err := svc.Create(context.Background(), wsID.ID, 0, password, time.Now().UTC().Add(time.Hour), allowChat)
 	if err != nil {
@@ -55,13 +61,13 @@ func newSharePublicHarnessOpts(t *testing.T, allowChat bool, sender ShareChatSen
 	}
 
 	// 一条 user 文本 + 一条 tool_use（后者不应出现在公开输出里）。
-	for i, m := range []store.CreateAgentMessageParams{
-		{WorkspaceID: wsID.ID, Role: "user", Content: "hello", MessageID: "m1", EventType: "text"},
-		{WorkspaceID: wsID.ID, Role: "assistant", Content: "world", MessageID: "m2", EventType: "text"},
-		{WorkspaceID: wsID.ID, Role: "assistant", Content: "{}", MessageID: "m3", EventType: "tool_use"},
+	for i, m := range []store.CreateSessionMessageParams{
+		{SessionID: wsID.ID, Role: "user", Content: "hello", MessageID: "m1", EventType: "text"},
+		{SessionID: wsID.ID, Role: "assistant", Content: "world", MessageID: "m2", EventType: "text"},
+		{SessionID: wsID.ID, Role: "assistant", Content: "{}", MessageID: "m3", EventType: "tool_use"},
 	} {
 		m.ID = fmt.Sprintf("row-%d", i)
-		if err := q.CreateAgentMessage(context.Background(), m); err != nil {
+		if err := q.CreateSessionMessage(context.Background(), m); err != nil {
 			t.Fatalf("create message: %v", err)
 		}
 	}
@@ -404,7 +410,7 @@ func TestSharePublic_EventsEmitsMessageSignals(t *testing.T) {
 }
 
 // mustShareWorkspaceID/mustShareID 从 token 反查分享行 id/工作空间 id（测试辅助）。
-func mustShareWorkspaceID(t *testing.T, svc *service.WorkspaceShareService, token string) int64 {
+func mustShareWorkspaceID(t *testing.T, svc *service.SessionShareService, token string) int64 {
 	t.Helper()
 	resolved, err := svc.ResolveActive(context.Background(), token)
 	if err != nil {
@@ -413,7 +419,7 @@ func mustShareWorkspaceID(t *testing.T, svc *service.WorkspaceShareService, toke
 	return resolved.WorkspaceID
 }
 
-func mustShareID(t *testing.T, svc *service.WorkspaceShareService, token string) int64 {
+func mustShareID(t *testing.T, svc *service.SessionShareService, token string) int64 {
 	t.Helper()
 	resolved, err := svc.ResolveActive(context.Background(), token)
 	if err != nil {

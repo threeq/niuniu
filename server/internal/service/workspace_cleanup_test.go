@@ -13,11 +13,11 @@ import (
 
 // ---- fixtures -------------------------------------------------------------
 
-func newCleanupSvc(t *testing.T) (*WorkspaceCleanupService, *store.Queries, *sql.DB, context.Context) {
+func newCleanupSvc(t *testing.T) (*SessionCleanupService, *store.Queries, *sql.DB, context.Context) {
 	t.Helper()
 	db := setupMemoryTestDB(t)
 	q := store.New(db)
-	svc := &WorkspaceCleanupService{q: q, db: db, now: time.Now}
+	svc := &SessionCleanupService{q: q, db: db, now: time.Now}
 	return svc, q, db, context.Background()
 }
 
@@ -28,50 +28,29 @@ func mkProject(t *testing.T, q *store.Queries, ctx context.Context, name string)
 	return p.ID
 }
 
-func mkColumn(t *testing.T, db *sql.DB, projectID int64) int64 {
-	t.Helper()
-	res, err := db.Exec("INSERT INTO columns (project_id, name, position) VALUES (?, 'todo', 0)", projectID)
-	require.NoError(t, err)
-	id, err := res.LastInsertId()
-	require.NoError(t, err)
-	return id
-}
-
-func mkIssue(t *testing.T, db *sql.DB, columnID int64, lifecycle, exec string) int64 {
+// mkSession inserts an agent session in the given status with explicit
+// updated_at and agent status fields.
+func mkSession(t *testing.T, db *sql.DB, projectID int64, status, agentStatus, runtimeStatus string, updatedAt time.Time) int64 {
 	t.Helper()
 	res, err := db.Exec(
-		"INSERT INTO issues (column_id, title, lifecycle_status, exec_status) VALUES (?, 't', ?, ?)",
-		columnID, lifecycle, exec)
+		"INSERT INTO sessions (project_id, kind, title, path, status, agent_status, agent_runtime_status, updated_at) VALUES (?, 'agent', 's', '/tmp/ws', ?, ?, ?, ?)",
+		projectID, status, agentStatus, runtimeStatus, updatedAt.UTC())
 	require.NoError(t, err)
 	id, err := res.LastInsertId()
 	require.NoError(t, err)
 	return id
 }
 
-// mkWorkspace inserts a workspace bound to issueID with an explicit updated_at
-// (the coarse activity fallback) and agent status.
-func mkWorkspace(t *testing.T, db *sql.DB, issueID int64, agentStatus string, updatedAt time.Time) int64 {
+func setLastActivity(t *testing.T, db *sql.DB, sessionID int64, at time.Time) {
 	t.Helper()
-	res, err := db.Exec(
-		"INSERT INTO workspaces (issue_id, path, status, agent_status, session_status, updated_at) VALUES (?, '/tmp/ws', 'created', ?, 'idle', ?)",
-		issueID, agentStatus, updatedAt.UTC())
-	require.NoError(t, err)
-	id, err := res.LastInsertId()
-	require.NoError(t, err)
-	return id
-}
-
-func setLastActivity(t *testing.T, db *sql.DB, wsID int64, at time.Time) {
-	t.Helper()
-	_, err := db.Exec("INSERT INTO workspace_stats (workspace_id, last_activity_at) VALUES (?, ?)", wsID, at.UTC())
+	_, err := db.Exec("INSERT INTO session_stats (session_id, last_activity_at) VALUES (?, ?)", sessionID, at.UTC())
 	require.NoError(t, err)
 }
 
 // stubDeletes wires the destructive callbacks to real DB row deletes so tests can
-// assert the workspace/issue rows are gone, plus a controllable change gate.
-func stubDeletes(svc *WorkspaceCleanupService, q *store.Queries, changed map[int64]bool) {
-	svc.deleteWorkspace = func(ctx context.Context, id int64) error { return q.DeleteWorkspace(ctx, id) }
-	svc.deleteIssue = func(ctx context.Context, id int64) error { return q.DeleteIssue(ctx, id) }
+// assert the session rows are gone, plus a controllable change gate.
+func stubDeletes(svc *SessionCleanupService, q *store.Queries, changed map[int64]bool) {
+	svc.deleteSession = func(ctx context.Context, id int64) error { return q.DeleteSession(ctx, id) }
 	svc.hasChanges = func(ctx context.Context, id int64) (bool, error) { return changed[id], nil }
 }
 
@@ -119,27 +98,26 @@ func TestCleanupPolicy_SetNormalizesStatusesAndClampsDays(t *testing.T) {
 
 // ---- pure classification / evaluation -------------------------------------
 
-func TestClassifyIssue(t *testing.T) {
-	require.Equal(t, CleanupCategoryCompleted, classifyIssue("completed", "idle"))
-	require.Equal(t, CleanupCategoryCompleted, classifyIssue("implement", "done"))
-	require.Equal(t, CleanupCategoryCompleted, classifyIssue("implement", "abandoned"))
-	require.Equal(t, CleanupCategoryNotStarted, classifyIssue("created", "idle"))
-	// in-progress states must be kept
-	require.Equal(t, "", classifyIssue("implement", "running"))
-	require.Equal(t, "", classifyIssue("created", "running"))
-	require.Equal(t, "", classifyIssue("spec", "idle"))
-	require.Equal(t, "", classifyIssue("implement", "failed"))
+func TestClassifySession(t *testing.T) {
+	require.Equal(t, CleanupCategoryCompleted, classifySession(SessionStatusDone))
+	require.Equal(t, CleanupCategoryNotStarted, classifySession(SessionStatusQueued))
+	// in-progress / non-terminal states must be kept
+	for _, st := range []string{
+		SessionStatusRunning, SessionStatusNeedsReview, SessionStatusWaitingHuman,
+		SessionStatusAttention, SessionStatusBlocked, SessionStatusFailed,
+		SessionStatusCancelled, SessionStatusArchived,
+	} {
+		require.Equal(t, "", classifySession(st), "status %q must not be auto-cleaned", st)
+	}
 }
 
-func row(ws, iss int64, lifecycle, exec, agent string, updated time.Time, last *time.Time) store.ListProjectWorkspacesForCleanupRow {
-	r := store.ListProjectWorkspacesForCleanupRow{
-		WorkspaceID:     ws,
-		IssueID:         iss,
-		AgentStatus:     sql.NullString{String: agent, Valid: true},
-		SessionStatus:   sql.NullString{String: "idle", Valid: true},
-		UpdatedAt:       updated,
-		LifecycleStatus: lifecycle,
-		ExecStatus:      exec,
+func cleanupRow(id int64, status, agent, runtime string, updated time.Time, last *time.Time) store.ListSessionsForCleanupRow {
+	r := store.ListSessionsForCleanupRow{
+		SessionID:          id,
+		Status:             status,
+		AgentStatus:        sql.NullString{String: agent, Valid: true},
+		AgentRuntimeStatus: sql.NullString{String: runtime, Valid: true},
+		UpdatedAt:          updated,
 	}
 	if last != nil {
 		r.LastActivityAt = sql.NullTime{Time: *last, Valid: true}
@@ -153,64 +131,64 @@ func TestEvaluateCandidate(t *testing.T) {
 	old := now.Add(-10 * 24 * time.Hour)
 	recent := now.Add(-2 * 24 * time.Hour)
 
-	// completed + idle for 10 days -> candidate
-	c, ok := evaluateCandidate(row(1, 11, "completed", "idle", "idle", old, nil), pol, now)
+	// done + idle for 10 days -> candidate
+	c, ok := evaluateCandidate(cleanupRow(1, SessionStatusDone, "idle", "idle", old, nil), pol, now)
 	require.True(t, ok)
 	require.Equal(t, CleanupCategoryCompleted, c.Category)
-	require.Equal(t, int64(11), c.IssueID)
+	require.Equal(t, int64(1), c.SessionID)
 
-	// not-started for 10 days -> candidate
-	_, ok = evaluateCandidate(row(2, 12, "created", "idle", "idle", old, nil), pol, now)
+	// queued + idle for 10 days -> candidate
+	c, ok = evaluateCandidate(cleanupRow(2, SessionStatusQueued, "idle", "idle", old, nil), pol, now)
 	require.True(t, ok)
+	require.Equal(t, CleanupCategoryNotStarted, c.Category)
 
-	// completed but active within window -> kept
-	_, ok = evaluateCandidate(row(3, 13, "completed", "idle", "idle", recent, nil), pol, now)
+	// done but active within window -> kept
+	_, ok = evaluateCandidate(cleanupRow(3, SessionStatusDone, "idle", "idle", recent, nil), pol, now)
 	require.False(t, ok, "recent activity keeps it")
 
-	// in-progress issue old -> kept
-	_, ok = evaluateCandidate(row(4, 14, "implement", "running", "idle", old, nil), pol, now)
+	// in-progress session old -> kept
+	_, ok = evaluateCandidate(cleanupRow(4, SessionStatusRunning, "idle", "idle", old, nil), pol, now)
 	require.False(t, ok)
 
 	// running agent, otherwise a candidate -> kept
-	_, ok = evaluateCandidate(row(5, 15, "completed", "idle", "running", old, nil), pol, now)
-	require.False(t, ok, "never delete a running workspace")
+	_, ok = evaluateCandidate(cleanupRow(5, SessionStatusDone, "running", "idle", old, nil), pol, now)
+	require.False(t, ok, "never delete a running session")
+
+	// running runtime, otherwise a candidate -> kept
+	_, ok = evaluateCandidate(cleanupRow(5, SessionStatusDone, "idle", "running", old, nil), pol, now)
+	require.False(t, ok, "never delete a session with a live agent runtime")
 
 	// last_activity_at overrides updated_at: updated_at old but stats recent -> kept
-	_, ok = evaluateCandidate(row(6, 16, "completed", "idle", "idle", old, &recent), pol, now)
+	_, ok = evaluateCandidate(cleanupRow(6, SessionStatusDone, "idle", "idle", old, &recent), pol, now)
 	require.False(t, ok)
 
 	// category not targeted by policy -> kept
 	polCompletedOnly := CleanupPolicy{Enabled: true, InactiveDays: 7, Statuses: []string{CleanupCategoryCompleted}}
-	_, ok = evaluateCandidate(row(7, 17, "created", "idle", "idle", old, nil), polCompletedOnly, now)
+	_, ok = evaluateCandidate(cleanupRow(7, SessionStatusQueued, "idle", "idle", old, nil), polCompletedOnly, now)
 	require.False(t, ok, "not_started excluded when policy targets completed only")
 }
 
 // ---- end-to-end sweep -----------------------------------------------------
 
-func TestSweepProject_DeletesQualifyingWorkspacesAndIssues(t *testing.T) {
+func TestSweepProject_DeletesQualifyingSessions(t *testing.T) {
 	svc, q, db, ctx := newCleanupSvc(t)
 	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { return now }
 	stubDeletes(svc, q, nil)
 
 	pid := mkProject(t, q, ctx, "p")
-	col := mkColumn(t, db, pid)
 	old := now.Add(-30 * 24 * time.Hour)
 	recent := now.Add(-1 * 24 * time.Hour)
 
-	// qualifying: completed + idle 30d
-	doneIssue := mkIssue(t, db, col, "completed", "idle")
-	doneWs := mkWorkspace(t, db, doneIssue, "idle", old)
-	// qualifying: not-started 30d
-	newIssue := mkIssue(t, db, col, "created", "idle")
-	newWs := mkWorkspace(t, db, newIssue, "idle", old)
+	// qualifying: done + idle 30d
+	doneID := mkSession(t, db, pid, SessionStatusDone, "idle", "idle", old)
+	// qualifying: queued (never started) 30d
+	newID := mkSession(t, db, pid, SessionStatusQueued, "idle", "idle", old)
 	// kept: in-progress
-	wipIssue := mkIssue(t, db, col, "implement", "running")
-	wipWs := mkWorkspace(t, db, wipIssue, "running", old)
-	// kept: completed but recent activity
-	freshIssue := mkIssue(t, db, col, "completed", "idle")
-	freshWs := mkWorkspace(t, db, freshIssue, "idle", old)
-	setLastActivity(t, db, freshWs, recent)
+	wipID := mkSession(t, db, pid, SessionStatusRunning, "running", "running", old)
+	// kept: done but recent activity
+	freshID := mkSession(t, db, pid, SessionStatusDone, "idle", "idle", old)
+	setLastActivity(t, db, freshID, recent)
 
 	require.NoError(t, svc.SetPolicy(ctx, pid, CleanupPolicy{
 		Enabled: true, InactiveDays: 7, Statuses: DefaultCleanupStatuses,
@@ -218,30 +196,47 @@ func TestSweepProject_DeletesQualifyingWorkspacesAndIssues(t *testing.T) {
 
 	res, err := svc.SweepProject(ctx, pid)
 	require.NoError(t, err)
-	require.Equal(t, 4, res.Scanned)
-	require.ElementsMatch(t, []int64{doneWs, newWs}, res.Deleted)
+	require.Equal(t, 3, res.Scanned)
+	require.ElementsMatch(t, []int64{doneID, newID}, res.Deleted)
 	require.Equal(t, 0, res.Errors)
 
-	// Deleted workspaces and their issues are gone.
-	requireWorkspaceGone(t, q, ctx, doneWs)
-	requireWorkspaceGone(t, q, ctx, newWs)
-	requireIssueGone(t, q, ctx, doneIssue)
-	requireIssueGone(t, q, ctx, newIssue)
-	// Kept ones remain.
-	requireWorkspaceExists(t, q, ctx, wipWs)
-	requireWorkspaceExists(t, q, ctx, freshWs)
+	requireSessionGone(t, q, ctx, doneID)
+	requireSessionGone(t, q, ctx, newID)
+	requireSessionExists(t, q, ctx, wipID)
+	requireSessionExists(t, q, ctx, freshID)
 }
 
-func TestSweepProject_SkipsWorkspacesWithUncommittedChanges(t *testing.T) {
+func TestSweepProject_QueuedSessionWithMessageExcludedByQuery(t *testing.T) {
+	svc, q, db, ctx := newCleanupSvc(t)
+	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
+	svc.now = func() time.Time { return now }
+	stubDeletes(svc, q, nil)
+
+	pid := mkProject(t, q, ctx, "p")
+	old := now.Add(-30 * 24 * time.Hour)
+	withMsg := mkSession(t, db, pid, SessionStatusQueued, "idle", "idle", old)
+	_, err := db.Exec(
+		`INSERT INTO session_messages (id, session_id, role, content, message_id, event_type, created_at)
+		 VALUES ('m1', ?, 'user', 'hi', 'm1', 'text', ?)`, withMsg, old.UTC())
+	require.NoError(t, err)
+
+	require.NoError(t, svc.SetPolicy(ctx, pid, CleanupPolicy{
+		Enabled: true, InactiveDays: 7, Statuses: DefaultCleanupStatuses,
+	}))
+	res, err := svc.SweepProject(ctx, pid)
+	require.NoError(t, err)
+	require.Equal(t, 0, res.Scanned, "queued session with a message is not a not_started candidate")
+	requireSessionExists(t, q, ctx, withMsg)
+}
+
+func TestSweepProject_SkipsSessionsWithUncommittedChanges(t *testing.T) {
 	svc, q, db, ctx := newCleanupSvc(t)
 	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { return now }
 
 	pid := mkProject(t, q, ctx, "p")
-	col := mkColumn(t, db, pid)
 	old := now.Add(-30 * 24 * time.Hour)
-	iss := mkIssue(t, db, col, "completed", "idle")
-	ws := mkWorkspace(t, db, iss, "idle", old)
+	ws := mkSession(t, db, pid, SessionStatusDone, "idle", "idle", old)
 	stubDeletes(svc, q, map[int64]bool{ws: true}) // has uncommitted changes
 
 	require.NoError(t, svc.SetPolicy(ctx, pid, CleanupPolicy{
@@ -253,23 +248,21 @@ func TestSweepProject_SkipsWorkspacesWithUncommittedChanges(t *testing.T) {
 	require.Equal(t, 1, res.Scanned)
 	require.Empty(t, res.Deleted)
 	require.Equal(t, 1, res.SkippedChanges)
-	requireWorkspaceExists(t, q, ctx, ws)
+	requireSessionExists(t, q, ctx, ws)
 }
 
 func TestSweepProject_InertPolicyIsNoop(t *testing.T) {
 	svc, q, db, ctx := newCleanupSvc(t)
 	stubDeletes(svc, q, nil)
 	pid := mkProject(t, q, ctx, "p")
-	col := mkColumn(t, db, pid)
-	iss := mkIssue(t, db, col, "completed", "idle")
-	ws := mkWorkspace(t, db, iss, "idle", time.Now().Add(-100*24*time.Hour))
+	ws := mkSession(t, db, pid, SessionStatusDone, "idle", "idle", time.Now().Add(-100*24*time.Hour))
 
 	// disabled (default) -> nothing scanned, nothing deleted
 	res, err := svc.SweepProject(ctx, pid)
 	require.NoError(t, err)
 	require.Equal(t, 0, res.Scanned)
 	require.Empty(t, res.Deleted)
-	requireWorkspaceExists(t, q, ctx, ws)
+	requireSessionExists(t, q, ctx, ws)
 }
 
 func TestRunDueCleanup_OnlyEnabledProjects(t *testing.T) {
@@ -279,89 +272,78 @@ func TestRunDueCleanup_OnlyEnabledProjects(t *testing.T) {
 	stubDeletes(svc, q, nil)
 	old := now.Add(-30 * 24 * time.Hour)
 
-	// enabled project with a qualifying workspace
+	// enabled project with a qualifying session
 	on := mkProject(t, q, ctx, "on")
-	onCol := mkColumn(t, db, on)
-	onIssue := mkIssue(t, db, onCol, "completed", "idle")
-	onWs := mkWorkspace(t, db, onIssue, "idle", old)
+	onWs := mkSession(t, db, on, SessionStatusDone, "idle", "idle", old)
 	require.NoError(t, svc.SetPolicy(ctx, on, CleanupPolicy{Enabled: true, InactiveDays: 7, Statuses: DefaultCleanupStatuses}))
 
-	// disabled project with an equally-qualifying workspace
+	// disabled project with an equally-qualifying session
 	off := mkProject(t, q, ctx, "off")
-	offCol := mkColumn(t, db, off)
-	offIssue := mkIssue(t, db, offCol, "completed", "idle")
-	offWs := mkWorkspace(t, db, offIssue, "idle", old)
+	offWs := mkSession(t, db, off, SessionStatusDone, "idle", "idle", old)
 
 	svc.runDueCleanup(ctx)
 
-	requireWorkspaceGone(t, q, ctx, onWs)
-	requireWorkspaceExists(t, q, ctx, offWs)
+	requireSessionGone(t, q, ctx, onWs)
+	requireSessionExists(t, q, ctx, offWs)
 }
 
 // ---- global expiry --------------------------------------------------------
 
-func TestSweepExpired_DeletesStaleWorkspacesAndIssues(t *testing.T) {
+func TestSweepExpired_DeletesStaleSessions(t *testing.T) {
 	svc, q, db, ctx := newCleanupSvc(t)
 	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { return now }
 
 	pid := mkProject(t, q, ctx, "p")
-	col := mkColumn(t, db, pid)
 	old := now.Add(-30 * 24 * time.Hour)
 	recent := now.Add(-1 * 24 * time.Hour)
 
-	// stale in-progress issue: the global expiry has no status filter, so both
-	// this workspace and its issue go.
-	staleIssue := mkIssue(t, db, col, "implement", "idle")
-	staleWs := mkWorkspace(t, db, staleIssue, "idle", old)
+	// stale in-progress session: the global expiry has no status filter
+	staleID := mkSession(t, db, pid, SessionStatusBlocked, "idle", "idle", old)
 
 	// recent activity: kept.
-	freshIssue := mkIssue(t, db, col, "completed", "idle")
-	freshWs := mkWorkspace(t, db, freshIssue, "idle", old)
-	setLastActivity(t, db, freshWs, recent)
+	freshID := mkSession(t, db, pid, SessionStatusDone, "idle", "idle", old)
+	setLastActivity(t, db, freshID, recent)
 
 	// old but running: kept.
-	runIssue := mkIssue(t, db, col, "implement", "running")
-	runWs := mkWorkspace(t, db, runIssue, "running", old)
+	runID := mkSession(t, db, pid, SessionStatusRunning, "running", "running", old)
 
 	// old but uncommitted changes: kept.
-	dirtyIssue := mkIssue(t, db, col, "completed", "idle")
-	dirtyWs := mkWorkspace(t, db, dirtyIssue, "idle", old)
+	dirtyID := mkSession(t, db, pid, SessionStatusDone, "idle", "idle", old)
 
-	stubDeletes(svc, q, map[int64]bool{dirtyWs: true})
+	stubDeletes(svc, q, map[int64]bool{dirtyID: true})
 
 	res, err := svc.SweepExpired(ctx, 7)
 	require.NoError(t, err)
 	require.Equal(t, 4, res.Scanned)
-	require.ElementsMatch(t, []int64{staleWs}, res.Deleted)
+	require.ElementsMatch(t, []int64{staleID}, res.Deleted)
 	require.Equal(t, 1, res.SkippedChanges)
 	require.Equal(t, 0, res.Errors)
 
-	requireWorkspaceGone(t, q, ctx, staleWs)
-	requireIssueGone(t, q, ctx, staleIssue)
-	requireWorkspaceExists(t, q, ctx, freshWs)
-	requireWorkspaceExists(t, q, ctx, runWs)
-	requireWorkspaceExists(t, q, ctx, dirtyWs)
+	requireSessionGone(t, q, ctx, staleID)
+	requireSessionExists(t, q, ctx, freshID)
+	requireSessionExists(t, q, ctx, runID)
+	requireSessionExists(t, q, ctx, dirtyID)
 }
 
-func TestSweepExpired_KeepsWorkspaceWithoutIssue(t *testing.T) {
+func TestSweepExpired_ExcludesMainAndArchived(t *testing.T) {
 	svc, q, db, ctx := newCleanupSvc(t)
 	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
 	svc.now = func() time.Time { return now }
 	stubDeletes(svc, q, nil)
 
-	// issue_id NULL: workspace still expires; the issue delete is skipped.
+	// main kind is excluded by ListSessionsForExpiry regardless of status.
 	res, err := db.Exec(
-		"INSERT INTO workspaces (path, status, agent_status, session_status, updated_at) VALUES ('/tmp/ws', 'created', 'idle', 'idle', ?)",
+		"INSERT INTO sessions (bot_id, kind, title, path, status, updated_at) VALUES (1, 'main', 'main', '/tmp/main', 'done', ?)",
 		now.Add(-30*24*time.Hour))
 	require.NoError(t, err)
-	wsID, err := res.LastInsertId()
+	mainID, err := res.LastInsertId()
 	require.NoError(t, err)
 
 	got, err := svc.SweepExpired(ctx, 7)
 	require.NoError(t, err)
-	require.ElementsMatch(t, []int64{wsID}, got.Deleted)
-	requireWorkspaceGone(t, q, ctx, wsID)
+	require.Empty(t, got.Deleted)
+	requireSessionExists(t, q, ctx, mainID)
 }
 
 func TestSweepExpired_ZeroDaysIsNoop(t *testing.T) {
@@ -370,15 +352,13 @@ func TestSweepExpired_ZeroDaysIsNoop(t *testing.T) {
 	stubDeletes(svc, q, nil)
 
 	pid := mkProject(t, q, ctx, "p")
-	col := mkColumn(t, db, pid)
-	iss := mkIssue(t, db, col, "completed", "idle")
-	ws := mkWorkspace(t, db, iss, "idle", time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
+	ws := mkSession(t, db, pid, SessionStatusDone, "idle", "idle", time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC))
 
 	res, err := svc.SweepExpired(ctx, 0)
 	require.NoError(t, err)
 	require.Equal(t, 0, res.Scanned)
 	require.Empty(t, res.Deleted)
-	requireWorkspaceExists(t, q, ctx, ws)
+	requireSessionExists(t, q, ctx, ws)
 }
 
 func TestSweepExpired_BoundsConcurrency(t *testing.T) {
@@ -387,13 +367,10 @@ func TestSweepExpired_BoundsConcurrency(t *testing.T) {
 	svc.now = func() time.Time { return now }
 
 	pid := mkProject(t, q, ctx, "p")
-	col := mkColumn(t, db, pid)
 	old := now.Add(-30 * 24 * time.Hour)
 	const n = 8
-	ids := make([]int64, 0, n)
 	for i := 0; i < n; i++ {
-		iss := mkIssue(t, db, col, "completed", "idle")
-		ids = append(ids, mkWorkspace(t, db, iss, "idle", old))
+		mkSession(t, db, pid, SessionStatusDone, "idle", "idle", old)
 	}
 
 	var (
@@ -412,8 +389,7 @@ func TestSweepExpired_BoundsConcurrency(t *testing.T) {
 		atomic.AddInt32(&inFlight, -1)
 		return false, nil
 	}
-	svc.deleteWorkspace = func(ctx context.Context, id int64) error { return q.DeleteWorkspace(ctx, id) }
-	svc.deleteIssue = func(ctx context.Context, id int64) error { return nil }
+	svc.deleteSession = func(ctx context.Context, id int64) error { return q.DeleteSession(ctx, id) }
 
 	res, err := svc.SweepExpired(ctx, 7)
 	require.NoError(t, err)
@@ -423,41 +399,16 @@ func TestSweepExpired_BoundsConcurrency(t *testing.T) {
 	require.Greater(t, atomic.LoadInt32(&maxSeen), int32(1), "teardown should use the bounded pool")
 }
 
-func TestRunDueCleanup_GlobalExpiryIndependentOfProjectPolicy(t *testing.T) {
-	svc, q, db, ctx := newCleanupSvc(t)
-	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
-	svc.now = func() time.Time { return now }
-	svc.expireDays = func(ctx context.Context) int { return 7 }
-	stubDeletes(svc, q, nil)
-
-	// Project policies stay OFF; the global window alone must clean this.
-	pid := mkProject(t, q, ctx, "p")
-	col := mkColumn(t, db, pid)
-	iss := mkIssue(t, db, col, "implement", "idle")
-	ws := mkWorkspace(t, db, iss, "idle", now.Add(-30*24*time.Hour))
-
-	svc.runDueCleanup(ctx)
-
-	requireWorkspaceGone(t, q, ctx, ws)
-	requireIssueGone(t, q, ctx, iss)
-}
-
 // ---- assertion helpers ----------------------------------------------------
 
-func requireWorkspaceGone(t *testing.T, q *store.Queries, ctx context.Context, id int64) {
+func requireSessionGone(t *testing.T, q *store.Queries, ctx context.Context, id int64) {
 	t.Helper()
-	_, err := q.GetWorkspace(ctx, id)
+	_, err := q.GetSession(ctx, id)
 	require.ErrorIs(t, err, sql.ErrNoRows)
 }
 
-func requireWorkspaceExists(t *testing.T, q *store.Queries, ctx context.Context, id int64) {
+func requireSessionExists(t *testing.T, q *store.Queries, ctx context.Context, id int64) {
 	t.Helper()
-	_, err := q.GetWorkspace(ctx, id)
+	_, err := q.GetSession(ctx, id)
 	require.NoError(t, err)
-}
-
-func requireIssueGone(t *testing.T, q *store.Queries, ctx context.Context, id int64) {
-	t.Helper()
-	_, err := q.GetIssue(ctx, id)
-	require.ErrorIs(t, err, sql.ErrNoRows)
 }

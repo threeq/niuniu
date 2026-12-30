@@ -30,21 +30,20 @@ func TestKBWorkspaceDatasetDirs_BotTaskProject(t *testing.T) {
 	if err := db.QueryRow(`INSERT INTO bots (owner_type, owner_id, name) VALUES ('user', 1, 'b') RETURNING id`).Scan(&botID); err != nil {
 		t.Fatalf("seed bot: %v", err)
 	}
-	newWS := func(name string, projectID, botIDVal *int64, kind string) store.Workspace {
+	newWS := func(name string, projectID, botIDVal *int64, kind string) store.Session {
 		t.Helper()
-		params := store.CreateSessionWorkspaceParams{
-			Kind: kind, Name: name, Path: t.TempDir(), Status: "created",
-			OwnerType: owner.Type, OwnerID: owner.ID, CliType: "claude",
-		}
+		params := store.CreateSessionParams{
+			Kind: kind, Title: name, Path: t.TempDir(), Status: "queued",
+			OwnerType: owner.Type, OwnerID: owner.ID, CliType: "claude" }
 		if projectID != nil {
 			params.ProjectID = sql.NullInt64{Int64: *projectID, Valid: true}
 		}
 		if botIDVal != nil {
 			params.BotID = sql.NullInt64{Int64: *botIDVal, Valid: true}
 		}
-		ws, err := q.CreateSessionWorkspace(ctx, params)
+		ws, err := q.CreateSession(ctx, params)
 		if err != nil {
-			t.Fatalf("CreateSessionWorkspace(%s): %v", name, err)
+			t.Fatalf("CreateSession(%s): %v", name, err)
 		}
 		return ws
 	}
@@ -68,13 +67,13 @@ func TestKBWorkspaceDatasetDirs_BotTaskProject(t *testing.T) {
 		t.Fatalf("bot task workspace should see project-bound KB, got %+v", dirs)
 	}
 
-	for _, ws := range []store.Workspace{plainWS, unboundWS} {
+	for _, ws := range []store.Session{plainWS, unboundWS} {
 		got, err := svc.WorkspaceDatasetDirs(ctx, ws.ID)
 		if err != nil {
-			t.Fatalf("WorkspaceDatasetDirs(%s): %v", ws.Name, err)
+			t.Fatalf("WorkspaceDatasetDirs(%s): %v", ws.Title, err)
 		}
 		if len(got) != 0 {
-			t.Fatalf("project-less workspace %s must see no KB, got %+v", ws.Name, got)
+			t.Fatalf("project-less workspace %s must see no KB, got %+v", ws.Title, got)
 		}
 	}
 }

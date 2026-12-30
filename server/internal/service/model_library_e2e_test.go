@@ -45,8 +45,6 @@ type e2eFixture struct {
 	ctx    context.Context
 	owner  OwnerRef
 	projID int64
-	colID  int64
-	issue  store.Issue
 }
 
 func newModelLibraryE2EFixture(t *testing.T) *e2eFixture {
@@ -60,34 +58,23 @@ func newModelLibraryE2EFixture(t *testing.T) *e2eFixture {
 		Name: "模型库 E2E 项目", OwnerType: "user", OwnerID: 1,
 	})
 	require.NoError(t, err)
-	col, err := q.CreateColumn(ctx, store.CreateColumnParams{
-		ProjectID: proj.ID, Name: "实现", Position: 0,
-	})
-	require.NoError(t, err)
-	issue, err := q.CreateIssue(ctx, store.CreateIssueParams{
-		ColumnID: col.ID, Title: "e2e issue", Position: 0,
-	})
-	require.NoError(t, err)
-
 	return &e2eFixture{
 		db: db, q: q, ctx: ctx,
 		owner:  OwnerRef{Type: "user", ID: 1},
-		projID: proj.ID, colID: col.ID, issue: issue,
+		projID: proj.ID,
 	}
 }
 
 // newWorkspace creates a workspace bound to the fixture issue/project and, when
 // providerID > 0, binds it to that provider for sceneenv.Resolve.
-func (f *e2eFixture) newWorkspace(t *testing.T, cliType string, providerID int64) store.Workspace {
+func (f *e2eFixture) newWorkspace(t *testing.T, cliType string, providerID int64) store.Session {
 	t.Helper()
-	ws, err := f.q.CreateWorkspace(f.ctx, store.CreateWorkspaceParams{
-		IssueID: sql.NullInt64{Int64: f.issue.ID, Valid: true},
-		Name:    "ws-" + cliType, Path: t.TempDir(), Status: "running",
-		OwnerType: "user", OwnerID: 1, CliType: cliType,
-	})
+	ws, err := f.q.CreateSession(f.ctx, store.CreateSessionParams{
+				Title:    "ws-" + cliType, Path: t.TempDir(), Status: "running",
+		OwnerType: "user", OwnerID: 1, CliType: cliType, ProjectID: sql.NullInt64{Int64: f.projID, Valid: true}, })
 	require.NoError(t, err)
 	if providerID > 0 {
-		require.NoError(t, f.q.SetWorkspaceEnvProvider(f.ctx, store.SetWorkspaceEnvProviderParams{
+		require.NoError(t, f.q.SetSessionEnvProvider(f.ctx, store.SetSessionEnvProviderParams{
 			EnvProviderID: sql.NullInt64{Int64: providerID, Valid: true},
 			ID:            ws.ID,
 		}))
@@ -522,7 +509,7 @@ func TestE2E_NoNewProxyOrListeningPort(t *testing.T) {
 
 func (f *e2eFixture) mustProjectForWorkspace(t *testing.T, wsID int64) int64 {
 	t.Helper()
-	id, err := f.q.GetProjectIDForWorkspace(f.ctx, wsID)
+	id, err := f.q.GetSessionProjectIDValue(f.ctx, wsID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0
 	}

@@ -54,7 +54,7 @@ func runSQLiteMaintenanceOnce(ctx context.Context, rawDB *sql.DB, q *store.Queri
 	// Prune agent_messages for archived workspaces older than retentionDays.
 	if retentionDays > 0 {
 		cutoff := time.Now().UTC().AddDate(0, 0, -retentionDays)
-		if err := q.PruneAgentMessages(ctx, cutoff); err != nil {
+		if err := q.PruneSessionMessages(ctx, cutoff); err != nil {
 			slog.Warn("sqlite maintenance: prune agent_messages failed", "err", err)
 		}
 	}

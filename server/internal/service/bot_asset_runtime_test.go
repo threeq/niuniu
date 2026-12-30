@@ -384,13 +384,13 @@ func TestBotAssetChange_RefreshesMainAndTaskWorkspaces(t *testing.T) {
 	bot := env.newBot(t, env.owner1, "refresh-bot", func(in *service.CreateBotInput) {
 		in.DefaultProjectID = int64Ptr(env.p1.ID)
 	})
-	require.True(t, bot.MainWorkspaceID.Valid)
+	require.True(t, bot.MainSessionID.Valid)
 	task, err := env.svc.CreateBotTask(env.ctx, service.CreateBotTaskInput{
 		Owner: env.owner1, BotID: bot.ID, ProjectID: int64Ptr(env.p1.ID),
 		TaskType: service.BotTaskTypeAgent, Title: "刷新任务",
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
+	require.True(t, task.ID != 0)
 
 	res, err := assets.SelfModify(env.ctx, service.SelfModifyBotAssetInput{
 		Context: verifiedCtx(env.owner1, bot.ID, service.BotAssetSourceBotReflection),
@@ -399,8 +399,8 @@ func TestBotAssetChange_RefreshesMainAndTaskWorkspaces(t *testing.T) {
 	})
 	require.NoError(t, err)
 	got := refresher.snapshot()
-	assert.Contains(t, got, bot.MainWorkspaceID.Int64)
-	assert.Contains(t, got, task.WorkspaceID.Int64)
+	assert.Contains(t, got, bot.MainSessionID.Int64)
+	assert.Contains(t, got, task.ID)
 	countAfterApply := len(got)
 
 	// Untrusted pending proposal is not applied and must not trigger a refresh.

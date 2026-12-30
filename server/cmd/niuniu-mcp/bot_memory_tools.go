@@ -55,7 +55,7 @@ func registerBotMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if v, ok := args["limit"].(float64); ok && v > 0 {
 				q.Set("limit", strconv.Itoa(int(v)))
 			}
-			path := "/mcp/workspaces/" + wsid + "/bot/memories"
+			path := "/mcp/sessions/" + wsid + "/bot/memories"
 			if enc := q.Encode(); enc != "" {
 				path += "?" + enc
 			}
@@ -105,7 +105,7 @@ func registerBotMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if v, ok := args["limit"].(float64); ok && v > 0 {
 				q.Set("limit", strconv.Itoa(int(v)))
 			}
-			path := "/mcp/workspaces/" + wsid + "/bot/memories/list"
+			path := "/mcp/sessions/" + wsid + "/bot/memories/list"
 			if enc := q.Encode(); enc != "" {
 				path += "?" + enc
 			}
@@ -158,7 +158,7 @@ func registerBotMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if v, ok := args["supersedes_id"].(float64); ok && v > 0 {
 				payload["supersedes_id"] = int64(v)
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/memories", payload)
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/memories", payload)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -199,7 +199,7 @@ func registerBotMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if v, ok := args["clear_expiry"].(bool); ok && v {
 				payload["clear_expiry"] = true
 			}
-			data, err := api.patch("/mcp/workspaces/"+wsid+"/bot/memories/"+strconv.FormatInt(id, 10), payload)
+			data, err := api.patch("/mcp/sessions/"+wsid+"/bot/memories/"+strconv.FormatInt(id, 10), payload)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -240,7 +240,7 @@ func registerBotMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if v, ok := args["confidence"].(float64); ok {
 				payload["confidence"] = v
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/memories/"+strconv.FormatInt(id, 10)+"/supersede", payload)
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/memories/"+strconv.FormatInt(id, 10)+"/supersede", payload)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -266,7 +266,7 @@ func registerBotMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if v, ok := args["reason"].(string); ok && strings.TrimSpace(v) != "" {
 				payload["reason"] = strings.TrimSpace(v)
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/memories/"+strconv.FormatInt(id, 10)+"/forget", payload)
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/memories/"+strconv.FormatInt(id, 10)+"/forget", payload)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -292,7 +292,7 @@ func registerBotMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if v, ok := args["reason"].(string); ok && strings.TrimSpace(v) != "" {
 				payload["reason"] = strings.TrimSpace(v)
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/memories/"+strconv.FormatInt(id, 10)+"/delete", payload)
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/memories/"+strconv.FormatInt(id, 10)+"/delete", payload)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -311,7 +311,7 @@ func registerBotMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if errRes != nil {
 				return errRes, nil
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/memories/"+strconv.FormatInt(id, 10)+"/restore", map[string]any{})
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/memories/"+strconv.FormatInt(id, 10)+"/restore", map[string]any{})
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}

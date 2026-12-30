@@ -219,9 +219,9 @@ func (s *WorkspaceSession) maybeAutoCompact(ctx context.Context) (bool, string) 
 // heals on its own). Called from ensureProcess once the session id is known;
 // a stale seed still errs toward firing late, never spuriously.
 func (s *WorkspaceSession) seedLastContextTokens(ctx context.Context) {
-	row, err := s.q.GetSessionState(ctx, store.GetSessionStateParams{
-		WorkspaceID: s.workspaceID,
-		SessionID:   s.sessionId,
+	row, err := s.q.GetSessionAgentState(ctx, store.GetSessionAgentStateParams{
+		SessionID:      s.workspaceID,
+		AgentSessionID: s.sessionId,
 	})
 	if err != nil || row.LastContextTokens <= 0 {
 		return
@@ -260,9 +260,9 @@ func (s *WorkspaceSession) onTurnResult(ctx context.Context, isError bool) {
 			"workspace_id", s.workspaceID)
 	}
 	if occ > 0 {
-		if err := s.q.UpsertSessionLastContextTokens(ctx, store.UpsertSessionLastContextTokensParams{
-			WorkspaceID:       s.workspaceID,
-			SessionID:         s.sessionId,
+		if err := s.q.SessionUpsertSessionLastContextTokens(ctx, store.SessionUpsertSessionLastContextTokensParams{
+			SessionID:         s.workspaceID,
+			AgentSessionID:    s.sessionId,
 			LastContextTokens: int64(occ),
 		}); err != nil {
 			slog.Warn("auto-compact: persist occupancy failed", "workspace_id", s.workspaceID, "error", err)

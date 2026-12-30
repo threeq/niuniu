@@ -43,7 +43,7 @@ func TestBotTaskUpstreamContext_AutoScheduleInjectsResultAndArtifacts(t *testing
 	_, _, err := d.svc.StartBotTask(d.ctx, d.owner1, d.bot.ID, a.ID)
 	require.NoError(t, err)
 
-	_, err = d.svc.ReportTaskResult(d.ctx, a.WorkspaceID.Int64, service.BotTaskResultInput{
+	_, err = d.svc.ReportTaskResult(d.ctx, a.ID, service.BotTaskResultInput{
 		Summary:        "A 实现完成，所有测试通过",
 		Status:         service.BotTaskStatusDone,
 		Artifacts:      []string{"out/report.md"},
@@ -54,7 +54,7 @@ func TestBotTaskUpstreamContext_AutoScheduleInjectsResultAndArtifacts(t *testing
 	require.NoError(t, err)
 	require.Equal(t, service.BotTaskStatusRunning, d.status(t, b.ID), "downstream auto-starts after upstream done")
 
-	prompt := deliveredPromptFor(t, d.deliverer.calls, b.WorkspaceID.Int64)
+	prompt := deliveredPromptFor(t, d.deliverer.calls, b.ID)
 	assert.Contains(t, prompt, "上游任务结果（depends_on）")
 	assert.Contains(t, prompt, "#"+strconv.FormatInt(a.ID, 10))
 	assert.Contains(t, prompt, "上游任务 A")
@@ -82,7 +82,7 @@ func TestBotTaskUpstreamContext_ManualStartIncludesFailedUpstream(t *testing.T) 
 
 	_, _, err = d.svc.StartBotTask(d.ctx, d.owner1, d.bot.ID, a.ID)
 	require.NoError(t, err)
-	_, err = d.svc.ReportTaskResult(d.ctx, a.WorkspaceID.Int64, service.BotTaskResultInput{
+	_, err = d.svc.ReportTaskResult(d.ctx, a.ID, service.BotTaskResultInput{
 		Summary:        "A 编译失败：missing import",
 		Status:         service.BotTaskStatusFailed,
 		IdempotencyKey: "upstream-a-failed",
@@ -94,7 +94,7 @@ func TestBotTaskUpstreamContext_ManualStartIncludesFailedUpstream(t *testing.T) 
 	_, _, err = d.svc.StartBotTask(d.ctx, d.owner1, d.bot.ID, b.ID)
 	require.NoError(t, err)
 
-	prompt := deliveredPromptFor(t, d.deliverer.calls, b.WorkspaceID.Int64)
+	prompt := deliveredPromptFor(t, d.deliverer.calls, b.ID)
 	assert.Contains(t, prompt, "上游任务结果（depends_on）")
 	assert.Contains(t, prompt, "#"+strconv.FormatInt(a.ID, 10))
 	assert.Contains(t, prompt, "上游失败任务")
@@ -104,8 +104,8 @@ func TestBotTaskUpstreamContext_ManualStartIncludesFailedUpstream(t *testing.T) 
 	assertTaskToolHints(t, prompt)
 }
 
-// GetProjectIDByWorkspaceID resolves a Bot task workspace through
-// bot_tasks.project_id, matching GetProjectIDForWorkspace.
+// GetSessionProjectIDValue resolves a Bot task workspace through
+// bot_tasks.project_id, matching GetSessionProjectIDValue.
 func TestGetProjectIDByWorkspaceID_BotTaskWorkspace(t *testing.T) {
 	e := newBotTestEnv(t)
 	bot := e.newBot(t, e.owner1, "project-lookup-bot", func(in *service.CreateBotInput) {
@@ -117,23 +117,22 @@ func TestGetProjectIDByWorkspaceID_BotTaskWorkspace(t *testing.T) {
 		TaskType: service.BotTaskTypeAgent, Title: "任务 workspace 项目解析",
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
+	require.True(t, task.ID != 0)
 	require.True(t, task.ProjectID.Valid)
 
-	pid, err := e.q.GetProjectIDByWorkspaceID(e.ctx, task.WorkspaceID.Int64)
+	pid, err := e.q.GetSessionProjectIDValue(e.ctx, task.ID)
 	require.NoError(t, err)
 	assert.Equal(t, e.p1.ID, pid)
 
-	pid2, err := e.q.GetProjectIDForWorkspace(e.ctx, task.WorkspaceID.Int64)
+	pid2, err := e.q.GetSessionProjectIDValue(e.ctx, task.ID)
 	require.NoError(t, err)
 	assert.Equal(t, pid, pid2)
 
 	// A workspace with no issue and no bot task still returns no rows.
-	plain, err := e.q.CreateWorkspace(e.ctx, store.CreateWorkspaceParams{
-		Name: "plain", Path: t.TempDir(), Status: "created",
-		OwnerType: e.owner1.Type, OwnerID: e.owner1.ID, CliType: "claude", Language: "en",
-	})
+	plain, err := e.q.CreateSession(e.ctx, store.CreateSessionParams{
+		Title: "plain", Path: t.TempDir(), Status: "queued",
+		OwnerType: e.owner1.Type, OwnerID: e.owner1.ID, CliType: "claude", Language: "en", BotID: sql.NullInt64{Int64: bot.ID, Valid: true}, })
 	require.NoError(t, err)
-	_, err = e.q.GetProjectIDByWorkspaceID(e.ctx, plain.ID)
+	_, err = e.q.GetSessionProjectIDValue(e.ctx, plain.ID)
 	assert.True(t, errors.Is(err, sql.ErrNoRows), "plain workspace project lookup = %v, want sql.ErrNoRows", err)
 }

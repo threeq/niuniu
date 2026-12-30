@@ -488,12 +488,12 @@ func TestBotAutomationService_Limits(t *testing.T) {
 		require.NoError(t, err)
 		assert.InDelta(t, 0.0, res.Run.CostUsd, 1e-9, "static estimate must not replace real cost")
 		require.NotNil(t, res.Task)
-		require.True(t, res.Task.WorkspaceID.Valid)
-		require.NoError(t, e.q.CreateWorkspaceCost(e.ctx, store.CreateWorkspaceCostParams{
-			WorkspaceID: res.Task.WorkspaceID.Int64, CostUsd: 4.0, NumTurns: 1,
+		require.True(t, res.Task.ID != 0)
+		require.NoError(t, e.q.CreateSessionCost(e.ctx, store.CreateSessionCostParams{
+			SessionID: res.Task.ID, CostUsd: 4.0, NumTurns: 1,
 		}))
-		require.NoError(t, e.q.UpsertWorkspaceTokenHourly(e.ctx, store.UpsertWorkspaceTokenHourlyParams{
-			WorkspaceID: res.Task.WorkspaceID.Int64, BucketHour: time.Now().UTC().Truncate(time.Hour),
+		require.NoError(t, e.q.UpsertSessionSessionTokenHourly(e.ctx, store.UpsertSessionSessionTokenHourlyParams{
+			SessionID: res.Task.ID, BucketHour: time.Now().UTC().Truncate(time.Hour),
 			InputTokens: 120, OutputTokens: 30, CacheCreationTokens: 5, CacheReadTokens: 7,
 		}))
 		settled, err := e.autos.SyncRunUsage(e.ctx, res.Run.ID)
@@ -509,8 +509,8 @@ func TestBotAutomationService_Limits(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, service.BotAutomationRunSuccess, second.Run.Status)
 		require.NotNil(t, second.Task)
-		require.NoError(t, e.q.CreateWorkspaceCost(e.ctx, store.CreateWorkspaceCostParams{
-			WorkspaceID: second.Task.WorkspaceID.Int64, CostUsd: 2.0, NumTurns: 1,
+		require.NoError(t, e.q.CreateSessionCost(e.ctx, store.CreateSessionCostParams{
+			SessionID: second.Task.ID, CostUsd: 2.0, NumTurns: 1,
 		}))
 		_, err = e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{})
 		assert.ErrorIs(t, err, service.ErrBotAutomationBudgetExceeded)
@@ -526,8 +526,8 @@ func TestBotAutomationService_Limits(t *testing.T) {
 		capRes, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, capAuto.ID, service.TriggerBotAutomationInput{})
 		require.NoError(t, err, "static estimate must not block before real usage is known")
 		require.NotNil(t, capRes.Task)
-		require.NoError(t, e.q.CreateWorkspaceCost(e.ctx, store.CreateWorkspaceCostParams{
-			WorkspaceID: capRes.Task.WorkspaceID.Int64, CostUsd: 2.0, NumTurns: 1,
+		require.NoError(t, e.q.CreateSessionCost(e.ctx, store.CreateSessionCostParams{
+			SessionID: capRes.Task.ID, CostUsd: 2.0, NumTurns: 1,
 		}))
 		over, err := e.autos.SyncRunUsage(e.ctx, capRes.Run.ID)
 		require.NoError(t, err)

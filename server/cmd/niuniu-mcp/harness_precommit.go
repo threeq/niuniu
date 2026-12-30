@@ -44,7 +44,7 @@ func registerPreCommitTool(s *server.MCPServer, api *apiClient, wsid string) {
 			if v, ok := args["staged_diff"].(string); ok && v != "" {
 				body["staged_diff"] = v
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/harness/pre-commit-check", body)
+			data, err := api.post("/mcp/sessions/"+wsid+"/harness/pre-commit-check", body)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}

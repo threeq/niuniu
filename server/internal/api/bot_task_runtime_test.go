@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -32,7 +33,7 @@ func TestBotHandler_TaskRunningChain(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
 
 	// Agent task gets a real workspace automatically.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions",
 		`{"task_type":"agent","title":"fix build","source":"bot","source_ref":"chat:7"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var agentTask api.BotTaskResponse
@@ -43,7 +44,7 @@ func TestBotHandler_TaskRunningChain(t *testing.T) {
 
 	// The workspace exists on disk under a controlled workspace directory and
 	// carries the bot task linkage in the generic workspace listing.
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(*agentTask.WorkspaceID), "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(*agentTask.WorkspaceID), "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var wsResp api.WorkspaceResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &wsResp))
@@ -55,39 +56,33 @@ func TestBotHandler_TaskRunningChain(t *testing.T) {
 	assert.Equal(t, "queued", wsResp.BotTaskStatus)
 
 	// Project-side view lists the same task/workspace.
-	w = botReq(t, h, http.MethodGet, "/api/projects/"+itoa(p1.ID)+"/bot-tasks", "")
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var projectTasks []api.BotTaskResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &projectTasks))
+	projectTasks := projectSessionsFlat(t, h, p1.ID, "")
 	require.Len(t, projectTasks, 1)
 	assert.Equal(t, agentTask.ID, projectTasks[0].ID)
-	require.NotNil(t, projectTasks[0].WorkspaceID)
-	assert.Equal(t, *agentTask.WorkspaceID, *projectTasks[0].WorkspaceID)
+	assert.Equal(t, *agentTask.WorkspaceID, projectTasks[0].ID)
 
 	// Status updates are reflected on both sides (same underlying row).
-	w = botReq(t, h, http.MethodPatch, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(agentTask.ID), `{"status":"running"}`)
+	w = botReq(t, h, http.MethodPatch, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(agentTask.ID), `{"status":"running"}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodGet, "/api/projects/"+itoa(p1.ID)+"/bot-tasks", "")
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &projectTasks))
+	projectTasks = projectSessionsFlat(t, h, p1.ID, "")
 	require.Len(t, projectTasks, 1)
 	assert.Equal(t, "running", projectTasks[0].Status)
 
 	// Terminal task rejects arbitrary host path fields outright.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions",
 		`{"task_type":"terminal","title":"escape","path":"/etc"}`)
 	assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 	assert.Equal(t, "WORKSPACE_PATH_NOT_ALLOWED", decodeErrorCode(t, w))
 
 	// Terminal task without a project gets an owner-controlled sandbox workspace.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions",
 		`{"task_type":"terminal","title":"sandbox","source":"user","sandbox":true}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var termTask api.BotTaskResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &termTask))
 	require.NotNil(t, termTask.WorkspaceID)
 	assert.Nil(t, termTask.ProjectID)
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(*termTask.WorkspaceID), "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(*termTask.WorkspaceID), "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var termWS api.WorkspaceResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &termWS))
@@ -97,62 +92,61 @@ func TestBotHandler_TaskRunningChain(t *testing.T) {
 	// Linking a terminal task to a workspace pointing at an arbitrary host path
 	// is rejected.
 	hostDir := t.TempDir()
-	evil, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "host-dir", Path: hostDir, Status: "created",
-		OwnerType: "user", OwnerID: 0, CliType: "claude", Language: "en",
-	})
+	evil, err := q.CreateSession(ctx, store.CreateSessionParams{
+		Title: "host-dir", Path: hostDir, Status: "queued",
+		OwnerType: "user", OwnerID: 0, CliType: "claude", Language: "en", ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	require.NoError(t, err)
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
-		`{"task_type":"terminal","title":"evil","workspace_id":`+itoa(evil.ID)+`}`)
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions",
+		`{"task_type":"terminal","title":"evil","session_id":`+itoa(evil.ID)+`}`)
 	assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 	assert.Equal(t, "WORKSPACE_PATH_NOT_ALLOWED", decodeErrorCode(t, w))
 
 	// Terminal task workspaces refuse agent sessions.
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(*termTask.WorkspaceID)+"/agent/start", `{}`)
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(*termTask.WorkspaceID)+"/agent/start", `{}`)
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.Equal(t, "TERMINAL_TASK_AGENT_DISABLED", decodeErrorCode(t, w))
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(*termTask.WorkspaceID)+"/messages", `{"content":"hi"}`)
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(*termTask.WorkspaceID)+"/messages", `{"content":"hi"}`)
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.Equal(t, "TERMINAL_TASK_AGENT_DISABLED", decodeErrorCode(t, w))
 
 	// Manual terminal shell: restart works and stop returns the workspace idle.
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(*termTask.WorkspaceID)+"/terminal/restart", "")
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(*termTask.WorkspaceID)+"/terminal/restart", "")
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(*termTask.WorkspaceID)+"/agent/status", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(*termTask.WorkspaceID)+"/agent/status", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var statusResp map[string]string
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &statusResp))
 	assert.Equal(t, "running", statusResp["status"])
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(*termTask.WorkspaceID)+"/terminal/stop", "")
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(*termTask.WorkspaceID)+"/terminal/stop", "")
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(*termTask.WorkspaceID)+"/agent/status", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(*termTask.WorkspaceID)+"/agent/status", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &statusResp))
 	assert.Equal(t, "idle", statusResp["status"])
 
 	// Task-scoped runs allow multiple runs under one task.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(agentTask.ID)+"/runs", `{"trigger_type":"message"}`)
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(agentTask.ID)+"/runs", `{"trigger_type":"message"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(agentTask.ID)+"/runs", `{"trigger_type":"manual"}`)
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(agentTask.ID)+"/runs", `{"trigger_type":"manual"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(agentTask.ID)+"/runs", "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(agentTask.ID)+"/runs", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var runs []api.BotRunResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &runs))
 	assert.Len(t, runs, 2)
 
 	// Archive/restore convenience endpoints preserve runs.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(agentTask.ID)+"/archive", "")
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(agentTask.ID)+"/archive", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var archived api.BotTaskResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &archived))
 	assert.Equal(t, "archived", archived.Status)
 	assert.NotNil(t, archived.ArchivedAt)
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(agentTask.ID)+"/runs", "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(agentTask.ID)+"/runs", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &runs))
 	assert.Len(t, runs, 2)
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks/"+itoa(agentTask.ID)+"/restore", "")
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions/"+itoa(agentTask.ID)+"/restore", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var restored api.BotTaskResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &restored))
@@ -169,7 +163,7 @@ func TestBotHandler_TerminalWorkspacePathTamperFailsClosed(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions",
 		`{"task_type":"terminal","title":"sandbox"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var task api.BotTaskResponse
@@ -177,10 +171,10 @@ func TestBotHandler_TerminalWorkspacePathTamperFailsClosed(t *testing.T) {
 	require.NotNil(t, task.WorkspaceID)
 
 	outside := t.TempDir()
-	_, err := db.Exec(`UPDATE workspaces SET path = ? WHERE id = ?`, outside, *task.WorkspaceID)
+	_, err := db.Exec(`UPDATE sessions SET path = ? WHERE id = ?`, outside, *task.WorkspaceID)
 	require.NoError(t, err)
 
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(*task.WorkspaceID)+"/terminal/restart", "")
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(*task.WorkspaceID)+"/terminal/restart", "")
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.Equal(t, "WORKSPACE_PATH_NOT_ALLOWED", decodeErrorCode(t, w))
 	_, statErr := os.Stat(outside)

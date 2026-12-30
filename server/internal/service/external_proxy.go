@@ -164,7 +164,7 @@ func (s *ExternalProxyService) raiseEgressAlert(ctx context.Context, in ProxyInp
 	if in.WorkspaceID > 0 {
 		// An in-workspace agent call is owned by the workspace's owner, which may
 		// be an org; resolve it so the alert reaches the right audience.
-		if ws, err := s.q.GetWorkspace(ctx, in.WorkspaceID); err == nil {
+		if ws, err := s.q.GetSession(ctx, in.WorkspaceID); err == nil {
 			if ws.OwnerType != "" && ws.OwnerID != 0 {
 				ownerType, ownerID = ws.OwnerType, ws.OwnerID
 			}
@@ -758,7 +758,7 @@ func (s *ExternalProxyService) resolveCredential(ctx context.Context, in ProxyIn
 		return cred, nil
 	}
 	if in.WorkspaceID > 0 {
-		projectID, err := s.q.GetProjectIDForWorkspace(ctx, in.WorkspaceID)
+		projectID, err := s.q.GetSessionProjectIDValue(ctx, in.WorkspaceID)
 		if err != nil {
 			return nil, fmt.Errorf("resolve project for workspace %d: %w", in.WorkspaceID, err)
 		}
@@ -923,7 +923,7 @@ func (s *ExternalProxyService) auditOrgCredentialUse(ctx context.Context, cred *
 // used, which fails closed (no prefs row → whitelist-only).
 func (s *ExternalProxyService) writePrefScope(ctx context.Context, in ProxyInput) (string, int64) {
 	if in.WorkspaceID > 0 {
-		if ws, err := s.q.GetWorkspace(ctx, in.WorkspaceID); err == nil && ws.OwnerType != "" && ws.OwnerID > 0 {
+		if ws, err := s.q.GetSession(ctx, in.WorkspaceID); err == nil && ws.OwnerType != "" && ws.OwnerID > 0 {
 			return ws.OwnerType, ws.OwnerID
 		}
 	}

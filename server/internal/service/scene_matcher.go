@@ -98,7 +98,7 @@ func (m *SceneMatcher) Rank(ctx context.Context, wsID, userID int64, limit int) 
 // empty/zero on error (matcher should be robust — a missing project doesn't
 // kill recommendations for the other signals).
 func (m *SceneMatcher) collectFeatures(ctx context.Context, wsID int64) (*WorkspaceFeatures, error) {
-	ws, err := m.q.GetWorkspace(ctx, wsID)
+	ws, err := m.q.GetSession(ctx, wsID)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +111,7 @@ func (m *SceneMatcher) collectFeatures(ctx context.Context, wsID int64) (*Worksp
 	owner := OwnerRef{Type: ws.OwnerType, ID: ws.OwnerID}
 
 	// 1. Repository signals: count + language detection.
-	worktrees, err := m.q.ListWorktrees(ctx, wsID)
+	worktrees, err := m.q.ListSessionSessionWorktrees(ctx, wsID)
 	if err == nil {
 		feats.RepoCount = len(worktrees)
 		langCounts := map[string]int{}
@@ -146,9 +146,9 @@ func (m *SceneMatcher) collectFeatures(ctx context.Context, wsID int64) (*Worksp
 	}
 
 	// 4. Kanban label/title term frequency over recent issues. The path is
-	//    ws.IssueID → Issue.ColumnID → Column.ProjectID → ListIssuesByProject.
-	if ws.IssueID.Valid {
-		issue, err := m.q.GetIssue(ctx, ws.IssueID.Int64)
+	//    ws.ProjectID → Issue.ColumnID → Column.ProjectID → ListIssuesByProject.
+	if ws.ProjectID.Valid {
+		issue, err := m.q.GetIssue(ctx, ws.ProjectID.Int64)
 		if err == nil {
 			col, err := m.q.GetColumn(ctx, issue.ColumnID)
 			if err == nil {

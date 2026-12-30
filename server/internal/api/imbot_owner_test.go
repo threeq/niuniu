@@ -117,10 +117,6 @@ func TestIMBotOwner_ListBots_ScopedToOwner(t *testing.T) {
 	assert.Len(t, resp["items"].([]any), 0)
 }
 
-
-
-
-
 func TestIMBotOwner_CreateBot_DuplicateConflict(t *testing.T) {
 	r, _, _, _, _, _ := setupIMBotOwner(t)
 
@@ -144,7 +140,6 @@ func setupIMBotOrgScope(t *testing.T) (r *gin.Engine, orgChan, personalChan, org
 	r, _, orgChan, personalChan, orgProj = setupIMBotOrgScopeFull(t)
 	return
 }
-
 
 func setupIMBotOrgScopeFull(t *testing.T) (r *gin.Engine, svc *service.IMBotService, orgChan, personalChan, orgProj int64) {
 	t.Helper()

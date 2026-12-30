@@ -328,7 +328,7 @@ type legacyWorkspace struct {
 
 type legacyBotInfo struct {
 	ID              int64
-	MainWorkspaceID sql.NullInt64
+	MainSessionID sql.NullInt64
 }
 
 type legacyBotTask struct {
@@ -497,8 +497,8 @@ func runSessionUnificationTx(ctx context.Context, tx migTx, driver string, repor
 	}
 	mainByWS := map[int64]int64{} // workspace id -> bot id
 	for _, b := range bots {
-		if b.MainWorkspaceID.Valid {
-			w := wsByID[b.MainWorkspaceID.Int64]
+		if b.MainSessionID.Valid {
+			w := wsByID[b.MainSessionID.Int64]
 			if w != nil && w.Status != "deleting" {
 				mainByWS[w.ID] = b.ID
 			}
@@ -597,10 +597,10 @@ func runSessionUnificationTx(ctx context.Context, tx migTx, driver string, repor
 
 	// (a) Bot main conversations.
 	for _, b := range bots {
-		if !b.MainWorkspaceID.Valid {
+		if !b.MainSessionID.Valid {
 			continue
 		}
-		w := wsByID[b.MainWorkspaceID.Int64]
+		w := wsByID[b.MainSessionID.Int64]
 		if w == nil || w.Status == "deleting" {
 			if w != nil {
 				report.DeletingWorkspacesDropped++
@@ -1097,7 +1097,7 @@ func readLegacyBots(ctx context.Context, tx migTx, driver string) ([]legacyBotIn
 	var out []legacyBotInfo
 	for rows.Next() {
 		var b legacyBotInfo
-		if err := rows.Scan(&b.ID, &b.MainWorkspaceID); err != nil {
+		if err := rows.Scan(&b.ID, &b.MainSessionID); err != nil {
 			return nil, err
 		}
 		out = append(out, b)

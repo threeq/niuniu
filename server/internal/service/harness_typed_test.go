@@ -265,7 +265,7 @@ func TestHarness_RunForWorkspace_FiltersByTrigger(t *testing.T) {
 	}, "user", 0)
 	require.NoError(t, err)
 
-	// Insert a workspace row directly so the inner GetWorkspace call returns
+	// Insert a workspace row directly so the inner GetSession call returns
 	// something. Path empty is fine for this regex spec.
 	_, err = db.Exec(`INSERT INTO projects (id, name, owner_type, owner_id) VALUES (1, 'harness-p', 'user', 0)`)
 	require.NoError(t, err)

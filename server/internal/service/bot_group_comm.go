@@ -366,16 +366,16 @@ func botGroupCapabilities(bot store.Bot) ([]string, bool, bool) {
 	}
 }
 
-func (s *BotGroupService) resolveWorkspaceBot(ctx context.Context, workspaceID int64) (OwnerRef, store.Bot, store.Workspace, error) {
+func (s *BotGroupService) resolveWorkspaceBot(ctx context.Context, workspaceID int64) (OwnerRef, store.Bot, store.Session, error) {
 	if s.bots == nil {
-		return OwnerRef{}, store.Bot{}, store.Workspace{}, ErrBotGroupNotBotWorkspace
+		return OwnerRef{}, store.Bot{}, store.Session{}, ErrBotGroupNotBotWorkspace
 	}
 	owner, bot, ws, err := s.bots.ResolveBotForWorkspace(ctx, workspaceID)
 	if err != nil {
 		if errors.Is(err, ErrBotInvalidWorkspace) || errors.Is(err, ErrBotNotFound) {
-			return OwnerRef{}, store.Bot{}, store.Workspace{}, ErrBotGroupNotBotWorkspace
+			return OwnerRef{}, store.Bot{}, store.Session{}, ErrBotGroupNotBotWorkspace
 		}
-		return OwnerRef{}, store.Bot{}, store.Workspace{}, err
+		return OwnerRef{}, store.Bot{}, store.Session{}, err
 	}
 	return owner, bot, ws, nil
 }
@@ -1159,10 +1159,10 @@ func (s *BotGroupService) deliverGroupMessageToBot(ctx context.Context, owner Ow
 		delivery.Reason = "target_archived"
 		return delivery
 	}
-	var ws store.Workspace
+	var ws store.Session
 	var err error
-	if target.MainWorkspaceID.Valid {
-		ws, err = s.q.GetWorkspace(ctx, target.MainWorkspaceID.Int64)
+	if target.MainSessionID.Valid {
+		ws, err = s.q.GetSession(ctx, target.MainSessionID.Int64)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			delivery.Status = BotGroupDeliveryStatusFailed
 			delivery.Reason = "target_workspace_lookup_failed"

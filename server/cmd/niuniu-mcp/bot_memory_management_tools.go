@@ -14,7 +14,7 @@ import (
 )
 
 func registerBotMemoryManagementTools(s *server.MCPServer, api *apiClient, wsid string) {
-	base := "/mcp/workspaces/" + wsid + "/bot"
+	base := "/mcp/sessions/" + wsid + "/bot"
 
 	s.AddTool(
 		mcp.NewTool("bot_memory_get",

@@ -12,8 +12,6 @@ sql:
         rename:
           # knowledge_bases singularizes to "KnowledgeBasis"; force a clean name.
           knowledge_basis: "KnowledgeBase"
-          # STAGING (session-unification Phase 1): the legacy staged bots queries keep
-          # the old Bot shape (with MainWorkspaceID); the canonical model uses BotRecord
-          # until Phase 2 removes the staging layer.
-          bot: "BotRecord"
-          bot_workflow_run: "BotWorkflowRunRecord"
+          # Bot queries live in hand-written store/bots.go with a computed
+          # MainSessionID (sessions.kind=main); avoid a model name collision.
+          bot: "BotTableRow"

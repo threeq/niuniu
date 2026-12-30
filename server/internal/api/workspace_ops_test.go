@@ -26,13 +26,10 @@ func seedWorkspaceForMarkDone(t *testing.T, db *sql.DB, status string) int64 {
 
 	proj, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "p-" + status, OwnerType: "user"})
 	require.NoError(t, err)
-	col, err := q.CreateColumn(ctx, store.CreateColumnParams{ProjectID: proj.ID, Name: "todo", Position: 0})
-	require.NoError(t, err)
-	issue, err := q.CreateIssue(ctx, store.CreateIssueParams{ColumnID: col.ID, Title: "test issue", Position: 0})
-	require.NoError(t, err)
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		IssueID:   sql.NullInt64{Int64: issue.ID, Valid: true},
-		Name:      "ws-" + status,
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
+		Kind:      "agent",
+		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
+		Title:     "ws-" + status,
 		Path:      t.TempDir(),
 		Status:    status,
 		OwnerType: "user",
@@ -64,7 +61,7 @@ func TestMarkDoneHandler_RejectsRunning(t *testing.T) {
 	wsID := seedWorkspaceForMarkDone(t, db, "running")
 
 	rec := httptest.NewRecorder()
-	req, _ := http.NewRequest("POST", "/api/workspaces/"+strconv.FormatInt(wsID, 10)+"/mark-done", nil)
+	req, _ := http.NewRequest("POST", "/api/sessions/"+strconv.FormatInt(wsID, 10)+"/mark-done", nil)
 	srv.Engine().ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusConflict, rec.Code, "body=%s", rec.Body.String())
@@ -78,10 +75,10 @@ func TestMarkDoneHandler_RejectsArchived(t *testing.T) {
 	// Seed a non-running workspace, then archive it so CheckNotArchived trips.
 	wsID := seedWorkspaceForMarkDone(t, db, "needs_review")
 	q := store.New(db)
-	require.NoError(t, q.ArchiveWorkspace(context.Background(), wsID))
+	require.NoError(t, q.ArchiveSessionClearingPath(context.Background(), wsID))
 
 	rec := httptest.NewRecorder()
-	req, _ := http.NewRequest("POST", "/api/workspaces/"+strconv.FormatInt(wsID, 10)+"/mark-done", nil)
+	req, _ := http.NewRequest("POST", "/api/sessions/"+strconv.FormatInt(wsID, 10)+"/mark-done", nil)
 	srv.Engine().ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusForbidden, rec.Code, "body=%s", rec.Body.String())
@@ -95,7 +92,7 @@ func TestMarkDoneHandler_SucceedsOnNeedsReview(t *testing.T) {
 	wsID := seedWorkspaceForMarkDone(t, db, "needs_review")
 
 	rec := httptest.NewRecorder()
-	req, _ := http.NewRequest("POST", "/api/workspaces/"+strconv.FormatInt(wsID, 10)+"/mark-done", nil)
+	req, _ := http.NewRequest("POST", "/api/sessions/"+strconv.FormatInt(wsID, 10)+"/mark-done", nil)
 	srv.Engine().ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
@@ -108,58 +105,8 @@ func TestMarkDoneHandler_SucceedsOnNeedsReview(t *testing.T) {
 	}
 
 	q := store.New(db)
-	ws, err := q.GetWorkspace(context.Background(), wsID)
+	ws, err := q.GetSession(context.Background(), wsID)
 	require.NoError(t, err)
-	require.Equal(t, "completed", ws.Status,
-		"workspace.status = %q, want completed", ws.Status)
-}
-
-// TestMarkDoneHandler_ReturnsWarningsOnPartialSuccess verifies the
-// HTTP-level partial-success contract: when service.MarkWorkspaceDone
-// returns warnings, the handler must include them in the response body
-// (still 200) so the SPA can render toast.warning instead of toast.success.
-//
-// Same dangling-issue construction as
-// TestMarkWorkspaceDone_PartialSuccessOnLifecycleFail in the service test.
-func TestMarkDoneHandler_ReturnsWarningsOnPartialSuccess(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	srv, db := testutil.SetupTestServer(t)
-	ctx := context.Background()
-	wsID := seedWorkspaceForMarkDone(t, db, "needs_review")
-
-	// Find the issue this workspace points at and delete it with FKs off
-	// so workspaces.issue_id is left dangling (ON DELETE SET NULL would
-	// otherwise null it out and skip the lifecycle call entirely).
-	q := store.New(db)
-	ws, err := q.GetWorkspace(ctx, wsID)
-	require.NoError(t, err)
-	require.True(t, ws.IssueID.Valid, "seeded workspace must have an issue_id")
-	issueID := ws.IssueID.Int64
-
-	_, err = db.ExecContext(ctx, `PRAGMA foreign_keys = OFF`)
-	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `DELETE FROM issues WHERE id = ?`, issueID)
-	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `PRAGMA foreign_keys = ON`)
-	require.NoError(t, err)
-
-	rec := httptest.NewRecorder()
-	req, _ := http.NewRequest("POST", "/api/workspaces/"+strconv.FormatInt(wsID, 10)+"/mark-done", nil)
-	srv.Engine().ServeHTTP(rec, req)
-
-	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
-
-	var resp struct {
-		Status   string   `json:"status"`
-		Warnings []string `json:"warnings"`
-	}
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp), "body=%s", rec.Body.String())
-	require.Equal(t, "ok", resp.Status)
-	require.Equal(t, []string{"issue_lifecycle_sync_failed"}, resp.Warnings,
-		"expected warnings=[issue_lifecycle_sync_failed], got body=%s", rec.Body.String())
-
-	ws, err = q.GetWorkspace(ctx, wsID)
-	require.NoError(t, err)
-	require.Equal(t, "completed", ws.Status,
+	require.Equal(t, "done", ws.Status,
 		"workspace.status = %q, want completed", ws.Status)
 }

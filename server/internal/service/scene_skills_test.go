@@ -133,7 +133,7 @@ func TestBuiltinSkillsMirrorMatchesSource(t *testing.T) {
 // workspaces only clean, never write.
 func TestMaterializeWorkspaceSkills_CopyAndDetach(t *testing.T) {
 	p := &SceneProjector{}
-	ws := store.Workspace{ID: 1, CliType: "claude"}
+	ws := store.Session{ID: 1, CliType: "claude"}
 
 	wsDir := t.TempDir()
 	skillsDir := filepath.Join(wsDir, ".claude", "skills")
@@ -170,7 +170,7 @@ func TestMaterializeWorkspaceSkills_CopyAndDetach(t *testing.T) {
 func TestMaterializeWorkspaceSkills_PerCliDir(t *testing.T) {
 	p := &SceneProjector{}
 	wsDir := t.TempDir()
-	p.materializeWorkspaceSkills(store.Workspace{ID: 3, CliType: "codex"}, wsDir,
+	p.materializeWorkspaceSkills(store.Session{ID: 3, CliType: "codex"}, wsDir,
 		&Projection{Skills: []SkillDecl{{Name: "fireworks-tech-graph"}}})
 	assert.FileExists(t, filepath.Join(wsDir, ".codex", "skills", "fireworks-tech-graph", "SKILL.md"),
 		"codex workspaces materialize skills into .codex/skills")
@@ -180,7 +180,7 @@ func TestMaterializeWorkspaceSkills_PerCliDir(t *testing.T) {
 	stale := filepath.Join(wsDir, ".claude", "skills", "fireworks-tech-graph")
 	require.NoError(t, os.MkdirAll(stale, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(stale, niuniuManagedSkillMarker), []byte("managed_by: niuniu\n"), 0o644))
-	p.materializeWorkspaceSkills(store.Workspace{ID: 3, CliType: "codex"}, wsDir,
+	p.materializeWorkspaceSkills(store.Session{ID: 3, CliType: "codex"}, wsDir,
 		&Projection{Skills: []SkillDecl{{Name: "fireworks-tech-graph"}}})
 	assert.NoDirExists(t, stale, "stale managed dir under a non-active CLI must be cleaned")
 }
@@ -300,7 +300,7 @@ func TestVizArchitectureSceneSeedsWithSkills(t *testing.T) {
 // the workspace switches to a CLI without skill projection.
 func TestMaterializeWorkspaceSkills_Niuniu(t *testing.T) {
 	p := &SceneProjector{}
-	ws := store.Workspace{ID: 11, CliType: "niuniu"}
+	ws := store.Session{ID: 11, CliType: "niuniu"}
 	wsDir := t.TempDir()
 
 	p.materializeWorkspaceSkills(ws, wsDir, &Projection{Skills: []SkillDecl{{Name: "fireworks-tech-graph"}}})
@@ -317,7 +317,7 @@ func TestMaterializeWorkspaceSkills_Niuniu(t *testing.T) {
 
 	// Switch to dsh: no skill projection, stale niuniu managed copy cleaned,
 	// user copy preserved, no .claude/.dsh skills written.
-	p.materializeWorkspaceSkills(store.Workspace{ID: 11, CliType: "dsh"}, wsDir,
+	p.materializeWorkspaceSkills(store.Session{ID: 11, CliType: "dsh"}, wsDir,
 		&Projection{Skills: []SkillDecl{{Name: "fireworks-tech-graph"}}})
 	assert.NoDirExists(t, niuniuSkill, "stale niuniu managed skill must be cleaned on CLI switch")
 	assert.FileExists(t, filepath.Join(userSkill, "SKILL.md"), "user-authored niuniu skill must survive")
@@ -341,7 +341,7 @@ func TestMaterializeWorkspaceSkills_DSHDoesNotFallBackToClaude(t *testing.T) {
 	require.NoError(t, os.MkdirAll(userSkill, 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(userSkill, "SKILL.md"), []byte("---\nname: user\n---\n"), 0o644))
 
-	p.materializeWorkspaceSkills(store.Workspace{ID: 12, CliType: "dsh"}, wsDir,
+	p.materializeWorkspaceSkills(store.Session{ID: 12, CliType: "dsh"}, wsDir,
 		&Projection{Skills: []SkillDecl{{Name: "fireworks-tech-graph"}}})
 
 	assert.NoDirExists(t, stale, "stale managed skill must still be cleaned")

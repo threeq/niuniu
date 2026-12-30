@@ -162,7 +162,7 @@ func newMatrixEnv(t *testing.T, opts matrixOptions) *matrixEnv {
 	// TempDir RemoveAll and fail cleanup with "directory not empty".
 	t.Cleanup(func() {
 		q := store.New(db)
-		if rows, err := q.ListWorkspaces(context.Background()); err == nil {
+		if rows, err := q.ListSessions(context.Background()); err == nil {
 			for _, ws := range rows {
 				req := httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/workspaces/%d/session", ws.ID), nil)
 				rec := httptest.NewRecorder()
@@ -255,7 +255,7 @@ func (e *matrixEnv) createBot(cliType string, providerID int64) api.BotResponse 
 	if err := json.Unmarshal(data, &bot); err != nil {
 		e.t.Fatalf("decode bot: %v", err)
 	}
-	if bot.MainWorkspaceID == nil {
+	if bot.MainSessionID == nil {
 		e.t.Fatalf("bot %d created without main workspace", bot.ID)
 	}
 	return bot

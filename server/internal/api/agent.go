@@ -20,15 +20,15 @@ var upgrader = websocket.Upgrader{
 
 type AgentHandler struct {
 	agentMgr     *service.AgentManager
-	workspaceSvc *service.WorkspaceService
+	sessionSvc *service.SessionService
 	Authz        *service.Authz
 	BotSvc       *service.BotService
 }
 
-func NewAgentHandler(agentMgr *service.AgentManager, workspaceSvc *service.WorkspaceService) *AgentHandler {
+func NewAgentHandler(agentMgr *service.AgentManager, sessionSvc *service.SessionService) *AgentHandler {
 	return &AgentHandler{
 		agentMgr:     agentMgr,
-		workspaceSvc: workspaceSvc,
+		sessionSvc: sessionSvc,
 	}
 }
 
@@ -75,7 +75,7 @@ func (h *AgentHandler) Start(c *gin.Context) {
 		return
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -94,7 +94,7 @@ func (h *AgentHandler) Start(c *gin.Context) {
 	}
 
 	// Get workspace to get workDir
-	workspace, err := h.workspaceSvc.Get(c.Request.Context(), workspaceID)
+	workspace, err := h.sessionSvc.Get(c.Request.Context(), workspaceID)
 	if err != nil {
 		slog.Warn("StartAgent failed to get workspace", "workspaceID", workspaceID, "error", err)
 		NotFound(c, "WORKSPACE")
@@ -134,7 +134,7 @@ func (h *AgentHandler) Stop(c *gin.Context) {
 		return
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -266,8 +266,8 @@ func (h *AgentHandler) Terminal(c *gin.Context) {
 
 	// Bot main-conversation workspaces are chat-only: a raw terminal would let
 	// project work bypass task creation and project resolution.
-	if h.workspaceSvc != nil {
-		if isMain, err := h.workspaceSvc.IsBotMainWorkspace(c.Request.Context(), workspaceID); err != nil {
+	if h.sessionSvc != nil {
+		if isMain, err := h.sessionSvc.IsBotMainWorkspace(c.Request.Context(), workspaceID); err != nil {
 			InternalError(c, err)
 			return
 		} else if isMain {

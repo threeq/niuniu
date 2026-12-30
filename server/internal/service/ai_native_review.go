@@ -107,7 +107,7 @@ func (s *EpicExecutionService) buildReviewReworkContext(ctx context.Context, iss
 	b.WriteString("### 二、工作空间未解决的行级 diff 评论（微观：具体每行怎么改）\n")
 	var consumed []int64
 	if ws, ok := s.activeWorkspaceForIssue(ctx, issue.ID); ok {
-		if diffs, err := s.q.ListCommentsByWorkspace(ctx, ws.ID); err == nil {
+		if diffs, err := s.q.ListSessionSessionCommentsBySession(ctx, ws.ID); err == nil {
 			paths := worktreePathsByRepo(ctx, s.q, ws.ID)
 			// Share one file cache across the batch — see fileStateCache: the blob
 			// hash is a subprocess, and review comments cluster on the same files.
@@ -159,7 +159,7 @@ func (s *EpicExecutionService) buildReviewReworkContext(ctx context.Context, iss
 // it was written. An outdated anchor deliberately shows NO line number — handing
 // the agent "file:42" for a line that no longer holds the reviewed code is the
 // silent drift this whole mechanism exists to prevent (#683 wave 1).
-func anchorLineRef(a CommentAnchor, c store.Comment) string {
+func anchorLineRef(a CommentAnchor, c store.SessionComment) string {
 	if a.Side == CommentSideOld {
 		// The commented line was DELETED by the diff; it has no new-side number.
 		if a.OriginalLine > 0 {
@@ -439,12 +439,12 @@ func (s *EpicExecutionService) ApproveReview(ctx context.Context, in ApproveRevi
 	// 2) Optionally close out the line-level comments this approval covers.
 	if in.ResolveComments {
 		if ws, ok := s.activeWorkspaceForIssue(ctx, in.IssueID); ok {
-			if diffs, lerr := s.q.ListCommentsByWorkspace(ctx, ws.ID); lerr == nil {
+			if diffs, lerr := s.q.ListSessionSessionCommentsBySession(ctx, ws.ID); lerr == nil {
 				for _, d := range diffs {
 					if d.Resolved {
 						continue
 					}
-					if _, rerr := s.q.ResolveComment(ctx, store.ResolveCommentParams{
+					if _, rerr := s.q.ResolveSessionComment(ctx, store.ResolveSessionCommentParams{
 						ResolvedBy: author, ID: d.ID,
 					}); rerr != nil {
 						slog.Warn("approve_review: resolve diff comment", "commentID", d.ID, "error", rerr)

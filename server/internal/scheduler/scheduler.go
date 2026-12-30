@@ -283,14 +283,14 @@ func (s *Scheduler) unregisterBotAutomationLocked(automationID int64) {
 // RecoverOnStartup loads all enabled schedules and registers them.
 // For "once" schedules with a past run_at and no fired_at, it triggers immediately.
 func (s *Scheduler) RecoverOnStartup(ctx context.Context) error {
-	schedules, err := s.q.ListEnabledSchedules(ctx)
+	schedules, err := s.q.ListEnabledSessionSessionSchedules(ctx)
 	if err != nil {
 		return fmt.Errorf("scheduler: list enabled schedules: %w", err)
 	}
 
 	// Track past-due once schedules to avoid double-registration
 	pastDueOnce := make(map[int64]bool)
-	unfired, _ := s.q.ListUnfiredOnceSchedules(ctx)
+	unfired, _ := s.q.ListUnfiredOnceSessionSessionSchedules(ctx)
 	for _, sched := range unfired {
 		if sched.RunAt.Valid && sched.RunAt.Time.Before(time.Now()) {
 			pastDueOnce[sched.ID] = true
@@ -312,8 +312,8 @@ func (s *Scheduler) RecoverOnStartup(ctx context.Context) error {
 	for _, sched := range unfired {
 		if pastDueOnce[sched.ID] {
 			slog.Info("scheduler: triggering past-due once schedule immediately",
-				"scheduleID", sched.ID, "workspaceID", sched.WorkspaceID)
-			go s.trigger(sched.ID, sched.WorkspaceID)
+				"scheduleID", sched.ID, "workspaceID", sched.SessionID)
+			go s.trigger(sched.ID, sched.SessionID)
 		}
 	}
 
@@ -324,7 +324,7 @@ func (s *Scheduler) RecoverOnStartup(ctx context.Context) error {
 
 // Register adds or re-registers a schedule. For "cron" type it uses cron.AddFunc.
 // For "once" type it uses time.AfterFunc.
-func (s *Scheduler) Register(sched store.WorkspaceSchedule) error {
+func (s *Scheduler) Register(sched store.SessionSchedule) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -333,14 +333,14 @@ func (s *Scheduler) Register(sched store.WorkspaceSchedule) error {
 
 	if sched.ScheduleType == "cron" {
 		entryID, err := s.cron.AddFunc(sched.CronExpr, func() {
-			s.trigger(sched.ID, sched.WorkspaceID)
+			s.trigger(sched.ID, sched.SessionID)
 		})
 		if err != nil {
 			return fmt.Errorf("scheduler: add cron func for schedule %d: %w", sched.ID, err)
 		}
 		s.entries[sched.ID] = entryID
 		slog.Info("scheduler: registered cron schedule",
-			"scheduleID", sched.ID, "expr", sched.CronExpr, "workspaceID", sched.WorkspaceID)
+			"scheduleID", sched.ID, "expr", sched.CronExpr, "workspaceID", sched.SessionID)
 	} else if sched.ScheduleType == "once" {
 		if !sched.RunAt.Valid {
 			return fmt.Errorf("scheduler: once schedule %d has no run_at", sched.ID)
@@ -354,14 +354,14 @@ func (s *Scheduler) Register(sched store.WorkspaceSchedule) error {
 			delay = 0
 		}
 		schedID := sched.ID
-		wsID := sched.WorkspaceID
+		wsID := sched.SessionID
 		timer := time.AfterFunc(delay, func() {
 			s.trigger(schedID, wsID)
 		})
 		s.timers[sched.ID] = timer
 		slog.Info("scheduler: registered once schedule",
 			"scheduleID", sched.ID, "runAt", sched.RunAt.Time, "delay", delay,
-			"workspaceID", sched.WorkspaceID)
+			"workspaceID", sched.SessionID)
 	}
 
 	return nil
@@ -398,8 +398,8 @@ func (s *Scheduler) OnScheduleChanged(ctx context.Context, scheduleID int64, del
 		// with correct workspace scope. If the row's already gone (delete-then-
 		// event race), best-effort: still call Unregister and skip emit.
 		var workspaceID int64
-		if sched, err := s.q.GetSchedule(ctx, scheduleID); err == nil {
-			workspaceID = sched.WorkspaceID
+		if sched, err := s.q.GetSessionSchedule(ctx, scheduleID); err == nil {
+			workspaceID = sched.SessionID
 		}
 		s.Unregister(scheduleID)
 		if workspaceID != 0 {
@@ -408,7 +408,7 @@ func (s *Scheduler) OnScheduleChanged(ctx context.Context, scheduleID int64, del
 		return
 	}
 
-	sched, err := s.q.GetSchedule(ctx, scheduleID)
+	sched, err := s.q.GetSessionSchedule(ctx, scheduleID)
 	if err != nil {
 		slog.Error("scheduler: get schedule on change", "scheduleID", scheduleID, "err", err)
 		return
@@ -416,7 +416,7 @@ func (s *Scheduler) OnScheduleChanged(ctx context.Context, scheduleID int64, del
 
 	if sched.Enabled == 0 {
 		s.Unregister(scheduleID)
-		s.emitBgTaskNotify(ctx, sched.WorkspaceID)
+		s.emitBgTaskNotify(ctx, sched.SessionID)
 		return
 	}
 
@@ -424,16 +424,16 @@ func (s *Scheduler) OnScheduleChanged(ctx context.Context, scheduleID int64, del
 		slog.Error("scheduler: re-register on change", "scheduleID", scheduleID, "err", err)
 		return
 	}
-	s.emitBgTaskNotify(ctx, sched.WorkspaceID)
+	s.emitBgTaskNotify(ctx, sched.SessionID)
 }
 
 // TriggerNow immediately fires a schedule (for manual trigger endpoint).
 func (s *Scheduler) TriggerNow(ctx context.Context, scheduleID int64) error {
-	sched, err := s.q.GetSchedule(ctx, scheduleID)
+	sched, err := s.q.GetSessionSchedule(ctx, scheduleID)
 	if err != nil {
 		return fmt.Errorf("schedule not found: %w", err)
 	}
-	go s.trigger(sched.ID, sched.WorkspaceID)
+	go s.trigger(sched.ID, sched.SessionID)
 	return nil
 }
 
@@ -474,11 +474,11 @@ func (s *Scheduler) recordRun(scheduleID, workspaceID int64, status, message str
 		}
 		return
 	}
-	_, err := s.q.CreateScheduleRun(ctx, store.CreateScheduleRunParams{
-		ScheduleID:  scheduleID,
-		WorkspaceID: workspaceID,
-		Status:      status,
-		Message:     message,
+	_, err := s.q.CreateSessionSessionScheduleRun(ctx, store.CreateSessionSessionScheduleRunParams{
+		ScheduleID: scheduleID,
+		SessionID:  workspaceID,
+		Status:     status,
+		Message:    message,
 	})
 	if err != nil {
 		slog.Error("scheduler: failed to record run",
@@ -515,7 +515,7 @@ func (s *Scheduler) trigger(scheduleID, workspaceID int64) {
 	}
 
 	// Reload schedule to get current type.
-	sched, err := s.q.GetSchedule(ctx, scheduleID)
+	sched, err := s.q.GetSessionSchedule(ctx, scheduleID)
 	if err != nil {
 		log.Error("scheduler: get schedule for trigger", "err", err)
 		s.recordRun(scheduleID, workspaceID, "failed", "schedule not found: "+err.Error(), triggeredBy)
@@ -561,7 +561,7 @@ func (s *Scheduler) trigger(scheduleID, workspaceID int64) {
 	}
 
 	// Atomic dequeue — if empty, fall back to default_message.
-	msg, err := s.q.DequeueMessage(ctx, workspaceID)
+	msg, err := s.q.SessionDequeueMessage(ctx, workspaceID)
 	var messageContent string
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -584,7 +584,7 @@ func (s *Scheduler) trigger(scheduleID, workspaceID int64) {
 
 	// For "once": mark fired_at AFTER successful dequeue but BEFORE session start.
 	if sched.ScheduleType == "once" {
-		if err := s.q.MarkScheduleFired(ctx, scheduleID); err != nil {
+		if err := s.q.MarkSessionScheduleFired(ctx, scheduleID); err != nil {
 			log.Error("scheduler: mark schedule fired — aborting trigger", "err", err)
 			s.recordRun(scheduleID, workspaceID, "failed", "mark fired failed: "+err.Error(), triggeredBy)
 			return
@@ -606,7 +606,7 @@ func (s *Scheduler) trigger(scheduleID, workspaceID int64) {
 	}
 
 	// Get workspace for workDir.
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		log.Error("scheduler: get workspace", "err", err)
 		s.recordRun(scheduleID, workspaceID, "failed", "get workspace failed: "+err.Error(), triggeredBy)
@@ -638,7 +638,7 @@ func (s *Scheduler) trigger(scheduleID, workspaceID int64) {
 	log.Info("scheduler: trigger executed", "queued", queued, "content", messageContent)
 
 	// Update last_run_at.
-	if err := s.q.MarkScheduleRan(ctx, scheduleID); err != nil {
+	if err := s.q.MarkSessionScheduleRan(ctx, scheduleID); err != nil {
 		log.Error("scheduler: mark schedule ran", "err", err)
 	}
 
@@ -650,7 +650,7 @@ func (s *Scheduler) trigger(scheduleID, workspaceID int64) {
 
 	// Disable "once" schedules after execution.
 	if sched.ScheduleType == "once" {
-		if err := s.q.DisableSchedule(ctx, scheduleID); err != nil {
+		if err := s.q.DisableSessionSchedule(ctx, scheduleID); err != nil {
 			log.Error("scheduler: disable once schedule", "err", err)
 		}
 		s.Unregister(scheduleID)
@@ -663,7 +663,7 @@ func (s *Scheduler) trigger(scheduleID, workspaceID int64) {
 //
 // triggered_by == 0 means the schedule was created before this check was added;
 // such schedules are allowed to fire without a membership check.
-func (s *Scheduler) checkAndMaybeDisableSchedule(ctx context.Context, log *slog.Logger, scheduleID int64, sched store.WorkspaceSchedule, workspaceID int64) (disabled bool) {
+func (s *Scheduler) checkAndMaybeDisableSchedule(ctx context.Context, log *slog.Logger, scheduleID int64, sched store.SessionSchedule, workspaceID int64) (disabled bool) {
 	// Read triggered_by from the DB directly (not in the sqlc model yet).
 	var triggeredBy int64
 	err := s.db.QueryRowContext(ctx,
@@ -722,7 +722,7 @@ func (s *Scheduler) checkAndMaybeDisableSchedule(ctx context.Context, log *slog.
 		"scheduleID", scheduleID, "triggeredBy", triggeredBy, "ownerType", ownerType, "ownerID", ownerID)
 
 	// Disable the schedule.
-	if err := s.q.DisableSchedule(ctx, scheduleID); err != nil {
+	if err := s.q.DisableSessionSchedule(ctx, scheduleID); err != nil {
 		log.Error("scheduler: disable orphaned schedule", "err", err)
 	}
 	s.Unregister(scheduleID)
@@ -749,9 +749,9 @@ func (s *Scheduler) emitBgTaskNotify(ctx context.Context, workspaceID int64) {
 	if s.notifyHub == nil || workspaceID == 0 {
 		return
 	}
-	w, err := s.q.GetWorkspace(ctx, workspaceID)
+	w, err := s.q.GetSession(ctx, workspaceID)
 	if err != nil {
-		slog.Warn("scheduler: emitBgTaskNotify GetWorkspace failed",
+		slog.Warn("scheduler: emitBgTaskNotify GetSession failed",
 			"workspace_id", workspaceID, "err", err)
 		return
 	}
@@ -830,7 +830,7 @@ func (s *Scheduler) OnRateLimited(_ context.Context, workspaceID int64, resetsAt
 	// Best-effort — on list failure we fall through and create, accepting a
 	// possible duplicate over a miss.
 	var staleFired []int64
-	if existing, err := s.q.ListSchedules(ctx, workspaceID); err != nil {
+	if existing, err := s.q.ListSessionSessionSchedules(ctx, workspaceID); err != nil {
 		log.Warn("scheduler: OnRateLimited list schedules failed", "err", err)
 	} else {
 		for _, e := range existing {
@@ -855,8 +855,8 @@ func (s *Scheduler) OnRateLimited(_ context.Context, workspaceID int64, resetsAt
 		}
 	}
 
-	sched, err := s.q.CreateSchedule(ctx, store.CreateScheduleParams{
-		WorkspaceID:    workspaceID,
+	sched, err := s.q.CreateSessionSchedule(ctx, store.CreateSessionScheduleParams{
+		SessionID:    workspaceID,
 		Name:           rateLimitScheduleName,
 		DefaultMessage: "", // rely on queued messages; empty queue → trigger no-ops
 		ScheduleType:   "once",
@@ -876,7 +876,7 @@ func (s *Scheduler) OnRateLimited(_ context.Context, workspaceID int64, resetsAt
 	// Housekeeping: drop spent auto-resume rows. They're already fired (timer
 	// gone), so a bare DB delete is enough — no Unregister needed.
 	for _, id := range staleFired {
-		if err := s.q.DeleteSchedule(ctx, id); err != nil {
+		if err := s.q.DeleteSessionSchedule(ctx, id); err != nil {
 			log.Warn("scheduler: OnRateLimited delete stale auto-resume failed", "scheduleID", id, "err", err)
 		}
 	}
@@ -926,7 +926,7 @@ func (s *Scheduler) OnAutohostWait(_ context.Context, workspaceID int64, runAtUn
 	// arm a fresh resume below.
 	var staleFired []int64
 	var stalePastDue []int64
-	if existing, err := s.q.ListSchedules(ctx, workspaceID); err != nil {
+	if existing, err := s.q.ListSessionSessionSchedules(ctx, workspaceID); err != nil {
 		log.Warn("scheduler: OnAutohostWait list schedules failed", "err", err)
 	} else {
 		for _, e := range existing {
@@ -947,8 +947,8 @@ func (s *Scheduler) OnAutohostWait(_ context.Context, workspaceID int64, runAtUn
 		}
 	}
 
-	sched, err := s.q.CreateSchedule(ctx, store.CreateScheduleParams{
-		WorkspaceID:    workspaceID,
+	sched, err := s.q.CreateSessionSchedule(ctx, store.CreateSessionScheduleParams{
+		SessionID:    workspaceID,
 		Name:           autohostWaitScheduleName,
 		DefaultMessage: message,
 		ScheduleType:   "once",
@@ -965,14 +965,14 @@ func (s *Scheduler) OnAutohostWait(_ context.Context, workspaceID int64, runAtUn
 		return false
 	}
 	for _, id := range staleFired {
-		if err := s.q.DeleteSchedule(ctx, id); err != nil {
+		if err := s.q.DeleteSessionSchedule(ctx, id); err != nil {
 			log.Warn("scheduler: OnAutohostWait prune stale schedule failed", "scheduleID", id, "err", err)
 		}
 	}
 	for _, id := range stalePastDue {
 		// The timer is gone either way; Unregister is a safe no-op then.
 		s.Unregister(id)
-		if err := s.q.DeleteSchedule(ctx, id); err != nil {
+		if err := s.q.DeleteSessionSchedule(ctx, id); err != nil {
 			log.Warn("scheduler: OnAutohostWait retire past-due schedule failed", "scheduleID", id, "err", err)
 		}
 	}
@@ -997,7 +997,7 @@ func (s *Scheduler) OnAutohostWait(_ context.Context, workspaceID int64, runAtUn
 func (s *Scheduler) CancelAutoResume(_ context.Context, workspaceID int64) {
 	ctx := context.Background()
 	log := slog.With("workspaceID", workspaceID)
-	existing, err := s.q.ListSchedules(ctx, workspaceID)
+	existing, err := s.q.ListSessionSessionSchedules(ctx, workspaceID)
 	if err != nil {
 		log.Warn("scheduler: CancelAutoResume list schedules failed", "err", err)
 		return
@@ -1011,7 +1011,7 @@ func (s *Scheduler) CancelAutoResume(_ context.Context, workspaceID int64) {
 			continue
 		}
 		s.Unregister(e.ID)
-		if err := s.q.DeleteSchedule(ctx, e.ID); err != nil {
+		if err := s.q.DeleteSessionSchedule(ctx, e.ID); err != nil {
 			log.Warn("scheduler: CancelAutoResume delete failed", "scheduleID", e.ID, "err", err)
 			continue
 		}
@@ -1039,7 +1039,7 @@ func (s *Scheduler) CancelAutoResume(_ context.Context, workspaceID int64) {
 // costs a permanent strand).
 func (s *Scheduler) HasArmedAutoResume(_ context.Context, workspaceID int64) bool {
 	ctx := context.Background()
-	existing, err := s.q.ListSchedules(ctx, workspaceID)
+	existing, err := s.q.ListSessionSessionSchedules(ctx, workspaceID)
 	if err != nil {
 		slog.Warn("scheduler: HasArmedAutoResume list schedules failed", "workspaceID", workspaceID, "err", err)
 		return false
@@ -1105,7 +1105,7 @@ func buildDiscoveryPrompt(extra, reportRel string) string {
 
 // appendScheduleLog appends a one-line run summary to the workspace's
 // schedule-log.md. Best-effort: scheduling must not fail because disk write did.
-func appendScheduleLog(wsPath string, sched store.WorkspaceSchedule, status, message string, log *slog.Logger) {
+func appendScheduleLog(wsPath string, sched store.SessionSchedule, status, message string, log *slog.Logger) {
 	if wsPath == "" {
 		return
 	}

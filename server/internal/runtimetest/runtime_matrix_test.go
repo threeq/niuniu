@@ -2,6 +2,7 @@ package runtimetest
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -43,11 +44,11 @@ func runRuntimeMatrixCase(t *testing.T, cliType string) {
 
 	bot := env.createBot(cliType, providerID)
 	require.NotNil(t, bot.DefaultProjectID)
-	require.NotNil(t, bot.MainWorkspaceID)
+	require.NotNil(t, bot.MainSessionID)
 	projectID := *bot.DefaultProjectID
-	mainID := *bot.MainWorkspaceID
+	mainID := *bot.MainSessionID
 
-	mainWS, err := env.q.GetWorkspace(ctx, mainID)
+	mainWS, err := env.q.GetSession(ctx, mainID)
 	require.NoError(t, err)
 	require.Equal(t, cliType, mainWS.CliType, "main workspace must use the Bot's cli_type")
 
@@ -85,7 +86,7 @@ func runRuntimeMatrixCase(t *testing.T, cliType string) {
 
 	// --- task workspace + no-session refresh ---------------------------------
 	task := env.createTask(bot.ID, projectID, cliType)
-	taskWS, err := env.q.GetWorkspace(ctx, *task.WorkspaceID)
+	taskWS, err := env.q.GetSession(ctx, *task.WorkspaceID)
 	require.NoError(t, err)
 	assert.Equal(t, cliType, taskWS.CliType, "task workspace must inherit the Bot's cli_type")
 
@@ -160,8 +161,9 @@ func runRuntimeMatrixCase(t *testing.T, cliType string) {
 	assert.Contains(t, toolResultText(searchRes), "MCP-TOOL-"+cliType)
 
 	// Non-Bot workspace: server must reject bot_memory_* calls.
-	plainWS, err := env.q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "plain-" + cliType, Path: t.TempDir(), Status: "created",
+	plainWS, err := env.q.CreateSession(ctx, store.CreateSessionParams{
+		Kind: "agent", ProjectID: sql.NullInt64{Int64: projectID, Valid: true},
+		Title: "plain-" + cliType, Path: t.TempDir(), Status: "queued",
 		OwnerType: "user", OwnerID: 1, CliType: "claude",
 	})
 	require.NoError(t, err)
@@ -289,9 +291,9 @@ func runSessionIDPersistenceCase(t *testing.T, cliType string) {
 	ctx := context.Background()
 	env := newMatrixEnv(t, matrixOptions{})
 	bot := env.createBot(cliType, 0)
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
-	mainWS, err := env.q.GetWorkspace(ctx, mainID)
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
+	mainWS, err := env.q.GetSession(ctx, mainID)
 	require.NoError(t, err)
 
 	getSession := func(wsID int64) (string, string) {
@@ -309,12 +311,12 @@ func runSessionIDPersistenceCase(t *testing.T, cliType string) {
 		return resp.Status, sid
 	}
 	dbSessionID := func(wsID int64) string {
-		ws, err := env.q.GetWorkspace(ctx, wsID)
+		ws, err := env.q.GetSession(ctx, wsID)
 		require.NoError(t, err)
-		if !ws.SessionID.Valid {
+		if !ws.AgentSessionID.Valid {
 			return ""
 		}
-		return ws.SessionID.String
+		return ws.AgentSessionID.String
 	}
 	waitPromptSession := func(text, wantSession string) {
 		rec := env.waitForRecord(10*time.Second, func(r fakeRecord) bool {
@@ -345,7 +347,7 @@ func runSessionIDPersistenceCase(t *testing.T, cliType string) {
 	if cliType == "goose" {
 		// Real goose ACP advertises loadSession=false: the host must surface the
 		// explicit degrade notice so context loss is not silent.
-		msgs, err := env.q.ListAgentMessagesLatest(ctx, store.ListAgentMessagesLatestParams{WorkspaceID: mainID, Limit: 50})
+		msgs, err := env.q.ListSessionMessagesLatest(ctx, store.ListSessionMessagesLatestParams{SessionID: mainID, Limit: 50})
 		require.NoError(t, err)
 		foundNotice := false
 		for _, m := range msgs {
@@ -388,9 +390,9 @@ func TestRuntimeGooseResumeViaSessionLoad(t *testing.T) {
 		"FAKECLI_GOOSE_LOAD_SESSION": "1",
 	}})
 	bot := env.createBot("goose", 0)
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
-	mainWS, err := env.q.GetWorkspace(ctx, mainID)
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
+	mainWS, err := env.q.GetSession(ctx, mainID)
 	require.NoError(t, err)
 
 	env.sendAndWait(mainID, "goose-resume turn1", false)
@@ -401,10 +403,10 @@ func TestRuntimeGooseResumeViaSessionLoad(t *testing.T) {
 	env.sendAndWait(mainID, "goose-resume turn2", false)
 	_, sid2 := env.waitSessionIdle(mainID)
 	assert.Equal(t, sid1, sid2, "session/load must keep the persisted session id")
-	ws, err := env.q.GetWorkspace(ctx, mainID)
+	ws, err := env.q.GetSession(ctx, mainID)
 	require.NoError(t, err)
-	require.True(t, ws.SessionID.Valid)
-	assert.Equal(t, sid1, ws.SessionID.String)
+	require.True(t, ws.AgentSessionID.Valid)
+	assert.Equal(t, sid1, ws.AgentSessionID.String)
 
 	rec := env.waitForRecord(10*time.Second, func(r fakeRecord) bool {
 		return r.Event == "session_new" && r.Resumed &&
@@ -412,7 +414,7 @@ func TestRuntimeGooseResumeViaSessionLoad(t *testing.T) {
 	})
 	assert.Equal(t, sid1, rec.Session, "session/load must be called with the persisted session id")
 
-	msgs, err := env.q.ListAgentMessagesLatest(ctx, store.ListAgentMessagesLatestParams{WorkspaceID: mainID, Limit: 50})
+	msgs, err := env.q.ListSessionMessagesLatest(ctx, store.ListSessionMessagesLatestParams{SessionID: mainID, Limit: 50})
 	require.NoError(t, err)
 	for _, m := range msgs {
 		assert.NotContains(t, m.Content, "上下文未恢复", "successful resume must not emit a degrade notice")

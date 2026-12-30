@@ -42,13 +42,13 @@ func TestGetLatestBatchTaskStatsForWorkspaces(t *testing.T) {
 	exec(ins, 2, "t6", "s6", "", "completed", "b3", "2026-01-03 00:00:01")
 	// ws3: no tasks -> must be absent from the result set.
 
-	rows, err := q.GetLatestBatchTaskStatsForWorkspaces(ctx, []int64{1, 2, 3})
+	rows, err := q.GetLatestBatchTaskStatsForSessions(ctx, []int64{1, 2, 3})
 	if err != nil {
-		t.Fatalf("GetLatestBatchTaskStatsForWorkspaces: %v", err)
+		t.Fatalf("GetLatestBatchTaskStatsForSessions: %v", err)
 	}
-	byWs := make(map[int64]GetLatestBatchTaskStatsForWorkspacesRow, len(rows))
+	byWs := make(map[int64]GetLatestBatchTaskStatsForSessionsRow, len(rows))
 	for _, r := range rows {
-		byWs[r.WorkspaceID] = r
+		byWs[r.SessionID] = r
 	}
 
 	activeForm := func(v interface{}) string {

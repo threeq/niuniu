@@ -22,27 +22,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// fakeVideoChangeDispatcher records the request-changes calls the dispatch
-// action makes (the same service path EpicExecutionHandler.RequestChanges
-// calls) so tests never touch the real epic engine.
-type fakeVideoChangeDispatcher struct {
-	calls  []service.RequestChangesInput
-	result service.RequestChangesResult
-	err    error
-}
-
-func (f *fakeVideoChangeDispatcher) RequestChanges(_ context.Context, in service.RequestChangesInput) (service.RequestChangesResult, error) {
-	f.calls = append(f.calls, in)
-	if f.err != nil {
-		return service.RequestChangesResult{}, f.err
-	}
-	res := f.result
-	if res.IssueID == 0 {
-		res.IssueID = in.IssueID
-	}
-	return res, nil
-}
-
 // videoProjectEnv is a temp-dir workspace backed by an in-memory DB: project /
 // column / root issue / (optionally) the four discipline child issues + the
 // workspace row. Paths resolve through OwnerRef exactly like production.
@@ -51,7 +30,6 @@ type videoProjectEnv struct {
 	ctx      context.Context
 	q        *store.Queries
 	svc      *service.VideoProjectService
-	dispat   *fakeVideoChangeDispatcher
 	dataDir  string
 	columnID int64
 	wsID     int64
@@ -71,37 +49,15 @@ func setupVideoProjectEnv(t *testing.T, withIssueTree bool) *videoProjectEnv {
 
 	proj, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "video-proj", OwnerType: "user", OwnerID: 1})
 	require.NoError(t, err)
-	col, err := q.CreateColumn(ctx, store.CreateColumnParams{ProjectID: proj.ID, Name: "Backlog", Position: 0})
-	require.NoError(t, err)
-	root, err := q.CreateIssue(ctx, store.CreateIssueParams{ColumnID: col.ID, Title: "视频创作（主 issue）"})
-	require.NoError(t, err)
+	_ = withIssueTree
+	env := &videoProjectEnv{t: t, ctx: ctx, q: q}
 
-	env := &videoProjectEnv{t: t, ctx: ctx, q: q, columnID: col.ID, issueID: map[string]int64{"root": root.ID}}
-	if withIssueTree {
-		for _, c := range []struct{ key, title string }{
-			{"screenwriter", "wave1 编剧"},
-			{"characters", "wave2 角色设计"},
-			{"scenes", "wave2 场景设定"},
-			{"storyboard", "wave3 分镜"},
-		} {
-			child, cerr := q.CreateIssue(ctx, store.CreateIssueParams{
-				ColumnID:      col.ID,
-				Title:         c.title,
-				ParentIssueID: sql.NullInt64{Int64: root.ID, Valid: true},
-			})
-			require.NoError(t, cerr)
-			env.issueID[c.key] = child.ID
-		}
-	}
-
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		IssueID:   sql.NullInt64{Int64: root.ID, Valid: true},
-		Name:      "video-ws",
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
+		Title:     "video-ws",
 		Path:      "/tmp/ws-video",
-		Status:    "active",
+		Status:    "queued",
 		OwnerType: "user",
-		OwnerID:   1,
-	})
+		OwnerID:   1, ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true}})
 	require.NoError(t, err)
 	env.wsID = ws.ID
 	env.dataDir = t.TempDir()
@@ -110,8 +66,6 @@ func setupVideoProjectEnv(t *testing.T, withIssueTree bool) *videoProjectEnv {
 	require.NoError(t, os.MkdirAll(env.wsDir, 0o755))
 
 	env.svc = service.NewVideoProjectService(q, env.dataDir)
-	env.dispat = &fakeVideoChangeDispatcher{}
-	env.svc.SetChangeDispatcher(env.dispat)
 	return env
 }
 
@@ -385,152 +339,22 @@ func TestVideoProjectCreateChange(t *testing.T) {
 	require.Empty(t, findVideoTmpFiles(t, env.projectDir()), "原子写不得残留 tmp 文件")
 }
 
-// TestVideoProjectDispatchAutoMatch covers target-prefix → child issue
-// auto-matching (编剧/角色/场景/分镜), the fallback to the workspace's own
-// issue, and the dispatched state written back to the change file.
-func TestVideoProjectDispatchAutoMatch(t *testing.T) {
-	env := setupVideoProjectEnv(t, true)
-
-	cases := []struct{ target, wantKey string }{
-		{"storyboard.json#shots[2].visual.prompt", "storyboard"},
-		{"script.json#scenes[0].dialogue", "screenwriter"},
-		{"storyline.json#acts", "screenwriter"},
-		{"characters.json#c-hero.appearance_prompt", "characters"},
-		{"scenes.json#s-cafe", "scenes"},
-		{"directorial-brief.md#基调", "root"}, // 无匹配 → 回退工作空间自身 issue
-	}
-	for i, tc := range cases {
-		chg, err := env.svc.CreateChange(env.ctx, env.wsID, tc.target, "annotation", "意见-"+tc.target)
-		require.NoError(t, err)
-		res, err := env.svc.DispatchChange(env.ctx, env.wsID, chg.ID, 0, 0)
-		require.NoError(t, err, "target %s", tc.target)
-
-		wantIssue := env.issueID[tc.wantKey]
-		require.EqualValues(t, wantIssue, res.IssueID, "target %s 应路由到 %s", tc.target, tc.wantKey)
-		require.NotEmpty(t, res.IssueTitle)
-		require.Equal(t, "dispatched", res.Change.Status)
-		require.EqualValues(t, wantIssue, res.Change.DispatchedToIssue)
-
-		require.Len(t, env.dispat.calls, i+1)
-		call := env.dispat.calls[i]
-		require.EqualValues(t, wantIssue, call.IssueID)
-		require.Contains(t, call.Comment, "意见-"+tc.target, "修改意见原文进入 request-changes")
-		require.Contains(t, call.Comment, tc.target, "目标作为路由上下文")
-		require.NotEmpty(t, call.Author)
-
-		// Dispatched state is persisted to the change file.
-		var onDisk service.VideoChange
-		require.NoError(t, json.Unmarshal([]byte(env.read("video-project/changes/"+chg.ID+".json")), &onDisk))
-		require.Equal(t, "dispatched", onDisk.Status)
-		require.EqualValues(t, wantIssue, onDisk.DispatchedToIssue)
-	}
-	require.Len(t, env.dispat.calls, len(cases))
-}
-
-// TestVideoProjectDispatchExplicitIssue: an explicit issue_id wins over target
-// matching; an unknown explicit issue is a 400.
-func TestVideoProjectDispatchExplicitIssue(t *testing.T) {
-	env := setupVideoProjectEnv(t, true)
-	var vpErr *service.VideoProjectError
-
-	other, err := env.q.CreateIssue(env.ctx, store.CreateIssueParams{ColumnID: env.columnID, Title: "独立 issue"})
-	require.NoError(t, err)
-
-	chg, err := env.svc.CreateChange(env.ctx, env.wsID, "storyboard.json", "edit", "换分镜")
-	require.NoError(t, err)
-	res, err := env.svc.DispatchChange(env.ctx, env.wsID, chg.ID, other.ID, 7)
-	require.NoError(t, err)
-	require.EqualValues(t, other.ID, res.IssueID, "显式 issue_id 优先于目标匹配")
-	require.Equal(t, "独立 issue", res.IssueTitle)
-	require.EqualValues(t, other.ID, res.Change.DispatchedToIssue)
-	require.Len(t, env.dispat.calls, 1)
-	require.EqualValues(t, 7, env.dispat.calls[0].CallerUserID)
-
-	// Unknown explicit issue → 400 Chinese.
-	_, err = env.svc.DispatchChange(env.ctx, env.wsID, chg.ID, 999999, 0)
-	require.ErrorAs(t, err, &vpErr)
-	require.Equal(t, http.StatusBadRequest, vpErr.Status)
-	require.Contains(t, vpErr.Message, "999999")
-}
-
-// TestVideoProjectDispatchNoIssue: no explicit issue, no child match, and a
-// workspace with no linked issue → 400 with a Chinese explanation; the change
-// stays pending. A missing change id is a 404.
-func TestVideoProjectDispatchNoIssue(t *testing.T) {
-	env := setupVideoProjectEnv(t, false)
-	var vpErr *service.VideoProjectError
-
-	ws2, err := env.q.CreateWorkspace(env.ctx, store.CreateWorkspaceParams{
-		Name: "no-issue-ws", Path: "/tmp/ws-no-issue", Status: "active", OwnerType: "user", OwnerID: 1,
-	})
-	require.NoError(t, err)
-	owner := service.OwnerRef{Type: "user", ID: 1}
-	ws2Dir := owner.WorkspacePath(env.dataDir, ws2.ID)
-	require.NoError(t, os.MkdirAll(filepath.Join(ws2Dir, "video-project", "changes"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(ws2Dir, "video-project", "changes", "chg-20260927-001.json"),
-		[]byte(`{"id":"chg-20260927-001","target":"storyboard.json#x","kind":"edit","content":"y","status":"pending"}`), 0o644))
-
-	_, err = env.svc.DispatchChange(env.ctx, ws2.ID, "chg-20260927-001", 0, 0)
-	require.ErrorAs(t, err, &vpErr)
-	require.Equal(t, http.StatusBadRequest, vpErr.Status)
-	require.Contains(t, vpErr.Message, "issue")
-	require.Empty(t, env.dispat.calls, "无可用 issue 不得调用 request-changes")
-
-	// Missing change → 404 (also on the main workspace).
-	_, err = env.svc.DispatchChange(env.ctx, env.wsID, "chg-20260927-099", 0, 0)
-	require.ErrorAs(t, err, &vpErr)
-	require.Equal(t, http.StatusNotFound, vpErr.Status)
-
-	// Path traversal in the change id is rejected.
-	_, err = env.svc.DispatchChange(env.ctx, env.wsID, "../secret", 0, 0)
-	require.ErrorAs(t, err, &vpErr)
-	require.Equal(t, http.StatusBadRequest, vpErr.Status)
-}
-
-// TestVideoProjectDispatchFailureKeepsPending: a failed or blocked
-// request-changes bounce must not mark the change dispatched.
-func TestVideoProjectDispatchFailureKeepsPending(t *testing.T) {
-	env := setupVideoProjectEnv(t, true)
-	var vpErr *service.VideoProjectError
-
-	chg, err := env.svc.CreateChange(env.ctx, env.wsID, "storyboard.json", "edit", "换分镜")
-	require.NoError(t, err)
-
-	env.dispat.err = fmt.Errorf("no implement (instruct) column found in this project")
-	_, err = env.svc.DispatchChange(env.ctx, env.wsID, chg.ID, 0, 0)
-	require.ErrorAs(t, err, &vpErr)
-	require.Equal(t, http.StatusBadRequest, vpErr.Status)
-
-	env.dispat.err = nil
-	env.dispat.result = service.RequestChangesResult{Blocked: true, BlockedReason: "livelock cap"}
-	_, err = env.svc.DispatchChange(env.ctx, env.wsID, chg.ID, 0, 0)
-	require.ErrorAs(t, err, &vpErr)
-	require.Equal(t, http.StatusBadRequest, vpErr.Status)
-	require.Contains(t, vpErr.Message, "livelock cap")
-
-	var onDisk service.VideoChange
-	require.NoError(t, json.Unmarshal([]byte(env.read("video-project/changes/"+chg.ID+".json")), &onDisk))
-	require.Equal(t, "pending", onDisk.Status, "失败的 dispatch 不得改状态")
-	require.Zero(t, onDisk.DispatchedToIssue)
-}
-
-// TestVideoProjectAPIContract drives the four REST endpoints (plan §4.2) over
-// gin: exists=false aggregate (200, empty collections — not 404), a product
-// save returning a single product object, 409 on a stale expected_revision,
-// change creation, and dispatch returning {change, issue_id, issue_title}.
+// TestVideoProjectAPIContract drives the REST endpoints (plan §4.2) over gin:
+// exists=false aggregate (200, empty collections — not 404), a product save
+// returning a single product object, 409 on a stale expected_revision and
+// change creation.
 func TestVideoProjectAPIContract(t *testing.T) {
 	env := setupVideoProjectEnv(t, true)
 
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	h := api.NewVideoProjectHandler(env.svc)
-	router.GET("/api/workspaces/:id/video-project", h.Get)
-	router.PUT("/api/workspaces/:id/video-project/products/:key", h.PutProduct)
-	router.POST("/api/workspaces/:id/video-project/changes", h.CreateChange)
-	router.POST("/api/workspaces/:id/video-project/changes/:changeId/dispatch", h.DispatchChange)
+	router.GET("/api/sessions/:id/video-project", h.Get)
+	router.PUT("/api/sessions/:id/video-project/products/:key", h.PutProduct)
+	router.POST("/api/sessions/:id/video-project/changes", h.CreateChange)
 
 	base := func(p string) string {
-		return fmt.Sprintf("/api/workspaces/%d/video-project%s", env.wsID, p)
+		return fmt.Sprintf("/api/sessions/%d/video-project%s", env.wsID, p)
 	}
 	do := func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -593,13 +417,4 @@ func TestVideoProjectAPIContract(t *testing.T) {
 	require.True(t, strings.HasPrefix(chg.ID, "chg-"), "got id %q", chg.ID)
 	require.Equal(t, "pending", chg.Status)
 
-	// Dispatch without a body → auto-match the 分镜 child issue.
-	w = do(http.MethodPost, base("/changes/"+chg.ID+"/dispatch"), "")
-	require.Equal(t, http.StatusOK, w.Code)
-	var res service.VideoDispatchResult
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
-	require.EqualValues(t, env.issueID["storyboard"], res.IssueID)
-	require.Equal(t, "wave3 分镜", res.IssueTitle)
-	require.Equal(t, "dispatched", res.Change.Status)
-	require.EqualValues(t, env.issueID["storyboard"], res.Change.DispatchedToIssue)
 }

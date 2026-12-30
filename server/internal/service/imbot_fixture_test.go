@@ -174,10 +174,8 @@ func seedIMBotFixture(t *testing.T, db *sql.DB) *imbotFixture {
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		IssueID: sql.NullInt64{Int64: issue.ID, Valid: true},
-		Name:    "ws", Path: "/tmp/ws-existing", Status: "running", OwnerType: "user", OwnerID: 1,
-	})
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
+				Title:    "ws", Path: "/tmp/ws-existing", Status: "running", OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
 	if err != nil {
 		t.Fatalf("workspace: %v", err)
 	}
@@ -214,10 +212,9 @@ func (f *imbotFixture) newWorkspace(t *testing.T, title, path string) (issueID, 
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
-	ws, err := f.q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		IssueID: sql.NullInt64{Int64: issue.ID, Valid: true}, Name: title, Path: path,
-		Status: "running", OwnerType: "user", OwnerID: 1,
-	})
+	ws, err := f.q.CreateSession(ctx, store.CreateSessionParams{
+		Title: title, Path: path,
+		Status: "running", OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
 	if err != nil {
 		t.Fatalf("workspace: %v", err)
 	}

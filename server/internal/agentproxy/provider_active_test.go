@@ -22,15 +22,15 @@ func TestRecordActiveProvider_PersistsBoundName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateEnvProvider: %v", err)
 	}
-	if err := s.q.SetWorkspaceEnvProvider(ctx, store.SetWorkspaceEnvProviderParams{ID: s.workspaceID, EnvProviderID: sql.NullInt64{Int64: bound.ID, Valid: true}}); err != nil {
-		t.Fatalf("SetWorkspaceEnvProvider: %v", err)
+	if err := s.q.SetSessionEnvProvider(ctx, store.SetSessionEnvProviderParams{ID: s.workspaceID, EnvProviderID: sql.NullInt64{Int64: bound.ID, Valid: true}}); err != nil {
+		t.Fatalf("SetSessionEnvProvider: %v", err)
 	}
 
 	s.recordActiveProvider(ctx)
 
-	ws, err := s.q.GetWorkspace(ctx, s.workspaceID)
+	ws, err := s.q.GetSession(ctx, s.workspaceID)
 	if err != nil {
-		t.Fatalf("GetWorkspace: %v", err)
+		t.Fatalf("GetSession: %v", err)
 	}
 	if ws.ActiveEnvProviderName != "智谱-1" {
 		t.Errorf("active provider name = %q, want 智谱-1", ws.ActiveEnvProviderName)
@@ -62,8 +62,8 @@ func TestRecordActiveProvider_FollowsGroupFallback(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("CreateEnvProvider fallback: %v", err)
 	}
-	if err := s.q.SetWorkspaceEnvProvider(ctx, store.SetWorkspaceEnvProviderParams{ID: s.workspaceID, EnvProviderID: sql.NullInt64{Int64: bound.ID, Valid: true}}); err != nil {
-		t.Fatalf("SetWorkspaceEnvProvider: %v", err)
+	if err := s.q.SetSessionEnvProvider(ctx, store.SetSessionEnvProviderParams{ID: s.workspaceID, EnvProviderID: sql.NullInt64{Int64: bound.ID, Valid: true}}); err != nil {
+		t.Fatalf("SetSessionEnvProvider: %v", err)
 	}
 	resetAt := time.Now().Add(5 * time.Hour).Truncate(time.Second)
 	if err := sceneenv.MarkProviderCooldown(ctx, s.q, bound.ID, resetAt); err != nil {
@@ -72,9 +72,9 @@ func TestRecordActiveProvider_FollowsGroupFallback(t *testing.T) {
 
 	s.recordActiveProvider(ctx)
 
-	ws, err := s.q.GetWorkspace(ctx, s.workspaceID)
+	ws, err := s.q.GetSession(ctx, s.workspaceID)
 	if err != nil {
-		t.Fatalf("GetWorkspace: %v", err)
+		t.Fatalf("GetSession: %v", err)
 	}
 	if ws.ActiveEnvProviderName != "智谱-2" {
 		t.Errorf("after cooldown the record must follow the fallback: %q", ws.ActiveEnvProviderName)

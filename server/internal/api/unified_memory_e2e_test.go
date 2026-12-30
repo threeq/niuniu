@@ -44,19 +44,12 @@ func TestUnifiedMemoryE2E_ThreeSystemsCollaboration(t *testing.T) {
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
 	base := "/api/bots/" + itoa(bot.ID)
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainWsID := *bot.MainWorkspaceID
+	require.NotNil(t, bot.MainSessionID)
+	mainWsID := *bot.MainSessionID
 
 	// Task workspace bound to p1 (the workspace used by task-side MCP memory tools).
-	col, err := q.CreateColumn(ctx, store.CreateColumnParams{
-		ProjectID: p1.ID, Name: "Todo", Position: 0, LifecycleMapping: "created",
-	})
-	require.NoError(t, err)
-	issue, err := q.CreateIssue(ctx, store.CreateIssueParams{ColumnID: col.ID, Title: "统一记忆任务"})
-	require.NoError(t, err)
-	w = botReq(t, h, http.MethodPost, base+"/tasks",
-		`{"task_type":"agent","title":"任务中沉淀项目记忆","source":"bot","project_id":`+itoa(p1.ID)+
-			`,"issue_id":`+itoa(issue.ID)+`}`)
+	w = botReq(t, h, http.MethodPost, base+"/sessions",
+		`{"task_type":"agent","title":"任务中沉淀项目记忆","source":"bot","project_id":`+itoa(p1.ID)+`}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var task api.BotTaskResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &task))
@@ -68,7 +61,7 @@ func TestUnifiedMemoryE2E_ThreeSystemsCollaboration(t *testing.T) {
 	mainToken := mintMCPToken(t, db, mainWsID)
 
 	// ------------------------------------------------ 1. Task writes project memory
-	w = mcpBotReq(t, h, http.MethodPost, "/mcp/workspaces/"+itoa(taskWsID)+"/memory/generate", taskToken,
+	w = mcpBotReq(t, h, http.MethodPost, "/mcp/sessions/"+itoa(taskWsID)+"/memory/generate", taskToken,
 		`{"title":"task-decision","content":"TASK-MEMORY-E2E: run lint before build","mem_type":"decision","source_path":"server/Makefile"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var taskMem api.MemoryResponse
@@ -78,7 +71,7 @@ func TestUnifiedMemoryE2E_ThreeSystemsCollaboration(t *testing.T) {
 	assert.Equal(t, "decision", taskMem.MemType)
 
 	// Repeating the same write deduplicates (no duplicate row, dedup event).
-	w = mcpBotReq(t, h, http.MethodPost, "/mcp/workspaces/"+itoa(taskWsID)+"/memory/generate", taskToken,
+	w = mcpBotReq(t, h, http.MethodPost, "/mcp/sessions/"+itoa(taskWsID)+"/memory/generate", taskToken,
 		`{"title":"task-decision","content":"TASK-MEMORY-E2E: run lint before build","mem_type":"decision"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var dupMem api.MemoryResponse
@@ -101,12 +94,12 @@ func TestUnifiedMemoryE2E_ThreeSystemsCollaboration(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 
 	// Task writes a same-title divergent project memory -> conflict.
-	w = mcpBotReq(t, h, http.MethodPost, "/mcp/workspaces/"+itoa(taskWsID)+"/memory/generate", taskToken,
+	w = mcpBotReq(t, h, http.MethodPost, "/mcp/sessions/"+itoa(taskWsID)+"/memory/generate", taskToken,
 		`{"title":"conflict-e2e","content":"CONFLICT-TASK-SIDE","mem_type":"note"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 
 	// ------------------------------------------ 3. MCP scoped search across stores
-	w = mcpBotReq(t, h, http.MethodGet, "/mcp/workspaces/"+itoa(taskWsID)+"/memory?scope=project&q=lint", taskToken, "")
+	w = mcpBotReq(t, h, http.MethodGet, "/mcp/sessions/"+itoa(taskWsID)+"/memory?scope=project&q=lint", taskToken, "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var mcpScoped service.UnifiedSearchResult
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &mcpScoped))
@@ -115,7 +108,7 @@ func TestUnifiedMemoryE2E_ThreeSystemsCollaboration(t *testing.T) {
 	assert.Contains(t, mcpScoped.Hits[0].Memory.Content, "TASK-MEMORY-E2E")
 
 	// Main chat MCP search with scope=bot sees Bot long-term memory.
-	w = mcpBotReq(t, h, http.MethodGet, "/mcp/workspaces/"+itoa(mainWsID)+"/memory?scope=bot&q=smoke", mainToken, "")
+	w = mcpBotReq(t, h, http.MethodGet, "/mcp/sessions/"+itoa(mainWsID)+"/memory?scope=bot&q=smoke", mainToken, "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var mcpBotScoped service.UnifiedSearchResult
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &mcpBotScoped))

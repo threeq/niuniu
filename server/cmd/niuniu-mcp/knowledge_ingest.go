@@ -229,7 +229,7 @@ func runIngest(ctx context.Context, api *apiClient, wsid, agentName string, opts
 				"source_path": fmt.Sprintf("%s#%d", fe.Abs, i+1),
 				"mem_type":    opts.MemType,
 			}
-			if _, err := api.post("/mcp/workspaces/"+wsid+"/memory/extract", body); err != nil {
+			if _, err := api.post("/mcp/sessions/"+wsid+"/memory/extract", body); err != nil {
 				summary.Errors = append(summary.Errors, fmt.Sprintf("%s chunk %d: %v", fe.Rel, i+1, err))
 				break
 			}
@@ -486,7 +486,7 @@ type blackboardEntry struct {
 // empty, malformed) yields an empty manifest — a fresh ingest.
 func loadManifest(ctx context.Context, api *apiClient, wsid, key string) ingestManifest {
 	var m ingestManifest
-	data, err := api.get("/mcp/workspaces/" + wsid + "/team/blackboard?key=" + url.QueryEscape(key))
+	data, err := api.get("/mcp/sessions/" + wsid + "/team/blackboard?key=" + url.QueryEscape(key))
 	if err != nil || len(data) == 0 || string(data) == "null" {
 		return m
 	}
@@ -510,6 +510,6 @@ func saveManifest(ctx context.Context, api *apiClient, wsid, agentName, key stri
 		"content":  string(content),
 		"producer": agentName,
 	}
-	_, err = api.post("/mcp/workspaces/"+wsid+"/team/blackboard", body)
+	_, err = api.post("/mcp/sessions/"+wsid+"/team/blackboard", body)
 	return err
 }

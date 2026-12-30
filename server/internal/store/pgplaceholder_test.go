@@ -31,14 +31,14 @@ func TestConvertPlaceholders(t *testing.T) {
 			want: "VALUES ($1)",
 		},
 		{
-			// The bug that motivated the converter fix: CreateWorkspace emits
+			// The bug that motivated the converter fix: CreateSession emits
 			// 7 plain ? followed by ?8. Pre-fix produced $1..$7, $88.
 			name: "mixed positional then numbered",
 			in:   "VALUES (?, ?, ?, ?, ?, ?, ?, ?8)",
 			want: "VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
 		},
 		{
-			// workspace_tasks.UpdateWorkspaceTaskByAgent shape: ?1, ?2, ?3
+			// workspace_tasks.UpdateSessionTaskByAgent shape: ?1, ?2, ?3
 			// repeated, then ?4, ?5.
 			name: "numbered multi reuse",
 			in:   "SET a = CAST(?1 AS TEXT), b = CAST(?2 AS TEXT) WHERE id = ?3 AND k = ?4",

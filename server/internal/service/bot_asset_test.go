@@ -547,10 +547,10 @@ var _ = store.BotAsset{}
 func TestBotAssetService_SelfModifyFromWorkspace(t *testing.T) {
 	env, svc := newBotAssetEnv(t)
 	bot := env.newBot(t, env.owner1, "conversation-bot")
-	require.True(t, bot.MainWorkspaceID.Valid)
+	require.True(t, bot.MainSessionID.Valid)
 
 	res, err := svc.SelfModifyFromWorkspace(env.ctx, service.WorkspaceSelfModifyInput{
-		WorkspaceID: bot.MainWorkspaceID.Int64,
+		WorkspaceID: bot.MainSessionID.Int64,
 		Kind:        service.BotAssetKindPromptTemplate,
 		Key:         "weekly-report",
 		Patch:       map[string]any{"content": "每周五生成周报草稿"},
@@ -564,7 +564,7 @@ func TestBotAssetService_SelfModifyFromWorkspace(t *testing.T) {
 
 	// External-sourced conversation change is only pending.
 	res2, err := svc.SelfModifyFromWorkspace(env.ctx, service.WorkspaceSelfModifyInput{
-		WorkspaceID: bot.MainWorkspaceID.Int64,
+		WorkspaceID: bot.MainSessionID.Int64,
 		Kind:        service.BotAssetKindSOP,
 		Patch:       map[string]any{"content": "external derived sop"},
 		SourceType:  service.BotAssetSourceExternalWeb,

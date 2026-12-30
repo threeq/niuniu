@@ -416,9 +416,9 @@ func TestAutoPinUserMessage(t *testing.T) {
 
 	s.autoPinUserMessage(ctx, "umsg-1", "  hello   world  ")
 
-	pins, err := s.q.ListPinnedMessages(ctx, s.workspaceID)
+	pins, err := s.q.ListSessionSessionPinnedMessages(ctx, s.workspaceID)
 	if err != nil {
-		t.Fatalf("ListPinnedMessages: %v", err)
+		t.Fatalf("ListSessionSessionPinnedMessages: %v", err)
 	}
 	if len(pins) != 1 {
 		t.Fatalf("pin count = %d, want 1", len(pins))
@@ -435,9 +435,9 @@ func TestAutoPinUserMessage(t *testing.T) {
 
 	// Re-pinning the same messageId refreshes the preview, never duplicates.
 	s.autoPinUserMessage(ctx, "umsg-1", "updated text")
-	pins, err = s.q.ListPinnedMessages(ctx, s.workspaceID)
+	pins, err = s.q.ListSessionSessionPinnedMessages(ctx, s.workspaceID)
 	if err != nil {
-		t.Fatalf("ListPinnedMessages (re-pin): %v", err)
+		t.Fatalf("ListSessionSessionPinnedMessages (re-pin): %v", err)
 	}
 	if len(pins) != 1 {
 		t.Fatalf("after re-pin, count = %d, want 1 (upsert)", len(pins))
@@ -511,13 +511,13 @@ func TestStreamEventsPersistIntermediateMessages(t *testing.T) {
 		IsError: false,
 	}, msgID)
 
-	msgs, err := s.q.ListAgentMessages(ctx, store.ListAgentMessagesParams{
-		WorkspaceID: s.workspaceID,
+	msgs, err := s.q.ListSessionMessages(ctx, store.ListSessionMessagesParams{
+		SessionID: s.workspaceID,
 		Limit:       100,
 		Offset:      0,
 	})
 	if err != nil {
-		t.Fatalf("ListAgentMessages: %v", err)
+		t.Fatalf("ListSessionMessages: %v", err)
 	}
 
 	var textCount, toolCount, thinkingCount int
@@ -593,14 +593,14 @@ func newDispatchTestSessionWithDB(t *testing.T) (*WorkspaceSession, *store.DB) {
 	t.Helper()
 	db, q := setupDispatchDBRaw(t)
 	// Need a real workspaces row because agent_messages.workspace_id has a FK.
-	wsRow, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "dispatch-test-ws",
+	wsRow, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:      "dispatch-test-ws",
 		Path:      t.TempDir(),
 		Status:    "created",
 		OwnerType: "user",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	hub := NewSessionHub()
 	t.Cleanup(hub.Stop)

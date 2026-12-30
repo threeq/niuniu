@@ -55,8 +55,8 @@ func (s *GitOpsService) WithGitIdentity(gi *GitIdentityService) *GitOpsService {
 
 // Status returns the git status for a repository in a workspace.
 func (s *GitOpsService) Status(ctx context.Context, workspaceID, repoID int64) ([]git.FileStatus, error) {
-	wsRepo, err := s.q.GetWorktreeByWorkspaceAndRepo(ctx, store.GetWorktreeByWorkspaceAndRepoParams{
-		WorkspaceID:  workspaceID,
+	wsRepo, err := s.q.GetSessionWorktreeBySessionAndRepo(ctx, store.GetSessionWorktreeBySessionAndRepoParams{
+		SessionID:  workspaceID,
 		RepositoryID: repoID,
 	})
 	if err != nil {
@@ -68,8 +68,8 @@ func (s *GitOpsService) Status(ctx context.Context, workspaceID, repoID int64) (
 
 // Log returns the commit history for a repository in a workspace.
 func (s *GitOpsService) Log(ctx context.Context, workspaceID, repoID int64, limit int) ([]git.LogEntry, error) {
-	wsRepo, err := s.q.GetWorktreeByWorkspaceAndRepo(ctx, store.GetWorktreeByWorkspaceAndRepoParams{
-		WorkspaceID:  workspaceID,
+	wsRepo, err := s.q.GetSessionWorktreeBySessionAndRepo(ctx, store.GetSessionWorktreeBySessionAndRepoParams{
+		SessionID:  workspaceID,
 		RepositoryID: repoID,
 	})
 	if err != nil {
@@ -87,8 +87,8 @@ func (s *GitOpsService) Log(ctx context.Context, workspaceID, repoID int64, limi
 // authenticated user — the commit then falls through to repo-local then
 // OS-global git config, matching legacy behavior.
 func (s *GitOpsService) Commit(ctx context.Context, workspaceID, repoID int64, message string, userID int64) error {
-	wsRepo, err := s.q.GetWorktreeByWorkspaceAndRepo(ctx, store.GetWorktreeByWorkspaceAndRepoParams{
-		WorkspaceID:  workspaceID,
+	wsRepo, err := s.q.GetSessionWorktreeBySessionAndRepo(ctx, store.GetSessionWorktreeBySessionAndRepoParams{
+		SessionID:  workspaceID,
 		RepositoryID: repoID,
 	})
 	if err != nil {
@@ -128,8 +128,8 @@ func (s *GitOpsService) Commit(ctx context.Context, workspaceID, repoID int64, m
 
 // Pull fetches and merges changes from the remote repository.
 func (s *GitOpsService) Pull(ctx context.Context, userID int64, workspaceID, repoID int64) error {
-	wsRepo, err := s.q.GetWorktreeByWorkspaceAndRepo(ctx, store.GetWorktreeByWorkspaceAndRepoParams{
-		WorkspaceID:  workspaceID,
+	wsRepo, err := s.q.GetSessionWorktreeBySessionAndRepo(ctx, store.GetSessionWorktreeBySessionAndRepoParams{
+		SessionID:  workspaceID,
 		RepositoryID: repoID,
 	})
 	if err != nil {
@@ -159,8 +159,8 @@ func (s *GitOpsService) Pull(ctx context.Context, userID int64, workspaceID, rep
 
 // Push pushes local changes to the remote repository.
 func (s *GitOpsService) Push(ctx context.Context, userID int64, workspaceID, repoID int64) error {
-	wsRepo, err := s.q.GetWorktreeByWorkspaceAndRepo(ctx, store.GetWorktreeByWorkspaceAndRepoParams{
-		WorkspaceID:  workspaceID,
+	wsRepo, err := s.q.GetSessionWorktreeBySessionAndRepo(ctx, store.GetSessionWorktreeBySessionAndRepoParams{
+		SessionID:  workspaceID,
 		RepositoryID: repoID,
 	})
 	if err != nil {
@@ -191,8 +191,8 @@ func (s *GitOpsService) Push(ctx context.Context, userID int64, workspaceID, rep
 
 // Fetch fetches remote branches without merging.
 func (s *GitOpsService) Fetch(ctx context.Context, workspaceID, repoID int64) error {
-	wsRepo, err := s.q.GetWorktreeByWorkspaceAndRepo(ctx, store.GetWorktreeByWorkspaceAndRepoParams{
-		WorkspaceID:  workspaceID,
+	wsRepo, err := s.q.GetSessionWorktreeBySessionAndRepo(ctx, store.GetSessionWorktreeBySessionAndRepoParams{
+		SessionID:  workspaceID,
 		RepositoryID: repoID,
 	})
 	if err != nil {
@@ -204,8 +204,8 @@ func (s *GitOpsService) Fetch(ctx context.Context, workspaceID, repoID int64) er
 
 // Branches returns all branches and the current branch for a repository.
 func (s *GitOpsService) Branches(ctx context.Context, workspaceID, repoID int64) ([]string, string, error) {
-	wsRepo, err := s.q.GetWorktreeByWorkspaceAndRepo(ctx, store.GetWorktreeByWorkspaceAndRepoParams{
-		WorkspaceID:  workspaceID,
+	wsRepo, err := s.q.GetSessionWorktreeBySessionAndRepo(ctx, store.GetSessionWorktreeBySessionAndRepoParams{
+		SessionID:  workspaceID,
 		RepositoryID: repoID,
 	})
 	if err != nil {
@@ -227,8 +227,8 @@ func (s *GitOpsService) Branches(ctx context.Context, workspaceID, repoID int64)
 
 // GetFileContent returns the file content from HEAD.
 func (s *GitOpsService) GetFileContent(ctx context.Context, workspaceID, repoID int64, path string) (string, error) {
-	wsRepo, err := s.q.GetWorktreeByWorkspaceAndRepo(ctx, store.GetWorktreeByWorkspaceAndRepoParams{
-		WorkspaceID:  workspaceID,
+	wsRepo, err := s.q.GetSessionWorktreeBySessionAndRepo(ctx, store.GetSessionWorktreeBySessionAndRepoParams{
+		SessionID:  workspaceID,
 		RepositoryID: repoID,
 	})
 	if err != nil {
@@ -239,8 +239,8 @@ func (s *GitOpsService) GetFileContent(ctx context.Context, workspaceID, repoID 
 
 // GetFileDiff returns the diff for a single file.
 func (s *GitOpsService) GetFileDiff(ctx context.Context, workspaceID, repoID int64, path string) (*git.FileDiff, error) {
-	wsRepo, err := s.q.GetWorktreeByWorkspaceAndRepo(ctx, store.GetWorktreeByWorkspaceAndRepoParams{
-		WorkspaceID:  workspaceID,
+	wsRepo, err := s.q.GetSessionWorktreeBySessionAndRepo(ctx, store.GetSessionWorktreeBySessionAndRepoParams{
+		SessionID:  workspaceID,
 		RepositoryID: repoID,
 	})
 	if err != nil {
@@ -259,8 +259,8 @@ func (s *GitOpsService) StatusByRepoID(ctx context.Context, repoID, workspaceID 
 
 	// If workspaceID is provided, use the worktree path for that workspace
 	if workspaceID > 0 {
-		wsRepo, err := s.q.GetWorktreeByWorkspaceAndRepo(ctx, store.GetWorktreeByWorkspaceAndRepoParams{
-			WorkspaceID:  workspaceID,
+		wsRepo, err := s.q.GetSessionWorktreeBySessionAndRepo(ctx, store.GetSessionWorktreeBySessionAndRepoParams{
+			SessionID:  workspaceID,
 			RepositoryID: repoID,
 		})
 		if err != nil {
