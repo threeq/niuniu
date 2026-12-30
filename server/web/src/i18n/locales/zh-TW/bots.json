@@ -262,7 +262,8 @@
     "stats": "統計",
     "evaluation": "評估",
     "security": "安全審計",
-    "groupBot": "Bot"
+    "groupBot": "Bot",
+    "groups": "討論組"
   },
   "overview": {
     "title": "Bot 概覽",
@@ -1390,7 +1391,26 @@
       "deliverer_unavailable": "投遞通道不可用",
       "workspace_path_missing": "目標工作區路徑缺失"
     },
-    "actionFailed": "操作失敗：{{detail}}"
+    "actionFailed": "操作失敗：{{detail}}",
+    "sidebarTitle": "討論組",
+    "menuItem": "討論組",
+    "botGroupsDialogTitle": "{{name}} · 討論組",
+    "botGroupsDialogDesc": "管理該 Bot 所屬的討論組。",
+    "botGroupsEmpty": "該 Bot 尚未加入任何討論組。",
+    "joinOtherGroup": "加入其他討論組",
+    "noJoinableGroups": "沒有可加入的同 Owner 討論組。",
+    "joinGroup": "加入",
+    "leaveGroup": "退出",
+    "joinedGroup": "已加入討論組",
+    "leftGroup": "已退出討論組",
+    "filterByGroup": "依討論組篩選",
+    "filterAllGroups": "全部討論組",
+    "filterActiveLabel": "討論組：",
+    "clearGroupFilter": "清除討論組篩選",
+    "backToConversations": "返回會話",
+    "groupNotFound": "討論組不存在或已被刪除。",
+    "mentionBot": "傳送給 {{name}}",
+    "quickMentionLabel": "@ 指定："
   },
   "messages": {
     "loading": "正在載入訊息…",

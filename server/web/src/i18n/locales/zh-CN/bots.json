@@ -262,7 +262,8 @@
     "stats": "统计",
     "evaluation": "评估",
     "security": "安全审计",
-    "groupBot": "Bot"
+    "groupBot": "Bot",
+    "groups": "讨论组"
   },
   "overview": {
     "title": "Bot 概览",
@@ -1366,7 +1367,7 @@
     "updateSuccess": "讨论组已更新",
     "deleteSuccess": "讨论组已删除",
     "memberAdded": "已添加成员",
-        "memberRemoved": "已移除成员",
+    "memberRemoved": "已移除成员",
     "send": "发送",
     "messageInputLabel": "发送消息",
     "messagePlaceholder": "输入要发送给讨论组的消息…",
@@ -1390,7 +1391,26 @@
       "deliverer_unavailable": "投递通道不可用",
       "workspace_path_missing": "目标工作区路径缺失"
     },
-    "actionFailed": "操作失败：{{detail}}"
+    "actionFailed": "操作失败：{{detail}}",
+    "sidebarTitle": "讨论组",
+    "menuItem": "讨论组",
+    "botGroupsDialogTitle": "{{name}} · 讨论组",
+    "botGroupsDialogDesc": "管理该 Bot 所属的讨论组。",
+    "botGroupsEmpty": "该 Bot 尚未加入任何讨论组。",
+    "joinOtherGroup": "加入其他讨论组",
+    "noJoinableGroups": "没有可加入的同 Owner 讨论组。",
+    "joinGroup": "加入",
+    "leaveGroup": "退出",
+    "joinedGroup": "已加入讨论组",
+    "leftGroup": "已退出讨论组",
+    "filterByGroup": "按讨论组筛选",
+    "filterAllGroups": "全部讨论组",
+    "filterActiveLabel": "讨论组：",
+    "clearGroupFilter": "清除讨论组筛选",
+    "backToConversations": "返回会话",
+    "groupNotFound": "讨论组不存在或已被删除。",
+    "mentionBot": "发送给 {{name}}",
+    "quickMentionLabel": "@ 指定："
   },
   "messages": {
     "loading": "正在加载消息…",

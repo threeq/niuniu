@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   botApi,
   botAssetApi,
@@ -775,6 +775,7 @@ export function useEmergencyBotRollback(botId: number | string) {
 }
 
 const BOT_GROUPS_KEY = ['bot-groups'] as const;
+const BOT_GROUPS_FOR_BOT_KEY = ['bot-groups', 'for-bot'] as const;
 
 function botGroupKey(groupId: number | string) {
   return ['bot-groups', String(groupId)] as const;
@@ -787,6 +788,56 @@ export function useBotGroups() {
     retry: 1,
     refetchInterval: 30_000,
   });
+}
+
+export function useBotGroupsForBot(botId: number | string | undefined) {
+  return useQuery({
+    queryKey: [...BOT_GROUPS_FOR_BOT_KEY, String(botId ?? '')],
+    queryFn: () => botGroupApi.listForBot(botId!),
+    enabled: botId !== undefined && botId !== '',
+    retry: 1,
+  });
+}
+
+export interface BotGroupMembershipIndex {
+  /** botId -> ids of groups the bot belongs to */
+  groupIdsByBot: Map<number, number[]>;
+  /** groupId -> ids of member bots */
+  botIdsByGroup: Map<number, number[]>;
+  isLoading: boolean;
+}
+
+export function useBotGroupMembership(
+  groups: Array<{ id: number; owner_type: string; owner_id: number }> | undefined,
+): BotGroupMembershipIndex {
+  const list = groups ?? [];
+  const memberQueries = useQueries({
+    queries: list.map((group) => ({
+      queryKey: [...botGroupKey(group.id), 'members', `${group.owner_type}:${group.owner_id}`],
+      queryFn: () => botGroupApi.listMembers(group.id, `${group.owner_type}:${group.owner_id}`),
+      retry: 1,
+    })),
+  });
+
+  const groupIdsByBot = new Map<number, number[]>();
+  const botIdsByGroup = new Map<number, number[]>();
+  list.forEach((group, idx) => {
+    const members = memberQueries[idx]?.data ?? [];
+    const botIds: number[] = [];
+    for (const member of members) {
+      botIds.push(member.bot_id);
+      const existing = groupIdsByBot.get(member.bot_id);
+      if (existing) existing.push(group.id);
+      else groupIdsByBot.set(member.bot_id, [group.id]);
+    }
+    botIdsByGroup.set(group.id, botIds);
+  });
+
+  return {
+    groupIdsByBot,
+    botIdsByGroup,
+    isLoading: memberQueries.some((q) => q.isLoading),
+  };
 }
 
 export function useBotGroupMembers(groupId: number | string | undefined, owner?: string) {
@@ -835,6 +886,7 @@ export function useDeleteBotGroup() {
       botGroupApi.remove(groupId, owner),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: BOT_GROUPS_KEY });
+      qc.invalidateQueries({ queryKey: BOT_GROUPS_FOR_BOT_KEY });
     },
   });
 }
@@ -847,6 +899,7 @@ export function useAddBotGroupMember(groupId: number | string, owner?: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: BOT_GROUPS_KEY });
       qc.invalidateQueries({ queryKey: botGroupKey(groupId) });
+      qc.invalidateQueries({ queryKey: BOT_GROUPS_FOR_BOT_KEY });
     },
   });
 }
@@ -858,6 +911,7 @@ export function useRemoveBotGroupMember(groupId: number | string, owner?: string
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: BOT_GROUPS_KEY });
       qc.invalidateQueries({ queryKey: botGroupKey(groupId) });
+      qc.invalidateQueries({ queryKey: BOT_GROUPS_FOR_BOT_KEY });
     },
   });
 }

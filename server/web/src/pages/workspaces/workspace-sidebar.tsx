@@ -36,6 +36,7 @@ import { PriorityZone } from './workspace-sidebar-priority-zone';
 import { WorkspaceVirtualList } from './workspace-sidebar-virtual-list';
 import { buildDescendantMap } from './workspace-tree';
 import { BotSidebarSection } from '@/components/bots/bot-sidebar-section';
+import { BotGroupSidebarSection } from '@/components/bots/bot-group-sidebar-section';
 
 const SCOPE_STORAGE_KEY = 'workspaceSidebarScope';
 
@@ -574,6 +575,7 @@ export function WorkspaceSidebar() {
 
         {/* Bot group — a first-class peer of the project groups below. */}
         {!selectMode && <BotSidebarSection search={search} />}
+        {!selectMode && <BotGroupSidebarSection />}
 
         {/* Project sections */}
         {isLoading ? (

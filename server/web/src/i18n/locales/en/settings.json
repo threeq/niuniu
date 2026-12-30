@@ -420,8 +420,7 @@
     "workspaceCleanup": "Session cleanup",
     "scenes": "Scenes",
     "agents": "Agents",
-    "bots": "Bots",
-    "botGroups": "Bot groups"
+    "bots": "Bots"
   },
   "models": {
     "title": "Model library & budget",

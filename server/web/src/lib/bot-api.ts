@@ -1014,6 +1014,8 @@ export const botGroupApi = {
   },
   get: (groupId: number | string, owner?: string) =>
     api.get<BotGroup>(`/bot-groups/${groupId}${groupOwnerQs(owner)}`),
+  listForBot: (botId: number | string, owner?: string) =>
+    api.get<BotGroup[]>(`/bots/${botId}/groups${groupOwnerQs(owner)}`),
   create: (input: CreateBotGroupInput) => api.post<BotGroup>('/bot-groups', input),
   update: (groupId: number | string, input: UpdateBotGroupInput, owner?: string) =>
     api.patch<BotGroup>(`/bot-groups/${groupId}${groupOwnerQs(owner)}`, input),
