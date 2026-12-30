@@ -84,6 +84,12 @@ type IMBotService struct {
 	// QR flow. See imbot_wechat_login.go.
 	wechatSessions sync.Map
 
+	// procMu guards procReactions: "processing" markers placed on inbound IM
+	// messages, keyed by workspace so they can be cleared when the agent turn
+	// ends. Process-local and cosmetic; lost on restart.
+	procMu        sync.Mutex
+	procReactions map[int64][]pendingReaction
+
 	// originMu guards originQueues: pending IM origins for each Bot main
 	// workspace, in delivery order, so a reply goes back to the chat/thread that
 	// triggered its turn (and never broadcasts to every main binding).

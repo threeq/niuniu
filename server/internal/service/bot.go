@@ -134,6 +134,13 @@ type BotTaskNotifier interface {
 	NotifyBotTaskProgress(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, event string)
 }
 
+// BotProcessingReactionClearer is an optional capability of the task notifier:
+// when a task is stopped/deleted without an agent_done/agent_failed event, the
+// service still clears the "processing" markers recorded for its workspace.
+type BotProcessingReactionClearer interface {
+	ClearProcessingReactions(ctx context.Context, workspaceID int64)
+}
+
 // BotService owns Bot CRUD, project association, project resolution and the
 // base task/run API reused by later task and automation phases.
 type BotService struct {
@@ -187,6 +194,17 @@ func (s *BotService) refreshWorkspaceContext(ctx context.Context, workspaceID in
 
 // SetTaskNotifier wires the optional IM/task progress notifier.
 func (s *BotService) SetTaskNotifier(n BotTaskNotifier) { s.notifier = n }
+
+// clearProcessingReactionsForWorkspace best-effort clears any IM "processing"
+// marker recorded for wsID when its task is stopped/deleted (no agent event).
+func (s *BotService) clearProcessingReactionsForWorkspace(ctx context.Context, wsID int64) {
+	if s == nil || s.notifier == nil || wsID <= 0 {
+		return
+	}
+	if c, ok := s.notifier.(BotProcessingReactionClearer); ok {
+		c.ClearProcessingReactions(ctx, wsID)
+	}
+}
 
 // SetMessageDeliverer wires the agent delivery path used to start Agent tasks.
 func (s *BotService) SetMessageDeliverer(d MessageDeliverer) { s.deliverer = d }
@@ -2107,6 +2125,9 @@ func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, t
 		task = res.Task
 		stopped = res.Stopped
 		cancelledRuns = res.CancelledRuns
+	}
+	if task.WorkspaceID.Valid {
+		s.clearProcessingReactionsForWorkspace(ctx, task.WorkspaceID.Int64)
 	}
 
 	cleanupStatus := BotTaskWorkspaceCleanupSkipped
