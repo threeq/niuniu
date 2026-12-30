@@ -81,6 +81,7 @@ type OutputEvent struct {
 	Content             string              `json:"content"`                 // text/result/error content
 	MessageId           string              `json:"messageId"`               // groups events within one assistant turn
 	TurnUserMsgId       string              `json:"turnUserMsgId,omitempty"` // DB id of the user message that started the turn that ended last
+	SystemTurn          bool                `json:"systemTurn,omitempty"`    // true for server-synthesized turns (autohost / bot-context-update); not a user reply or task outcome
 	Role                string              `json:"role"`                    // "user" | "assistant" | "system"
 	Ts                  int64               `json:"ts"`                      // unix ms
 	WorkspaceId         int64               `json:"workspaceId"`

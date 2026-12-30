@@ -163,6 +163,7 @@ func RenderBotContextUpdateNotice(data *BotContextData, digest string) string {
 	b.WriteString("[系统通知 / system notice] Bot 运营层资产已更新，以下为最新运行时上下文（digest: " + digest +
 		"）。请立即以最新版本为准，此前注入的 SOUL/Policy/SOP 等旧版本内容作废。\n\n")
 	b.WriteString(prompt)
+	b.WriteString("\n\n[系统通知] 这是系统上下文更新通知，不需要向用户回复，仅在后续用户消息中生效。")
 	return b.String()
 }
 

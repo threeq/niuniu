@@ -129,6 +129,12 @@ func (d *IMBotDispatcher) handleBotWorkspaceEvent(ctx context.Context, ev event.
 	if d.svc == nil || d.svc.bots == nil {
 		return false
 	}
+	// Server-synthesized turns (autohost / bot-context-update) are not user
+	// replies: never consume a pending IM origin, emit an IM message, or
+	// finalize a Bot task on their outcome.
+	if ev.SystemTurn {
+		return true
+	}
 	wsRef := sql.NullInt64{Int64: ev.WorkspaceId, Valid: true}
 	if task, terr := d.q.GetBotTaskByWorkspace(ctx, wsRef); terr == nil {
 		// A stopped task consumes late agent outcomes without overwriting its

@@ -98,7 +98,7 @@ func (d *GithubReplyDispatcher) loop(ch chan event.OutputEvent, stop, done chan 
 }
 
 func (d *GithubReplyDispatcher) handle(ev event.OutputEvent) {
-	if ev.Type != event.EventAgentDone || ev.WorkspaceId == 0 {
+	if ev.Type != event.EventAgentDone || ev.WorkspaceId == 0 || ev.SystemTurn {
 		return
 	}
 	text := replyText(ev.Content)

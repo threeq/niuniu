@@ -86,6 +86,12 @@ func (s *BotService) HandleTaskAgentOutcome(ctx context.Context, ev event.Output
 	if ev.Type != event.EventAgentDone && ev.Type != event.EventAgentFailed {
 		return
 	}
+	// Server-synthesized turns (autohost / bot-context-update) are not task
+	// outcomes; ignoring them prevents spurious done/failed transitions or DAG
+	// advancement.
+	if ev.SystemTurn {
+		return
+	}
 	if ev.WorkspaceId <= 0 || s.q == nil {
 		return
 	}

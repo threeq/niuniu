@@ -424,6 +424,7 @@ type WorkspaceSession struct {
 	turnUserMsgId  string             // ID of the current turn's persisted user message
 	lastTurnError  bool               // true if last turn ended with error (attention state)
 	lastTurnResult string             // result text from the most recent turn completion event
+	lastTurnSystem bool               // true if the last turn was a server-synthesized system turn (autohost / bot-context-update)
 	cancel         context.CancelFunc // cancel the process context
 
 	// Long-lived process state
@@ -2068,6 +2069,7 @@ func (s *WorkspaceSession) SendLoop(ctx context.Context, workDir, content, attac
 	s.loopOutputTokens = 0
 	s.loopCacheCreationTokens = 0
 	s.loopCacheReadTokens = 0
+	s.lastTurnSystem = false
 	s.mu.Unlock()
 	s.loopLifecycleMu.Unlock()
 	// A pending Bot context notice is consumed inside Send (after the user
@@ -2479,6 +2481,7 @@ func (s *WorkspaceSession) finalizeSendLoopTurnForLoop(ctx context.Context, loop
 	cacheCreationTokens := s.loopCacheCreationTokens
 	cacheReadTokens := s.loopCacheReadTokens
 	turnUserMsgID := s.turnUserMsgId
+	turnSystem := s.lastTurnSystem
 	s.mu.Unlock()
 	// Notify workspace status hook (done vs error) only after SendLoop has made
 	// its final autohost/queue decision. A clean turn may still be followed by
@@ -2501,7 +2504,7 @@ func (s *WorkspaceSession) finalizeSendLoopTurnForLoop(ctx context.Context, loop
 			s.eventBus.Publish(event.OutputEvent{
 				Type: event.EventAgentFailed, Content: result,
 				WorkspaceId: s.workspaceID, Ts: time.Now().UnixMilli(),
-				TurnUserMsgId: turnUserMsgID,
+				TurnUserMsgId: turnUserMsgID, SystemTurn: turnSystem,
 				CostUsd:       costUsd, InputTokens: inputTokens, OutputTokens: outputTokens,
 				CacheCreationTokens: cacheCreationTokens, CacheReadTokens: cacheReadTokens,
 			})
@@ -2517,7 +2520,7 @@ func (s *WorkspaceSession) finalizeSendLoopTurnForLoop(ctx context.Context, loop
 			s.eventBus.Publish(event.OutputEvent{
 				Type: event.EventAgentDone, Content: doneContent,
 				WorkspaceId: s.workspaceID, Ts: time.Now().UnixMilli(),
-				TurnUserMsgId: turnUserMsgID,
+				TurnUserMsgId: turnUserMsgID, SystemTurn: turnSystem,
 				CostUsd:       costUsd, InputTokens: inputTokens, OutputTokens: outputTokens,
 				CacheCreationTokens: cacheCreationTokens, CacheReadTokens: cacheReadTokens,
 			})
@@ -4065,6 +4068,7 @@ func (s *WorkspaceSession) Send(ctx context.Context, workDir, content, attachmen
 		msgRole = "system"
 	}
 	s.mu.Lock()
+	s.lastTurnSystem = systemTurn
 	// turnResultOverride is a TEST-ONLY hook: when set, Send skips the real
 	// process I/O entirely and reports the scripted (result, isError) pair —
 	// letting SendLoop tests drive transient-error retry budgets without a CLI.
