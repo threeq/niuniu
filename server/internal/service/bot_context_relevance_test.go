@@ -30,18 +30,19 @@ func TestBotContextAssembler_TaskQueryUsesFullTaskContext(t *testing.T) {
 	descMem := write("登录页构建失败先检查 pnpm 依赖锁文件", 0.6)
 	unrelated := write("发布公告使用蓝色主题", 0.95)
 
-	taskWS := env.newWorkspace(t, env.owner1, "task-query-ws")
-	task, err := env.q.CreateBotTask(env.ctx, store.CreateBotTaskParams{
-		BotID: bot.ID, OwnerType: env.owner1.Type, OwnerID: env.owner1.ID,
-		ProjectID:   sql.NullInt64{Int64: env.p1.ID, Valid: true},
-		WorkspaceID: sql.NullInt64{Int64: taskWS.ID, Valid: true},
-		TaskType:    service.BotTaskTypeAgent,
-		Title:       "处理登录问题",
-		Status:      service.BotTaskStatusQueued,
-		Source:      service.BotTaskSourceUser,
-		Metadata:    `{"description":"登录页构建失败","instructions":"必须检查 OAuth2 回调"}`,
+	task, err := env.q.CreateSession(env.ctx, store.CreateSessionParams{
+		BotID: sql.NullInt64{Int64: bot.ID, Valid: true}, OwnerType: env.owner1.Type, OwnerID: env.owner1.ID,
+		ProjectID: sql.NullInt64{Int64: env.p1.ID, Valid: true},
+		Kind:      "agent",
+		Title:     "处理登录问题",
+		Status:    service.BotTaskStatusQueued,
+		Source:    service.BotTaskSourceUser,
 	})
 	require.NoError(t, err)
+	require.NoError(t, env.q.UpdateSessionMetadata(env.ctx, store.UpdateSessionMetadataParams{
+		Metadata: `{"description":"登录页构建失败","instructions":"必须检查 OAuth2 回调"}`, ID: task.ID,
+	}))
+	taskWS := task
 
 	res, err := ctxSvc.WorkspaceBotContext(env.ctx, taskWS.ID)
 	require.NoError(t, err)
@@ -92,7 +93,7 @@ func TestBotContextAssembler_TurnQueryAndFreshMemoryWithinSession(t *testing.T) 
 	write("配色偏好是深色模式")
 
 	// Turn 1: current user message drives retrieval for main chat.
-	turn1, err := ctxSvc.WorkspaceBotContextForQuery(env.ctx, bot.MainWorkspaceID.Int64, "部署前要做什么")
+	turn1, err := ctxSvc.WorkspaceBotContextForQuery(env.ctx, bot.MainSessionID.Int64, "部署前要做什么")
 	require.NoError(t, err)
 	require.NotEmpty(t, turn1.Memories)
 	assert.Equal(t, deploy.ID, turn1.Memories[0].ID)
@@ -102,7 +103,7 @@ func TestBotContextAssembler_TurnQueryAndFreshMemoryWithinSession(t *testing.T) 
 	// A memory written mid-session is visible on the very next turn without
 	// any restart or cache invalidation.
 	fresh := write("回滚生产必须先通知值班群并关闭流量")
-	turn2, err := ctxSvc.WorkspaceBotContextForQuery(env.ctx, bot.MainWorkspaceID.Int64, "生产回滚要做什么")
+	turn2, err := ctxSvc.WorkspaceBotContextForQuery(env.ctx, bot.MainSessionID.Int64, "生产回滚要做什么")
 	require.NoError(t, err)
 	require.NotEmpty(t, turn2.Memories)
 	assert.Equal(t, fresh.ID, turn2.Memories[0].ID)
@@ -112,11 +113,11 @@ func TestBotContextAssembler_TurnQueryAndFreshMemoryWithinSession(t *testing.T) 
 
 	// With no explicit query at spawn, the latest user message in the workspace
 	// is used as the retrieval query.
-	require.NoError(t, env.q.CreateAgentMessage(env.ctx, store.CreateAgentMessageParams{
-		ID: "msg-latest-1", WorkspaceID: bot.MainWorkspaceID.Int64,
+	require.NoError(t, env.q.CreateSessionMessage(env.ctx, store.CreateSessionMessageParams{
+		ID: "msg-latest-1", SessionID: bot.MainSessionID.Int64,
 		Role: "user", Content: "生产回滚要做什么", MessageID: "m1", EventType: "text",
 	}))
-	fallback, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainWorkspaceID.Int64)
+	fallback, err := ctxSvc.WorkspaceBotContext(env.ctx, bot.MainSessionID.Int64)
 	require.NoError(t, err)
 	require.NotEmpty(t, fallback.Memories)
 	assert.Equal(t, fresh.ID, fallback.Memories[0].ID)

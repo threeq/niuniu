@@ -27,18 +27,18 @@ func makeTestProjector(t *testing.T, db *sql.DB, dataDir string) *SceneProjector
 	return NewSceneProjector(db, dataDir, nil, nil, nil, nil)
 }
 
-func createTestWorkspace(t *testing.T, db *sql.DB, dataDir string) store.Workspace {
+func createTestWorkspace(t *testing.T, db *sql.DB, dataDir string) store.Session {
 	t.Helper()
 	q := store.New(db)
 	proj, err := q.CreateProject(context.Background(), store.CreateProjectParams{
 		Name: fmt.Sprintf("scene-test-%d", time.Now().UnixNano()), OwnerType: "user", OwnerID: 1,
 	})
 	require.NoError(t, err)
-	ws, err := q.CreateSessionWorkspace(context.Background(), store.CreateSessionWorkspaceParams{
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
-		Name:      "ws-test",
+		Title:      "ws-test",
 		Path:      filepath.Join(dataDir, "ws-tmp"),
-		Status:    "created",
+		Status: "queued",
 		OwnerType: "user",
 		OwnerID:   1,
 		CreatedBy: sql.NullInt64{Int64: 1, Valid: true},
@@ -47,7 +47,7 @@ func createTestWorkspace(t *testing.T, db *sql.DB, dataDir string) store.Workspa
 	owner := OwnerRef{Type: "user", ID: 1}
 	wsDir := owner.WorkspacePath(dataDir, ws.ID)
 	require.NoError(t, os.MkdirAll(wsDir, 0o755))
-	updated, err := q.UpdateWorkspacePath(context.Background(), store.UpdateWorkspacePathParams{
+	updated, err := q.UpdateSessionPath(context.Background(), store.UpdateSessionPathParams{
 		ID:   ws.ID,
 		Path: wsDir,
 	})
@@ -100,7 +100,7 @@ func TestSceneLayerService_AttachComputesProjection(t *testing.T) {
 	assert.Contains(t, string(md), ClaudeMdFragmentBegin)
 
 	// Projection cache row present.
-	proj, err := store.New(db).GetProjection(ctx, ws.ID)
+	proj, err := store.New(db).SessionGetProjection(ctx, ws.ID)
 	require.NoError(t, err)
 	assert.Equal(t, got.Digest, proj.Digest)
 }

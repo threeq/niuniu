@@ -67,7 +67,7 @@ func optionalIDArgFlexible(args map[string]any, key string) int64 {
 }
 
 func registerBotGroupTools(s *server.MCPServer, api *apiClient, wsid string) {
-	base := "/mcp/workspaces/" + wsid + "/bot/groups"
+	base := "/mcp/sessions/" + wsid + "/bot/groups"
 
 	s.AddTool(
 		mcp.NewTool("bot_group_list",

@@ -70,7 +70,7 @@ func TestApply_AutoInstallsSceneSkillPlugins(t *testing.T) {
 
 	// The projection cache persisted the same picture so the SPA banner (which
 	// hides when there is nothing pending/failed) has nothing left to show.
-	cached, err := store.New(db).GetProjection(ctx, ws.ID)
+	cached, err := store.New(db).SessionGetProjection(ctx, ws.ID)
 	require.NoError(t, err)
 	require.Contains(t, cached.InstallFailures, "installed")
 }
@@ -96,8 +96,8 @@ func TestReconcileInstallStatus_FlipsNowInstalledToSkipped(t *testing.T) {
 		{Source: "other@mp", Status: PluginInstallStatusPending},
 		{Source: "done@mp", Status: PluginInstallStatusInstalled},
 	}
-	require.NoError(t, store.New(db).UpsertProjection(ctx, store.UpsertProjectionParams{
-		WorkspaceID:         ws.ID,
+	require.NoError(t, store.New(db).SessionUpsertProjection(ctx, store.SessionUpsertProjectionParams{
+		SessionID:           ws.ID,
 		Digest:              "d",
 		ProjectedDefinition: `{"mcp":[]}`,
 		MissingCredentials:  "[]",
@@ -122,7 +122,7 @@ func TestReconcileInstallStatus_FlipsNowInstalledToSkipped(t *testing.T) {
 	assert.Equal(t, PluginInstallStatusInstalled, bySource["done@mp"].Status)
 
 	// The refreshed state was persisted for the next GET.
-	cached, err := store.New(db).GetProjection(ctx, ws.ID)
+	cached, err := store.New(db).SessionGetProjection(ctx, ws.ID)
 	require.NoError(t, err)
 	require.Contains(t, cached.InstallFailures, "skipped")
 }
@@ -144,8 +144,8 @@ func TestReconcileInstallStatus_KeepsGenuineFailures(t *testing.T) {
 	seed := []PluginInstallResult{
 		{Source: "doc@skills-mp", Status: PluginInstallStatusFailed, Stderr: "marketplace not found"},
 	}
-	require.NoError(t, store.New(db).UpsertProjection(ctx, store.UpsertProjectionParams{
-		WorkspaceID:         ws.ID,
+	require.NoError(t, store.New(db).SessionUpsertProjection(ctx, store.SessionUpsertProjectionParams{
+		SessionID:           ws.ID,
 		Digest:              "d",
 		ProjectedDefinition: `{"mcp":[]}`,
 		MissingCredentials:  "[]",
@@ -182,8 +182,8 @@ func TestReconcileInstallStatus_CodexIsSkipped(t *testing.T) {
 	seed := []PluginInstallResult{
 		{Source: "doc@skills-mp", Status: PluginInstallStatusUnsupported},
 	}
-	require.NoError(t, store.New(db).UpsertProjection(ctx, store.UpsertProjectionParams{
-		WorkspaceID:         ws.ID,
+	require.NoError(t, store.New(db).SessionUpsertProjection(ctx, store.SessionUpsertProjectionParams{
+		SessionID:           ws.ID,
 		Digest:              "d",
 		ProjectedDefinition: `{"mcp":[]}`,
 		MissingCredentials:  "[]",

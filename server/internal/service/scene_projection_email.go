@@ -243,7 +243,7 @@ func (p *SceneProjector) collectEmailAccounts(ctx context.Context, wsID, userID 
 // column → project, falling back to bot_tasks.project_id for Bot task
 // workspaces). Returns false when the workspace has no linked project.
 func (p *SceneProjector) projectIDForWorkspace(ctx context.Context, wsID int64) (int64, bool) {
-	pid, err := p.q.GetProjectIDForWorkspace(ctx, wsID)
+	pid, err := p.q.GetSessionProjectIDValue(ctx, wsID)
 	if err != nil || pid <= 0 {
 		return 0, false
 	}

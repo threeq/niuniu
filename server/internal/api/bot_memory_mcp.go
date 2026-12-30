@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"io"
@@ -27,7 +28,7 @@ type botMemoryMCPContext struct {
 	owner  service.OwnerRef
 	bot    store.Bot
 	isMain bool
-	task   store.BotTask
+	task   store.Session
 }
 
 func (h *BotHandler) resolveBotMemoryMCPContext(c *gin.Context) (botMemoryMCPContext, bool) {
@@ -49,10 +50,10 @@ func (h *BotHandler) resolveBotMemoryMCPContext(c *gin.Context) (botMemoryMCPCon
 		return botMemoryMCPContext{}, false
 	}
 	mc := botMemoryMCPContext{wsID: wsID, owner: owner, bot: bot}
-	mc.isMain = bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == ws.ID
+	mc.isMain = bot.MainSessionID.Valid && bot.MainSessionID.Int64 == ws.ID
 	if !mc.isMain {
 		q := store.Wrap(h.DB).Queries()
-		task, terr := q.GetBotTaskByWorkspace(c.Request.Context(), sql.NullInt64{Int64: wsID, Valid: true})
+		task, terr := q.GetSession(c.Request.Context(), wsID)
 		if terr != nil {
 			if errors.Is(terr, sql.ErrNoRows) {
 				RespondError(c, http.StatusForbidden, "BOT_WORKSPACE_NOT_OWNED",
@@ -62,7 +63,7 @@ func (h *BotHandler) resolveBotMemoryMCPContext(c *gin.Context) (botMemoryMCPCon
 			InternalError(c, terr)
 			return botMemoryMCPContext{}, false
 		}
-		if task.BotID != bot.ID || task.OwnerType != owner.Type || task.OwnerID != owner.ID {
+		if nullInt64Int(task.BotID) != bot.ID || task.OwnerType != owner.Type || task.OwnerID != owner.ID {
 			RespondError(c, http.StatusForbidden, "BOT_WORKSPACE_NOT_OWNED",
 				"workspace is not owned by this Bot")
 			return botMemoryMCPContext{}, false
@@ -126,7 +127,7 @@ func (h *BotHandler) validateBotMCPRunScope(c *gin.Context, mc botMemoryMCPConte
 		return service.ErrBotMemoryInvalidScopeID
 	}
 	q := store.Wrap(h.DB).Queries()
-	run, err := q.GetBotRunForOwner(c.Request.Context(), store.GetBotRunForOwnerParams{
+	run, err := q.GetSessionRunForOwner(c.Request.Context(), store.GetSessionRunForOwnerParams{
 		ID:        runID,
 		OwnerType: mc.owner.Type,
 		OwnerID:   mc.owner.ID,
@@ -137,7 +138,7 @@ func (h *BotHandler) validateBotMCPRunScope(c *gin.Context, mc botMemoryMCPConte
 	if err != nil {
 		return err
 	}
-	if run.BotID != mc.bot.ID {
+	if nullInt64Int(run.BotID) != mc.bot.ID {
 		return service.ErrBotMemoryInvalidScopeID
 	}
 	return nil
@@ -171,8 +172,8 @@ func (h *BotHandler) resolveMCPBotScope(c *gin.Context, mc botMemoryMCPContext, 
 		return scope, id, nil
 	case service.BotMemoryScopeRun:
 		runID := rawScopeID
-		if runID == 0 && !mc.isMain && mc.task.BotRunID.Valid {
-			runID = mc.task.BotRunID.Int64
+		if runID == 0 && !mc.isMain && h.mcpTaskLatestRunID(c.Request.Context(), mc).Valid {
+			runID = h.mcpTaskLatestRunID(c.Request.Context(), mc).Int64
 		}
 		if err := h.validateBotMCPRunScope(c, mc, runID); err != nil {
 			return "", 0, err
@@ -223,8 +224,8 @@ func (h *BotHandler) MCPBotMemorySearch(c *gin.Context) {
 			if mc.task.ProjectID.Valid {
 				scopes = append(scopes, service.MemoryScopeRef{Scope: service.BotMemoryScopeProject, ScopeID: mc.task.ProjectID.Int64})
 			}
-			if mc.task.BotRunID.Valid {
-				scopes = append(scopes, service.MemoryScopeRef{Scope: service.BotMemoryScopeRun, ScopeID: mc.task.BotRunID.Int64})
+			if h.mcpTaskLatestRunID(c.Request.Context(), mc).Valid {
+				scopes = append(scopes, service.MemoryScopeRef{Scope: service.BotMemoryScopeRun, ScopeID: h.mcpTaskLatestRunID(c.Request.Context(), mc).Int64})
 			}
 		}
 	case service.BotMemoryScopeBot:
@@ -249,8 +250,8 @@ func (h *BotHandler) MCPBotMemorySearch(c *gin.Context) {
 		scopes = []service.MemoryScopeRef{{Scope: service.BotMemoryScopeProject, ScopeID: pid}}
 	case service.BotMemoryScopeRun:
 		rid := reqScopeID
-		if rid == 0 && !mc.isMain && mc.task.BotRunID.Valid {
-			rid = mc.task.BotRunID.Int64
+		if rid == 0 && !mc.isMain && h.mcpTaskLatestRunID(c.Request.Context(), mc).Valid {
+			rid = h.mcpTaskLatestRunID(c.Request.Context(), mc).Int64
 		}
 		if err := h.validateBotMCPRunScope(c, mc, rid); err != nil {
 			writeBotError(c, err)
@@ -628,8 +629,8 @@ func (h *BotHandler) MCPBotMemoryList(c *gin.Context) {
 		filter.ScopeID = &pid
 	case service.BotMemoryScopeRun:
 		rid := reqScopeID
-		if rid == 0 && !mc.isMain && mc.task.BotRunID.Valid {
-			rid = mc.task.BotRunID.Int64
+		if rid == 0 && !mc.isMain && h.mcpTaskLatestRunID(c.Request.Context(), mc).Valid {
+			rid = h.mcpTaskLatestRunID(c.Request.Context(), mc).Int64
 		}
 		if err := h.validateBotMCPRunScope(c, mc, rid); err != nil {
 			writeBotError(c, err)
@@ -699,4 +700,16 @@ func (h *BotHandler) MCPBotMemoryRestore(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, toBotMemoryResponse(restored))
+}
+
+// mcpTaskLatestRunID resolves the newest session_runs row for the task session.
+func (h *BotHandler) mcpTaskLatestRunID(ctx context.Context, mc botMemoryMCPContext) sql.NullInt64 {
+	if mc.isMain || mc.task.ID <= 0 || h.DB == nil {
+		return sql.NullInt64{}
+	}
+	runs, err := store.Wrap(h.DB).Queries().ListSessionRunsBySession(ctx, mc.task.ID)
+	if err != nil || len(runs) == 0 {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: runs[0].ID, Valid: true}
 }

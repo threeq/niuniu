@@ -21,7 +21,7 @@ func registerBotTaskMessageTools(s *server.MCPServer, api *apiClient, wsid strin
 				"Use kind=instruction to append a directive, or kind=answer to answer a question the task asked via bot_task_ask_main. "+
 				"Delivery goes through the task workspace agent queue. Finished (done/failed/cancelled/archived) tasks are rejected. "+
 				"Only available from the Bot main conversation. Returns the persisted message row."),
-			mcp.WithNumber("task_id", mcp.Description("Bot task id"), mcp.Required()),
+			mcp.WithNumber("session_id", mcp.Description("Session id (Bot task)"), mcp.Required()),
 			mcp.WithString("text", mcp.Description("Message text (instruction or answer)"), mcp.Required()),
 			mcp.WithString("kind", mcp.Description("Message kind: instruction (default) | answer")),
 			mcp.WithObject("payload", mcp.Description("Optional structured JSON payload")),
@@ -29,9 +29,9 @@ func registerBotTaskMessageTools(s *server.MCPServer, api *apiClient, wsid strin
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
-			taskID, ok := args["task_id"].(float64)
+			taskID, ok := args["session_id"].(float64)
 			if !ok || taskID <= 0 {
-				return mcp.NewToolResultError("task_id is required"), nil
+				return mcp.NewToolResultError("session_id is required"), nil
 			}
 			text, ok := args["text"].(string)
 			if !ok || strings.TrimSpace(text) == "" {
@@ -47,7 +47,7 @@ func registerBotTaskMessageTools(s *server.MCPServer, api *apiClient, wsid strin
 			if v, ok := args["idempotency_key"].(string); ok && strings.TrimSpace(v) != "" {
 				payload["idempotency_key"] = v
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(taskID), 10)+"/messages", payload)
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(taskID), 10)+"/messages", payload)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -59,16 +59,16 @@ func registerBotTaskMessageTools(s *server.MCPServer, api *apiClient, wsid strin
 		mcp.NewTool("bot_task_messages",
 			mcp.WithDescription("Read a Bot task's message timeline (instruction/progress/question/answer/result/status), optionally after since_id. "+
 				"Available from the Bot main conversation for any task of this Bot, or from the task's own workspace."),
-			mcp.WithNumber("task_id", mcp.Description("Bot task id"), mcp.Required()),
+			mcp.WithNumber("session_id", mcp.Description("Session id (Bot task)"), mcp.Required()),
 			mcp.WithNumber("since_id", mcp.Description("Return only messages with id > since_id")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
-			taskID, ok := args["task_id"].(float64)
+			taskID, ok := args["session_id"].(float64)
 			if !ok || taskID <= 0 {
-				return mcp.NewToolResultError("task_id is required"), nil
+				return mcp.NewToolResultError("session_id is required"), nil
 			}
-			path := "/mcp/workspaces/" + wsid + "/bot/tasks/" + strconv.FormatInt(int64(taskID), 10) + "/messages"
+			path := "/mcp/sessions/" + wsid + "/bot/tasks/" + strconv.FormatInt(int64(taskID), 10) + "/messages"
 			q := url.Values{}
 			if v, ok := args["since_id"].(float64); ok && v > 0 {
 				q.Set("since_id", strconv.FormatInt(int64(v), 10))
@@ -106,7 +106,7 @@ func registerBotTaskMessageTools(s *server.MCPServer, api *apiClient, wsid strin
 			if v, ok := args["idempotency_key"].(string); ok && strings.TrimSpace(v) != "" {
 				payload["idempotency_key"] = v
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/task/progress", payload)
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/task/progress", payload)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -118,7 +118,7 @@ func registerBotTaskMessageTools(s *server.MCPServer, api *apiClient, wsid strin
 		mcp.NewTool("bot_task_ask_main",
 			mcp.WithDescription("Ask the Bot main conversation a question / report a blocker from the current Bot task workspace. "+
 				"The task moves to waiting_human and the main conversation is woken with the question. "+
-				"The main conversation answers with bot_task_send_message(task_id, kind=answer), which is delivered back to this task workspace. "+
+				"The main conversation answers with bot_task_send_message(session_id, kind=answer), which is delivered back to this task workspace. "+
 				"Only available from a Bot task workspace."),
 			mcp.WithString("question", mcp.Description("Question or blocker for the main conversation"), mcp.Required()),
 			mcp.WithArray("options", mcp.Description("Optional answer options (string array)")),
@@ -141,7 +141,7 @@ func registerBotTaskMessageTools(s *server.MCPServer, api *apiClient, wsid strin
 			if v, ok := args["idempotency_key"].(string); ok && strings.TrimSpace(v) != "" {
 				payload["idempotency_key"] = v
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/task/question", payload)
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/task/question", payload)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -183,7 +183,7 @@ func registerBotTaskMessageTools(s *server.MCPServer, api *apiClient, wsid strin
 			if v, ok := args["idempotency_key"].(string); ok && strings.TrimSpace(v) != "" {
 				payload["idempotency_key"] = v
 			}
-			data, err := api.post("/mcp/workspaces/"+wsid+"/bot/task/result", payload)
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/task/result", payload)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}

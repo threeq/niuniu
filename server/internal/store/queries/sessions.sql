@@ -13,7 +13,7 @@ SELECT * FROM sessions WHERE id = ? AND owner_type = ? AND owner_id = ?;
 SELECT project_id FROM sessions WHERE id = ? AND project_id IS NOT NULL;
 
 -- name: GetMainSessionByBot :one
-SELECT * FROM sessions WHERE bot_id = ? AND kind = 'main' LIMIT 1;
+SELECT * FROM sessions WHERE bot_id = CAST(sqlc.arg(bot_id) AS BIGINT) AND kind = 'main' LIMIT 1;
 
 -- name: CreateSession :one
 INSERT INTO sessions (
@@ -24,11 +24,11 @@ INSERT INTO sessions (
     mcp_servers, strict_mcp_config, language, env_provider_id, env_provider_group,
     created_by, metadata
 ) VALUES (
-    ?, ?, ?, ?, ?, ?,
-    ?, ?, ?, ?, ?,
-    ?, ?, ?, ?, ?,
-    ?, ?, COALESCE(NULLIF(CAST(sqlc.arg(cli_type) AS TEXT), ''), 'claude'), 'danger-full-access', 'never',
-    '[]', 0, CAST(sqlc.arg(language) AS TEXT), ?, '', ?, '{}'
+    COALESCE(NULLIF(CAST(sqlc.arg(owner_type) AS TEXT), ''), 'user'), sqlc.arg(owner_id), COALESCE(NULLIF(CAST(sqlc.arg(kind) AS TEXT), ''), 'agent'), sqlc.arg(project_id), sqlc.arg(bot_id), sqlc.arg(parent_session_id),
+    sqlc.arg(title), sqlc.arg(goal_condition), sqlc.arg(contract_json), COALESCE(NULLIF(CAST(sqlc.arg(status) AS TEXT), ''), 'queued'), sqlc.arg(status_reason),
+    COALESCE(NULLIF(CAST(sqlc.arg(source) AS TEXT), ''), 'user'), sqlc.arg(source_ref), sqlc.arg(auto_start), sqlc.arg(workspace_owned), sqlc.arg(path),
+    sqlc.arg(is_temporary), sqlc.arg(is_studio), COALESCE(NULLIF(CAST(sqlc.arg(cli_type) AS TEXT), ''), 'claude'), 'danger-full-access', 'never',
+    '[]', 0, CAST(sqlc.arg(language) AS TEXT), sqlc.arg(env_provider_id), '', sqlc.arg(created_by), '{}'
 )
 RETURNING *;
 
@@ -41,7 +41,7 @@ ORDER BY last_activity_at DESC, id DESC;
 -- name: ListSessionsByBot :many
 -- Bot task list: main conversation excluded, project + unbound tasks included.
 SELECT * FROM sessions
-WHERE bot_id = ? AND kind IN ('agent', 'terminal')
+WHERE bot_id = CAST(sqlc.arg(bot_id) AS BIGINT) AND kind IN ('agent', 'terminal')
 ORDER BY last_activity_at DESC, id DESC;
 
 -- name: ListSessionsByProject :many
@@ -213,3 +213,55 @@ SELECT status, CAST(COUNT(*) AS INTEGER) AS count
 FROM sessions
 WHERE project_id = CAST(sqlc.arg(project_id) AS BIGINT) AND kind <> 'main'
 GROUP BY status;
+
+-- name: ListSessions :many
+-- All non-archived, non-main, non-temporary sessions (generic session list).
+SELECT * FROM sessions
+WHERE status <> 'archived' AND kind <> 'main' AND is_temporary = 0
+ORDER BY last_activity_at DESC, id DESC;
+
+-- name: ListSessionsByBotForOwner :many
+SELECT * FROM sessions
+WHERE bot_id = CAST(sqlc.arg(bot_id) AS BIGINT) AND owner_type = CAST(sqlc.arg(owner_type) AS TEXT) AND owner_id = CAST(sqlc.arg(owner_id) AS BIGINT) AND kind IN ('agent', 'terminal')
+ORDER BY last_activity_at DESC, id DESC;
+
+-- name: ListSessionsByProjectForOwner :many
+SELECT * FROM sessions
+WHERE project_id = ? AND owner_type = ? AND owner_id = ? AND kind IN ('agent', 'terminal')
+ORDER BY last_activity_at DESC, id DESC;
+
+-- name: GetSessionCodexConfig :one
+SELECT cli_type, codex_sandbox_mode, codex_approval_policy
+FROM sessions WHERE id = ?;
+
+-- name: CountActiveSessionsForBot :one
+SELECT CAST(COUNT(*) AS INTEGER) FROM sessions
+WHERE bot_id = ? AND status IN ('running', 'waiting_human');
+
+-- name: CountActiveSessionsForOwner :one
+SELECT CAST(COUNT(*) AS INTEGER) FROM sessions
+WHERE owner_type = ? AND owner_id = ? AND status IN ('running', 'waiting_human');
+
+-- name: ListSessionsByBotAndStatus :many
+SELECT * FROM sessions
+WHERE bot_id = CAST(sqlc.arg(bot_id) AS BIGINT) AND status = CAST(sqlc.arg(status) AS TEXT)
+ORDER BY id ASC;
+
+-- name: UpdateSessionStatusIfIn :execrows
+-- Conditional status transition: only applies when the current status matches
+-- the expected status. Used by the concurrent-safe state machine.
+UPDATE sessions
+SET status = ?, status_reason = ?, last_activity_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+WHERE id = ? AND status = ?;
+
+-- name: ListArchivedSessions :many
+SELECT * FROM sessions
+WHERE status = 'archived'
+ORDER BY archived_at DESC, id DESC;
+
+-- name: ListProjectSessionsForMessaging :many
+SELECT s.id AS session_id, s.title, s.status, s.agent_status, s.kind,
+       COALESCE(s.project_id, 0) AS project_id
+FROM sessions s
+WHERE s.project_id = ? AND s.status NOT IN ('archived', 'done')
+ORDER BY s.created_at DESC;

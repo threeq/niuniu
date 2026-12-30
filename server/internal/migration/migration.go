@@ -16,7 +16,7 @@ import (
 // and updates the database paths accordingly.
 func MigrateWTToWorktrees(ctx context.Context, q *store.Queries) error {
 	// List all worktrees with old wt/ paths
-	wtList, err := q.ListAllWorktrees(ctx)
+	wtList, err := q.ListAllSessionSessionWorktrees(ctx)
 	if err != nil {
 		return fmt.Errorf("list workspace repos: %w", err)
 	}
@@ -42,7 +42,7 @@ func MigrateWTToWorktrees(ctx context.Context, q *store.Queries) error {
 		// Generate new worktree path using the new format
 		// branch name is sanitized - reconstruct from old path (all parts except last which is repoId)
 		nameBranch := strings.Join(parts[:len(parts)-1], "-")
-		newWorktreeDir := fmt.Sprintf("%d_%d_%s", wt.RepositoryID, wt.WorkspaceID, sanitizeBranch(nameBranch))
+		newWorktreeDir := fmt.Sprintf("%d_%d_%s", wt.RepositoryID, wt.SessionID, sanitizeBranch(nameBranch))
 		newWorktreePath := filepath.Join(wsDir, "worktrees", newWorktreeDir)
 
 		// Rename directory on disk: wt/ -> worktrees/
@@ -61,7 +61,7 @@ func MigrateWTToWorktrees(ctx context.Context, q *store.Queries) error {
 		}
 
 		// Update DB
-		if err := q.UpdateWorktreePath(ctx, store.UpdateWorktreePathParams{
+		if err := q.UpdateSessionWorktreePath(ctx, store.UpdateSessionWorktreePathParams{
 			ID:           wt.ID,
 			WorktreePath: newWorktreePath,
 		}); err != nil {

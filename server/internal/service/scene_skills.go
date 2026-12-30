@@ -49,7 +49,7 @@ const niuniuManagedSkillMarker = ".niuniu-managed"
 // every agent's skills dir so skills from detached scenes - and a switched
 // CliType - leave no residue; skills the user authored themselves (no marker)
 // are left untouched.
-func (p *SceneProjector) materializeWorkspaceSkills(ws store.Workspace, wsDir string, proj *Projection) {
+func (p *SceneProjector) materializeWorkspaceSkills(ws store.Session, wsDir string, proj *Projection) {
 	// Always clear stale niuniu-managed skills across every agent dir first
 	// (user skills are preserved).
 	for _, agent := range SkillAgents {

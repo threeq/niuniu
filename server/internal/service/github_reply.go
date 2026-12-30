@@ -184,14 +184,14 @@ func (s *GithubSourceService) DeliverReply(ctx context.Context, workspaceID int6
 // binding must belong to the workspace's own issue: a task whose workspace was
 // replaced or archived must not answer on behalf of the old one.
 func (s *GithubSourceService) replyTarget(ctx context.Context, workspaceID int64) (githubReplyTarget, bool, error) {
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return githubReplyTarget{}, false, nil
 		}
 		return githubReplyTarget{}, false, err
 	}
-	if !ws.IssueID.Valid || ws.IssueID.Int64 == 0 {
+	if !ws.ProjectID.Valid || ws.ProjectID.Int64 == 0 {
 		return githubReplyTarget{}, false, nil
 	}
 
@@ -209,7 +209,7 @@ func (s *GithubSourceService) replyTarget(ctx context.Context, workspaceID int64
 	if err != nil {
 		return githubReplyTarget{}, false, err
 	}
-	if t.IssueID != ws.IssueID.Int64 || t.ThreadExtID == "" || t.Repo == "" {
+	if t.IssueID != ws.ProjectID.Int64 || t.ThreadExtID == "" || t.Repo == "" {
 		return githubReplyTarget{}, false, nil
 	}
 	return t, true, nil

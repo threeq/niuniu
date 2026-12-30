@@ -120,8 +120,8 @@ func TestDSHSceneMcpInjectionAndStartupDegradation(t *testing.T) {
 	assert.False(t, failOnStartup, "interactive sessions degrade instead of failing")
 
 	// Autohost turns an MCP startup failure into a terminal error.
-	require.NoError(t, s.q.SetWorkspaceEnv(ctx, store.SetWorkspaceEnvParams{
-		WorkspaceID: s.workspaceID,
+	require.NoError(t, s.q.SetSessionEnv(ctx, store.SetSessionEnvParams{
+		SessionID: s.workspaceID,
 		Key:         "NIUNIU_PERMISSION_MODE",
 		Value:       AutohostMode,
 	}))

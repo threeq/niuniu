@@ -82,7 +82,7 @@ type Server struct {
 	memoryMaintBoard        service.MaintBoard
 	epicExecSvc             *service.EpicExecutionService
 	checkpointSvc           *service.CheckpointService
-	workspaceSvc            *service.WorkspaceService
+	sessionSvc            *service.SessionService
 	localRunnerSvc          *service.LocalRunnerService
 	worktreeSvc             *service.WorktreeService
 	agentMgr                *service.AgentManager
@@ -119,42 +119,28 @@ type Server struct {
 	mcpRegistry             *service.ClaudeMCPRegistry
 	mcpDetector             *service.WorkspaceMCPDetector
 	teamHandler             *api.TeamHandler
-	workspaceMessageSvc     *service.WorkspaceMessageService
-	workspaceMessageHandler *api.WorkspaceMessageHandler
+	sessionMessageSvc     *service.SessionMessageService
+	sessionMessageHandler *api.SessionMessageHandler
 	memorySvc               *service.MemoryService
 	unifiedMemorySvc        *service.UnifiedMemoryService
 	memoryHandler           *api.MemoryHandler
 	spillSvc                *service.SpillService
 	spillHandler            *api.SpillHandler
-	cleanupSvc              *service.WorkspaceCleanupService
-	cleanupHandler          *api.WorkspaceCleanupHandler
+	cleanupSvc              *service.SessionCleanupService
+	cleanupHandler          *api.SessionCleanupHandler
 	projectFloorSvc         *service.ProjectFloorService
 	projectFloorHandler     *api.ProjectFloorHandler
 
 	// Intake (任务来源) + Completion (自动完成) contract surface (design §6.9).
 	intakeSvc            *service.IntakeService
-	intakeHandler        *api.IntakeHandler
-	githubSourceSvc      *service.GithubSourceService
-	githubReplySvc       *service.GithubReplyDispatcher
-	emailSourceSvc       *service.EmailSourceService
-	webhookSourceSvc     *service.WebhookSourceService
-	intakeSourceSvc      *service.IntakeSourceService
-	intakeWebhookHandler *api.IntegrationWebhookHandler
-	completionSvc        *service.CompletionService
-	completionHandler    *api.CompletionHandler
-	taskBriefSvc         *service.TaskBriefService
-	taskBriefHandler     *api.TaskBriefHandler
 	// Mission control: the two independent metric panels + global intake pause.
-	missionControlSvc     *service.MissionControlService
-	missionControlHandler *api.MissionControlHandler
 
 	// External credential management (encrypted token storage).
 	intgKeyring          *crypto.Keyring
 	extCredSvc           *service.ExternalCredentialService
 	extCredHandler       *api.ExternalCredentialHandler
-	credUsagePolicySvc   *service.CredentialUsagePolicyService
 	extSourceSvc         *service.ExternalSourceService
-	extSourceHandler     *api.ExternalSourceHandler
+	credUsagePolicySvc   *service.CredentialUsagePolicyService
 	gitRemoteCredSvc     *service.GitRemoteCredentialService
 	gitRemoteCredHandler *api.GitRemoteCredentialHandler
 
@@ -225,16 +211,11 @@ type Server struct {
 	botHandler               *api.BotHandler
 	botGroupHandler          *api.BotGroupHandler
 	repositoryHandler        *api.RepositoryHandler
-	issueChecklistHandler    *api.IssueChecklistHandler
-	issueCommentHandler      *api.IssueCommentHandler
-	issueTimelineHandler     *api.IssueTimelineHandler
-	kanbanHandler            *api.KanbanHandler
 	managedTaskHandler       *api.ManagedTaskHandler
-	epicExecHandler          *api.EpicExecutionHandler
-	workspaceHandler         *api.WorkspaceHandler
+	sessionHandler         *api.SessionHandler
 	tokenUsageHandler        *api.TokenUsageHandler
 	providerUsageHandler     *api.ProviderUsageHandler
-	workspaceMCPHandler      *api.WorkspaceMCPHandler
+	sessionMCPHandler      *api.SessionMCPHandler
 	localRunnerHandler       *api.LocalRunnerHandler
 	worktreeHandler          *api.WorktreeHandler
 	agentHandler             *api.AgentHandler
@@ -245,12 +226,12 @@ type Server struct {
 	fsHandler                *api.FSHandler
 	agentProxyHandler        *api.AgentProxyHandler
 	slashCommandHandler      *api.SlashCommandHandler
-	workspaceOpsHandler      *api.WorkspaceOpsHandler
+	sessionOpsHandler      *api.SessionOpsHandler
 	checkpointHandler        *api.CheckpointHandler
 	videoProjectHandler      *api.VideoProjectHandler
 	agentFileHandler         *api.AgentFileHandler
 	promptGenHandler         *api.PromptGenHandler
-	workspaceTaskHandler     *api.WorkspaceTaskHandler
+	sessionTaskHandler     *api.SessionTaskHandler
 	pinnedMessageHandler     *api.PinnedMessageHandler
 	quickActionHandler       *api.QuickActionHandler
 	queueHandler             *api.QueueHandler
@@ -282,8 +263,8 @@ type Server struct {
 	gitIdentityHandler       *api.GitIdentityHandler
 	serverSettingsSvc        *service.ServerSettingsService
 	adminSettingsHandler     *api.AdminSettingsHandler
-	workspaceShareSvc        *service.WorkspaceShareService
-	workspaceShareHandler    *api.WorkspaceShareHandler
+	workspaceShareSvc        *service.SessionShareService
+	sessionShareHandler    *api.SessionShareHandler
 	sharePublicHandler       *api.SharePublicHandler
 	licenseSvc               license.Gate
 	licenseHandler           *api.LicenseHandler
@@ -322,8 +303,6 @@ type Server struct {
 	askUserHandler    *api.AskUserHandler
 
 	labelSvc     *service.LabelService
-	labelHandler *api.LabelHandler
-	issueHandler *api.IssueHandler
 }
 
 // startApprovalEscalator runs the integration-approval timeout escalation loop.
@@ -587,15 +566,15 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.issueChecklistSvc = service.NewIssueChecklistService(s.queries)
 	s.issueCommentSvc = service.NewIssueCommentService(s.queries)
 	s.kanbanSvc = service.NewKanbanService(db, s.queries, s.issueActivitySvc, s.eventBus, s.notifyHub)
-	s.workspaceSvc = service.NewWorkspaceService(s.queries, db, &s.cfg.Workspace, s.cfg.DataDir, s.notifyHub, authz)
-	s.botSvc.SetWorkspaceService(s.workspaceSvc)
+	s.sessionSvc = service.NewSessionService(s.queries, db, &s.cfg.Workspace, s.cfg.DataDir, s.notifyHub, authz)
+	s.botSvc.SetWorkspaceService(s.sessionSvc)
 	s.botSvc.SetDataDir(s.cfg.DataDir)
 	s.localRunnerSvc = service.NewLocalRunnerService(s.queries, store.Wrap(db), s.notifyHub)
-	s.workspaceSvc.SetPermissionService(s.permService)
-	s.workspaceSvc.SetAskUserService(s.askUserService)
+	s.sessionSvc.SetPermissionService(s.permService)
+	s.sessionSvc.SetAskUserService(s.askUserService)
 	// Wire the event bus so archiving an incomplete Epic-child workspace emits a
 	// workspace_completed{success:false} the execution engine can act on.
-	s.workspaceSvc.SetEventBus(s.eventBus)
+	s.sessionSvc.SetEventBus(s.eventBus)
 	s.worktreeSvc = service.NewWorktreeService(s.queries, &s.cfg.Workspace)
 	s.agentMgr = service.NewAgentManager(s.queries, &s.cfg.Agent)
 	s.agentMgr.SetNotifyHub(s.notifyHub)
@@ -805,7 +784,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	mcpGen.SetRegistry(s.mcpRegistry)
 	s.agentProxy.SetMCPWriter(service.NewAgentProxyMCPWriter(mcpGen))
 	s.agentMgr.SetMCPWriter(mcpGen)
-	s.workspaceSvc.SetMCPGenerator(mcpGen)
+	s.sessionSvc.SetMCPGenerator(mcpGen)
 	mcpGen.SetLocalRunner(s.localRunnerSvc) // conditional local-runner tool-group injection (#526 子B)
 	// NN_CAP_* env for scene-declared capability modules (video-gen) projected
 	// into .mcp.json (video-creation plan §3; capability service built above).
@@ -839,10 +818,10 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// Cross-agent skill management console (issue #666, SkillsGate-style).
 	s.skillManager = service.NewSkillManager(db, cfg.DataDir, s.pluginInstaller)
 	s.skillsHandler = api.NewSkillsHandler(s.skillManager, authz)
-	// Plumb layer service + projector into WorkspaceService so the create path
+	// Plumb layer service + projector into SessionService so the create path
 	// can install the empty base layer + prefill any project-default scenes.
-	s.workspaceSvc.SetSceneLayerService(s.sceneLayerSvc)
-	s.workspaceSvc.SetSceneProjector(s.sceneProjector)
+	s.sessionSvc.SetSceneLayerService(s.sceneLayerSvc)
+	s.sessionSvc.SetSceneProjector(s.sceneProjector)
 	s.sceneProjector.SetLocalRunner(s.localRunnerSvc) // claude.md prompt-fragment injection (#526 子B)
 	// #526: when a desktop runner connects/disconnects, regenerate that
 	// workspace's .mcp.json so the local-runner tool group matches presence on
@@ -881,38 +860,24 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.repositoryHandler = api.NewRepositoryHandler(s.repositorySvc)
 	s.repositoryHandler.Authz = authz
 	s.repositoryHandler.DB = db
-	s.issueChecklistHandler = api.NewIssueChecklistHandler(s.issueChecklistSvc)
-	s.issueChecklistHandler.Authz = authz
-	s.issueCommentHandler = api.NewIssueCommentHandler(s.issueCommentSvc)
-	s.issueCommentHandler.Authz = authz
+	execEventSvc := service.NewExecEventService(db)
 	// Per-issue execution timeline recorder (spec §23.7). Shared across the floor
 	// gate, advance/abandon path, ask_user, and the timeline read endpoint below.
-	execEventSvc := service.NewExecEventService(db)
-	s.issueTimelineHandler = api.NewIssueTimelineHandler(s.issueCommentSvc, s.issueActivitySvc, execEventSvc)
-	s.issueTimelineHandler.Authz = authz
-	s.kanbanHandler = api.NewKanbanHandler(s.kanbanSvc, s.issueChecklistSvc)
 	// Issue deletion also tears down its workspace(s) with the same
 	// uncommitted-changes guard as DELETE /workspaces/:id.
-	s.kanbanHandler.WorkspaceSvc = s.workspaceSvc
-	s.kanbanHandler.AgentMgr = s.agentMgr
-	s.kanbanHandler.Proxy = s.agentProxy
-	s.kanbanHandler.Authz = authz
 
 	// Managed-task handler (定时任务): backs the create_managed_task MCP tool —
 	// provisions a recurring no-repo workspace + cron schedule over the existing
 	// kanban/workspace services.
-	s.managedTaskHandler = api.NewManagedTaskHandler(s.kanbanSvc, s.workspaceSvc, s.projectSvc, authz, s.queries, s.projectBlueprintSvc)
+	s.managedTaskHandler = api.NewManagedTaskHandler(s.kanbanSvc, s.sessionSvc, s.projectSvc, authz, s.queries, s.projectBlueprintSvc)
 
 	// Label service + handler (Task 10) and issue subresource handler (Task 12).
 	// LabelService takes the raw *sql.DB (it wraps once internally); the issue
 	// handler shares the kanban service for SetAssignees/SetLabels.
-	s.labelSvc = service.NewLabelService(db, authz)
-	s.labelHandler = api.NewLabelHandler(s.labelSvc, authz)
-	s.issueHandler = api.NewIssueHandler(s.kanbanSvc, authz)
-	s.workspaceHandler = api.NewWorkspaceHandler(s.workspaceSvc)
+	s.sessionHandler = api.NewSessionHandler(s.sessionSvc)
 	// Direct workspace creation auto-creates the backing issue in the
 	// selected project — a workspace is never issue-less.
-	s.workspaceHandler.Kanban = s.kanbanSvc
+	s.sessionHandler.Bots = s.botSvc
 	s.tokenUsageHandler = &api.TokenUsageHandler{
 		Svc:   service.NewTokenUsageService(s.queries),
 		Authz: authz,
@@ -923,15 +888,15 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 		Authz: authz,
 		DB:    db,
 	}
-	s.workspaceHandler.Proxy = s.agentProxy
-	s.workspaceHandler.AgentMgr = s.agentMgr
-	s.workspaceHandler.Q = s.queries
-	s.workspaceHandler.DB = db
-	s.workspaceHandler.Authz = authz
-	s.workspaceHandler.RepoSvc = s.repositorySvc
-	s.workspaceHandler.Perm = s.permService
-	s.workspaceMCPHandler = api.NewWorkspaceMCPHandler(
-		s.workspaceSvc,
+	s.sessionHandler.Proxy = s.agentProxy
+	s.sessionHandler.AgentMgr = s.agentMgr
+	s.sessionHandler.Q = s.queries
+	s.sessionHandler.DB = db
+	s.sessionHandler.Authz = authz
+	s.sessionHandler.RepoSvc = s.repositorySvc
+	s.sessionHandler.Perm = s.permService
+	s.sessionMCPHandler = api.NewSessionMCPHandler(
+		s.sessionSvc,
 		s.mcpRegistry, s.mcpDetector,
 		authz,
 	)
@@ -942,12 +907,12 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// between the two is non-breaking.
 	inboxRoot := filepath.Join(cfg.DataDir, "inbox")
 	inboxSvc := service.NewInboxService(inboxRoot, s.queries, s.eventBus)
-	s.teamHandler = &api.TeamHandler{Q: s.queries, WorkspaceSvc: s.workspaceSvc, EventBus: s.eventBus, InboxSvc: inboxSvc, Authz: authz}
+	s.teamHandler = &api.TeamHandler{Q: s.queries, WorkspaceSvc: s.sessionSvc, EventBus: s.eventBus, InboxSvc: inboxSvc, Authz: authz}
 	// Cross-workspace agent messaging (same-project scope). Delivery reuses
 	// the agent proxy's normal message path, so an inbound message queues,
 	// starts an idle workspace and shows up in its chat like any other.
-	s.workspaceMessageSvc = service.NewWorkspaceMessageService(s.queries, s.agentProxy)
-	s.workspaceMessageHandler = &api.WorkspaceMessageHandler{Svc: s.workspaceMessageSvc}
+	s.sessionMessageSvc = service.NewSessionMessageService(s.queries, s.agentProxy)
+	s.sessionMessageHandler = &api.SessionMessageHandler{Svc: s.sessionMessageSvc}
 
 	// Hourly MCP session-token maintenance. A workspace can live for weeks with
 	// idle 停留 gaps between activity; the fixed TTL alone would let its token
@@ -1006,7 +971,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 			}()
 			ctx := context.Background()
 			cutoff := time.Now().UTC().Add(-365 * 24 * time.Hour)
-			if err := s.queries.PruneWorkspaceTokenHourly(ctx, cutoff); err != nil {
+			if err := s.queries.PruneSessionSessionTokenHourly(ctx, cutoff); err != nil {
 				slog.Warn("token hourly prune failed", "err", err)
 			}
 			// Subscription-platform history keeps THREE months (vs a year for the
@@ -1020,10 +985,10 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 			if err := s.queries.PruneProviderRateLimitEvents(ctx, providerCutoff); err != nil {
 				slog.Warn("provider rate-limit events prune failed", "err", err)
 			}
-			if err := s.queries.PruneOrphanedAgentMessages(ctx); err != nil {
+			if err := s.queries.PruneOrphanedSessionMessages(ctx); err != nil {
 				slog.Warn("orphaned agent_messages prune failed", "err", err)
 			}
-			if err := s.queries.PruneOrphanedWorkspaceSchedules(ctx); err != nil {
+			if err := s.queries.PruneOrphanedSessionSessionSessionSchedules(ctx); err != nil {
 				slog.Warn("orphaned workspace_schedules prune failed", "err", err)
 			}
 			// IM-bot onboarding tokens are single-use and expire in 15 minutes, but
@@ -1085,8 +1050,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// (0 = off) and (b) per-project policies that delete completed / not-started
 	// workspaces idle past the project's retention window (projects.cleanup_enabled,
 	// OFF by default). Both delete the linked issue along with the workspace.
-	s.cleanupSvc = service.NewWorkspaceCleanupService(s.queries, db, s.workspaceSvc, s.kanbanSvc, s.serverSettingsSvc)
-	s.cleanupHandler = api.NewWorkspaceCleanupHandler(s.cleanupSvc, authz)
+	s.cleanupSvc = service.NewSessionCleanupService(s.queries, db, s.sessionSvc, s.serverSettingsSvc)
+	s.cleanupHandler = api.NewSessionCleanupHandler(s.cleanupSvc, authz)
 	// Per-project 底线 command: the single build/test command that must exit 0
 	// before an issue may complete. Empty by default (no floor).
 	s.projectFloorSvc = service.NewProjectFloorService(db, s.queries)
@@ -1094,61 +1059,20 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// Intake + Completion contract surface (design §6.9). The IM service is wired
 	// as the decision acceptor further below (it is constructed after this point);
 	// until then accept answers 501 rather than consuming the queue entry.
-	s.intakeSvc = service.NewIntakeService(db, s.queries)
-	s.intakeHandler = api.NewIntakeHandler(s.intakeSvc, authz)
-	s.intakeHandler.ProviderEnv = s.kanbanSvc
-	s.completionSvc = service.NewCompletionService(db, s.queries)
-	s.completionHandler = api.NewCompletionHandler(s.completionSvc, authz)
-	s.taskBriefSvc = service.NewTaskBriefService(s.queries, store.Wrap(db))
-	s.taskBriefHandler = api.NewTaskBriefHandler(s.taskBriefSvc, authz)
 	// Mission control reads across the Intake/Completion tables, so it is built
 	// after intakeSvc (it reuses its pause get/set) and owns no writes of its own.
-	s.missionControlSvc = service.NewMissionControlService(store.Wrap(db), s.queries, authz, s.intakeSvc)
-	s.missionControlHandler = &api.MissionControlHandler{Svc: s.missionControlSvc, DB: db}
-	// Delivery health (design §12): intake events/decisions are the durable half;
-	// this in-memory tracker carries the 401/400/duplicate signals that are
-	// deliberately not recorded as events. One instance is shared by the inbound
-	// adapters, the poller and the read paths.
-	deliveryHealth := service.NewDeliveryHealthTracker()
-	deliveryHealth.SetAlertHandler(func(a service.DeliveryAlert) {
-		var ownerType string
-		var ownerID int64
-		if p, err := s.queries.GetProject(context.Background(), a.ProjectID); err == nil {
-			ownerType, ownerID = p.OwnerType, p.OwnerID
-		}
-		name := ""
-		if row, err := s.queries.GetProjectExternalSource(context.Background(), a.BindingID); err == nil {
-			name = row.SourceKey
-		}
-		s.notifyHub.Broadcast(notify.Notification{
-			Topic:  notify.TopicIntakeHealth,
-			Action: "alert",
-			ID:     a.BindingID,
-			Extra: map[string]any{
-				"source_id":   a.BindingID,
-				"project_id":  a.ProjectID,
-				"name":        name,
-				"source_kind": a.Provider,
-				"provider":    a.Provider,
-				"reason_code": a.ReasonCode,
-				"message":     a.Message,
-			},
-			OwnerType: ownerType,
-			OwnerID:   ownerID,
-		})
-	})
+
 	// PATCH /api/issues/:id carries completion_profile_id; the kanban handler owns
 	// that route, so give it the completion service.
-	s.kanbanHandler.Completion = s.completionSvc
 	s.worktreeHandler = api.NewWorktreeHandler(s.worktreeSvc)
-	s.agentHandler = api.NewAgentHandler(s.agentMgr, s.workspaceSvc)
+	s.agentHandler = api.NewAgentHandler(s.agentMgr, s.sessionSvc)
 	s.agentHandler.Authz = authz
 	s.agentHandler.BotSvc = s.botSvc
 	// Route review comments through the agentproxy chat session (not the PTY
 	// AgentManager, which is idle during proxy-based chat) so "send to agent"
 	// works while reviewing in focus mode.
 	s.reviewSvc.SetAgentProxy(service.NewProxyShim(s.agentProxy))
-	s.reviewHandler = api.NewReviewHandler(s.reviewSvc, s.workspaceSvc)
+	s.reviewHandler = api.NewReviewHandler(s.reviewSvc, s.sessionSvc)
 	s.reviewHandler.Authz = authz
 	s.gitOpsHandler = api.NewGitOpsHandler(s.gitOpsSvc)
 	s.gitOpsHandler.Authz = authz
@@ -1157,7 +1081,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// Local-directory browser for the knowledge-base folder picker —
 	// personal edition only (server runs on the user's own machine).
 	s.fsHandler = api.NewFSHandler(!s.cfg.Auth.Enabled)
-	s.agentProxyHandler = api.NewAgentProxyHandler(s.agentProxy, s.workspaceSvc)
+	s.agentProxyHandler = api.NewAgentProxyHandler(s.agentProxy, s.sessionSvc)
 	s.agentProxyHandler.Authz = authz
 	s.agentProxyHandler.BotSvc = s.botSvc
 	s.quickActionHandler = api.NewQuickActionHandler(s.quickActionSvc)
@@ -1171,46 +1095,45 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.checkpointSvc = service.NewCheckpointService(store.Wrap(db), s.queries)
 
 	// Workspace operations service and handler
-	workspaceOpsSvc := service.NewWorkspaceOpsService(s.queries, s.workspaceSvc, s.kanbanSvc, s.eventBus)
-	workspaceOpsSvc.SetExecEventService(execEventSvc)
-	workspaceOpsSvc.SetCheckpointService(s.checkpointSvc)
-	workspaceOpsSvc.SetGitIdentityService(s.gitIdentitySvc)
+	sessionOpsSvc := service.NewSessionOpsService(s.queries, s.sessionSvc, s.kanbanSvc, s.eventBus)
+	sessionOpsSvc.SetExecEventService(execEventSvc)
+	sessionOpsSvc.SetCheckpointService(s.checkpointSvc)
+	sessionOpsSvc.SetGitIdentityService(s.gitIdentitySvc)
 	// Completed workspaces addressed by a peer agent are restarted in place
 	// (same workspace finishes its own work) rather than rejected.
-	s.workspaceMessageSvc.SetReopener(workspaceOpsSvc)
-	s.workspaceOpsHandler = api.NewWorkspaceOpsHandler(workspaceOpsSvc, s.workspaceSvc)
-	s.workspaceOpsHandler.Authz = authz
+	s.sessionMessageSvc.SetReopener(sessionOpsSvc)
+	s.sessionOpsHandler = api.NewSessionOpsHandler(sessionOpsSvc, s.sessionSvc)
+	s.sessionOpsHandler.Authz = authz
 
 	// Executable Epic execution engine (E4, mode A, event-driven). Subscribes
 	// to workspace_completed events to advance waves. WorkspaceCreator is the
-	// real WorkspaceService.
-	s.epicExecSvc = service.NewEpicExecutionService(db, s.queries, s.kanbanSvc, s.workspaceSvc, s.eventBus)
+	// real SessionService.
+	s.epicExecSvc = service.NewEpicExecutionService(db, s.queries, s.kanbanSvc, s.sessionSvc, s.eventBus)
 	// Wire the agent proxy so each dispatched child workspace is kicked off with
 	// the child issue's title + description (agent starts working autonomously).
 	s.epicExecSvc.SetAgentProxy(service.NewProxyShim(s.agentProxy))
 	// Wire the completer so an Epic-managed workspace whose agent finishes
 	// (terminal autohost done) is auto-marked done and the epic advances.
-	s.epicExecSvc.SetCompleter(workspaceOpsSvc)
+	s.epicExecSvc.SetCompleter(sessionOpsSvc)
 	// Wire the merger so a completed CHILD workspace's worktree(s) are committed
 	// and merged into the epic feature branch (epic/<id>) before the child is
 	// marked done, so later waves build on the integrated result.
-	s.epicExecSvc.SetMerger(workspaceOpsSvc)
+	s.epicExecSvc.SetMerger(sessionOpsSvc)
 	// Wire the review confirmer (spec §22.7/§23.1): an epic's review finishing asks the
 	// user for one confirmation (产出 vs goal_condition 对账) before finalizing; only
 	// the epic is gated — children silently complete and roll up to this review.
 	s.epicExecSvc.SetReviewConfirmer(&epicReviewConfirmer{askUser: s.askUserService})
 	// Auto-link any newly created workspace by its issue type (Epic -> orchestration
 	// workspace; child -> kicked off). Triggered for both manual and automatic
-	// creation since both go through WorkspaceService.Create.
-	s.workspaceSvc.SetWorkspaceCreatedHook(s.epicExecSvc.OnWorkspaceCreated)
+	// creation since both go through SessionService.Create.
+	s.sessionSvc.SetWorkspaceCreatedHook(s.epicExecSvc.OnWorkspaceCreated)
 	// Epic 统一分支收口 (spec 2026-09-28 §2b): creations for epic-managed issues
 	// (the epic itself or a child of one) delegate to the engine's
 	// createWorkspaceForIssue so branches are always derived from epic/<id>
 	// (client-selected branches ignored) and the scenario-b cascade (child
 	// creation brings up the parent control workspace) runs. Both HTTP create
 	// paths — POST /workspaces and POST /issues/{id}/workspace — converge on
-	// WorkspaceService.Create, where the interception lives.
-	s.workspaceSvc.SetEpicCreateDelegate(s.epicExecSvc.EpicCreateDelegate())
+	// SessionService.Create, where the interception lives.
 	// Wire the goal_condition suggester so ensureWorkspace can infer a goal for a
 	// brand-new standalone workspace (advance_issue into an `instruct` column),
 	// reusing the haiku suggest chain the AI-suggest endpoint uses.
@@ -1250,7 +1173,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	seedCtx := context.Background()
 	_ = s.serverSettingsSvc.SeedIfAbsent(seedCtx, service.KeyOrchBudgetUSD, strconv.Itoa(defBudget))
 	_ = s.serverSettingsSvc.SeedIfAbsent(seedCtx, service.KeyOrchMaxConcurrent, strconv.Itoa(s.cfg.Orchestration.MaxConcurrentWorkspaces))
-	_ = s.serverSettingsSvc.SeedIfAbsent(seedCtx, service.KeyOrchMaxBatch, strconv.Itoa(s.cfg.Orchestration.MaxBatchIssues))
 	_ = s.serverSettingsSvc.SeedIfAbsent(seedCtx, service.KeyOrchWarnPct, strconv.Itoa(defWarnPct))
 	orchGuard.SetSettings(orchSettings)
 	orchGuard.SetStarter(s.epicExecSvc)
@@ -1260,11 +1182,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// forever. The sweep re-checks every owner on an interval.
 	orchGuard.StartQueueSweeper(context.Background(), service.DefaultQueueSweepInterval)
 	s.epicExecSvc.SetGuard(orchGuard)
-	s.kanbanSvc.SetMaxBatchIssues(s.cfg.Orchestration.MaxBatchIssues)
-	s.kanbanSvc.SetOrchestrationSettings(orchSettings)
 	s.epicExecSvc.Start()
-	s.epicExecHandler = api.NewEpicExecutionHandler(s.epicExecSvc, s.kanbanSvc)
-	s.epicExecHandler.Authz = authz
 	// Autohost 安全网: checkpoint timeline / diff / revert handler (REST + MCP).
 	s.checkpointHandler = api.NewCheckpointHandler(s.checkpointSvc, s.kanbanSvc, s.queries)
 	s.checkpointHandler.Authz = authz
@@ -1272,13 +1190,11 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// Dispatch reuses the epic engine's RequestChanges service path, so the
 	// engine must already be wired (it is, above).
 	videoProjectSvc := service.NewVideoProjectService(s.queries, s.cfg.DataDir)
-	videoProjectSvc.SetChangeDispatcher(s.epicExecSvc)
 	s.videoProjectHandler = api.NewVideoProjectHandler(videoProjectSvc)
 	s.videoProjectHandler.Authz = authz
 	// 建 issue 即起编排 (spec §13 stage 8): the creator path (CreateIssue) auto-starts
 	// orchestration when a card lands directly in an `instruct` column. epicExecSvc is
 	// fully wired by here (Start() called above).
-	s.kanbanHandler.Orchestrator = s.epicExecSvc
 
 	// Slash command service and handler
 	slashCommandSvc := service.NewSlashCommandService(&s.cfg.Agent)
@@ -1348,7 +1264,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.agentRegistryHandler = api.NewAgentRegistryHandler(s.agentRegistry)
 
 	// Workspace task handler
-	s.workspaceTaskHandler = &api.WorkspaceTaskHandler{
+	s.sessionTaskHandler = &api.SessionTaskHandler{
 		Q:     s.queries,
 		Proxy: s.agentProxy,
 	}
@@ -1430,7 +1346,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	}
 
 	// Attachment handler
-	s.attachmentHandler = api.NewAttachmentHandler(s.queries, s.workspaceSvc)
+	s.attachmentHandler = api.NewAttachmentHandler(s.queries, s.sessionSvc)
 	s.attachmentHandler.Authz = authz
 	s.attachmentHandler.SetImageOpts(cfg.ImageOptimization.Enabled, imageopt.Options{
 		TriggerLongEdgePx: cfg.ImageOptimization.TriggerLongEdgePx,
@@ -1463,9 +1379,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 		   AND name IN ('build-test-pass', 'test-coverage')`); err != nil {
 		slog.Warn("mark code-class floor specs failed", "error", err)
 	}
-	s.workspaceSvc.SetHarnessService(s.harnessSvc)
-	s.workspaceSvc.SetRepositoryService(s.repositorySvc)
-	s.workspaceSvc.SetAgentProxy(s.agentProxy)
+	s.sessionSvc.SetHarnessService(s.harnessSvc)
+	s.sessionSvc.SetRepositoryService(s.repositorySvc)
+	s.sessionSvc.SetAgentProxy(s.agentProxy)
 
 	// GateSpecExecutor adapter: wraps harness.CheckRunner so the column-native
 	// gates (exit gate / floor gate) can call the existing spec infrastructure.
@@ -1479,8 +1395,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// auto floor-gate failures escalate to attention instead of self-fixing, which
 	// is still deadlock-free (§22.3). RecoverFloorGates收口 any gate left mid-flight
 	// by a crash before serving begins.
-	workspaceOpsSvc.SetFloorGateDeps(db, gateExec, nil, 0)
-	workspaceOpsSvc.RecoverFloorGates(context.Background())
+	sessionOpsSvc.SetFloorGateDeps(db, gateExec, nil, 0)
+	sessionOpsSvc.RecoverFloorGates(context.Background())
 
 	// RunService: the column-move main road (spec §4.2). Event bus is the
 	// project's hub so board moves emit via SSE for the SPA.
@@ -1495,7 +1411,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	runSvc.WithInstructDispatcher(s.epicExecSvc)
 	// Wire the column-native exit gate: leaving a column that binds if_routed gate
 	// specs runs them against the issue's workspace (issue-bound, reuses floor_gate).
-	runSvc.WithExitGateDispatcher(workspaceOpsSvc)
+	runSvc.WithExitGateDispatcher(sessionOpsSvc)
 	// Wire the issue-activity recorder so every cross-column move (human drag or
 	// AI advance_issue / abandon_issue) lands a "moved" entry on the issue timeline.
 	runSvc.WithActivityService(s.issueActivitySvc)
@@ -1508,7 +1424,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// or trigger a single run from project settings. Wired here so the board's
 	// run-aware MoveIssue (set just above) is in place. Repo-less projects are
 	// skipped (memory_orchestrator.go).
-	s.memoryMaintBoard = service.NewMemoryMaintBoard(s.kanbanSvc, s.workspaceSvc, s.queries, s.epicExecSvc)
+	s.memoryMaintBoard = service.NewMemoryMaintBoard(s.kanbanSvc, s.sessionSvc, s.queries, s.epicExecSvc)
 	s.memorySvc.StartMemoryMaintenanceScheduler(context.Background(), s.memoryMaintBoard)
 	s.memoryHandler.WithMaintBoard(s.memoryMaintBoard) // enables the manual "run once" trigger
 
@@ -1520,7 +1436,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 		Proxy:        s.agentProxy,
 		Q:            s.queries,
 		DB:           db,
-		WorkspaceSvc: s.workspaceSvc,
+		WorkspaceSvc: s.sessionSvc,
 		MCPWriter:    s.mcpGenerator,
 		Authz:        authz,
 	}
@@ -1553,8 +1469,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// 工作空间分享（团队版 feature；个人版被 NopGate 关死）。unlock cookie 的
 	// HMAC 密钥从 authSecret 派生（server 级已有随机源，无需另存）。
 	secret := sha256.Sum256([]byte("niuniu-share-unlock:" + authSecret))
-	s.workspaceShareSvc = service.NewWorkspaceShareService(s.queries, s.serverSettingsSvc, secret[:])
-	s.workspaceShareHandler = api.NewWorkspaceShareHandler(s.workspaceShareSvc, authz)
+	s.workspaceShareSvc = service.NewSessionShareService(s.queries, s.serverSettingsSvc, secret[:])
+	s.sessionShareHandler = api.NewSessionShareHandler(s.workspaceShareSvc, authz)
 	s.sharePublicHandler = api.NewSharePublicHandler(s.workspaceShareSvc, s.queries, s.agentProxy, s.agentProxy.GetHub())
 
 	// Events handler (eventBus already initialized above)
@@ -1590,17 +1506,17 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// MUST be called before any agent session starts (i.e., before srv.Serve
 	// or RecoverReviewTimers). The resolver is read without lock from session
 	// goroutines; see agentproxy.AgentProxy.SetWorkspaceAlertResolver doc.
-	s.agentProxy.SetWorkspaceAlertResolver(s.workspaceSvc)
+	s.agentProxy.SetWorkspaceAlertResolver(s.sessionSvc)
 
 	// Queue handler — broadcast via SessionHub so events reach frontend /ws/sse
 	hub := s.agentProxy.GetHub()
 	s.queueHandler = api.NewQueueHandler(s.queries, db, s.notifyHub, func(workspaceID int64, eventType, content string) {
 		hub.Broadcast(workspaceID, event.NewOutputEvent(eventType, content, "", "system", workspaceID))
-	}, s.workspaceSvc)
+	}, s.sessionSvc)
 	s.queueHandler.Authz = authz
 
 	// Schedule handler and scheduler service
-	s.scheduleHandler = api.NewScheduleHandler(s.queries, s.workspaceSvc)
+	s.scheduleHandler = api.NewScheduleHandler(s.queries, s.sessionSvc)
 	s.scheduleHandler.Authz = authz
 	s.scheduleHandler.SetDB(db)
 	s.scheduler = scheduler.New(s.queries, s.agentProxy)
@@ -1649,19 +1565,19 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 		if userMsgId == "" {
 			return
 		}
-		msg, err := s.queries.GetAgentMessage(ctx, userMsgId)
+		msg, err := s.queries.GetSessionMessage(ctx, userMsgId)
 		if err != nil {
 			slog.Error("rollback: get user message", "error", err, "workspaceID", workspaceID)
 			return
 		}
 		// Idempotent check
-		retryCount, err := s.queries.HasRetryItem(ctx, workspaceID)
+		retryCount, err := s.queries.SessionHasRetryItem(ctx, workspaceID)
 		if err == nil && retryCount > 0 {
 			return
 		}
-		minPos, _ := s.queries.GetMinQueuePosition(ctx, workspaceID)
-		_, err = s.queries.CreateQueueItem(ctx, store.CreateQueueItemParams{
-			WorkspaceID: workspaceID,
+		minPos, _ := s.queries.GetMinSessionQueuePosition(ctx, workspaceID)
+		_, err = s.queries.CreateSessionSessionQueueItem(ctx, store.CreateSessionSessionQueueItemParams{
+			SessionID:   workspaceID,
 			Content:     msg.Content,
 			Position:    minPos - 1000,
 			Source:      "retry",
@@ -1710,7 +1626,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// (reusing their git/worktree/dir cleanup) and OrgService (member removal).
 	s.adminUserSvc = service.NewAdminUserService(
 		s.queries, db, s.cfg.DataDir,
-		s.projectSvc, s.workspaceSvc, s.repositorySvc, s.orgSvc, authz)
+		s.projectSvc, s.sessionSvc, s.repositorySvc, s.orgSvc, authz)
 	s.adminUserSvc.SetAgentManager(s.agentMgr)      // stop the user's PTY sessions on purge
 	s.adminUserSvc.SetNotifyHub(s.notifyHub)        // close WS notify streams on purge
 	s.adminUserSvc.SetSSEHub(s.agentProxy.GetHub()) // close SSE streams on purge
@@ -1768,8 +1684,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// through the external-proxy service. Browse() on the service still
 	// exists but is no longer routed — adapters were removed when the
 	// proxy architecture replaced them.
+
 	s.extSourceSvc = service.NewExternalSourceService(s.queries, db, s.extCredSvc, intgRegistry, authz, s.credUsagePolicySvc)
-	s.extSourceHandler = api.NewExternalSourceHandler(s.extSourceSvc, authz)
 
 	// Per-user git remote credentials (v5 Phase 2): SSH keys materialize for
 	// PTY GIT_SSH_COMMAND injection; token kind authenticates server-side
@@ -1969,7 +1885,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// write permission-button decisions back through PermissionService. The
 	// dispatch service reuses the shared kanban/workspace services and its own
 	// classifier instance.
-	imbotDispatch := service.NewDispatchService(s.kanbanSvc, s.workspaceSvc, s.queries, service.NewPlanRouter())
 	s.imbotSvc.SetInbound(s.agentProxy, s.permService)
 	// The calibration queue's accept path reuses the IM executor, so a pending
 	// decision creates (or resumes) the same task an automatic accept would.
@@ -1977,43 +1892,20 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// GitHub Source adapter (Epic #755 / design §6.10): poll bound repos,
 	// normalize events, and run them through the same Intake pipeline. Polling is
 	// outbound only, so the personal edition needs no public webhook endpoint.
-	s.githubSourceSvc = service.NewGithubSourceService(db, s.queries, s.extCredSvc)
-	s.githubSourceSvc.SetInbound(imbotDispatch, s.agentProxy)
-	s.intakeHandler.Github = s.githubSourceSvc
 	// Outbound half: a finished turn in a workspace bound to a PR/issue thread
 	// is posted back as a comment. Guarded by the owner's github write grant and
 	// idempotent per turn (see github_reply.go).
-	s.githubReplySvc = service.NewGithubReplyDispatcher(s.eventBus, s.githubSourceSvc)
-	s.githubReplySvc.Start()
-	if cfg.Intake.GitHubPollCron != "" {
-		s.scheduler.RegisterGitHubPoll(cfg.Intake.GitHubPollCron, s.githubSourceSvc.RunOnce)
-	}
 	// Email Source, IMAP transport (design §6.2): the personal edition polls a
 	// bound mailbox read-only (BODY.PEEK[], never \Seen, never delete). Its
 	// cursor is UIDVALIDITY + UID, so the poller resumes where it stopped.
-	s.emailSourceSvc = service.NewEmailSourceService(db, s.queries, s.extCredSvc)
-	s.emailSourceSvc.SetInbound(imbotDispatch, s.agentProxy)
-	s.emailSourceSvc.SetDeliveryHealth(deliveryHealth)
-	if cfg.Intake.EmailPollCron != "" {
-		s.scheduler.RegisterEmailPoll(cfg.Intake.EmailPollCron, s.emailSourceSvc.RunOnce)
-	}
 	// Team-edition inbound Sources (design §6.10): GitHub webhook plus the
 	// email/generic webhook adapters. They normalize to the same Trigger shape
 	// and run through the same Intake pipeline as polling, so dedupe, actor
 	// scope, the daily cap and audit are identical.
-	s.webhookSourceSvc = service.NewWebhookSourceService(db, s.queries, s.extCredSvc)
-	s.webhookSourceSvc.SetInbound(imbotDispatch, s.agentProxy)
-	s.webhookSourceSvc.SetDeliveryHealth(deliveryHealth)
-	s.intakeWebhookHandler = api.NewIntegrationWebhookHandler(s.webhookSourceSvc)
 	// Binding management (design §10.1): ci/email/webhook share one service.
 	// PollNow reuses the IMAP poller wired just above; without it the poll
 	// endpoint reports "poller not wired" instead of pretending to poll.
-	s.intakeSourceSvc = service.NewIntakeSourceService(db, s.queries, s.extCredSvc, authz, s.credUsagePolicySvc)
-	s.intakeSourceSvc.SetEmailPoller(s.emailSourceSvc)
-	s.intakeSourceSvc.SetDeliveryHealth(deliveryHealth)
-	s.intakeHandler.Sources = s.intakeSourceSvc
 	// Mission control renders the per-binding delivery health group.
-	s.missionControlSvc.SetIntakeSources(s.intakeSourceSvc)
 	// Let a user answer an agent's ask_user question by tapping an option button in
 	// the chat (the outbound question card carries option buttons).
 	s.imbotSvc.SetAskUserDecider(s.askUserService)
@@ -2111,9 +2003,6 @@ func (s *Server) Shutdown() {
 	}
 	if s.imbotDispatcher != nil {
 		s.imbotDispatcher.Stop()
-	}
-	if s.githubReplySvc != nil {
-		s.githubReplySvc.Stop()
 	}
 	if s.imbotConnMgr != nil {
 		s.imbotConnMgr.Stop()

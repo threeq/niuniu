@@ -85,13 +85,13 @@ var ErrNoRepository = errors.New("project has no repository")
 // Workspace and Epic-execution services plus a few read queries.
 type memoryMaintBoard struct {
 	kanban *KanbanService
-	ws     *WorkspaceService
+	ws     *SessionService
 	q      *store.Queries
 	epic   *EpicExecutionService
 }
 
 // NewMemoryMaintBoard builds the production MaintBoard.
-func NewMemoryMaintBoard(kanban *KanbanService, ws *WorkspaceService, q *store.Queries, epic *EpicExecutionService) MaintBoard {
+func NewMemoryMaintBoard(kanban *KanbanService, ws *SessionService, q *store.Queries, epic *EpicExecutionService) MaintBoard {
 	return &memoryMaintBoard{kanban: kanban, ws: ws, q: q, epic: epic}
 }
 
@@ -124,12 +124,12 @@ func (b *memoryMaintBoard) HasRepository(ctx context.Context, projectID int64) (
 }
 
 func (b *memoryMaintBoard) WorkspaceProgress(ctx context.Context, workspaceID int64) (bool, float64, int64, int64, error) {
-	w, err := b.q.GetWorkspace(ctx, workspaceID)
+	w, err := b.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		return false, 0, 0, 0, err
 	}
-	running := w.SessionStatus.Valid && w.SessionStatus.String == "running"
-	sum, err := b.q.GetWorkspaceCostSummary(ctx, workspaceID)
+	running := w.AgentRuntimeStatus.Valid && w.AgentRuntimeStatus.String == "running"
+	sum, err := b.q.GetSessionCostSummary(ctx, workspaceID)
 	if err != nil {
 		return running, 0, 0, 0, err
 	}

@@ -15,20 +15,20 @@ import (
 // what sceneenv decodes. If the Projection JSON shape ever drifts from
 // sceneenv's decoder, this test fails.
 type fakeSceneEnvQuerier struct {
-	env  []store.WorkspaceEnv
-	proj store.WorkspaceSceneProjection
+	env  []store.SessionEnv
+	proj store.SessionSceneProjection
 }
 
-func (f fakeSceneEnvQuerier) ListWorkspaceEnv(context.Context, int64) ([]store.WorkspaceEnv, error) {
+func (f fakeSceneEnvQuerier) ListSessionEnv(context.Context, int64) ([]store.SessionEnv, error) {
 	return f.env, nil
 }
 
-func (f fakeSceneEnvQuerier) GetProjection(context.Context, int64) (store.WorkspaceSceneProjection, error) {
+func (f fakeSceneEnvQuerier) SessionGetProjection(context.Context, int64) (store.SessionSceneProjection, error) {
 	return f.proj, nil
 }
 
-func (fakeSceneEnvQuerier) GetWorkspace(context.Context, int64) (store.Workspace, error) {
-	return store.Workspace{}, nil
+func (fakeSceneEnvQuerier) GetSession(context.Context, int64) (store.Session, error) {
+	return store.Session{}, nil
 }
 
 func (fakeSceneEnvQuerier) ListEnvAccountsForOwners(_ context.Context, _ store.ListEnvAccountsForOwnersParams) ([]store.EnvAccount, error) {
@@ -43,11 +43,11 @@ func (fakeSceneEnvQuerier) GetEnvProvider(context.Context, int64) (store.EnvProv
 	return store.EnvProvider{}, sql.ErrNoRows
 }
 
-func (fakeSceneEnvQuerier) GetWorkspaceCliType(context.Context, int64) (string, error) {
+func (fakeSceneEnvQuerier) GetSessionCliType(context.Context, int64) (string, error) {
 	return "claude", nil
 }
 
-func (fakeSceneEnvQuerier) GetWorkspaceEnvProviderID(context.Context, int64) (int64, error) {
+func (fakeSceneEnvQuerier) GetSessionEnvProviderID(context.Context, int64) (int64, error) {
 	return 0, nil
 }
 
@@ -82,8 +82,8 @@ func TestSceneEnvResolve_DecodesRealProjectionJSON(t *testing.T) {
 	}
 
 	q := fakeSceneEnvQuerier{
-		env:  []store.WorkspaceEnv{{WorkspaceID: 1, Key: "NIUNIU_PERMISSION_MODE", Value: "autohost"}},
-		proj: store.WorkspaceSceneProjection{ProjectedDefinition: string(body)},
+		env:  []store.SessionEnv{{SessionID: 1, Key: "NIUNIU_PERMISSION_MODE", Value: "autohost"}},
+		proj: store.SessionSceneProjection{ProjectedDefinition: string(body)},
 	}
 
 	rows, err := sceneenv.Resolve(context.Background(), q, 1)
@@ -120,8 +120,8 @@ func TestSceneEnvIntegration_AttachThenResolve(t *testing.T) {
 	q := store.New(db)
 
 	// An explicit workspace var the scene also tries to set — must win.
-	if err := q.SetWorkspaceEnv(ctx, store.SetWorkspaceEnvParams{
-		WorkspaceID: ws.ID,
+	if err := q.SetSessionEnv(ctx, store.SetSessionEnvParams{
+		SessionID: ws.ID,
 		Key:         "ANTHROPIC_AUTH_TOKEN",
 		Value:       "user-token",
 	}); err != nil {

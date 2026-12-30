@@ -71,23 +71,23 @@ func TestDataSourceEncryptRoundtrip(t *testing.T) {
 }
 
 // newWorkspaceInProject builds a project-bound session workspace so
-// GetProjectIDForWorkspace resolves, returning the workspace row and project.
-func newWorkspaceInProject(t *testing.T, env *niutest.IsolationEnv, uid int64, name string) (store.Workspace, store.Project) {
+// GetSessionProjectIDValue resolves, returning the workspace row and project.
+func newWorkspaceInProject(t *testing.T, env *niutest.IsolationEnv, uid int64, name string) (store.Session, store.Project) {
 	t.Helper()
 	ctx := context.Background()
 	proj := env.NewProject(t, uid, name+"-proj")
-	ws, err := env.Queries().CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+	ws, err := env.Queries().CreateSession(ctx, store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
-		Name:      name,
+		Title:      name,
 		Path:      "/tmp/" + name,
-		Status:    "created",
+		Status: "queued",
 		OwnerType: "user",
 		OwnerID:   uid,
 		CreatedBy: sql.NullInt64{Int64: uid, Valid: true},
 		CliType:   "claude",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace(%s): %v", name, err)
+		t.Fatalf("CreateSession(%s): %v", name, err)
 	}
 	return ws, proj
 }
@@ -348,14 +348,18 @@ func TestCreateForWorkspaceNoProject(t *testing.T) {
 	ctx := context.Background()
 	uid := env.UserA
 
-	// A workspace with no issue -> no project linkage.
-	ws, err := env.Queries().CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "loose", Path: "/tmp/loose", Status: "created",
+	// A bot-owned session with no project -> no project linkage.
+	res, berr := env.DB.ExecContext(ctx, `INSERT INTO bots (name, owner_type, owner_id) VALUES ('loose-bot', 'user', ?)`, uid)
+	if berr != nil {
+		t.Fatalf("insert bot: %v", berr)
+	}
+	botID, _ := res.LastInsertId()
+	ws, err := env.Queries().CreateSession(ctx, store.CreateSessionParams{
+		Title: "loose", Path: "/tmp/loose", Status: "queued",
 		OwnerType: "user", OwnerID: uid,
-		CreatedBy: sql.NullInt64{Int64: uid, Valid: true}, CliType: "claude",
-	})
+		CreatedBy: sql.NullInt64{Int64: uid, Valid: true}, CliType: "claude", BotID: sql.NullInt64{Int64: botID, Valid: true}, })
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	_, err = svc.CreateForWorkspace(ctx, ws, uid, service.CreateDataSourceInput{
 		Name: "x", Kind: "http", Config: map[string]any{"host": "h"},

@@ -145,7 +145,7 @@ func (pi *PluginInstaller) ApplyForCLI(ctx context.Context, cliType, configDir s
 // already on disk (via IsInstalled) and marks the rest as Pending — without
 // invoking `claude plugin install`. Used by the manual InstallPlugins path to
 // rebuild the full per-plugin picture (unchanged rows keep their status) and
-// by GetProjection's reconcile to converge a stale cache against disk.
+// by SessionGetProjection's reconcile to converge a stale cache against disk.
 func (pi *PluginInstaller) Plan(ctx context.Context, configDir string, plugins []PluginDecl) []PluginInstallResult {
 	return pi.PlanForCLI(ctx, "claude", configDir, plugins)
 }

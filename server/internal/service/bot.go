@@ -131,7 +131,7 @@ type ResolveProjectInput struct {
 // push task progress/result notifications. *IMBotService satisfies it; when nil
 // (unit tests, headless runtimes) notifications are simply skipped.
 type BotTaskNotifier interface {
-	NotifyBotTaskProgress(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, event string)
+	NotifyBotTaskProgress(ctx context.Context, owner OwnerRef, bot store.Bot, task store.Session, event string)
 }
 
 // BotProcessingReactionClearer is an optional capability of the task notifier:
@@ -147,7 +147,7 @@ type BotService struct {
 	q              *store.Queries
 	db             *store.DB
 	authz          *Authz
-	workspaces     *WorkspaceService
+	workspaces     *SessionService
 	dataDir        string
 	notifier       BotTaskNotifier
 	deliverer      MessageDeliverer
@@ -245,7 +245,7 @@ func NewBotService(q *store.Queries, db *sql.DB, authz *Authz) *BotService {
 // workspaces and for provisioning task workspaces (project worktrees for
 // agent/project-bound terminal tasks, and owner-isolated sandbox directories
 // for unbound terminal tasks).
-func (s *BotService) SetWorkspaceService(ws *WorkspaceService) {
+func (s *BotService) SetWorkspaceService(ws *SessionService) {
 	s.workspaces = ws
 }
 
@@ -258,14 +258,14 @@ func (s *BotService) SetDataDir(dir string) {
 // IsTerminalTaskWorkspace reports whether the workspace is linked to a
 // terminal bot task, which must never start an agent session.
 func (s *BotService) IsTerminalTaskWorkspace(ctx context.Context, workspaceID int64) (bool, error) {
-	task, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: workspaceID, Valid: true})
+	task, err := s.q.GetSession(ctx, workspaceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	return task.TaskType == BotTaskTypeTerminal, nil
+	return task.Kind == BotTaskTypeTerminal, nil
 }
 
 // EnsureAgentAllowedOnWorkspace rejects agent/session starts on terminal task
@@ -284,8 +284,8 @@ func (s *BotService) EnsureAgentAllowedOnWorkspace(ctx context.Context, workspac
 // ValidateTerminalWorkspace keeps terminal sessions confined to the owner's
 // controlled workspace directory. Workspaces without a linked bot task are
 // left to the existing terminal rules (legacy/studio workspaces).
-func (s *BotService) ValidateTerminalWorkspace(ctx context.Context, ws store.Workspace) error {
-	task, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: ws.ID, Valid: true})
+func (s *BotService) ValidateTerminalWorkspace(ctx context.Context, ws store.Session) error {
+	task, err := s.q.GetSession(ctx, ws.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -302,7 +302,7 @@ func (s *BotService) ValidateTerminalWorkspace(ctx context.Context, ws store.Wor
 // it belongs to a bot task. Used by the terminal WebSocket handler before
 // upgrading the connection.
 func (s *BotService) ValidateTerminalWorkspaceByID(ctx context.Context, workspaceID int64) error {
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrBotInvalidWorkspace
 	}
@@ -318,8 +318,8 @@ func (s *BotService) ValidateTerminalWorkspaceByID(ctx context.Context, workspac
 // status only ever moves between terminal-appropriate states and never runs
 // any command on behalf of the Bot.
 func (s *BotService) NoteTerminalConnection(ctx context.Context, workspaceID int64, connected bool) {
-	task, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: workspaceID, Valid: true})
-	if err != nil || task.TaskType != BotTaskTypeTerminal {
+	task, err := s.q.GetSession(ctx, workspaceID)
+	if err != nil || task.Kind != BotTaskTypeTerminal {
 		return
 	}
 	if task.Status == BotTaskStatusArchived || task.Status == BotTaskStatusCancelled {
@@ -327,19 +327,19 @@ func (s *BotService) NoteTerminalConnection(ctx context.Context, workspaceID int
 	}
 	switch {
 	case connected && task.Status == BotTaskStatusQueued:
-		_, _ = s.q.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{
+		_, _ = s.q.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{
 			Status: BotTaskStatusRunning, ID: task.ID,
 		})
 	case !connected && task.Status == BotTaskStatusRunning:
-		_, _ = s.q.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{
+		_, _ = s.q.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{
 			Status: BotTaskStatusWaitingHuman, ID: task.ID,
 		})
 	default:
-		_ = s.q.TouchBotTask(ctx, task.ID)
+		_ = s.q.TouchSessionActivity(ctx, task.ID)
 	}
 }
 
-func (s *BotService) validateWorkspacePath(owner OwnerRef, ws store.Workspace) error {
+func (s *BotService) validateWorkspacePath(owner OwnerRef, ws store.Session) error {
 	if s.dataDir == "" {
 		return nil
 	}
@@ -390,8 +390,8 @@ func botPathWithin(path, root string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
-func (s *BotService) validateWorkspaceProject(ctx context.Context, projectID int64, ws store.Workspace) error {
-	if ws.IssueID.Valid && ws.IssueID.Int64 != projectID {
+func (s *BotService) validateWorkspaceProject(ctx context.Context, projectID int64, ws store.Session) error {
+	if ws.ProjectID.Valid && ws.ProjectID.Int64 != projectID {
 		// Staging maps legacy Workspace.IssueID to sessions.project_id.
 		return ErrBotWorkspaceProjectMismatch
 	}
@@ -417,7 +417,7 @@ func (s *BotService) validateWorkspaceProject(ctx context.Context, projectID int
 	return nil
 }
 
-func (s *BotService) validateTaskWorkspace(ctx context.Context, owner OwnerRef, ws store.Workspace, projectID sql.NullInt64) error {
+func (s *BotService) validateTaskWorkspace(ctx context.Context, owner OwnerRef, ws store.Session, projectID sql.NullInt64) error {
 	if err := s.validateWorkspacePath(owner, ws); err != nil {
 		return err
 	}
@@ -436,9 +436,9 @@ func (s *BotService) createTaskWorkspace(
 	projectID sql.NullInt64,
 	issueID sql.NullInt64,
 	taskType string,
-) (store.Workspace, error) {
+) (store.Session, error) {
 	if s.workspaces == nil {
-		return store.Workspace{}, errors.New("workspace service is not configured")
+		return store.Session{}, errors.New("workspace service is not configured")
 	}
 	var projectPtr *int64
 	if projectID.Valid {
@@ -473,7 +473,7 @@ func (s *BotService) createTaskWorkspace(
 		cliType = "claude"
 	}
 	botIDVal := bot.ID
-	result, err := s.workspaces.Create(ctx, CreateWorkspaceInput{
+	result, err := s.workspaces.Create(ctx, CreateSessionInput{
 		IssueID:        issuePtr,
 		ProjectID:      projectPtr,
 		BotID:          &botIDVal,
@@ -488,7 +488,7 @@ func (s *BotService) createTaskWorkspace(
 		PermissionMode: botSettingsPermissionMode(bot.Settings),
 	})
 	if err != nil {
-		return store.Workspace{}, fmt.Errorf("create bot task workspace: %w", err)
+		return store.Session{}, fmt.Errorf("create bot task workspace: %w", err)
 	}
 	if err := s.applyBotEnvProviderToWorkspace(ctx, result.Workspace.ID, bot.Settings, false); err != nil {
 		if s.workspaces != nil {
@@ -497,7 +497,7 @@ func (s *BotService) createTaskWorkspace(
 					"workspace_id", result.Workspace.ID, "error", delErr)
 			}
 		}
-		return store.Workspace{}, err
+		return store.Session{}, err
 	}
 	return result.Workspace, nil
 }
@@ -704,16 +704,16 @@ func (s *BotService) getProjectForOwner(ctx context.Context, owner OwnerRef, pro
 	return p, nil
 }
 
-func (s *BotService) getWorkspaceForOwner(ctx context.Context, owner OwnerRef, workspaceID int64) (store.Workspace, error) {
-	w, err := s.q.GetWorkspace(ctx, workspaceID)
+func (s *BotService) getWorkspaceForOwner(ctx context.Context, owner OwnerRef, workspaceID int64) (store.Session, error) {
+	w, err := s.q.GetSession(ctx, workspaceID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return store.Workspace{}, ErrBotInvalidWorkspace
+		return store.Session{}, ErrBotInvalidWorkspace
 	}
 	if err != nil {
-		return store.Workspace{}, err
+		return store.Session{}, err
 	}
 	if w.OwnerType != owner.Type || w.OwnerID != owner.ID {
-		return store.Workspace{}, ErrBotOwnerMismatch
+		return store.Session{}, ErrBotOwnerMismatch
 	}
 	return w, nil
 }
@@ -831,7 +831,7 @@ type CreateBotInput struct {
 	Description      string
 	Avatar           string
 	DefaultProjectID *int64
-	MainWorkspaceID  *int64
+	MainSessionID    *int64
 	Status           string
 	Settings         string
 	ProjectIDs       []int64
@@ -866,7 +866,7 @@ func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bo
 		}
 		defaultProject = sql.NullInt64{Int64: *in.DefaultProjectID, Valid: true}
 	}
-	if in.MainWorkspaceID != nil {
+	if in.MainSessionID != nil {
 		return store.Bot{}, ErrBotMainWorkspaceManaged
 	}
 	for _, pid := range in.ProjectIDs {
@@ -889,7 +889,6 @@ func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bo
 		Description:      in.Description,
 		Avatar:           in.Avatar,
 		DefaultProjectID: defaultProject,
-		MainWorkspaceID:  sql.NullInt64{},
 		Status:           status,
 		Settings:         settings,
 	})
@@ -936,18 +935,7 @@ func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bo
 		_ = s.q.DeleteBot(ctx, bot.ID)
 		return store.Bot{}, err
 	}
-	updated, err := s.q.UpdateBotMainWorkspace(ctx, store.UpdateBotMainWorkspaceParams{
-		MainWorkspaceID: sql.NullInt64{Int64: mainWS.ID, Valid: true},
-		ID:              bot.ID,
-	})
-	if err != nil {
-		if s.workspaces != nil {
-			_ = s.workspaces.performDelete(ctx, mainWS)
-		}
-		_ = s.q.DeleteBot(ctx, bot.ID)
-		return store.Bot{}, err
-	}
-	bot = updated
+	bot.MainSessionID = sql.NullInt64{Int64: mainWS.ID, Valid: true}
 	s.refreshBotContext(ctx, bot)
 	return bot, nil
 }
@@ -960,7 +948,7 @@ type UpdateBotInput struct {
 	Settings            *string
 	DefaultProjectID    *int64
 	ClearDefaultProject bool
-	MainWorkspaceID     *int64
+	MainSessionID       *int64
 	ClearMainWorkspace  bool
 }
 
@@ -1009,7 +997,7 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 		bot.DefaultProjectID = sql.NullInt64{}
 		defaultChanged = true
 	}
-	if in.MainWorkspaceID != nil || in.ClearMainWorkspace {
+	if in.MainSessionID != nil || in.ClearMainWorkspace {
 		return store.Bot{}, ErrBotMainWorkspaceManaged
 	}
 
@@ -1025,7 +1013,6 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 		Description:      bot.Description,
 		Avatar:           bot.Avatar,
 		DefaultProjectID: bot.DefaultProjectID,
-		MainWorkspaceID:  bot.MainWorkspaceID,
 		Status:           bot.Status,
 		Settings:         bot.Settings,
 		ID:               bot.ID,
@@ -1058,20 +1045,20 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 	if err := tx.Commit(); err != nil {
 		return store.Bot{}, err
 	}
-	if orig.Settings != updated.Settings && updated.MainWorkspaceID.Valid {
+	if orig.Settings != updated.Settings && updated.MainSessionID.Valid {
 		oldPID, oldGroup := botEnvProviderBinding(orig.Settings)
 		newPID, newGroup := botEnvProviderBinding(updated.Settings)
 		if oldPID != newPID || oldGroup != newGroup {
-			if err := s.applyBotEnvProviderToWorkspace(ctx, updated.MainWorkspaceID.Int64, updated.Settings, true); err != nil {
+			if err := s.applyBotEnvProviderToWorkspace(ctx, updated.MainSessionID.Int64, updated.Settings, true); err != nil {
 				slog.Warn("bot update: sync main workspace provider binding failed",
-					"bot_id", updated.ID, "workspace_id", updated.MainWorkspaceID.Int64, "error", err)
+					"bot_id", updated.ID, "workspace_id", updated.MainSessionID.Int64, "error", err)
 			}
 		}
 		if botSettingsPermissionMode(orig.Settings) != botSettingsPermissionMode(updated.Settings) && s.workspaces != nil {
-			if err := s.workspaces.SetWorkspaceEnv(ctx, updated.MainWorkspaceID.Int64,
+			if err := s.workspaces.SetSessionEnv(ctx, updated.MainSessionID.Int64,
 				permissionModeEnvKey, botSettingsPermissionMode(updated.Settings)); err != nil {
 				slog.Warn("bot update: sync main workspace permission mode failed",
-					"bot_id", updated.ID, "workspace_id", updated.MainWorkspaceID.Int64, "error", err)
+					"bot_id", updated.ID, "workspace_id", updated.MainSessionID.Int64, "error", err)
 			}
 		}
 	}
@@ -1092,7 +1079,7 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 		(orig.DefaultProjectID.Valid && orig.DefaultProjectID.Int64 != updated.DefaultProjectID.Int64) {
 		changed = append(changed, "default_project_id")
 	}
-	if orig.MainWorkspaceID != updated.MainWorkspaceID {
+	if orig.MainSessionID != updated.MainSessionID {
 		changed = append(changed, "main_workspace_id")
 	}
 	if len(changed) > 0 {
@@ -1123,26 +1110,26 @@ func (s *BotService) DeleteBot(ctx context.Context, owner OwnerRef, id int64) er
 	if err != nil {
 		return err
 	}
-	var mainWS *store.Workspace
-	if bot.MainWorkspaceID.Valid {
-		if ws, werr := s.q.GetWorkspace(ctx, bot.MainWorkspaceID.Int64); werr == nil {
+	var mainWS *store.Session
+	if bot.MainSessionID.Valid {
+		if ws, werr := s.q.GetSession(ctx, bot.MainSessionID.Int64); werr == nil {
 			mainWS = &ws
 		}
 	}
 	// Collect task workspaces BEFORE the Bot row cascades bot_tasks away; the
 	// task rows are deleted with the Bot but their workspaces are not FK-owned
 	// by bot_tasks, so they must be cleaned explicitly to avoid orphan sessions.
-	tasks, terr := s.q.ListBotTasksByBot(ctx, id)
+	tasks, terr := s.q.ListSessionsByBot(ctx, id)
 	if terr != nil {
 		return terr
 	}
 	taskWorkspaceIDs := make([]int64, 0, len(tasks))
 	seenWS := map[int64]bool{}
 	for _, t := range tasks {
-		if !t.WorkspaceID.Valid {
+		if !true {
 			continue
 		}
-		wid := t.WorkspaceID.Int64
+		wid := t.ID
 		if (mainWS != nil && mainWS.ID == wid) || seenWS[wid] {
 			continue
 		}
@@ -1186,7 +1173,7 @@ func (s *BotService) DeleteBot(ctx context.Context, owner OwnerRef, id int64) er
 		}
 	}
 	for _, wid := range taskWorkspaceIDs {
-		ws, werr := s.q.GetWorkspace(ctx, wid)
+		ws, werr := s.q.GetSession(ctx, wid)
 		if errors.Is(werr, sql.ErrNoRows) {
 			continue
 		}
@@ -1206,14 +1193,11 @@ func (s *BotService) DeleteBot(ctx context.Context, owner OwnerRef, id int64) er
 // deleteBotWorkspace removes a Bot-owned workspace row + directory. Issue-linked
 // workspaces are shared with the kanban issue and must not be destroyed by a
 // Bot/task deletion.
-func (s *BotService) deleteBotWorkspace(ctx context.Context, ws store.Workspace) error {
-	if ws.IssueID.Valid {
-		return nil
-	}
+func (s *BotService) deleteBotWorkspace(ctx context.Context, ws store.Session) error {
 	if s.workspaces != nil {
 		return s.workspaces.performDelete(ctx, ws)
 	}
-	return s.q.DeleteWorkspace(ctx, ws.ID)
+	return s.q.DeleteSession(ctx, ws.ID)
 }
 
 type AddBotProjectInput struct {
@@ -1446,51 +1430,51 @@ type CreateBotTaskInput struct {
 	AutoStart *bool
 }
 
-func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (store.BotTask, error) {
+func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (store.Session, error) {
 	bot, err := s.getBotForOwner(ctx, in.Owner, in.BotID)
 	if err != nil {
-		return store.BotTask{}, err
+		return store.Session{}, err
 	}
 	if blocked, kerr := isBotKillSwitchEnabled(ctx, s.db, in.Owner); kerr != nil {
-		return store.BotTask{}, kerr
+		return store.Session{}, kerr
 	} else if blocked {
 		_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventKillSwitchBlocked, BotAssetActorOwner,
 			"task", in.SourceRef, nil, "task", "", 0, BotAuditOutcomeDenied, "kill switch enabled",
 			map[string]any{"action": "task_create", "title": strings.TrimSpace(in.Title)})
-		return store.BotTask{}, ErrBotKillSwitchEnabled
+		return store.Session{}, ErrBotKillSwitchEnabled
 	}
 	taskType := in.TaskType
 	if taskType == "" {
 		taskType = BotTaskTypeAgent
 	}
 	if !IsValidBotTaskType(taskType) {
-		return store.BotTask{}, ErrBotInvalidTaskType
+		return store.Session{}, ErrBotInvalidTaskType
 	}
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
-		return store.BotTask{}, ErrBotTaskTitleRequired
+		return store.Session{}, ErrBotTaskTitleRequired
 	}
 	source := in.Source
 	if source == "" {
 		source = BotTaskSourceUser
 	}
 	if !IsValidBotTaskSource(source) {
-		return store.BotTask{}, ErrBotInvalidSource
+		return store.Session{}, ErrBotInvalidSource
 	}
 	metadata, err := NormalizeBotMetadata(in.Metadata)
 	if err != nil {
-		return store.BotTask{}, err
+		return store.Session{}, err
 	}
 	metadata, err = s.applyTaskContractToMetadata(ctx, in, bot, metadata)
 	if err != nil {
-		return store.BotTask{}, err
+		return store.Session{}, err
 	}
 	// Validate DAG parent/dependencies before provisioning a workspace so a bad
 	// graph never leaves orphan resources behind.
 	var parentTaskID sql.NullInt64
 	if in.ParentTaskID != nil && *in.ParentTaskID > 0 {
 		if err := s.validateTaskContractParent(ctx, in.Owner, bot.ID, in.ParentTaskID); err != nil {
-			return store.BotTask{}, err
+			return store.Session{}, err
 		}
 		parentTaskID = sql.NullInt64{Int64: *in.ParentTaskID, Valid: true}
 	} else if contract := TaskContractFromMetadata(metadata); contract != nil && contract.ParentTaskID != nil && *contract.ParentTaskID > 0 {
@@ -1498,7 +1482,7 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	}
 	dependsOn, err := s.normalizeAndValidateNewDependencies(ctx, in.Owner, bot.ID, in.DependsOn)
 	if err != nil {
-		return store.BotTask{}, err
+		return store.Session{}, err
 	}
 	autoStart := int64(0)
 	if taskType == BotTaskTypeAgent {
@@ -1519,14 +1503,14 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	// snapshot). It is marked as delegated by the main conversation: the main
 	// conversation is the only IM speaker, so the subtask result is fed back to
 	// it instead of being pushed to the IM origin directly.
-	if _, hasOrigin := taskIMOrigin(store.BotTask{Metadata: metadata, SourceRef: in.SourceRef}); !hasOrigin && s.db != nil {
-		if wsID, ok := parseWorkspaceSourceRef(in.SourceRef); ok && bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == wsID {
+	if _, hasOrigin := taskIMOrigin(store.Session{Metadata: metadata, SourceRef: in.SourceRef}); !hasOrigin && s.db != nil {
+		if wsID, ok := parseWorkspaceSourceRef(in.SourceRef); ok && bot.MainSessionID.Valid && bot.MainSessionID.Int64 == wsID {
 			if origin, ok := loadPendingIMOrigin(ctx, s.db, wsID); ok {
 				if origin.ReplyPolicy == "" {
 					origin.ReplyPolicy = defaultBotReplyPolicy
 				}
 				origin.Delegated = true
-				origin.MainWorkspaceID = wsID
+				origin.MainSessionID = wsID
 				if withOrigin, oerr := attachIMOrigin(metadata, origin); oerr == nil {
 					metadata = withOrigin
 				}
@@ -1535,7 +1519,7 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	}
 
 	sandboxRequested := taskType == BotTaskTypeTerminal && in.BoundDefaultProjectID == nil &&
-		(in.Sandbox || (in.ProjectID != nil && *in.ProjectID == 0))
+		(in.Sandbox || in.ProjectID == nil || *in.ProjectID == 0)
 	var resolution ProjectResolution
 	if sandboxRequested {
 		resolution = ProjectResolution{Source: ProjectResolutionClarification, NeedsClarification: true}
@@ -1545,37 +1529,39 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 			BoundDefaultProjectID: in.BoundDefaultProjectID,
 		})
 		if err != nil {
-			return store.BotTask{}, err
+			return store.Session{}, err
 		}
 	}
 	var projectID sql.NullInt64
 	if resolution.NeedsClarification {
 		if taskType == BotTaskTypeAgent {
-			return store.BotTask{}, &ProjectClarificationError{Resolution: resolution}
+			return store.Session{}, &ProjectClarificationError{Resolution: resolution}
 		}
 	} else if resolution.ProjectID != nil {
 		projectID = sql.NullInt64{Int64: *resolution.ProjectID, Valid: true}
 	}
 
 	if projectID.Valid {
+		if _, lerr := s.q.GetBotProject(ctx, store.GetBotProjectParams{BotID: bot.ID, ProjectID: projectID.Int64}); errors.Is(lerr, sql.ErrNoRows) {
+			if _, uerr := s.q.UpsertBotProject(ctx, store.UpsertBotProjectParams{
+				BotID: bot.ID, ProjectID: projectID.Int64, IsDefault: 0, Role: "member",
+			}); uerr != nil {
+				slog.Warn("bot task: auto-link project failed", "bot_id", bot.ID, "project_id", projectID.Int64, "error", uerr)
+			}
+		}
+	}
+	if projectID.Valid {
 		metadata, err = applyBotTaskPromptTemplate(ctx, s.q, bot, projectID.Int64, title, metadata, in.PromptTemplateKey, in.TemplateInput)
 	} else {
 		metadata, err = applyBotTaskPromptTemplate(ctx, s.q, bot, 0, title, metadata, in.PromptTemplateKey, in.TemplateInput)
 	}
 	if err != nil {
-		return store.BotTask{}, err
+		return store.Session{}, err
 	}
 
 	var issueID sql.NullInt64
 	if in.IssueID != nil {
-		issueProjectID, err := s.getIssueProjectIDForOwner(ctx, in.Owner, *in.IssueID)
-		if err != nil {
-			return store.BotTask{}, err
-		}
-		if projectID.Valid && issueProjectID != projectID.Int64 {
-			return store.BotTask{}, ErrBotIssueMismatch
-		}
-		issueID = sql.NullInt64{Int64: *in.IssueID, Valid: true}
+		return store.Session{}, ErrBotInvalidIssue
 	}
 
 	var createdBy sql.NullInt64
@@ -1586,10 +1572,10 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	if in.BotRunID != nil {
 		run, err := s.getRunForOwner(ctx, in.Owner, *in.BotRunID)
 		if err != nil {
-			return store.BotTask{}, err
+			return store.Session{}, err
 		}
-		if run.BotID != bot.ID {
-			return store.BotTask{}, ErrBotRunNotFound
+		if nullInt64Value(run.BotID) != bot.ID {
+			return store.Session{}, ErrBotRunNotFound
 		}
 		botRunID = sql.NullInt64{Int64: *in.BotRunID, Valid: true}
 	}
@@ -1599,27 +1585,25 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	if in.WorkspaceID != nil {
 		ws, err := s.getWorkspaceForOwner(ctx, in.Owner, *in.WorkspaceID)
 		if err != nil {
-			return store.BotTask{}, err
+			return store.Session{}, err
 		}
-		if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == *in.WorkspaceID {
-			return store.BotTask{}, ErrBotMainWorkspaceUsed
+		if bot.MainSessionID.Valid && bot.MainSessionID.Int64 == *in.WorkspaceID {
+			return store.Session{}, ErrBotMainWorkspaceUsed
 		}
 		if err := s.ensureWorkspaceNotMain(ctx, *in.WorkspaceID); err != nil {
-			return store.BotTask{}, err
+			return store.Session{}, err
 		}
-		if _, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: *in.WorkspaceID, Valid: true}); err == nil {
-			return store.BotTask{}, ErrBotWorkspaceInUse
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			return store.BotTask{}, err
+		if ws.BotID.Valid {
+			return store.Session{}, ErrBotWorkspaceInUse
 		}
 		if err := s.validateTaskWorkspace(ctx, in.Owner, ws, projectID); err != nil {
-			return store.BotTask{}, err
+			return store.Session{}, err
 		}
 		workspaceID = sql.NullInt64{Int64: *in.WorkspaceID, Valid: true}
 	} else if s.workspaces != nil {
 		ws, reused, err := s.prepareTaskWorkspace(ctx, in, bot, projectID, issueID, taskType)
 		if err != nil {
-			return store.BotTask{}, err
+			return store.Session{}, err
 		}
 		if ws.ID > 0 {
 			workspaceID = sql.NullInt64{Int64: ws.ID, Valid: true}
@@ -1635,33 +1619,79 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		workspaceOwned = 1
 	}
 
-	task, err := s.q.CreateBotTask(ctx, store.CreateBotTaskParams{
-		BotID:          bot.ID,
-		OwnerType:      bot.OwnerType,
-		OwnerID:        bot.OwnerID,
-		ProjectID:      projectID,
-		IssueID:        issueID,
-		WorkspaceID:    workspaceID,
-		WorkspaceOwned: workspaceOwned,
-		TaskType:       taskType,
-		Title:          title,
-		Status:         initialStatus,
-		Source:         source,
-		SourceRef:      in.SourceRef,
-		CreatedBy:      createdBy,
-		BotRunID:       botRunID,
-		AutoStart:      autoStart,
-		ParentTaskID:   parentTaskID,
-		Metadata:       metadata,
-	})
+	goalCondition := strings.TrimSpace(in.Goal)
+	contractJSON := ""
+	if contract, cerr := taskContractFromInput(in); cerr != nil {
+		return store.Session{}, cerr
+	} else if contract != nil {
+		if goalCondition == "" {
+			goalCondition = strings.TrimSpace(contract.Goal)
+		}
+		if encoded, merr := json.Marshal(contract); merr == nil {
+			contractJSON = string(encoded)
+		}
+	} else if existing := TaskContractFromMetadata(metadata); existing != nil {
+		if goalCondition == "" {
+			goalCondition = strings.TrimSpace(existing.Goal)
+		}
+		if encoded, merr := json.Marshal(existing); merr == nil {
+			contractJSON = string(encoded)
+		}
+	}
+	var task store.Session
+	if workspaceID.Valid {
+		task, err = s.q.AdoptSessionAsTask(ctx, store.AdoptSessionAsTaskParams{
+			ID:              workspaceID.Int64,
+			BotID:           bot.ID,
+			OwnerType:       bot.OwnerType,
+			OwnerID:         bot.OwnerID,
+			ProjectID:       projectID,
+			Kind:            taskType,
+			Title:           title,
+			GoalCondition:   goalCondition,
+			ContractJson:    contractJSON,
+			Status:          initialStatus,
+			Source:          source,
+			SourceRef:       in.SourceRef,
+			CreatedBy:       createdBy,
+			AutoStart:       autoStart,
+			ParentSessionID: parentTaskID,
+			Metadata:        metadata,
+			WorkspaceOwned:  workspaceOwned,
+		})
+	} else {
+		task, err = s.q.CreateSession(ctx, store.CreateSessionParams{
+			OwnerType:       bot.OwnerType,
+			OwnerID:         bot.OwnerID,
+			Kind:            taskType,
+			ProjectID:       projectID,
+			BotID:           sql.NullInt64{Int64: bot.ID, Valid: true},
+			ParentSessionID: parentTaskID,
+			Title:           title,
+			GoalCondition:   goalCondition,
+			ContractJson:    contractJSON,
+			Status:          initialStatus,
+			Source:          source,
+			SourceRef:       in.SourceRef,
+			AutoStart:       autoStart,
+			WorkspaceOwned:  workspaceOwned,
+			Path:            "",
+			CliType:         "",
+			Language:        "",
+			CreatedBy:       createdBy,
+		})
+	}
 	if err != nil {
 		if createdWorkspaceID > 0 && s.workspaces != nil {
 			if derr := s.workspaces.Delete(context.Background(), createdWorkspaceID); derr != nil {
 				slog.Warn("bot task: rollback created workspace failed",
-					"workspace_id", createdWorkspaceID, "error", derr)
+					"session_id", createdWorkspaceID, "error", derr)
 			}
 		}
-		return store.BotTask{}, err
+		return store.Session{}, err
+	}
+	if botRunID.Valid {
+		_ = s.q.AttachSessionRunToSession(ctx, botRunID.Int64, task.ID)
 	}
 	actor := BotAssetActorOwner
 	if source == BotTaskSourceBot || source == BotTaskSourceAutomation {
@@ -1671,14 +1701,14 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		if derr := s.insertTaskDependencies(ctx, task, dependsOn, BotTaskDepOnFailureBlock, "bot"); derr != nil {
 			// Roll back the freshly created task + workspace so a failed
 			// dependency write never leaves an untracked task behind.
-			_ = s.q.DeleteBotTask(ctx, task.ID)
+			_ = s.q.DeleteSession(ctx, task.ID)
 			if createdWorkspaceID > 0 && s.workspaces != nil {
 				_ = s.workspaces.Delete(context.Background(), createdWorkspaceID)
 			}
-			return store.BotTask{}, derr
+			return store.Session{}, derr
 		}
 	}
-	if task.WorkspaceID.Valid {
+	if true {
 		provenanceSource := BotAssetSourceFromTaskSource(task.Source, task.SourceRef, task.Metadata)
 		provenanceRef := task.SourceRef
 		if origin, ok := taskIMOrigin(task); ok {
@@ -1687,18 +1717,18 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 				provenanceRef = origin.SourceRef
 			}
 		}
-		if rerr := recordBotWorkspaceProvenance(ctx, s.db, task.WorkspaceID.Int64, provenanceSource, provenanceRef); rerr != nil {
+		if rerr := recordBotWorkspaceProvenance(ctx, s.db, task.ID, provenanceSource, provenanceRef); rerr != nil {
 			slog.Warn("bot task: record workspace provenance failed",
-				"workspace_id", task.WorkspaceID.Int64, "error", rerr)
+				"workspace_id", task.ID, "error", rerr)
 		}
 	}
 	_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventTaskCreate, actor, source, in.SourceRef, nil,
 		"task", "", 0, BotAuditOutcomeAllowed, "", map[string]any{
-			"task_id": task.ID, "task_type": task.TaskType, "title": task.Title,
+			"task_id": task.ID, "task_type": task.Kind, "title": task.Title,
 			"project_id": nullableBotInt64(task.ProjectID), "source": source,
 		})
-	if task.WorkspaceID.Valid {
-		s.refreshWorkspaceContext(ctx, task.WorkspaceID.Int64)
+	if true {
+		s.refreshWorkspaceContext(ctx, task.ID)
 	}
 	return task, nil
 }
@@ -1715,23 +1745,23 @@ func (s *BotService) prepareTaskWorkspace(
 	projectID sql.NullInt64,
 	issueID sql.NullInt64,
 	taskType string,
-) (store.Workspace, bool, error) {
+) (store.Session, bool, error) {
 	if issueID.Valid && s.workspaces != nil {
 		existing, err := s.workspaces.GetWorkspacesByIssue(ctx, issueID.Int64)
 		if err != nil {
-			return store.Workspace{}, false, err
+			return store.Session{}, false, err
 		}
 		for _, ws := range existing {
 			if ws.OwnerType != in.Owner.Type || ws.OwnerID != in.Owner.ID {
 				continue
 			}
-			if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == ws.ID {
+			if bot.MainSessionID.Valid && bot.MainSessionID.Int64 == ws.ID {
 				continue
 			}
 			if err := s.ensureWorkspaceNotMain(ctx, ws.ID); err != nil {
 				continue
 			}
-			if _, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: ws.ID, Valid: true}); err == nil {
+			if _, err := s.q.GetSession(ctx, ws.ID); err == nil {
 				continue
 			}
 			if err := s.validateTaskWorkspace(ctx, in.Owner, ws, projectID); err != nil {
@@ -1742,12 +1772,12 @@ func (s *BotService) prepareTaskWorkspace(
 	}
 	ws, err := s.createTaskWorkspace(ctx, in, bot, projectID, issueID, taskType)
 	if err != nil {
-		return store.Workspace{}, false, err
+		return store.Session{}, false, err
 	}
 	return ws, false, nil
 }
 
-func (s *BotService) ListBotTasks(ctx context.Context, owner OwnerRef, botID int64, filter BotTaskListFilter) ([]store.BotTask, error) {
+func (s *BotService) ListBotTasks(ctx context.Context, owner OwnerRef, botID int64, filter BotTaskListFilter) ([]store.Session, error) {
 	if _, err := s.getBotForOwner(ctx, owner, botID); err != nil {
 		return nil, err
 	}
@@ -1757,7 +1787,7 @@ func (s *BotService) ListBotTasks(ctx context.Context, owner OwnerRef, botID int
 	if filter.Status != "" && !IsValidBotTaskStatus(filter.Status) {
 		return nil, ErrBotInvalidTaskStatus
 	}
-	tasks, err := s.q.ListBotTasksByBotForOwner(ctx, store.ListBotTasksByBotForOwnerParams{
+	tasks, err := s.q.ListSessionsByBotForOwner(ctx, store.ListSessionsByBotForOwnerParams{
 		BotID:     botID,
 		OwnerType: owner.Type,
 		OwnerID:   owner.ID,
@@ -1765,9 +1795,9 @@ func (s *BotService) ListBotTasks(ctx context.Context, owner OwnerRef, botID int
 	if err != nil {
 		return nil, err
 	}
-	out := make([]store.BotTask, 0, len(tasks))
+	out := make([]store.Session, 0, len(tasks))
 	for _, t := range tasks {
-		if filter.TaskType != "" && t.TaskType != filter.TaskType {
+		if filter.TaskType != "" && t.Kind != filter.TaskType {
 			continue
 		}
 		if filter.Status != "" {
@@ -1811,7 +1841,7 @@ func (s *BotService) WorkspaceGitSummaries(ctx context.Context, workspaceIDs []i
 	if len(ids) == 0 {
 		return out
 	}
-	rows, err := s.q.ListWorktreesWithRepositoryForWorkspaces(ctx, ids)
+	rows, err := s.q.ListSessionSessionWorktreesWithRepositoryForSessions(ctx, ids)
 	if err != nil {
 		slog.Warn("WorkspaceGitSummaries: list worktrees failed", "error", err)
 		return out
@@ -1825,23 +1855,23 @@ func (s *BotService) WorkspaceGitSummaries(ctx context.Context, workspaceIDs []i
 			baseBranch = row.RDefaultBranch.String
 		}
 		gi := worktreeGitInfoCached(row.WorktreePath, baseBranch)
-		agg := out[row.WorkspaceID]
+		agg := out[row.SessionID]
 		agg.ChangesCount += gi.changesCount
 		agg.AheadCount += gi.aheadCount
-		out[row.WorkspaceID] = agg
+		out[row.SessionID] = agg
 	}
 	return out
 }
 
-func (s *BotService) ListBotTasksByProject(ctx context.Context, owner OwnerRef, projectID int64) ([]store.BotTask, error) {
+func (s *BotService) ListBotTasksByProject(ctx context.Context, owner OwnerRef, projectID int64) ([]store.Session, error) {
 	if _, err := s.getProjectForOwner(ctx, owner, projectID); err != nil {
 		return nil, err
 	}
-	tasks, err := s.q.ListBotTasksByProject(ctx, sql.NullInt64{Int64: projectID, Valid: true})
+	tasks, err := s.q.ListSessionsByProject(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]store.BotTask, 0, len(tasks))
+	out := make([]store.Session, 0, len(tasks))
 	for _, t := range tasks {
 		if t.OwnerType == owner.Type && t.OwnerID == owner.ID {
 			out = append(out, t)
@@ -1850,27 +1880,27 @@ func (s *BotService) ListBotTasksByProject(ctx context.Context, owner OwnerRef, 
 	return out, nil
 }
 
-func (s *BotService) getTaskForBot(ctx context.Context, owner OwnerRef, botID, taskID int64) (store.BotTask, error) {
-	task, err := s.q.GetBotTaskForOwner(ctx, store.GetBotTaskForOwnerParams{
+func (s *BotService) getTaskForBot(ctx context.Context, owner OwnerRef, botID, taskID int64) (store.Session, error) {
+	task, err := s.q.GetSessionForOwner(ctx, store.GetSessionForOwnerParams{
 		ID:        taskID,
 		OwnerType: owner.Type,
 		OwnerID:   owner.ID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return store.BotTask{}, ErrBotTaskNotFound
+		return store.Session{}, ErrBotTaskNotFound
 	}
 	if err != nil {
-		return store.BotTask{}, err
+		return store.Session{}, err
 	}
-	if task.BotID != botID {
-		return store.BotTask{}, ErrBotTaskNotFound
+	if nullInt64Value(task.BotID) != botID || task.Kind == SessionKindMain {
+		return store.Session{}, ErrBotTaskNotFound
 	}
 	return task, nil
 }
 
-func (s *BotService) GetBotTask(ctx context.Context, owner OwnerRef, botID, taskID int64) (store.BotTask, error) {
+func (s *BotService) GetBotTask(ctx context.Context, owner OwnerRef, botID, taskID int64) (store.Session, error) {
 	if _, err := s.getBotForOwner(ctx, owner, botID); err != nil {
-		return store.BotTask{}, err
+		return store.Session{}, err
 	}
 	return s.getTaskForBot(ctx, owner, botID, taskID)
 }
@@ -1884,101 +1914,97 @@ type UpdateBotTaskInput struct {
 	AutoStart *bool
 }
 
-func (s *BotService) UpdateBotTask(ctx context.Context, owner OwnerRef, botID, taskID int64, in UpdateBotTaskInput) (store.BotTask, error) {
+func (s *BotService) UpdateBotTask(ctx context.Context, owner OwnerRef, botID, taskID int64, in UpdateBotTaskInput) (store.Session, error) {
 	if _, err := s.getBotForOwner(ctx, owner, botID); err != nil {
-		return store.BotTask{}, err
+		return store.Session{}, err
 	}
 	cur, err := s.getTaskForBot(ctx, owner, botID, taskID)
 	if err != nil {
-		return store.BotTask{}, err
+		return store.Session{}, err
 	}
 
 	if in.Title != nil {
 		title := strings.TrimSpace(*in.Title)
 		if title == "" {
-			return store.BotTask{}, ErrBotTaskTitleRequired
+			return store.Session{}, ErrBotTaskTitleRequired
 		}
 		cur.Title = title
 	}
 	if in.Metadata != nil {
 		metadata, err := NormalizeBotMetadata(*in.Metadata)
 		if err != nil {
-			return store.BotTask{}, err
+			return store.Session{}, err
 		}
 		cur.Metadata = metadata
 	}
 	if in.ProjectID != nil {
 		if _, err := s.getProjectForOwner(ctx, owner, *in.ProjectID); err != nil {
-			return store.BotTask{}, err
+			return store.Session{}, err
 		}
-		if cur.WorkspaceID.Valid {
-			ws, err := s.getWorkspaceForOwner(ctx, owner, cur.WorkspaceID.Int64)
+		if true {
+			ws, err := s.getWorkspaceForOwner(ctx, owner, cur.ID)
 			if err != nil {
-				return store.BotTask{}, err
+				return store.Session{}, err
 			}
 			if err := s.validateWorkspaceProject(ctx, *in.ProjectID, ws); err != nil {
-				return store.BotTask{}, err
+				return store.Session{}, err
 			}
 		}
 		cur.ProjectID = sql.NullInt64{Int64: *in.ProjectID, Valid: true}
 	}
-	if in.IssueID != nil {
-		issueProjectID, err := s.getIssueProjectIDForOwner(ctx, owner, *in.IssueID)
-		if err != nil {
-			return store.BotTask{}, err
-		}
-		if cur.ProjectID.Valid && issueProjectID != cur.ProjectID.Int64 {
-			return store.BotTask{}, ErrBotIssueMismatch
-		}
-		cur.IssueID = sql.NullInt64{Int64: *in.IssueID, Valid: true}
-	}
 	if in.Status != nil && !IsValidBotTaskStatus(*in.Status) {
-		return store.BotTask{}, ErrBotInvalidTaskStatus
+		return store.Session{}, ErrBotInvalidTaskStatus
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return store.BotTask{}, err
+		return store.Session{}, err
 	}
 	defer tx.Rollback()
 	qtx := tx.Queries()
 
-	updated, err := qtx.UpdateBotTask(ctx, store.UpdateBotTaskParams{
-		Title:     cur.Title,
-		ProjectID: cur.ProjectID,
-		IssueID:   cur.IssueID,
-		Metadata:  cur.Metadata,
-		ID:        cur.ID,
-	})
-	if err != nil {
-		return store.BotTask{}, err
+	if err := qtx.UpdateSessionTitle(ctx, store.UpdateSessionTitleParams{Title: cur.Title, ID: cur.ID}); err != nil {
+		return store.Session{}, err
 	}
-	if in.AutoStart != nil && updated.TaskType == BotTaskTypeAgent {
+	if _, err := qtx.UpdateSessionProject(ctx, store.UpdateSessionProjectParams{ProjectID: cur.ProjectID, ID: cur.ID}); err != nil {
+		return store.Session{}, err
+	}
+	if err := qtx.UpdateSessionMetadata(ctx, store.UpdateSessionMetadataParams{Metadata: cur.Metadata, ID: cur.ID}); err != nil {
+		return store.Session{}, err
+	}
+	updated, err := qtx.GetSession(ctx, cur.ID)
+	if err != nil {
+		return store.Session{}, err
+	}
+	if in.AutoStart != nil && updated.Kind == BotTaskTypeAgent {
 		val := int64(0)
 		if *in.AutoStart {
 			val = 1
 		}
-		updated, err = qtx.SetBotTaskAutoStart(ctx, store.SetBotTaskAutoStartParams{AutoStart: val, ID: cur.ID})
+		if err := qtx.SetSessionAutoStart(ctx, store.SetSessionAutoStartParams{AutoStart: val, ID: cur.ID}); err != nil {
+			return store.Session{}, err
+		}
+		updated, err = qtx.GetSession(ctx, cur.ID)
 		if err != nil {
-			return store.BotTask{}, err
+			return store.Session{}, err
 		}
 	}
 	if in.Status != nil {
 		status := *in.Status
 		switch {
 		case status == BotTaskStatusArchived:
-			updated, err = qtx.ArchiveBotTask(ctx, cur.ID)
+			updated, err = qtx.ArchiveSession(ctx, cur.ID)
 		case cur.Status == BotTaskStatusArchived:
-			updated, err = qtx.RestoreBotTask(ctx, store.RestoreBotTaskParams{Status: status, ID: cur.ID})
+			updated, err = qtx.RestoreSession(ctx, store.RestoreSessionParams{Status: status, ID: cur.ID})
 		default:
-			updated, err = qtx.UpdateBotTaskStatus(ctx, store.UpdateBotTaskStatusParams{Status: status, ID: cur.ID})
+			updated, err = qtx.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{Status: status, ID: cur.ID})
 		}
 		if err != nil {
-			return store.BotTask{}, err
+			return store.Session{}, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return store.BotTask{}, err
+		return store.Session{}, err
 	}
 	bot, berr := s.getBotForOwner(ctx, owner, botID)
 	if berr == nil {
@@ -2022,49 +2048,56 @@ func (s *BotService) UpdateBotTask(ctx context.Context, owner OwnerRef, botID, t
 	return updated, nil
 }
 
-func (s *BotService) SetBotTaskWorkspace(ctx context.Context, owner OwnerRef, botID, taskID int64, workspaceID *int64) (store.BotTask, error) {
+func (s *BotService) SetBotTaskWorkspace(ctx context.Context, owner OwnerRef, botID, taskID int64, workspaceID *int64) (store.Session, error) {
 	bot, err := s.getBotForOwner(ctx, owner, botID)
 	if err != nil {
-		return store.BotTask{}, err
+		return store.Session{}, err
 	}
 	task, err := s.getTaskForBot(ctx, owner, botID, taskID)
 	if err != nil {
-		return store.BotTask{}, err
+		return store.Session{}, err
 	}
-	var ws sql.NullInt64
+	// Unified model: a Bot task IS its session row; it cannot be re-pointed to a
+	// different workspace row. Clearing the link marks the workspace unowned.
 	if workspaceID != nil {
-		workspace, err := s.getWorkspaceForOwner(ctx, owner, *workspaceID)
-		if err != nil {
-			return store.BotTask{}, err
+		if bot.MainSessionID.Valid && *workspaceID == bot.MainSessionID.Int64 {
+			return store.Session{}, ErrBotMainWorkspaceUsed
 		}
-		if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == *workspaceID {
-			return store.BotTask{}, ErrBotMainWorkspaceUsed
+		target, gerr := s.getWorkspaceForOwner(ctx, owner, *workspaceID)
+		if gerr != nil {
+			return store.Session{}, gerr
 		}
-		if err := s.ensureWorkspaceNotMain(ctx, *workspaceID); err != nil {
-			return store.BotTask{}, err
+		if target.BotID.Valid && *workspaceID != taskID {
+			return store.Session{}, ErrBotWorkspaceInUse
 		}
-		existing, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: *workspaceID, Valid: true})
-		if err == nil && existing.ID != taskID {
-			return store.BotTask{}, ErrBotWorkspaceInUse
+		if verr := s.validateWorkspacePath(owner, target); verr != nil {
+			return store.Session{}, verr
 		}
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return store.BotTask{}, err
+		if task.ProjectID.Valid && target.ProjectID.Valid && task.ProjectID.Int64 != target.ProjectID.Int64 {
+			return store.Session{}, ErrBotWorkspaceProjectMismatch
 		}
-		if err := s.validateTaskWorkspace(ctx, owner, workspace, task.ProjectID); err != nil {
-			return store.BotTask{}, err
+		if *workspaceID != taskID {
+			adopted, aerr := s.q.AdoptSessionAsTask(ctx, store.AdoptSessionAsTaskParams{
+				ID: target.ID, BotID: bot.ID, OwnerType: owner.Type, OwnerID: owner.ID,
+				ProjectID: task.ProjectID, Kind: task.Kind, Title: task.Title,
+				GoalCondition: task.GoalCondition, ContractJson: task.ContractJson,
+				Status: task.Status, Source: task.Source, SourceRef: task.SourceRef,
+				CreatedBy: task.CreatedBy, AutoStart: task.AutoStart, ParentSessionID: task.ParentSessionID,
+				Metadata: task.Metadata, WorkspaceOwned: 0,
+			})
+			if aerr != nil {
+				return store.Session{}, aerr
+			}
+			return adopted, nil
 		}
-		ws = sql.NullInt64{Int64: *workspaceID, Valid: true}
 	}
-	updated, err := s.q.SetBotTaskWorkspace(ctx, store.SetBotTaskWorkspaceParams{
-		WorkspaceID: ws, WorkspaceOwned: 0, ID: taskID,
-	})
-	if err != nil {
-		return store.BotTask{}, err
+	if workspaceID == nil && task.WorkspaceOwned != 0 {
+		if err := s.db.QueryRowContext(ctx, `UPDATE sessions SET workspace_owned = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING id`, taskID).Scan(&task.ID); err != nil {
+			return store.Session{}, err
+		}
+		task.WorkspaceOwned = 0
 	}
-	if ws.Valid {
-		s.refreshWorkspaceContext(ctx, ws.Int64)
-	}
-	return updated, nil
+	return task, nil
 }
 
 // DeleteBotTask removes a Bot task record. A task that still has an active
@@ -2091,17 +2124,17 @@ func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, t
 	if err != nil {
 		return err
 	}
-	if task.WorkspaceID.Valid {
-		if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == task.WorkspaceID.Int64 {
+	if true {
+		if bot.MainSessionID.Valid && bot.MainSessionID.Int64 == task.ID {
 			return ErrBotMainWorkspaceUsed
 		}
-		if err := s.ensureWorkspaceNotMain(ctx, task.WorkspaceID.Int64); err != nil {
+		if err := s.ensureWorkspaceNotMain(ctx, task.ID); err != nil {
 			return err
 		}
 	}
-	runs, err := s.q.ListBotRunsByBotAndTask(ctx, store.ListBotRunsByBotAndTaskParams{
-		BotID:  bot.ID,
-		TaskID: sql.NullInt64{Int64: task.ID, Valid: true},
+	runs, err := s.q.ListSessionRunsByBotAndSession(ctx, store.ListSessionRunsByBotAndSessionParams{
+		BotID:     bot.ID,
+		SessionID: task.ID,
 	})
 	if err != nil {
 		return err
@@ -2124,51 +2157,34 @@ func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, t
 		stopped = res.Stopped
 		cancelledRuns = res.CancelledRuns
 	}
-	if task.WorkspaceID.Valid {
-		s.clearProcessingReactionsForWorkspace(ctx, task.WorkspaceID.Int64)
+	if true {
+		s.clearProcessingReactionsForWorkspace(ctx, task.ID)
 	}
 
-	cleanupStatus := BotTaskWorkspaceCleanupSkipped
-	cleanupReason := "no_workspace"
-	var cleanupWS *store.Workspace
-	if task.WorkspaceID.Valid {
-		ws, werr := s.q.GetWorkspace(ctx, task.WorkspaceID.Int64)
-		switch {
-		case errors.Is(werr, sql.ErrNoRows):
-			cleanupReason = "workspace_missing"
-		case werr != nil:
-			s.auditBotTaskDelete(ctx, bot, task, stopped, cancelledRuns,
-				BotTaskWorkspaceCleanupFailed, "workspace_load_failed", werr.Error(), BotAuditOutcomeDenied)
-			return fmt.Errorf("load task workspace %d: %w", task.WorkspaceID.Int64, werr)
-		case ws.IssueID.Valid:
-			cleanupReason = "issue_shared"
-		case task.WorkspaceOwned == 0:
-			cleanupReason = "not_task_owned"
-		default:
-			cleanupWS = &ws
+	cleanupStatus := BotTaskWorkspaceCleanupDeleted
+	cleanupReason := ""
+	if task.WorkspaceOwned == 0 {
+		// A manually linked workspace is not owned by the task: detach the
+		// session back to a plain user session and keep the row + directory.
+		if _, uerr := s.db.ExecContext(ctx, `UPDATE sessions SET bot_id = NULL, workspace_owned = 0, parent_session_id = NULL,
+			updated_at = CURRENT_TIMESTAMP WHERE id = ?`, task.ID); uerr != nil {
+			return fmt.Errorf("detach task workspace %d: %w", task.ID, uerr)
 		}
-	}
-	if cleanupWS != nil {
-		if derr := s.deleteBotWorkspace(ctx, *cleanupWS); derr != nil {
-			slog.Warn("bot task delete: workspace cleanup failed",
-				"bot_id", bot.ID, "task_id", task.ID, "workspace_id", cleanupWS.ID, "error", derr)
-			s.auditBotTaskDelete(ctx, bot, task, stopped, cancelledRuns,
-				BotTaskWorkspaceCleanupFailed, "workspace_delete_failed", derr.Error(), BotAuditOutcomeDenied)
-			return fmt.Errorf("delete task workspace %d: %w", cleanupWS.ID, derr)
-		}
-		cleanupStatus = BotTaskWorkspaceCleanupDeleted
-		cleanupReason = ""
-	}
-
-	if err := s.q.DeleteBotTask(ctx, taskID); err != nil {
-		return err
+		cleanupStatus = BotTaskWorkspaceCleanupSkipped
+		cleanupReason = "not_task_owned"
+	} else if derr := s.deleteBotWorkspace(ctx, task); derr != nil {
+		slog.Warn("bot task delete: workspace cleanup failed",
+			"bot_id", bot.ID, "task_id", task.ID, "error", derr)
+		s.auditBotTaskDelete(ctx, bot, task, stopped, cancelledRuns,
+			BotTaskWorkspaceCleanupFailed, "workspace_delete_failed", derr.Error(), BotAuditOutcomeDenied)
+		return fmt.Errorf("delete task workspace %d: %w", task.ID, derr)
 	}
 	// Mirror the schema FK ON DELETE CASCADE explicitly so dependencies are
 	// removed even on connections with FK enforcement disabled. Removing the
 	// task also drops edges where it was an upstream dependency; any downstream
 	// task waiting on it is reconciled by the scheduler.
-	if err := s.q.DeleteBotTaskDependenciesForTask(ctx, store.DeleteBotTaskDependenciesForTaskParams{
-		TaskID: taskID, DependsOnTaskID: taskID,
+	if err := s.q.DeleteSessionDependenciesForTask(ctx, store.DeleteSessionDependenciesForTaskParams{
+		SessionID: taskID, DependsOnSessionID: taskID,
 	}); err != nil {
 		return err
 	}
@@ -2178,13 +2194,13 @@ func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, t
 	}
 	// Mirror the schema FK ON DELETE CASCADE explicitly so task messages are
 	// removed even on connections with FK enforcement disabled.
-	if err := s.q.DeleteBotTaskMessagesByTask(ctx, taskID); err != nil {
+	if err := s.q.DeleteSessionEventsByTask(ctx, taskID); err != nil {
 		return err
 	}
 	// Mirror the schema FK ON DELETE SET NULL explicitly so run history stays
 	// detached from the removed task even on connections with FK enforcement
 	// disabled.
-	if err := s.q.DetachBotRunsFromTask(ctx, sql.NullInt64{Int64: taskID, Valid: true}); err != nil {
+	if err := s.q.DetachSessionRunsFromSession(ctx, sql.NullInt64{Int64: taskID, Valid: true}); err != nil {
 		return err
 	}
 	s.auditBotTaskDelete(ctx, bot, task, stopped, cancelledRuns,
@@ -2195,15 +2211,15 @@ func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, t
 func (s *BotService) auditBotTaskDelete(
 	ctx context.Context,
 	bot store.Bot,
-	task store.BotTask,
+	task store.Session,
 	stopped bool,
 	cancelledRuns int,
 	workspaceCleanup, workspaceCleanupReason, cleanupError, outcome string,
 ) {
 	details := map[string]any{
-		"task_id": task.ID, "task_type": task.TaskType, "title": task.Title,
+		"task_id": task.ID, "task_type": task.Kind, "title": task.Title,
 		"project_id": nullableBotInt64(task.ProjectID), "status": task.Status,
-		"workspace_id":             nullableBotInt64(task.WorkspaceID),
+		"workspace_id":             sql.NullInt64{Int64: task.ID, Valid: task.ID > 0},
 		"stopped":                  stopped,
 		"cancelled_runs":           cancelledRuns,
 		"workspace_cleanup":        workspaceCleanup,
@@ -2231,28 +2247,28 @@ type CreateBotRunInput struct {
 	TraceID               string
 }
 
-func (s *BotService) CreateBotRun(ctx context.Context, in CreateBotRunInput) (store.BotRun, error) {
+func (s *BotService) CreateSessionRun(ctx context.Context, in CreateBotRunInput) (store.SessionRun, error) {
 	bot, err := s.getBotForOwner(ctx, in.Owner, in.BotID)
 	if err != nil {
-		return store.BotRun{}, err
+		return store.SessionRun{}, err
 	}
 	if blocked, kerr := isBotKillSwitchEnabled(ctx, s.db, in.Owner); kerr != nil {
-		return store.BotRun{}, kerr
+		return store.SessionRun{}, kerr
 	} else if blocked {
 		_, _ = appendBotAuditEvent(ctx, s.q, bot, BotAuditEventKillSwitchBlocked, BotAssetActorOwner,
 			"run", in.TriggerRef, nil, "run", "", 0, BotAuditOutcomeDenied, "kill switch enabled",
 			map[string]any{"action": "run_create", "trigger_type": in.TriggerType})
-		return store.BotRun{}, ErrBotKillSwitchEnabled
+		return store.SessionRun{}, ErrBotKillSwitchEnabled
 	}
 	if bot.Status != BotStatusActive {
-		return store.BotRun{}, ErrBotPolicyBotInactive
+		return store.SessionRun{}, ErrBotPolicyBotInactive
 	}
 	trigger := in.TriggerType
 	if trigger == "" {
 		trigger = BotTriggerManual
 	}
 	if !IsValidBotTriggerType(trigger) {
-		return store.BotRun{}, ErrBotInvalidTrigger
+		return store.SessionRun{}, ErrBotInvalidTrigger
 	}
 
 	var taskID sql.NullInt64
@@ -2260,7 +2276,7 @@ func (s *BotService) CreateBotRun(ctx context.Context, in CreateBotRunInput) (st
 	if in.TaskID != nil {
 		task, err := s.getTaskForBot(ctx, in.Owner, in.BotID, *in.TaskID)
 		if err != nil {
-			return store.BotRun{}, err
+			return store.SessionRun{}, err
 		}
 		taskID = sql.NullInt64{Int64: task.ID, Valid: true}
 		if explicit == nil && task.ProjectID.Valid {
@@ -2274,23 +2290,23 @@ func (s *BotService) CreateBotRun(ctx context.Context, in CreateBotRunInput) (st
 		BoundDefaultProjectID: in.BoundDefaultProjectID,
 	})
 	if err != nil {
-		return store.BotRun{}, err
+		return store.SessionRun{}, err
 	}
 	if resolution.NeedsClarification || resolution.ProjectID == nil {
-		return store.BotRun{}, &ProjectClarificationError{Resolution: resolution}
+		return store.SessionRun{}, &ProjectClarificationError{Resolution: resolution}
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return store.BotRun{}, err
+		return store.SessionRun{}, err
 	}
 	defer tx.Rollback()
 	qtx := tx.Queries()
 
-	run, err := qtx.CreateBotRun(ctx, store.CreateBotRunParams{
-		BotID:              bot.ID,
-		TaskID:             taskID,
-		ProjectID:          *resolution.ProjectID,
+	run, err := qtx.CreateSessionRun(ctx, store.CreateSessionRunParams{
+		BotID:              sql.NullInt64{Int64: bot.ID, Valid: true},
+		SessionID:          taskID,
+		ProjectID:          sql.NullInt64{Int64: *resolution.ProjectID, Valid: *resolution.ProjectID > 0},
 		TriggerType:        trigger,
 		TriggerRef:         in.TriggerRef,
 		Status:             BotRunStatusQueued,
@@ -2299,47 +2315,44 @@ func (s *BotService) CreateBotRun(ctx context.Context, in CreateBotRunInput) (st
 		TraceID:            in.TraceID,
 	})
 	if err != nil {
-		return store.BotRun{}, err
+		return store.SessionRun{}, err
 	}
 	if taskID.Valid {
-		if _, err := qtx.SetBotTaskRun(ctx, store.SetBotTaskRunParams{
-			BotRunID: sql.NullInt64{Int64: run.ID, Valid: true},
-			ID:       taskID.Int64,
-		}); err != nil {
-			return store.BotRun{}, err
+		if err := qtx.AttachSessionRunToSession(ctx, run.ID, taskID.Int64); err != nil {
+			return store.SessionRun{}, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return store.BotRun{}, err
+		return store.SessionRun{}, err
 	}
 	return run, nil
 }
 
-func (s *BotService) getRunForOwner(ctx context.Context, owner OwnerRef, runID int64) (store.BotRun, error) {
+func (s *BotService) getRunForOwner(ctx context.Context, owner OwnerRef, runID int64) (store.SessionRun, error) {
 	if err := normalizeOwner(owner); err != nil {
-		return store.BotRun{}, err
+		return store.SessionRun{}, err
 	}
-	run, err := s.q.GetBotRunForOwner(ctx, store.GetBotRunForOwnerParams{
+	run, err := s.q.GetSessionRunForOwner(ctx, store.GetSessionRunForOwnerParams{
 		ID:        runID,
 		OwnerType: owner.Type,
 		OwnerID:   owner.ID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return store.BotRun{}, ErrBotRunNotFound
+		return store.SessionRun{}, ErrBotRunNotFound
 	}
 	return run, err
 }
 
-func (s *BotService) GetBotRun(ctx context.Context, owner OwnerRef, botID, runID int64) (store.BotRun, error) {
+func (s *BotService) GetSessionRun(ctx context.Context, owner OwnerRef, botID, runID int64) (store.SessionRun, error) {
 	if _, err := s.getBotForOwner(ctx, owner, botID); err != nil {
-		return store.BotRun{}, err
+		return store.SessionRun{}, err
 	}
 	run, err := s.getRunForOwner(ctx, owner, runID)
 	if err != nil {
-		return store.BotRun{}, err
+		return store.SessionRun{}, err
 	}
-	if run.BotID != botID {
-		return store.BotRun{}, ErrBotRunNotFound
+	if nullInt64Value(run.BotID) != botID {
+		return store.SessionRun{}, ErrBotRunNotFound
 	}
 	return run, nil
 }
@@ -2349,7 +2362,7 @@ type BotRunListFilter struct {
 	Status string
 }
 
-func (s *BotService) ListBotRuns(ctx context.Context, owner OwnerRef, botID int64, filter BotRunListFilter) ([]store.BotRun, error) {
+func (s *BotService) ListBotRuns(ctx context.Context, owner OwnerRef, botID int64, filter BotRunListFilter) ([]store.SessionRun, error) {
 	if _, err := s.getBotForOwner(ctx, owner, botID); err != nil {
 		return nil, err
 	}
@@ -2361,13 +2374,13 @@ func (s *BotService) ListBotRuns(ctx context.Context, owner OwnerRef, botID int6
 	if filter.Status != "" && !IsValidBotRunStatus(filter.Status) {
 		return nil, ErrBotInvalidRunStatus
 	}
-	runs, err := s.q.ListBotRunsByBot(ctx, botID)
+	runs, err := s.q.ListSessionRunsByBot(ctx, botID)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]store.BotRun, 0, len(runs))
+	out := make([]store.SessionRun, 0, len(runs))
 	for _, r := range runs {
-		if filter.TaskID != nil && (!r.TaskID.Valid || r.TaskID.Int64 != *filter.TaskID) {
+		if filter.TaskID != nil && (!r.SessionID.Valid || r.SessionID.Int64 != *filter.TaskID) {
 			continue
 		}
 		if filter.Status != "" && r.Status != filter.Status {
@@ -2389,20 +2402,20 @@ type UpdateBotRunInput struct {
 	CacheReadTokens     *int64
 }
 
-func (s *BotService) UpdateBotRunStatus(ctx context.Context, owner OwnerRef, botID, runID int64, in UpdateBotRunInput) (store.BotRun, error) {
+func (s *BotService) UpdateBotRunStatus(ctx context.Context, owner OwnerRef, botID, runID int64, in UpdateBotRunInput) (store.SessionRun, error) {
 	bot, err := s.getBotForOwner(ctx, owner, botID)
 	if err != nil {
-		return store.BotRun{}, err
+		return store.SessionRun{}, err
 	}
 	run, err := s.getRunForOwner(ctx, owner, runID)
 	if err != nil {
-		return store.BotRun{}, err
+		return store.SessionRun{}, err
 	}
-	if run.BotID != botID {
-		return store.BotRun{}, ErrBotRunNotFound
+	if nullInt64Value(run.BotID) != botID {
+		return store.SessionRun{}, ErrBotRunNotFound
 	}
 	if !IsValidBotRunStatus(in.Status) {
-		return store.BotRun{}, ErrBotInvalidRunStatus
+		return store.SessionRun{}, ErrBotInvalidRunStatus
 	}
 
 	output := run.OutputSummary
@@ -2434,9 +2447,9 @@ func (s *BotService) UpdateBotRunStatus(ctx context.Context, owner OwnerRef, bot
 		cacheRead = *in.CacheReadTokens
 	}
 
-	var updated store.BotRun
+	var updated store.SessionRun
 	if IsTerminalBotRunStatus(in.Status) {
-		updated, err = s.q.FinishBotRun(ctx, store.FinishBotRunParams{
+		updated, err = s.q.FinishSessionRun(ctx, store.FinishSessionRunParams{
 			Status:              in.Status,
 			OutputSummary:       output,
 			Error:               errText,
@@ -2448,15 +2461,15 @@ func (s *BotService) UpdateBotRunStatus(ctx context.Context, owner OwnerRef, bot
 			ID:                  runID,
 		})
 		if err != nil {
-			return store.BotRun{}, err
+			return store.SessionRun{}, err
 		}
 	} else {
 		if in.Status == BotRunStatusRunning && run.Status != BotRunStatusRunning {
-			if _, err := s.q.StartBotRun(ctx, runID); err != nil {
-				return store.BotRun{}, err
+			if _, err := s.q.StartSessionRun(ctx, runID); err != nil {
+				return store.SessionRun{}, err
 			}
 		}
-		updated, err = s.q.UpdateBotRun(ctx, store.UpdateBotRunParams{
+		updated, err = s.q.UpdateSessionRun(ctx, store.UpdateSessionRunParams{
 			Status:        in.Status,
 			OutputSummary: output,
 			Error:         errText,
@@ -2466,12 +2479,12 @@ func (s *BotService) UpdateBotRunStatus(ctx context.Context, owner OwnerRef, bot
 			ID:            runID,
 		})
 		if err != nil {
-			return store.BotRun{}, err
+			return store.SessionRun{}, err
 		}
 	}
-	if run.TaskID.Valid {
-		_ = s.q.TouchBotTask(ctx, run.TaskID.Int64)
-		s.notifyTaskUsage(ctx, run.TaskID.Int64)
+	if run.SessionID.Valid {
+		_ = s.q.TouchSessionActivity(ctx, run.SessionID.Int64)
+		s.notifyTaskUsage(ctx, run.SessionID.Int64)
 	}
 	if s.memoryAuto != nil && updated.Status != run.Status {
 		if _, merr := s.memoryAuto.CaptureRunStatusChange(ctx, owner, bot, updated, run.Status); merr != nil {

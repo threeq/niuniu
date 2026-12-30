@@ -279,13 +279,13 @@ func newWorkspaceTest(t *testing.T, svc *KBService, owner OwnerRef) (int64, stri
 	if err != nil {
 		t.Fatalf("CreateProject: %v", err)
 	}
-	ws, err := svc.q.CreateSessionWorkspace(context.Background(), store.CreateSessionWorkspaceParams{
+	ws, err := svc.q.CreateSession(context.Background(), store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: p.ID, Valid: true},
-		Name:      "ws-test", Path: wsPath, Status: "created",
+		Title:      "ws-test", Path: wsPath, Status: "queued",
 		OwnerType: owner.Type, OwnerID: owner.ID, CliType: "claude",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	return ws.ID, wsPath
 }
@@ -420,13 +420,13 @@ func TestKBWorkspaceDatasetDirsDisabledNoFallback(t *testing.T) {
 	}
 	newWS := func(name string) int64 {
 		t.Helper()
-		ws, werr := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+		ws, werr := q.CreateSession(ctx, store.CreateSessionParams{
 			ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
-			Name:      name, Path: t.TempDir(), Status: "created",
+			Title:      name, Path: t.TempDir(), Status: "queued",
 			OwnerType: "user", OwnerID: 1, CliType: "claude",
 		})
 		if werr != nil {
-			t.Fatalf("CreateSessionWorkspace: %v", werr)
+			t.Fatalf("CreateSession: %v", werr)
 		}
 		return ws.ID
 	}

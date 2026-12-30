@@ -43,8 +43,8 @@ func TestBotMemoryHubE2E_LayersSessionAgentLocalProject(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainWS, err := q.GetWorkspace(ctx, *bot.MainWorkspaceID)
+	require.NotNil(t, bot.MainSessionID)
+	mainWS, err := q.GetSession(ctx, *bot.MainSessionID)
 	require.NoError(t, err)
 	base := "/api/bots/" + itoa(bot.ID)
 

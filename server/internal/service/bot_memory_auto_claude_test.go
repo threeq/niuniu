@@ -20,8 +20,8 @@ func writeClaudeMemoryFile(t *testing.T, dir, name, content string) {
 func TestBotMemoryAuto_SyncClaudeAutoMemory(t *testing.T) {
 	env, mem, auto := newAutoMemoryEnv(t)
 	bot := env.newBot(t, env.owner1, "claude-auto-bot")
-	require.True(t, bot.MainWorkspaceID.Valid)
-	wsID := bot.MainWorkspaceID.Int64
+	require.True(t, bot.MainSessionID.Valid)
+	wsID := bot.MainSessionID.Int64
 	dir := t.TempDir()
 
 	writeClaudeMemoryFile(t, dir, "MEMORY.md", "- index only, must not be imported as a memory\n")
@@ -142,8 +142,8 @@ metadata:
 func TestBotMemoryAuto_SyncClaudeAutoMemory_DiscoveryByConfigDir(t *testing.T) {
 	env, mem, auto := newAutoMemoryEnv(t)
 	bot := env.newBot(t, env.owner1, "claude-discovery-bot")
-	require.True(t, bot.MainWorkspaceID.Valid)
-	ws, err := env.q.GetWorkspace(env.ctx, bot.MainWorkspaceID.Int64)
+	require.True(t, bot.MainSessionID.Valid)
+	ws, err := env.q.GetSession(env.ctx, bot.MainSessionID.Int64)
 	require.NoError(t, err)
 
 	cfgDir := t.TempDir()

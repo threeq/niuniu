@@ -37,10 +37,10 @@ func TestBotMemoryVisibility_MainChatRememberManageable(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
 	mainToken := mintMCPToken(t, db, mainID)
-	mcpBase := "/mcp/workspaces/" + itoa(mainID) + "/bot/memories"
+	mcpBase := "/mcp/sessions/" + itoa(mainID) + "/bot/memories"
 	apiBase := "/api/bots/" + itoa(bot.ID) + "/memories"
 
 	// Main conversation: user says "记住 X" -> agent calls bot_memory_write.
@@ -134,8 +134,8 @@ func TestBotMemoryVisibility_ClaudeAutoMemoryFilesImported(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	ws, err := q.GetWorkspace(ctx, *bot.MainWorkspaceID)
+	require.NotNil(t, bot.MainSessionID)
+	ws, err := q.GetSession(ctx, *bot.MainSessionID)
 	require.NoError(t, err)
 
 	cfgDir := t.TempDir()
@@ -196,16 +196,16 @@ func TestBotMemoryVisibility_RememberXAutoCaptureAndNewSessionRetrieval(t *testi
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
 
-	require.NoError(t, q.CreateAgentMessage(ctx, store.CreateAgentMessageParams{
-		ID: "remember-user-1", WorkspaceID: mainID, Role: "user",
+	require.NoError(t, q.CreateSessionMessage(ctx, store.CreateSessionMessageParams{
+		ID: "remember-user-1", SessionID: mainID, Role: "user",
 		Content: "记住：以后所有回复都先给结论", MessageID: "turn-remember-1", EventType: "text",
 	}))
 	reply := "好的，已记住：以后所有回复都先给结论。"
-	require.NoError(t, q.CreateAgentMessage(ctx, store.CreateAgentMessageParams{
-		ID: "remember-assistant-1", WorkspaceID: mainID, Role: "assistant",
+	require.NoError(t, q.CreateSessionMessage(ctx, store.CreateSessionMessageParams{
+		ID: "remember-assistant-1", SessionID: mainID, Role: "assistant",
 		Content: reply, MessageID: "turn-remember-1", EventType: "text",
 	}))
 	srv.EventBus().Publish(event.OutputEvent{

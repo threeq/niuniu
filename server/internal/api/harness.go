@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/niuniu-dev/niuniu/internal/agentproxy"
@@ -24,7 +23,7 @@ type HarnessHandler struct {
 	Proxy        *agentproxy.AgentProxy
 	Q            *store.Queries
 	DB           *sql.DB // raw DB for fields not in sqlc model (triggered_by)
-	WorkspaceSvc *service.WorkspaceService
+	WorkspaceSvc *service.SessionService
 	MCPWriter    *service.MCPConfigGenerator
 	Authz        *service.Authz
 }
@@ -376,19 +375,13 @@ func (h *HarnessHandler) PreCommitCheck(c *gin.Context) {
 	// Resolve workspace's working directory so command-* specs run in the
 	// user's git checkout, not the niuniu server cwd. CanAccessWorkspace
 	// already validated access; we just read the row for its `path`.
-	wsRow, wsErr := h.Q.GetWorkspace(c.Request.Context(), workspaceID)
+	wsRow, wsErr := h.Q.GetSession(c.Request.Context(), workspaceID)
 	workspacePath := ""
 	issueText := ""
 	if wsErr == nil {
 		workspacePath = wsRow.Path
-		// The linked issue's title + description is what the issue_conformance
-		// judge compares the staged diff against. Best-effort: with no linked
-		// issue that judge simply skips (it has nothing to compare to).
-		if wsRow.IssueID.Valid {
-			if issue, ierr := h.Q.GetIssue(c.Request.Context(), wsRow.IssueID.Int64); ierr == nil {
-				issueText = strings.TrimSpace(issue.Title + "\n\n" + issue.Description.String)
-			}
-		}
+		// Issue domain was removed in session unification; the issue-text judge
+		// has nothing to compare against.
 	}
 
 	results := h.Svc.CheckRunner().RunAll(c.Request.Context(), preCommitSpecs, harness.CheckOpts{

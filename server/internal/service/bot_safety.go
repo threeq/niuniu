@@ -196,7 +196,7 @@ func (s *BotSafetyService) GetState(ctx context.Context, owner OwnerRef, botID i
 			state.EnabledAutomations++
 		}
 	}
-	tasks, err := s.q.ListBotTasksByBotForOwner(ctx, store.ListBotTasksByBotForOwnerParams{
+	tasks, err := s.q.ListSessionsByBotForOwner(ctx, store.ListSessionsByBotForOwnerParams{
 		BotID: bot.ID, OwnerType: owner.Type, OwnerID: owner.ID,
 	})
 	if err != nil {

@@ -15,7 +15,7 @@ import (
 // multibyte rune in half on a long newline-free segment (e.g. a wide CJK row).
 func TestCapBytes_TrimsPartialTrailingRune(t *testing.T) {
 	s := strings.Repeat("中", 200) // 600 bytes, 3 bytes/rune, no newline
-	out := capBytes(s, 100)        // 100 is not a multiple of 3 -> cut lands mid-rune
+	out := capBytes(s, 100)       // 100 is not a multiple of 3 -> cut lands mid-rune
 	if !utf8.ValidString(out) {
 		t.Fatalf("capBytes produced invalid UTF-8 at the cut boundary: %q", out)
 	}

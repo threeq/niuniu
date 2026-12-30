@@ -44,7 +44,7 @@ func TestGetProjectIDForWorkspace(t *testing.T) {
 			{name: "bot task session with project", id: botProject, want: projectB},
 		}
 		for _, tc := range cases {
-			got, err := q.GetProjectIDForWorkspace(ctx, tc.id)
+			got, err := q.GetSessionProjectIDValue(ctx, tc.id)
 			if err != nil {
 				t.Fatalf("%s: unexpected error: %v", tc.name, err)
 			}
@@ -60,7 +60,7 @@ func TestGetProjectIDForWorkspace(t *testing.T) {
 			{name: "bot session without project", id: botNoProject},
 			{name: "missing session", id: 999999},
 		} {
-			got, err := q.GetProjectIDForWorkspace(ctx, tc.id)
+			got, err := q.GetSessionProjectIDValue(ctx, tc.id)
 			if !errors.Is(err, sql.ErrNoRows) {
 				t.Fatalf("%s: err = %v (project=%d), want sql.ErrNoRows", tc.name, err, got)
 			}

@@ -19,13 +19,13 @@ func TestTokenUsageService_WorkspaceAndOwnerSeries(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateProject: %v", err)
 		}
-		ws, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+		ws, err := q.CreateSession(ctx, store.CreateSessionParams{
 			ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
-			Name:      name, Path: "/tmp/" + name, Status: "created",
+			Title:      name, Path: "/tmp/" + name, Status: "queued",
 			OwnerType: "org", OwnerID: ownerID,
 		})
 		if err != nil {
-			t.Fatalf("CreateWorkspace: %v", err)
+			t.Fatalf("CreateSession: %v", err)
 		}
 		return ws.ID
 	}
@@ -33,8 +33,8 @@ func TestTokenUsageService_WorkspaceAndOwnerSeries(t *testing.T) {
 	ws2 := mkWS("svc-ws2", 5)
 	hour := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 	for _, id := range []int64{ws1, ws2} {
-		if err := q.UpsertWorkspaceTokenHourly(ctx, store.UpsertWorkspaceTokenHourlyParams{
-			WorkspaceID: id, BucketHour: hour, InputTokens: 100, OutputTokens: 10, CacheReadTokens: 40,
+		if err := q.UpsertSessionSessionTokenHourly(ctx, store.UpsertSessionSessionTokenHourlyParams{
+			SessionID: id, BucketHour: hour, InputTokens: 100, OutputTokens: 10, CacheReadTokens: 40,
 		}); err != nil {
 			t.Fatalf("upsert: %v", err)
 		}

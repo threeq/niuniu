@@ -51,7 +51,7 @@ func workspaceDatasetDir(wsPath, kbName string, kbID int64) string {
 // mount keeps its own isolated, stable directory.
 func (s *KBService) resolveMountDir(ctx context.Context, workspaceID int64, wsPath, kbName string, kbID int64) (string, error) {
 	dir := workspaceDatasetDir(wsPath, kbName, kbID)
-	existing, err := s.q.ListWorkspaceKBsForWorkspace(ctx, workspaceID)
+	existing, err := s.q.ListSessionKBsForSession(ctx, workspaceID)
 	if err != nil {
 		return "", err
 	}
@@ -75,8 +75,8 @@ func (s *KBService) ListWorkspaceKBs(ctx context.Context, owner OwnerRef, worksp
 	if err := s.assertWorkspaceOwner(ctx, owner, workspaceID); err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListMountedKBsForWorkspace(ctx, store.ListMountedKBsForWorkspaceParams{
-		WorkspaceID: workspaceID, OwnerType: owner.Type, OwnerID: owner.ID,
+	rows, err := s.q.ListMountedKBsForSession(ctx, store.ListMountedKBsForSessionParams{
+		SessionID: workspaceID, OwnerType: owner.Type, OwnerID: owner.ID,
 	})
 	if err != nil {
 		return nil, err
@@ -117,7 +117,7 @@ func (s *KBService) MountKB(ctx context.Context, owner OwnerRef, workspaceID, kb
 		// agent by selecting them in a scene (projected as an inline MCP server).
 		return WorkspaceKBMount{}, fmt.Errorf("mcp-kind knowledge base cannot be mounted to a workspace; add it via a scene instead")
 	}
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		return WorkspaceKBMount{}, fmt.Errorf("workspace not found: %w", err)
 	}
@@ -131,7 +131,7 @@ func (s *KBService) MountKB(ctx context.Context, owner OwnerRef, workspaceID, kb
 	}
 
 	// Idempotent: already mounted returns the existing mount.
-	if m, gerr := s.q.GetWorkspaceKB(ctx, store.GetWorkspaceKBParams{WorkspaceID: workspaceID, KbID: kbID}); gerr == nil {
+	if m, gerr := s.q.GetSessionKB(ctx, store.GetSessionKBParams{SessionID: workspaceID, KbID: kbID}); gerr == nil {
 		return WorkspaceKBMount{
 			KBID: kbID, Name: kb.Name, Description: kb.Description,
 			SourceKind: kb.SourceKind, DatasetPath: m.DatasetPath, MountedAt: m.CreatedAt,
@@ -147,8 +147,8 @@ func (s *KBService) MountKB(ctx context.Context, owner OwnerRef, workspaceID, kb
 			"kb_id", kb.ID, "workspace_id", workspaceID, "err", mErr)
 	}
 
-	row, err := s.q.CreateWorkspaceKB(ctx, store.CreateWorkspaceKBParams{
-		WorkspaceID: workspaceID, KbID: kbID, DatasetPath: dir,
+	row, err := s.q.CreateSessionKB(ctx, store.CreateSessionKBParams{
+		SessionID: workspaceID, KbID: kbID, DatasetPath: dir,
 	})
 	if err != nil {
 		return WorkspaceKBMount{}, fmt.Errorf("mount kb: %w", err)
@@ -180,15 +180,15 @@ func (s *KBService) UnmountKB(ctx context.Context, owner OwnerRef, workspaceID, 
 	if _, err := s.GetKB(ctx, owner, kbID); err != nil { // ownership gate on the KB
 		return err
 	}
-	m, err := s.q.GetWorkspaceKB(ctx, store.GetWorkspaceKBParams{WorkspaceID: workspaceID, KbID: kbID})
+	m, err := s.q.GetSessionKB(ctx, store.GetSessionKBParams{SessionID: workspaceID, KbID: kbID})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil // not mounted: idempotent no-op
 		}
 		return fmt.Errorf("get mount: %w", err)
 	}
-	if err := s.q.DeleteWorkspaceKBByWorkspaceAndKB(ctx, store.DeleteWorkspaceKBByWorkspaceAndKBParams{
-		WorkspaceID: workspaceID, KbID: kbID,
+	if err := s.q.DeleteSessionKBBySessionAndKB(ctx, store.DeleteSessionKBBySessionAndKBParams{
+		SessionID: workspaceID, KbID: kbID,
 	}); err != nil {
 		return fmt.Errorf("unmount kb: %w", err)
 	}
@@ -216,7 +216,7 @@ func (s *KBService) SyncWorkspaceKB(ctx context.Context, owner OwnerRef, workspa
 	if err != nil {
 		return err
 	}
-	m, err := s.q.GetWorkspaceKB(ctx, store.GetWorkspaceKBParams{WorkspaceID: workspaceID, KbID: kbID})
+	m, err := s.q.GetSessionKB(ctx, store.GetSessionKBParams{SessionID: workspaceID, KbID: kbID})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("kb %d is not mounted to workspace %d", kbID, workspaceID)
@@ -247,7 +247,7 @@ func (s *KBService) materializeDataset(ctx context.Context, owner OwnerRef, kb s
 
 // assertWorkspaceOwner verifies workspaceID belongs to owner (tenant isolation).
 func (s *KBService) assertWorkspaceOwner(ctx context.Context, owner OwnerRef, workspaceID int64) error {
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		return fmt.Errorf("workspace not found: %w", err)
 	}

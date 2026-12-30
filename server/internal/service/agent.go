@@ -67,10 +67,10 @@ type AgentManager struct {
 	gitRemoteCred *GitRemoteCredentialService
 	// terminalValidator guards terminal task workspaces against escaping the
 	// owner-controlled workspace root before spawning a shell.
-	terminalValidator func(context.Context, store.Workspace) error
+	terminalValidator func(context.Context, store.Session) error
 }
 
-func (m *AgentManager) SetTerminalWorkspaceValidator(fn func(context.Context, store.Workspace) error) {
+func (m *AgentManager) SetTerminalWorkspaceValidator(fn func(context.Context, store.Session) error) {
 	m.terminalValidator = fn
 }
 
@@ -186,7 +186,7 @@ func (m *AgentManager) GitRemoteEnvForWorkspace(ctx context.Context, workspaceID
 	if m.gitRemoteCred == nil || workspaceID <= 0 {
 		return nil
 	}
-	ws, err := m.q.GetWorkspace(ctx, workspaceID)
+	ws, err := m.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		slog.Warn("agent: git remote env — workspace lookup failed", "workspaceID", workspaceID, "err", err)
 		return nil
@@ -249,7 +249,7 @@ func (m *AgentManager) recordActiveProvider(ctx context.Context, workspaceID int
 	if p, ok := sceneenv.ActiveProvider(ctx, m.q, workspaceID); ok {
 		activeName = p.Name
 	}
-	if err := m.q.SetWorkspaceActiveEnvProvider(ctx, store.SetWorkspaceActiveEnvProviderParams{
+	if err := m.q.SetSessionActiveEnvProvider(ctx, store.SetSessionActiveEnvProviderParams{
 		ActiveEnvProviderName: activeName,
 		ID:                    workspaceID,
 	}); err != nil {
@@ -272,7 +272,7 @@ func (m *AgentManager) Start(ctx context.Context, workspaceID int64, workDir, in
 	defer m.mu.Unlock()
 
 	// Terminal bot tasks never start an agent session.
-	if task, err := m.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: workspaceID, Valid: true}); err == nil && task.TaskType == BotTaskTypeTerminal {
+	if task, err := m.q.GetSession(ctx, workspaceID); err == nil && task.Kind == BotTaskTypeTerminal {
 		return ErrBotTerminalAgentDisabled
 	}
 
@@ -305,7 +305,7 @@ func (m *AgentManager) Start(ctx context.Context, workspaceID int64, workDir, in
 	// picked codex would be a confusing product bug (they get a different
 	// agent than they configured). Empty cli_type is a legacy row from
 	// before the migration backfilled the column; treat it as 'claude'.
-	ws, err := m.q.GetWorkspace(ctx, workspaceID)
+	ws, err := m.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		return fmt.Errorf("agent: lookup workspace cli_type: %w", err)
 	}
@@ -398,7 +398,7 @@ func (m *AgentManager) Start(ctx context.Context, workspaceID int64, workDir, in
 			slog.Warn("codex: create MCP session token failed",
 				"workspaceID", workspaceID, "err", err2)
 		} else {
-			projectID, _ := m.q.GetProjectIDForWorkspace(ctx, workspaceID)
+			projectID, _ := m.q.GetSessionProjectIDValue(ctx, workspaceID)
 			opts := config.MCPGenerateOptions{
 				ProjectID:    projectID,
 				WorkspaceID:  workspaceID,
@@ -462,7 +462,7 @@ func (m *AgentManager) Start(ctx context.Context, workspaceID int64, workDir, in
 	m.processes[workspaceID] = proc
 	// Update workspace agent_status = "running", agent_pid in DB
 	pid := int64(proc.Pid())
-	err = m.q.UpdateAgentStatus(ctx, store.UpdateAgentStatusParams{
+	err = m.q.UpdateSessionAgentStatus(ctx, store.UpdateSessionAgentStatusParams{
 		AgentPid:    sql.NullInt64{Int64: pid, Valid: true},
 		AgentStatus: sql.NullString{String: "running", Valid: true},
 		ID:          workspaceID,
@@ -476,7 +476,7 @@ func (m *AgentManager) Start(ctx context.Context, workspaceID int64, workDir, in
 
 	// Set session user identity
 	if userID > 0 {
-		if err2 := m.q.UpdateWorkspaceSessionUser(ctx, store.UpdateWorkspaceSessionUserParams{
+		if err2 := m.q.UpdateSessionSessionUser(ctx, store.UpdateSessionSessionUserParams{
 			CurrentSessionUserID: sql.NullInt64{Int64: userID, Valid: true},
 			ID:                   workspaceID,
 		}); err2 != nil {
@@ -492,7 +492,7 @@ func (m *AgentManager) Start(ctx context.Context, workspaceID int64, workDir, in
 				slog.Warn("create MCP session token", "error", err2, "workspaceID", workspaceID)
 			} else if m.mcpWriter != nil && rawToken != "" {
 				// Regenerate .mcp.json so the token is injected into NIUNIU_MCP_TOKEN env.
-				projectID, _ := m.q.GetProjectIDForWorkspace(ctx, workspaceID)
+				projectID, _ := m.q.GetSessionProjectIDValue(ctx, workspaceID)
 				opts := config.MCPGenerateOptions{
 					ProjectID:    projectID,
 					WorkspaceID:  workspaceID,
@@ -513,7 +513,7 @@ func (m *AgentManager) Start(ctx context.Context, workspaceID int64, workDir, in
 	}
 
 	// Update workspace status to "running" and cancel any pending review timer
-	if err2 := m.q.UpdateWorkspaceStatus(ctx, store.UpdateWorkspaceStatusParams{
+	if _, err2 := m.q.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{
 		Status: "running",
 		ID:     workspaceID,
 	}); err2 != nil {
@@ -535,7 +535,7 @@ func (m *AgentManager) Start(ctx context.Context, workspaceID int64, workDir, in
 		bgCtx := context.Background()
 
 		// Clear session user identity on process exit
-		if err := m.q.UpdateWorkspaceSessionUser(bgCtx, store.UpdateWorkspaceSessionUserParams{
+		if err := m.q.UpdateSessionSessionUser(bgCtx, store.UpdateSessionSessionUserParams{
 			CurrentSessionUserID: sql.NullInt64{Valid: false},
 			ID:                   workspaceID,
 		}); err != nil {
@@ -548,7 +548,7 @@ func (m *AgentManager) Start(ctx context.Context, workspaceID int64, workDir, in
 		}
 
 		// Update DB status to "idle"
-		err := m.q.UpdateAgentStatus(bgCtx, store.UpdateAgentStatusParams{
+		err := m.q.UpdateSessionAgentStatus(bgCtx, store.UpdateSessionAgentStatusParams{
 			AgentPid:    sql.NullInt64{Valid: false},
 			AgentStatus: sql.NullString{String: "idle", Valid: true},
 			ID:          workspaceID,
@@ -580,7 +580,7 @@ func (m *AgentManager) Stop(ctx context.Context, workspaceID int64) error {
 	m.cancelIdleTimer(workspaceID)
 
 	// Clear session user identity
-	if err := m.q.UpdateWorkspaceSessionUser(ctx, store.UpdateWorkspaceSessionUserParams{
+	if err := m.q.UpdateSessionSessionUser(ctx, store.UpdateSessionSessionUserParams{
 		CurrentSessionUserID: sql.NullInt64{Valid: false},
 		ID:                   workspaceID,
 	}); err != nil {
@@ -596,7 +596,7 @@ func (m *AgentManager) Stop(ctx context.Context, workspaceID int64) error {
 	proc, exists := m.processes[workspaceID]
 	if !exists {
 		// Already stopped, just update DB
-		return m.q.UpdateAgentStatus(ctx, store.UpdateAgentStatusParams{
+		return m.q.UpdateSessionAgentStatus(ctx, store.UpdateSessionAgentStatusParams{
 			AgentPid:    sql.NullInt64{Valid: false},
 			AgentStatus: sql.NullString{String: "idle", Valid: true},
 			ID:          workspaceID,
@@ -614,7 +614,7 @@ func (m *AgentManager) Stop(ctx context.Context, workspaceID int64) error {
 	delete(m.wsConnections, workspaceID)
 
 	// Update workspace agent_status = "idle", agent_pid = null
-	return m.q.UpdateAgentStatus(ctx, store.UpdateAgentStatusParams{
+	return m.q.UpdateSessionAgentStatus(ctx, store.UpdateSessionAgentStatusParams{
 		AgentPid:    sql.NullInt64{Valid: false},
 		AgentStatus: sql.NullString{String: "idle", Valid: true},
 		ID:          workspaceID,
@@ -625,7 +625,7 @@ func (m *AgentManager) Send(workspaceID int64, input string) error {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if task, err := m.q.GetBotTaskByWorkspace(context.Background(), sql.NullInt64{Int64: workspaceID, Valid: true}); err == nil && task.TaskType == BotTaskTypeTerminal {
+	if task, err := m.q.GetSession(context.Background(), workspaceID); err == nil && task.Kind == BotTaskTypeTerminal {
 		return ErrBotTerminalAgentDisabled
 	}
 
@@ -713,7 +713,7 @@ func (m *AgentManager) StartTerminal(ctx context.Context, workspaceID int64) (*t
 // startTerminalLocked spawns the workspace shell. Caller must hold m.mu.
 func (m *AgentManager) startTerminalLocked(ctx context.Context, workspaceID int64, connections int) (*terminal.PTYProcess, error) {
 	// Get workspace to find its path
-	ws, err := m.q.GetWorkspace(ctx, workspaceID)
+	ws, err := m.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("workspace not found: %w", err)
 	}
@@ -917,10 +917,11 @@ func (m *AgentManager) startReviewTimer(workspaceID int64) {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		delete(m.reviewTimers, workspaceID)
-		err := m.q.UpdateWorkspaceStatusConditional(context.Background(), store.UpdateWorkspaceStatusConditionalParams{
-			Status:   "attention",
-			ID:       workspaceID,
-			Status_2: "needs_review",
+		_, err := m.q.UpdateSessionStatusIfIn(context.Background(), store.UpdateSessionStatusIfInParams{
+			Status:       "attention",
+			StatusReason: "",
+			ID:           workspaceID,
+			Status_2:     "needs_review",
 		})
 		if err != nil {
 			slog.Error("update workspace status to attention on timeout", "error", err, "workspaceID", workspaceID)
@@ -947,14 +948,14 @@ func (m *AgentManager) broadcastWorkspaceStatusChanged(ctx context.Context, work
 		return
 	}
 
-	ws, err := m.q.GetWorkspace(ctx, workspaceID)
+	ws, err := m.q.GetSession(ctx, workspaceID)
 	if err != nil {
-		slog.Warn("broadcastWorkspaceStatusChanged: GetWorkspace failed; broadcasting with zero owner",
+		slog.Warn("broadcastWorkspaceStatusChanged: GetSession failed; broadcasting with zero owner",
 			"workspaceID", workspaceID, "error", err)
 		// Fall through with zero owner — still useful to invalidate frontend cache.
 	}
 
-	rows, err := m.q.GetWorkspaceAlertableUserIDs(ctx, workspaceID)
+	rows, err := m.q.GetSessionAlertableUserIDs(ctx, workspaceID)
 	if err != nil {
 		slog.Warn("broadcastWorkspaceStatusChanged: get alertable user IDs", "workspaceID", workspaceID, "error", err)
 	}
@@ -987,7 +988,7 @@ func (m *AgentManager) OnAgentEvent(ctx context.Context, workspaceID int64, even
 	switch eventType {
 	case "running":
 		m.cancelReviewTimer(workspaceID)
-		if err := m.q.UpdateWorkspaceStatus(ctx, store.UpdateWorkspaceStatusParams{
+		if _, err := m.q.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{
 			Status: "running",
 			ID:     workspaceID,
 		}); err != nil {
@@ -996,7 +997,7 @@ func (m *AgentManager) OnAgentEvent(ctx context.Context, workspaceID int64, even
 		m.broadcastWorkspaceStatusChanged(ctx, workspaceID, "running")
 	case "done":
 		m.cancelReviewTimer(workspaceID)
-		if err := m.q.UpdateWorkspaceStatus(ctx, store.UpdateWorkspaceStatusParams{
+		if _, err := m.q.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{
 			Status: "needs_review",
 			ID:     workspaceID,
 		}); err != nil {
@@ -1012,7 +1013,7 @@ func (m *AgentManager) OnAgentEvent(ctx context.Context, workspaceID int64, even
 		// but WITHOUT the queue rollback: nothing failed, so re-queueing the
 		// user message would wrongly restart the parked work.
 		m.cancelReviewTimer(workspaceID)
-		if err := m.q.UpdateWorkspaceStatus(ctx, store.UpdateWorkspaceStatusParams{
+		if _, err := m.q.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{
 			Status: "attention",
 			ID:     workspaceID,
 		}); err != nil {
@@ -1020,7 +1021,7 @@ func (m *AgentManager) OnAgentEvent(ctx context.Context, workspaceID int64, even
 		}
 	case "error":
 		m.cancelReviewTimer(workspaceID)
-		if err := m.q.UpdateWorkspaceStatus(ctx, store.UpdateWorkspaceStatusParams{
+		if _, err := m.q.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{
 			Status: "attention",
 			ID:     workspaceID,
 		}); err != nil {
@@ -1041,7 +1042,7 @@ func (m *AgentManager) OnAgentEvent(ctx context.Context, workspaceID int64, even
 // timeout are transitioned to "attention" immediately; others get a timer for the
 // remaining duration.
 func (m *AgentManager) RecoverReviewTimers(ctx context.Context) {
-	workspaces, err := m.q.ListWorkspaces(ctx)
+	workspaces, err := m.q.ListSessions(ctx)
 	if err != nil {
 		slog.Error("recover review timers: list workspaces", "error", err)
 		return
@@ -1060,7 +1061,7 @@ func (m *AgentManager) RecoverReviewTimers(ctx context.Context) {
 		elapsed := time.Since(ws.UpdatedAt)
 		if elapsed >= workspaceReviewTimeout {
 			// Already past timeout, transition to attention
-			if err := m.q.UpdateWorkspaceStatusConditional(ctx, store.UpdateWorkspaceStatusConditionalParams{
+			if _, err := m.q.UpdateSessionStatusIfIn(ctx, store.UpdateSessionStatusIfInParams{
 				Status:   "attention",
 				ID:       ws.ID,
 				Status_2: "needs_review",
@@ -1083,7 +1084,7 @@ func (m *AgentManager) RecoverReviewTimers(ctx context.Context) {
 				m.mu.Lock()
 				defer m.mu.Unlock()
 				delete(m.reviewTimers, wsID)
-				if err := m.q.UpdateWorkspaceStatusConditional(context.Background(), store.UpdateWorkspaceStatusConditionalParams{
+				if _, err := m.q.UpdateSessionStatusIfIn(context.Background(), store.UpdateSessionStatusIfInParams{
 					Status:   "attention",
 					ID:       wsID,
 					Status_2: "needs_review",
@@ -1098,8 +1099,8 @@ func (m *AgentManager) RecoverReviewTimers(ctx context.Context) {
 	slog.Info("recovered review timers for needs_review workspaces")
 }
 
-// convertEnvVarsToSliceFromStore converts store.WorkspaceEnv slice to env slice format
-func convertEnvVarsToSliceFromStore(envVars []store.WorkspaceEnv) []string {
+// convertEnvVarsToSliceFromStore converts store.SessionEnv slice to env slice format
+func convertEnvVarsToSliceFromStore(envVars []store.SessionEnv) []string {
 	result := make([]string, len(envVars))
 	for i, e := range envVars {
 		result[i] = e.Key + "=" + e.Value

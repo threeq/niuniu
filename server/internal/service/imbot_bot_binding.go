@@ -172,14 +172,14 @@ func (s *IMBotService) handleBotBindingTask(ctx context.Context, channel store.I
 	}
 	// Record an IM-triggered run so task/run metadata both preserve the origin
 	// and cost/usage backflow has a run to settle against.
-	if run, rerr := s.bots.CreateBotRun(ctx, CreateBotRunInput{
+	if run, rerr := s.bots.CreateSessionRun(ctx, CreateBotRunInput{
 		Owner: owner, BotID: bot.ID, TaskID: &task.ID,
 		TriggerType: BotTriggerIM, TriggerRef: botOrigin.SourceRef, InputSummary: title,
 	}); rerr != nil {
 		slog.Debug("imbot: bot binding task run not created", "task", task.ID, "error", rerr)
-	} else if started, serr := s.q.StartBotRun(ctx, run.ID); serr == nil {
+	} else if started, serr := s.q.StartSessionRun(ctx, run.ID); serr == nil {
 		run = started
-		if refreshed, gerr := s.q.GetBotTask(ctx, task.ID); gerr == nil {
+		if refreshed, gerr := s.q.GetSession(ctx, task.ID); gerr == nil {
 			task = refreshed
 		}
 	}
@@ -192,25 +192,25 @@ func (s *IMBotService) handleBotBindingTask(ctx context.Context, channel store.I
 			slog.Warn("imbot: bot binding receipt push failed", "task", task.ID, "error", rerr)
 		}
 	}
-	if task.WorkspaceID.Valid && s.deliverer != nil {
-		if derr := s.deliverToWorkspace(ctx, channel, ev, task.WorkspaceID.Int64, body); derr != nil {
-			slog.Warn("imbot: bot binding task deliver failed", "task", task.ID, "workspace", task.WorkspaceID.Int64, "error", derr)
+	if true && s.deliverer != nil {
+		if derr := s.deliverToWorkspace(ctx, channel, ev, task.ID, body); derr != nil {
+			slog.Warn("imbot: bot binding task deliver failed", "task", task.ID, "workspace", task.ID, "error", derr)
 		} else {
 			running := BotTaskStatusRunning
 			if updated, uerr := s.bots.UpdateBotTask(ctx, owner, bot.ID, task.ID, UpdateBotTaskInput{Status: &running}); uerr == nil {
 				task = updated
 				// Mark after the creation receipt above: on WeChat a receipt Push
 				// stops the typing heartbeat, so React must start it afterwards.
-				s.reactProcessing(ctx, channel, ev, task.WorkspaceID.Int64)
+				s.reactProcessing(ctx, channel, ev, task.ID)
 			}
 		}
 	}
 	details["task_id"] = task.ID
 	details["project_id"] = *resolution.ProjectID
 	details["resolution_source"] = resolution.Source
-	if task.WorkspaceID.Valid {
-		if rerr := recordBotWorkspaceOriginBinding(ctx, s.db, task.WorkspaceID.Int64, binding.ID); rerr != nil {
-			slog.Warn("imbot: record task origin binding failed", "workspace", task.WorkspaceID.Int64, "binding", binding.ID, "error", rerr)
+	if true {
+		if rerr := recordBotWorkspaceOriginBinding(ctx, s.db, task.ID, binding.ID); rerr != nil {
+			slog.Warn("imbot: record task origin binding failed", "workspace", task.ID, "binding", binding.ID, "error", rerr)
 		}
 	}
 	slog.Info("imbot: route", "channel_id", channel.ID, "chat", ev.ChatExtID, "thread", ev.ThreadExtID,
@@ -370,11 +370,11 @@ func (s *IMBotService) handleBotBindingCallback(ctx context.Context, channel sto
 }
 
 func (s *IMBotService) botOwnsWorkspace(ctx context.Context, bot store.Bot, workspaceID int64) bool {
-	if bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == workspaceID {
+	if bot.MainSessionID.Valid && bot.MainSessionID.Int64 == workspaceID {
 		return true
 	}
-	task, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: workspaceID, Valid: true})
-	return err == nil && task.BotID == bot.ID
+	task, err := s.q.GetSession(ctx, workspaceID)
+	return err == nil && nullInt64Value(task.BotID) == bot.ID
 }
 
 func (s *IMBotService) handleBotBindingPermissionCallback(ctx context.Context, channel store.ImBotChannel, bot store.Bot, binding store.BotChatBinding, ev imbot.InboundEvent) {
@@ -504,7 +504,7 @@ func (s *IMBotService) botBindingsForPurpose(ctx context.Context, owner OwnerRef
 	return out, nil
 }
 
-func (s *IMBotService) botTaskNotificationBindings(ctx context.Context, owner OwnerRef, bot store.Bot, task *store.BotTask) []store.BotChatBinding {
+func (s *IMBotService) botTaskNotificationBindings(ctx context.Context, owner OwnerRef, bot store.Bot, task *store.Session) []store.BotChatBinding {
 	if s.bots == nil {
 		return nil
 	}
@@ -683,7 +683,7 @@ func botTaskChatKey(bindingID, channelID int64, chatExtID, threadExtID string) s
 
 // sendBotTaskOriginResult renders and delivers a task final result/failure to
 // the task's originating chat/thread according to reply_policy.
-func (s *IMBotService) sendBotTaskOriginResult(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, origin BotIMOrigin, eventKind, content, turnRef, eventType string, async bool) error {
+func (s *IMBotService) sendBotTaskOriginResult(ctx context.Context, owner OwnerRef, bot store.Bot, task store.Session, origin BotIMOrigin, eventKind, content, turnRef, eventType string, async bool) error {
 	policy := s.resolveTaskReplyPolicy(ctx, owner, bot, task, origin)
 	if policy == BotReplyPolicyNone {
 		return nil
@@ -711,7 +711,7 @@ func resultEventType(eventKind string) string {
 
 // botTaskResultKey builds the idempotency key shared by the event dispatcher
 // and the task-outcome notifier so one terminal turn produces one IM message.
-func botTaskResultKey(task store.BotTask, eventKind, turnRef, content string, origin BotIMOrigin) string {
+func botTaskResultKey(task store.Session, eventKind, turnRef, content string, origin BotIMOrigin) string {
 	phase := botTaskResultPhase(eventKind)
 	if phase == "" {
 		phase = task.Status
@@ -730,7 +730,7 @@ const delegatedFeedbackMetadataKey = "im_delegated_feedback_key"
 // The origin is restored (FIFO) on the main workspace so the main turn's reply
 // routes back to the originating chat/thread/binding, exactly once even when
 // the dispatcher and the task-outcome notifier both report the same turn.
-func (s *IMBotService) routeDelegatedTaskResult(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, origin BotIMOrigin, eventKind, content, turnRef string) {
+func (s *IMBotService) routeDelegatedTaskResult(ctx context.Context, owner OwnerRef, bot store.Bot, task store.Session, origin BotIMOrigin, eventKind, content, turnRef string) {
 	if s == nil || s.bots == nil || s.q == nil {
 		return
 	}
@@ -743,19 +743,19 @@ func (s *IMBotService) routeDelegatedTaskResult(ctx context.Context, owner Owner
 	if s.resolveTaskReplyPolicy(ctx, owner, bot, task, origin) == BotReplyPolicyNone {
 		return
 	}
-	mainWSID := origin.MainWorkspaceID
-	if bot.MainWorkspaceID.Valid {
+	mainWSID := origin.MainSessionID
+	if bot.MainSessionID.Valid {
 		if mainWSID == 0 {
-			mainWSID = bot.MainWorkspaceID.Int64
+			mainWSID = bot.MainSessionID.Int64
 		}
-		if mainWSID != bot.MainWorkspaceID.Int64 {
+		if mainWSID != bot.MainSessionID.Int64 {
 			return
 		}
 	}
 	if mainWSID <= 0 {
 		return
 	}
-	ws, err := s.q.GetWorkspace(ctx, mainWSID)
+	ws, err := s.q.GetSession(ctx, mainWSID)
 	if err != nil || ws.OwnerType != owner.Type || ws.OwnerID != owner.ID {
 		return
 	}
@@ -796,7 +796,7 @@ func (s *IMBotService) routeDelegatedTaskResult(ctx context.Context, owner Owner
 	s.markDelegatedFeedbackKey(ctx, task, key)
 }
 
-func delegatedTaskFeedbackText(task store.BotTask, eventKind, content string) string {
+func delegatedTaskFeedbackText(task store.Session, eventKind, content string) string {
 	label := strings.TrimSpace(task.Title)
 	if label == "" {
 		label = "任务"
@@ -820,7 +820,7 @@ func delegatedTaskFeedbackText(task store.BotTask, eventKind, content string) st
 		task.ID, label, outcome, body)
 }
 
-func taskHasDelegatedFeedbackKey(task store.BotTask, key string) bool {
+func taskHasDelegatedFeedbackKey(task store.Session, key string) bool {
 	raw := strings.TrimSpace(task.Metadata)
 	if raw == "" {
 		return false
@@ -840,12 +840,12 @@ func taskHasDelegatedFeedbackKey(task store.BotTask, key string) bool {
 	return got == key
 }
 
-func (s *IMBotService) markDelegatedFeedbackKey(ctx context.Context, task store.BotTask, key string) {
+func (s *IMBotService) markDelegatedFeedbackKey(ctx context.Context, task store.Session, key string) {
 	if s == nil || s.db == nil || task.ID <= 0 {
 		return
 	}
 	fresh := task
-	if cur, err := s.q.GetBotTask(ctx, task.ID); err == nil {
+	if cur, err := s.q.GetSession(ctx, task.ID); err == nil {
 		fresh = cur
 	}
 	obj := map[string]json.RawMessage{}
@@ -975,7 +975,7 @@ func (s *IMBotService) SendBotBindingApprovalCard(ctx context.Context, owner Own
 // result updates. Tasks created from IM use their snapshotted reply_policy and
 // originating chat/thread/binding; tasks without an IM origin keep the legacy
 // notify-binding fan-out.
-func (s *IMBotService) NotifyBotTaskProgress(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, eventKind string) {
+func (s *IMBotService) NotifyBotTaskProgress(ctx context.Context, owner OwnerRef, bot store.Bot, task store.Session, eventKind string) {
 	if s == nil || s.bots == nil {
 		return
 	}
@@ -1051,7 +1051,7 @@ func (s *IMBotService) NotifyBotTaskProgress(ctx context.Context, owner OwnerRef
 // task outcome manager (agent_done/agent_failed). It shares the idempotency
 // key with the event dispatcher so both subscribers produce a single IM
 // message carrying the real result summary or failure reason.
-func (s *IMBotService) NotifyBotTaskOutcome(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, eventKind, content, turnRef string) {
+func (s *IMBotService) NotifyBotTaskOutcome(ctx context.Context, owner OwnerRef, bot store.Bot, task store.Session, eventKind, content, turnRef string) {
 	if s == nil || s.bots == nil {
 		return
 	}
@@ -1074,20 +1074,19 @@ func (s *IMBotService) NotifyBotTaskOutcome(ctx context.Context, owner OwnerRef,
 // latestTaskRunOutcome returns the latest finished run's output or error for a
 // task, used when a status change is the only signal available (e.g. a manual
 // status update) and no event content accompanies it.
-func (s *IMBotService) latestTaskRunOutcome(ctx context.Context, task store.BotTask) string {
+func (s *IMBotService) latestTaskRunOutcome(ctx context.Context, task store.Session) string {
 	if s == nil || s.q == nil {
 		return ""
 	}
-	var run *store.BotRun
-	if task.BotRunID.Valid {
-		if r, err := s.q.GetBotRun(ctx, task.BotRunID.Int64); err == nil {
-			run = &r
-		}
+	var run *store.SessionRun
+	if runs, err := s.q.ListSessionRunsBySession(ctx, task.ID); err == nil && len(runs) > 0 {
+		r := runs[0]
+		run = &r
 	}
 	if run == nil {
-		runs, err := s.q.ListBotRunsByBotAndTask(ctx, store.ListBotRunsByBotAndTaskParams{
-			BotID:  task.BotID,
-			TaskID: sql.NullInt64{Int64: task.ID, Valid: true},
+		runs, err := s.q.ListSessionRunsByBotAndSession(ctx, store.ListSessionRunsByBotAndSessionParams{
+			BotID:  nullInt64Value(task.BotID),
+			SessionID: task.ID,
 		})
 		if err == nil && len(runs) > 0 {
 			run = &runs[0]
@@ -1102,7 +1101,7 @@ func (s *IMBotService) latestTaskRunOutcome(ctx context.Context, task store.BotT
 	return strings.TrimSpace(run.OutputSummary)
 }
 
-func botTaskProgressText(task store.BotTask, eventKind string) string {
+func botTaskProgressText(task store.Session, eventKind string) string {
 	label := strings.TrimSpace(task.Title)
 	if label == "" {
 		label = "任务"

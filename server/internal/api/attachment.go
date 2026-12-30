@@ -22,7 +22,7 @@ import (
 // AttachmentHandler handles file attachment upload and deletion for workspaces.
 type AttachmentHandler struct {
 	queries      *store.Queries
-	workspaceSvc *service.WorkspaceService
+	sessionSvc *service.SessionService
 	Authz        *service.Authz
 
 	optEnabled bool
@@ -30,10 +30,10 @@ type AttachmentHandler struct {
 }
 
 // NewAttachmentHandler creates a new AttachmentHandler.
-func NewAttachmentHandler(queries *store.Queries, workspaceSvc *service.WorkspaceService) *AttachmentHandler {
+func NewAttachmentHandler(queries *store.Queries, sessionSvc *service.SessionService) *AttachmentHandler {
 	return &AttachmentHandler{
 		queries:      queries,
-		workspaceSvc: workspaceSvc,
+		sessionSvc: sessionSvc,
 		optEnabled:   false, // default off until SetImageOpts is called
 		optOptions:   imageopt.DefaultOptions(),
 	}
@@ -99,7 +99,7 @@ func (h *AttachmentHandler) Upload(c *gin.Context) {
 		}
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -112,7 +112,7 @@ func (h *AttachmentHandler) Upload(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 10<<20)
 
 	ctx := c.Request.Context()
-	ws, err := h.queries.GetWorkspace(ctx, workspaceID)
+	ws, err := h.queries.GetSession(ctx, workspaceID)
 	if err != nil {
 		InternalError(c, fmt.Errorf("workspace not found: %w", err))
 		return
@@ -212,7 +212,7 @@ func (h *AttachmentHandler) Delete(c *gin.Context) {
 		}
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -229,7 +229,7 @@ func (h *AttachmentHandler) Delete(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	ws, err := h.queries.GetWorkspace(ctx, workspaceID)
+	ws, err := h.queries.GetSession(ctx, workspaceID)
 	if err != nil {
 		InternalError(c, fmt.Errorf("workspace not found: %w", err))
 		return
@@ -278,7 +278,7 @@ func (h *AttachmentHandler) FileContent(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	ws, err := h.queries.GetWorkspace(ctx, workspaceID)
+	ws, err := h.queries.GetSession(ctx, workspaceID)
 	if err != nil {
 		InternalError(c, fmt.Errorf("workspace not found: %w", err))
 		return
@@ -369,7 +369,7 @@ func (h *AttachmentHandler) AddArtifact(c *gin.Context) {
 		}
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -392,7 +392,7 @@ func (h *AttachmentHandler) AddArtifact(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	ws, err := h.queries.GetWorkspace(ctx, workspaceID)
+	ws, err := h.queries.GetSession(ctx, workspaceID)
 	if err != nil {
 		InternalError(c, fmt.Errorf("workspace not found: %w", err))
 		return
@@ -449,7 +449,7 @@ func (h *AttachmentHandler) RemoveArtifact(c *gin.Context) {
 		}
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -472,7 +472,7 @@ func (h *AttachmentHandler) RemoveArtifact(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
-	ws, err := h.queries.GetWorkspace(ctx, workspaceID)
+	ws, err := h.queries.GetSession(ctx, workspaceID)
 	if err != nil {
 		InternalError(c, fmt.Errorf("workspace not found: %w", err))
 		return

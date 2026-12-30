@@ -214,12 +214,12 @@ func (s *WorkspaceSession) ensureCodexAppServer(ctx context.Context, workDir str
 	}
 	s.workDir = workDir
 	s.mu.Unlock()
-	_ = s.q.UpdateSessionColumns(ctx, store.UpdateSessionColumnsParams{
-		SessionID:     sql.NullString{String: threadID, Valid: true},
-		SessionStatus: sql.NullString{String: string(StatusRunning), Valid: true},
+	_ = s.q.UpdateSessionAgentRuntime(ctx, store.UpdateSessionAgentRuntimeParams{
+		AgentSessionID:     sql.NullString{String: threadID, Valid: true},
+		AgentRuntimeStatus: sql.NullString{String: string(StatusRunning), Valid: true},
 		ID:            s.workspaceID,
 	})
-	_ = s.q.UpdateAgentStatus(ctx, store.UpdateAgentStatusParams{
+	_ = s.q.UpdateSessionAgentStatus(ctx, store.UpdateSessionAgentStatusParams{
 		AgentPid:    sql.NullInt64{Int64: int64(app.cmd.Process.Pid), Valid: true},
 		AgentStatus: sql.NullString{String: "running", Valid: true},
 		ID:          s.workspaceID,
@@ -308,7 +308,7 @@ func (s *WorkspaceSession) codexAppServerEventLoop(ctx context.Context, app *cod
 		s.alive = false
 	}
 	s.procMu.Unlock()
-	_ = s.q.UpdateAgentStatus(ctx, store.UpdateAgentStatusParams{
+	_ = s.q.UpdateSessionAgentStatus(ctx, store.UpdateSessionAgentStatusParams{
 		AgentPid:    sql.NullInt64{Valid: false},
 		AgentStatus: sql.NullString{String: "idle", Valid: true},
 		ID:          s.workspaceID,
@@ -526,7 +526,7 @@ func (s *WorkspaceSession) buildCodexAppServerRuntime(ctx context.Context, workD
 		runtimeRoots:   codexAppendRuntimeRoot(nil, workDir),
 	}
 
-	if cfg, cfgErr := s.q.GetWorkspaceCodexConfig(ctx, s.workspaceID); cfgErr == nil {
+	if cfg, cfgErr := s.q.GetSessionCodexConfig(ctx, s.workspaceID); cfgErr == nil {
 		if cfg.CodexSandboxMode != "" {
 			out.sandboxMode = cfg.CodexSandboxMode
 		}
@@ -584,10 +584,10 @@ func (s *WorkspaceSession) buildCodexAppServerRuntime(ctx context.Context, workD
 	// overrides here the app-server starts with no niuniu tools, so the agent's
 	// start_workspace / list_issues calls fail as "unsupported call".
 	if s.mcpWriter != nil {
-		projectID, _ := s.q.GetProjectIDForWorkspace(ctx, s.workspaceID)
+		projectID := sessionProjectID(ctx, s.q, s.workspaceID)
 		mcpOpts := config.MCPGenerateOptions{
 			ProjectID:           projectID,
-			WorkspaceID:         s.workspaceID,
+			WorkspaceID: s.workspaceID,
 			InboxDir:            filepath.Join(workDir, ".team", "inboxes"),
 			SessionToken:        s.mcpToken(),
 			CodexSandboxMode:    out.sandboxMode,
@@ -605,7 +605,7 @@ func (s *WorkspaceSession) buildCodexAppServerRuntime(ctx context.Context, workD
 		}
 	}
 
-	worktrees, wtErr := s.q.ListWorktrees(ctx, s.workspaceID)
+	worktrees, wtErr := s.q.ListSessionSessionWorktrees(ctx, s.workspaceID)
 	if wtErr != nil {
 		slog.Warn("codex app-server: failed to list worktrees", "workspaceID", s.workspaceID, "err", wtErr)
 	} else {

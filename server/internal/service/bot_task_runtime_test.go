@@ -23,7 +23,7 @@ type botRuntimeTestEnv struct {
 	db       *sql.DB
 	q        *store.Queries
 	svc      *service.BotService
-	wsSvc    *service.WorkspaceService
+	wsSvc    *service.SessionService
 	agentMgr *service.AgentManager
 	dataDir  string
 	ctx      context.Context
@@ -39,7 +39,7 @@ func newBotRuntimeTestEnv(t *testing.T) *botRuntimeTestEnv {
 	dataDir := t.TempDir()
 	ctx := context.Background()
 	authz := service.NewAuthz(q, db)
-	wsSvc := service.NewWorkspaceService(q, db, &config.WorkspaceConfig{BaseDir: t.TempDir()}, dataDir, nil, authz)
+	wsSvc := service.NewSessionService(q, db, &config.WorkspaceConfig{BaseDir: t.TempDir()}, dataDir, nil, authz)
 	wsSvc.SetRepositoryService(service.NewRepositoryService(q, db, authz, dataDir))
 	svc := service.NewBotService(q, db, authz)
 	svc.SetWorkspaceService(wsSvc)
@@ -77,11 +77,11 @@ func (e *botRuntimeTestEnv) newBot(t *testing.T, owner service.OwnerRef, name st
 	return b
 }
 
-func (e *botRuntimeTestEnv) newRawWorkspace(t *testing.T, owner service.OwnerRef, name, path string) store.Workspace {
+func (e *botRuntimeTestEnv) newRawWorkspace(t *testing.T, owner service.OwnerRef, name, path string) store.Session {
 	t.Helper()
-	w, err := e.q.CreateSessionWorkspace(e.ctx, store.CreateSessionWorkspaceParams{
+	w, err := e.q.CreateSession(e.ctx, store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: e.p1.ID, Valid: true},
-		Name:      name, Path: path, Status: "created",
+		Title:      name, Path: path, Status: "queued",
 		OwnerType: owner.Type, OwnerID: owner.ID, CliType: "claude", Language: "en",
 	})
 	require.NoError(t, err)
@@ -100,8 +100,8 @@ func TestBotService_TaskWorkspaceProvisioningAndVisibility(t *testing.T) {
 		Title: "fix login", Source: service.BotTaskSourceBot, SourceRef: "chat:1",
 	})
 	require.NoError(t, err)
-	require.True(t, agentTask.WorkspaceID.Valid)
-	agentWS, err := e.q.GetWorkspace(e.ctx, agentTask.WorkspaceID.Int64)
+	require.True(t, agentTask.ID != 0)
+	agentWS, err := e.q.GetSession(e.ctx, agentTask.ID)
 	require.NoError(t, err)
 	assert.Equal(t, e.owner1.Type, agentWS.OwnerType)
 	assert.Equal(t, e.owner1.ID, agentWS.OwnerID)
@@ -114,7 +114,7 @@ func TestBotService_TaskWorkspaceProvisioningAndVisibility(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, projectTasks, 1)
 	assert.Equal(t, agentTask.ID, projectTasks[0].ID)
-	assert.Equal(t, agentTask.WorkspaceID, projectTasks[0].WorkspaceID)
+	assert.Equal(t, agentTask.ID, projectTasks[0].ID)
 	assert.Equal(t, agentTask.Status, projectTasks[0].Status)
 
 	// Status change is immediately reflected on both sides because both point
@@ -129,7 +129,7 @@ func TestBotService_TaskWorkspaceProvisioningAndVisibility(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, projectTasks, 1)
 	assert.Equal(t, service.BotTaskStatusRunning, projectTasks[0].Status)
-	assert.Equal(t, agentWS.ID, projectTasks[0].WorkspaceID.Int64)
+	assert.Equal(t, agentWS.ID, projectTasks[0].ID)
 
 	// Generic workspace sidebar meta exposes the bot task linkage and project.
 	metas, err := e.wsSvc.ListWithSidebarMeta(e.ctx)
@@ -157,8 +157,8 @@ func TestBotService_TaskWorkspaceProvisioningAndVisibility(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.False(t, termSandbox.ProjectID.Valid)
-	require.True(t, termSandbox.WorkspaceID.Valid)
-	sandboxWS, err := e.q.GetWorkspace(e.ctx, termSandbox.WorkspaceID.Int64)
+	require.True(t, termSandbox.ID != 0)
+	sandboxWS, err := e.q.GetSession(e.ctx, termSandbox.ID)
 	require.NoError(t, err)
 	assert.Equal(t, e.owner1.WorkspacePath(e.dataDir, sandboxWS.ID), sandboxWS.Path)
 	assert.DirExists(t, sandboxWS.Path)
@@ -174,7 +174,7 @@ func TestBotService_TaskWorkspaceProvisioningAndVisibility(t *testing.T) {
 	metas, err = e.wsSvc.ListWithSidebarMeta(e.ctx)
 	require.NoError(t, err)
 	assert.False(t, sidebarIDs(metas)[sandboxWS.ID])
-	forUser, err := e.wsSvc.ListForUser(e.ctx, e.owner1.ID, service.WorkspaceListFilter{})
+	forUser, err := e.wsSvc.ListForUser(e.ctx, e.owner1.ID, service.SessionListFilter{})
 	require.NoError(t, err)
 	assert.False(t, workspaceIDs(forUser)[sandboxWS.ID])
 	sandboxMeta, err := e.wsSvc.GetWithSidebarMeta(e.ctx, sandboxWS.ID)
@@ -191,8 +191,8 @@ func TestBotService_TaskWorkspaceProvisioningAndVisibility(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, termProject.ProjectID.Valid)
 	assert.Equal(t, e.p2.ID, termProject.ProjectID.Int64)
-	require.True(t, termProject.WorkspaceID.Valid)
-	termWS, err := e.q.GetWorkspace(e.ctx, termProject.WorkspaceID.Int64)
+	require.True(t, termProject.ID != 0)
+	termWS, err := e.q.GetSession(e.ctx, termProject.ID)
 	require.NoError(t, err)
 	assert.Equal(t, e.owner1.WorkspacePath(e.dataDir, termWS.ID), termWS.Path)
 
@@ -225,8 +225,8 @@ func TestBotService_TerminalWorkspacePathBoundaries(t *testing.T) {
 	assert.ErrorIs(t, err, service.ErrBotWorkspacePathNotAllowed)
 
 	// The auto-provisioned workspace passes terminal validation.
-	require.True(t, term.WorkspaceID.Valid)
-	ws, err := e.q.GetWorkspace(e.ctx, term.WorkspaceID.Int64)
+	require.True(t, term.ID != 0)
+	ws, err := e.q.GetSession(e.ctx, term.ID)
 	require.NoError(t, err)
 	require.NoError(t, e.svc.ValidateTerminalWorkspace(e.ctx, ws))
 	assert.False(t, errors.Is(e.svc.EnsureAgentAllowedOnWorkspace(e.ctx, ws.ID), nil))
@@ -236,7 +236,7 @@ func TestBotService_TerminalWorkspacePathBoundaries(t *testing.T) {
 	tampered := evilPath
 	_, err = e.db.Exec(`UPDATE sessions SET path = ? WHERE id = ?`, tampered, ws.ID)
 	require.NoError(t, err)
-	ws, err = e.q.GetWorkspace(e.ctx, ws.ID)
+	ws, err = e.q.GetSession(e.ctx, ws.ID)
 	require.NoError(t, err)
 	err = e.svc.ValidateTerminalWorkspace(e.ctx, ws)
 	assert.ErrorIs(t, err, service.ErrBotWorkspacePathNotAllowed)
@@ -263,8 +263,8 @@ func TestBotService_TerminalWorkspacePathBoundaries(t *testing.T) {
 		Title: "symlink swap",
 	})
 	require.NoError(t, err)
-	require.True(t, swapTask.WorkspaceID.Valid)
-	swapWS, err := e.q.GetWorkspace(e.ctx, swapTask.WorkspaceID.Int64)
+	require.True(t, swapTask.ID != 0)
+	swapWS, err := e.q.GetSession(e.ctx, swapTask.ID)
 	require.NoError(t, err)
 	require.NoError(t, os.RemoveAll(swapWS.Path))
 	require.NoError(t, os.Symlink(outside, swapWS.Path))
@@ -280,16 +280,16 @@ func TestBotService_TerminalTaskRejectsAgentSession(t *testing.T) {
 		Title: "agent", ProjectID: int64Ptr(e.p1.ID),
 	})
 	require.NoError(t, err)
-	require.True(t, agentTask.WorkspaceID.Valid)
-	assert.NoError(t, e.svc.EnsureAgentAllowedOnWorkspace(e.ctx, agentTask.WorkspaceID.Int64))
+	require.True(t, agentTask.ID != 0)
+	assert.NoError(t, e.svc.EnsureAgentAllowedOnWorkspace(e.ctx, agentTask.ID))
 
 	termTask, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
 		Owner: e.owner1, BotID: bot.ID, TaskType: service.BotTaskTypeTerminal,
 		Title: "terminal",
 	})
 	require.NoError(t, err)
-	require.True(t, termTask.WorkspaceID.Valid)
-	termWS, err := e.q.GetWorkspace(e.ctx, termTask.WorkspaceID.Int64)
+	require.True(t, termTask.ID != 0)
+	termWS, err := e.q.GetSession(e.ctx, termTask.ID)
 	require.NoError(t, err)
 
 	// Terminal task workspaces refuse agent starts at the service layer.
@@ -307,11 +307,11 @@ func TestBotService_ArchiveDeletePreserveRunsAndMultiRun(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	run1, err := e.svc.CreateBotRun(e.ctx, service.CreateBotRunInput{
+	run1, err := e.svc.CreateSessionRun(e.ctx, service.CreateBotRunInput{
 		Owner: e.owner1, BotID: bot.ID, TaskID: int64Ptr(task.ID), TriggerType: service.BotTriggerMessage,
 	})
 	require.NoError(t, err)
-	run2, err := e.svc.CreateBotRun(e.ctx, service.CreateBotRunInput{
+	run2, err := e.svc.CreateSessionRun(e.ctx, service.CreateBotRunInput{
 		Owner: e.owner1, BotID: bot.ID, TaskID: int64Ptr(task.ID), TriggerType: service.BotTriggerBot,
 	})
 	require.NoError(t, err)
@@ -345,9 +345,9 @@ func TestAgentManager_TerminalManualReconnectRestart(t *testing.T) {
 	dir := t.TempDir()
 	p, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "term", OwnerType: "user", OwnerID: 1})
 	require.NoError(t, err)
-	ws, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: p.ID, Valid: true},
-		Name:      "term-ws", Path: dir, Status: "created",
+		Title:      "term-ws", Path: dir, Status: "queued",
 		OwnerType: "user", OwnerID: 1, CliType: "claude", Language: "en",
 	})
 	require.NoError(t, err)
@@ -412,10 +412,10 @@ func TestBotService_ProjectTaskWorkspaceUsesProjectWorktrees(t *testing.T) {
 		Title: "worktree task",
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
-	ws, err := e.q.GetWorkspace(e.ctx, task.WorkspaceID.Int64)
+	require.True(t, task.ID != 0)
+	ws, err := e.q.GetSession(e.ctx, task.ID)
 	require.NoError(t, err)
-	worktrees, err := e.q.ListWorktrees(e.ctx, ws.ID)
+	worktrees, err := e.q.ListSessionSessionWorktrees(e.ctx, ws.ID)
 	require.NoError(t, err)
 	require.Len(t, worktrees, 1)
 	assert.Equal(t, repo.ID, worktrees[0].RepositoryID)
@@ -441,7 +441,7 @@ func TestBotService_ProjectTaskWorkspaceUsesProjectWorktrees(t *testing.T) {
 	assert.ErrorIs(t, err, service.ErrBotWorkspaceInUse)
 	// Switch the task project to p1 so availability check passes and the
 	// project-mismatch guard is reached on a fresh p1 workspace.
-	p1Other, err := e.wsSvc.Create(e.ctx, service.CreateWorkspaceInput{
+	p1Other, err := e.wsSvc.Create(e.ctx, service.CreateSessionInput{
 		ProjectID: int64Ptr(e.p1.ID), Name: "p1-other",
 		Repos:     []service.RepoBranch{{RepoID: repo.ID, Branch: "main"}},
 		OwnerType: e.owner1.Type, OwnerID: e.owner1.ID,
@@ -457,9 +457,9 @@ func TestBotService_ProjectTaskWorkspaceUsesProjectWorktrees(t *testing.T) {
 	assert.ErrorIs(t, err, service.ErrBotWorkspaceProjectMismatch)
 
 	// DeleteBotTask cleaned up the task's worktree, branch, workspace row and directory.
-	_, err = e.q.GetWorkspace(e.ctx, ws.ID)
+	_, err = e.q.GetSession(e.ctx, ws.ID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
-	remainingWorktrees, err := e.q.ListWorktrees(e.ctx, ws.ID)
+	remainingWorktrees, err := e.q.ListSessionSessionWorktrees(e.ctx, ws.ID)
 	require.NoError(t, err)
 	assert.Empty(t, remainingWorktrees)
 	assert.NoDirExists(t, ws.Path)
@@ -471,13 +471,13 @@ func TestBotService_ProjectTaskWorkspaceUsesProjectWorktrees(t *testing.T) {
 
 func TestWorkspaceService_SidebarExcludesNilDBBotTaskQuery(t *testing.T) {
 	_, q := testutil.SetupDBRaw(t)
-	svc := service.NewWorkspaceService(q, nil, &config.WorkspaceConfig{}, t.TempDir(), nil, nil)
+	svc := service.NewSessionService(q, nil, &config.WorkspaceConfig{}, t.TempDir(), nil, nil)
 	ctx := context.Background()
 	p, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "sidebar", OwnerType: "user", OwnerID: 1})
 	require.NoError(t, err)
-	_, err = q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+	_, err = q.CreateSession(ctx, store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: p.ID, Valid: true},
-		Name:      "ws", Path: "/tmp/ws-sidebar", Status: "created",
+		Title:      "ws", Path: "/tmp/ws-sidebar", Status: "queued",
 		OwnerType: "user", OwnerID: 1, CliType: "claude", Language: "en",
 	})
 	require.NoError(t, err)
@@ -494,8 +494,8 @@ func TestBotService_TerminalConnectionStatusSync(t *testing.T) {
 		Title: "manual shell", ProjectID: int64Ptr(e.p1.ID),
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
-	wsID := task.WorkspaceID.Int64
+	require.True(t, task.ID != 0)
+	wsID := task.ID
 
 	// Connecting a manual terminal moves queued -> running; disconnecting
 	// moves running -> waiting_human. Both sides point at the same row.
@@ -534,7 +534,7 @@ func TestBotService_TaskWorkspaceInheritsBotCliType(t *testing.T) {
 				in.DefaultProjectID = int64Ptr(e.p1.ID)
 				in.Settings = `{"cli_type":"` + cliType + `"}`
 			})
-			mainWS, err := e.q.GetWorkspace(e.ctx, bot.MainWorkspaceID.Int64)
+			mainWS, err := e.q.GetSession(e.ctx, bot.MainSessionID.Int64)
 			require.NoError(t, err)
 			assert.Equal(t, cliType, mainWS.CliType)
 
@@ -543,8 +543,8 @@ func TestBotService_TaskWorkspaceInheritsBotCliType(t *testing.T) {
 				Title: "task-" + cliType, Source: service.BotTaskSourceBot, SourceRef: "chat:1",
 			})
 			require.NoError(t, err)
-			require.True(t, task.WorkspaceID.Valid)
-			taskWS, err := e.q.GetWorkspace(e.ctx, task.WorkspaceID.Int64)
+			require.True(t, task.ID != 0)
+			taskWS, err := e.q.GetSession(e.ctx, task.ID)
 			require.NoError(t, err)
 			assert.Equal(t, cliType, taskWS.CliType, "task workspace must inherit Bot settings.cli_type")
 		})

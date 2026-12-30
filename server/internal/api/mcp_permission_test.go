@@ -3,8 +3,8 @@ package api_test
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -54,8 +54,8 @@ func mintMCPToken(t *testing.T, db *sql.DB, workspaceID int64) string {
 	q := store.New(db)
 	if err := q.CreateMCPSessionToken(context.Background(), store.CreateMCPSessionTokenParams{
 		SessionID: workspaceID,
-		TokenHash:   hashStr,
-		ExpiresAt:   time.Now().Add(time.Hour),
+		TokenHash: hashStr,
+		ExpiresAt: time.Now().Add(time.Hour),
 	}); err != nil {
 		t.Fatalf("CreateMCPSessionToken: %v", err)
 	}
@@ -73,21 +73,20 @@ func TestMCPPermissionPrompt(t *testing.T) {
 	// Seed workspace with current_session_user_id so MCPTokenAuth can set
 	// auth_user_id (not strictly required, but matches production wiring).
 	q := store.New(db)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "ws", Path: "/tmp/ws", Status: "created",
-		OwnerType: "user", OwnerID: 1,
-	})
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Title: "ws", Path: "/tmp/ws", Status: "queued",
+		OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	if _, err := db.ExecContext(context.Background(),
-		`UPDATE workspaces SET current_session_user_id=? WHERE id=?`, 1, ws.ID); err != nil {
+		`UPDATE sessions SET current_session_user_id=? WHERE id=?`, 1, ws.ID); err != nil {
 		t.Fatalf("set current_session_user_id: %v", err)
 	}
 
 	// Allowlist row that matches any Bash invocation.
 	if _, err := db.ExecContext(context.Background(),
-		`INSERT INTO agent_permission_allowlist (workspace_id, tool_name, matcher_kind, matcher_value, created_by)
+		`INSERT INTO agent_permission_allowlist (session_id, tool_name, matcher_kind, matcher_value, created_by)
 		 VALUES (?, ?, 'any', '', 1)`, ws.ID, "Bash"); err != nil {
 		t.Fatalf("seed allowlist: %v", err)
 	}

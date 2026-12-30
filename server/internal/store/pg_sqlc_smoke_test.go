@@ -69,37 +69,38 @@ func TestPGSmokeWorkspaces(t *testing.T) {
 	ctx := context.Background()
 
 	// Read-side
-	mustNoErr(t, "GetWorkspace", func() error { _, err := q.GetWorkspace(ctx, seed.WorkspaceID); return err })
-	mustNoErr(t, "ListWorkspaces", func() error { _, err := q.ListWorkspaces(ctx); return err })
-	mustNoErr(t, "GetWorkspacesByIssue", func() error {
-		_, err := q.GetWorkspacesByIssue(ctx, sql.NullInt64{Int64: seed.IssueID, Valid: true})
+	mustNoErr(t, "GetSession", func() error { _, err := q.GetSession(ctx, seed.WorkspaceID); return err })
+	mustNoErr(t, "ListSessions", func() error { _, err := q.ListSessions(ctx); return err })
+	mustNoErr(t, "ListSessionsByProject", func() error {
+		_, err := q.ListSessionsByProject(ctx, seed.ProjectID)
 		return err
 	})
-	mustNoErr(t, "GetProjectIDForWorkspace", func() error {
-		_, err := q.GetProjectIDForWorkspace(ctx, seed.WorkspaceID)
+	mustNoErr(t, "GetSessionProjectIDValue", func() error {
+		_, err := q.GetSessionProjectIDValue(ctx, seed.WorkspaceID)
 		return err
 	})
-	mustNoErr(t, "CountSchedulesByWorkspace", func() error {
-		_, err := q.CountSchedulesByWorkspace(ctx)
+	mustNoErr(t, "CountEnabledSessionSessionSchedulesBySession", func() error {
+		_, err := q.CountEnabledSessionSessionSchedulesBySession(ctx)
 		return err
 	})
-	mustNoErr(t, "ListArchivedWorkspaces", func() error { _, err := q.ListArchivedWorkspaces(ctx); return err })
-	mustNoErr(t, "ListArchivedWorkspacesWithMeta", func() error {
-		_, err := q.ListArchivedWorkspacesWithMeta(ctx)
+	mustNoErr(t, "ListArchivedSessions", func() error { _, err := q.ListArchivedSessions(ctx); return err })
+	mustNoErr(t, "ListArchivedSessionsWithMeta", func() error {
+		_, err := q.ListArchivedSessionsWithMeta(ctx)
 		return err
 	})
-	mustNoErr(t, "GetWorkspaceAlertableUserIDs", func() error {
-		_, err := q.GetWorkspaceAlertableUserIDs(ctx, seed.WorkspaceID)
+	mustNoErr(t, "GetSessionAlertableUserIDs", func() error {
+		_, err := q.GetSessionAlertableUserIDs(ctx, seed.WorkspaceID)
 		return err
 	})
 
 	// Write-side
-	mustNoErr(t, "CreateWorkspace", func() error {
-		_, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+	mustNoErr(t, "CreateSession", func() error {
+		_, err := q.CreateSession(ctx, store.CreateSessionParams{
 			ProjectID: sql.NullInt64{Int64: seed.ProjectID, Valid: true},
-			Name:      "two",
+			Kind:      "agent",
+			Title:     "two",
 			Path:      "/tmp/smoke-2",
-			Status:    "created",
+			Status:    "queued",
 			OwnerType: "user",
 			OwnerID:   seed.UserID,
 			CreatedBy: sql.NullInt64{Int64: seed.UserID, Valid: true},
@@ -111,12 +112,13 @@ func TestPGSmokeWorkspaces(t *testing.T) {
 	// that exercises store.ConvertPlaceholders's ?N handling on PG (regression
 	// guard for the $88 bug fixed 2026-05-19; see pgplaceholder_test.go).
 	// Empty CliType normalizes to 'claude'; explicit 'codex' must round-trip.
-	mustNoErr(t, "CreateWorkspace CliType=codex", func() error {
-		ws, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+	mustNoErr(t, "CreateSession CliType=codex", func() error {
+		ws, err := q.CreateSession(ctx, store.CreateSessionParams{
 			ProjectID: sql.NullInt64{Int64: seed.ProjectID, Valid: true},
-			Name:      "codex-ws",
+			Kind:      "agent",
+			Title:     "codex-ws",
 			Path:      "/tmp/smoke-codex",
-			Status:    "created",
+			Status:    "queued",
 			OwnerType: "user",
 			OwnerID:   seed.UserID,
 			CreatedBy: sql.NullInt64{Int64: seed.UserID, Valid: true},
@@ -130,12 +132,13 @@ func TestPGSmokeWorkspaces(t *testing.T) {
 		}
 		return nil
 	})
-	mustNoErr(t, "CreateWorkspace CliType='' defaults to claude", func() error {
-		ws, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+	mustNoErr(t, "CreateSession CliType='' defaults to claude", func() error {
+		ws, err := q.CreateSession(ctx, store.CreateSessionParams{
 			ProjectID: sql.NullInt64{Int64: seed.ProjectID, Valid: true},
-			Name:      "default-ws",
+			Kind:      "agent",
+			Title:     "default-ws",
 			Path:      "/tmp/smoke-default",
-			Status:    "created",
+			Status:    "queued",
 			OwnerType: "user",
 			OwnerID:   seed.UserID,
 			CreatedBy: sql.NullInt64{Int64: seed.UserID, Valid: true},
@@ -149,43 +152,45 @@ func TestPGSmokeWorkspaces(t *testing.T) {
 		}
 		return nil
 	})
-	mustNoErr(t, "UpdateWorkspaceName", func() error {
-		return q.UpdateWorkspaceName(ctx, store.UpdateWorkspaceNameParams{Name: "renamed", ID: seed.WorkspaceID})
+	mustNoErr(t, "UpdateSessionTitle", func() error {
+		return q.UpdateSessionTitle(ctx, store.UpdateSessionTitleParams{Title: "renamed", ID: seed.WorkspaceID})
 	})
-	mustNoErr(t, "UpdateWorkspaceStatus", func() error {
-		return q.UpdateWorkspaceStatus(ctx, store.UpdateWorkspaceStatusParams{Status: "running", ID: seed.WorkspaceID})
+	mustNoErr(t, "UpdateSessionStatus", func() error {
+		_, err := q.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{Status: "running", ID: seed.WorkspaceID})
+		return err
 	})
-	mustNoErr(t, "UpdateAgentStatus", func() error {
-		return q.UpdateAgentStatus(ctx, store.UpdateAgentStatusParams{
+	mustNoErr(t, "UpdateSessionAgentStatus", func() error {
+		return q.UpdateSessionAgentStatus(ctx, store.UpdateSessionAgentStatusParams{
 			AgentPid:    sql.NullInt64{Int64: 1234, Valid: true},
 			AgentStatus: sql.NullString{String: "running", Valid: true},
 			ID:          seed.WorkspaceID,
 		})
 	})
-	mustNoErr(t, "UpdateSessionColumns", func() error {
-		return q.UpdateSessionColumns(ctx, store.UpdateSessionColumnsParams{
-			SessionID:     sql.NullString{String: "sess-1", Valid: true},
-			SessionStatus: sql.NullString{String: "idle", Valid: true},
+	mustNoErr(t, "UpdateSessionAgentRuntime", func() error {
+		return q.UpdateSessionAgentRuntime(ctx, store.UpdateSessionAgentRuntimeParams{
+			AgentSessionID:     sql.NullString{String: "sess-1", Valid: true},
+			AgentRuntimeStatus: sql.NullString{String: "idle", Valid: true},
 			ID:            seed.WorkspaceID,
 		})
 	})
-	mustNoErr(t, "UpdateWorkspaceSessionUser", func() error {
-		return q.UpdateWorkspaceSessionUser(ctx, store.UpdateWorkspaceSessionUserParams{
+	mustNoErr(t, "UpdateSessionSessionUser", func() error {
+		return q.UpdateSessionSessionUser(ctx, store.UpdateSessionSessionUserParams{
 			CurrentSessionUserID: sql.NullInt64{Int64: seed.UserID, Valid: true},
 			ID:                   seed.WorkspaceID,
 		})
 	})
-	mustNoErr(t, "UpdateWorkspacePath", func() error {
-		_, err := q.UpdateWorkspacePath(ctx, store.UpdateWorkspacePathParams{Path: "/tmp/new", ID: seed.WorkspaceID})
+	mustNoErr(t, "UpdateSessionPath", func() error {
+		_, err := q.UpdateSessionPath(ctx, store.UpdateSessionPathParams{Path: "/tmp/new", ID: seed.WorkspaceID})
 		return err
 	})
-	mustNoErr(t, "UpdateWorkspaceStatusConditional", func() error {
-		return q.UpdateWorkspaceStatusConditional(ctx, store.UpdateWorkspaceStatusConditionalParams{
-			Status: "stopped", ID: seed.WorkspaceID, Status_2: "running",
+	mustNoErr(t, "UpdateSessionStatusConditional", func() error {
+		_, err := q.UpdateSessionStatusConditional(ctx, store.UpdateSessionStatusConditionalParams{
+			Status: "blocked", StatusReason: "", ID: seed.WorkspaceID, Status_2: "running",
 		})
+		return err
 	})
-	mustNoErr(t, "ArchiveWorkspace", func() error { return q.ArchiveWorkspace(ctx, seed.WorkspaceID) })
-	mustNoErr(t, "DeleteWorkspace", func() error { return q.DeleteWorkspace(ctx, seed.WorkspaceID) })
+	mustNoErr(t, "ArchiveSessionClearingPath", func() error { return q.ArchiveSessionClearingPath(ctx, seed.WorkspaceID) })
+	mustNoErr(t, "DeleteSession", func() error { return q.DeleteSession(ctx, seed.WorkspaceID) })
 }
 
 func TestPGSmokeWorkspacesOwnerFilter(t *testing.T) {
@@ -193,46 +198,40 @@ func TestPGSmokeWorkspacesOwnerFilter(t *testing.T) {
 	seed := seedPGSmoke(t, raw)
 	ctx := context.Background()
 
-	// The point of these tests: prior to the ws-324 fix, ListWorkspacesForOwners
+	// The point of these tests: prior to the ws-324 fix, ListSessionsForOwners
 	// with a populated CreatedBy filter raised SQLSTATE 42P18 on PG because of
 	// bare `? = ?` operands. Verify the fixed query passes PARSE.
 
 	// (a) no creator filter — exercises the ? = 0 sentinel branch.
 	// Column3 = 0 means ? = 0 → TRUE, bypassing the filter entirely.
-	mustNoErr(t, "ListWorkspacesForOwners/no-creator-filter", func() error {
-		_, err := q.ListWorkspacesForOwners(ctx, store.ListWorkspacesForOwnersParams{
-			OwnerID:   seed.UserID,
-			OrgIds:    []int64{seed.OrgID},
-			Column3:   0,
-			CreatedBy: sql.NullInt64{},
-			OwnerID_2: seed.UserID,
+	mustNoErr(t, "ListSessionsForOwners/no-creator-filter", func() error {
+		_, err := q.ListSessionsForOwners(ctx, store.ListSessionsForOwnersParams{
+			OwnerID:         seed.UserID,
+			OrgIds:          []int64{seed.OrgID},
+			CreatedByFilter: 0,
 		})
 		return err
 	})
 	// (b) created_by=me filter — exercises the typed-column-anchored branch
-	mustNoErr(t, "ListWorkspacesForOwners/created-by-me", func() error {
-		_, err := q.ListWorkspacesForOwners(ctx, store.ListWorkspacesForOwnersParams{
-			OwnerID:   seed.UserID,
-			OrgIds:    []int64{seed.OrgID},
-			Column3:   seed.UserID,
-			CreatedBy: sql.NullInt64{Int64: seed.UserID, Valid: true},
-			OwnerID_2: seed.UserID,
+	mustNoErr(t, "ListSessionsForOwners/created-by-me", func() error {
+		_, err := q.ListSessionsForOwners(ctx, store.ListSessionsForOwnersParams{
+			OwnerID:         seed.UserID,
+			OrgIds:          []int64{seed.OrgID},
+			CreatedByFilter: seed.UserID,
 		})
 		return err
 	})
 	// (c) empty OrgIds slice — exercises the NULL replacement path in generated code
-	mustNoErr(t, "ListWorkspacesForOwners/empty-org-ids", func() error {
-		_, err := q.ListWorkspacesForOwners(ctx, store.ListWorkspacesForOwnersParams{
-			OwnerID:   seed.UserID,
-			OrgIds:    nil,
-			Column3:   0,
-			CreatedBy: sql.NullInt64{},
-			OwnerID_2: seed.UserID,
+	mustNoErr(t, "ListSessionsForOwners/empty-org-ids", func() error {
+		_, err := q.ListSessionsForOwners(ctx, store.ListSessionsForOwnersParams{
+			OwnerID:         seed.UserID,
+			OrgIds:          nil,
+			CreatedByFilter: 0,
 		})
 		return err
 	})
-	mustNoErr(t, "ListWorkspaceCreatorsForOwners", func() error {
-		_, err := q.ListWorkspaceCreatorsForOwners(ctx, store.ListWorkspaceCreatorsForOwnersParams{
+	mustNoErr(t, "ListSessionCreatorsForOwners", func() error {
+		_, err := q.ListSessionCreatorsForOwners(ctx, store.ListSessionCreatorsForOwnersParams{
 			OwnerID: seed.UserID,
 			OrgIds:  []int64{seed.OrgID},
 		})
@@ -644,7 +643,7 @@ func TestSceneLayersSqlcSmoke(t *testing.T) {
 	seed := seedPGSmoke(t, raw)
 	ctx := context.Background()
 
-	// Seed a scene so AttachLayer has a real scene_id to reference.
+	// Seed a scene so SessionAttachLayer has a real scene_id to reference.
 	scene, err := q.CreateScene(ctx, store.CreateSceneParams{
 		OwnerType: "user", OwnerID: seed.UserID, Slug: "layer-smoke-scene",
 		DisplayName: "S", Description: "", Tags: "[]",
@@ -655,61 +654,56 @@ func TestSceneLayersSqlcSmoke(t *testing.T) {
 		t.Fatalf("seed scene: %v", err)
 	}
 
-	// Migrate may have already promoted a base layer for the seeded workspace.
-	// Skip base inserts here and exercise the non-base flow instead.
-	mustNoErr(t, "ListLayersForWorkspace", func() error {
-		_, err := q.ListLayersForWorkspace(ctx, seed.WorkspaceID)
+	// Migrate may have already promoted a base layer for the seeded session.
+	mustNoErr(t, "ListLayersForSession", func() error {
+		_, err := q.ListLayersForSession(ctx, seed.WorkspaceID)
 		return err
 	})
-	mustNoErr(t, "GetBaseLayer-no-row-ok-on-error", func() error {
-		_, err := q.GetBaseLayer(ctx, seed.WorkspaceID)
-		// sql.ErrNoRows is acceptable — this workspace was created via raw
-		// INSERT (not WorkspaceService.Create) so it has no base layer yet
-		// unless migration promoted it.
+	mustNoErr(t, "SessionGetBaseLayer-no-row-ok-on-error", func() error {
+		_, err := q.SessionGetBaseLayer(ctx, seed.WorkspaceID)
 		if err == sql.ErrNoRows {
 			return nil
 		}
 		return err
 	})
-	// Use an unused workspace_id to avoid colliding with migration-promoted base.
-	// Insert a fresh workspace to own the base layer test.
+	// Use a fresh session to own the base layer test.
 	var freshWS int64
 	if err := raw.QueryRow(
-		`INSERT INTO workspaces (issue_id, path, status, owner_type, owner_id, created_by) VALUES ($1, '/tmp/layer-smoke', 'created', 'user', $2, $2) RETURNING id`,
-		seed.IssueID, seed.UserID,
+		`INSERT INTO sessions (project_id, kind, title, path, status, owner_type, owner_id, created_by) VALUES ($1, 'agent', 'layer-smoke', '/tmp/layer-smoke', 'queued', 'user', $2, $2) RETURNING id`,
+		seed.ProjectID, seed.UserID,
 	).Scan(&freshWS); err != nil {
-		t.Fatalf("seed fresh workspace: %v", err)
+		t.Fatalf("seed fresh session: %v", err)
 	}
-	mustNoErr(t, "InsertBaseLayer", func() error {
-		return q.InsertBaseLayer(ctx, store.InsertBaseLayerParams{
-			WorkspaceID: freshWS, BaseDefinition: "{}",
+	mustNoErr(t, "SessionInsertBaseLayer", func() error {
+		return q.SessionInsertBaseLayer(ctx, store.SessionInsertBaseLayerParams{
+			SessionID: freshWS, BaseDefinition: "{}",
 		})
 	})
-	mustNoErr(t, "UpdateBaseLayer", func() error {
-		return q.UpdateBaseLayer(ctx, store.UpdateBaseLayerParams{
-			BaseDefinition: `{"mcp":[]}`, WorkspaceID: freshWS,
+	mustNoErr(t, "SessionUpdateBaseLayer", func() error {
+		return q.SessionUpdateBaseLayer(ctx, store.SessionUpdateBaseLayerParams{
+			BaseDefinition: `{"mcp":[]}`, SessionID: freshWS,
 		})
 	})
-	mustNoErr(t, "NextLayerPosition", func() error {
-		_, err := q.NextLayerPosition(ctx, freshWS)
+	mustNoErr(t, "SessionNextLayerPosition", func() error {
+		_, err := q.SessionNextLayerPosition(ctx, freshWS)
 		return err
 	})
 	var layerID int64
-	mustNoErr(t, "AttachLayer", func() error {
-		layer, err := q.AttachLayer(ctx, store.AttachLayerParams{
-			WorkspaceID: freshWS,
-			SceneID:     sql.NullInt64{Int64: scene.ID, Valid: true},
-			Position:    1,
+	mustNoErr(t, "SessionAttachLayer", func() error {
+		layer, err := q.SessionAttachLayer(ctx, store.SessionAttachLayerParams{
+			SessionID: freshWS,
+			SceneID:   sql.NullInt64{Int64: scene.ID, Valid: true},
+			Position:  1,
 		})
 		layerID = layer.ID
 		return err
 	})
-	mustNoErr(t, "UpdateLayerPosition", func() error {
-		return q.UpdateLayerPosition(ctx, store.UpdateLayerPositionParams{
+	mustNoErr(t, "SessionUpdateLayerPosition", func() error {
+		return q.SessionUpdateLayerPosition(ctx, store.SessionUpdateLayerPositionParams{
 			Position: 2, ID: layerID,
 		})
 	})
-	mustNoErr(t, "DetachLayer", func() error { return q.DetachLayer(ctx, layerID) })
+	mustNoErr(t, "SessionDetachLayer", func() error { return q.SessionDetachLayer(ctx, layerID) })
 	mustNoErr(t, "ListAttachedSceneIDs", func() error {
 		_, err := q.ListAttachedSceneIDs(ctx, freshWS)
 		return err

@@ -1011,7 +1011,7 @@ type TriggerBotAutomationInput struct {
 type BotAutomationTriggerResult struct {
 	Run          store.BotAutomationRun
 	Deduplicated bool
-	Task         *store.BotTask
+	Task         *store.Session
 }
 
 type BotAutomationRunListFilter struct {
@@ -1093,7 +1093,7 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 			} else {
 				res := BotAutomationTriggerResult{Run: existing, Deduplicated: true}
 				if existing.SessionID.Valid {
-					if task, terr := s.q.GetBotTask(ctx, existing.SessionID.Int64); terr == nil {
+					if task, terr := s.q.GetSession(ctx, existing.SessionID.Int64); terr == nil {
 						res.Task = &task
 					}
 				}
@@ -1248,7 +1248,7 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 		if dedup {
 			res := BotAutomationTriggerResult{Run: run, Deduplicated: true}
 			if run.SessionID.Valid {
-				if task, terr := s.q.GetBotTask(ctx, run.SessionID.Int64); terr == nil {
+				if task, terr := s.q.GetSession(ctx, run.SessionID.Int64); terr == nil {
 					res.Task = &task
 				}
 			}
@@ -1273,7 +1273,7 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 		if actionResult.Task != nil {
 			taskID = sql.NullInt64{Int64: actionResult.Task.ID, Valid: true}
 			details["task_id"] = actionResult.Task.ID
-			details["task_type"] = actionResult.Task.TaskType
+			details["task_type"] = actionResult.Task.Kind
 			details["title"] = actionResult.Task.Title
 			details["source_ref"] = actionResult.Task.SourceRef
 		}
@@ -1321,15 +1321,15 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 	if task != nil {
 		taskID = sql.NullInt64{Int64: task.ID, Valid: true}
 		details["task_id"] = task.ID
-		details["task_type"] = task.TaskType
+		details["task_type"] = task.Kind
 		details["title"] = task.Title
 		details["source_ref"] = task.SourceRef
 	}
 	if actionResult.Waiting {
 		// The workflow is paused for a wait/retry: keep the automation run
 		// active (running) with a durable checkpoint until resumed.
-		if actionResult.WorkflowRun != nil && actionResult.WorkflowRun.TaskID.Valid {
-			taskID = actionResult.WorkflowRun.TaskID
+		if actionResult.WorkflowRun != nil && actionResult.WorkflowRun.SessionID.Valid {
+			taskID = actionResult.WorkflowRun.SessionID
 		}
 		updated, uerr := s.updateRunningAutomationRun(ctx, run, projectNull, taskID, sourceRef, details)
 		if uerr != nil {
@@ -1599,7 +1599,7 @@ func (s *BotAutomationService) executeCreateTaskAction(
 	run store.BotAutomationRun,
 	spec BotActionSpec,
 	in TriggerBotAutomationInput,
-) (*store.BotTask, map[string]any, error) {
+) (*store.Session, map[string]any, error) {
 	if s.bots == nil {
 		return nil, nil, errors.New("bot service unavailable for automation task creation")
 	}
@@ -1698,25 +1698,25 @@ func (s *BotAutomationService) executeCreateTaskAction(
 	}
 	details := map[string]any{
 		"task_id":     task.ID,
-		"task_type":   task.TaskType,
+		"task_type":   task.Kind,
 		"title":       task.Title,
 		"task_status": task.Status,
 	}
-	if task.WorkspaceID.Valid {
-		details["workspace_id"] = task.WorkspaceID.Int64
+	if true {
+		details["workspace_id"] = task.ID
 	}
 	// Terminal tasks are manually driven and must never start an agent session.
-	if task.TaskType != BotTaskTypeAgent {
+	if task.Kind != BotTaskTypeAgent {
 		details["agent_started"] = false
 		return &task, details, nil
 	}
-	if !task.WorkspaceID.Valid {
+	if !true {
 		s.markAutomationTaskFailed(ctx, &task)
 		details["task_status"] = task.Status
 		details["agent_started"] = false
 		return &task, details, fmt.Errorf("agent task %d has no workspace to start", task.ID)
 	}
-	ws, err := s.q.GetWorkspace(ctx, task.WorkspaceID.Int64)
+	ws, err := s.q.GetSession(ctx, task.ID)
 	if err != nil {
 		s.markAutomationTaskFailed(ctx, &task)
 		details["task_status"] = task.Status
@@ -1754,14 +1754,11 @@ func (s *BotAutomationService) executeCreateTaskAction(
 	return &task, details, nil
 }
 
-func (s *BotAutomationService) markAutomationTaskFailed(ctx context.Context, task *store.BotTask) {
+func (s *BotAutomationService) markAutomationTaskFailed(ctx context.Context, task *store.Session) {
 	if task == nil {
 		return
 	}
-	if updated, err := s.q.UpdateBotTaskStatusIfActive(ctx, store.UpdateBotTaskStatusIfActiveParams{
-		Status: BotTaskStatusFailed,
-		ID:     task.ID,
-	}); err == nil {
+	if updated, err := s.q.UpdateSessionStatusIfActive(ctx, task.ID, BotTaskStatusFailed); err == nil {
 		*task = updated
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		slog.Warn("bot automation: mark task failed failed", "task_id", task.ID, "error", err)
@@ -2066,12 +2063,12 @@ func (s *BotAutomationService) resolveEventRouting(ctx context.Context, meta *ev
 	workspaceID := meta.WorkspaceID
 	issueID := meta.IssueID
 	if workspaceID > 0 {
-		if ws, err := s.q.GetWorkspace(ctx, workspaceID); err == nil {
+		if ws, err := s.q.GetSession(ctx, workspaceID); err == nil {
 			if owner.Type == "" {
 				owner = OwnerRef{Type: ws.OwnerType, ID: ws.OwnerID}
 			}
-			if issueID == 0 && ws.IssueID.Valid {
-				issueID = ws.IssueID.Int64
+			if issueID == 0 && ws.ProjectID.Valid {
+				issueID = ws.ProjectID.Int64
 			}
 		}
 	}
@@ -2113,8 +2110,8 @@ func (s *BotAutomationService) syncAutomationRunFromTaskEvent(ctx context.Contex
 	if ev.WorkspaceId <= 0 || s.q == nil {
 		return
 	}
-	task, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: ev.WorkspaceId, Valid: true})
-	if err != nil || task.TaskType != BotTaskTypeAgent {
+	task, err := s.q.GetSession(ctx, ev.WorkspaceId)
+	if err != nil || task.Kind != BotTaskTypeAgent {
 		return
 	}
 	// A stopped task ignores late agent outcomes so the cancelled state and
@@ -2130,7 +2127,7 @@ func (s *BotAutomationService) syncAutomationRunFromTaskEvent(ctx context.Contex
 	if err != nil {
 		return
 	}
-	if run.BotID != task.BotID || run.OwnerType != task.OwnerType || run.OwnerID != task.OwnerID {
+	if run.BotID != nullInt64Value(task.BotID) || run.OwnerType != task.OwnerType || run.OwnerID != task.OwnerID {
 		return
 	}
 	status := BotAutomationRunSuccess
@@ -2145,12 +2142,9 @@ func (s *BotAutomationService) syncAutomationRunFromTaskEvent(ctx context.Contex
 		}
 	}
 	if task.Status != BotTaskStatusArchived {
-		if _, uerr := s.q.UpdateBotTaskStatusIfActive(ctx, store.UpdateBotTaskStatusIfActiveParams{
-			Status: taskStatus,
-			ID:     task.ID,
-		}); uerr != nil {
+		if _, uerr := s.q.UpdateSessionStatusIfActive(ctx, task.ID, taskStatus); uerr != nil {
 			if errors.Is(uerr, sql.ErrNoRows) {
-				if fresh, ferr := s.q.GetBotTask(ctx, task.ID); ferr == nil && fresh.Status == BotTaskStatusCancelled {
+				if fresh, ferr := s.q.GetSession(ctx, task.ID); ferr == nil && fresh.Status == BotTaskStatusCancelled {
 					return
 				}
 			} else {
@@ -2199,7 +2193,7 @@ func (s *BotAutomationService) syncAutomationRunFromTaskEvent(ctx context.Contex
 	}
 }
 
-func botTaskAutomationRunID(task store.BotTask) int64 {
+func botTaskAutomationRunID(task store.Session) int64 {
 	if strings.TrimSpace(task.Metadata) != "" {
 		var meta map[string]any
 		if json.Unmarshal([]byte(task.Metadata), &meta) == nil {

@@ -25,7 +25,7 @@ type epicReviewConfirmer struct {
 const epicReviewConfirmLabel = "确认完成"
 
 // ConfirmEpicReview implements service.ReviewConfirmer.
-func (c *epicReviewConfirmer) ConfirmEpicReview(ctx context.Context, ws store.Workspace, epic store.Issue, children []store.Issue) (bool, error) {
+func (c *epicReviewConfirmer) ConfirmEpicReview(ctx context.Context, ws store.Session, epic store.Issue, children []store.Issue) (bool, error) {
 	q := event.AskUserQuestion{
 		Question: buildEpicReviewQuestion(epic, children),
 		Header:   "完成确认",

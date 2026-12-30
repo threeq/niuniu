@@ -614,11 +614,11 @@ func TestBotMemoryUpkeep_RunScopeExpiryCleanup(t *testing.T) {
 	env, svc := newBotMemoryEnv(t)
 	bot := env.newBot(t, env.owner1, "run-scope-bot")
 
-	doneRun, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	doneRun, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: bot.ID, ExplicitProjectID: int64Ptr(env.p1.ID),
 	})
 	require.NoError(t, err)
-	activeRun, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	activeRun, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: bot.ID, ExplicitProjectID: int64Ptr(env.p1.ID),
 	})
 	require.NoError(t, err)

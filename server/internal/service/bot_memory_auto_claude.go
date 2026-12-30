@@ -226,10 +226,10 @@ func (c *BotMemoryAutoCapture) SyncClaudeAutoMemoryForBot(ctx context.Context, o
 	if err != nil {
 		return ClaudeAutoMemorySyncResult{}, err
 	}
-	if !bot.MainWorkspaceID.Valid {
+	if !bot.MainSessionID.Valid {
 		return ClaudeAutoMemorySyncResult{}, nil
 	}
-	ws, err := c.q.GetWorkspace(ctx, bot.MainWorkspaceID.Int64)
+	ws, err := c.q.GetSession(ctx, bot.MainSessionID.Int64)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ClaudeAutoMemorySyncResult{}, nil
 	}
@@ -275,7 +275,7 @@ func (c *BotMemoryAutoCapture) SyncClaudeAutoMemory(ctx context.Context, owner O
 	if strings.TrimSpace(memoryDir) != "" {
 		dirs = []string{filepath.Clean(memoryDir)}
 	} else {
-		ws, err := c.q.GetWorkspace(ctx, workspaceID)
+		ws, err := c.q.GetSession(ctx, workspaceID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return result, nil
 		}

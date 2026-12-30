@@ -13,7 +13,7 @@ type CreateBotWorkflowRunParams struct {
 	OwnerType       string
 	OwnerID         int64
 	ProjectID       sql.NullInt64
-	TaskID          sql.NullInt64
+	SessionID       sql.NullInt64
 	WorkflowKey     string
 	TriggerType     string
 	TriggerRef      string
@@ -60,7 +60,7 @@ func scanBotWorkflowRun(row rowScanner) (BotWorkflowRun, error) {
 	var r BotWorkflowRun
 	err := row.Scan(
 		&r.ID, &r.AutomationID, &r.AutomationRunID, &r.BotID, &r.OwnerType, &r.OwnerID,
-		&r.ProjectID, &r.TaskID, &r.WorkflowKey, &r.TriggerType, &r.TriggerRef, &r.IdempotencyKey,
+		&r.ProjectID, &r.SessionID, &r.WorkflowKey, &r.TriggerType, &r.TriggerRef, &r.IdempotencyKey,
 		&r.Status, &r.CurrentStepID, &r.WakeAt, &r.ResumeToken, &r.Input, &r.Outputs,
 		&r.Spec, &r.State, &r.Error, &r.Hint, &r.CostUsd, &r.StartedAt, &r.FinishedAt,
 		&r.CreatedAt, &r.UpdatedAt,
@@ -88,7 +88,7 @@ func (q *Queries) CreateBotWorkflowRun(ctx context.Context, arg CreateBotWorkflo
 	RETURNING ` + botWorkflowRunColumns
 	row := q.db.QueryRowContext(ctx, query,
 		arg.AutomationID, arg.AutomationRunID, arg.BotID, arg.OwnerType, arg.OwnerID,
-		arg.ProjectID, arg.TaskID, arg.WorkflowKey, arg.TriggerType, arg.TriggerRef,
+		arg.ProjectID, arg.SessionID, arg.WorkflowKey, arg.TriggerType, arg.TriggerRef,
 		arg.IdempotencyKey, arg.Status, arg.CurrentStepID, arg.WakeAt, arg.ResumeToken,
 		arg.Input, arg.Outputs, arg.Spec, arg.State, arg.Error, arg.Hint, arg.CostUsd,
 		arg.StartedAt, arg.FinishedAt,
@@ -185,7 +185,7 @@ func (q *Queries) UpdateBotWorkflowRun(ctx context.Context, arg BotWorkflowRun) 
 		RETURNING ` + botWorkflowRunColumns
 	row := q.db.QueryRowContext(ctx, query,
 		arg.AutomationID, arg.AutomationRunID, arg.BotID, arg.OwnerType, arg.OwnerID,
-		arg.ProjectID, arg.TaskID, arg.WorkflowKey, arg.TriggerType, arg.TriggerRef,
+		arg.ProjectID, arg.SessionID, arg.WorkflowKey, arg.TriggerType, arg.TriggerRef,
 		arg.IdempotencyKey, arg.Status, arg.CurrentStepID, arg.WakeAt, arg.ResumeToken,
 		arg.Input, arg.Outputs, arg.Spec, arg.State, arg.Error, arg.Hint, arg.CostUsd,
 		arg.StartedAt, arg.FinishedAt, arg.ID,

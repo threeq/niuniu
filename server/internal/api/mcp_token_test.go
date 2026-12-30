@@ -49,13 +49,12 @@ func callMCPProbe(t *testing.T, db *sql.DB, workspaceID int64) (int, int64) {
 func TestMCPTokenAuth_PrefersActiveSessionUser(t *testing.T) {
 	db := openMCPPermTestDB(t)
 	q := store.New(db)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "ws", Path: "/tmp/ws", Status: "created", OwnerType: "user", OwnerID: 7,
-	})
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Title: "ws", Path: "/tmp/ws", Status: "queued", OwnerType: "user", OwnerID: 7, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
-	mustExec(t, db, `UPDATE workspaces SET current_session_user_id=3, created_by=9 WHERE id=?`, ws.ID)
+	mustExec(t, db, `UPDATE sessions SET current_session_user_id=3, created_by=9 WHERE id=?`, ws.ID)
 
 	code, uid := callMCPProbe(t, db, ws.ID)
 	if code != http.StatusOK || uid != 3 {
@@ -71,11 +70,10 @@ func TestMCPTokenAuth_PrefersActiveSessionUser(t *testing.T) {
 func TestMCPTokenAuth_FallsBackToOwnerForPersonalWorkspace(t *testing.T) {
 	db := openMCPPermTestDB(t)
 	q := store.New(db)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "ws", Path: "/tmp/ws", Status: "created", OwnerType: "user", OwnerID: 7,
-	})
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Title: "ws", Path: "/tmp/ws", Status: "queued", OwnerType: "user", OwnerID: 7, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	// current_session_user_id deliberately left NULL (autonomous start).
 
@@ -91,13 +89,12 @@ func TestMCPTokenAuth_FallsBackToOwnerForPersonalWorkspace(t *testing.T) {
 func TestMCPTokenAuth_OrgFallsBackToCreator(t *testing.T) {
 	db := openMCPPermTestDB(t)
 	q := store.New(db)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "ws", Path: "/tmp/ws", Status: "created", OwnerType: "org", OwnerID: 42,
-	})
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Title: "ws", Path: "/tmp/ws", Status: "queued", OwnerType: "org", OwnerID: 42, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
-	mustExec(t, db, `UPDATE workspaces SET created_by=9 WHERE id=?`, ws.ID)
+	mustExec(t, db, `UPDATE sessions SET created_by=9 WHERE id=?`, ws.ID)
 
 	code, uid := callMCPProbe(t, db, ws.ID)
 	if code != http.StatusOK || uid != 9 {
@@ -113,11 +110,10 @@ func TestMCPTokenAuth_OrgFallsBackToCreator(t *testing.T) {
 func TestMCPTokenAuth_OrgFallsBackToOwnerMember(t *testing.T) {
 	db := openMCPPermTestDB(t)
 	q := store.New(db)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "ws", Path: "/tmp/ws", Status: "created", OwnerType: "org", OwnerID: 42,
-	})
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Title: "ws", Path: "/tmp/ws", Status: "queued", OwnerType: "org", OwnerID: 42, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	// created_by deliberately left NULL. Admin seeded first to prove role
 	// priority beats insert order.
@@ -136,13 +132,12 @@ func TestMCPTokenAuth_OrgFallsBackToOwnerMember(t *testing.T) {
 func TestMCPTokenAuth_OrgCreatorBeatsMember(t *testing.T) {
 	db := openMCPPermTestDB(t)
 	q := store.New(db)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "ws", Path: "/tmp/ws", Status: "created", OwnerType: "org", OwnerID: 42,
-	})
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Title: "ws", Path: "/tmp/ws", Status: "queued", OwnerType: "org", OwnerID: 42, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
-	mustExec(t, db, `UPDATE workspaces SET created_by=9 WHERE id=?`, ws.ID)
+	mustExec(t, db, `UPDATE sessions SET created_by=9 WHERE id=?`, ws.ID)
 	mustExec(t, db, `INSERT INTO org_members (org_id, user_id, role) VALUES (42, 8, 'owner')`)
 
 	code, uid := callMCPProbe(t, db, ws.ID)
@@ -157,11 +152,10 @@ func TestMCPTokenAuth_OrgCreatorBeatsMember(t *testing.T) {
 func TestMCPTokenAuth_OrgNoIdentityStaysZero(t *testing.T) {
 	db := openMCPPermTestDB(t)
 	q := store.New(db)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "ws", Path: "/tmp/ws", Status: "created", OwnerType: "org", OwnerID: 99,
-	})
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Title: "ws", Path: "/tmp/ws", Status: "queued", OwnerType: "org", OwnerID: 99, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	code, uid := callMCPProbe(t, db, ws.ID)

@@ -308,7 +308,7 @@ func TestBotPolicyService_ConnectorAuthorizationApprovalAndDataEnvelope(t *testi
 	require.NoError(t, err)
 	assert.Equal(t, service.BotApprovalKindConnector, req.Kind)
 	assert.Equal(t, "pending", req.Status)
-	assert.Equal(t, bot.MainWorkspaceID.Int64, req.SessionID)
+	assert.Equal(t, bot.MainSessionID.Int64, req.SessionID)
 	assert.Contains(t, req.MetadataJson, `"connector"`) // metadata has target key
 	assert.NotContains(t, req.QuestionsJson, "title")   // input values are never on the card
 
@@ -877,9 +877,9 @@ func TestBotPolicyService_WorkspaceConnectorCall(t *testing.T) {
 	require.NoError(t, err)
 	e.invoker.res = service.BotPolicyConnectorResult{Output: map[string]any{"ok": true}}
 
-	require.True(t, bot.MainWorkspaceID.Valid)
+	require.True(t, bot.MainSessionID.Valid)
 	res, err := e.policy.InvokeConnectorForWorkspace(e.ctx, service.WorkspaceBotConnectorCallInput{
-		WorkspaceID: bot.MainWorkspaceID.Int64, Connector: "github", Operation: "listIssues",
+		WorkspaceID: bot.MainSessionID.Int64, Connector: "github", Operation: "listIssues",
 	})
 	require.NoError(t, err)
 	assert.Equal(t, service.BotPolicyStatusAllowed, res.Status)
@@ -888,7 +888,7 @@ func TestBotPolicyService_WorkspaceConnectorCall(t *testing.T) {
 
 	// External content from an untrusted source cannot mutate governance.
 	_, err = e.policy.InvokeConnectorForWorkspace(e.ctx, service.WorkspaceBotConnectorCallInput{
-		WorkspaceID: bot.MainWorkspaceID.Int64, Connector: "github", Operation: "updateCredential",
+		WorkspaceID: bot.MainSessionID.Int64, Connector: "github", Operation: "updateCredential",
 		SourceType: service.BotAssetSourceToolOutput,
 	})
 	require.ErrorIs(t, err, service.ErrBotConnectorUntrustedDenied)

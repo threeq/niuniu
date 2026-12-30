@@ -158,10 +158,10 @@ func (s *WorkspaceSession) getOrStartOMPBackend(ctx context.Context, workDir str
 	// Code's .mcp.json (portable fallback). Write the shared project-root
 	// .mcp.json so the agent gets the niuniu tool surface.
 	if s.mcpWriter != nil {
-		projectID, _ := s.q.GetProjectIDForWorkspace(ctx, s.workspaceID)
+		projectID := sessionProjectID(ctx, s.q, s.workspaceID)
 		mcpOpts := config.MCPGenerateOptions{
 			ProjectID:    projectID,
-			WorkspaceID:  s.workspaceID,
+			WorkspaceID: s.workspaceID,
 			InboxDir:     filepath.Join(workDir, ".team", "inboxes"),
 			SessionToken: s.mcpToken(),
 		}
@@ -284,17 +284,17 @@ func (s *WorkspaceSession) recordOMPCost(ctx context.Context, ev agentbackend.Ev
 		return
 	}
 	activeRunID := s.ActiveRunID()
-	s.q.CreateWorkspaceCost(ctx, store.CreateWorkspaceCostParams{
-		WorkspaceID:  s.workspaceID,
-		SessionID:    sql.NullString{String: s.sessionId, Valid: s.sessionId != ""},
+	s.q.CreateSessionCost(ctx, store.CreateSessionCostParams{
+		SessionID: s.workspaceID,
+		AgentSessionID: sql.NullString{String: s.sessionId, Valid: s.sessionId != ""},
 		MessageID:    sql.NullString{String: s.turnMsgId, Valid: true},
 		CostUsd:      ev.CostUSD,
 		NumTurns:     int64(ev.NumTurns),
 		DurationMs:   ev.DurationMs,
 		HarnessRunID: sql.NullInt64{Int64: activeRunID, Valid: activeRunID != 0},
 	})
-	if err := s.q.UpsertWorkspaceStatsAI(ctx, store.UpsertWorkspaceStatsAIParams{
-		WorkspaceID:     s.workspaceID,
+	if err := s.q.UpsertSessionStatsAI(ctx, store.UpsertSessionStatsAIParams{
+		SessionID:     s.workspaceID,
 		OwnerType:       s.ownerType,
 		OwnerID:         s.ownerID,
 		TotalTurns:      int64(ev.NumTurns),
@@ -302,18 +302,18 @@ func (s *WorkspaceSession) recordOMPCost(ctx context.Context, ev agentbackend.Ev
 		InputTokens:     int64(ev.InputTokens),
 		OutputTokens:    int64(ev.OutputTokens),
 	}); err != nil {
-		slog.Warn("omp: UpsertWorkspaceStatsAI failed", "workspaceID", s.workspaceID, "error", err)
+		slog.Warn("omp: UpsertSessionStatsAI failed", "workspaceID", s.workspaceID, "error", err)
 	}
 	// Hourly history, per workspace and per subscription platform. omp only
 	// reports input/output (no cache split in its agent_end telemetry), so the
 	// cache columns stay 0 rather than being guessed.
-	if err := s.q.UpsertWorkspaceTokenHourly(ctx, store.UpsertWorkspaceTokenHourlyParams{
-		WorkspaceID:  s.workspaceID,
+	if err := s.q.UpsertSessionSessionTokenHourly(ctx, store.UpsertSessionSessionTokenHourlyParams{
+		SessionID:  s.workspaceID,
 		BucketHour:   time.Now().UTC().Truncate(time.Hour),
 		InputTokens:  int64(ev.InputTokens),
 		OutputTokens: int64(ev.OutputTokens),
 	}); err != nil {
-		slog.Warn("omp: UpsertWorkspaceTokenHourly failed", "workspaceID", s.workspaceID, "error", err)
+		slog.Warn("omp: UpsertSessionSessionTokenHourly failed", "workspaceID", s.workspaceID, "error", err)
 	}
 	s.mu.Lock()
 	usageProviderID := s.activeProviderID
@@ -329,9 +329,9 @@ func (s *WorkspaceSession) recordOMPCost(ctx context.Context, ev agentbackend.Ev
 // workspace can transition to idle / attention.
 func (s *WorkspaceSession) signalOMPTurnDone(ctx context.Context, msgId string, isErr bool, result string) {
 	s.markAgentIdle(ctx)
-	s.q.UpdateSessionColumns(ctx, store.UpdateSessionColumnsParams{
-		SessionID:     sql.NullString{String: s.sessionId, Valid: s.sessionId != ""},
-		SessionStatus: sql.NullString{String: string(StatusIdle), Valid: true},
+	s.q.UpdateSessionAgentRuntime(ctx, store.UpdateSessionAgentRuntimeParams{
+		AgentSessionID:     sql.NullString{String: s.sessionId, Valid: s.sessionId != ""},
+		AgentRuntimeStatus: sql.NullString{String: string(StatusIdle), Valid: true},
 		ID:            s.workspaceID,
 	})
 	s.mu.Lock()

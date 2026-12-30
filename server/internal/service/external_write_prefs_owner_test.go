@@ -96,8 +96,11 @@ func TestCallGate_ReadsWorkspaceOwnerScope(t *testing.T) {
 	}
 
 	// An org-owned workspace whose session user (member 7) has NO prefs row.
-	res, err := db.Exec(`INSERT INTO workspaces (path, owner_type, owner_id, current_session_user_id)
-		VALUES ('/tmp/ws', 'org', 40, 7)`)
+	if _, err := db.Exec(`INSERT INTO projects (id, name, owner_type, owner_id) VALUES (40, 'org-proj', 'org', 40)`); err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
+	res, err := db.Exec(`INSERT INTO sessions (project_id, kind, title, path, status, owner_type, owner_id, current_session_user_id)
+		VALUES (40, 'agent', 'ws', '/tmp/ws', 'queued', 'org', 40, 7)`)
 	if err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}

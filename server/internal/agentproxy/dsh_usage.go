@@ -232,15 +232,15 @@ func (s *WorkspaceSession) applyDSHUsage(ctx context.Context, ev DSHEvent) {
 		return
 	}
 
-	if err := s.q.UpsertWorkspaceTokenHourly(ctx, store.UpsertWorkspaceTokenHourlyParams{
-		WorkspaceID:         s.workspaceID,
+	if err := s.q.UpsertSessionSessionTokenHourly(ctx, store.UpsertSessionSessionTokenHourlyParams{
+		SessionID:         s.workspaceID,
 		BucketHour:          at.UTC().Truncate(time.Hour),
 		InputTokens:         int64(ev.InputTokens),
 		OutputTokens:        int64(ev.OutputTokens),
 		CacheCreationTokens: int64(ev.CacheWriteTokens),
 		CacheReadTokens:     int64(ev.CacheReadTokens),
 	}); err != nil {
-		slog.Warn("dsh: UpsertWorkspaceTokenHourly failed", "workspaceID", s.workspaceID, "error", err)
+		slog.Warn("dsh: UpsertSessionSessionTokenHourly failed", "workspaceID", s.workspaceID, "error", err)
 	}
 
 	// Same hourly totals, keyed by the subscription platform that served this
@@ -253,7 +253,7 @@ func (s *WorkspaceSession) applyDSHUsage(ctx context.Context, ev DSHEvent) {
 		OwnerType:           s.ownerType,
 		OwnerID:             s.ownerID,
 		ProjectID:           s.projectID,
-		WorkspaceID:         s.workspaceID,
+		WorkspaceID: s.workspaceID,
 		AgentCLI:            "dsh",
 		ModelName:           ev.Model,
 		ProviderID:          providerID,
@@ -307,7 +307,7 @@ func (s *WorkspaceSession) recordDSHEstimatedUsage(ctx context.Context) {
 		OwnerType:        s.ownerType,
 		OwnerID:          s.ownerID,
 		ProjectID:        s.projectID,
-		WorkspaceID:      s.workspaceID,
+		WorkspaceID: s.workspaceID,
 		AgentCLI:         "dsh",
 		ModelName:        s.resolveUsageModelName(ctx, providerID),
 		ProviderID:       providerID,

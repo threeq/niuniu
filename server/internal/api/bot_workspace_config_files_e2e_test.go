@@ -32,8 +32,8 @@ func TestBotWorkspaceConfigFilesE2E_SOULAndMemoryLifecycle(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainWS, err := q.GetWorkspace(ctx, *bot.MainWorkspaceID)
+	require.NotNil(t, bot.MainSessionID)
+	mainWS, err := q.GetSession(ctx, *bot.MainSessionID)
 	require.NoError(t, err)
 	base := "/api/bots/" + itoa(bot.ID)
 	soulPath := filepath.Join(mainWS.Path, "SOUL.md")
@@ -55,10 +55,10 @@ func TestBotWorkspaceConfigFilesE2E_SOULAndMemoryLifecycle(t *testing.T) {
 	assert.Contains(t, string(soulRaw), "read_file")
 
 	// The file tree API already surfaces the generated files without UI changes.
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(mainWS.ID)+"/files?q=SOUL", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(mainWS.ID)+"/files?q=SOUL", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), `"SOUL.md"`)
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(mainWS.ID)+"/files?q=MEMORY", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(mainWS.ID)+"/files?q=MEMORY", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), `"MEMORY.md"`)
 
@@ -113,13 +113,13 @@ func TestBotWorkspaceConfigFilesE2E_SOULAndMemoryLifecycle(t *testing.T) {
 	waitForFileContent(t, memPath, "USER-ONLY-MEMORY")
 
 	// Task workspace gets the same generated config with task-context scopes.
-	w = botReq(t, h, http.MethodPost, base+"/tasks",
+	w = botReq(t, h, http.MethodPost, base+"/sessions",
 		`{"title":"任务E2E","task_type":"agent","project_id":`+itoa(p1.ID)+`}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var task api.BotTaskResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &task))
 	require.NotNil(t, task.WorkspaceID)
-	taskWS, err := q.GetWorkspace(ctx, *task.WorkspaceID)
+	taskWS, err := q.GetSession(ctx, *task.WorkspaceID)
 	require.NoError(t, err)
 	taskSoul := filepath.Join(taskWS.Path, "SOUL.md")
 	taskMem := filepath.Join(taskWS.Path, "MEMORY.md")

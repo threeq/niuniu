@@ -52,29 +52,21 @@ func TestScheduleOverviewE2E_AggregatesSourcesAndRefreshes(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
 	base := "/api/bots/" + itoa(bot.ID)
 
-	// A Bot task workspace bound to project p1 via an issue (used for
-	// workspace-scoped schedules, native files and project/system aggregation).
-	col, err := q.CreateColumn(ctx, store.CreateColumnParams{
-		ProjectID: p1.ID, Name: "Todo", Position: 0, LifecycleMapping: "created",
-	})
-	require.NoError(t, err)
-	w = botReq(t, h, http.MethodPost, "/api/columns/"+itoa(col.ID)+"/issues", `{"title":"定时任务跟踪"}`)
-	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-	var issueID int64
-	require.NoError(t, db.QueryRow(`SELECT id FROM issues WHERE column_id = ? ORDER BY id DESC LIMIT 1`, col.ID).Scan(&issueID))
-	w = botReq(t, h, http.MethodPost, base+"/tasks",
-		`{"task_type":"agent","title":"任务工作区","project_id":`+itoa(p1.ID)+`,"issue_id":`+itoa(issueID)+`}`)
+	// A Bot task workspace bound to project p1 (used for workspace-scoped
+	// schedules, native files and project/system aggregation).
+	w = botReq(t, h, http.MethodPost, base+"/sessions",
+		`{"task_type":"agent","title":"任务工作区","project_id":`+itoa(p1.ID)+`}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var botTask api.BotTaskResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &botTask))
 	require.NotNil(t, botTask.WorkspaceID)
 	taskWsID := *botTask.WorkspaceID
 	require.NotEqual(t, mainID, taskWsID)
-	taskWS, err := q.GetWorkspace(ctx, taskWsID)
+	taskWS, err := q.GetSession(ctx, taskWsID)
 	require.NoError(t, err)
 
 	// 1. Bot automations: one scheduled, one event-triggered.
@@ -89,7 +81,7 @@ func TestScheduleOverviewE2E_AggregatesSourcesAndRefreshes(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 
 	// 2. Workspace schedule on the Bot's main workspace.
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(taskWsID)+"/schedules",
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(taskWsID)+"/schedules",
 		`{"name":"工作日早报","schedule_type":"cron","cron_expr":"0 9 * * 1-5","default_message":"生成早报"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var wsSched api.ScheduleResponse
@@ -102,8 +94,8 @@ func TestScheduleOverviewE2E_AggregatesSourcesAndRefreshes(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var managed api.ManagedTaskResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &managed))
-	require.NotZero(t, managed.WorkspaceID)
-	require.NotEqual(t, mainID, managed.WorkspaceID)
+	require.NotZero(t, managed.SessionID)
+	require.NotEqual(t, mainID, managed.SessionID)
 
 	// 4. Agent-native scheduled tasks inside the main workspace.
 	claudeDir := filepath.Join(taskWS.Path, ".claude")
@@ -131,8 +123,8 @@ func TestScheduleOverviewE2E_AggregatesSourcesAndRefreshes(t *testing.T) {
 
 	// 6. A zombie enabled schedule inserted directly without registering it on
 	// the scheduler must NOT appear in the overview.
-	zombie, err := q.CreateSchedule(ctx, store.CreateScheduleParams{
-		WorkspaceID:    mainID,
+	zombie, err := q.CreateSessionSchedule(ctx, store.CreateSessionScheduleParams{
+		SessionID:      mainID,
 		Name:           "僵尸任务",
 		DefaultMessage: "never fires",
 		ScheduleType:   "cron",
@@ -210,7 +202,7 @@ func TestScheduleOverviewE2E_AggregatesSourcesAndRefreshes(t *testing.T) {
 	assert.Equal(t, "workspace", managedItem.Capabilities.ManageableBy)
 	assert.True(t, managedItem.Capabilities.CanToggle)
 	require.NotNil(t, managedItem.WorkspaceID)
-	assert.Equal(t, managed.WorkspaceID, *managedItem.WorkspaceID)
+	assert.Equal(t, managed.SessionID, *managedItem.WorkspaceID)
 
 	// Agent-native details.
 	nightly := findOverviewItem(botOv, service.ScheduleSourceAgentNative, "夜间检查")
@@ -251,7 +243,7 @@ func TestScheduleOverviewE2E_AggregatesSourcesAndRefreshes(t *testing.T) {
 	assert.Equal(t, 0, botOv.Stats.Failed)
 
 	// --- Workspace overview (task workspace bound to p1) ---
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(taskWsID)+"/schedules/overview", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(taskWsID)+"/schedules/overview", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var wsOv service.ScheduleOverview
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &wsOv))
@@ -266,7 +258,7 @@ func TestScheduleOverviewE2E_AggregatesSourcesAndRefreshes(t *testing.T) {
 	assert.Nil(t, findOverviewGroup(wsOv, service.ScheduleSourceManagedTask))
 
 	// --- Workspace overview (managed-task workspace) classifies as managed_task ---
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(managed.WorkspaceID)+"/schedules/overview", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(managed.SessionID)+"/schedules/overview", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var managedOv service.ScheduleOverview
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &managedOv))
@@ -276,9 +268,9 @@ func TestScheduleOverviewE2E_AggregatesSourcesAndRefreshes(t *testing.T) {
 	assert.Equal(t, "周报汇总", mGroup.Items[0].Name)
 
 	// --- Toggle / refresh: disabling reflects immediately ---
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(taskWsID)+"/schedules/"+itoa(wsSched.ID)+"/toggle", `{"enabled":false}`)
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(taskWsID)+"/schedules/"+itoa(wsSched.ID)+"/toggle", `{"enabled":false}`)
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(taskWsID)+"/schedules/overview", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(taskWsID)+"/schedules/overview", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var toggledOv service.ScheduleOverview
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &toggledOv))
@@ -289,9 +281,9 @@ func TestScheduleOverviewE2E_AggregatesSourcesAndRefreshes(t *testing.T) {
 	assert.Nil(t, toggled.NextRunAt)
 
 	// Re-enable -> active again with a future next run.
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(taskWsID)+"/schedules/"+itoa(wsSched.ID)+"/toggle", `{"enabled":true}`)
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(taskWsID)+"/schedules/"+itoa(wsSched.ID)+"/toggle", `{"enabled":true}`)
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(taskWsID)+"/schedules/overview", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(taskWsID)+"/schedules/overview", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var reenabledOv service.ScheduleOverview
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &reenabledOv))
@@ -331,7 +323,7 @@ func TestScheduleOverviewE2E_OwnerIsolationAndPathSafety(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot0 api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot0))
-	main0 := *bot0.MainWorkspaceID
+	main0 := *bot0.MainSessionID
 
 	// Second bot owned by user:2.
 	w = botReq(t, h, http.MethodPost, "/api/bots?owner=user:2",
@@ -359,9 +351,9 @@ func TestScheduleOverviewE2E_OwnerIsolationAndPathSafety(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 
 	// Cross-owner access to the workspace overview is rejected.
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(main0)+"/schedules/overview?owner=user:2", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(main0)+"/schedules/overview?owner=user:2", "")
 	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/999999/schedules/overview", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/999999/schedules/overview", "")
 	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 
 	// Owner:2 can still read its own overview.
@@ -371,7 +363,7 @@ func TestScheduleOverviewE2E_OwnerIsolationAndPathSafety(t *testing.T) {
 	// Path safety: a workspace row whose path points outside the owner's
 	// workspace root must not have native files scanned; a workspace whose path
 	// is a symlink to an outside directory is also skipped.
-	ws0, err := q.GetWorkspace(ctx, main0)
+	ws0, err := q.GetSession(ctx, main0)
 	require.NoError(t, err)
 	outsideDir := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(outsideDir, ".claude"), 0o755))
@@ -379,9 +371,9 @@ func TestScheduleOverviewE2E_OwnerIsolationAndPathSafety(t *testing.T) {
 		[]byte(`{"tasks":[{"id":"outside","name":"越界任务","cron":"0 6 * * *"}]}`), 0o644))
 
 	// Tamper the DB path to the outside dir (simulates a poisoned workspace row).
-	_, err = db.Exec(`UPDATE workspaces SET path = ? WHERE id = ?`, outsideDir, main0)
+	_, err = db.Exec(`UPDATE sessions SET path = ? WHERE id = ?`, outsideDir, main0)
 	require.NoError(t, err)
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(main0)+"/schedules/overview", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(main0)+"/schedules/overview", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var tamperedOv service.ScheduleOverview
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &tamperedOv))
@@ -392,7 +384,7 @@ func TestScheduleOverviewE2E_OwnerIsolationAndPathSafety(t *testing.T) {
 	realPath := ws0.Path
 	require.NoError(t, os.RemoveAll(realPath))
 	require.NoError(t, os.Symlink(outsideDir, realPath))
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(main0)+"/schedules/overview", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(main0)+"/schedules/overview", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var symlinkOv service.ScheduleOverview
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &symlinkOv))

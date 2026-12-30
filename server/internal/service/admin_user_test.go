@@ -19,9 +19,9 @@ func newAdminUserServiceForTest(t *testing.T, db *sql.DB) (*AdminUserService, *s
 	authz := NewAuthz(q, db)
 	projectSvc := NewProjectService(q, db, nil, authz)
 	repoSvc := NewRepositoryService(q, db, authz, t.TempDir())
-	workspaceSvc := NewWorkspaceService(q, db, &config.WorkspaceConfig{}, t.TempDir(), nil, authz)
+	sessionSvc := NewSessionService(q, db, &config.WorkspaceConfig{}, t.TempDir(), nil, authz)
 	orgSvc := NewOrgService(q, db, authz)
-	svc := NewAdminUserService(q, db, t.TempDir(), projectSvc, workspaceSvc, repoSvc, orgSvc, authz)
+	svc := NewAdminUserService(q, db, t.TempDir(), projectSvc, sessionSvc, repoSvc, orgSvc, authz)
 	return svc, q
 }
 
@@ -37,7 +37,7 @@ func seedUserResources(t *testing.T, db *sql.DB, userID int64) {
 	exec(`INSERT INTO projects (name, status, owner_type, owner_id) VALUES ('p1','active','user',?)`, userID)
 	exec(`INSERT INTO projects (name, status, owner_type, owner_id) VALUES ('p2','active','user',?)`, userID)
 	exec(`INSERT INTO repositories (name, path, owner_type, owner_id) VALUES ('r1','/tmp/r1','user',?)`, userID)
-	exec(`INSERT INTO workspaces (name, path, owner_type, owner_id) VALUES ('w1','/tmp/w1','user',?)`, userID)
+	exec(`INSERT INTO sessions (project_id, kind, title, path, status, owner_type, owner_id) SELECT id, 'agent', 'w1', '/tmp/w1', 'queued', 'user', ? FROM projects WHERE owner_type='user' AND owner_id=? LIMIT 1`, userID, userID)
 	exec(`INSERT INTO env_presets (name, owner_type, owner_id) VALUES ('e1','user',?)`, userID)
 	exec(`INSERT INTO quick_actions (label, content, owner_type, owner_id) VALUES ('q1','c','user',?)`, userID)
 	exec(`INSERT INTO agents (name, dir_path, owner_type, owner_id) VALUES ('a1','/tmp/a1','user',?)`, userID)
@@ -168,7 +168,7 @@ func TestPurgeUserSuccess(t *testing.T) {
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 
 	// Personal resources are gone.
-	for _, tbl := range []string{"projects", "workspaces", "repositories", "env_presets", "quick_actions", "agents", "scenes", "data_sources", "saved_queries", "dashboards", "knowledge_bases"} {
+	for _, tbl := range []string{"projects", "sessions", "repositories", "env_presets", "quick_actions", "agents", "scenes", "data_sources", "saved_queries", "dashboards", "knowledge_bases"} {
 		var n int64
 		require.NoError(t, db.QueryRowContext(ctx,
 			`SELECT COUNT(*) FROM `+tbl+` WHERE owner_type='user' AND owner_id=?`, target).Scan(&n))

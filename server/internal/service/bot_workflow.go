@@ -1048,7 +1048,7 @@ func (e *wfExec) executeStepBody(step *BotWorkflowStep, key, prefix string, spec
 			return res, aerr
 		}
 		if actionRes.Task != nil {
-			e.wfRun.TaskID = sql.NullInt64{Int64: actionRes.Task.ID, Valid: true}
+			e.wfRun.SessionID = sql.NullInt64{Int64: actionRes.Task.ID, Valid: true}
 		}
 		res.output = actionRes.Details
 		res.details = actionRes.Details
@@ -1732,8 +1732,8 @@ func (e *wfExec) attachAutomationRunDetails(runStatus, errMsg, hint string, extr
 		return nil
 	}
 	taskID := ar.SessionID
-	if e.wfRun.TaskID.Valid {
-		taskID = e.wfRun.TaskID
+	if e.wfRun.SessionID.Valid {
+		taskID = e.wfRun.SessionID
 	}
 	updated, ferr := e.s.finishAutomationRun(e.ctx, ar, runStatus, ar.ProjectID, taskID,
 		errMsg, hint, automationUsageFromRun(ar), ar.SourceRef, details)
@@ -1857,8 +1857,8 @@ func (s *BotAutomationService) executeWorkflowAction(
 	waiting := view.Run.Status == BotWorkflowStatusWaiting || view.Run.Status == BotWorkflowStatusWaitingRetry
 	viewRun := view.Run
 	res := botAutomationActionResult{Details: details, Waiting: waiting, WorkflowRun: &viewRun}
-	if view.Run.TaskID.Valid {
-		if task, terr := s.q.GetBotTask(ctx, view.Run.TaskID.Int64); terr == nil {
+	if view.Run.SessionID.Valid {
+		if task, terr := s.q.GetSession(ctx, view.Run.SessionID.Int64); terr == nil {
 			cp := task
 			res.Task = &cp
 		}
@@ -1970,8 +1970,8 @@ func (s *BotAutomationService) executeCallSkillAction(
 	waiting := view.Run.Status == BotWorkflowStatusWaiting || view.Run.Status == BotWorkflowStatusWaitingRetry
 	viewRun := view.Run
 	res := botAutomationActionResult{Details: details, Waiting: waiting, WorkflowRun: &viewRun}
-	if view.Run.TaskID.Valid {
-		if task, terr := s.q.GetBotTask(ctx, view.Run.TaskID.Int64); terr == nil {
+	if view.Run.SessionID.Valid {
+		if task, terr := s.q.GetSession(ctx, view.Run.SessionID.Int64); terr == nil {
 			cp := task
 			res.Task = &cp
 		}

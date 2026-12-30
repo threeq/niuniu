@@ -80,7 +80,7 @@ func newBotIMAPITestEnv(t *testing.T) *botIMAPITestEnv {
 
 	authz := service.NewAuthz(q, db)
 	dataDir := t.TempDir()
-	wsSvc := service.NewWorkspaceService(q, db, &config.WorkspaceConfig{
+	wsSvc := service.NewSessionService(q, db, &config.WorkspaceConfig{
 		BaseDir: filepath.Join(dataDir, "workspaces"),
 	}, dataDir, nil, authz)
 	botSvc := service.NewBotService(q, db, authz)
@@ -104,12 +104,12 @@ func newBotIMAPITestEnv(t *testing.T) *botIMAPITestEnv {
 		Owner: owner, Name: "IM 接口助手", DefaultProjectID: &projectID,
 	})
 	require.NoError(t, err)
-	require.True(t, bot.MainWorkspaceID.Valid)
+	require.True(t, bot.MainSessionID.Valid)
 	otherBot, err := botSvc.CreateBot(ctx, service.CreateBotInput{
 		Owner: owner, Name: "另一个助手", DefaultProjectID: &projectID,
 	})
 	require.NoError(t, err)
-	require.True(t, otherBot.MainWorkspaceID.Valid)
+	require.True(t, otherBot.MainSessionID.Valid)
 
 	ch, err := q.CreateIMBotChannel(ctx, store.CreateIMBotChannelParams{
 		OwnerType: owner.Type, OwnerID: owner.ID, ChannelType: "lark", Name: "im-api-ch",
@@ -135,7 +135,7 @@ func newBotIMAPITestEnv(t *testing.T) *botIMAPITestEnv {
 	r := gin.New()
 	mcp := r.Group("/mcp")
 	mcp.Use(func(c *gin.Context) {
-		wsID := bot.MainWorkspaceID.Int64
+		wsID := bot.MainSessionID.Int64
 		if h := strings.TrimSpace(c.GetHeader("X-Test-Workspace")); h != "" {
 			if parsed, err := strconv.ParseInt(h, 10, 64); err == nil && parsed > 0 {
 				wsID = parsed
@@ -144,15 +144,15 @@ func newBotIMAPITestEnv(t *testing.T) *botIMAPITestEnv {
 		c.Set("mcp_workspace_id", wsID)
 		c.Next()
 	})
-	mcp.POST("/workspaces/:id/bot/im/messages", handler.MCPBotSendIMMessage)
-	mcp.GET("/workspaces/:id/bot/im/bindings", handler.MCPBotListIMBindings)
+	mcp.POST("/sessions/:id/bot/im/messages", handler.MCPBotSendIMMessage)
+	mcp.GET("/sessions/:id/bot/im/bindings", handler.MCPBotListIMBindings)
 	r.POST("/api/bots/:id/im/messages", handler.SendIMMessage)
 
 	return &botIMAPITestEnv{
 		engine: r, q: q, botSvc: botSvc, im: im, ask: ask, adapter: adapter,
 		assets: service.NewBotAssetService(q, db), owner: owner, bot: bot, otherBot: otherBot,
-		binding: binding, mainWS: bot.MainWorkspaceID.Int64,
-		otherWS: otherBot.MainWorkspaceID.Int64, otherBind: otherBinding,
+		binding: binding, mainWS: bot.MainSessionID.Int64,
+		otherWS: otherBot.MainSessionID.Int64, otherBind: otherBinding,
 	}
 }
 
@@ -170,7 +170,7 @@ func doBotIMReq(t *testing.T, e *botIMAPITestEnv, method, path, body string, hea
 
 func TestBotIMSendE2E_MCPRESTPermissionsAndApproval(t *testing.T) {
 	e := newBotIMAPITestEnv(t)
-	mcpPath := "/mcp/workspaces/" + itoa(e.mainWS) + "/bot/im/messages"
+	mcpPath := "/mcp/sessions/" + itoa(e.mainWS) + "/bot/im/messages"
 
 	// MCP send to notify binding succeeds.
 	w := doBotIMReq(t, e, http.MethodPost, mcpPath, `{"message":"MCP 进度通知","target":"notify","idempotency_key":"api-1"}`, nil)
@@ -202,7 +202,7 @@ func TestBotIMSendE2E_MCPRESTPermissionsAndApproval(t *testing.T) {
 	assert.Equal(t, "BOT_CHAT_BINDING_NOT_FOUND", decodeErrorCode(t, w))
 
 	// Binding list.
-	w = doBotIMReq(t, e, http.MethodGet, "/mcp/workspaces/"+itoa(e.mainWS)+"/bot/im/bindings", "", nil)
+	w = doBotIMReq(t, e, http.MethodGet, "/mcp/sessions/"+itoa(e.mainWS)+"/bot/im/bindings", "", nil)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var bindings []api.BotChatBindingResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bindings))
@@ -210,7 +210,7 @@ func TestBotIMSendE2E_MCPRESTPermissionsAndApproval(t *testing.T) {
 	assert.Equal(t, e.binding.ID, bindings[0].ID)
 
 	// Wrong workspace token cannot reach another workspace.
-	w = doBotIMReq(t, e, http.MethodPost, "/mcp/workspaces/"+itoa(e.otherWS)+"/bot/im/messages",
+	w = doBotIMReq(t, e, http.MethodPost, "/mcp/sessions/"+itoa(e.otherWS)+"/bot/im/messages",
 		`{"message":"跨工作区","target":"notify"}`, map[string]string{"X-Test-Workspace": itoa(e.mainWS)})
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 

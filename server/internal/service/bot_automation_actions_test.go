@@ -139,7 +139,7 @@ func TestBotAutomationAction_SendMainMessage(t *testing.T) {
 	assert.Nil(t, res.Task)
 	require.Equal(t, 1, d.main.count())
 	call := d.main.calls[0]
-	assert.Equal(t, bot.MainWorkspaceID.Int64, call.WorkspaceID)
+	assert.Equal(t, bot.MainSessionID.Int64, call.WorkspaceID)
 	assert.NotEmpty(t, call.WorkDir)
 	assert.Contains(t, call.Content, "汇总 Main summary: issue.created 登录失败")
 	assert.Contains(t, res.Run.Details, `"main_workspace_id":`)
@@ -208,13 +208,13 @@ func TestBotAutomationAction_SendIMApprovalCard(t *testing.T) {
 	reqID = int64(details["approval_request_id"].(float64))
 	assert.Equal(t, "askuser:"+autoItoa(reqID)+":0", d.im.calls[0].Buttons[0].Value)
 	assert.Equal(t, "askuser:"+autoItoa(reqID)+":1", d.im.calls[0].Buttons[1].Value)
-	assert.Equal(t, bot.MainWorkspaceID.Int64, int64(details["main_workspace_id"].(float64)))
+	assert.Equal(t, bot.MainSessionID.Int64, int64(details["main_workspace_id"].(float64)))
 
 	req, err := e.q.GetAskUserRequest(e.ctx, reqID)
 	require.NoError(t, err)
 	assert.Equal(t, "bot_automation_approval", req.Kind)
 	assert.Equal(t, "pending", req.Status)
-	assert.Equal(t, bot.MainWorkspaceID.Int64, req.SessionID)
+	assert.Equal(t, bot.MainSessionID.Int64, req.SessionID)
 	assert.Equal(t, e.owner1.Type, req.OwnerType)
 	assert.Equal(t, e.owner1.ID, req.OwnerID)
 	assert.Contains(t, req.MetadataJson, `"automation_id"`)
@@ -466,7 +466,7 @@ func TestBotAutomationAction_CreateTaskStartsAgentWithRenderedInstructions(t *te
 	require.NotNil(t, res.Task)
 	assert.Equal(t, service.BotTaskSourceAutomation, res.Task.Source)
 	assert.Equal(t, service.BotTaskStatusRunning, res.Task.Status, "agent task must be auto-started, not left queued")
-	require.True(t, res.Task.WorkspaceID.Valid)
+	require.True(t, res.Task.ID != 0)
 	assert.Equal(t, service.BotAutomationRunSuccess, res.Run.Status)
 	assert.Contains(t, res.Run.Details, `"agent_started":true`)
 	assert.Contains(t, res.Run.Details, `"task_status":"running"`)
@@ -483,7 +483,7 @@ func TestBotAutomationAction_CreateTaskStartsAgentWithRenderedInstructions(t *te
 	// full rendered task statement.
 	require.Equal(t, 1, d.main.count())
 	call := d.main.calls[0]
-	assert.Equal(t, res.Task.WorkspaceID.Int64, call.WorkspaceID)
+	assert.Equal(t, res.Task.ID, call.WorkspaceID)
 	assert.NotEmpty(t, call.WorkDir)
 	assert.Contains(t, call.Content, "处理 登录失败 (每日巡检)")
 	assert.Contains(t, call.Content, "描述 每日巡检 / issue.created")
@@ -493,7 +493,7 @@ func TestBotAutomationAction_CreateTaskStartsAgentWithRenderedInstructions(t *te
 	// The assembled task context includes description, prompt and instructions.
 	memSvc := service.NewBotMemoryService(e.q, e.db)
 	ctxSvc := service.NewBotContextService(e.q, memSvc)
-	assembled, err := ctxSvc.WorkspaceBotContext(e.ctx, res.Task.WorkspaceID.Int64)
+	assembled, err := ctxSvc.WorkspaceBotContext(e.ctx, res.Task.ID)
 	require.NoError(t, err)
 	require.NotNil(t, assembled)
 	assert.Contains(t, assembled.Prompt, "处理 登录失败 (每日巡检)")
@@ -514,7 +514,7 @@ func TestBotAutomationAction_CreateTerminalTaskDoesNotStartAgent(t *testing.T) {
 	res, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{})
 	require.NoError(t, err)
 	require.NotNil(t, res.Task)
-	assert.Equal(t, service.BotTaskTypeTerminal, res.Task.TaskType)
+	assert.Equal(t, service.BotTaskTypeTerminal, res.Task.Kind)
 	assert.Equal(t, service.BotTaskStatusQueued, res.Task.Status)
 	assert.Equal(t, 0, d.main.count(), "terminal tasks must never start an agent")
 	assert.Contains(t, res.Run.Details, `"agent_started":false`)
@@ -539,10 +539,10 @@ func TestBotAutomationAction_CreateTaskBackflowsExecutionResult(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NotNil(t, res.Task)
-	require.True(t, res.Task.WorkspaceID.Valid)
+	require.True(t, res.Task.ID != 0)
 	e.autos.HandleEvent(e.ctx, event.OutputEvent{
 		Type:                event.EventAgentDone,
-		WorkspaceId:         res.Task.WorkspaceID.Int64,
+		WorkspaceId:         res.Task.ID,
 		Content:             "任务已完成",
 		CostUsd:             0.1234,
 		InputTokens:         1200,
@@ -569,10 +569,10 @@ func TestBotAutomationAction_CreateTaskBackflowsExecutionResult(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NotNil(t, res2.Task)
-	require.True(t, res2.Task.WorkspaceID.Valid)
+	require.True(t, res2.Task.ID != 0)
 	e.autos.HandleEvent(e.ctx, event.OutputEvent{
 		Type:         event.EventAgentFailed,
-		WorkspaceId:  res2.Task.WorkspaceID.Int64,
+		WorkspaceId:  res2.Task.ID,
 		Content:      "upstream 500: model unavailable",
 		CostUsd:      0.005,
 		InputTokens:  100,

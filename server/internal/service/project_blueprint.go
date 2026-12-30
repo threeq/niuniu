@@ -118,9 +118,6 @@ func (s *ProjectBlueprintService) SaveFromProject(ctx context.Context, projectID
 	if err != nil {
 		return ProjectBlueprint{}, err
 	}
-	if len(cols) == 0 {
-		return ProjectBlueprint{}, fmt.Errorf("project has no columns to snapshot")
-	}
 	scenes, err := s.snapshotScenes(ctx, projectID)
 	if err != nil {
 		return ProjectBlueprint{}, err
@@ -135,9 +132,6 @@ func (s *ProjectBlueprintService) insertUserBlueprint(ctx context.Context, owner
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return ProjectBlueprint{}, fmt.Errorf("blueprint name is required")
-	}
-	if len(cols) == 0 {
-		return ProjectBlueprint{}, fmt.Errorf("a template needs at least one column")
 	}
 	for i := range cols {
 		cols[i].Position = int64(i)
@@ -186,9 +180,6 @@ func (s *ProjectBlueprintService) Update(ctx context.Context, id int64, name, de
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return ProjectBlueprint{}, fmt.Errorf("blueprint name is required")
-	}
-	if len(columns) == 0 {
-		return ProjectBlueprint{}, fmt.Errorf("a template needs at least one column")
 	}
 	cols := toBlueprintColumns(columns)
 	for i := range cols {
@@ -520,24 +511,9 @@ func builtinBlueprintDefBySlug(slug string) (builtinBlueprintDef, bool) {
 // ── helpers ──────────────────────────────────────────────────────────────────
 
 func (s *ProjectBlueprintService) snapshotColumns(ctx context.Context, projectID int64) ([]blueprintColumn, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT name, position, COALESCE(lifecycle_mapping, ''), COALESCE(op_primitive, 'none'),
-		        COALESCE(when_to_use, ''), COALESCE(phase_prompt, '')
-		 FROM columns WHERE project_id = ? ORDER BY position ASC, id ASC`, projectID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := []blueprintColumn{}
-	for rows.Next() {
-		var c blueprintColumn
-		if err := rows.Scan(&c.Name, &c.Position, &c.Lifecycle, &c.OpPrimitive, &c.WhenToUse, &c.Instruction); err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	// Legacy kanban columns were removed in the unified Session model; new
+	// blueprints are scenes-only (design section 1.4.3).
+	return []blueprintColumn{}, nil
 }
 
 func (s *ProjectBlueprintService) snapshotScenes(ctx context.Context, projectID int64) ([]BlueprintScene, error) {

@@ -183,7 +183,7 @@ func TestIMProcessing_MainBindingMarksAndClearsOnDoneAndFailed(t *testing.T) {
 	})
 	calls := e.deliverer.snapshot()
 	require.Len(t, calls, 1)
-	assert.Equal(t, bot.MainWorkspaceID.Int64, calls[0].WorkspaceID)
+	assert.Equal(t, bot.MainSessionID.Int64, calls[0].WorkspaceID)
 
 	reacts := e.adapter.snapshotReacts()
 	require.Len(t, reacts, 1)
@@ -191,7 +191,7 @@ func TestIMProcessing_MainBindingMarksAndClearsOnDoneAndFailed(t *testing.T) {
 	assert.Equal(t, string(imbot.ReactionProcessing), reacts[0].reaction)
 
 	d := e.newDispatcher(t)
-	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "主对话回复", WorkspaceId: bot.MainWorkspaceID.Int64, Ts: 1001})
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "主对话回复", WorkspaceId: bot.MainSessionID.Int64, Ts: 1001})
 	waitTransferOutboundText(t, e.adapter.transferAdapter, "主对话回复")
 	removes := e.adapter.snapshotRemoves()
 	require.Len(t, removes, 1)
@@ -204,14 +204,14 @@ func TestIMProcessing_MainBindingMarksAndClearsOnDoneAndFailed(t *testing.T) {
 		MessageExtID: "om_proc_2", EventID: "proc-main-2", Text: "再来", Kind: "message",
 	})
 	require.Len(t, e.adapter.snapshotReacts(), 2)
-	e.bus.Publish(event.OutputEvent{Type: event.EventAgentFailed, Content: "失败了", WorkspaceId: bot.MainWorkspaceID.Int64, Ts: 1002})
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentFailed, Content: "失败了", WorkspaceId: bot.MainSessionID.Int64, Ts: 1002})
 	waitTransferOutboundText(t, e.adapter.transferAdapter, "失败了")
 	removes = e.adapter.snapshotRemoves()
 	require.Len(t, removes, 2)
 	assert.Equal(t, "om_proc_2", removes[1].messageExtID)
 
 	// Clearing again is idempotent: no extra RemoveReaction, no panic.
-	e.imbot.ClearProcessingReactions(e.ctx, bot.MainWorkspaceID.Int64)
+	e.imbot.ClearProcessingReactions(e.ctx, bot.MainSessionID.Int64)
 	settle()
 	assert.Len(t, e.adapter.snapshotRemoves(), 2)
 	_ = d
@@ -239,7 +239,7 @@ func TestIMProcessing_TaskBindingMarksAfterReceiptAndClearsOnDoneStopDelete(t *t
 	require.NoError(t, err)
 	require.Len(t, tasks, 1)
 	task := tasks[0]
-	require.True(t, task.WorkspaceID.Valid)
+	require.True(t, task.ID != 0)
 
 	reacts := e.adapter.snapshotReacts()
 	require.Len(t, reacts, 1)
@@ -254,7 +254,7 @@ func TestIMProcessing_TaskBindingMarksAfterReceiptAndClearsOnDoneStopDelete(t *t
 	assert.Less(t, replyIdx, reactIdx, "React must run after the creation receipt, order=%v", order)
 
 	d := e.newDispatcher(t)
-	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "任务完成", WorkspaceId: task.WorkspaceID.Int64, Ts: 2001})
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "任务完成", WorkspaceId: task.ID, Ts: 2001})
 	waitTransferOutboundText(t, e.adapter.transferAdapter, "任务完成")
 	removes := e.adapter.snapshotRemoves()
 	require.Len(t, removes, 1)
@@ -269,7 +269,7 @@ func TestIMProcessing_TaskBindingMarksAfterReceiptAndClearsOnDoneStopDelete(t *t
 	tasks, err = e.svc.ListBotTasks(e.ctx, e.owner1, bot.ID, service.BotTaskListFilter{})
 	require.NoError(t, err)
 	require.Len(t, tasks, 2)
-	var task2 store.BotTask
+	var task2 store.Session
 	for _, tk := range tasks {
 		if tk.ID != task.ID {
 			task2 = tk
@@ -291,7 +291,7 @@ func TestIMProcessing_TaskBindingMarksAfterReceiptAndClearsOnDoneStopDelete(t *t
 	tasks, err = e.svc.ListBotTasks(e.ctx, e.owner1, bot.ID, service.BotTaskListFilter{})
 	require.NoError(t, err)
 	require.Len(t, tasks, 3)
-	var task3 store.BotTask
+	var task3 store.Session
 	for _, tk := range tasks {
 		if tk.ID != task.ID && tk.ID != task2.ID {
 			task3 = tk
@@ -321,7 +321,7 @@ func TestIMProcessing_UnsupportedAdapterIsNoop(t *testing.T) {
 	})
 	calls := e.deliverer.snapshot()
 	require.Len(t, calls, 1)
-	assert.Equal(t, bot.MainWorkspaceID.Int64, calls[0].WorkspaceID)
+	assert.Equal(t, bot.MainSessionID.Int64, calls[0].WorkspaceID)
 
 	// Clearing with an adapter that cannot react must not panic or error out.
 	e.imbot.ClearProcessingReactions(e.ctx, calls[0].WorkspaceID)
@@ -343,11 +343,11 @@ func TestIMProcessing_ReactErrorDoesNotBlockDelivery(t *testing.T) {
 	})
 	calls := e.deliverer.snapshot()
 	require.Len(t, calls, 1)
-	assert.Equal(t, bot.MainWorkspaceID.Int64, calls[0].WorkspaceID)
+	assert.Equal(t, bot.MainSessionID.Int64, calls[0].WorkspaceID)
 	require.Len(t, e.adapter.snapshotReacts(), 1, "React was attempted")
 
 	d := e.newDispatcher(t)
-	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "仍然回复", WorkspaceId: bot.MainWorkspaceID.Int64, Ts: 3001})
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "仍然回复", WorkspaceId: bot.MainSessionID.Int64, Ts: 3001})
 	waitTransferOutboundText(t, e.adapter.transferAdapter, "仍然回复")
 	assert.Empty(t, e.adapter.snapshotRemoves(), "a failed React records no marker")
 	_ = d
@@ -370,12 +370,12 @@ func TestIMProcessing_RemoveErrorDoesNotBreakResultReply(t *testing.T) {
 	e.adapter.setRemoveErr(errors.New("remove failed"))
 
 	d := e.newDispatcher(t)
-	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "结果照常", WorkspaceId: bot.MainWorkspaceID.Int64, Ts: 4001})
+	e.bus.Publish(event.OutputEvent{Type: event.EventAgentDone, Content: "结果照常", WorkspaceId: bot.MainSessionID.Int64, Ts: 4001})
 	waitTransferOutboundText(t, e.adapter.transferAdapter, "结果照常")
 	waitForCondition(t, func() bool { return len(e.adapter.snapshotRemoves()) == 1 }, "RemoveReaction should be attempted")
 
 	// Marker is still cleared on failure: a repeated clear does not retry or panic.
-	e.imbot.ClearProcessingReactions(e.ctx, bot.MainWorkspaceID.Int64)
+	e.imbot.ClearProcessingReactions(e.ctx, bot.MainSessionID.Int64)
 	settle()
 	assert.Len(t, e.adapter.snapshotRemoves(), 1)
 	_ = d

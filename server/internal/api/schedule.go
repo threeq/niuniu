@@ -22,13 +22,13 @@ type ScheduleHandler struct {
 	db           *sql.DB // raw DB for fields not in sqlc model (triggered_by)
 	onChanged    func(scheduleID int64, deleted bool)
 	triggerNow   func(ctx context.Context, scheduleID int64) error
-	workspaceSvc *service.WorkspaceService
+	sessionSvc *service.SessionService
 	Authz        *service.Authz
 }
 
 // NewScheduleHandler creates a new ScheduleHandler.
-func NewScheduleHandler(q *store.Queries, workspaceSvc *service.WorkspaceService) *ScheduleHandler {
-	return &ScheduleHandler{q: q, workspaceSvc: workspaceSvc}
+func NewScheduleHandler(q *store.Queries, sessionSvc *service.SessionService) *ScheduleHandler {
+	return &ScheduleHandler{q: q, sessionSvc: sessionSvc}
 }
 
 // SetDB wires the raw DB connection for triggered_by persistence (spec §5.11).
@@ -129,7 +129,7 @@ type ScheduleRunResponse struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
-func toScheduleResponse(s store.WorkspaceSchedule) ScheduleResponse {
+func toScheduleResponse(s store.SessionSchedule) ScheduleResponse {
 	var runAt *time.Time
 	if s.RunAt.Valid {
 		runAt = &s.RunAt.Time
@@ -144,7 +144,7 @@ func toScheduleResponse(s store.WorkspaceSchedule) ScheduleResponse {
 	}
 	return ScheduleResponse{
 		ID:             s.ID,
-		WorkspaceID:    s.WorkspaceID,
+		WorkspaceID:    s.SessionID,
 		Name:           s.Name,
 		DefaultMessage: s.DefaultMessage,
 		ScheduleType:   s.ScheduleType,
@@ -159,7 +159,7 @@ func toScheduleResponse(s store.WorkspaceSchedule) ScheduleResponse {
 	}
 }
 
-func toScheduleResponses(ss []store.WorkspaceSchedule) []ScheduleResponse {
+func toScheduleResponses(ss []store.SessionSchedule) []ScheduleResponse {
 	out := make([]ScheduleResponse, len(ss))
 	for i, s := range ss {
 		out[i] = toScheduleResponse(s)
@@ -215,7 +215,7 @@ func (h *ScheduleHandler) List(c *gin.Context) {
 			return
 		}
 	}
-	schedules, err := h.q.ListSchedules(c.Request.Context(), wsID)
+	schedules, err := h.q.ListSessionSessionSchedules(c.Request.Context(), wsID)
 	if err != nil {
 		InternalError(c, err)
 		return
@@ -231,7 +231,7 @@ func (h *ScheduleHandler) Create(c *gin.Context) {
 		return
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), wsID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), wsID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -268,8 +268,8 @@ func (h *ScheduleHandler) Create(c *gin.Context) {
 		return
 	}
 
-	schedule, err := h.q.CreateSchedule(c.Request.Context(), store.CreateScheduleParams{
-		WorkspaceID:    wsID,
+	schedule, err := h.q.CreateSessionSchedule(c.Request.Context(), store.CreateSessionScheduleParams{
+		SessionID:    wsID,
 		Name:           req.Name,
 		DefaultMessage: req.DefaultMessage,
 		ScheduleType:   req.ScheduleType,
@@ -303,7 +303,7 @@ func (h *ScheduleHandler) Update(c *gin.Context) {
 		return
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), wsID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), wsID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -345,7 +345,7 @@ func (h *ScheduleHandler) Update(c *gin.Context) {
 		return
 	}
 
-	if err := h.q.UpdateSchedule(c.Request.Context(), store.UpdateScheduleParams{
+	if err := h.q.UpdateSessionSchedule(c.Request.Context(), store.UpdateSessionScheduleParams{
 		Name:           req.Name,
 		DefaultMessage: req.DefaultMessage,
 		ScheduleType:   req.ScheduleType,
@@ -370,7 +370,7 @@ func (h *ScheduleHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), wsID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), wsID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -386,7 +386,7 @@ func (h *ScheduleHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	if err := h.q.DeleteSchedule(c.Request.Context(), id); err != nil {
+	if err := h.q.DeleteSessionSchedule(c.Request.Context(), id); err != nil {
 		InternalError(c, err)
 		return
 	}
@@ -403,7 +403,7 @@ func (h *ScheduleHandler) Toggle(c *gin.Context) {
 		return
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), wsID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), wsID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -430,7 +430,7 @@ func (h *ScheduleHandler) Toggle(c *gin.Context) {
 		enabled = 1
 	}
 
-	if err := h.q.ToggleSchedule(c.Request.Context(), store.ToggleScheduleParams{
+	if err := h.q.ToggleSessionSchedule(c.Request.Context(), store.ToggleSessionScheduleParams{
 		Enabled: enabled,
 		ID:      id,
 	}); err != nil {
@@ -450,7 +450,7 @@ func (h *ScheduleHandler) Trigger(c *gin.Context) {
 		return
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), wsID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), wsID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -482,7 +482,7 @@ func (h *ScheduleHandler) Trigger(c *gin.Context) {
 // whose workspace is accessible to the calling user.
 func (h *ScheduleHandler) ListAll(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
-	rows, err := h.q.ListAllSchedulesWithWorkspace(c.Request.Context())
+	rows, err := h.q.ListAllSessionSessionSchedulesWithSession(c.Request.Context())
 	if err != nil {
 		InternalError(c, err)
 		return
@@ -492,15 +492,15 @@ func (h *ScheduleHandler) ListAll(c *gin.Context) {
 	for _, row := range rows {
 		// When auth is active, drop schedules for workspaces the caller cannot access.
 		if userID > 0 && h.Authz != nil {
-			if _, aerr := h.Authz.CanAccessWorkspace(c.Request.Context(), userID, row.WorkspaceID); aerr != nil {
+			if _, aerr := h.Authz.CanAccessWorkspace(c.Request.Context(), userID, row.SessionID); aerr != nil {
 				continue
 			}
 		}
 
-		// Map the row fields to a store.WorkspaceSchedule to reuse toScheduleResponse
-		base := toScheduleResponse(store.WorkspaceSchedule{
+		// Map the row fields to a store.SessionSchedule to reuse toScheduleResponse
+		base := toScheduleResponse(store.SessionSchedule{
 			ID:             row.ID,
-			WorkspaceID:    row.WorkspaceID,
+			SessionID:      row.SessionID,
 			Name:           row.Name,
 			DefaultMessage: row.DefaultMessage,
 			ScheduleType:   row.ScheduleType,
@@ -547,7 +547,7 @@ func (h *ScheduleHandler) ListRuns(c *gin.Context) {
 		limit = 20
 	}
 
-	runs, err := h.q.ListScheduleRuns(c.Request.Context(), store.ListScheduleRunsParams{
+	runs, err := h.q.ListSessionSessionSessionScheduleRuns(c.Request.Context(), store.ListSessionSessionSessionScheduleRunsParams{
 		ScheduleID: scheduleID,
 		BeforeID:   beforeID,
 		Limit:      limit,
@@ -562,7 +562,7 @@ func (h *ScheduleHandler) ListRuns(c *gin.Context) {
 		out[i] = ScheduleRunResponse{
 			ID:          r.ID,
 			ScheduleID:  r.ScheduleID,
-			WorkspaceID: r.WorkspaceID,
+			WorkspaceID: r.SessionID,
 			Status:      r.Status,
 			Message:     r.Message,
 			CreatedAt:   r.CreatedAt,

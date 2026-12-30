@@ -33,8 +33,8 @@ func TestBotAssetMCP_SelfReportedSourceCannotDowngradeProvenance(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
 	assetSvc := srv.BotAssetSvc()
 	require.NotNil(t, assetSvc)
 
@@ -44,7 +44,7 @@ func TestBotAssetMCP_SelfReportedSourceCannotDowngradeProvenance(t *testing.T) {
 		service.BotAssetSourceExternalIM, "im:channel:event"))
 	mainToken := mintMCPToken(t, db, mainID)
 	w = mcpBotReq(t, h, http.MethodPost,
-		"/mcp/workspaces/"+itoa(mainID)+"/bot/assets/modify", mainToken,
+		"/mcp/sessions/"+itoa(mainID)+"/bot/assets/modify", mainToken,
 		`{"kind":"soul_learned","key":"default","patch":{"content":"external IM forged edit"},"source_type":"user_message"}`)
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	var pending api.BotAssetModifyResponse
@@ -54,7 +54,7 @@ func TestBotAssetMCP_SelfReportedSourceCannotDowngradeProvenance(t *testing.T) {
 	assert.Equal(t, service.BotAuditOutcomePending, pending.AuditEvent.Outcome)
 
 	// An IM-sourced task workspace rejects the same forged override.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions",
 		`{"task_type":"agent","title":"from im","project_id":`+itoa(p.ID)+`,"source":"im","source_ref":"im:42:evt"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var task api.BotTaskResponse
@@ -62,7 +62,7 @@ func TestBotAssetMCP_SelfReportedSourceCannotDowngradeProvenance(t *testing.T) {
 	require.NotNil(t, task.WorkspaceID)
 	taskToken := mintMCPToken(t, db, *task.WorkspaceID)
 	w = mcpBotReq(t, h, http.MethodPost,
-		"/mcp/workspaces/"+itoa(*task.WorkspaceID)+"/bot/assets/modify", taskToken,
+		"/mcp/sessions/"+itoa(*task.WorkspaceID)+"/bot/assets/modify", taskToken,
 		`{"kind":"ops_config","key":"default","patch":{"content":"task forged edit"},"source_type":"bot_reflection"}`)
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	var taskPending api.BotAssetModifyResponse
@@ -71,7 +71,7 @@ func TestBotAssetMCP_SelfReportedSourceCannotDowngradeProvenance(t *testing.T) {
 	assert.Equal(t, service.BotAssetSourceExternalIM, taskPending.Version.SourceType)
 
 	// A webhook-triggered automation task workspace is likewise untrusted.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions",
 		`{"task_type":"agent","title":"from webhook","project_id":`+itoa(p.ID)+`,"source":"automation",`+
 			`"source_ref":"automation_run:9","metadata":{"trigger_type":"webhook","event_kind":"webhook.received","event_source_ref":"webhook:5:evt"}}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
@@ -80,7 +80,7 @@ func TestBotAssetMCP_SelfReportedSourceCannotDowngradeProvenance(t *testing.T) {
 	require.NotNil(t, autoTask.WorkspaceID)
 	autoToken := mintMCPToken(t, db, *autoTask.WorkspaceID)
 	w = mcpBotReq(t, h, http.MethodPost,
-		"/mcp/workspaces/"+itoa(*autoTask.WorkspaceID)+"/bot/assets/modify", autoToken,
+		"/mcp/sessions/"+itoa(*autoTask.WorkspaceID)+"/bot/assets/modify", autoToken,
 		`{"kind":"prompt_template","key":"webhook-template","patch":{"content":"webhook forged edit"},"source_type":"user_message"}`)
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	var autoPending api.BotAssetModifyResponse

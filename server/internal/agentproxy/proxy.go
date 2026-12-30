@@ -97,7 +97,7 @@ type MCPSessionManager interface {
 
 // WorkspaceAlertResolver resolves the set of user IDs that should receive
 // toast notifications for a workspace event. Implemented by
-// service.WorkspaceService. Defined as an interface here to avoid a
+// service.SessionService. Defined as an interface here to avoid a
 // circular import (service already imports agentproxy).
 type WorkspaceAlertResolver interface {
 	AlertableUserIDs(ctx context.Context, workspaceID int64) ([]int64, error)
@@ -829,7 +829,7 @@ func NewAgentProxy(q *store.Queries, cfg *config.Config) *AgentProxy {
 }
 
 func (p *AgentProxy) GetOrStartSession(ctx context.Context, workspaceID int64, userID int64) (*WorkspaceSession, error) {
-	if task, err := p.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: workspaceID, Valid: true}); err == nil && task.TaskType == "terminal" {
+	if task, err := p.q.GetSession(ctx, workspaceID); err == nil && task.Kind == "terminal" {
 		return nil, ErrTerminalTaskAgentDisabled
 	}
 	p.mu.RLock()
@@ -839,7 +839,7 @@ func (p *AgentProxy) GetOrStartSession(ctx context.Context, workspaceID int64, u
 		return existing, nil
 	}
 
-	ws, err := p.q.GetWorkspace(ctx, workspaceID)
+	ws, err := p.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -848,10 +848,7 @@ func (p *AgentProxy) GetOrStartSession(ctx context.Context, workspaceID int64, u
 	// column -> project is 1:1) so per-turn usage rows can attribute to it
 	// without a lookup each turn. An unlinked workspace resolves to 0, which
 	// the aggregation reads as "no project".
-	projectID, err := p.q.GetProjectIDForWorkspace(ctx, workspaceID)
-	if err != nil {
-		projectID = 0
-	}
+	projectID := sessionProjectID(ctx, p.q, workspaceID)
 
 	// Budget enforcement: a new session may not start once the owner has used
 	// up the month's token allowance. Check() is fail-open — an internal lookup
@@ -876,13 +873,12 @@ func (p *AgentProxy) GetOrStartSession(ctx context.Context, workspaceID int64, u
 	}
 
 	var sessionId string
-	if ws.SessionID.Valid {
-		sessionId = ws.SessionID.String
+	if ws.AgentSessionID.Valid {
+		sessionId = ws.AgentSessionID.String
 	}
 
 	s := &WorkspaceSession{
 		workspaceID:        workspaceID,
-		issueID:            ws.IssueID.Int64, // 0 when invalid/NULL
 		projectID:          projectID,
 		sessionId:          sessionId,
 		workDir:            ws.Path,
@@ -928,7 +924,7 @@ func (p *AgentProxy) GetOrStartSession(ctx context.Context, workspaceID int64, u
 	// userID is 0 when the session is started by an autonomous caller — e.g.
 	// scheduler.go and the gate/floor-gate paths pass 0.
 	if userID > 0 {
-		if err := p.q.UpdateWorkspaceSessionUser(ctx, store.UpdateWorkspaceSessionUserParams{
+		if err := p.q.UpdateSessionSessionUser(ctx, store.UpdateSessionSessionUserParams{
 			CurrentSessionUserID: sql.NullInt64{Int64: userID, Valid: true},
 			ID:                   workspaceID,
 		}); err != nil {
@@ -1035,7 +1031,7 @@ func (p *AgentProxy) LiveWorkspaceIDs() []int64 {
 // Returns 0 when none apply (autonomous run on an org-owned workspace with no
 // recorded sender) → the caller skips injection and git uses OS-global config.
 func (s *WorkspaceSession) effectiveGitUserID(ctx context.Context) int64 {
-	if ws, err := s.q.GetWorkspace(ctx, s.workspaceID); err == nil {
+	if ws, err := s.q.GetSession(ctx, s.workspaceID); err == nil {
 		if ws.CurrentSessionUserID.Valid && ws.CurrentSessionUserID.Int64 > 0 {
 			return ws.CurrentSessionUserID.Int64
 		}
@@ -1100,7 +1096,7 @@ func (p *AgentProxy) SetSessionUser(ctx context.Context, workspaceID, userID int
 	if userID <= 0 {
 		return
 	}
-	if err := p.q.UpdateWorkspaceSessionUser(ctx, store.UpdateWorkspaceSessionUserParams{
+	if err := p.q.UpdateSessionSessionUser(ctx, store.UpdateSessionSessionUserParams{
 		CurrentSessionUserID: sql.NullInt64{Int64: userID, Valid: true},
 		ID:                   workspaceID,
 	}); err != nil {
@@ -1212,7 +1208,7 @@ func (p *AgentProxy) RemoveSession(ctx context.Context, workspaceID int64) {
 	}
 
 	// Clear session user identity and revoke MCP token
-	if err := p.q.UpdateWorkspaceSessionUser(ctx, store.UpdateWorkspaceSessionUserParams{
+	if err := p.q.UpdateSessionSessionUser(ctx, store.UpdateSessionSessionUserParams{
 		CurrentSessionUserID: sql.NullInt64{Valid: false},
 		ID:                   workspaceID,
 	}); err != nil {
@@ -1279,7 +1275,7 @@ func (p *AgentProxy) SetServerSettings(r ServerSettingsReader) {
 
 // SetWorkspaceAlertResolver wires the service that computes should_alert_user_ids
 // for workspace toast events (agent_done). Called by server.New after both
-// AgentProxy and WorkspaceService are constructed.
+// AgentProxy and SessionService are constructed.
 //
 // CONCURRENCY CONTRACT: this setter must be called during boot, before any
 // agent sessions start. Reads of WorkspaceSession.workspaceAlertSvc occur
@@ -1479,7 +1475,7 @@ func (s *WorkspaceSession) GetClaudeStatus(ctx context.Context) *ClaudeStatus {
 	}
 
 	// Cumulative cost from DB
-	costs, err := s.q.ListWorkspaceCosts(ctx, s.workspaceID)
+	costs, err := s.q.ListSessionCosts(ctx, s.workspaceID)
 	if err == nil {
 		var total float64
 		for _, c := range costs {
@@ -1552,12 +1548,12 @@ func (s *WorkspaceSession) Enqueue(ctx context.Context, content, attachmentsJSON
 		return false, 0, nil
 	}
 	// DB calls outside s.mu — queueGateMu holds the busy gate closed.
-	maxPos, err := s.q.GetMaxQueuePosition(ctx, wsID)
+	maxPos, err := s.q.GetMaxSessionQueuePosition(ctx, wsID)
 	if err != nil {
 		return false, 0, fmt.Errorf("get max queue position: %w", err)
 	}
-	item, err := s.q.CreateQueueItem(ctx, store.CreateQueueItemParams{
-		WorkspaceID: wsID,
+	item, err := s.q.CreateSessionSessionQueueItem(ctx, store.CreateSessionSessionQueueItemParams{
+		SessionID:   wsID,
 		Content:     content,
 		Position:    maxPos + 1000,
 		Source:      "user",
@@ -1902,7 +1898,7 @@ func (s *WorkspaceSession) recordBgTaskResult(toolUseID, content string, isError
 
 // emitBgTaskNotify routes the change through the parent AgentProxy's debouncer.
 // Owner is resolved at fire time (not at call time) so the 200ms debounce
-// caps GetWorkspace SQL rate to ≤5/s/workspace. v3 + I-1 fix.
+// caps GetSession SQL rate to ≤5/s/workspace. v3 + I-1 fix.
 func (s *WorkspaceSession) emitBgTaskNotify() {
 	if s.parent == nil {
 		return
@@ -1910,9 +1906,9 @@ func (s *WorkspaceSession) emitBgTaskNotify() {
 	wsID := s.workspaceID
 	q := s.q
 	s.parent.emitBgTask(wsID, func() (string, int64, bool) {
-		w, err := q.GetWorkspace(context.Background(), wsID)
+		w, err := q.GetSession(context.Background(), wsID)
 		if err != nil {
-			slog.Warn("emitBgTaskNotify: GetWorkspace failed",
+			slog.Warn("emitBgTaskNotify: GetSession failed",
 				"workspace_id", wsID, "err", err)
 			return "", 0, false
 		}
@@ -1969,7 +1965,7 @@ func (s *WorkspaceSession) GetAccumulatedOutput() string {
 }
 
 func (s *WorkspaceSession) PendingCount(ctx context.Context) int {
-	count, err := s.q.CountQueueItems(ctx, s.workspaceID)
+	count, err := s.q.CountSessionSessionSessionQueueItems(ctx, s.workspaceID)
 	if err != nil {
 		return 0
 	}
@@ -1979,7 +1975,7 @@ func (s *WorkspaceSession) PendingCount(ctx context.Context) int {
 func (s *WorkspaceSession) dequeue(ctx context.Context) (string, string) {
 	wsID := s.workspaceID
 	// DB call outside mutex — atomic SQL provides safety
-	item, err := s.q.DequeueMessage(ctx, wsID)
+	item, err := s.q.SessionDequeueMessage(ctx, wsID)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			slog.Error("agent dequeue: DB error", "workspaceID", wsID, "err", err)
@@ -2541,9 +2537,9 @@ func (s *WorkspaceSession) finalizeSendLoopTurnForLoop(ctx context.Context, loop
 		// fanout filtering. A missing row is non-fatal — broadcast proceeds
 		// with a zero owner (hub treats it as "all connections") rather than
 		// silently dropping the event.
-		ws, wsErr := s.q.GetWorkspace(ctx, s.workspaceID)
+		ws, wsErr := s.q.GetSession(ctx, s.workspaceID)
 		if wsErr != nil {
-			slog.Warn("agent_done: GetWorkspace failed; broadcasting with zero owner",
+			slog.Warn("agent_done: GetSession failed; broadcasting with zero owner",
 				"workspace_id", s.workspaceID, "error", wsErr)
 		}
 
@@ -2628,7 +2624,7 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 
 	// Add each worktree directory so Claude can access all repos
 	var worktreeDirs []string
-	worktrees, wtErr := s.q.ListWorktrees(ctx, s.workspaceID)
+	worktrees, wtErr := s.q.ListSessionSessionWorktrees(ctx, s.workspaceID)
 	if wtErr != nil {
 		slog.Warn("agent: failed to list worktrees", "workspaceID", s.workspaceID, "err", wtErr)
 	} else {
@@ -2703,11 +2699,11 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 		adapterExtraArgs = append(adapterExtraArgs, "--mcp-config", customMCPConfig)
 		mcpConfigAttached = true
 	} else if s.mcpWriter != nil {
-		projectID, _ := s.q.GetProjectIDForWorkspace(ctx, s.workspaceID)
+		projectID := sessionProjectID(ctx, s.q, s.workspaceID)
 		mcpPath := filepath.Join(workDir, ".mcp.json")
 		opts := config.MCPGenerateOptions{
 			ProjectID:    projectID,
-			WorkspaceID:  s.workspaceID,
+			WorkspaceID: s.workspaceID,
 			InboxDir:     filepath.Join(workDir, ".team", "inboxes"),
 			SessionToken: s.mcpToken(),
 		}
@@ -2722,9 +2718,9 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 				// Fetch workspace owner metadata for hub fanout filtering.
 				// A missing row is non-fatal — broadcast proceeds with a zero owner
 				// (hub treats it as "all connections") rather than silently dropping.
-				ws, wsErr := s.q.GetWorkspace(ctx, s.workspaceID)
+				ws, wsErr := s.q.GetSession(ctx, s.workspaceID)
 				if wsErr != nil {
-					slog.Warn("mcp_error: GetWorkspace failed; broadcasting with zero owner",
+					slog.Warn("mcp_error: GetSession failed; broadcasting with zero owner",
 						"workspace_id", s.workspaceID, "error", wsErr)
 				}
 				s.notifyHub.Broadcast(notify.Notification{
@@ -2754,7 +2750,7 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 	// MCP config + plugins and uses ONLY the projected .mcp.json. Default off
 	// (column default 0) preserves the global∪workspace union behavior.
 	if mcpConfigAttached {
-		if ws, err := s.q.GetWorkspace(ctx, s.workspaceID); err == nil && ws.StrictMcpConfig == 1 {
+		if ws, err := s.q.GetSession(ctx, s.workspaceID); err == nil && ws.StrictMcpConfig == 1 {
 			adapterExtraArgs = append(adapterExtraArgs, "--strict-mcp-config")
 		}
 	}
@@ -2862,7 +2858,7 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 	// silently at session start so the file the agent reads is already corrected —
 	// memory keeps pace with the project with zero user action.
 	if s.memoryFileWriter != nil {
-		projectID, _ := s.q.GetProjectIDForWorkspace(ctx, s.workspaceID)
+		projectID := sessionProjectID(ctx, s.q, s.workspaceID)
 		if projectID > 0 {
 			// Import niuniu-agent's native project-layer markdown memory into
 			// the unified project store first so the evolved/regenerated file
@@ -2992,7 +2988,7 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 	slog.Info("agent: process started", "workspaceID", s.workspaceID, "pid", cmd.Process.Pid)
 
 	pid := int64(cmd.Process.Pid)
-	s.q.UpdateAgentStatus(ctx, store.UpdateAgentStatusParams{
+	s.q.UpdateSessionAgentStatus(ctx, store.UpdateSessionAgentStatusParams{
 		AgentPid:    sql.NullInt64{Int64: pid, Valid: true},
 		AgentStatus: sql.NullString{String: "running", Valid: true},
 		ID:          s.workspaceID,
@@ -3097,7 +3093,7 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 			s.mu.Unlock()
 		}
 
-		s.q.UpdateAgentStatus(ctx, store.UpdateAgentStatusParams{
+		s.q.UpdateSessionAgentStatus(ctx, store.UpdateSessionAgentStatusParams{
 			AgentPid:    sql.NullInt64{Valid: false},
 			AgentStatus: sql.NullString{String: "idle", Valid: true},
 			ID:          s.workspaceID,
@@ -3222,7 +3218,7 @@ func (s *WorkspaceSession) recordActiveProvider(ctx context.Context) {
 			closeProviderRateLimitEvents(ctx, s.q, p.ID, time.Now(), false)
 		}
 	}
-	if err := s.q.SetWorkspaceActiveEnvProvider(ctx, store.SetWorkspaceActiveEnvProviderParams{
+	if err := s.q.SetSessionActiveEnvProvider(ctx, store.SetSessionActiveEnvProviderParams{
 		ActiveEnvProviderName: activeName,
 		ID:                    s.workspaceID,
 	}); err != nil {
@@ -3240,10 +3236,10 @@ func (s *WorkspaceSession) broadcastActiveProvider(ctx context.Context, name str
 		return
 	}
 	ownerType, ownerID := "", int64(0)
-	if ws, err := s.q.GetWorkspace(ctx, s.workspaceID); err == nil {
+	if ws, err := s.q.GetSession(ctx, s.workspaceID); err == nil {
 		ownerType, ownerID = ws.OwnerType, ws.OwnerID
 	} else {
-		slog.Warn("provider_changed: GetWorkspace failed; broadcasting with zero owner",
+		slog.Warn("provider_changed: GetSession failed; broadcasting with zero owner",
 			"workspace_id", s.workspaceID, "error", err)
 	}
 	s.notifyHub.Broadcast(notify.Notification{
@@ -3377,9 +3373,9 @@ func (s *WorkspaceSession) handleEvent(ctx context.Context, ev ParsedEvent, msgI
 				s.driftChecked = false
 			}
 			s.mu.Unlock()
-			s.q.UpdateSessionColumns(ctx, store.UpdateSessionColumnsParams{
-				SessionID:     sql.NullString{String: ev.SessionID, Valid: true},
-				SessionStatus: sql.NullString{String: string(StatusRunning), Valid: true},
+			s.q.UpdateSessionAgentRuntime(ctx, store.UpdateSessionAgentRuntimeParams{
+				AgentSessionID:     sql.NullString{String: ev.SessionID, Valid: true},
+				AgentRuntimeStatus: sql.NullString{String: string(StatusRunning), Valid: true},
 				ID:            s.workspaceID,
 			})
 			// Bind this session to its top-level workspace_agents row so subsequent
@@ -3397,7 +3393,7 @@ func (s *WorkspaceSession) handleEvent(ctx context.Context, ev ParsedEvent, msgI
 			s.pendingTaskCreates = make(map[string]bool)
 			s.taskBatchId = uuid.NewString()
 			// Interrupt any stale in_progress tasks from previous session
-			s.q.InterruptInProgressTasks(ctx, s.workspaceID)
+			s.q.SessionInterruptInProgressTasks(ctx, s.workspaceID)
 		} else if ev.Subtype == "api_retry" {
 			sysEv := NewOutputEvent(EventSystemInfo, fmt.Sprintf("API retry #%d: %s", ev.RetryAttempt, ev.RetryError), msgId, "system", s.workspaceID)
 			s.hub.Broadcast(s.workspaceID, sysEv)
@@ -3474,8 +3470,8 @@ func (s *WorkspaceSession) handleEvent(ctx context.Context, ev ParsedEvent, msgI
 		s.mu.Unlock()
 		if ev.IsError {
 			s.persistAndBroadcast(ctx, NewOutputEvent(EventError, ev.Result, msgId, "assistant", s.workspaceID), agentID)
-			if staleTasks, err := s.q.ListInProgressTasks(ctx, s.workspaceID); err == nil && len(staleTasks) > 0 {
-				s.q.InterruptInProgressTasks(ctx, s.workspaceID)
+			if staleTasks, err := s.q.SessionListInProgressTasks(ctx, s.workspaceID); err == nil && len(staleTasks) > 0 {
+				s.q.SessionInterruptInProgressTasks(ctx, s.workspaceID)
 				for _, t := range staleTasks {
 					t.Status = "interrupted"
 					taskEv := NewOutputEvent(EventTaskUpdate, "", msgId, "system", s.workspaceID)
@@ -3542,9 +3538,9 @@ func (s *WorkspaceSession) handleEvent(ctx context.Context, ev ParsedEvent, msgI
 
 			if !s.isTemporary {
 				activeRunID := s.ActiveRunID()
-				s.q.CreateWorkspaceCost(ctx, store.CreateWorkspaceCostParams{
-					WorkspaceID:  s.workspaceID,
-					SessionID:    sql.NullString{String: s.sessionId, Valid: s.sessionId != ""},
+				s.q.CreateSessionCost(ctx, store.CreateSessionCostParams{
+					SessionID: s.workspaceID,
+					AgentSessionID: sql.NullString{String: s.sessionId, Valid: s.sessionId != ""},
 					MessageID:    sql.NullString{String: msgId, Valid: true},
 					CostUsd:      ev.TotalCostUSD,
 					NumTurns:     int64(ev.NumTurns),
@@ -3554,10 +3550,10 @@ func (s *WorkspaceSession) handleEvent(ctx context.Context, ev ParsedEvent, msgI
 				// Token usage accounting (cost in $ is no longer surfaced; we
 				// track tokens by type). Lifetime totals + hourly history.
 				// Errors are logged but never block the SSE stream (matches
-				// CreateWorkspaceCost above); a silent failure here would make a
+				// CreateSessionCost above); a silent failure here would make a
 				// PG overflow / constraint issue undiagnosable.
-				if err := s.q.UpsertWorkspaceStatsAI(ctx, store.UpsertWorkspaceStatsAIParams{
-					WorkspaceID:         s.workspaceID,
+				if err := s.q.UpsertSessionStatsAI(ctx, store.UpsertSessionStatsAIParams{
+					SessionID:         s.workspaceID,
 					OwnerType:           s.ownerType,
 					OwnerID:             s.ownerID,
 					TotalTurns:          int64(ev.NumTurns),
@@ -3567,17 +3563,17 @@ func (s *WorkspaceSession) handleEvent(ctx context.Context, ev ParsedEvent, msgI
 					CacheCreationTokens: int64(ev.CacheCreationTokens),
 					CacheReadTokens:     int64(ev.CacheReadTokens),
 				}); err != nil {
-					slog.Warn("UpsertWorkspaceStatsAI failed", "workspaceID", s.workspaceID, "error", err)
+					slog.Warn("UpsertSessionStatsAI failed", "workspaceID", s.workspaceID, "error", err)
 				}
-				if err := s.q.UpsertWorkspaceTokenHourly(ctx, store.UpsertWorkspaceTokenHourlyParams{
-					WorkspaceID:         s.workspaceID,
+				if err := s.q.UpsertSessionSessionTokenHourly(ctx, store.UpsertSessionSessionTokenHourlyParams{
+					SessionID:         s.workspaceID,
 					BucketHour:          time.Now().UTC().Truncate(time.Hour),
 					InputTokens:         int64(ev.InputTokens),
 					OutputTokens:        int64(ev.OutputTokens),
 					CacheCreationTokens: int64(ev.CacheCreationTokens),
 					CacheReadTokens:     int64(ev.CacheReadTokens),
 				}); err != nil {
-					slog.Warn("UpsertWorkspaceTokenHourly failed", "workspaceID", s.workspaceID, "error", err)
+					slog.Warn("UpsertSessionSessionTokenHourly failed", "workspaceID", s.workspaceID, "error", err)
 				}
 				// Same hourly totals, keyed by the SUBSCRIPTION PLATFORM this
 				// turn actually ran on, so consumption can be compared across
@@ -3621,15 +3617,15 @@ func (s *WorkspaceSession) handleEvent(ctx context.Context, ev ParsedEvent, msgI
 		} else if tc != "" && thinkMsgID != "" {
 			// Authoritative final flush of streamed thinking — per-delta UPDATEs
 			// are throttled, so the tail may not yet be persisted.
-			if err := s.writeQ().UpdateAgentMessageContent(ctx, store.UpdateAgentMessageContentParams{ID: thinkMsgID, Content: tc}); err != nil {
+			if err := s.writeQ().UpdateSessionMessageContent(ctx, store.UpdateSessionMessageContentParams{ID: thinkMsgID, Content: tc}); err != nil {
 				slog.Warn("agent thinking stream: final flush failed",
 					"workspaceID", s.workspaceID, "messageID", thinkMsgID, "err", err)
 			}
 		}
 
-		s.q.UpdateSessionColumns(ctx, store.UpdateSessionColumnsParams{
-			SessionID:     sql.NullString{String: s.sessionId, Valid: s.sessionId != ""},
-			SessionStatus: sql.NullString{String: string(StatusIdle), Valid: true},
+		s.q.UpdateSessionAgentRuntime(ctx, store.UpdateSessionAgentRuntimeParams{
+			AgentSessionID:     sql.NullString{String: s.sessionId, Valid: s.sessionId != ""},
+			AgentRuntimeStatus: sql.NullString{String: string(StatusIdle), Valid: true},
 			ID:            s.workspaceID,
 		})
 
@@ -3823,7 +3819,7 @@ func (s *WorkspaceSession) handleStreamEvent(ctx context.Context, ev ParsedEvent
 				if firstPersist {
 					s.persistEventWithID(ctx, textMsgID, NewOutputEvent(EventText, blockContent, msgId, "assistant", s.workspaceID), agentID)
 				} else if flushUpdate {
-					if err := s.writeQ().UpdateAgentMessageContent(ctx, store.UpdateAgentMessageContentParams{ID: textMsgID, Content: blockContent}); err != nil {
+					if err := s.writeQ().UpdateSessionMessageContent(ctx, store.UpdateSessionMessageContentParams{ID: textMsgID, Content: blockContent}); err != nil {
 						slog.Warn("agent text stream: update persisted markdown failed",
 							"workspaceID", s.workspaceID, "messageID", textMsgID, "err", err)
 					}
@@ -3874,7 +3870,7 @@ func (s *WorkspaceSession) handleStreamEvent(ctx context.Context, ev ParsedEvent
 				if firstPersist {
 					s.persistEventWithID(ctx, thinkMsgID, NewOutputEvent(EventThinking, full, msgId, "assistant", s.workspaceID), agentID)
 				} else if flushUpdate {
-					if err := s.writeQ().UpdateAgentMessageContent(ctx, store.UpdateAgentMessageContentParams{ID: thinkMsgID, Content: full}); err != nil {
+					if err := s.writeQ().UpdateSessionMessageContent(ctx, store.UpdateSessionMessageContentParams{ID: thinkMsgID, Content: full}); err != nil {
 						slog.Warn("agent thinking stream: update persisted thinking failed",
 							"workspaceID", s.workspaceID, "messageID", thinkMsgID, "err", err)
 					}
@@ -3938,7 +3934,7 @@ func (s *WorkspaceSession) handleStreamEvent(ctx context.Context, ev ParsedEvent
 				if alreadyPersisted {
 					// Authoritative final flush of the full block — the per-delta
 					// UPDATEs are throttled, so the last chunk may not yet be persisted.
-					if err := s.writeQ().UpdateAgentMessageContent(ctx, store.UpdateAgentMessageContentParams{ID: textMsgID, Content: text}); err != nil {
+					if err := s.writeQ().UpdateSessionMessageContent(ctx, store.UpdateSessionMessageContentParams{ID: textMsgID, Content: text}); err != nil {
 						slog.Warn("agent text stream: final flush failed",
 							"workspaceID", s.workspaceID, "messageID", textMsgID, "err", err)
 					}
@@ -4006,7 +4002,7 @@ func pinPreview(content string) string {
 // pinned messages by default (issue: "已经发给 agent 的用户发送的消息默认加到
 // pin 消息中"). The pin is keyed by the user message's server messageId so it
 // lines up with the chat row's DOM id (msg-<messageId>) and the manual
-// pin/unpin path's per-block key. Idempotent via the CreatePinnedMessage upsert.
+// pin/unpin path's per-block key. Idempotent via the CreateSessionPinnedMessage upsert.
 //
 // Best-effort: a pin failure only logs — it must never break the send. Callers
 // gate on "real user message" (not autohost-injected, not temporary) before
@@ -4015,8 +4011,8 @@ func (s *WorkspaceSession) autoPinUserMessage(ctx context.Context, messageID, co
 	if s.q == nil {
 		return
 	}
-	if _, err := s.q.CreatePinnedMessage(ctx, store.CreatePinnedMessageParams{
-		WorkspaceID: s.workspaceID,
+	if _, err := s.q.CreateSessionPinnedMessage(ctx, store.CreateSessionPinnedMessageParams{
+		SessionID: s.workspaceID,
 		MessageID:   messageID,
 		Role:        "user",
 		Preview:     pinPreview(content),
@@ -4026,7 +4022,7 @@ func (s *WorkspaceSession) autoPinUserMessage(ctx context.Context, messageID, co
 	}
 	// Tell open pin panels to refetch. Owner comes from the cached session
 	// fields (same source the stats increment uses) so the hub can fan out
-	// per-org without an extra GetWorkspace.
+	// per-org without an extra GetSession.
 	if s.notifyHub != nil {
 		s.notifyHub.Broadcast(notify.Notification{
 			Topic:     notify.TopicPinned,
@@ -4122,16 +4118,14 @@ func (s *WorkspaceSession) Send(ctx context.Context, workDir, content, attachmen
 
 	// Persist user message
 	userRowId := uuid.NewString()
-	userRunID := s.ActiveRunID()
-	s.q.CreateAgentMessage(ctx, store.CreateAgentMessageParams{
+	s.q.CreateSessionMessage(ctx, store.CreateSessionMessageParams{
 		ID:               userRowId,
-		WorkspaceID:      s.workspaceID,
-		WorkspaceAgentID: sql.NullInt64{},
+		SessionID:      s.workspaceID,
+		AgentID:          sql.NullInt64{},
 		Role:             msgRole,
 		Content:          content,
 		MessageID:        userMsgId,
 		EventType:        EventText,
-		HarnessRunID:     sql.NullInt64{Int64: userRunID, Valid: userRunID != 0},
 		Attachments:      sql.NullString{String: attachmentsJSON, Valid: attachmentsJSON != ""},
 	})
 	s.mu.Lock()
@@ -4142,12 +4136,12 @@ func (s *WorkspaceSession) Send(ctx context.Context, workDir, content, attachmen
 	// fresh, queue-dequeued, scheduler, harness — funnel through here; auto-injected
 	// autohost prompts are not user messages and are excluded.
 	if !s.isTemporary && !systemTurn {
-		if err := s.q.IncrWorkspaceStatsUserMessage(ctx, store.IncrWorkspaceStatsUserMessageParams{
-			WorkspaceID: s.workspaceID,
+		if err := s.q.IncrSessionStatsUserMessage(ctx, store.IncrSessionStatsUserMessageParams{
+			SessionID: s.workspaceID,
 			OwnerType:   s.ownerType,
 			OwnerID:     s.ownerID,
 		}); err != nil {
-			slog.Warn("IncrWorkspaceStatsUserMessage failed", "workspaceID", s.workspaceID, "error", err)
+			slog.Warn("IncrSessionStatsUserMessage failed", "workspaceID", s.workspaceID, "error", err)
 		}
 		// Auto-pin the user message by default so the pin panel doubles as an
 		// index of everything the user has asked the agent. Same "real user
@@ -4166,9 +4160,9 @@ func (s *WorkspaceSession) Send(ctx context.Context, workDir, content, attachmen
 	s.hub.Broadcast(s.workspaceID, echoEv)
 
 	// Activate workspace on first interaction
-	ws, wsErr := s.q.GetWorkspace(ctx, s.workspaceID)
-	if wsErr == nil && ws.Status == "created" {
-		s.q.UpdateWorkspaceStatus(ctx, store.UpdateWorkspaceStatusParams{
+	ws, wsErr := s.q.GetSession(ctx, s.workspaceID)
+	if wsErr == nil && ws.Status == "queued" {
+		s.q.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{
 			Status: "running",
 			ID:     s.workspaceID,
 		})
@@ -4583,11 +4577,10 @@ func (s *WorkspaceSession) persistEventWithID(ctx context.Context, id string, ev
 	if ev.IsError {
 		isErr = 1
 	}
-	runID := s.ActiveRunID()
-	s.writeQ().CreateAgentMessage(ctx, store.CreateAgentMessageParams{
+	s.writeQ().CreateSessionMessage(ctx, store.CreateSessionMessageParams{
 		ID:               id,
-		WorkspaceID:      s.workspaceID,
-		WorkspaceAgentID: sql.NullInt64{Int64: agentID, Valid: agentID != 0},
+		SessionID:      s.workspaceID,
+		AgentID:          sql.NullInt64{Int64: agentID, Valid: agentID != 0},
 		Role:             ev.Role,
 		Content:          ev.Content,
 		MessageID:        ev.MessageId,
@@ -4601,7 +4594,6 @@ func (s *WorkspaceSession) persistEventWithID(ctx context.Context, id string, ev
 		DurationMs:       sql.NullInt64{Int64: ev.DurationMs, Valid: ev.DurationMs != 0},
 		InputTokens:      sql.NullInt64{Int64: int64(ev.InputTokens), Valid: ev.InputTokens != 0},
 		OutputTokens:     sql.NullInt64{Int64: int64(ev.OutputTokens), Valid: ev.OutputTokens != 0},
-		HarnessRunID:     sql.NullInt64{Int64: runID, Valid: runID != 0},
 		Attachments:      sql.NullString{},
 	})
 	s.emitActivity(agentID, ev)
@@ -4614,11 +4606,10 @@ func (s *WorkspaceSession) persistEvent(ctx context.Context, ev OutputEvent, age
 	if ev.IsError {
 		isErr = 1
 	}
-	runID := s.ActiveRunID()
-	s.writeQ().CreateAgentMessage(ctx, store.CreateAgentMessageParams{
+	s.writeQ().CreateSessionMessage(ctx, store.CreateSessionMessageParams{
 		ID:               uuid.NewString(),
-		WorkspaceID:      s.workspaceID,
-		WorkspaceAgentID: sql.NullInt64{Int64: agentID, Valid: agentID != 0},
+		SessionID:      s.workspaceID,
+		AgentID:          sql.NullInt64{Int64: agentID, Valid: agentID != 0},
 		Role:             ev.Role,
 		Content:          ev.Content,
 		MessageID:        ev.MessageId,
@@ -4632,7 +4623,6 @@ func (s *WorkspaceSession) persistEvent(ctx context.Context, ev OutputEvent, age
 		DurationMs:       sql.NullInt64{Int64: ev.DurationMs, Valid: ev.DurationMs != 0},
 		InputTokens:      sql.NullInt64{Int64: int64(ev.InputTokens), Valid: ev.InputTokens != 0},
 		OutputTokens:     sql.NullInt64{Int64: int64(ev.OutputTokens), Valid: ev.OutputTokens != 0},
-		HarnessRunID:     sql.NullInt64{Int64: runID, Valid: runID != 0},
 		Attachments:      sql.NullString{},
 	})
 	s.emitActivity(agentID, ev)
@@ -4835,7 +4825,7 @@ func (s *WorkspaceSession) Stop(ctx context.Context) error {
 	// instead of re-queueing behind the agent's stale "check back later" timer.
 	s.clearPendingWakeups()
 	s.emitBgTaskNotify()
-	s.q.UpdateAgentStatus(ctx, store.UpdateAgentStatusParams{
+	s.q.UpdateSessionAgentStatus(ctx, store.UpdateSessionAgentStatusParams{
 		AgentPid:    sql.NullInt64{Valid: false},
 		AgentStatus: sql.NullString{String: "idle", Valid: true},
 		ID:          s.workspaceID,
@@ -4855,11 +4845,11 @@ func (s *WorkspaceSession) Stop(ctx context.Context) error {
 	// only fires when the agent process emits a result event; killing the
 	// process bypasses that path entirely.
 	if s.notifyHub != nil && !s.isTemporary {
-		ws, wsErr := s.q.GetWorkspace(ctx, s.workspaceID)
+		ws, wsErr := s.q.GetSession(ctx, s.workspaceID)
 		var ownerType string
 		var ownerID int64
 		if wsErr != nil {
-			slog.Warn("agent_done: GetWorkspace failed in Stop; broadcasting with zero owner",
+			slog.Warn("agent_done: GetSession failed in Stop; broadcasting with zero owner",
 				"workspace_id", s.workspaceID, "error", wsErr)
 		} else {
 			ownerType = ws.OwnerType
@@ -4890,9 +4880,9 @@ func (s *WorkspaceSession) ClearSession(ctx context.Context) {
 	s.sessionId = ""
 	s.mu.Unlock()
 
-	s.q.UpdateSessionColumns(ctx, store.UpdateSessionColumnsParams{
-		SessionID:     sql.NullString{Valid: false},
-		SessionStatus: sql.NullString{String: string(StatusIdle), Valid: true},
+	s.q.UpdateSessionAgentRuntime(ctx, store.UpdateSessionAgentRuntimeParams{
+		AgentSessionID:     sql.NullString{Valid: false},
+		AgentRuntimeStatus: sql.NullString{String: string(StatusIdle), Valid: true},
 		ID:            s.workspaceID,
 	})
 }
@@ -4917,8 +4907,8 @@ func normalizedCliType(cliType string) string {
 	return "claude"
 }
 
-// taskToEventData converts a store.WorkspaceTask to an event.TaskData pointer.
-func taskToEventData(t store.WorkspaceTask) *event.TaskData {
+// taskToEventData converts a store.SessionAgentTask to an event.TaskData pointer.
+func taskToEventData(t store.SessionAgentTask) *event.TaskData {
 	td := &event.TaskData{
 		ID:          t.ID,
 		AgentTaskId: t.AgentTaskID,
@@ -4986,8 +4976,8 @@ func (s *WorkspaceSession) handleTaskCreate(ctx context.Context, toolUseId, full
 	}
 
 	taskRunID := s.ActiveRunID()
-	task, err := s.q.UpsertWorkspaceTask(ctx, store.UpsertWorkspaceTaskParams{
-		WorkspaceID:  s.workspaceID,
+	task, err := s.q.UpsertSessionTask(ctx, store.UpsertSessionTaskParams{
+		SessionID:  s.workspaceID,
 		AgentTaskID:  toolUseId,
 		Subject:      input.Subject,
 		Description:  input.Description,
@@ -5036,8 +5026,8 @@ func (s *WorkspaceSession) handleTaskUpdate(ctx context.Context, fullInput, msgI
 		return
 	}
 
-	updated, err := s.q.UpdateWorkspaceTaskByAgent(ctx, store.UpdateWorkspaceTaskByAgentParams{
-		WorkspaceID:   s.workspaceID,
+	updated, err := s.q.UpdateSessionTaskByAgent(ctx, store.UpdateSessionTaskByAgentParams{
+		SessionID:   s.workspaceID,
 		AgentTaskID:   agentTaskId,
 		NewSubject:    input.Subject,
 		NewActiveForm: input.ActiveForm,
@@ -5086,7 +5076,7 @@ func (s *WorkspaceSession) handleTodoWrite(ctx context.Context, toolUseId, fullI
 			ActiveForm string `json:"activeForm"`
 		} `json:"todos"`
 	}
-	// Note: an empty todos array would skip MarkBatchTasksDeletedExcept; the
+	// Note: an empty todos array would skip SessionMarkBatchTasksDeletedExcept; the
 	// generated SQLite binding rewrites an empty IN-slice to `NOT IN (NULL)`,
 	// which evaluates to UNKNOWN and deletes nothing. Treat empty as
 	// "unrecognized" so a future "clear all" caller doesn't silently no-op.
@@ -5119,8 +5109,8 @@ func (s *WorkspaceSession) handleTodoWrite(ctx context.Context, toolUseId, fullI
 			seen[agentTaskId] = true
 			keepIds = append(keepIds, agentTaskId)
 
-			task, err := s.q.UpsertWorkspaceTask(ctx, store.UpsertWorkspaceTaskParams{
-				WorkspaceID:  s.workspaceID,
+			task, err := s.q.UpsertSessionTask(ctx, store.UpsertSessionTaskParams{
+				SessionID:  s.workspaceID,
 				AgentTaskID:  agentTaskId,
 				Subject:      todo.Content,
 				Description:  "",
@@ -5136,11 +5126,11 @@ func (s *WorkspaceSession) handleTodoWrite(ctx context.Context, toolUseId, fullI
 				continue
 			}
 
-			// Funnel non-pending status through UpdateWorkspaceTaskByAgent so
+			// Funnel non-pending status through UpdateSessionTaskByAgent so
 			// started_at / completed_at get auto-stamped on transition.
 			if status != "pending" {
-				if updated, err := s.q.UpdateWorkspaceTaskByAgent(ctx, store.UpdateWorkspaceTaskByAgentParams{
-					WorkspaceID:   s.workspaceID,
+				if updated, err := s.q.UpdateSessionTaskByAgent(ctx, store.UpdateSessionTaskByAgentParams{
+					SessionID:   s.workspaceID,
 					AgentTaskID:   agentTaskId,
 					NewSubject:    todo.Content,
 					NewActiveForm: todo.ActiveForm,
@@ -5157,8 +5147,8 @@ func (s *WorkspaceSession) handleTodoWrite(ctx context.Context, toolUseId, fullI
 			s.hub.Broadcast(s.workspaceID, ev)
 		}
 
-		if err := s.q.MarkBatchTasksDeletedExcept(ctx, store.MarkBatchTasksDeletedExceptParams{
-			WorkspaceID: s.workspaceID,
+		if err := s.q.SessionMarkBatchTasksDeletedExcept(ctx, store.SessionMarkBatchTasksDeletedExceptParams{
+			SessionID: s.workspaceID,
 			BatchID:     s.taskBatchId,
 			KeepIds:     keepIds,
 		}); err != nil {

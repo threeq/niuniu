@@ -1167,6 +1167,77 @@ SELECT COUNT(*) FROM sessions s WHERE s.bot_id IS NOT NULL AND s.project_id IS N
   全部通过；仍依赖已删除 Issue/Intake/Epic/Completion 域的服务层测试（Project stats、VideoProject、
   RunDueCleanup、Org assignee 清理等）留待 Phase 3 重写，不属于 Phase 1 门禁。
 
+### Phase 2 实现备注（2026-12-31）
+
+- **Session 核心服务**：`workspace.go` / `workspace_*.go` 已迁移为 canonical `session*.go`：
+  - `session_status.go` 提供 10 状态常量、`ValidateSessionTransition`（含 `kind=main/agent/terminal`
+    状态规则）、`NormalizeSessionMetadata`、`metadata.autohost` 策略解析；
+  - `session.go` 的 `SessionService` 实现 CRUD、项目/Bot 硬约束与 `bot_projects` ACL
+    （同时接受 `bots.default_project_id` 映射）、`kind=main` 每 Bot 唯一与不可归档/删除边界、
+    归档/恢复/删除（`MarkSessionDeleting` + archived 校验）、owner 过滤与通用列表排除 Bot 无项目会话；
+  - `session_ops.go` 收敛最终 `done` 写入点（拒绝 running、幂等）、`UnmarkSessionDone`
+    （仅允许白名单回退状态，不再走普通状态机）与 `ReopenForMessage`（done→queued，archived 拒绝）；
+  - `session_cleanup.go` 按 D9 分类（`done`→completed、`queued` 且无 run/message→not_started），
+    清理候选查询全部排除 `bot_id IS NOT NULL`（Q3）；支持过期清理与 bounded concurrency；
+  - 主对话入口 `session_main.go`、开始/停止 `session_start.go`/`session_stop.go`、队列/调度/worktree/env/mcp
+    继续沿用 Session 关键路径；`session_events.go` 使用 `sender_role` `parent/session/system`；
+  - DAG 统一吸收 `bot_task_*`（`session_dependencies`，`on_failure=block|continue`、自动调度、并发上限、
+    blocked 通知、子树取消、重试、plan status）；`session_peer_message.go` 跨会话消息；
+  - 概览/搜索/checkpoint/floor gate 均改读 `sessions`/`session_*`；`checkpoint.go` 改用新增
+    `session_checkpoints` 表（双端 schema + `ensureSessionCheckpointsTable` 升级保障）；
+  - `bot_management_policy.go` / `bot_context.go` / `bot_memory_auto.go` 通过
+    `GetBotByMainSession` 优先识别 main 会话；IM 分发主对话走 main 分支；
+  - `video_project.go` 移除 `DispatchChange` 的 issue 分发路径与路由（原依赖已删除的 Issue 域）。
+- **统一 REST API**：
+  - 路由组 `/api/sessions`（含 `/:id`、messages、events、runs、start/stop/retry/cancel-subtree/
+    dependencies/plan/goal-condition/archive/restore 等）；`/api/projects/:id/sessions`
+    按 Bot 名称 + 无 Bot 分组返回（排除 main、`include_archived` 可含归档，owner 查询不匹配返回 403）；
+    `/api/bots/:id/sessions` 排除 main 并支持 kind/task_type/status 过滤；`/api/bots/:id/main`
+    为独立主对话入口；`/api/sessions/overview`、`/search`、`sidebar-git`、`/checkpoint*` 等统一走
+    Session 语义；`SessionResponse` 为 canonical 表示。
+  - 旧 `/api/workspaces*`、旧 `/api/bots/:id/tasks*` 兼容路由、旧 Issue/Column/Label/Intake/Completion/
+    External-Source/Webhook REST 路由与 handler 全部删除；旧 `api/integration_webhook.go` 等已删除；
+    不恢复任何旧 API/ID 兼容语义。
+  - managed task 改为创建/绑定 no-repo Session（`session_id`/`parent_session_id`），`bot_overview`
+    项目进度改按 `ListSessionsByProject` 统计；`project_blueprint` 快照不再生成旧看板列（保留 scenes）。
+- **agentproxy**：读写 `sessions` / `session_messages` / `session_agent_state`；`RefreshBotContext`、
+  `SendLoop`、`agent_done` / `EventAgentDone` 适配 Session kind/status/SystemTurn；首次发送将
+  `queued` 会话激活；autohost prompt 始终叠加 session `metadata.autohost` 策略（默认 StopOnDecision /
+  HUMAN_ACTION），acceptance 由 `contract_json`/session 元数据驱动，不再依赖 Issue/Completion 表。
+- **MCP**：
+  - `/mcp/sessions/:id/...` 覆盖 Bot 任务创建/列表/查询/start/stop/delete/retry/cancel-subtree/
+    dependencies/plan/messages/progress/question/result；工具参数统一 `session_id` /
+    `parent_session_id`，移除 `issue_id`；plan-status 查询参数为 `session_id`；
+  - 返回结构使用 `session_id` / `parent_session_id` / `depends_on_session_id` /
+    `root_session_id` / `cancelled_session_ids` 等 canonical 字段；
+  - 跨会话消息工具保持 `list_sessions` / `send_session_message`，服务端 HTTP 路由改为
+    `/mcp/peer-sessions`；无旧 `list_workspaces` / `send_workspace_message` / `start_workspace` 别名；
+  - Bot 任务/消息/视图/DAG 工具名保留 `bot_task_*`（设计允许），参数与调用路径均为 Session 语义。
+- **staging 清理与保留项**：
+  - 已删除 `api` 层旧域 handler/路由、`api/integration_webhook.go` 及依赖已删除 Issue/Intake/Epic/
+    Completion 域的过期 API/service 测试；`internal/testing/external_fixtures.go` 旧 Issue/Comment 夹具
+    与测试已移除；store/api/service 测试改为 canonical `sessions`/`session_*` 表。
+  - 仍保留 25 个 `internal/store/staging_legacy_*.go`（`assignable`、`column_gate_specs`、`columns`、
+    `completion`、`email_source`、`external_issues`、`intake_*`（7）、`issue_*`（8）、`labels`、
+    `orchestration_guard`、`task_briefs`、`workspace_start_queue`、`models`、`errors`）返回
+    `errLegacyDomainRemoved`，仅用于让尚未在 Phase 3 删除的旧域生产代码继续编译；运行时不可用。
+  - 仍保留但运行时不可用（返回 staging stub 错误或未被路由挂载）的旧域服务：`kanban.go`、
+    `issue_*`、`label.go`、`completion.go`、`task_brief.go`、`intake*.go`、`external_source.go`、
+    `email_source.go` / `github_source.go` / `webhook_source.go`、`epic_execution.go`、
+    `ai_native_*.go`、`dispatch_service.go`、`orchestration_*.go`、`mission_control.go`、`run.go`、
+    `plan_router.go`、`floor_gate.go`（issue gate 部分）、`internal/{completion,intake,githubsource,
+    webhooksource}` 包；以及 `cmd/niuniu-mcp` 中仍指向旧域的内部引用（若有）。这些在 Phase 3 彻底删除。
+- **验证**：`make schema-diff`、`go build ./...`、`go vet ./...` 通过；`go test ./internal/store
+  ./internal/api ./internal/agentproxy ./internal/completion ./internal/scheduler ./internal/server
+  ./internal/testing ./cmd/niuniu-mcp` 通过；`internal/service` 仅剩已知环境性基线失败
+  （`TestClaudeConfigList*` 依赖宿主 Playwright 配置；`TestOperationFunction*` 沙箱 fence 在本机
+  abort trap），以及 `internal/{agentproxy/adapter,git,imageopt,runtimetest,sandbox}` 的已知基线失败。
+  新增 Phase 2 测试覆盖：状态机/kind 规则、创建约束与 ACL/main 唯一性、并发 mark-done、
+  项目 Session 分组/跨 owner 拒绝/Bot 列表/main 入口/events/runs REST、MCP 参数与路由转发。
+  剩余 Phase 3+：删除旧域生产服务与 `internal/{completion,intake,githubsource,webhooksource}`、
+  清理 25 个 staging legacy 文件、完成 `bot_automation_spec`/旧 overview 字段与前端/Mobile 适配、
+  `bot*.go`/`dispatch`/`managed_task` 残余旧字段收敛、MCP 工具 finalize 与文档/Swagger 重生成。
+
 ---
 
 ## 附录 A：表分类速查（按字母序）

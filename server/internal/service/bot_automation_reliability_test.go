@@ -303,7 +303,7 @@ func TestBotAutomationService_ConcurrencyCoversActiveTasksAndWorkflowSteps(t *te
 		assert.Equal(t, service.BotAutomationRunConcurrencyLimited, execErr.Run.Status)
 
 		// Finishing one real task frees a slot.
-		_, err = e.q.UpdateBotTaskStatus(e.ctx, store.UpdateBotTaskStatusParams{Status: service.BotTaskStatusDone, ID: first.Task.ID})
+		_, err = e.q.UpdateSessionStatus(e.ctx, store.UpdateSessionStatusParams{Status: service.BotTaskStatusDone, ID: first.Task.ID})
 		require.NoError(t, err)
 		_, err = e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{IdempotencyKey: "t4"})
 		require.NoError(t, err)
@@ -317,12 +317,12 @@ func TestBotAutomationService_ConcurrencyCoversActiveTasksAndWorkflowSteps(t *te
 		res, err := e.autos.TriggerManual(e.ctx, e.owner1, bot.ID, auto.ID, service.TriggerBotAutomationInput{IdempotencyKey: "s1"})
 		require.NoError(t, err)
 		require.NotNil(t, res.Task)
-		require.True(t, res.Task.WorkspaceID.Valid)
+		require.True(t, res.Task.ID != 0)
 		// Task itself is terminal, but a real workflow step is still running.
-		_, err = e.q.UpdateBotTaskStatus(e.ctx, store.UpdateBotTaskStatusParams{Status: service.BotTaskStatusDone, ID: res.Task.ID})
+		_, err = e.q.UpdateSessionStatus(e.ctx, store.UpdateSessionStatusParams{Status: service.BotTaskStatusDone, ID: res.Task.ID})
 		require.NoError(t, err)
-		_, err = e.q.UpsertWorkspaceTask(e.ctx, store.UpsertWorkspaceTaskParams{
-			WorkspaceID: res.Task.WorkspaceID.Int64,
+		_, err = e.q.UpsertSessionTask(e.ctx, store.UpsertSessionTaskParams{
+			SessionID: res.Task.ID,
 			AgentTaskID: "step-1",
 			Subject:     "running step",
 			Status:      "in_progress",
@@ -333,11 +333,11 @@ func TestBotAutomationService_ConcurrencyCoversActiveTasksAndWorkflowSteps(t *te
 		assert.ErrorIs(t, err, service.ErrBotAutomationConcurrencyLimited)
 
 		// Completing the step releases the slot.
-		_, err = e.q.UpdateWorkspaceTaskByAgent(e.ctx, store.UpdateWorkspaceTaskByAgentParams{
+		_, err = e.q.UpdateSessionTaskByAgent(e.ctx, store.UpdateSessionTaskByAgentParams{
 			NewSubject:    "",
 			NewActiveForm: "",
 			NewStatus:     "completed",
-			WorkspaceID:   res.Task.WorkspaceID.Int64,
+			SessionID:   res.Task.ID,
 			AgentTaskID:   "step-1",
 		})
 		require.NoError(t, err)

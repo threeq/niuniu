@@ -19,12 +19,12 @@ func TestMaybeAutoCompact_SeededOccupancyFiresAfterRestart(t *testing.T) {
 	s.sessionId = "sess-restart-test"
 	setWorkspaceEnv(t, s.q, s.workspaceID, "NIUNIU_AUTO_COMPACT_BUDGET", "1000000")
 
-	if err := s.q.UpsertSessionLastContextTokens(ctx, store.UpsertSessionLastContextTokensParams{
-		WorkspaceID:       s.workspaceID,
-		SessionID:         s.sessionId,
+	if err := s.q.SessionUpsertSessionLastContextTokens(ctx, store.SessionUpsertSessionLastContextTokensParams{
+		SessionID: s.workspaceID,
+		AgentSessionID: s.sessionId,
 		LastContextTokens: 900000,
 	}); err != nil {
-		t.Fatalf("UpsertSessionLastContextTokens: %v", err)
+		t.Fatalf("SessionUpsertSessionLastContextTokens: %v", err)
 	}
 
 	// Fresh process: in-memory occupancy is 0 until the seed runs.
@@ -106,9 +106,9 @@ func TestOnTurnResult_PersistsOccupancy(t *testing.T) {
 
 	s.onTurnResult(ctx, false)
 
-	row, err := s.q.GetSessionState(ctx, store.GetSessionStateParams{
-		WorkspaceID: s.workspaceID,
-		SessionID:   s.sessionId,
+	row, err := s.q.GetSessionAgentState(ctx, store.GetSessionAgentStateParams{
+		SessionID: s.workspaceID,
+		AgentSessionID: s.sessionId,
 	})
 	if err != nil {
 		t.Fatalf("GetSessionState: %v", err)

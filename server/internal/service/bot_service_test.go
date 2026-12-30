@@ -19,7 +19,7 @@ type botTestEnv struct {
 	db      *sql.DB
 	q       *store.Queries
 	svc     *service.BotService
-	wsSvc   *service.WorkspaceService
+	wsSvc   *service.SessionService
 	dataDir string
 	ctx     context.Context
 	owner1  service.OwnerRef
@@ -51,7 +51,7 @@ func newBotTestEnv(t *testing.T) *botTestEnv {
 
 	authz := service.NewAuthz(q, db)
 	dataDir := t.TempDir()
-	wsSvc := service.NewWorkspaceService(q, db, &config.WorkspaceConfig{
+	wsSvc := service.NewSessionService(q, db, &config.WorkspaceConfig{
 		BaseDir: filepath.Join(dataDir, "workspaces"),
 	}, dataDir, nil, authz)
 	svc := service.NewBotService(q, db, authz)
@@ -63,15 +63,15 @@ func newBotTestEnv(t *testing.T) *botTestEnv {
 	}
 }
 
-func (e *botTestEnv) newWorkspace(t *testing.T, owner service.OwnerRef, name string) store.Workspace {
+func (e *botTestEnv) newWorkspace(t *testing.T, owner service.OwnerRef, name string) store.Session {
 	t.Helper()
 	projectID := e.p1.ID
 	if owner != e.owner1 {
 		projectID = e.other.ID
 	}
-	w, err := e.q.CreateSessionWorkspace(e.ctx, store.CreateSessionWorkspaceParams{
+	w, err := e.q.CreateSession(e.ctx, store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: projectID, Valid: true},
-		Name:      name, Path: "/tmp/" + name, Status: "created",
+		Title:     name, Path: "/tmp/" + name, Status: "queued",
 		OwnerType: owner.Type, OwnerID: owner.ID, CliType: "claude", Language: "en",
 	})
 	require.NoError(t, err)
@@ -108,13 +108,14 @@ func TestBotService_CRUDAndSettings(t *testing.T) {
 	assert.Equal(t, e.owner1.ID, bot.OwnerID)
 	assert.True(t, bot.DefaultProjectID.Valid)
 	assert.Equal(t, e.p1.ID, bot.DefaultProjectID.Int64)
-	assert.True(t, bot.MainWorkspaceID.Valid)
-	mainWS, err := e.q.GetWorkspace(e.ctx, bot.MainWorkspaceID.Int64)
+	assert.True(t, bot.MainSessionID.Valid)
+	mainWS, err := e.q.GetSession(e.ctx, bot.MainSessionID.Int64)
 	require.NoError(t, err)
-	assert.False(t, mainWS.IssueID.Valid, "main workspace must have issue_id IS NULL")
+	assert.False(t, mainWS.ProjectID.Valid, "main workspace must not be bound to a project")
+	assert.Equal(t, "main", mainWS.Kind)
 	assert.Equal(t, e.owner1.Type, mainWS.OwnerType)
 	assert.Equal(t, e.owner1.ID, mainWS.OwnerID)
-	assert.Contains(t, mainWS.Name, "主对话")
+	assert.Contains(t, mainWS.Title, "主对话")
 	assert.NotEqual(t, mainWS.Path, "")
 	assert.Contains(t, bot.Settings, `"model":"claude-sonnet-5-5"`)
 
@@ -312,7 +313,7 @@ func TestBotService_RunsRequireResolvedProject(t *testing.T) {
 	})
 
 	// No project resolvable: clarification, and NO run row is created.
-	_, err := e.svc.CreateBotRun(e.ctx, service.CreateBotRunInput{
+	_, err := e.svc.CreateSessionRun(e.ctx, service.CreateBotRunInput{
 		Owner: e.owner1, BotID: plain.ID, TriggerType: service.BotTriggerMessage,
 	})
 	var clar *service.ProjectClarificationError
@@ -329,7 +330,7 @@ func TestBotService_RunsRequireResolvedProject(t *testing.T) {
 	assert.NoError(t, err, "session_runs.project_id allows NULL")
 
 	// Explicit project creates an executable run.
-	run, err := e.svc.CreateBotRun(e.ctx, service.CreateBotRunInput{
+	run, err := e.svc.CreateSessionRun(e.ctx, service.CreateBotRunInput{
 		Owner: e.owner1, BotID: plain.ID,
 		ExplicitProjectID:  int64Ptr(e.p2.ID),
 		TriggerType:        service.BotTriggerMessage,
@@ -339,7 +340,7 @@ func TestBotService_RunsRequireResolvedProject(t *testing.T) {
 		TraceID:            "trace-1",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, e.p2.ID, run.ProjectID)
+	assert.Equal(t, e.p2.ID, run.ProjectID.Int64)
 	assert.Equal(t, service.BotRunStatusQueued, run.Status)
 	assert.Equal(t, "msg-1", run.TriggerRef)
 	assert.Equal(t, "do work", run.InputSummary)
@@ -347,27 +348,27 @@ func TestBotService_RunsRequireResolvedProject(t *testing.T) {
 	assert.Equal(t, "trace-1", run.TraceID)
 
 	// Bound default resolves before bot default.
-	boundRun, err := e.svc.CreateBotRun(e.ctx, service.CreateBotRunInput{
+	boundRun, err := e.svc.CreateSessionRun(e.ctx, service.CreateBotRunInput{
 		Owner: e.owner1, BotID: plain.ID,
 		BoundDefaultProjectID: int64Ptr(e.p3.ID),
 		TriggerType:           service.BotTriggerAutomation,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, e.p3.ID, boundRun.ProjectID)
+	assert.Equal(t, e.p3.ID, boundRun.ProjectID.Int64)
 
 	// Bot default resolves when nothing else is given.
 	withDefault := e.newBot(t, e.owner1, "with-default", func(in *service.CreateBotInput) {
 		in.DefaultProjectID = int64Ptr(e.p1.ID)
 	})
-	defRun, err := e.svc.CreateBotRun(e.ctx, service.CreateBotRunInput{
+	defRun, err := e.svc.CreateSessionRun(e.ctx, service.CreateBotRunInput{
 		Owner: e.owner1, BotID: withDefault.ID,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, e.p1.ID, defRun.ProjectID)
+	assert.Equal(t, e.p1.ID, defRun.ProjectID.Int64)
 	assert.Equal(t, service.BotTriggerManual, defRun.TriggerType)
 
 	// Invalid trigger type.
-	_, err = e.svc.CreateBotRun(e.ctx, service.CreateBotRunInput{
+	_, err = e.svc.CreateSessionRun(e.ctx, service.CreateBotRunInput{
 		Owner: e.owner1, BotID: withDefault.ID, TriggerType: "nope",
 	})
 	assert.ErrorIs(t, err, service.ErrBotInvalidTrigger)
@@ -387,20 +388,20 @@ func TestBotService_RunLifecycleAndIsolation(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	run, err := e.svc.CreateBotRun(e.ctx, service.CreateBotRunInput{
+	run, err := e.svc.CreateSessionRun(e.ctx, service.CreateBotRunInput{
 		Owner: e.owner1, BotID: bot.ID, TaskID: int64Ptr(task.ID),
 		TriggerType: service.BotTriggerMessage,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, e.p1.ID, run.ProjectID)
-	assert.True(t, run.TaskID.Valid)
-	assert.Equal(t, task.ID, run.TaskID.Int64)
+	assert.Equal(t, e.p1.ID, run.ProjectID.Int64)
+	assert.True(t, run.SessionID.Valid)
+	assert.Equal(t, task.ID, run.SessionID.Int64)
 
-	// Creating a run links bot_tasks.bot_run_id.
-	gotTask, err := e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, task.ID)
+	// Creating a run links the run to the task session.
+	runs, err := e.q.ListSessionRunsBySession(e.ctx, task.ID)
 	require.NoError(t, err)
-	require.True(t, gotTask.BotRunID.Valid)
-	assert.Equal(t, run.ID, gotTask.BotRunID.Int64)
+	require.Len(t, runs, 1)
+	assert.Equal(t, run.ID, runs[0].ID)
 
 	// queued -> running sets started_at.
 	running, err := e.svc.UpdateBotRunStatus(e.ctx, e.owner1, bot.ID, run.ID, service.UpdateBotRunInput{
@@ -433,7 +434,7 @@ func TestBotService_RunLifecycleAndIsolation(t *testing.T) {
 	assert.Equal(t, int64(20), finished.CacheReadTokens)
 
 	// failed run records error.
-	run2, err := e.svc.CreateBotRun(e.ctx, service.CreateBotRunInput{
+	run2, err := e.svc.CreateSessionRun(e.ctx, service.CreateBotRunInput{
 		Owner: e.owner1, BotID: bot.ID, TaskID: int64Ptr(task.ID),
 	})
 	require.NoError(t, err)
@@ -447,7 +448,7 @@ func TestBotService_RunLifecycleAndIsolation(t *testing.T) {
 	assert.True(t, failed.FinishedAt.Valid)
 
 	// List and filter runs.
-	runs, err := e.svc.ListBotRuns(e.ctx, e.owner1, bot.ID, service.BotRunListFilter{})
+	runs, err = e.svc.ListBotRuns(e.ctx, e.owner1, bot.ID, service.BotRunListFilter{})
 	require.NoError(t, err)
 	assert.Len(t, runs, 2)
 	runs, err = e.svc.ListBotRuns(e.ctx, e.owner1, bot.ID, service.BotRunListFilter{TaskID: int64Ptr(task.ID), Status: service.BotRunStatusDone})
@@ -456,7 +457,7 @@ func TestBotService_RunLifecycleAndIsolation(t *testing.T) {
 	assert.Equal(t, run.ID, runs[0].ID)
 
 	// Owner isolation.
-	_, err = e.svc.GetBotRun(e.ctx, e.owner2, bot.ID, run.ID)
+	_, err = e.svc.GetSessionRun(e.ctx, e.owner2, bot.ID, run.ID)
 	assert.ErrorIs(t, err, service.ErrBotNotFound)
 	_, err = e.svc.UpdateBotRunStatus(e.ctx, e.owner2, bot.ID, run.ID, service.UpdateBotRunInput{Status: service.BotRunStatusRunning})
 	assert.ErrorIs(t, err, service.ErrBotNotFound)
@@ -492,7 +493,7 @@ func TestBotService_TasksAndWorkspaceBoundaries(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.False(t, terminal.ProjectID.Valid)
-	assert.Equal(t, service.BotTaskTypeTerminal, terminal.TaskType)
+	assert.Equal(t, service.BotTaskTypeTerminal, terminal.Kind)
 	assert.Equal(t, service.BotTaskStatusQueued, terminal.Status)
 
 	// Explicit project on terminal task is honored.
@@ -520,10 +521,10 @@ func TestBotService_TasksAndWorkspaceBoundaries(t *testing.T) {
 	// Workspace linking: unique across tasks, main workspace rejected, cross-owner rejected.
 	linked, err := e.svc.SetBotTaskWorkspace(e.ctx, e.owner1, bot.ID, agent.ID, int64Ptr(wsTask.ID))
 	require.NoError(t, err)
-	assert.True(t, linked.WorkspaceID.Valid)
-	assert.Equal(t, wsTask.ID, linked.WorkspaceID.Int64)
+	assert.True(t, linked.ID != 0)
+	assert.Equal(t, wsTask.ID, linked.ID)
 
-	_, err = e.svc.SetBotTaskWorkspace(e.ctx, e.owner1, bot.ID, agent.ID, int64Ptr(bot.MainWorkspaceID.Int64))
+	_, err = e.svc.SetBotTaskWorkspace(e.ctx, e.owner1, bot.ID, agent.ID, int64Ptr(bot.MainSessionID.Int64))
 	assert.ErrorIs(t, err, service.ErrBotMainWorkspaceUsed)
 
 	// A second task cannot reuse the same workspace.
@@ -532,7 +533,7 @@ func TestBotService_TasksAndWorkspaceBoundaries(t *testing.T) {
 		Title: "second", ProjectID: int64Ptr(e.p1.ID), WorkspaceID: int64Ptr(wsTask.ID),
 	})
 	assert.ErrorIs(t, err, service.ErrBotWorkspaceInUse)
-	assert.Equal(t, store.BotTask{}, other)
+	assert.Equal(t, store.Session{}, other)
 
 	// Cross-owner workspace.
 	_, err = e.svc.SetBotTaskWorkspace(e.ctx, e.owner1, bot.ID, agent.ID, int64Ptr(wsOther.ID))
@@ -544,7 +545,7 @@ func TestBotService_TasksAndWorkspaceBoundaries(t *testing.T) {
 		Title: "with ws", ProjectID: int64Ptr(e.p1.ID), WorkspaceID: int64Ptr(e.newWorkspace(t, e.owner1, "ws3").ID),
 	})
 	require.NoError(t, err)
-	assert.True(t, withWS.WorkspaceID.Valid)
+	assert.True(t, withWS.ID != 0)
 
 	// Status transitions, archive and restore.
 	status := service.BotTaskStatusRunning
@@ -613,18 +614,18 @@ func TestBotService_MainWorkspaceUnique(t *testing.T) {
 	e := newBotTestEnv(t)
 	b1 := e.newBot(t, e.owner1, "b1")
 	b2 := e.newBot(t, e.owner1, "b2")
-	require.True(t, b1.MainWorkspaceID.Valid)
-	require.True(t, b2.MainWorkspaceID.Valid)
-	assert.NotEqual(t, b1.MainWorkspaceID.Int64, b2.MainWorkspaceID.Int64,
+	require.True(t, b1.MainSessionID.Valid)
+	require.True(t, b2.MainSessionID.Valid)
+	assert.NotEqual(t, b1.MainSessionID.Int64, b2.MainSessionID.Int64,
 		"each bot must get its own main workspace")
 
 	// Main workspace is managed automatically and cannot be reassigned/cleared.
 	_, err := e.svc.CreateBot(e.ctx, service.CreateBotInput{
-		Owner: e.owner1, Name: "b3", MainWorkspaceID: int64Ptr(b1.MainWorkspaceID.Int64),
+		Owner: e.owner1, Name: "b3", MainSessionID: int64Ptr(b1.MainSessionID.Int64),
 	})
 	assert.ErrorIs(t, err, service.ErrBotMainWorkspaceManaged)
 	_, err = e.svc.UpdateBot(e.ctx, e.owner1, b2.ID, service.UpdateBotInput{
-		MainWorkspaceID: int64Ptr(b1.MainWorkspaceID.Int64),
+		MainSessionID: int64Ptr(b1.MainSessionID.Int64),
 	})
 	assert.ErrorIs(t, err, service.ErrBotMainWorkspaceManaged)
 	_, err = e.svc.UpdateBot(e.ctx, e.owner1, b2.ID, service.UpdateBotInput{ClearMainWorkspace: true})

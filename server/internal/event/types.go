@@ -47,7 +47,7 @@ const (
 	EventGateProgress = "gate_progress"
 	EventGateDone     = "gate_done"
 	// Workspace completion (Executable Epic E4 — drives the event-driven Epic
-	// execution engine's wave advance). Published by WorkspaceOpsService.
+	// execution engine's wave advance). Published by SessionOpsService.
 	EventWorkspaceCompleted = "workspace_completed"
 
 	// Bot automation domain events (design 2026-12-23 section 8). The event Type

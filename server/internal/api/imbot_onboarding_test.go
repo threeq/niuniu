@@ -41,14 +41,14 @@ func setupOnboardingDB(t *testing.T) *sql.DB {
 
 // onboardingTestEnv holds the minimal services for endpoint tests.
 type onboardingTestEnv struct {
-	db          *sql.DB
-	q           *store.Queries
-	svc         *service.IMBotService
-	userID      int64
-	projectID   int64
-	workspaceID int64
+	db            *sql.DB
+	q             *store.Queries
+	svc           *service.IMBotService
+	userID        int64
+	projectID     int64
+	workspaceID   int64
 	workspacePath string
-	router      *gin.Engine
+	router        *gin.Engine
 }
 
 // fakeRouter is a TaskRouter that always returns a fresh PlanTarget.
@@ -113,17 +113,15 @@ func newOnboardingEnv(t *testing.T) *onboardingTestEnv {
 	// The path must be non-empty — AgentProxy.Deliver returns immediately for
 	// an empty workDir, which is the exact bug we guard against in tests.
 	wsPath := t.TempDir()
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		IssueID:   sql.NullInt64{},
-		Name:      "onboarding-ws",
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
+		Title:     "onboarding-ws",
 		Path:      wsPath,
-		Status:    "idle",
+		Status:    "queued",
 		OwnerType: "user",
 		OwnerID:   userID,
-		CreatedBy: sql.NullInt64{Int64: userID, Valid: true},
-	})
+		CreatedBy: sql.NullInt64{Int64: userID, Valid: true}, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	// Build the IMBotService
@@ -263,10 +261,6 @@ func TestEndpointB_BadJSON(t *testing.T) {
 
 // ─── Endpoint A tests ───────────────────────────────────────────────────────
 
-
-
-
-
 // ─── Endpoint C (GET /api/imbot/onboarding/:token/info) tests ────────────────
 
 // TestEndpointC_ValidToken: GET token info returns 200 with platform/channel_name/connection_mode
@@ -394,4 +388,3 @@ func TestEndpointC_UnknownToken(t *testing.T) {
 		t.Fatalf("expected 410 for unknown token, got %d body=%s", w.Code, w.Body.String())
 	}
 }
-

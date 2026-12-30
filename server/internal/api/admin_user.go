@@ -171,7 +171,7 @@ func toAdminUserResourcesResponse(s *service.UserResourceSummary) adminUserResou
 		})
 	}
 	for _, w := range s.Workspaces {
-		dto := adminUserWorkspaceDTO{ID: w.ID, Name: w.Name, Status: w.Status}
+		dto := adminUserWorkspaceDTO{ID: w.ID, Name: w.Title, Status: w.Status}
 		if pid, ok := s.WorkspaceProjectIDs[w.ID]; ok && pid > 0 {
 			dto.ProjectID = &pid
 		}

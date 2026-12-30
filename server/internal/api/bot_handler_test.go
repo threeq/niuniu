@@ -214,10 +214,10 @@ func TestBotHandler_OwnerIsolation(t *testing.T) {
 	assert.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 
 	// Subresources are owner-scoped too.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks?owner=user:1",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions?owner=user:1",
 		`{"task_type":"agent","title":"t","source":"user","project_id":`+itoa(p1.ID)+`}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/tasks?owner=user:2", "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/sessions?owner=user:2", "")
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(bot.ID)+"/runs?owner=user:2", "")
 	assert.Equal(t, http.StatusNotFound, w.Code)
@@ -240,16 +240,16 @@ func TestBotHandler_TasksAndRunsProjectResolution(t *testing.T) {
 	var plain api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &plain))
 
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(plain.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(plain.ID)+"/sessions",
 		`{"task_type":"agent","title":"need project","source":"bot","source_ref":"msg:1"}`)
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	assert.Equal(t, "PROJECT_CLARIFICATION_REQUIRED", decodeErrorCode(t, w))
 	var taskCount int
-	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM bot_tasks WHERE bot_id = ?`, plain.ID).Scan(&taskCount))
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE bot_id = ? AND kind IN ('agent','terminal')`, plain.ID).Scan(&taskCount))
 	assert.Equal(t, 0, taskCount, "unresolved project must not create a task")
 
 	// Terminal task without a project is allowed (bot sandbox).
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(plain.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(plain.ID)+"/sessions",
 		`{"task_type":"terminal","title":"term","source":"user"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var term api.BotTaskResponse
@@ -264,7 +264,7 @@ func TestBotHandler_TasksAndRunsProjectResolution(t *testing.T) {
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	assert.Equal(t, "PROJECT_CLARIFICATION_REQUIRED", decodeErrorCode(t, w))
 	var runCount int
-	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM bot_runs WHERE bot_id = ?`, plain.ID).Scan(&runCount))
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM session_runs WHERE bot_id = ?`, plain.ID).Scan(&runCount))
 	assert.Equal(t, 0, runCount, "unresolved project must not create a run")
 
 	// Explicit project creates an executable run with digests/trace/cost fields.
@@ -310,7 +310,7 @@ func TestBotHandler_TasksAndRunsProjectResolution(t *testing.T) {
 	var withDefault api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &withDefault))
 
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(withDefault.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(withDefault.ID)+"/sessions",
 		`{"task_type":"agent","title":"agent task","source":"automation","source_ref":"auto:1"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var task api.BotTaskResponse
@@ -321,7 +321,7 @@ func TestBotHandler_TasksAndRunsProjectResolution(t *testing.T) {
 	assert.Equal(t, "auto:1", task.SourceRef)
 
 	// Workspace link uniqueness via API.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(withDefault.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(withDefault.ID)+"/sessions",
 		`{"task_type":"terminal","title":"t2","project_id":`+itoa(p1.ID)+`}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var task2 api.BotTaskResponse
@@ -336,34 +336,34 @@ func TestBotHandler_TasksAndRunsProjectResolution(t *testing.T) {
 	assert.Equal(t, p2.ID, boundRun.ProjectID)
 
 	// Task archive/restore and filters.
-	w = botReq(t, h, http.MethodPatch, "/api/bots/"+itoa(withDefault.ID)+"/tasks/"+itoa(task.ID),
+	w = botReq(t, h, http.MethodPatch, "/api/bots/"+itoa(withDefault.ID)+"/sessions/"+itoa(task.ID),
 		`{"status":"archived"}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &task))
 	assert.Equal(t, "archived", task.Status)
 	assert.NotNil(t, task.ArchivedAt)
 
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(withDefault.ID)+"/tasks?task_type=agent", "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(withDefault.ID)+"/sessions?task_type=agent", "")
 	require.Equal(t, http.StatusOK, w.Code)
-	var tasks []api.BotTaskResponse
+	var tasks []api.SessionResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &tasks))
 	assert.Empty(t, tasks, "archived tasks are excluded by default")
 
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(withDefault.ID)+"/tasks?task_type=agent&include_archived=true", "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(withDefault.ID)+"/sessions?task_type=agent&include_archived=true", "")
 	require.Equal(t, http.StatusOK, w.Code)
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &tasks))
 	assert.Len(t, tasks, 1)
 
-	w = botReq(t, h, http.MethodPatch, "/api/bots/"+itoa(withDefault.ID)+"/tasks/"+itoa(task.ID),
+	w = botReq(t, h, http.MethodPatch, "/api/bots/"+itoa(withDefault.ID)+"/sessions/"+itoa(task.ID),
 		`{"status":"done"}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &task))
 	assert.Equal(t, "done", task.Status)
 	assert.Nil(t, task.ArchivedAt)
 
-	w = botReq(t, h, http.MethodDelete, "/api/bots/"+itoa(withDefault.ID)+"/tasks/"+itoa(task2.ID), "")
+	w = botReq(t, h, http.MethodDelete, "/api/bots/"+itoa(withDefault.ID)+"/sessions/"+itoa(task2.ID), "")
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(withDefault.ID)+"/tasks/"+itoa(task2.ID), "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(withDefault.ID)+"/sessions/"+itoa(task2.ID), "")
 	assert.Equal(t, http.StatusNotFound, w.Code)
 }
 
@@ -375,7 +375,7 @@ func TestBotHandler_AuthzOwnerGate(t *testing.T) {
 	require.NoError(t, err)
 	authz := service.NewAuthz(q, db)
 	dataDir := t.TempDir()
-	wsSvc := service.NewWorkspaceService(q, db, &config.WorkspaceConfig{
+	wsSvc := service.NewSessionService(q, db, &config.WorkspaceConfig{
 		BaseDir: filepath.Join(dataDir, "workspaces"),
 	}, dataDir, nil, authz)
 	svc := service.NewBotService(q, db, authz)
@@ -493,19 +493,19 @@ func TestBotHandler_MainConversationBoundaryAPI(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
-	mainWS, err := q.GetWorkspace(ctx, mainID)
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
+	mainWS, err := q.GetSession(ctx, mainID)
 	require.NoError(t, err)
-	assert.False(t, mainWS.IssueID.Valid)
+	assert.False(t, mainWS.ProjectID.Valid, "main session must not be bound to a project")
 
 	// The main workspace is hidden from the normal workspace list.
-	w = botReq(t, h, http.MethodGet, "/api/workspaces", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var workspaces []api.WorkspaceResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &workspaces))
 	for _, item := range workspaces {
-		assert.NotEqual(t, itoa(mainID), item.ID, "main workspace must not appear in /api/workspaces")
+		assert.NotEqual(t, itoa(mainID), item.ID, "main workspace must not appear in /api/sessions")
 	}
 
 	// Clicking the Bot opens its fixed main workspace and reuses workspace DTO.
@@ -513,27 +513,27 @@ func TestBotHandler_MainConversationBoundaryAPI(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var opened api.BotMainOpenResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &opened))
-	assert.Equal(t, mainID, opened.MainWorkspaceID)
+	assert.Equal(t, mainID, opened.MainSessionID)
 	assert.Equal(t, itoa(mainID), opened.Workspace.ID)
 	assert.Nil(t, opened.Workspace.IssueID)
 
 	// Main workspace cannot be used for project operations or deletion.
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(mainID)+"/repositories",
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(mainID)+"/repositories",
 		`{"repository_id":"999","branch":"main"}`)
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	assert.Equal(t, "BOT_MAIN_WORKSPACE_BOUNDARY", decodeErrorCode(t, w))
 
-	w = botReq(t, h, http.MethodDelete, "/api/workspaces/"+itoa(mainID)+"?force=true", "")
+	w = botReq(t, h, http.MethodDelete, "/api/sessions/"+itoa(mainID)+"?force=true", "")
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	assert.Equal(t, "BOT_MAIN_WORKSPACE_BOUNDARY", decodeErrorCode(t, w))
 
 	// Raw terminal is blocked on the main workspace (chat-only entry).
-	w = botReq(t, h, http.MethodGet, "/ws/workspaces/"+itoa(mainID)+"/terminal", "")
+	w = botReq(t, h, http.MethodGet, "/ws/sessions/"+itoa(mainID)+"/terminal", "")
 	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.Equal(t, "BOT_MAIN_WORKSPACE_BOUNDARY", decodeErrorCode(t, w))
 
 	// Main chat can create tasks; Agent tasks require project resolution.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions",
 		`{"task_type":"agent","title":"from main chat","source":"bot","source_ref":"main:msg-1"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var task api.BotTaskResponse
@@ -546,13 +546,13 @@ func TestBotHandler_MainConversationBoundaryAPI(t *testing.T) {
 	assert.NotEqual(t, mainID, *task.WorkspaceID)
 
 	// Resetting main context clears only the main session and keeps history.
-	require.NoError(t, q.UpdateSessionColumns(ctx, store.UpdateSessionColumnsParams{
-		SessionID:     sql.NullString{String: "main-sess-api", Valid: true},
-		SessionStatus: sql.NullString{String: "idle", Valid: true},
-		ID:            mainID,
+	require.NoError(t, q.UpdateSessionAgentRuntime(ctx, store.UpdateSessionAgentRuntimeParams{
+		AgentSessionID:     sql.NullString{String: "main-sess-api", Valid: true},
+		AgentRuntimeStatus: sql.NullString{String: "idle", Valid: true},
+		ID:                 mainID,
 	}))
-	require.NoError(t, q.CreateAgentMessage(ctx, store.CreateAgentMessageParams{
-		ID: "api-main-msg-1", WorkspaceID: mainID, Role: "user",
+	require.NoError(t, q.CreateSessionMessage(ctx, store.CreateSessionMessageParams{
+		ID: "api-main-msg-1", SessionID: mainID, Role: "user",
 		Content: "history stays", MessageID: "m1", EventType: "text",
 	}))
 
@@ -564,12 +564,12 @@ func TestBotHandler_MainConversationBoundaryAPI(t *testing.T) {
 	assert.Equal(t, true, resetBody["history_preserved"])
 	assert.Equal(t, "main-sess-api", resetBody["previous_session_id"])
 
-	mainAfter, err := q.GetWorkspace(ctx, mainID)
+	mainAfter, err := q.GetSession(ctx, mainID)
 	require.NoError(t, err)
-	assert.False(t, mainAfter.SessionID.Valid)
+	assert.False(t, mainAfter.AgentSessionID.Valid)
 
 	// History remains queryable through the existing workspace messages API.
-	w = botReq(t, h, http.MethodGet, "/api/workspaces/"+itoa(mainID)+"/messages?limit=10", "")
+	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(mainID)+"/messages?limit=10", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Contains(t, w.Body.String(), "history stays")
 
@@ -578,7 +578,7 @@ func TestBotHandler_MainConversationBoundaryAPI(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var noProjBot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &noProjBot))
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(noProjBot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(noProjBot.ID)+"/sessions",
 		`{"task_type":"agent","title":"needs project","source":"bot"}`)
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	assert.Equal(t, "PROJECT_CLARIFICATION_REQUIRED", decodeErrorCode(t, w))

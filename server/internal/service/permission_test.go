@@ -39,9 +39,9 @@ func mustWorkspace(t *testing.T, db *sql.DB) int64 {
 	if err := db.QueryRow(`INSERT INTO projects (name, owner_type, owner_id) VALUES ('ws-proj', 'user', 1) RETURNING id`).Scan(&projectID); err != nil {
 		t.Fatalf("create project: %v", err)
 	}
-	ws, err := q.CreateSessionWorkspace(context.Background(), store.CreateSessionWorkspaceParams{
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: projectID, Valid: true},
-		Name: "ws", Path: "/tmp/ws", Status: "created",
+		Title: "ws", Path: "/tmp/ws", Status: "queued",
 		OwnerType: "user", OwnerID: 1,
 	})
 	if err != nil {

@@ -23,28 +23,28 @@ func TestSetSessionUser_RecordsInteractingUser(t *testing.T) {
 	// Org-owned workspace with NO created_by — the exact shape (team edition,
 	// no recoverable creator) where the created_by fallback also fails, so the
 	// session-user identity is the only thing that can resolve auth_user_id.
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "session-user-test",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:      "session-user-test",
 		Path:      t.TempDir(),
 		Status:    "created",
 		OwnerType: "org",
 		OwnerID:   7,
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	// Precondition: a freshly chat-started session has no session user.
-	if got, _ := q.GetWorkspace(context.Background(), ws.ID); got.CurrentSessionUserID.Valid {
+	if got, _ := q.GetSession(context.Background(), ws.ID); got.CurrentSessionUserID.Valid {
 		t.Fatalf("precondition: current_session_user_id should start NULL, got %d", got.CurrentSessionUserID.Int64)
 	}
 
 	const userID = int64(42)
 	p.SetSessionUser(context.Background(), ws.ID, userID)
 
-	got, err := q.GetWorkspace(context.Background(), ws.ID)
+	got, err := q.GetSession(context.Background(), ws.ID)
 	if err != nil {
-		t.Fatalf("GetWorkspace: %v", err)
+		t.Fatalf("GetSession: %v", err)
 	}
 	if !got.CurrentSessionUserID.Valid || got.CurrentSessionUserID.Int64 != userID {
 		t.Fatalf("current_session_user_id = (valid=%v, %d), want (true, %d)",
@@ -60,24 +60,24 @@ func TestSetSessionUser_IgnoresAutonomousCaller(t *testing.T) {
 	p := NewAgentProxy(q, &config.Config{})
 	t.Cleanup(p.Stop)
 
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "session-user-noop-test",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:      "session-user-noop-test",
 		Path:      t.TempDir(),
 		Status:    "created",
 		OwnerType: "org",
 		OwnerID:   7,
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	// Seed a real interacting user, then simulate an autonomous send.
 	p.SetSessionUser(context.Background(), ws.ID, 42)
 	p.SetSessionUser(context.Background(), ws.ID, 0)
 
-	got, err := q.GetWorkspace(context.Background(), ws.ID)
+	got, err := q.GetSession(context.Background(), ws.ID)
 	if err != nil {
-		t.Fatalf("GetWorkspace: %v", err)
+		t.Fatalf("GetSession: %v", err)
 	}
 	if !got.CurrentSessionUserID.Valid || got.CurrentSessionUserID.Int64 != 42 {
 		t.Fatalf("current_session_user_id = (valid=%v, %d), want (true, 42) — userID=0 must be a no-op",

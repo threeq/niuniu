@@ -24,11 +24,11 @@ func TestRefreshBotContext_WritesInstructionFileAndNotifiesLiveSession(t *testin
 	ctx := context.Background()
 	q := setupDispatchDB(t)
 	dir := t.TempDir()
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "bot-refresh", Path: dir, Status: "created", OwnerType: "user", CliType: "claude",
+	ws, err := createTestSession(ctx, q, store.CreateSessionParams{
+		Title: "bot-refresh", Path: dir, Status: "created", OwnerType: "user", CliType: "claude",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	resolver := &stubBotContextResolver{prompt: "## SOUL-core\n\nV1", digest: "d1"}
 	p := NewAgentProxy(q, nil)
@@ -106,9 +106,9 @@ func TestRefreshBotContext_WritesInstructionFileAndNotifiesLiveSession(t *testin
 	if !res.LiveSession || !res.Queued || res.QueueID <= 0 {
 		t.Fatalf("unexpected running-session result: %+v", res)
 	}
-	items, err := q.ListQueueItems(ctx, ws.ID)
+	items, err := q.ListSessionSessionSessionQueueItems(ctx, ws.ID)
 	if err != nil {
-		t.Fatalf("ListQueueItems: %v", err)
+		t.Fatalf("ListSessionSessionSessionQueueItems: %v", err)
 	}
 	if len(items) != 1 || !strings.Contains(items[0].Content, "V3") {
 		t.Fatalf("queued notice missing V3: %+v", items)
@@ -119,11 +119,11 @@ func TestRefreshBotContext_WritesGeneratedConfigFiles(t *testing.T) {
 	ctx := context.Background()
 	q := setupDispatchDB(t)
 	dir := t.TempDir()
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "bot-config-files", Path: dir, Status: "created", OwnerType: "user", CliType: "claude",
+	ws, err := createTestSession(ctx, q, store.CreateSessionParams{
+		Title: "bot-config-files", Path: dir, Status: "created", OwnerType: "user", CliType: "claude",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	resolver := &stubBotContextResolver{
 		prompt: "## SOUL-core\n\nV1",

@@ -108,10 +108,7 @@ func (s *WorkspaceSession) getOrStartNiuniuAgentBackend(ctx context.Context, wor
 	// (niuniu-mcp) so the agent's own MCP client mounts the niuniu tools —
 	// the same generated config the claude engine consumes. Best-effort: a
 	// failed projection logs and the session proceeds standalone.
-	projectID, perr := s.q.GetProjectIDForWorkspace(ctx, s.workspaceID)
-	if perr != nil {
-		slog.Warn("niuniu-agent: resolve project for projection failed", "workspaceID", s.workspaceID, "err", perr)
-	}
+	projectID := sessionProjectID(ctx, s.q, s.workspaceID)
 	if err := projectNiuniuAgentFiles(workDir, s.mcpToken(), s.mcpWriter, projectID, s.workspaceID,
 		filepath.Join(workDir, ".team", "inboxes")); err != nil {
 		slog.Warn("niuniu-agent: capability projection failed (continuing standalone)", "workspaceID", s.workspaceID, "err", err)

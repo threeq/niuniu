@@ -33,12 +33,12 @@ func TestMaybeMarkRateLimitedProvider_MarksAndRestartsOnFallback(t *testing.T) {
 	}
 	// Bind the workspace (newDispatchTestSession already created one) to the
 	// bound provider.
-	ws, err := q.GetWorkspace(ctx, s.workspaceID)
+	ws, err := q.GetSession(ctx, s.workspaceID)
 	if err != nil {
-		t.Fatalf("GetWorkspace: %v", err)
+		t.Fatalf("GetSession: %v", err)
 	}
-	if err := q.SetWorkspaceEnvProvider(ctx, store.SetWorkspaceEnvProviderParams{ID: ws.ID, EnvProviderID: sql.NullInt64{Int64: bound.ID, Valid: true}}); err != nil {
-		t.Fatalf("SetWorkspaceEnvProvider: %v", err)
+	if err := q.SetSessionEnvProvider(ctx, store.SetSessionEnvProviderParams{ID: ws.ID, EnvProviderID: sql.NullInt64{Int64: bound.ID, Valid: true}}); err != nil {
+		t.Fatalf("SetSessionEnvProvider: %v", err)
 	}
 	s.activeProviderID = bound.ID // session was spawned with the bound provider
 
@@ -89,8 +89,8 @@ func TestMaybeMarkRateLimitedProvider_NoGroupMarksButNoKill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateEnvProvider: %v", err)
 	}
-	ws, _ := q.GetWorkspace(ctx, s.workspaceID)
-	_ = q.SetWorkspaceEnvProvider(ctx, store.SetWorkspaceEnvProviderParams{ID: ws.ID, EnvProviderID: sql.NullInt64{Int64: bound.ID, Valid: true}})
+	ws, _ := q.GetSession(ctx, s.workspaceID)
+	_ = q.SetSessionEnvProvider(ctx, store.SetSessionEnvProviderParams{ID: ws.ID, EnvProviderID: sql.NullInt64{Int64: bound.ID, Valid: true}})
 	s.activeProviderID = bound.ID
 
 	s.maybeMarkRateLimitedProvider(ctx,
@@ -149,8 +149,8 @@ func TestMaybeMarkRateLimitedProvider_StaleLineFromOldProcessIsIgnored(t *testin
 		Name: "volcengine-ark", Platform: "volcengine-ark", BaseUrls: `{"anthropic":"x"}`,
 		ApiKey: "${ACCOUNT:huoshan}", Model: "deepseek-v4-flash", GroupName: "group1", Enabled: 1, OwnerType: "user", OwnerID: 0,
 	})
-	ws, _ := q.GetWorkspace(ctx, s.workspaceID)
-	_ = q.SetWorkspaceEnvProvider(ctx, store.SetWorkspaceEnvProviderParams{ID: ws.ID, EnvProviderID: sql.NullInt64{Int64: bailian.ID, Valid: true}})
+	ws, _ := q.GetSession(ctx, s.workspaceID)
+	_ = q.SetSessionEnvProvider(ctx, store.SetSessionEnvProviderParams{ID: ws.ID, EnvProviderID: sql.NullInt64{Int64: bailian.ID, Valid: true}})
 	// The session respawned with the FALLBACK provider (huoshan) — the old
 	// process (bailian) is still draining its buffered 429 lines.
 	s.activeProviderID = huoshan.ID

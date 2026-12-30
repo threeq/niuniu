@@ -81,7 +81,7 @@ func newBotGroupMCPEnv(t *testing.T) *botGroupMCPEnv {
 	foreign := service.OwnerRef{Type: "user", ID: 2}
 	authz := service.NewAuthz(q, db)
 	dataDir := t.TempDir()
-	wsSvc := service.NewWorkspaceService(q, db, &config.WorkspaceConfig{
+	wsSvc := service.NewSessionService(q, db, &config.WorkspaceConfig{
 		BaseDir: filepath.Join(dataDir, "workspaces"),
 	}, dataDir, nil, authz)
 	botSvc := service.NewBotService(q, db, authz)
@@ -104,7 +104,7 @@ func newBotGroupMCPEnv(t *testing.T) *botGroupMCPEnv {
 	foreignBot, err := botSvc.CreateBot(ctx, service.CreateBotInput{Owner: foreign, Name: "api-foreign"})
 	require.NoError(t, err)
 	for _, b := range []store.Bot{botA, botB, botC, outsider, foreignBot} {
-		require.True(t, b.MainWorkspaceID.Valid)
+		require.True(t, b.MainSessionID.Valid)
 	}
 
 	group, err := groupSvc.CreateBotGroup(ctx, service.CreateBotGroupInput{
@@ -128,21 +128,21 @@ func newBotGroupMCPEnv(t *testing.T) *botGroupMCPEnv {
 	r := gin.New()
 	mcpGroup := r.Group("/mcp")
 	mcpGroup.Use(api.MCPTokenAuth(service.NewMCPSessionService(q), q))
-	mcpGroup.GET("/workspaces/:id/bot/groups", handler.MCPBotGroupList)
-	mcpGroup.GET("/workspaces/:id/bot/groups/:groupId/members", handler.MCPBotGroupMembers)
-	mcpGroup.GET("/workspaces/:id/bot/groups/:groupId/messages", handler.MCPBotGroupMessages)
-	mcpGroup.POST("/workspaces/:id/bot/groups/:groupId/messages", handler.MCPBotGroupSend)
-	mcpGroup.POST("/workspaces/:id/bot/groups/:groupId/messages/:messageId/retry", handler.MCPBotGroupRetryDelivery)
+	mcpGroup.GET("/sessions/:id/bot/groups", handler.MCPBotGroupList)
+	mcpGroup.GET("/sessions/:id/bot/groups/:groupId/members", handler.MCPBotGroupMembers)
+	mcpGroup.GET("/sessions/:id/bot/groups/:groupId/messages", handler.MCPBotGroupMessages)
+	mcpGroup.POST("/sessions/:id/bot/groups/:groupId/messages", handler.MCPBotGroupSend)
+	mcpGroup.POST("/sessions/:id/bot/groups/:groupId/messages/:messageId/retry", handler.MCPBotGroupRetryDelivery)
 
 	return &botGroupMCPEnv{
 		engine: r, db: db, q: q, botSvc: botSvc, groupSvc: groupSvc, deliverer: deliverer,
 		owner: owner, foreign: foreign, botA: botA, botB: botB, botC: botC,
 		outsider: outsider, foreignBot: foreignBot, group: group, foreignGroup: foreignGroup,
-		tokenA:       mintMCPToken(t, db, botA.MainWorkspaceID.Int64),
-		tokenB:       mintMCPToken(t, db, botB.MainWorkspaceID.Int64),
-		tokenC:       mintMCPToken(t, db, botC.MainWorkspaceID.Int64),
-		tokenOut:     mintMCPToken(t, db, outsider.MainWorkspaceID.Int64),
-		tokenForeign: mintMCPToken(t, db, foreignBot.MainWorkspaceID.Int64),
+		tokenA:       mintMCPToken(t, db, botA.MainSessionID.Int64),
+		tokenB:       mintMCPToken(t, db, botB.MainSessionID.Int64),
+		tokenC:       mintMCPToken(t, db, botC.MainSessionID.Int64),
+		tokenOut:     mintMCPToken(t, db, outsider.MainSessionID.Int64),
+		tokenForeign: mintMCPToken(t, db, foreignBot.MainSessionID.Int64),
 	}
 }
 
@@ -158,8 +158,8 @@ func groupMCPReq(t *testing.T, h http.Handler, method, path, token, body string)
 
 func TestBotGroupMCP_DiscoverySendReadAndIsolation(t *testing.T) {
 	e := newBotGroupMCPEnv(t)
-	wsA := itoa(e.botA.MainWorkspaceID.Int64)
-	base := "/mcp/workspaces/" + wsA + "/bot/groups"
+	wsA := itoa(e.botA.MainSessionID.Int64)
+	base := "/mcp/sessions/" + wsA + "/bot/groups"
 
 	// Discovery: Bot A sees only its group.
 	w := groupMCPReq(t, e.engine, http.MethodGet, base, e.tokenA, "")
@@ -219,11 +219,11 @@ func TestBotGroupMCP_DiscoverySendReadAndIsolation(t *testing.T) {
 	assert.Equal(t, []int64{e.botB.ID, e.botC.ID}, sent.ToBotIDs)
 	require.Len(t, sent.Deliveries, 2)
 	assert.Equal(t, service.BotGroupDeliveryStatusDelivered, sent.Deliveries[0].Status)
-	assert.Equal(t, e.botB.MainWorkspaceID.Int64, sent.Deliveries[0].WorkspaceID)
+	assert.Equal(t, e.botB.MainSessionID.Int64, sent.Deliveries[0].WorkspaceID)
 	assert.Equal(t, service.BotGroupDeliveryStatusDelivered, sent.Deliveries[1].Status)
 	calls := e.deliverer.snapshot()
 	require.Len(t, calls, 2)
-	assert.Equal(t, e.botB.MainWorkspaceID.Int64, calls[0].WorkspaceID)
+	assert.Equal(t, e.botB.MainSessionID.Int64, calls[0].WorkspaceID)
 	assert.Contains(t, calls[0].Content, "api-group")
 	assert.Contains(t, calls[0].Content, "api-alpha")
 	assert.Contains(t, calls[0].Content, "please review")
@@ -231,7 +231,7 @@ func TestBotGroupMCP_DiscoverySendReadAndIsolation(t *testing.T) {
 
 	// Target workspace provenance carries no IM origin.
 	var sourceRef string
-	err := e.db.QueryRow(`SELECT source_ref FROM bot_workspace_provenance WHERE workspace_id = ?`, e.botB.MainWorkspaceID.Int64).Scan(&sourceRef)
+	err := e.db.QueryRow(`SELECT source_ref FROM bot_workspace_provenance WHERE session_id = ?`, e.botB.MainSessionID.Int64).Scan(&sourceRef)
 	if err == nil {
 		assert.False(t, strings.HasPrefix(sourceRef, "im:origin:"))
 	}
@@ -246,9 +246,9 @@ func TestBotGroupMCP_DiscoverySendReadAndIsolation(t *testing.T) {
 	assert.Len(t, e.deliverer.snapshot(), 2)
 
 	// Reply from B uses thread_id/reply_to.
-	wsB := itoa(e.botB.MainWorkspaceID.Int64)
+	wsB := itoa(e.botB.MainSessionID.Int64)
 	replyBody := `{"text":"ack","reply_to":` + itoa(sent.MessageID) + `}`
-	w = groupMCPReq(t, e.engine, http.MethodPost, "/mcp/workspaces/"+wsB+"/bot/groups/"+itoa(e.group.ID)+"/messages", e.tokenB, replyBody)
+	w = groupMCPReq(t, e.engine, http.MethodPost, "/mcp/sessions/"+wsB+"/bot/groups/"+itoa(e.group.ID)+"/messages", e.tokenB, replyBody)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var reply service.BotGroupSendResult
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &reply))
@@ -287,18 +287,18 @@ func TestBotGroupMCP_DiscoverySendReadAndIsolation(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 
 	// Non-member in same owner: denied reads and sends.
-	wsOut := itoa(e.outsider.MainWorkspaceID.Int64)
-	w = groupMCPReq(t, e.engine, http.MethodGet, "/mcp/workspaces/"+wsOut+"/bot/groups/"+itoa(e.group.ID)+"/members", e.tokenOut, "")
+	wsOut := itoa(e.outsider.MainSessionID.Int64)
+	w = groupMCPReq(t, e.engine, http.MethodGet, "/mcp/sessions/"+wsOut+"/bot/groups/"+itoa(e.group.ID)+"/members", e.tokenOut, "")
 	assert.Equal(t, http.StatusForbidden, w.Code)
 	assert.Equal(t, "BOT_GROUP_MEMBER_REQUIRED", decodeErrorCode(t, w))
-	w = groupMCPReq(t, e.engine, http.MethodGet, "/mcp/workspaces/"+wsOut+"/bot/groups/"+itoa(e.group.ID)+"/messages", e.tokenOut, "")
+	w = groupMCPReq(t, e.engine, http.MethodGet, "/mcp/sessions/"+wsOut+"/bot/groups/"+itoa(e.group.ID)+"/messages", e.tokenOut, "")
 	assert.Equal(t, http.StatusForbidden, w.Code)
-	w = groupMCPReq(t, e.engine, http.MethodPost, "/mcp/workspaces/"+wsOut+"/bot/groups/"+itoa(e.group.ID)+"/messages", e.tokenOut, `{"text":"intrude"}`)
+	w = groupMCPReq(t, e.engine, http.MethodPost, "/mcp/sessions/"+wsOut+"/bot/groups/"+itoa(e.group.ID)+"/messages", e.tokenOut, `{"text":"intrude"}`)
 	assert.Equal(t, http.StatusForbidden, w.Code)
 
 	// Cross-owner group concealed as 404.
-	wsF := itoa(e.foreignBot.MainWorkspaceID.Int64)
-	w = groupMCPReq(t, e.engine, http.MethodGet, "/mcp/workspaces/"+wsF+"/bot/groups", e.tokenForeign, "")
+	wsF := itoa(e.foreignBot.MainSessionID.Int64)
+	w = groupMCPReq(t, e.engine, http.MethodGet, "/mcp/sessions/"+wsF+"/bot/groups", e.tokenForeign, "")
 	require.Equal(t, http.StatusOK, w.Code)
 	var foreignGroups []service.BotGroupMembershipGroup
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &foreignGroups))
@@ -330,7 +330,7 @@ func TestBotGroupMCP_DiscoverySendReadAndIsolation(t *testing.T) {
 
 func TestBotGroupMCP_TargetUnavailableAndHopLimit(t *testing.T) {
 	e := newBotGroupMCPEnv(t)
-	base := "/mcp/workspaces/" + itoa(e.botA.MainWorkspaceID.Int64) + "/bot/groups/" + itoa(e.group.ID) + "/messages"
+	base := "/mcp/sessions/" + itoa(e.botA.MainSessionID.Int64) + "/bot/groups/" + itoa(e.group.ID) + "/messages"
 
 	// Paused target: 201 with skipped delivery, message retained.
 	paused := service.BotStatusPaused
@@ -353,7 +353,7 @@ func TestBotGroupMCP_TargetUnavailableAndHopLimit(t *testing.T) {
 	require.NoError(t, err)
 	_, err = e.groupSvc.AddBotGroupMember(context.Background(), e.owner, hopGroup.ID, service.AddBotGroupMemberInput{BotID: e.botA.ID})
 	require.NoError(t, err)
-	hopBase := "/mcp/workspaces/" + itoa(e.botA.MainWorkspaceID.Int64) + "/bot/groups/" + itoa(hopGroup.ID) + "/messages"
+	hopBase := "/mcp/sessions/" + itoa(e.botA.MainSessionID.Int64) + "/bot/groups/" + itoa(hopGroup.ID) + "/messages"
 	w = groupMCPReq(t, e.engine, http.MethodPost, hopBase, e.tokenA, `{"text":"root"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var root service.BotGroupSendResult

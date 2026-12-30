@@ -25,7 +25,7 @@ func TestBotTaskManager_AutoStartQueuedBotTaskAndBackflowOutcome(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, service.BotTaskStatusQueued, task.Status)
-	require.True(t, task.WorkspaceID.Valid)
+	require.True(t, task.ID != 0)
 
 	started, err := e.svc.AutoStartQueuedAgentTasks(e.ctx)
 	require.NoError(t, err)
@@ -42,7 +42,7 @@ func TestBotTaskManager_AutoStartQueuedBotTaskAndBackflowOutcome(t *testing.T) {
 
 	// Agent completion finishes the task + active run and records usage.
 	e.svc.HandleTaskAgentOutcome(e.ctx, event.OutputEvent{
-		Type: event.EventAgentDone, WorkspaceId: task.WorkspaceID.Int64,
+		Type: event.EventAgentDone, WorkspaceId: task.ID,
 		Content: "任务完成，结果如下", CostUsd: 0.25, InputTokens: 100, OutputTokens: 50,
 	})
 	done, err := e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, task.ID)
@@ -80,7 +80,7 @@ func TestBotTaskManager_FailedOutcomeAndManualTaskNotAutoStarted(t *testing.T) {
 	_, run, err := e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, manual.ID)
 	require.NoError(t, err)
 	e.svc.HandleTaskAgentOutcome(e.ctx, event.OutputEvent{
-		Type: event.EventAgentFailed, WorkspaceId: manual.WorkspaceID.Int64, Content: "boom",
+		Type: event.EventAgentFailed, WorkspaceId: manual.ID, Content: "boom",
 	})
 	failed, err := e.svc.GetBotTask(e.ctx, e.owner1, bot.ID, manual.ID)
 	require.NoError(t, err)
@@ -107,17 +107,17 @@ func TestBotService_DeleteBotCleansUpTaskWorkspacesAndTasks(t *testing.T) {
 		TaskType: service.BotTaskTypeAgent, Title: "任务1",
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
+	require.True(t, task.ID != 0)
 	_, _, err = e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, task.ID)
 	require.NoError(t, err)
-	mainWSID := bot.MainWorkspaceID.Int64
+	mainWSID := bot.MainSessionID.Int64
 
 	// Deleting the Bot removes its task rows, task workspaces and main workspace.
 	require.NoError(t, e.svc.DeleteBot(e.ctx, e.owner1, bot.ID))
-	_, err = e.q.GetWorkspace(e.ctx, task.WorkspaceID.Int64)
+	_, err = e.q.GetSession(e.ctx, task.ID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
-	_, err = e.q.GetWorkspace(e.ctx, mainWSID)
+	_, err = e.q.GetSession(e.ctx, mainWSID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
-	_, err = e.q.GetBotTask(e.ctx, task.ID)
+	_, err = e.q.GetSession(e.ctx, task.ID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 }

@@ -185,11 +185,11 @@ func TestBotGroupOwnerSend_ResetsBotRoundLimit(t *testing.T) {
 	group := e.newCommGroup(t, svc, e.owner1, "round-owner", `{"max_bot_messages_per_round":1,"sender_target_cooldown_seconds":0}`)
 	addCommMember(t, e, svc, e.owner1, group.ID, botA.ID)
 
-	_, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "bot first",
 	})
 	require.NoError(t, err)
-	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "bot second",
 	})
 	assert.ErrorIs(t, err, service.ErrBotGroupRoundLimit)
@@ -199,7 +199,7 @@ func TestBotGroupOwnerSend_ResetsBotRoundLimit(t *testing.T) {
 		GroupID: group.ID, Content: "Owner 继续",
 	})
 	require.NoError(t, err)
-	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "bot after owner",
 	})
 	require.NoError(t, err)

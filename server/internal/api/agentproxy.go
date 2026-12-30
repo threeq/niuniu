@@ -22,13 +22,13 @@ import (
 
 type AgentProxyHandler struct {
 	proxy        *agentproxy.AgentProxy
-	workspaceSvc *service.WorkspaceService
+	sessionSvc *service.SessionService
 	Authz        *service.Authz
 	BotSvc       *service.BotService
 }
 
-func NewAgentProxyHandler(proxy *agentproxy.AgentProxy, workspaceSvc *service.WorkspaceService) *AgentProxyHandler {
-	return &AgentProxyHandler{proxy: proxy, workspaceSvc: workspaceSvc}
+func NewAgentProxyHandler(proxy *agentproxy.AgentProxy, sessionSvc *service.SessionService) *AgentProxyHandler {
+	return &AgentProxyHandler{proxy: proxy, sessionSvc: sessionSvc}
 }
 
 // GET /workspaces/:id/messages?limit=500&before=<msgId>&after=<msgId>
@@ -64,8 +64,8 @@ func (h *AgentProxyHandler) ListMessages(c *gin.Context) {
 	afterID := c.Query("after")
 	beforeID := c.Query("before")
 	if afterID != "" {
-		result, err := h.proxy.Q().ListAgentMessagesAfter(ctx, store.ListAgentMessagesAfterParams{
-			WorkspaceID: workspaceID,
+		result, err := h.proxy.Q().ListSessionMessagesAfter(ctx, store.ListSessionMessagesAfterParams{
+			SessionID: workspaceID,
 			ID:          afterID,
 			ID_2:        afterID,
 			ID_3:        afterID,
@@ -83,8 +83,8 @@ func (h *AgentProxyHandler) ListMessages(c *gin.Context) {
 			messages = append(messages, toAgentMessageResponse(m))
 		}
 	} else if beforeID != "" {
-		result, err := h.proxy.Q().ListAgentMessagesBefore(ctx, store.ListAgentMessagesBeforeParams{
-			WorkspaceID: workspaceID,
+		result, err := h.proxy.Q().ListSessionMessagesBefore(ctx, store.ListSessionMessagesBeforeParams{
+			SessionID: workspaceID,
 			ID:          beforeID,
 			ID_2:        beforeID,
 			ID_3:        beforeID,
@@ -103,8 +103,8 @@ func (h *AgentProxyHandler) ListMessages(c *gin.Context) {
 		}
 	} else {
 		// Fetch the latest N messages (newest first internally, returned in ASC order)
-		result, err := h.proxy.Q().ListAgentMessagesLatest(ctx, store.ListAgentMessagesLatestParams{
-			WorkspaceID: workspaceID,
+		result, err := h.proxy.Q().ListSessionMessagesLatest(ctx, store.ListSessionMessagesLatestParams{
+			SessionID: workspaceID,
 			Limit:       limit + 1,
 		})
 		if err != nil {
@@ -147,10 +147,10 @@ type agentMessageResponse struct {
 	CreatedAt    int64   `json:"createdAt"`
 }
 
-func toAgentMessageResponse(m store.AgentMessage) agentMessageResponse {
+func toAgentMessageResponse(m store.SessionMessage) agentMessageResponse {
 	return agentMessageResponse{
 		ID:           m.ID,
-		WorkspaceID:  m.WorkspaceID,
+		WorkspaceID:  m.SessionID,
 		Role:         m.Role,
 		Content:      m.Content,
 		MessageID:    m.MessageID,
@@ -192,7 +192,7 @@ func (h *AgentProxyHandler) SendMessage(c *gin.Context) {
 		}
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -246,7 +246,7 @@ func (h *AgentProxyHandler) SendMessage(c *gin.Context) {
 	ctx := c.Request.Context()
 
 	// Get workspace path from DB
-	ws, err := h.proxy.Q().GetWorkspace(ctx, workspaceID)
+	ws, err := h.proxy.Q().GetSession(ctx, workspaceID)
 	if err != nil {
 		InternalError(c, fmt.Errorf("workspace not found: %w", err))
 		return
@@ -318,7 +318,7 @@ func (h *AgentProxyHandler) StopSession(c *gin.Context) {
 		return
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -349,7 +349,7 @@ func (h *AgentProxyHandler) ClearSession(c *gin.Context) {
 		return
 	}
 
-	if err := h.workspaceSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
+	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
 			RespondErrorWithDetails(c, http.StatusForbidden, "WORKSPACE_ARCHIVED", "归档工作空间不允许此操作", nil)
 			return
@@ -365,9 +365,9 @@ func (h *AgentProxyHandler) ClearSession(c *gin.Context) {
 		// No live session (e.g. after a server restart): the persisted session
 		// id must still be cleared so the next turn starts a fresh conversation
 		// instead of resuming the old one.
-		if err := h.proxy.Q().UpdateSessionColumns(c.Request.Context(), store.UpdateSessionColumnsParams{
-			SessionID:     sql.NullString{Valid: false},
-			SessionStatus: sql.NullString{String: "idle", Valid: true},
+		if err := h.proxy.Q().UpdateSessionAgentRuntime(c.Request.Context(), store.UpdateSessionAgentRuntimeParams{
+			AgentSessionID:     sql.NullString{Valid: false},
+			AgentRuntimeStatus: sql.NullString{String: "idle", Valid: true},
 			ID:            workspaceID,
 		}); err != nil {
 			InternalError(c, fmt.Errorf("failed to clear session: %w", err))
@@ -385,7 +385,7 @@ func (h *AgentProxyHandler) GetCosts(c *gin.Context) {
 		return
 	}
 
-	costs, err := h.proxy.Q().ListWorkspaceCosts(c.Request.Context(), workspaceID)
+	costs, err := h.proxy.Q().ListSessionCosts(c.Request.Context(), workspaceID)
 	if err != nil {
 		InternalError(c, err)
 		return
@@ -414,7 +414,7 @@ func (h *AgentProxyHandler) GetCosts(c *gin.Context) {
 			CostUsd:    c.CostUsd,
 			NumTurns:   c.NumTurns,
 			DurationMs: c.DurationMs,
-			SessionID:  c.SessionID.String,
+			SessionID:  c.AgentSessionID.String,
 			CreatedAt:  c.CreatedAt.UnixMilli(),
 		}
 	}

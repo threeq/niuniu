@@ -63,14 +63,10 @@ func newOpenAPIDraftTestServer(t *testing.T) (*gin.Engine, *service.ExternalProv
 		t.Fatalf("create table: %v", err)
 	}
 
-	// Minimal tables the MCP-path scoping walks: workspace -> issue -> column ->
-	// project (falling back to bot_tasks.project_id), then
+	// Minimal tables the MCP-path scoping walks: session -> project, then
 	// project_external_sources.
 	for _, ddl := range []string{
-		`CREATE TABLE workspaces (id INTEGER PRIMARY KEY, issue_id INTEGER NOT NULL DEFAULT 0)`,
-		`CREATE TABLE issues (id INTEGER PRIMARY KEY, column_id INTEGER NOT NULL DEFAULT 0)`,
-		`CREATE TABLE columns (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL DEFAULT 0)`,
-		`CREATE TABLE bot_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id INTEGER, project_id INTEGER)`,
+		`CREATE TABLE sessions (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE project_external_sources (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			project_id INTEGER NOT NULL,
@@ -263,12 +259,9 @@ func TestProxyOpenAPIDraft_MCPPathScopedToProject(t *testing.T) {
 		}
 	}
 
-	// Workspace 7 -> issue 1 -> column 2 -> project 5; only "bound" is a source
-	// of project 5.
+	// Session 7 -> project 5; only "bound" is a source of project 5.
 	for _, stmt := range []string{
-		`INSERT INTO workspaces (id, issue_id) VALUES (7, 1)`,
-		`INSERT INTO issues (id, column_id) VALUES (1, 2)`,
-		`INSERT INTO columns (id, project_id) VALUES (2, 5)`,
+		`INSERT INTO sessions (id, project_id) VALUES (7, 5)`,
 		`INSERT INTO project_external_sources (project_id, provider) VALUES (5, 'bound')`,
 	} {
 		if _, err := db.Exec(stmt); err != nil {

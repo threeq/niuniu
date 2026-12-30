@@ -357,7 +357,7 @@ func (m *SkillManager) List(ctx context.Context, workspaceID int64) []SkillInfo 
 		}
 	}
 	if workspaceID > 0 {
-		if ws, err := m.q.GetWorkspace(ctx, workspaceID); err == nil {
+		if ws, err := m.q.GetSession(ctx, workspaceID); err == nil {
 			wsDir := OwnerRef{Type: ws.OwnerType, ID: ws.OwnerID}.WorkspacePath(m.dataDir, ws.ID)
 			// Scan every agent's workspace skills dir so the per-agent toggle
 			// matrix reflects the full state (a workspace may hold skill dirs
@@ -648,7 +648,7 @@ func (m *SkillManager) workspaceDir(ctx context.Context, workspaceID int64) (str
 	if workspaceID <= 0 {
 		return "", fmt.Errorf("workspace_id is required for workspace-scope targets")
 	}
-	ws, err := m.q.GetWorkspace(ctx, workspaceID)
+	ws, err := m.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		return "", fmt.Errorf("load workspace: %w", err)
 	}
@@ -667,7 +667,7 @@ func (m *SkillManager) targetSkillsDir(ctx context.Context, t SkillTarget, works
 		}
 		agent := t.Agent
 		if agent == "" {
-			ws, werr := m.q.GetWorkspace(ctx, workspaceID)
+			ws, werr := m.q.GetSession(ctx, workspaceID)
 			if werr != nil {
 				return "", fmt.Errorf("load workspace: %w", werr)
 			}

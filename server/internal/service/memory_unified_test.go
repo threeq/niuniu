@@ -161,7 +161,7 @@ func TestUnifiedMemory_PromoteAndDemoteRules(t *testing.T) {
 		in.ProjectIDs = []int64{env.p1.ID}
 	})
 	pid := env.p1.ID
-	run, err := env.svc.CreateBotRun(env.ctx, service.CreateBotRunInput{
+	run, err := env.svc.CreateSessionRun(env.ctx, service.CreateBotRunInput{
 		Owner: env.owner1, BotID: bot.ID, ExplicitProjectID: &pid,
 	})
 	require.NoError(t, err)

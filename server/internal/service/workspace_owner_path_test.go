@@ -72,13 +72,13 @@ func TestWorkspaceCreatedUnderOwnerRoot(t *testing.T) {
 		t.Fatalf("create base dir: %v", err)
 	}
 
-	svc := NewWorkspaceService(q, nil, cfg, dataDir, nil, nil)
+	svc := NewSessionService(q, nil, cfg, dataDir, nil, nil)
 	proj, err := q.CreateProject(context.Background(), store.CreateProjectParams{Name: "owner-root", OwnerType: "org", OwnerID: orgID})
 	if err != nil {
 		t.Fatalf("create project: %v", err)
 	}
 
-	ws, err := svc.Create(context.Background(), CreateWorkspaceInput{
+	ws, err := svc.Create(context.Background(), CreateSessionInput{
 		ProjectID: &proj.ID,
 		Name:      "test-workspace",
 		OwnerType: "org",

@@ -28,15 +28,19 @@ func newTokenUsageTestHandler(t *testing.T) (*TokenUsageHandler, int64) {
 	if _, err := db.Exec(store.Schema); err != nil {
 		t.Fatalf("schema: %v", err)
 	}
+	if _, err := db.Exec(`INSERT INTO projects (id, name) VALUES (1, 'tu-project')`); err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
 	q := store.New(db)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "tu-ws", Path: "/tmp/tu-ws", Status: "created", OwnerType: "user", OwnerID: 1,
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Kind: "agent", ProjectID: sql.NullInt64{Int64: 1, Valid: true},
+		Title: "tu-ws", Path: "/tmp/tu-ws", Status: "queued", OwnerType: "user", OwnerID: 1,
 	})
 	if err != nil {
 		t.Fatalf("create ws: %v", err)
 	}
-	_ = q.UpsertWorkspaceTokenHourly(context.Background(), store.UpsertWorkspaceTokenHourlyParams{
-		WorkspaceID: ws.ID, BucketHour: time.Now().UTC().Truncate(time.Hour), InputTokens: 42,
+	_ = q.UpsertSessionSessionTokenHourly(context.Background(), store.UpsertSessionSessionTokenHourlyParams{
+		SessionID: ws.ID, BucketHour: time.Now().UTC().Truncate(time.Hour), InputTokens: 42,
 	})
 	return &TokenUsageHandler{Svc: service.NewTokenUsageService(q), DB: db}, ws.ID
 }
@@ -45,10 +49,10 @@ func TestWorkspaceUsageSuccess(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h, wsID := newTokenUsageTestHandler(t)
 	r := gin.New()
-	r.GET("/workspaces/:id/token-usage", h.WorkspaceUsage)
+	r.GET("/sessions/:id/token-usage", h.WorkspaceUsage)
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/workspaces/1/token-usage", nil)
+	req := httptest.NewRequest(http.MethodGet, "/sessions/1/token-usage", nil)
 	_ = wsID
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -69,12 +73,12 @@ func TestWorkspaceUsageInvalidRange(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h, _ := newTokenUsageTestHandler(t)
 	r := gin.New()
-	r.GET("/workspaces/:id/token-usage", h.WorkspaceUsage)
+	r.GET("/sessions/:id/token-usage", h.WorkspaceUsage)
 
 	rec := httptest.NewRecorder()
 	// from after to -> 400
 	req := httptest.NewRequest(http.MethodGet,
-		"/workspaces/1/token-usage?from=2026-06-02T00:00:00Z&to=2026-06-01T00:00:00Z", nil)
+		"/sessions/1/token-usage?from=2026-06-02T00:00:00Z&to=2026-06-01T00:00:00Z", nil)
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("want 400, got %d body=%s", rec.Code, rec.Body.String())

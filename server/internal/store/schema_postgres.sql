@@ -2772,3 +2772,20 @@ CREATE INDEX IF NOT EXISTS idx_session_events_bot_session_created ON session_eve
 CREATE UNIQUE INDEX IF NOT EXISTS idx_session_events_idempotency ON session_events(session_id, idempotency_key) WHERE idempotency_key <> '';
 CREATE INDEX IF NOT EXISTS idx_session_dependencies_bot ON session_dependencies(bot_id);
 CREATE INDEX IF NOT EXISTS idx_session_dependencies_depends_on ON session_dependencies(depends_on_session_id);
+
+CREATE TABLE IF NOT EXISTS session_checkpoints (
+    id            BIGSERIAL PRIMARY KEY,
+    session_id    BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+    repository_id BIGINT DEFAULT NULL REFERENCES repositories (id) ON DELETE SET NULL,
+    repo_name     TEXT NOT NULL DEFAULT '',
+    worktree_path TEXT NOT NULL DEFAULT '',
+    step          INTEGER NOT NULL,
+    kind          TEXT NOT NULL CHECK (kind IN ('advance','gate_pass','autohost_final','manual','epic_review_confirm')),
+    gate_status   TEXT NOT NULL DEFAULT '',
+    label         TEXT NOT NULL DEFAULT '',
+    git_ref       TEXT NOT NULL,
+    commit_hash   TEXT NOT NULL,
+    parent_hash   TEXT NOT NULL DEFAULT '',
+    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_session_checkpoints_session ON session_checkpoints(session_id, step);

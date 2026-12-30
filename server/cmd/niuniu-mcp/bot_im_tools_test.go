@@ -66,7 +66,7 @@ func TestBotIMTools_RegisteredAndForwarded(t *testing.T) {
 		t.Fatalf("unexpected error: %+v", res.Content)
 	}
 	got := last()
-	if got.Method != http.MethodPost || got.Path != "/mcp/workspaces/77/bot/im/messages" {
+	if got.Method != http.MethodPost || got.Path != "/mcp/sessions/77/bot/im/messages" {
 		t.Fatalf("forwarded to %s %s", got.Method, got.Path)
 	}
 	if !strings.Contains(got.Query, "source_type=user_message") || !strings.Contains(got.Query, "trigger_ref=ref-1") {
@@ -103,7 +103,7 @@ func TestBotIMTools_RegisteredAndForwarded(t *testing.T) {
 		t.Fatalf("list error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodGet || got.Path != "/mcp/workspaces/77/bot/im/bindings" {
+	if got.Method != http.MethodGet || got.Path != "/mcp/sessions/77/bot/im/bindings" {
 		t.Fatalf("list forwarded to %s %s", got.Method, got.Path)
 	}
 

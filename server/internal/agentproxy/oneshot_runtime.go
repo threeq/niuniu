@@ -139,7 +139,7 @@ func (s *WorkspaceSession) runOneShotTurn(ctx context.Context, workDir, content,
 	defer closeStdinOnce()
 
 	pid := int64(cmd.Process.Pid)
-	_ = s.q.UpdateAgentStatus(ctx, store.UpdateAgentStatusParams{
+	_ = s.q.UpdateSessionAgentStatus(ctx, store.UpdateSessionAgentStatusParams{
 		AgentPid:    sql.NullInt64{Int64: pid, Valid: true},
 		AgentStatus: sql.NullString{String: "running", Valid: true},
 		ID:          s.workspaceID,
@@ -264,7 +264,7 @@ func (s *WorkspaceSession) runOneShotTurn(ctx context.Context, workDir, content,
 	s.procMu.Lock()
 	s.alive = false
 	s.procMu.Unlock()
-	_ = s.q.UpdateAgentStatus(ctx, store.UpdateAgentStatusParams{
+	_ = s.q.UpdateSessionAgentStatus(ctx, store.UpdateSessionAgentStatusParams{
 		AgentPid:    sql.NullInt64{Valid: false},
 		AgentStatus: sql.NullString{String: "idle", Valid: true},
 		ID:          s.workspaceID,

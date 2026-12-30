@@ -183,7 +183,7 @@ func TestBotAutomationApproval_CancelTerminatesAndAudits(t *testing.T) {
 	require.Equal(t, service.BotAutomationRunWaitingHuman, res.Run.Status)
 	require.Equal(t, int64(e.p1.ID), res.Run.ProjectID.Int64, "sanity: run project resolved")
 
-	require.NoError(t, d.ask.CancelByWorkspace(e.ctx, bot.MainWorkspaceID.Int64, "workspace_archived"))
+	require.NoError(t, d.ask.CancelByWorkspace(e.ctx, bot.MainSessionID.Int64, "workspace_archived"))
 
 	runs, err := e.autos.ListRuns(e.ctx, e.owner1, bot.ID, auto.ID, service.BotAutomationRunListFilter{})
 	require.NoError(t, err)

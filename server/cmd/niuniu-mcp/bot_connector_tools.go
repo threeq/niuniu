@@ -13,7 +13,7 @@ import (
 )
 
 func registerBotConnectorTools(s *server.MCPServer, api *apiClient, wsid string) {
-	base := "/mcp/workspaces/" + wsid + "/bot/connectors"
+	base := "/mcp/sessions/" + wsid + "/bot/connectors"
 
 	s.AddTool(
 		mcp.NewTool("bot_connector_list",
@@ -216,7 +216,7 @@ func registerBotConnectorTools(s *server.MCPServer, api *apiClient, wsid string)
 			if v, ok := args["idempotency_key"].(string); ok && v != "" {
 				payload["idempotency_key"] = v
 			}
-			path := withMCPControlQuery("/mcp/workspaces/"+wsid+"/bot/connectors/call", args)
+			path := withMCPControlQuery("/mcp/sessions/"+wsid+"/bot/connectors/call", args)
 			data, err := api.post(path, payload)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil

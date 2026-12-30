@@ -1030,7 +1030,7 @@ func (s *UnifiedMemoryService) resolveNativeDir(ctx context.Context, owner Owner
 	if workspaceID == nil || *workspaceID <= 0 {
 		return "", nil
 	}
-	ws, err := s.q.GetWorkspace(ctx, *workspaceID)
+	ws, err := s.q.GetSession(ctx, *workspaceID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrBotMemoryInvalidScopeID
 	}

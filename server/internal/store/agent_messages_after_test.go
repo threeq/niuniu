@@ -10,10 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// ListAgentMessagesAfter is the cheap incremental cursor used by the mobile
+// ListSessionMessagesAfter is the cheap incremental cursor used by the mobile
 // useWorkspaceSSE poll loop: a 2 s tick now passes ?after=<lastSeenId>
 // instead of re-shipping the whole history. The query mirrors
-// ListAgentMessagesBefore (same composite (created_at, id) tiebreaker)
+// ListSessionMessagesBefore (same composite (created_at, id) tiebreaker)
 // but in the opposite direction and with ASC ordering at the source so
 // no outer SELECT wrapper is needed.
 //
@@ -62,8 +62,8 @@ func TestListAgentMessagesAfter(t *testing.T) {
 	}
 
 	// (1) After msg-3 returns msg-4 (equal ts, id > 'msg-3') and msg-5.
-	got, err := q.ListAgentMessagesAfter(ctx, store.ListAgentMessagesAfterParams{
-		WorkspaceID: wsID,
+	got, err := q.ListSessionMessagesAfter(ctx, store.ListSessionMessagesAfterParams{
+		SessionID: wsID,
 		ID:          "msg-3",
 		ID_2:        "msg-3",
 		ID_3:        "msg-3",
@@ -75,8 +75,8 @@ func TestListAgentMessagesAfter(t *testing.T) {
 	assert.Equal(t, "msg-5", got[1].ID)
 
 	// (2) After msg-5 returns nothing.
-	got, err = q.ListAgentMessagesAfter(ctx, store.ListAgentMessagesAfterParams{
-		WorkspaceID: wsID,
+	got, err = q.ListSessionMessagesAfter(ctx, store.ListSessionMessagesAfterParams{
+		SessionID: wsID,
 		ID:          "msg-5",
 		ID_2:        "msg-5",
 		ID_3:        "msg-5",
@@ -86,8 +86,8 @@ func TestListAgentMessagesAfter(t *testing.T) {
 	assert.Empty(t, got)
 
 	// (3) After msg-1 returns the rest in ASC order.
-	got, err = q.ListAgentMessagesAfter(ctx, store.ListAgentMessagesAfterParams{
-		WorkspaceID: wsID,
+	got, err = q.ListSessionMessagesAfter(ctx, store.ListSessionMessagesAfterParams{
+		SessionID: wsID,
 		ID:          "msg-1",
 		ID_2:        "msg-1",
 		ID_3:        "msg-1",
@@ -100,8 +100,8 @@ func TestListAgentMessagesAfter(t *testing.T) {
 	}
 
 	// (4) Limit caps the result.
-	got, err = q.ListAgentMessagesAfter(ctx, store.ListAgentMessagesAfterParams{
-		WorkspaceID: wsID,
+	got, err = q.ListSessionMessagesAfter(ctx, store.ListSessionMessagesAfterParams{
+		SessionID: wsID,
 		ID:          "msg-1",
 		ID_2:        "msg-1",
 		ID_3:        "msg-1",

@@ -30,10 +30,10 @@ func NewOneShotBotAssetModelRunner(q *store.Queries) *OneShotBotAssetModelRunner
 }
 
 func (r *OneShotBotAssetModelRunner) workspaceEnv(ctx context.Context, bot store.Bot) []string {
-	if r.Q == nil || !bot.MainWorkspaceID.Valid || bot.MainWorkspaceID.Int64 <= 0 {
+	if r.Q == nil || !bot.MainSessionID.Valid || bot.MainSessionID.Int64 <= 0 {
 		return nil
 	}
-	rows, err := sceneenv.Resolve(ctx, r.Q, bot.MainWorkspaceID.Int64)
+	rows, err := sceneenv.Resolve(ctx, r.Q, bot.MainSessionID.Int64)
 	if err != nil {
 		return nil
 	}

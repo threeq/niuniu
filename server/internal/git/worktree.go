@@ -204,7 +204,7 @@ func MergeFastForwardOnly(worktreePath, branchName string) error {
 // that worktree (staged or unstaged) — a caller about to move the branch ref
 // must refresh the worktree in place or refuse.
 func CheckedOutWorktree(repoPath, branch string) (path string, dirty, ok bool, err error) {
-	worktrees, err := ListWorktrees(repoPath)
+	worktrees, err := ListSessionSessionWorktrees(repoPath)
 	if err != nil {
 		return "", false, false, err
 	}
@@ -225,8 +225,8 @@ type WorktreeInfo struct {
 	HasChanges bool   `json:"has_changes"`
 }
 
-// ListWorktrees lists all worktrees for a repository.
-func ListWorktrees(repoPath string) ([]WorktreeInfo, error) {
+// ListSessionSessionWorktrees lists all worktrees for a repository.
+func ListSessionSessionWorktrees(repoPath string) ([]WorktreeInfo, error) {
 	cmd := exec.Command("git", "-C", repoPath, "worktree", "list", "--porcelain")
 	out, err := cmd.Output()
 	if err != nil {

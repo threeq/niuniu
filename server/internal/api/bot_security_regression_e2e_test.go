@@ -211,7 +211,7 @@ func TestBotSecurityRegressionE2E(t *testing.T) {
 	w = botReq(t, h, http.MethodDelete, otherBase, "")
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	for _, path := range []string{
-		"/memories", "/tasks", "/runs", "/assets", "/audit-events", "/automations",
+		"/memories", "/sessions", "/runs", "/assets", "/audit-events", "/automations",
 		"/bindings", "/connectors", "/skills", "/stats", "/evaluation", "/security-audit", "/safety",
 	} {
 		w = botReq(t, h, http.MethodGet, otherBase+path, "")
@@ -219,7 +219,7 @@ func TestBotSecurityRegressionE2E(t *testing.T) {
 	}
 	w = botReq(t, h, http.MethodPost, otherBase+"/memories", `{"scope":"bot","content":"cross write"}`)
 	assert.Equal(t, http.StatusNotFound, w.Code)
-	w = botReq(t, h, http.MethodPost, otherBase+"/tasks", `{"task_type":"agent","title":"cross"}`)
+	w = botReq(t, h, http.MethodPost, otherBase+"/sessions", `{"task_type":"agent","title":"cross"}`)
 	assert.Equal(t, http.StatusNotFound, w.Code)
 
 	// Cross-owner project association and channel binding are rejected.
@@ -233,7 +233,7 @@ func TestBotSecurityRegressionE2E(t *testing.T) {
 
 	// 7. Process a normal task so all audit categories are represented, then
 	//    verify the security audit view and secret-free audit trail.
-	w = botReq(t, h, http.MethodPost, base+"/tasks",
+	w = botReq(t, h, http.MethodPost, base+"/sessions",
 		`{"task_type":"agent","title":"安全检查任务","source":"user"}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 

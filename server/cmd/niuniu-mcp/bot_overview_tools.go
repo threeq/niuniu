@@ -22,7 +22,7 @@ func registerBotOverviewTools(s *server.MCPServer, api *apiClient, wsid string) 
 				"it replaces many separate project/issue/task/run queries."),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			data, err := api.get("/mcp/workspaces/" + wsid + "/bot/overview")
+			data, err := api.get("/mcp/sessions/" + wsid + "/bot/overview")
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}
@@ -57,7 +57,7 @@ func registerBotOverviewTools(s *server.MCPServer, api *apiClient, wsid string) 
 			if v, ok := args["recent_limit"].(float64); ok && v > 0 {
 				q.Set("recent_limit", strconv.FormatInt(int64(v), 10))
 			}
-			data, err := api.get("/mcp/workspaces/" + wsid + "/bot/project-progress?" + q.Encode())
+			data, err := api.get("/mcp/sessions/" + wsid + "/bot/project-progress?" + q.Encode())
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}

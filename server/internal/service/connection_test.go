@@ -300,10 +300,8 @@ func TestConnectionFlow_HTTPProbeEndToEnd(t *testing.T) {
 		id, _ := res.LastInsertId()
 		return id
 	}
-	columnID := mustExec(`INSERT INTO columns (project_id, name) VALUES (?, 'todo')`, project.ID)
-	issueID := mustExec(`INSERT INTO issues (column_id, title) VALUES (?, 'conn')`, columnID)
-	wsID := mustExec(`INSERT INTO workspaces (issue_id, path, owner_type, owner_id, created_by)
-		VALUES (?, '/tmp/conn-ws', 'user', ?, ?)`, issueID, env.UserA, env.UserA)
+	wsID := mustExec(`INSERT INTO sessions (project_id, path, owner_type, owner_id, title, status, created_by)
+		VALUES (?, '/tmp/conn-ws', 'user', ?, 'conn', 'queued', ?)`, project.ID, env.UserA, env.UserA)
 
 	contract := &service.ProviderContract{
 		SchemaVersion: service.ContractSchemaVersion,

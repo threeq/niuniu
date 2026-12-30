@@ -41,7 +41,7 @@ func TestBotGroupRetry_DeliveryFailureVisibleAndRetrySucceeds(t *testing.T) {
 
 	secretBody := "RETRY_SECRET_BODY_98765"
 	deliverer.err = errors.New("deliver boom")
-	failed, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	failed, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: secretBody, ToBotID: &botB.ID,
 	})
 	require.NoError(t, err)
@@ -121,7 +121,7 @@ func TestBotGroupRetry_OnlyRetriesFailedTargets(t *testing.T) {
 
 	// Both targets fail on the initial send.
 	deliverer.err = errors.New("boom")
-	sent, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	sent, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "please both handle", ToBotIDs: []int64{botB.ID, botC.ID},
 	})
 	require.NoError(t, err)
@@ -199,7 +199,7 @@ func TestBotGroupRetry_TargetStateAndPermissionValidation(t *testing.T) {
 	paused := service.BotStatusPaused
 	_, err := e.svc.UpdateBot(e.ctx, e.owner1, botC.ID, service.UpdateBotInput{Status: &paused})
 	require.NoError(t, err)
-	sentPaused, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	sentPaused, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "paused msg", ToBotID: &botC.ID,
 	})
 	require.NoError(t, err)
@@ -229,7 +229,7 @@ func TestBotGroupRetry_TargetStateAndPermissionValidation(t *testing.T) {
 
 	// Failed delivery then target archived -> explicit archived error.
 	deliverer.err = errors.New("boom")
-	sentFailed, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	sentFailed, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "archived later", ToBotID: &botB.ID,
 	})
 	require.NoError(t, err)
@@ -264,7 +264,7 @@ func TestBotGroupRetry_TargetStateAndPermissionValidation(t *testing.T) {
 	assert.ErrorIs(t, err, service.ErrBotGroupNotFound)
 
 	// Broadcast message has no deliveries to retry.
-	broadcast, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	broadcast, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "broadcast only",
 	})
 	require.NoError(t, err)
@@ -293,7 +293,7 @@ func TestBotGroupRetry_RetryLimitAndAudit(t *testing.T) {
 	addCommMember(t, e, svc, e.owner1, group.ID, botB.ID)
 
 	deliverer.err = errors.New("always fail")
-	sent, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	sent, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "will keep failing", ToBotID: &botB.ID,
 	})
 	require.NoError(t, err)
@@ -353,24 +353,24 @@ func TestBotGroupRetry_WorkspaceScopedMemberCheck(t *testing.T) {
 	addCommMember(t, e, svc, e.owner1, group.ID, botB.ID)
 
 	deliverer.err = errors.New("boom")
-	sent, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	sent, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "workspace retry", ToBotID: &botB.ID,
 	})
 	require.NoError(t, err)
 
 	deliverer.err = nil
-	_, actor, res, err := svc.RetryBotGroupDeliveryForWorkspace(e.ctx, botA.MainWorkspaceID.Int64, group.ID, sent.MessageID, nil)
+	_, actor, res, err := svc.RetryBotGroupDeliveryForWorkspace(e.ctx, botA.MainSessionID.Int64, group.ID, sent.MessageID, nil)
 	require.NoError(t, err)
 	assert.Equal(t, botA.ID, actor.ID)
 	require.Len(t, res.Retried, 1)
 	assert.Equal(t, service.BotGroupDeliveryStatusDelivered, res.Retried[0].Status)
 
 	// Non-member bot workspace is rejected and audited.
-	_, _, _, err = svc.RetryBotGroupDeliveryForWorkspace(e.ctx, outsider.MainWorkspaceID.Int64, group.ID, sent.MessageID, nil)
+	_, _, _, err = svc.RetryBotGroupDeliveryForWorkspace(e.ctx, outsider.MainSessionID.Int64, group.ID, sent.MessageID, nil)
 	assert.ErrorIs(t, err, service.ErrBotGroupSenderNotMember)
 
 	// Cross-owner bot workspace is concealed as not found.
-	_, _, _, err = svc.RetryBotGroupDeliveryForWorkspace(e.ctx, foreign.MainWorkspaceID.Int64, group.ID, sent.MessageID, nil)
+	_, _, _, err = svc.RetryBotGroupDeliveryForWorkspace(e.ctx, foreign.MainSessionID.Int64, group.ID, sent.MessageID, nil)
 	assert.ErrorIs(t, err, service.ErrBotGroupNotFound)
 
 	// Audit uses the calling Bot as actor.

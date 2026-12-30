@@ -15,10 +15,10 @@ func TestConvertEnvVarsToSliceFromStore(t *testing.T) {
 		{Key: "KEY2", Value: "value2"},
 	}
 
-	// Convert to store.WorkspaceEnv format
-	storeEnvs := make([]store.WorkspaceEnv, len(envVars))
+	// Convert to store.SessionEnv format
+	storeEnvs := make([]store.SessionEnv, len(envVars))
 	for i, e := range envVars {
-		storeEnvs[i] = store.WorkspaceEnv{Key: e.Key, Value: e.Value}
+		storeEnvs[i] = store.SessionEnv{Key: e.Key, Value: e.Value}
 	}
 
 	result := convertEnvVarsToSliceFromStore(storeEnvs)

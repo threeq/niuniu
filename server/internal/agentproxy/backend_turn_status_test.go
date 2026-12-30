@@ -18,15 +18,15 @@ func TestBackendTurn_StatusFlipsRunningToIdle(t *testing.T) {
 	q := setupDispatchDB(t)
 	ctx := context.Background()
 
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name:      "backend-status-test",
+	ws, err := createTestSession(ctx, q, store.CreateSessionParams{
+		Title:      "backend-status-test",
 		Path:      t.TempDir(),
 		Status:    "running",
 		OwnerType: "user",
 		OwnerID:   42,
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	hub := NewSessionHub()
@@ -41,9 +41,9 @@ func TestBackendTurn_StatusFlipsRunningToIdle(t *testing.T) {
 	// Turn entry: badge must be running (this is what makes the × stop button
 	// render in chat-input).
 	s.markAgentRunning(ctx)
-	got, err := q.GetWorkspace(ctx, ws.ID)
+	got, err := q.GetSession(ctx, ws.ID)
 	if err != nil {
-		t.Fatalf("GetWorkspace: %v", err)
+		t.Fatalf("GetSession: %v", err)
 	}
 	if got.AgentStatus.String != "running" {
 		t.Fatalf("agent_status at turn entry = %q, want running", got.AgentStatus.String)
@@ -52,9 +52,9 @@ func TestBackendTurn_StatusFlipsRunningToIdle(t *testing.T) {
 	// Turn end: signalGooseTurnDone (shared by goose/cursor/niuniu-agent) must
 	// flip the badge back to idle.
 	s.signalGooseTurnDone(ctx, "msg-1", false, "")
-	got, err = q.GetWorkspace(ctx, ws.ID)
+	got, err = q.GetSession(ctx, ws.ID)
 	if err != nil {
-		t.Fatalf("GetWorkspace: %v", err)
+		t.Fatalf("GetSession: %v", err)
 	}
 	if got.AgentStatus.String != "idle" {
 		t.Fatalf("agent_status after turn done = %q, want idle", got.AgentStatus.String)

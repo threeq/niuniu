@@ -215,17 +215,17 @@ func toFloat64(v any) (float64, bool) {
 // Run API. Workspace data wins when present because it is recorded
 // automatically at agent completion.
 func (s *BotAutomationService) usageForTask(ctx context.Context, taskID int64) (BotAutomationUsage, string, error) {
-	task, err := s.q.GetBotTask(ctx, taskID)
+	task, err := s.q.GetSession(ctx, taskID)
 	if err != nil {
 		return BotAutomationUsage{}, "", err
 	}
 	var wsUsage BotAutomationUsage
-	if task.WorkspaceID.Valid {
-		cost, cerr := s.q.SumWorkspaceCostsByWorkspace(ctx, task.WorkspaceID.Int64)
+	if true {
+		cost, cerr := s.q.SumSessionCostsBySession(ctx, task.ID)
 		if cerr != nil {
 			return BotAutomationUsage{}, "", cerr
 		}
-		tokens, terr := s.q.SumWorkspaceTokensByWorkspace(ctx, task.WorkspaceID.Int64)
+		tokens, terr := s.q.SumSessionTokensBySession(ctx, task.ID)
 		if terr != nil {
 			return BotAutomationUsage{}, "", terr
 		}
@@ -253,10 +253,10 @@ func (s *BotAutomationService) usageForTask(ctx context.Context, taskID int64) (
 	return BotAutomationUsage{}, "", nil
 }
 
-func (s *BotAutomationService) usageForBotRuns(ctx context.Context, task store.BotTask) (BotAutomationUsage, error) {
-	runs, err := s.q.ListBotRunsByBotAndTask(ctx, store.ListBotRunsByBotAndTaskParams{
-		BotID:  task.BotID,
-		TaskID: sql.NullInt64{Int64: task.ID, Valid: true},
+func (s *BotAutomationService) usageForBotRuns(ctx context.Context, task store.Session) (BotAutomationUsage, error) {
+	runs, err := s.q.ListSessionRunsByBotAndSession(ctx, store.ListSessionRunsByBotAndSessionParams{
+		BotID:  nullInt64Value(task.BotID),
+		SessionID: task.ID,
 	})
 	if err != nil {
 		return BotAutomationUsage{}, err
@@ -414,7 +414,7 @@ func (s *BotAutomationService) syncUsageForEvent(ctx context.Context, ev event.O
 	if ev.SystemTurn {
 		return
 	}
-	task, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: wsID, Valid: true})
+	task, err := s.q.GetSession(ctx, wsID)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			slog.Warn("bot automation: load task for usage sync failed", "workspace_id", wsID, "error", err)

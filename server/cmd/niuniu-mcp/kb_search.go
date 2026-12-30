@@ -3,7 +3,7 @@ package main
 // Knowledge-base retrieval tools (kb_search / kb_list).
 //
 // These reach the first-class, owner-scoped Knowledge Base (KB) backend over
-// /mcp/workspaces/<wsid>/kb/*. Unlike ingest_directory (which writes chunks into
+// /mcp/sessions/<wsid>/kb/*. Unlike ingest_directory (which writes chunks into
 // the durable memory store and retrieves via memory_search), kb_search queries
 // the dedicated KB full-text index and returns pointers (rel_path + byte offset)
 // plus snippets, tagged with the source KB.
@@ -41,7 +41,7 @@ func registerKBTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if errRes != nil {
 				return errRes, nil
 			}
-			path := "/mcp/workspaces/" + wsid + "/kb/search?q=" + url.QueryEscape(strings.TrimSpace(query))
+			path := "/mcp/sessions/" + wsid + "/kb/search?q=" + url.QueryEscape(strings.TrimSpace(query))
 			if v, ok := args["limit"].(float64); ok && int(v) > 0 {
 				path += "&limit=" + strconv.Itoa(int(v))
 			}
@@ -59,7 +59,7 @@ func registerKBTools(s *server.MCPServer, api *apiClient, wsid string) {
 				"Each entry has id, name, description and source_kind. Use it to discover what kb_search will cover."),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			data, err := api.get("/mcp/workspaces/" + wsid + "/kb/list")
+			data, err := api.get("/mcp/sessions/" + wsid + "/kb/list")
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}

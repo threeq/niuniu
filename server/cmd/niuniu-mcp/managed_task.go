@@ -21,7 +21,7 @@ func registerManagedTaskTool(s *server.MCPServer, api *apiClient) {
 				"e.g. 「每周一早上9点整理下载文件夹」「每月1号生成上月开支表」. You translate the timing into a standard "+
 				"5-field cron expression yourself — never ask the user for cron/technical fields. The server provisions a "+
 				"dedicated managed workspace + binds the cron schedule; at each tick the task runs to completion on its own "+
-				"and fires an in-app + OS notification. Returns the created schedule_id / workspace_id. "+
+				"and fires an in-app + OS notification. Returns the created schedule_id / session_id. "+
 				"The task is then visible (and pausable/deletable) on the 定时任务 (/schedules) page."),
 			mcp.WithString("description", mcp.Description(
 				"Imperative instruction run on every tick — what the task should DO each time "+

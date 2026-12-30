@@ -62,7 +62,7 @@ func MCPTokenAuth(sess *service.MCPSessionService, q *store.Queries) gin.Handler
 			return
 		}
 
-		if ws, wErr := q.GetWorkspace(ctx, workspaceID); wErr == nil {
+		if ws, wErr := q.GetSession(ctx, workspaceID); wErr == nil {
 			if userID := resolveMCPIdentity(ctx, q, ws); userID != 0 {
 				c.Set("auth_user_id", userID)
 			}
@@ -90,7 +90,7 @@ func MCPTokenAuth(sess *service.MCPSessionService, q *store.Queries) gin.Handler
 //     created_by is also unset (legacy / no-issue workspaces). Without it those
 //     autonomously-started agents 401 on every credential tool. Picks the org's
 //     owner, else an admin, else any member (GetOrgFallbackIdentity).
-func resolveMCPIdentity(ctx context.Context, q *store.Queries, ws store.Workspace) int64 {
+func resolveMCPIdentity(ctx context.Context, q *store.Queries, ws store.Session) int64 {
 	switch {
 	case ws.CurrentSessionUserID.Valid && ws.CurrentSessionUserID.Int64 != 0:
 		return ws.CurrentSessionUserID.Int64

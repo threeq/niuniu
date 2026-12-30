@@ -38,23 +38,23 @@ func TestBotTaskWorkspaceProjectResources(t *testing.T) {
 		Title: "use project resources", Source: service.BotTaskSourceUser,
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
-	ws, err := e.q.GetWorkspace(ctx, task.WorkspaceID.Int64)
+	require.True(t, task.ID != 0)
+	ws, err := e.q.GetSession(ctx, task.ID)
 	require.NoError(t, err)
-	require.False(t, ws.IssueID.Valid, "Bot task workspace must be issue-less")
+	require.Equal(t, service.BotTaskTypeAgent, ws.Kind, "Bot task workspace must be an agent session")
 
-	pid, err := e.q.GetProjectIDForWorkspace(ctx, ws.ID)
+	pid, err := e.q.GetSessionProjectIDValue(ctx, ws.ID)
 	require.NoError(t, err)
 	require.Equal(t, e.p1.ID, pid)
 
 	// Project-less workspaces: Bot main workspace, a plain workspace, and an
 	// unbound terminal task workspace.
-	botMainWS, err := e.q.GetWorkspace(ctx, bot.MainWorkspaceID.Int64)
+	botMainWS, err := e.q.GetSession(ctx, bot.MainSessionID.Int64)
 	require.NoError(t, err)
 	plainBot := e.newBot(t, e.owner1, "plain-bot")
-	plainWS, err := e.q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+	plainWS, err := e.q.CreateSession(ctx, store.CreateSessionParams{
 		BotID: sql.NullInt64{Int64: plainBot.ID, Valid: true},
-		Name:  "plain", Path: t.TempDir(), Status: "created",
+		Title:  "plain", Path: t.TempDir(), Status: "queued",
 		OwnerType: e.owner1.Type, OwnerID: e.owner1.ID, CliType: "claude", Language: "en",
 	})
 	require.NoError(t, err)
@@ -63,7 +63,7 @@ func TestBotTaskWorkspaceProjectResources(t *testing.T) {
 		Title: "sandbox", Source: service.BotTaskSourceUser,
 	})
 	require.NoError(t, err)
-	unboundWS, err := e.q.GetWorkspace(ctx, unboundTask.WorkspaceID.Int64)
+	unboundWS, err := e.q.GetSession(ctx, unboundTask.ID)
 	require.NoError(t, err)
 
 	// Other-project workspace (owned by user1, bound to p2).
@@ -72,7 +72,7 @@ func TestBotTaskWorkspaceProjectResources(t *testing.T) {
 		Title: "other project", ProjectID: int64Ptr(e.p2.ID),
 	})
 	require.NoError(t, err)
-	otherProjectWS, err := e.q.GetWorkspace(ctx, otherTask.WorkspaceID.Int64)
+	otherProjectWS, err := e.q.GetSession(ctx, otherTask.ID)
 	require.NoError(t, err)
 
 	// --- Data sources ------------------------------------------------------
@@ -109,7 +109,7 @@ func TestBotTaskWorkspaceProjectResources(t *testing.T) {
 
 	for _, tc := range []struct {
 		name string
-		ws   store.Workspace
+		ws   store.Session
 	}{
 		{"bot main", botMainWS},
 		{"plain", plainWS},
@@ -194,7 +194,7 @@ func TestBotTaskWorkspaceProjectResources(t *testing.T) {
 	assert.Equal(t, strconv.FormatInt(ws.ID, 10), argAfter(args, "--workspace-id"))
 
 	// Project-less workspace resolves no project, so no --project-id appears.
-	_, err = e.q.GetProjectIDForWorkspace(ctx, plainWS.ID)
+	_, err = e.q.GetSessionProjectIDValue(ctx, plainWS.ID)
 	assert.True(t, errors.Is(err, sql.ErrNoRows), "plain workspace project lookup = %v, want sql.ErrNoRows", err)
 	plainEntry, err := gen.NiuniuMcpServer(config.MCPGenerateOptions{WorkspaceID: plainWS.ID})
 	require.NoError(t, err)

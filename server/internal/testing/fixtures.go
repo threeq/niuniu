@@ -64,15 +64,15 @@ func TestRepository(id int64, name, path, remote, branch string) store.Repositor
 }
 
 // TestWorkspace returns a test workspace
-func TestWorkspace(id int64, issueID *int64, path, status string) store.Workspace {
+func TestWorkspace(id int64, issueID *int64, path, status string) store.Session {
 	now := time.Now()
 	var issueIDNull sql.NullInt64
 	if issueID != nil {
 		issueIDNull = sql.NullInt64{Int64: *issueID, Valid: true}
 	}
-	return store.Workspace{
+	return store.Session{
 		ID:          id,
-		IssueID:     issueIDNull,
+		ProjectID:   issueIDNull,
 		Path:        path,
 		Status:      status,
 		AgentStatus: sql.NullString{String: "idle", Valid: true},
@@ -82,11 +82,11 @@ func TestWorkspace(id int64, issueID *int64, path, status string) store.Workspac
 }
 
 // TestWorktree returns a test worktree
-func TestWorktree(id, workspaceID, repoID int64, worktreePath, branch string) store.Worktree {
+func TestWorktree(id, workspaceID, repoID int64, worktreePath, branch string) store.SessionWorktree {
 	now := time.Now()
-	return store.Worktree{
+	return store.SessionWorktree{
 		ID:           id,
-		WorkspaceID:  workspaceID,
+		SessionID:    workspaceID,
 		RepositoryID: repoID,
 		WorktreePath: worktreePath,
 		Branch:       branch,
@@ -95,15 +95,15 @@ func TestWorktree(id, workspaceID, repoID int64, worktreePath, branch string) st
 }
 
 // TestComment returns a test comment
-func TestComment(id, workspaceID int64, filePath string, lineNumber int, content string) store.Comment {
+func TestComment(id, workspaceID int64, filePath string, lineNumber int, content string) store.SessionComment {
 	now := time.Now()
 	var lineNum sql.NullInt64
 	if lineNumber >= 0 {
 		lineNum = toNullInt64(lineNumber)
 	}
-	return store.Comment{
+	return store.SessionComment{
 		ID:          id,
-		WorkspaceID: workspaceID,
+		SessionID:   workspaceID,
 		FilePath:    filePath,
 		LineNumber:  lineNum,
 		Content:     content,

@@ -43,7 +43,7 @@ func (e *PurgeGuardError) Error() string { return "purge blocked: " + e.Reason }
 // dashboards / knowledge_bases rows each ON DELETE CASCADE their children, and
 // none of them RESTRICT-references another, so ordering among them is free.
 var purgeOwnedTablesDeleteOrder = []string{
-	"workspaces",
+	"sessions",
 	"projects",
 	"repositories",
 	"env_presets",
@@ -86,7 +86,7 @@ type UserResourceSummary struct {
 	User         store.User
 	Orgs         []UserOrgMembership
 	Projects     []store.Project
-	Workspaces   []store.Workspace
+	Workspaces   []store.Session
 	Repositories []store.Repository
 	Counts       ResourceCounts
 	// WorkspaceProjectIDs maps workspace ID -> its project ID (resolved via the
@@ -121,14 +121,14 @@ type PurgeSummary struct {
 // avoid an import cycle. agentMgr / notifyHub / sseHub are optional and wired
 // after construction, mirroring OrgService.
 type AdminUserService struct {
-	q            *store.Queries
-	db           *store.DB
-	dataDir      string
-	projectSvc   *ProjectService
-	workspaceSvc *WorkspaceService
-	repoSvc      *RepositoryService
-	orgSvc       *OrgService
-	authz        *Authz
+	q          *store.Queries
+	db         *store.DB
+	dataDir    string
+	projectSvc *ProjectService
+	sessionSvc *SessionService
+	repoSvc    *RepositoryService
+	orgSvc     *OrgService
+	authz      *Authz
 
 	agentMgr  agentStopper     // may be nil; wired via SetAgentManager
 	notifyHub orgNotifyHub     // may be nil; wired via SetNotifyHub
@@ -142,20 +142,20 @@ func NewAdminUserService(
 	db *sql.DB,
 	dataDir string,
 	projectSvc *ProjectService,
-	workspaceSvc *WorkspaceService,
+	sessionSvc *SessionService,
 	repoSvc *RepositoryService,
 	orgSvc *OrgService,
 	authz *Authz,
 ) *AdminUserService {
 	return &AdminUserService{
-		q:            q,
-		db:           store.Wrap(db),
-		dataDir:      dataDir,
-		projectSvc:   projectSvc,
-		workspaceSvc: workspaceSvc,
-		repoSvc:      repoSvc,
-		orgSvc:       orgSvc,
-		authz:        authz,
+		q:          q,
+		db:         store.Wrap(db),
+		dataDir:    dataDir,
+		projectSvc: projectSvc,
+		sessionSvc: sessionSvc,
+		repoSvc:    repoSvc,
+		orgSvc:     orgSvc,
+		authz:      authz,
 	}
 }
 
@@ -192,8 +192,8 @@ func (s *AdminUserService) ListUserResources(ctx context.Context, userID int64) 
 	if err != nil {
 		return nil, fmt.Errorf("list projects: %w", err)
 	}
-	workspaces, err := s.q.ListWorkspacesForOwners(ctx, store.ListWorkspacesForOwnersParams{
-		OwnerID: userID, OrgIds: noOrgs, Column3: int64(0),
+	workspaces, err := s.q.ListSessionsForOwners(ctx, store.ListSessionsForOwnersParams{
+		OwnerID: userID, OrgIds: noOrgs,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list workspaces: %w", err)
@@ -317,7 +317,7 @@ func (s *AdminUserService) DeleteUserResource(ctx context.Context, actorID, user
 	case "project":
 		table = "projects"
 	case "workspace":
-		table = "workspaces"
+		table = "sessions"
 	case "repository":
 		table = "repositories"
 	default:
@@ -343,7 +343,7 @@ func (s *AdminUserService) DeleteUserResource(ctx context.Context, actorID, user
 	case "project":
 		return s.projectSvc.Delete(ctx, resourceID)
 	case "workspace":
-		return s.workspaceSvc.Delete(ctx, resourceID)
+		return s.sessionSvc.Delete(ctx, resourceID)
 	case "repository":
 		idStr := strconv.FormatInt(resourceID, 10)
 		repo, err := s.repoSvc.Get(ctx, idStr)
@@ -570,7 +570,7 @@ func (s *AdminUserService) snapshotCounts(ctx context.Context, userID, orgsLeft 
 	if sm.Projects, err = s.countOwned(ctx, "projects", userID); err != nil {
 		return sm, err
 	}
-	if sm.Workspaces, err = s.countOwned(ctx, "workspaces", userID); err != nil {
+	if sm.Workspaces, err = s.countOwned(ctx, "sessions", userID); err != nil {
 		return sm, err
 	}
 	if sm.Repositories, err = s.countOwned(ctx, "repositories", userID); err != nil {

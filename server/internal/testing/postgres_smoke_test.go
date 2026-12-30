@@ -22,8 +22,8 @@ func TestPGSetupSmoke(t *testing.T) {
 		t.Fatalf("count users: %v", err)
 	}
 	// Confirm sqlc generated method dispatches through the wrapper.
-	if _, err := q.ListWorkspaces(context.Background()); err != nil {
-		t.Fatalf("ListWorkspaces: %v", err)
+	if _, err := q.ListSessions(context.Background()); err != nil {
+		t.Fatalf("ListSessions: %v", err)
 	}
 }
 

@@ -48,12 +48,12 @@ func (h *MCPPermissionHandler) Prompt(c *gin.Context) {
 		return
 	}
 
-	ws, err := h.Q.GetWorkspace(c.Request.Context(), wsID)
+	ws, err := h.Q.GetSession(c.Request.Context(), wsID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "workspace lookup: " + err.Error()})
 		return
 	}
-	sessionID := ws.SessionID.String
+	sessionID := ws.AgentSessionID.String
 
 	resp, err := h.Perm.Request(c.Request.Context(),
 		wsID, ws.OwnerType, ws.OwnerID, sessionID,

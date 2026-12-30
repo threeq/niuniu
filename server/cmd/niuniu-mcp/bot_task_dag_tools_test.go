@@ -35,7 +35,7 @@ func TestBotTaskDAGTools_RegisteredAndForwarded(t *testing.T) {
 		t.Fatalf("bot_task_create error: %+v", res.Content)
 	}
 	got := last()
-	if got.Method != http.MethodPost || got.Path != "/mcp/workspaces/42/bot/tasks" {
+	if got.Method != http.MethodPost || got.Path != "/mcp/sessions/42/bot/tasks" {
 		t.Fatalf("create forwarded to %s %s", got.Method, got.Path)
 	}
 	var createBody map[string]any
@@ -52,13 +52,13 @@ func TestBotTaskDAGTools_RegisteredAndForwarded(t *testing.T) {
 
 	// update_dependencies with explicit empty depends_on + on_failure.
 	res = callBotTaskTool(t, s, "bot_task_update_dependencies", map[string]any{
-		"task_id": float64(7), "depends_on": []any{}, "on_failure": "continue",
+		"session_id": float64(7), "depends_on": []any{}, "on_failure": "continue",
 	})
 	if res.IsError {
 		t.Fatalf("update_dependencies error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodPost || got.Path != "/mcp/workspaces/42/bot/tasks/7/dependencies" {
+	if got.Method != http.MethodPost || got.Path != "/mcp/sessions/42/bot/tasks/7/dependencies" {
 		t.Fatalf("update_dependencies forwarded to %s %s", got.Method, got.Path)
 	}
 	var depBody map[string]any
@@ -73,41 +73,41 @@ func TestBotTaskDAGTools_RegisteredAndForwarded(t *testing.T) {
 	}
 
 	// cancel_subtree / retry.
-	res = callBotTaskTool(t, s, "bot_task_cancel_subtree", map[string]any{"task_id": float64(8)})
+	res = callBotTaskTool(t, s, "bot_task_cancel_subtree", map[string]any{"session_id": float64(8)})
 	if res.IsError {
 		t.Fatalf("cancel_subtree error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodPost || got.Path != "/mcp/workspaces/42/bot/tasks/8/cancel-subtree" {
+	if got.Method != http.MethodPost || got.Path != "/mcp/sessions/42/bot/tasks/8/cancel-subtree" {
 		t.Fatalf("cancel_subtree forwarded to %s %s", got.Method, got.Path)
 	}
-	res = callBotTaskTool(t, s, "bot_task_retry", map[string]any{"task_id": float64(9)})
+	res = callBotTaskTool(t, s, "bot_task_retry", map[string]any{"session_id": float64(9)})
 	if res.IsError {
 		t.Fatalf("retry error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodPost || got.Path != "/mcp/workspaces/42/bot/tasks/9/retry" {
+	if got.Method != http.MethodPost || got.Path != "/mcp/sessions/42/bot/tasks/9/retry" {
 		t.Fatalf("retry forwarded to %s %s", got.Method, got.Path)
 	}
 
 	// plan_status with focus task.
-	res = callBotTaskTool(t, s, "bot_task_plan_status", map[string]any{"task_id": float64(5)})
+	res = callBotTaskTool(t, s, "bot_task_plan_status", map[string]any{"session_id": float64(5)})
 	if res.IsError {
 		t.Fatalf("plan_status error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodGet || got.Path != "/mcp/workspaces/42/bot/task-plan" || got.Query != "task_id=5" {
+	if got.Method != http.MethodGet || got.Path != "/mcp/sessions/42/bot/task-plan" || got.Query != "session_id=5" {
 		t.Fatalf("plan_status forwarded to %s %s?%s", got.Method, got.Path, got.Query)
 	}
 
-	// Missing task_id rejected without API call.
+	// Missing session_id rejected without API call.
 	fake.mu.Lock()
 	before := len(fake.calls)
 	fake.mu.Unlock()
 	for _, name := range []string{"bot_task_update_dependencies", "bot_task_cancel_subtree", "bot_task_retry"} {
 		res = callBotTaskTool(t, s, name, map[string]any{})
 		if !res.IsError {
-			t.Fatalf("%s should require task_id", name)
+			t.Fatalf("%s should require session_id", name)
 		}
 	}
 	fake.mu.Lock()

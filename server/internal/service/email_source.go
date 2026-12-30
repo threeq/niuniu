@@ -761,7 +761,7 @@ func (s *EmailSourceService) deliver(ctx context.Context, workspaceID int64, t i
 	if d == nil || workspaceID == 0 {
 		return
 	}
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		slog.Warn("email intake: load workspace failed", "workspace", workspaceID, "error", err)
 		return

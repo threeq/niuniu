@@ -85,28 +85,29 @@ func NewBotMemoryAutoCapture(memories *BotMemoryService) *BotMemoryAutoCapture {
 	return &BotMemoryAutoCapture{memories: memories, q: memories.q, db: memories.db}
 }
 
-func (c *BotMemoryAutoCapture) resolveWorkspaceBot(ctx context.Context, workspaceID int64) (OwnerRef, store.Bot, bool, store.BotTask, error) {
+func (c *BotMemoryAutoCapture) resolveWorkspaceBot(ctx context.Context, workspaceID int64) (OwnerRef, store.Bot, bool, store.Session, error) {
 	if workspaceID <= 0 {
-		return OwnerRef{}, store.Bot{}, false, store.BotTask{}, ErrBotNotFound
+		return OwnerRef{}, store.Bot{}, false, store.Session{}, ErrBotNotFound
 	}
 	wsRef := sql.NullInt64{Int64: workspaceID, Valid: true}
-	bot, err := c.q.GetBotByMainWorkspace(ctx, wsRef)
+	var bot store.Bot
+	bot, err := c.q.GetBotByMainSession(ctx, workspaceID)
 	if err == nil {
-		return OwnerRef{Type: bot.OwnerType, ID: bot.OwnerID}, bot, true, store.BotTask{}, nil
+		return OwnerRef{Type: bot.OwnerType, ID: bot.OwnerID}, bot, true, store.Session{}, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return OwnerRef{}, store.Bot{}, false, store.BotTask{}, err
+		return OwnerRef{}, store.Bot{}, false, store.Session{}, err
 	}
-	bot, err = c.q.GetBotByTaskWorkspace(ctx, wsRef)
+	bot, err = c.q.GetBotBySession(ctx, wsRef.Int64)
 	if errors.Is(err, sql.ErrNoRows) {
-		return OwnerRef{}, store.Bot{}, false, store.BotTask{}, ErrBotNotFound
+		return OwnerRef{}, store.Bot{}, false, store.Session{}, ErrBotNotFound
 	}
 	if err != nil {
-		return OwnerRef{}, store.Bot{}, false, store.BotTask{}, err
+		return OwnerRef{}, store.Bot{}, false, store.Session{}, err
 	}
-	task, err := c.q.GetBotTaskByWorkspace(ctx, wsRef)
+	task, err := c.q.GetSession(ctx, wsRef.Int64)
 	if err != nil {
-		return OwnerRef{}, store.Bot{}, false, store.BotTask{}, err
+		return OwnerRef{}, store.Bot{}, false, store.Session{}, err
 	}
 	return OwnerRef{Type: bot.OwnerType, ID: bot.OwnerID}, bot, false, task, nil
 }
@@ -314,7 +315,7 @@ func extractMainReflection(userMsg, reply string) (string, bool) {
 	return "主对话结论：" + reply, true
 }
 
-func lastAssistantText(msgs []store.AgentMessage) string {
+func lastAssistantText(msgs []store.SessionMessage) string {
 	for i := len(msgs) - 1; i >= 0; i-- {
 		m := msgs[i]
 		if m.Role == "assistant" && m.EventType == "text" && strings.TrimSpace(m.Content) != "" {
@@ -324,7 +325,7 @@ func lastAssistantText(msgs []store.AgentMessage) string {
 	return ""
 }
 
-func lastUserText(msgs []store.AgentMessage) *store.AgentMessage {
+func lastUserText(msgs []store.SessionMessage) *store.SessionMessage {
 	for i := len(msgs) - 1; i >= 0; i-- {
 		if msgs[i].Role == "user" && msgs[i].EventType == "text" {
 			return &msgs[i]
@@ -349,7 +350,7 @@ func (c *BotMemoryAutoCapture) CaptureUserMessage(ctx context.Context, workspace
 	return c.captureUserCorrection(ctx, owner, bot, isMain, task, workspaceID, messageRowID, content)
 }
 
-func (c *BotMemoryAutoCapture) captureUserCorrection(ctx context.Context, owner OwnerRef, bot store.Bot, isMain bool, task store.BotTask, workspaceID int64, messageRowID, content string) (WriteBotMemoryResult, error) {
+func (c *BotMemoryAutoCapture) captureUserCorrection(ctx context.Context, owner OwnerRef, bot store.Bot, isMain bool, task store.Session, workspaceID int64, messageRowID, content string) (WriteBotMemoryResult, error) {
 	text, preference, ok := extractUserCorrection(content)
 	if !ok {
 		return WriteBotMemoryResult{}, nil
@@ -407,7 +408,7 @@ func (c *BotMemoryAutoCapture) captureMainReflection(ctx context.Context, owner 
 	})
 }
 
-func (c *BotMemoryAutoCapture) writeTaskResult(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, status, detail string) (WriteBotMemoryResult, error) {
+func (c *BotMemoryAutoCapture) writeTaskResult(ctx context.Context, owner OwnerRef, bot store.Bot, task store.Session, status, detail string) (WriteBotMemoryResult, error) {
 	if status != BotTaskStatusDone && status != BotTaskStatusFailed {
 		return WriteBotMemoryResult{}, nil
 	}
@@ -442,7 +443,7 @@ func (c *BotMemoryAutoCapture) writeTaskResult(ctx context.Context, owner OwnerR
 
 // CaptureTaskStatusChange records a task_result memory when a Bot task reaches
 // a terminal status. Repeated calls for the same outcome are idempotent.
-func (c *BotMemoryAutoCapture) CaptureTaskStatusChange(ctx context.Context, owner OwnerRef, bot store.Bot, task store.BotTask, prevStatus string) (WriteBotMemoryResult, error) {
+func (c *BotMemoryAutoCapture) CaptureTaskStatusChange(ctx context.Context, owner OwnerRef, bot store.Bot, task store.Session, prevStatus string) (WriteBotMemoryResult, error) {
 	if task.Status == prevStatus {
 		return WriteBotMemoryResult{}, nil
 	}
@@ -454,8 +455,8 @@ func (c *BotMemoryAutoCapture) CaptureTaskStatusChange(ctx context.Context, owne
 		return WriteBotMemoryResult{}, nil
 	}
 	detail := ""
-	if task.BotRunID.Valid {
-		if run, err := c.q.GetBotRun(ctx, task.BotRunID.Int64); err == nil {
+	if latestSessionRunID(ctx, c.q, task.ID).Valid {
+		if run, err := c.q.GetSessionRun(ctx, latestSessionRunID(ctx, c.q, task.ID).Int64); err == nil {
 			if task.Status == BotTaskStatusFailed && strings.TrimSpace(run.Error) != "" {
 				detail = run.Error
 			} else if strings.TrimSpace(run.OutputSummary) != "" {
@@ -471,7 +472,7 @@ func (c *BotMemoryAutoCapture) CaptureTaskStatusChange(ctx context.Context, owne
 // CaptureRunStatusChange records a task_result memory when a Bot run reaches
 // done/failed. Runs linked to a task feed that task's single outcome memory;
 // standalone runs get a project-scoped run memory.
-func (c *BotMemoryAutoCapture) CaptureRunStatusChange(ctx context.Context, owner OwnerRef, bot store.Bot, run store.BotRun, prevStatus string) (WriteBotMemoryResult, error) {
+func (c *BotMemoryAutoCapture) CaptureRunStatusChange(ctx context.Context, owner OwnerRef, bot store.Bot, run store.SessionRun, prevStatus string) (WriteBotMemoryResult, error) {
 	if run.Status == prevStatus || (run.Status != BotRunStatusDone && run.Status != BotRunStatusFailed) {
 		return WriteBotMemoryResult{}, nil
 	}
@@ -483,11 +484,11 @@ func (c *BotMemoryAutoCapture) CaptureRunStatusChange(ctx context.Context, owner
 	if run.Status == BotRunStatusFailed && strings.TrimSpace(run.Error) != "" {
 		detail = run.Error
 	}
-	if run.TaskID.Valid {
-		task, err := c.q.GetBotTaskForOwner(ctx, store.GetBotTaskForOwnerParams{
-			ID: run.TaskID.Int64, OwnerType: owner.Type, OwnerID: owner.ID,
+	if run.SessionID.Valid {
+		task, err := c.q.GetSessionForOwner(ctx, store.GetSessionForOwnerParams{
+			ID: run.SessionID.Int64, OwnerType: owner.Type, OwnerID: owner.ID,
 		})
-		if err == nil && task.BotID == bot.ID {
+		if err == nil && nullInt64Value(task.BotID) == bot.ID {
 			return c.writeTaskResult(ctx, owner, bot, task, run.Status, detail)
 		}
 	}
@@ -498,13 +499,13 @@ func (c *BotMemoryAutoCapture) CaptureRunStatusChange(ctx context.Context, owner
 		conf = BotMemoryConfidenceTaskFailed
 	}
 	summary := normalizeBotMemoryAutoContent(detail, botMemoryAutoMaxDetailRunes)
-	content := fmt.Sprintf("运行 #%d（项目 #%d）%s", run.ID, run.ProjectID, outcome)
+	content := fmt.Sprintf("运行 #%d（项目 #%d）%s", run.ID, nullInt64Value(run.ProjectID), outcome)
 	if summary != "" {
 		content += "：" + summary
 	}
 	return c.autoWrite(ctx, owner, bot, WriteBotMemoryInput{
 		Scope:      BotMemoryScopeProject,
-		ScopeID:    run.ProjectID,
+		ScopeID:    nullInt64Value(run.ProjectID),
 		Kind:       BotMemoryAutoKindTaskResult,
 		Content:    content,
 		Confidence: &conf,
@@ -594,14 +595,14 @@ func (c *BotMemoryAutoCapture) CaptureWorkspaceAgentOutcomeWithMessage(ctx conte
 	if _, ok := c.allowAuto(ctx, bot, outcomeSource, fmt.Sprintf("workspace:%d:agent_outcome", workspaceID)); !ok {
 		return
 	}
-	msgs, _ := c.q.ListAgentMessagesLatest(ctx, store.ListAgentMessagesLatestParams{
-		WorkspaceID: workspaceID,
-		Limit:       30,
+	msgs, _ := c.q.ListSessionMessagesLatest(ctx, store.ListSessionMessagesLatestParams{
+		SessionID: workspaceID,
+		Limit:     30,
 	})
-	var userMsg *store.AgentMessage
+	var userMsg *store.SessionMessage
 	if userMessageID != "" {
-		if row, gerr := c.q.GetAgentMessage(ctx, userMessageID); gerr == nil &&
-			row.WorkspaceID == workspaceID && row.Role == "user" {
+		if row, gerr := c.q.GetSessionMessage(ctx, userMessageID); gerr == nil &&
+			row.SessionID == workspaceID && row.Role == "user" {
 			copied := row
 			userMsg = &copied
 		}

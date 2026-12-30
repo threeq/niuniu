@@ -140,8 +140,8 @@ var autohostContinuationMarkers = []string{
 // mode (empty string on lookup failure). Reads fresh from DB so the user
 // can flip the toggle mid-session.
 func (s *WorkspaceSession) readPermissionMode(ctx context.Context) string {
-	rows, err := s.q.GetWorkspaceEnv(ctx, store.GetWorkspaceEnvParams{
-		WorkspaceID: s.workspaceID,
+	rows, err := s.q.GetSessionEnv(ctx, store.GetSessionEnvParams{
+		SessionID: s.workspaceID,
 		Key:         "NIUNIU_PERMISSION_MODE",
 	})
 	if err != nil || len(rows) == 0 {
@@ -208,7 +208,7 @@ func (s *WorkspaceSession) buildAutohostRecoverPrompt(ctx context.Context, condi
 // It is a no-op for sessions not bound to an issue (standalone workspaces), so
 // the legacy plain/condition prompts are byte-identical there.
 func (s *WorkspaceSession) augmentAutohostPrompt(ctx context.Context, base string) string {
-	if s.issueID <= 0 || s.q == nil {
+	if s.q == nil {
 		return base
 	}
 	policy, ok, err := s.autohostEffectivePolicy(ctx)
@@ -243,10 +243,10 @@ func (s *WorkspaceSession) augmentAutohostPrompt(ctx context.Context, base strin
 // MUST fail closed (stop the watchdog) rather than silently degrade to the
 // permissive env defaults — a DB hiccup must never let a task be declared done.
 func (s *WorkspaceSession) autohostEffectivePolicy(ctx context.Context) (completion.EffectivePolicy, bool, error) {
-	if s.issueID <= 0 || s.q == nil {
+	if s.q == nil {
 		return completion.EffectivePolicy{}, false, nil
 	}
-	policy, err := completion.NewResolver(s.q).ResolveIssueID(ctx, s.issueID)
+	policy, err := completion.NewResolver(s.q).ResolveSessionID(ctx, s.workspaceID)
 	if err != nil {
 		return completion.EffectivePolicy{}, false, err
 	}
@@ -261,23 +261,10 @@ func (s *WorkspaceSession) autohostEffectivePolicy(ctx context.Context) (complet
 // A query error is returned (not swallowed): the caller must fail closed so a
 // transient DB failure can never be read as "all acceptance items are done".
 func (s *WorkspaceSession) unmetAcceptance(ctx context.Context) ([]string, error) {
-	if s.issueID <= 0 || s.q == nil {
-		return nil, nil
-	}
-	rows, err := s.q.ListChecklistsByIssueAndKind(ctx, store.ListChecklistsByIssueAndKindParams{
-		IssueID: s.issueID,
-		Kind:    autohostAcceptanceKind,
-	})
-	if err != nil {
-		return nil, err
-	}
-	var unmet []string
-	for _, r := range rows {
-		if r.IsCompleted == 0 {
-			unmet = append(unmet, r.Title)
-		}
-	}
-	return unmet, nil
+	// Under the unified Session model acceptance criteria live in
+	// sessions.contract_json as prompt guidance; there is no per-item checklist
+	// tracking table anymore, so there are no outstanding tracked items.
+	return nil, nil
 }
 
 // autohostHumanActionQuestion extracts the question following the
@@ -302,8 +289,8 @@ func autohostHumanActionQuestion(text string) (string, bool) {
 // paths) can call into this without setting up a full store.
 func (s *WorkspaceSession) readAutohostStringEnv(ctx context.Context, key, def string) string {
 	if s.q != nil {
-		rows, err := s.q.GetWorkspaceEnv(ctx, store.GetWorkspaceEnvParams{
-			WorkspaceID: s.workspaceID,
+		rows, err := s.q.GetSessionEnv(ctx, store.GetSessionEnvParams{
+			SessionID: s.workspaceID,
 			Key:         key,
 		})
 		if err == nil && len(rows) > 0 {
@@ -323,8 +310,8 @@ func (s *WorkspaceSession) readAutohostStringEnv(ctx context.Context, key, def s
 // the feature silently.
 func (s *WorkspaceSession) readAutohostIntEnv(ctx context.Context, key string, def int) int {
 	if s.q != nil {
-		rows, err := s.q.GetWorkspaceEnv(ctx, store.GetWorkspaceEnvParams{
-			WorkspaceID: s.workspaceID,
+		rows, err := s.q.GetSessionEnv(ctx, store.GetSessionEnvParams{
+			SessionID: s.workspaceID,
 			Key:         key,
 		})
 		if err == nil && len(rows) > 0 {
@@ -767,10 +754,10 @@ func (s *WorkspaceSession) autohostResetErrors() {
 // continue/recover prompt). source is "issue"/"workspace"/"" and is currently
 // informational only.
 func (s *WorkspaceSession) readGoalCondition(ctx context.Context) (condition, source string) {
-	if s.issueID > 0 && s.q != nil {
-		if r, err := s.q.GetIssueGoalCondition(ctx, s.issueID); err == nil {
-			if v := strings.TrimSpace(r); v != "" {
-				return v, "issue"
+	if s.q != nil {
+		if sess, err := s.q.GetSession(ctx, s.workspaceID); err == nil {
+			if v := strings.TrimSpace(sess.GoalCondition); v != "" {
+				return v, "session"
 			}
 		}
 	}

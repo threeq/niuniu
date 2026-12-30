@@ -472,31 +472,6 @@ func (s *OrgService) RemoveMember(ctx context.Context, callerUserID int64, calle
 		return fmt.Errorf("remove member: %w", err)
 	}
 
-	// Cascade: clear the removed member's issue assignments inside this org's
-	// projects only. Personal projects and projects in other orgs are untouched.
-	// Records the affected issue IDs in an audit row before falling through to
-	// the generic member.removed audit.
-	affectedIDs, err := qtx.ListAffectedIssueIDsForUserInOrg(ctx, store.ListAffectedIssueIDsForUserInOrgParams{
-		UserID:  targetUserID,
-		OwnerID: orgID,
-	})
-	if err != nil {
-		return fmt.Errorf("list affected issues: %w", err)
-	}
-	clearedCount, err := qtx.DeleteIssueAssigneesForUserInOrg(ctx, store.DeleteIssueAssigneesForUserInOrgParams{
-		UserID:  targetUserID,
-		OwnerID: orgID,
-	})
-	if err != nil {
-		return fmt.Errorf("clear issue_assignees: %w", err)
-	}
-	if clearedCount > 0 {
-		payload := fmt.Sprintf(`{"cleared_count":%d,"affected_issue_ids":%s,"removed_user_id":%d}`,
-			clearedCount, jsonInt64Slice(affectedIDs), targetUserID)
-		s.appendAudit(ctx, tx, orgID, callerUserID, callerLabel,
-			"member.removed.assignee_cleanup", "user", targetUserID, payload)
-	}
-
 	s.appendAudit(ctx, tx, orgID, callerUserID, callerLabel, "member.removed", "user", targetUserID, `{}`)
 
 	if err := tx.Commit(); err != nil {

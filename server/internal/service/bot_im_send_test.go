@@ -151,8 +151,8 @@ func TestBotIMSend_OriginTargetFromWorkspace(t *testing.T) {
 		ChannelID: ch.ID, ExternalChatID: "oc_origin_main", Purpose: service.BotChatBindingPurposeMain,
 		Allowlist: json.RawMessage(`["u_ok"]`),
 	})
-	require.True(t, bot.MainWorkspaceID.Valid)
-	mainWS := bot.MainWorkspaceID.Int64
+	require.True(t, bot.MainSessionID.Valid)
+	mainWS := bot.MainSessionID.Int64
 
 	// An inbound IM message via the main binding records the server-side origin.
 	e.imbot.HandleInbound(e.ctx, imbot.InboundEvent{
@@ -179,9 +179,9 @@ func TestBotIMSend_OriginTargetFromWorkspace(t *testing.T) {
 		Metadata: `{"binding_id":` + bindingItoa(mainBinding.ID) + `}`,
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
+	require.True(t, task.ID != 0)
 	// The task metadata references the main binding as its origin chat.
-	res, err = e.imbot.SendBotIMMessageForWorkspace(e.ctx, task.WorkspaceID.Int64, service.BotIMSendInput{
+	res, err = e.imbot.SendBotIMMessageForWorkspace(e.ctx, task.ID, service.BotIMSendInput{
 		Content: "任务完成，回执如下",
 	})
 	require.NoError(t, err)
@@ -201,7 +201,7 @@ func TestBotIMSend_OriginTargetFromWorkspace(t *testing.T) {
 	disabled := false
 	_, err = e.svc.UpdateBotChatBinding(e.ctx, e.owner1, bot.ID, mainBinding.ID, service.UpdateBotChatBindingInput{Enabled: &disabled})
 	require.NoError(t, err)
-	_, err = e.imbot.SendBotIMMessageForWorkspace(e.ctx, task.WorkspaceID.Int64, service.BotIMSendInput{
+	_, err = e.imbot.SendBotIMMessageForWorkspace(e.ctx, task.ID, service.BotIMSendInput{
 		Content: "x",
 	})
 	assert.ErrorIs(t, err, service.ErrBotIMSendBindingDisabled)
@@ -213,8 +213,8 @@ func TestBotIMSend_OriginTargetFromWorkspace(t *testing.T) {
 		Title: "无来源", Source: service.BotTaskSourceUser,
 	})
 	require.NoError(t, err)
-	require.True(t, plainTask.WorkspaceID.Valid)
-	_, err = e.imbot.SendBotIMMessageForWorkspace(e.ctx, plainTask.WorkspaceID.Int64, service.BotIMSendInput{
+	require.True(t, plainTask.ID != 0)
+	_, err = e.imbot.SendBotIMMessageForWorkspace(e.ctx, plainTask.ID, service.BotIMSendInput{
 		Content: "x",
 	})
 	assert.ErrorIs(t, err, service.ErrBotIMSendOriginUnavailable)
@@ -314,8 +314,8 @@ func TestBotIMSend_UntrustedApprovalGateAndForgedSource(t *testing.T) {
 	e.createBinding(t, e.owner1, bot.ID, service.CreateBotChatBindingInput{
 		ChannelID: ch.ID, ExternalChatID: "oc_notify", Purpose: service.BotChatBindingPurposeNotify,
 	})
-	require.True(t, bot.MainWorkspaceID.Valid)
-	mainWS := bot.MainWorkspaceID.Int64
+	require.True(t, bot.MainSessionID.Valid)
+	mainWS := bot.MainSessionID.Int64
 
 	// Server-observed IM provenance taints the workspace.
 	_, err := e.db.ExecContext(e.ctx,

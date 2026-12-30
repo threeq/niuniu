@@ -65,11 +65,11 @@ func TestBuildExtractEnv_InjectsAccountAndCredentials(t *testing.T) {
 	memSvc := NewMemoryService(q, db, "claude")
 
 	const wsID = int64(42)
-	require.NoError(t, q.SetWorkspaceEnv(ctx, store.SetWorkspaceEnvParams{
-		WorkspaceID: wsID, Key: "ANTHROPIC_AUTH_TOKEN", Value: "zhipu-real-key",
+	require.NoError(t, q.SetSessionEnv(ctx, store.SetSessionEnvParams{
+		SessionID: wsID, Key: "ANTHROPIC_AUTH_TOKEN", Value: "zhipu-real-key",
 	}))
-	require.NoError(t, q.SetWorkspaceEnv(ctx, store.SetWorkspaceEnvParams{
-		WorkspaceID: wsID, Key: "ANTHROPIC_BASE_URL", Value: "https://open.bigmodel.cn/api/anthropic",
+	require.NoError(t, q.SetSessionEnv(ctx, store.SetSessionEnvParams{
+		SessionID: wsID, Key: "ANTHROPIC_BASE_URL", Value: "https://open.bigmodel.cn/api/anthropic",
 	}))
 	// Host carries a leftover key from a prior official-Claude setup.
 	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-stale")

@@ -47,8 +47,8 @@ func TestComments_ResolvedAndSentToAgentAreIndependent(t *testing.T) {
 	q := New(db)
 	ctx := t.Context()
 
-	c, err := q.CreateComment(ctx, CreateCommentParams{
-		WorkspaceID: 1, Repo: "niuniu", FilePath: "a.go",
+	c, err := q.CreateSessionComment(ctx, CreateSessionCommentParams{
+		SessionID: 1, Repo: "niuniu", FilePath: "a.go",
 		LineNumber: sql.NullInt64{Int64: 42, Valid: true},
 		Content:    "fix this", Side: "new",
 	})
@@ -57,7 +57,7 @@ func TestComments_ResolvedAndSentToAgentAreIndependent(t *testing.T) {
 	}
 
 	// Delivering must NOT resolve.
-	if err := q.MarkCommentSent(ctx, c.ID); err != nil {
+	if err := q.MarkSessionCommentSent(ctx, c.ID); err != nil {
 		t.Fatal(err)
 	}
 	var sent, resolved bool
@@ -68,7 +68,7 @@ func TestComments_ResolvedAndSentToAgentAreIndependent(t *testing.T) {
 		t.Fatalf("after send: sent=%v resolved=%v, want true/false", sent, resolved)
 	}
 
-	if _, err := q.ResolveComment(ctx, ResolveCommentParams{ResolvedBy: "alice", ID: c.ID}); err != nil {
+	if _, err := q.ResolveSessionComment(ctx, ResolveSessionCommentParams{ResolvedBy: "alice", ID: c.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRow(`SELECT sent_to_agent, resolved FROM session_comments WHERE id = ?`, c.ID).Scan(&sent, &resolved); err != nil {
@@ -78,7 +78,7 @@ func TestComments_ResolvedAndSentToAgentAreIndependent(t *testing.T) {
 		t.Fatalf("after resolve: sent=%v resolved=%v, want true/true", sent, resolved)
 	}
 
-	if _, err := q.UnresolveComment(ctx, c.ID); err != nil {
+	if _, err := q.UnresolveSessionComment(ctx, c.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRow(`SELECT resolved FROM session_comments WHERE id = ?`, c.ID).Scan(&resolved); err != nil {

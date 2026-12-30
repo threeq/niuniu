@@ -57,8 +57,8 @@ func hasGroupAuditEvent(events []store.BotGroupAuditEvent, eventType, reason str
 
 func requireMainWorkspace(t *testing.T, bot store.Bot) int64 {
 	t.Helper()
-	require.True(t, bot.MainWorkspaceID.Valid, "bot %s must have a main workspace", bot.Name)
-	return bot.MainWorkspaceID.Int64
+	require.True(t, bot.MainSessionID.Valid, "bot %s must have a main workspace", bot.Name)
+	return bot.MainSessionID.Int64
 }
 
 func TestBotGroupComm_DiscoveryAndIsolation(t *testing.T) {
@@ -82,7 +82,7 @@ func TestBotGroupComm_DiscoveryAndIsolation(t *testing.T) {
 	addCommMember(t, e, svc, e.owner2, foreignGroup.ID, foreignBot.ID)
 
 	// Bot A lists only its own group with role/member count.
-	_, listBot, groups, err := svc.ListBotGroupsForWorkspace(e.ctx, botA.MainWorkspaceID.Int64)
+	_, listBot, groups, err := svc.ListBotGroupsForWorkspace(e.ctx, botA.MainSessionID.Int64)
 	require.NoError(t, err)
 	assert.Equal(t, botA.ID, listBot.ID)
 	require.Len(t, groups, 1)
@@ -92,7 +92,7 @@ func TestBotGroupComm_DiscoveryAndIsolation(t *testing.T) {
 	assert.Equal(t, int64(3), groups[0].MemberCount)
 
 	// Members roster excludes self and never leaks foreign owners.
-	_, _, _, members, err := svc.ListBotGroupMembersForWorkspace(e.ctx, botA.MainWorkspaceID.Int64, group1.ID)
+	_, _, _, members, err := svc.ListBotGroupMembersForWorkspace(e.ctx, botA.MainSessionID.Int64, group1.ID)
 	require.NoError(t, err)
 	require.Len(t, members, 2)
 	ids := []int64{members[0].BotID, members[1].BotID}
@@ -106,32 +106,32 @@ func TestBotGroupComm_DiscoveryAndIsolation(t *testing.T) {
 	}
 
 	// Non-member Bot in the same owner is denied group reads (403) and audited.
-	_, _, _, _, err = svc.ListBotGroupMembersForWorkspace(e.ctx, botA.MainWorkspaceID.Int64, group2.ID)
+	_, _, _, _, err = svc.ListBotGroupMembersForWorkspace(e.ctx, botA.MainSessionID.Int64, group2.ID)
 	assert.ErrorIs(t, err, service.ErrBotGroupSenderNotMember)
-	_, _, _, err = svc.ListBotGroupMessagesForWorkspace(e.ctx, botA.MainWorkspaceID.Int64, group2.ID, service.BotGroupMessageQuery{})
+	_, _, _, err = svc.ListBotGroupMessagesForWorkspace(e.ctx, botA.MainSessionID.Int64, group2.ID, service.BotGroupMessageQuery{})
 	assert.ErrorIs(t, err, service.ErrBotGroupSenderNotMember)
 
 	// Cross-owner group is concealed as not found (404) for all operations.
-	_, _, _, _, err = svc.ListBotGroupMembersForWorkspace(e.ctx, botA.MainWorkspaceID.Int64, foreignGroup.ID)
+	_, _, _, _, err = svc.ListBotGroupMembersForWorkspace(e.ctx, botA.MainSessionID.Int64, foreignGroup.ID)
 	assert.ErrorIs(t, err, service.ErrBotGroupNotFound)
-	_, _, _, err = svc.ListBotGroupMessagesForWorkspace(e.ctx, botA.MainWorkspaceID.Int64, foreignGroup.ID, service.BotGroupMessageQuery{})
+	_, _, _, err = svc.ListBotGroupMessagesForWorkspace(e.ctx, botA.MainSessionID.Int64, foreignGroup.ID, service.BotGroupMessageQuery{})
 	assert.ErrorIs(t, err, service.ErrBotGroupNotFound)
-	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: foreignGroup.ID, Text: "cross owner",
 	})
 	assert.ErrorIs(t, err, service.ErrBotGroupNotFound)
 
 	// Removing B from group1 revokes all member-side access and is audited.
 	require.NoError(t, svc.RemoveBotGroupMember(e.ctx, e.owner1, group1.ID, botB.ID, nil))
-	_, _, _, _, err = svc.ListBotGroupMembersForWorkspace(e.ctx, botB.MainWorkspaceID.Int64, group1.ID)
+	_, _, _, _, err = svc.ListBotGroupMembersForWorkspace(e.ctx, botB.MainSessionID.Int64, group1.ID)
 	assert.ErrorIs(t, err, service.ErrBotGroupSenderNotMember)
-	_, err = svc.SendBotGroupMessage(e.ctx, botB.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botB.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group1.ID, Text: "removed member",
 	})
 	assert.ErrorIs(t, err, service.ErrBotGroupSenderNotMember)
-	_, _, _, err = svc.ListBotGroupMessagesForWorkspace(e.ctx, botB.MainWorkspaceID.Int64, group1.ID, service.BotGroupMessageQuery{})
+	_, _, _, err = svc.ListBotGroupMessagesForWorkspace(e.ctx, botB.MainSessionID.Int64, group1.ID, service.BotGroupMessageQuery{})
 	assert.ErrorIs(t, err, service.ErrBotGroupSenderNotMember)
-	_, _, _, members, err = svc.ListBotGroupMembersForWorkspace(e.ctx, botA.MainWorkspaceID.Int64, group1.ID)
+	_, _, _, members, err = svc.ListBotGroupMembersForWorkspace(e.ctx, botA.MainSessionID.Int64, group1.ID)
 	require.NoError(t, err)
 	require.Len(t, members, 1)
 	assert.Equal(t, botC.ID, members[0].BotID)
@@ -155,7 +155,7 @@ func TestBotGroupComm_BroadcastVsTargetedDelivery(t *testing.T) {
 	addCommMember(t, e, svc, e.owner1, group.ID, botC.ID)
 
 	// Broadcast: persists history, wakes nobody.
-	broadcast, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	broadcast, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "群公告：明天发布",
 	})
 	require.NoError(t, err)
@@ -166,7 +166,7 @@ func TestBotGroupComm_BroadcastVsTargetedDelivery(t *testing.T) {
 	assert.Empty(t, deliverer.calls, "broadcast must not wake any Bot")
 
 	// Targeted single send delivers a structured envelope to B's main workspace.
-	targeted, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	targeted, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "请 beta 检查发布清单", ToBotID: &botB.ID,
 	})
 	require.NoError(t, err)
@@ -194,7 +194,7 @@ func TestBotGroupComm_BroadcastVsTargetedDelivery(t *testing.T) {
 	}
 
 	// Multi-target + mentions: deduplicated, one message, two deliveries.
-	multi, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	multi, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "请一起看下",
 		ToBotIDs: []int64{botB.ID, botB.ID},
 		Mentions: []int64{botC.ID, botB.ID},
@@ -209,7 +209,7 @@ func TestBotGroupComm_BroadcastVsTargetedDelivery(t *testing.T) {
 	assert.Len(t, deliverer.calls, 3)
 
 	// Reply inherits thread and increments hop.
-	reply, err := svc.SendBotGroupMessage(e.ctx, botB.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	reply, err := svc.SendBotGroupMessage(e.ctx, botB.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "收到，正在检查", ReplyTo: &targeted.MessageID,
 	})
 	require.NoError(t, err)
@@ -219,7 +219,7 @@ func TestBotGroupComm_BroadcastVsTargetedDelivery(t *testing.T) {
 	assert.Equal(t, 1, reply.Hop)
 	assert.True(t, reply.Broadcast)
 
-	reply2, err := svc.SendBotGroupMessage(e.ctx, botC.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	reply2, err := svc.SendBotGroupMessage(e.ctx, botC.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "我也补充一点", ReplyTo: &reply.MessageID, ThreadID: reply.ThreadID,
 	})
 	require.NoError(t, err)
@@ -228,13 +228,13 @@ func TestBotGroupComm_BroadcastVsTargetedDelivery(t *testing.T) {
 
 	// Idempotency: repeated key returns existing message without re-delivery.
 	callsBefore := len(deliverer.calls)
-	idem1, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	idem1, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "幂等消息", ToBotID: &botB.ID, IdempotencyKey: "idem-comm-1",
 	})
 	require.NoError(t, err)
 	assert.False(t, idem1.Duplicated)
 	assert.Len(t, deliverer.calls, callsBefore+1)
-	idem2, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	idem2, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "幂等消息（重复）", ToBotID: &botB.ID, IdempotencyKey: "idem-comm-1",
 	})
 	require.NoError(t, err)
@@ -245,7 +245,7 @@ func TestBotGroupComm_BroadcastVsTargetedDelivery(t *testing.T) {
 	assert.Equal(t, service.BotGroupDeliveryStatusDelivered, idem2.Deliveries[0].Status)
 
 	// Member history read: chronological, paginated, since_id cursor.
-	_, _, messages, err := svc.ListBotGroupMessagesForWorkspace(e.ctx, botB.MainWorkspaceID.Int64, group.ID, service.BotGroupMessageQuery{})
+	_, _, messages, err := svc.ListBotGroupMessagesForWorkspace(e.ctx, botB.MainSessionID.Int64, group.ID, service.BotGroupMessageQuery{})
 	require.NoError(t, err)
 	require.Len(t, messages, 6)
 	for i := 1; i < len(messages); i++ {
@@ -255,20 +255,20 @@ func TestBotGroupComm_BroadcastVsTargetedDelivery(t *testing.T) {
 	assert.Equal(t, targeted.ThreadID, messages[1].ThreadID)
 	assert.Equal(t, 1, messages[3].Hop)
 
-	_, _, limited, err := svc.ListBotGroupMessagesForWorkspace(e.ctx, botB.MainWorkspaceID.Int64, group.ID, service.BotGroupMessageQuery{Limit: 2})
+	_, _, limited, err := svc.ListBotGroupMessagesForWorkspace(e.ctx, botB.MainSessionID.Int64, group.ID, service.BotGroupMessageQuery{Limit: 2})
 	require.NoError(t, err)
 	require.Len(t, limited, 2)
 	assert.Equal(t, reply2.MessageID, limited[0].ID)
 	assert.Equal(t, idem1.MessageID, limited[1].ID)
 
-	_, _, older, err := svc.ListBotGroupMessagesForWorkspace(e.ctx, botB.MainWorkspaceID.Int64, group.ID, service.BotGroupMessageQuery{BeforeID: multi.MessageID})
+	_, _, older, err := svc.ListBotGroupMessagesForWorkspace(e.ctx, botB.MainSessionID.Int64, group.ID, service.BotGroupMessageQuery{BeforeID: multi.MessageID})
 	require.NoError(t, err)
 	require.NotEmpty(t, older)
 	for _, m := range older {
 		assert.Less(t, m.ID, multi.MessageID)
 	}
 
-	_, _, since, err := svc.ListBotGroupMessagesForWorkspace(e.ctx, botB.MainWorkspaceID.Int64, group.ID, service.BotGroupMessageQuery{SinceID: reply.MessageID})
+	_, _, since, err := svc.ListBotGroupMessagesForWorkspace(e.ctx, botB.MainSessionID.Int64, group.ID, service.BotGroupMessageQuery{SinceID: reply.MessageID})
 	require.NoError(t, err)
 	require.NotEmpty(t, since)
 	for _, m := range since {
@@ -292,17 +292,17 @@ func TestBotGroupComm_GuardsAndAudit(t *testing.T) {
 	addCommMember(t, e, svc, e.owner1, group.ID, botC.ID)
 
 	// Self target rejected + audited.
-	_, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "self", ToBotID: &botA.ID,
 	})
 	assert.ErrorIs(t, err, service.ErrBotGroupMessageSelfTarget)
-	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "self mention", Mentions: []int64{botA.ID},
 	})
 	assert.ErrorIs(t, err, service.ErrBotGroupMessageSelfTarget)
 
 	// Target not a member rejected + audited.
-	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "non-member target", ToBotID: &outsider.ID,
 	})
 	assert.ErrorIs(t, err, service.ErrBotGroupTargetNotMember)
@@ -311,7 +311,7 @@ func TestBotGroupComm_GuardsAndAudit(t *testing.T) {
 	foreignBot := e.newBot(t, e.owner2, "foreign-target")
 	_, err = e.db.Exec(`INSERT INTO bot_group_members (group_id, bot_id, role, enabled) VALUES (?, ?, 'member', 1)`, group.ID, foreignBot.ID)
 	require.NoError(t, err)
-	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "cross owner target", ToBotID: &foreignBot.ID,
 	})
 	assert.ErrorIs(t, err, service.ErrBotGroupOwnerMismatch)
@@ -322,7 +322,7 @@ func TestBotGroupComm_GuardsAndAudit(t *testing.T) {
 	paused := service.BotStatusPaused
 	_, err = e.svc.UpdateBot(e.ctx, e.owner1, botC.ID, service.UpdateBotInput{Status: &paused})
 	require.NoError(t, err)
-	pausedRes, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	pausedRes, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "暂停目标", ToBotID: &botC.ID,
 	})
 	require.NoError(t, err)
@@ -330,7 +330,7 @@ func TestBotGroupComm_GuardsAndAudit(t *testing.T) {
 	assert.Equal(t, service.BotGroupDeliveryStatusSkipped, pausedRes.Deliveries[0].Status)
 	assert.Equal(t, "target_paused", pausedRes.Deliveries[0].Reason)
 	assert.Empty(t, deliverer.calls)
-	_, _, history, err := svc.ListBotGroupMessagesForWorkspace(e.ctx, botA.MainWorkspaceID.Int64, group.ID, service.BotGroupMessageQuery{})
+	_, _, history, err := svc.ListBotGroupMessagesForWorkspace(e.ctx, botA.MainSessionID.Int64, group.ID, service.BotGroupMessageQuery{})
 	require.NoError(t, err)
 	assert.NotEmpty(t, history, "message must stay persisted when target is paused")
 
@@ -338,7 +338,7 @@ func TestBotGroupComm_GuardsAndAudit(t *testing.T) {
 	archived := service.BotStatusArchived
 	_, err = e.svc.UpdateBot(e.ctx, e.owner1, botB.ID, service.UpdateBotInput{Status: &archived})
 	require.NoError(t, err)
-	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "归档目标", ToBotID: &botB.ID,
 	})
 	assert.ErrorIs(t, err, service.ErrBotGroupBotArchived)
@@ -349,21 +349,21 @@ func TestBotGroupComm_GuardsAndAudit(t *testing.T) {
 
 	// Deliverer failure: persisted message, failed delivery recorded.
 	deliverer.err = errors.New("deliver boom")
-	failedRes, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	failedRes, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "投递失败", ToBotID: &botB.ID,
 	})
 	require.NoError(t, err)
 	require.Len(t, failedRes.Deliveries, 1)
 	assert.Equal(t, service.BotGroupDeliveryStatusFailed, failedRes.Deliveries[0].Status)
 	assert.Equal(t, "delivery_failed", failedRes.Deliveries[0].Reason)
-	_, _, history, err = svc.ListBotGroupMessagesForWorkspace(e.ctx, botA.MainWorkspaceID.Int64, group.ID, service.BotGroupMessageQuery{})
+	_, _, history, err = svc.ListBotGroupMessagesForWorkspace(e.ctx, botA.MainSessionID.Int64, group.ID, service.BotGroupMessageQuery{})
 	require.NoError(t, err)
 	assert.NotEmpty(t, history)
 	deliverer.err = nil
 
 	// Audit must never contain message bodies.
 	secretBody := "SECRET_BODY_SHOULD_NOT_BE_AUDITED_12345"
-	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: secretBody,
 	})
 	require.NoError(t, err)
@@ -394,12 +394,12 @@ func TestBotGroupComm_RateCooldownRoundHopLimits(t *testing.T) {
 	addCommMember(t, e, svc, e.owner1, rateGroup.ID, botA.ID)
 	addCommMember(t, e, svc, e.owner1, rateGroup.ID, botB.ID)
 	for i := 0; i < 2; i++ {
-		_, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+		_, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 			GroupID: rateGroup.ID, Text: "msg " + msgItoa(int64(i)),
 		})
 		require.NoError(t, err)
 	}
-	_, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: rateGroup.ID, Text: "one too many",
 	})
 	assert.ErrorIs(t, err, service.ErrBotGroupRateLimited)
@@ -410,12 +410,12 @@ func TestBotGroupComm_RateCooldownRoundHopLimits(t *testing.T) {
 	roundGroup := e.newCommGroup(t, svc, e.owner1, "round-group", `{"max_bot_messages_per_round":2,"sender_target_cooldown_seconds":0}`)
 	addCommMember(t, e, svc, e.owner1, roundGroup.ID, botA.ID)
 	for i := 0; i < 2; i++ {
-		_, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+		_, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 			GroupID: roundGroup.ID, Text: "round " + msgItoa(int64(i)),
 		})
 		require.NoError(t, err)
 	}
-	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: roundGroup.ID, Text: "round overflow",
 	})
 	assert.ErrorIs(t, err, service.ErrBotGroupRoundLimit)
@@ -426,7 +426,7 @@ func TestBotGroupComm_RateCooldownRoundHopLimits(t *testing.T) {
 		Owner: e.owner1, GroupID: roundGroup.ID, SenderType: service.BotGroupSenderTypeUser, Content: "user reset",
 	})
 	require.NoError(t, err)
-	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: roundGroup.ID, Text: "after user reset",
 	})
 	require.NoError(t, err)
@@ -436,16 +436,16 @@ func TestBotGroupComm_RateCooldownRoundHopLimits(t *testing.T) {
 	addCommMember(t, e, svc, e.owner1, coolGroup.ID, botA.ID)
 	addCommMember(t, e, svc, e.owner1, coolGroup.ID, botB.ID)
 	addCommMember(t, e, svc, e.owner1, coolGroup.ID, botC.ID)
-	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: coolGroup.ID, Text: "first to B", ToBotID: &botB.ID,
 	})
 	require.NoError(t, err)
-	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: coolGroup.ID, Text: "second to B", ToBotID: &botB.ID,
 	})
 	assert.ErrorIs(t, err, service.ErrBotGroupTargetCooldown)
 	// Different target is not throttled by A->B cooldown.
-	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: coolGroup.ID, Text: "first to C", ToBotID: &botC.ID,
 	})
 	require.NoError(t, err)
@@ -455,22 +455,22 @@ func TestBotGroupComm_RateCooldownRoundHopLimits(t *testing.T) {
 	// Hop depth limit across a reply chain (broadcasts avoid cooldown).
 	hopGroup := e.newCommGroup(t, svc, e.owner1, "hop-group", `{"max_hops":2,"sender_target_cooldown_seconds":0}`)
 	addCommMember(t, e, svc, e.owner1, hopGroup.ID, botA.ID)
-	root, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	root, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: hopGroup.ID, Text: "root",
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 0, root.Hop)
-	reply1, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	reply1, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: hopGroup.ID, Text: "hop1", ReplyTo: &root.MessageID,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 1, reply1.Hop)
-	reply2, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	reply2, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: hopGroup.ID, Text: "hop2", ReplyTo: &reply1.MessageID,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 2, reply2.Hop)
-	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	_, err = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: hopGroup.ID, Text: "hop3", ReplyTo: &reply2.MessageID,
 	})
 	assert.ErrorIs(t, err, service.ErrBotGroupHopLimit)
@@ -504,12 +504,12 @@ func TestBotGroupComm_OrgOwnerAndEnvelopeShape(t *testing.T) {
 	_, err := svc.AddBotGroupMember(e.ctx, orgA, group.ID, service.AddBotGroupMemberInput{BotID: otherOrgBot.ID})
 	assert.ErrorIs(t, err, service.ErrBotGroupOwnerMismatch)
 
-	_, _, groups, err := svc.ListBotGroupsForWorkspace(e.ctx, botA.MainWorkspaceID.Int64)
+	_, _, groups, err := svc.ListBotGroupsForWorkspace(e.ctx, botA.MainSessionID.Int64)
 	require.NoError(t, err)
 	require.Len(t, groups, 1)
 	assert.Equal(t, group.ID, groups[0].ID)
 
-	res, err := svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+	res, err := svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 		GroupID: group.ID, Text: "org collaboration", ToBotID: &botB.ID,
 	})
 	require.NoError(t, err)
@@ -520,7 +520,7 @@ func TestBotGroupComm_OrgOwnerAndEnvelopeShape(t *testing.T) {
 	assert.Contains(t, deliverer.calls[0].content, "org-group")
 
 	// Org B bot cannot access Org A's group (concealed 404).
-	_, _, _, _, err = svc.ListBotGroupMembersForWorkspace(e.ctx, otherOrgBot.MainWorkspaceID.Int64, group.ID)
+	_, _, _, _, err = svc.ListBotGroupMembersForWorkspace(e.ctx, otherOrgBot.MainSessionID.Int64, group.ID)
 	assert.ErrorIs(t, err, service.ErrBotGroupNotFound)
 
 	// Verify structured metadata persisted on the group message.
@@ -553,7 +553,7 @@ func TestBotGroupComm_ConcurrentIdempotentSendDeliversOnce(t *testing.T) {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			results[idx], errs[idx] = svc.SendBotGroupMessage(e.ctx, botA.MainWorkspaceID.Int64, service.BotGroupSendInput{
+			results[idx], errs[idx] = svc.SendBotGroupMessage(e.ctx, botA.MainSessionID.Int64, service.BotGroupSendInput{
 				GroupID: group.ID, Text: "concurrent idempotent", ToBotID: &botB.ID,
 				IdempotencyKey: "conc-idem-1",
 			})

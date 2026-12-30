@@ -1,6 +1,6 @@
 // Package api: ProjectSceneHandler — REST endpoints for project-level
 // "default scenes" prefill list. Workspaces created under a project inherit
-// (prefill, not strict-inherit) these scenes — see WorkspaceService.Create.
+// (prefill, not strict-inherit) these scenes — see SessionService.Create.
 //
 // Routes:
 //

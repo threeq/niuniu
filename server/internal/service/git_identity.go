@@ -207,7 +207,7 @@ func (s *GitIdentityService) SyncWorktreeIdentities(ctx context.Context, q *stor
 	if global.IsZero() {
 		return false, nil
 	}
-	worktrees, err := q.ListWorktrees(ctx, workspaceID)
+	worktrees, err := q.ListSessionSessionWorktrees(ctx, workspaceID)
 	if err != nil {
 		return false, fmt.Errorf("list worktrees: %w", err)
 	}

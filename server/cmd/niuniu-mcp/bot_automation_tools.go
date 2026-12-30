@@ -13,7 +13,7 @@ import (
 )
 
 func registerBotAutomationTools(s *server.MCPServer, api *apiClient, wsid string) {
-	base := "/mcp/workspaces/" + wsid + "/bot/automations"
+	base := "/mcp/sessions/" + wsid + "/bot/automations"
 
 	s.AddTool(
 		mcp.NewTool("bot_automation_list",

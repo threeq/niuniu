@@ -102,7 +102,7 @@ func (s *Server) resolveCapabilityDataSourceID(c *gin.Context, ref string, userI
 		return 0, service.ErrDataSourceNotFound
 	}
 	if wsID := c.GetInt64("mcp_workspace_id"); wsID > 0 {
-		ws, err := s.queries.GetWorkspace(c.Request.Context(), wsID)
+		ws, err := s.queries.GetSession(c.Request.Context(), wsID)
 		if err != nil {
 			return 0, service.ErrDataSourceNotFound
 		}

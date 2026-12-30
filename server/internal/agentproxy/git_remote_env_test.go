@@ -64,10 +64,10 @@ func TestAppendGitRemoteEnv_NoopWhenUnwired(t *testing.T) {
 	}
 }
 
-func createGitEnvTestWorkspace(t *testing.T, q *store.Queries, name, cliType string) store.Workspace {
+func createGitEnvTestWorkspace(t *testing.T, q *store.Queries, name, cliType string) store.Session {
 	t.Helper()
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      name,
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:      name,
 		Path:      t.TempDir(),
 		Status:    "created",
 		OwnerType: "user",
@@ -75,7 +75,7 @@ func createGitEnvTestWorkspace(t *testing.T, q *store.Queries, name, cliType str
 		CliType:   cliType,
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	return ws
 }

@@ -137,8 +137,8 @@ func (h *CheckpointHandler) CreateForWorkspace(c *gin.Context) {
 	// 工作空间可以不关联 issue：有则把快照行挂到该 issue 作溯源，无则 issue_id
 	// 落 NULL（行始终以 workspace_id 键控）。
 	issueID := int64(0)
-	if ws, err := h.q.GetWorkspace(c.Request.Context(), wsID); err == nil && ws.IssueID.Valid {
-		issueID = ws.IssueID.Int64
+	if ws, err := h.q.GetSession(c.Request.Context(), wsID); err == nil && ws.ProjectID.Valid {
+		issueID = ws.ProjectID.Int64
 	}
 	var body struct {
 		Label string `json:"label"`

@@ -225,13 +225,13 @@ func (fc *fileStateCache) fileLines(worktreePath, filePath string) ([]string, bo
 // current content. worktreePath "" (the repo could not be resolved) means the
 // content cannot be inspected at all, so the comment reports outdated — an
 // unverifiable anchor must not present itself as current.
-func ResolveCommentAnchor(worktreePath string, c store.Comment) CommentAnchor {
+func ResolveCommentAnchor(worktreePath string, c store.SessionComment) CommentAnchor {
 	return resolveCommentAnchor(worktreePath, c, nil)
 }
 
 // resolveCommentAnchor is ResolveCommentAnchor with an optional per-batch file
 // cache (nil = no memoisation).
-func resolveCommentAnchor(worktreePath string, c store.Comment, fc *fileStateCache) CommentAnchor {
+func resolveCommentAnchor(worktreePath string, c store.SessionComment, fc *fileStateCache) CommentAnchor {
 	anchor := CommentAnchor{
 		Side:    normalizeSide(c.Side),
 		Context: decodeCommentContext(c.ContextLines),

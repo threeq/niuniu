@@ -459,11 +459,7 @@ func (h *MemoryHandler) Rollback(c *gin.Context) {
 // botOwnedWorkspace reports whether wsID belongs to a Bot (main conversation
 // workspace or a Bot task workspace) and returns that Bot's id.
 func botOwnedWorkspace(ctx context.Context, q *store.Queries, wsID int64) (bool, int64) {
-	wsRef := sql.NullInt64{Int64: wsID, Valid: true}
-	if bot, err := q.GetBotByMainWorkspace(ctx, wsRef); err == nil {
-		return true, bot.ID
-	}
-	if bot, err := q.GetBotByTaskWorkspace(ctx, wsRef); err == nil {
+	if bot, err := q.GetBotByAnySession(ctx, wsID); err == nil {
 		return true, bot.ID
 	}
 	return false, 0
@@ -480,14 +476,14 @@ func (h *MemoryHandler) mcpWorkspaceOwner(c *gin.Context) (service.OwnerRef, *in
 		return service.OwnerRef{}, nil, 0, false
 	}
 	q := store.Wrap(h.db).Queries()
-	ws, err := q.GetWorkspace(c.Request.Context(), wsID)
+	ws, err := q.GetSession(c.Request.Context(), wsID)
 	if err != nil {
 		NotFound(c, "WORKSPACE")
 		return service.OwnerRef{}, nil, 0, false
 	}
 	owner := service.OwnerRef{Type: ws.OwnerType, ID: ws.OwnerID}
 	var projectID *int64
-	if pid, err := q.GetProjectIDForWorkspace(c.Request.Context(), wsID); err == nil && pid > 0 {
+	if pid, err := q.GetSessionProjectIDValue(c.Request.Context(), wsID); err == nil && pid > 0 {
 		projectID = &pid
 	}
 	return owner, projectID, wsID, true
@@ -584,11 +580,8 @@ func (h *MemoryHandler) mcpUnifiedList(c *gin.Context, owner service.OwnerRef, p
 	}
 	q := store.New(h.db)
 	var botID int64
-	wsRef := sql.NullInt64{Int64: wsID, Valid: true}
-	if b, err := q.GetBotByMainWorkspace(c.Request.Context(), wsRef); err == nil {
+	if b, err := q.GetBotByAnySession(c.Request.Context(), wsID); err == nil {
 		botID = b.ID
-	} else if b2, err2 := q.GetBotByTaskWorkspace(c.Request.Context(), wsRef); err2 == nil {
-		botID = b2.ID
 	}
 	if (scope == service.BotMemoryScopeBot || scope == service.BotMemoryScopeRun) && botID == 0 {
 		BadRequest(c, "scope requires a bot-owned workspace")
@@ -1025,7 +1018,7 @@ func (h *MemoryHandler) GetWorkspaceProjectID(c *gin.Context) {
 		return
 	}
 	q := store.Wrap(h.db).Queries()
-	projectID, err := q.GetProjectIDForWorkspace(c.Request.Context(), wsID)
+	projectID, err := q.GetSessionProjectIDValue(c.Request.Context(), wsID)
 	if err != nil {
 		if owned, botID := botOwnedWorkspace(c.Request.Context(), q, wsID); owned {
 			c.JSON(http.StatusOK, gin.H{"data": gin.H{
@@ -1054,7 +1047,7 @@ func (h *MemoryHandler) ExtractSession(c *gin.Context) {
 		return
 	}
 	q := store.Wrap(h.db).Queries()
-	projectID, err := q.GetProjectIDForWorkspace(c.Request.Context(), wsID)
+	projectID, err := q.GetSessionProjectIDValue(c.Request.Context(), wsID)
 	if err != nil {
 		if owned, _ := botOwnedWorkspace(c.Request.Context(), q, wsID); owned {
 			// Bot workspaces feed bot_memories automatically; project-memory

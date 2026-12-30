@@ -114,7 +114,7 @@ func (h *ScheduleOverviewHandler) WorkspaceOverview(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	ws, err := h.Q.GetWorkspace(ctx, wsID)
+	ws, err := h.Q.GetSession(ctx, wsID)
 	if errors.Is(err, sql.ErrNoRows) {
 		RespondError(c, http.StatusNotFound, "WORKSPACE_NOT_FOUND", "workspace not found")
 		return

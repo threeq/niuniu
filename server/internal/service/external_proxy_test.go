@@ -104,7 +104,7 @@ func newProxyTestEnv(t *testing.T) *proxyTestEnv {
 	}
 
 	// project -> column -> issue -> workspace chain so
-	// GetProjectIDForWorkspace(wsID) resolves to projID. The project is owned by
+	// GetSessionProjectIDValue(wsID) resolves to projID. The project is owned by
 	// OrgA (owner_type='org', owner_id=OrgA) so org members (userA, userB) can
 	// access it while non-members (userC) cannot.
 	proj, err := env.Queries().CreateProject(ctx, store.CreateProjectParams{
@@ -115,18 +115,18 @@ func newProxyTestEnv(t *testing.T) *proxyTestEnv {
 	if err != nil {
 		t.Fatalf("CreateProject (org-owned): %v", err)
 	}
-	ws, err := env.Queries().CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+	ws, err := env.Queries().CreateSession(ctx, store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
-		Name:      "ws-1",
+		Title:      "ws-1",
 		Path:      "/tmp/ws-1",
-		Status:    "created",
+		Status: "queued",
 		OwnerType: "user",
 		OwnerID:   userA,
 		CreatedBy: sql.NullInt64{Int64: userA, Valid: true},
 		CliType:   "claude",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	// One tapd binding -> credA, source_key "123".

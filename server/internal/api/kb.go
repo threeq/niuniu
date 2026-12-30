@@ -35,14 +35,14 @@ func (h *KBHandler) mcpWorkspaceContext(c *gin.Context) (service.OwnerRef, *int6
 		return service.OwnerRef{}, nil, false
 	}
 	q := store.Wrap(h.db).Queries()
-	ws, err := q.GetWorkspace(c.Request.Context(), wsID)
+	ws, err := q.GetSession(c.Request.Context(), wsID)
 	if err != nil {
 		NotFound(c, "WORKSPACE")
 		return service.OwnerRef{}, nil, false
 	}
 	owner := service.OwnerRef{Type: ws.OwnerType, ID: ws.OwnerID}
 	var projectID *int64
-	if pid, err := q.GetProjectIDForWorkspace(c.Request.Context(), wsID); err == nil && pid > 0 {
+	if pid, err := q.GetSessionProjectIDValue(c.Request.Context(), wsID); err == nil && pid > 0 {
 		projectID = &pid
 	}
 	return owner, projectID, true

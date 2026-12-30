@@ -18,7 +18,7 @@ func msgItoa(v int64) string {
 	return fmt.Sprintf("%d", v)
 }
 
-func messageKinds(msgs []store.BotTaskMessage) []string {
+func messageKinds(msgs []store.SessionEvent) []string {
 	out := make([]string, 0, len(msgs))
 	for _, m := range msgs {
 		out = append(out, m.Kind)
@@ -26,7 +26,7 @@ func messageKinds(msgs []store.BotTaskMessage) []string {
 	return out
 }
 
-func countMessagesOfKind(msgs []store.BotTaskMessage, kind string) int {
+func countMessagesOfKind(msgs []store.SessionEvent, kind string) int {
 	n := 0
 	for _, m := range msgs {
 		if m.Kind == kind {
@@ -130,7 +130,7 @@ func TestBotTaskMessages_MainToTaskInstructionAndRejectClosed(t *testing.T) {
 	assert.Equal(t, service.BotTaskMessageSenderMain, msg.SenderRole)
 	assert.True(t, msg.DeliveredAt.Valid)
 	require.Len(t, deliverer.calls, 2)
-	assert.Equal(t, task.WorkspaceID.Int64, deliverer.calls[1].workspaceID)
+	assert.Equal(t, task.ID, deliverer.calls[1].workspaceID)
 	assert.Contains(t, deliverer.calls[1].content, "只改 A 模块")
 
 	// Same idempotency key is a no-op (no duplicate row, no second delivery).
@@ -166,7 +166,7 @@ func TestBotTaskMessages_MainToTaskInstructionAndRejectClosed(t *testing.T) {
 
 	// done/failed/archived are also closed.
 	for _, st := range []string{service.BotTaskStatusDone, service.BotTaskStatusFailed, service.BotTaskStatusArchived} {
-		_, uerr := e.q.UpdateBotTaskStatus(e.ctx, store.UpdateBotTaskStatusParams{Status: st, ID: task.ID})
+		_, uerr := e.q.UpdateSessionStatus(e.ctx, store.UpdateSessionStatusParams{Status: st, ID: task.ID})
 		require.NoError(t, uerr)
 		_, serr := e.svc.SendTaskMessageFromMain(e.ctx, e.owner1, bot.ID, task.ID, service.BotTaskMainMessageInput{Text: "closed"})
 		assert.ErrorIs(t, serr, service.ErrBotTaskMessageTaskClosed, "status %s must reject", st)
@@ -197,7 +197,7 @@ func TestBotTaskMessages_QueuedInstructionStartsTaskOnce(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, msg)
 	require.Len(t, deliverer.calls, 1)
-	assert.Equal(t, task.WorkspaceID.Int64, deliverer.calls[0].workspaceID)
+	assert.Equal(t, task.ID, deliverer.calls[0].workspaceID)
 	assert.Contains(t, deliverer.calls[0].content, "排队任务")
 	assert.Contains(t, deliverer.calls[0].content, "补充测试")
 	assert.Contains(t, deliverer.calls[0].content, "先别改代码，只输出计划")
@@ -240,9 +240,9 @@ func TestBotTaskMessages_TaskToMainProgressQuestionAnswerLoop(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, task.ID)
 	require.NoError(t, err)
-	require.True(t, bot.MainWorkspaceID.Valid)
-	mainWS := bot.MainWorkspaceID.Int64
-	taskWS := task.WorkspaceID.Int64
+	require.True(t, bot.MainSessionID.Valid)
+	mainWS := bot.MainSessionID.Int64
+	taskWS := task.ID
 	require.Len(t, deliverer.calls, 1)
 
 	progress, err := e.svc.PostTaskProgress(e.ctx, taskWS, service.BotTaskProgressInput{
@@ -341,7 +341,7 @@ func TestBotTaskMessages_TaskToMainProgressQuestionAnswerLoop(t *testing.T) {
 	assert.ErrorIs(t, err, service.ErrBotTaskMessageTaskClosed)
 }
 
-func findKindIndex(msgs []store.BotTaskMessage, kind string) int {
+func findKindIndex(msgs []store.SessionEvent, kind string) int {
 	for i, m := range msgs {
 		if m.Kind == kind {
 			return i
@@ -377,16 +377,16 @@ func TestBotTaskMessages_RateLimitAndValidation(t *testing.T) {
 
 	// Task-side rate limit uses its own bucket.
 	for i := 0; i < 30; i++ {
-		_, perr := e.svc.PostTaskProgress(e.ctx, task.WorkspaceID.Int64, service.BotTaskProgressInput{
+		_, perr := e.svc.PostTaskProgress(e.ctx, task.ID, service.BotTaskProgressInput{
 			Text: "progress " + msgItoa(int64(i)),
 		})
 		require.NoError(t, perr, "progress %d should pass", i)
 	}
-	_, err = e.svc.PostTaskProgress(e.ctx, task.WorkspaceID.Int64, service.BotTaskProgressInput{Text: "too many"})
+	_, err = e.svc.PostTaskProgress(e.ctx, task.ID, service.BotTaskProgressInput{Text: "too many"})
 	assert.ErrorIs(t, err, service.ErrBotTaskMessageRateLimited)
 
 	// Payload must be JSON.
-	_, err = e.svc.PostTaskProgress(e.ctx, task.WorkspaceID.Int64, service.BotTaskProgressInput{
+	_, err = e.svc.PostTaskProgress(e.ctx, task.ID, service.BotTaskProgressInput{
 		Text: "bad payload", Payload: json.RawMessage(`{not-json`),
 	})
 	assert.ErrorIs(t, err, service.ErrBotTaskMessageInvalidPayload)
@@ -423,18 +423,18 @@ func TestBotTaskMessages_IsolationAndWorkspaceAuth(t *testing.T) {
 	assert.ErrorIs(t, err, service.ErrBotTaskNotFound)
 
 	// Main workspace cannot call task-side tools.
-	mainWS := botA.MainWorkspaceID.Int64
+	mainWS := botA.MainSessionID.Int64
 	owner, _, _, ws, isMain, err := e.svc.ResolveTaskForWorkspace(e.ctx, mainWS)
 	require.NoError(t, err)
 	assert.True(t, isMain)
-	assert.Equal(t, botA.MainWorkspaceID.Int64, ws.ID)
+	assert.Equal(t, botA.MainSessionID.Int64, ws.ID)
 	_, err = e.svc.PostTaskProgress(e.ctx, mainWS, service.BotTaskProgressInput{Text: "main can't"})
 	assert.ErrorIs(t, err, service.ErrBotTaskTaskWorkspaceOnly)
 	_, err = e.svc.AskMainFromTask(e.ctx, mainWS, service.BotTaskQuestionInput{Question: "?"})
 	assert.ErrorIs(t, err, service.ErrBotTaskTaskWorkspaceOnly)
 
 	// Task workspace resolves to its owning bot/task.
-	ownerT, botT, taskT, _, isMainT, err := e.svc.ResolveTaskForWorkspace(e.ctx, taskA.WorkspaceID.Int64)
+	ownerT, botT, taskT, _, isMainT, err := e.svc.ResolveTaskForWorkspace(e.ctx, taskA.ID)
 	require.NoError(t, err)
 	assert.False(t, isMainT)
 	assert.Equal(t, owner.Type, ownerT.Type)
@@ -450,9 +450,9 @@ func TestBotTaskMessages_IsolationAndWorkspaceAuth(t *testing.T) {
 	// workspace can read only its own task.
 	_, err = e.svc.ListTaskMessagesFromWorkspace(e.ctx, mainWS, taskA.ID, 0)
 	require.NoError(t, err)
-	_, err = e.svc.ListTaskMessagesFromWorkspace(e.ctx, taskA.WorkspaceID.Int64, taskA.ID, 0)
+	_, err = e.svc.ListTaskMessagesFromWorkspace(e.ctx, taskA.ID, taskA.ID, 0)
 	require.NoError(t, err)
-	_, err = e.svc.ListTaskMessagesFromWorkspace(e.ctx, taskA.WorkspaceID.Int64, 99999, 0)
+	_, err = e.svc.ListTaskMessagesFromWorkspace(e.ctx, taskA.ID, 99999, 0)
 	assert.ErrorIs(t, err, service.ErrBotTaskNotFound)
 
 	// Denied audit is recorded (cross-bot task lookup + main workspace misuse).
@@ -484,7 +484,7 @@ func TestBotTaskMessages_PersistenceAndDeleteCleanup(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, task.ID)
 	require.NoError(t, err)
-	_, err = e.svc.PostTaskProgress(e.ctx, task.WorkspaceID.Int64, service.BotTaskProgressInput{Text: "progress persisted"})
+	_, err = e.svc.PostTaskProgress(e.ctx, task.ID, service.BotTaskProgressInput{Text: "progress persisted"})
 	require.NoError(t, err)
 
 	// Simulate a restart with a fresh service instance over the same database.
@@ -511,7 +511,7 @@ func TestBotTaskMessages_PersistenceAndDeleteCleanup(t *testing.T) {
 		TaskType: service.BotTaskTypeAgent, Title: "删 Bot 任务", Source: service.BotTaskSourceBot,
 	})
 	require.NoError(t, err)
-	_, err = e.svc.PostTaskProgress(e.ctx, task2.WorkspaceID.Int64, service.BotTaskProgressInput{Text: "msg before bot delete"})
+	_, err = e.svc.PostTaskProgress(e.ctx, task2.ID, service.BotTaskProgressInput{Text: "msg before bot delete"})
 	require.NoError(t, err)
 	require.NoError(t, e.svc.DeleteBot(e.ctx, e.owner1, bot.ID))
 	require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM session_events WHERE bot_id = ?`, bot.ID).Scan(&count))
@@ -533,10 +533,10 @@ func TestBotTaskMessages_OutcomeResultAndToolReport(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, task.ID)
 	require.NoError(t, err)
-	mainWS := bot.MainWorkspaceID.Int64
+	mainWS := bot.MainSessionID.Int64
 
 	// Tool-side structured result report.
-	reported, err := e.svc.ReportTaskResult(e.ctx, task.WorkspaceID.Int64, service.BotTaskResultInput{
+	reported, err := e.svc.ReportTaskResult(e.ctx, task.ID, service.BotTaskResultInput{
 		Summary: "实现完成，测试通过", Status: service.BotTaskStatusDone,
 		Artifacts: []string{"report.md"}, ChangedFiles: []string{"x.go"},
 		TestEvidence: []string{"go test ./... ok"}, IdempotencyKey: "res-1",
@@ -562,7 +562,7 @@ func TestBotTaskMessages_OutcomeResultAndToolReport(t *testing.T) {
 	assert.Contains(t, last.content, "实现完成，测试通过")
 
 	// Idempotent replay of report_result (same key) returns the same row.
-	dup, err := e.svc.ReportTaskResult(e.ctx, task.WorkspaceID.Int64, service.BotTaskResultInput{
+	dup, err := e.svc.ReportTaskResult(e.ctx, task.ID, service.BotTaskResultInput{
 		Summary: "实现完成，测试通过", Status: service.BotTaskStatusDone, IdempotencyKey: "res-1",
 	})
 	require.NoError(t, err)
@@ -572,7 +572,7 @@ func TestBotTaskMessages_OutcomeResultAndToolReport(t *testing.T) {
 	// the result row or main delivery.
 	beforeCalls := len(deliverer.calls)
 	e.svc.HandleTaskAgentOutcome(e.ctx, event.OutputEvent{
-		Type: event.EventAgentDone, WorkspaceId: task.WorkspaceID.Int64, Content: "实现完成，测试通过", Ts: 777,
+		Type: event.EventAgentDone, WorkspaceId: task.ID, Content: "实现完成，测试通过", Ts: 777,
 	})
 	msgs, err := e.svc.ListTaskMessages(e.ctx, e.owner1, bot.ID, task.ID, 0)
 	require.NoError(t, err)
@@ -588,12 +588,12 @@ func TestBotTaskMessages_OutcomeResultAndToolReport(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, task2.ID)
 	require.NoError(t, err)
-	ev := event.OutputEvent{Type: event.EventAgentDone, WorkspaceId: task2.WorkspaceID.Int64, Content: "事件最终结果", Ts: 888}
+	ev := event.OutputEvent{Type: event.EventAgentDone, WorkspaceId: task2.ID, Content: "事件最终结果", Ts: 888}
 	e.svc.HandleTaskAgentOutcome(e.ctx, ev)
 	msgs2, err := e.svc.ListTaskMessages(e.ctx, e.owner1, bot.ID, task2.ID, 0)
 	require.NoError(t, err)
 	assert.Equal(t, 1, countMessagesOfKind(msgs2, service.BotTaskMessageKindResult))
-	var resultMsg store.BotTaskMessage
+	var resultMsg store.SessionEvent
 	for _, m := range msgs2 {
 		if m.Kind == service.BotTaskMessageKindResult {
 			resultMsg = m
@@ -614,7 +614,7 @@ func TestBotTaskMessages_OutcomeResultAndToolReport(t *testing.T) {
 		TaskType: service.BotTaskTypeAgent, Title: "状态校验任务", Source: service.BotTaskSourceBot,
 	})
 	require.NoError(t, err)
-	_, err = e.svc.ReportTaskResult(e.ctx, task3.WorkspaceID.Int64, service.BotTaskResultInput{
+	_, err = e.svc.ReportTaskResult(e.ctx, task3.ID, service.BotTaskResultInput{
 		Summary: "x", Status: "bogus",
 	})
 	assert.ErrorIs(t, err, service.ErrBotTaskMessageInvalidStatus)
@@ -636,7 +636,7 @@ func TestBotTaskMessages_DelegatedTaskDeliversToMainNotIM(t *testing.T) {
 		MessageExtID: "om_del_msg", EventID: "evt-del-msg",
 		Text: "建任务", Kind: "message",
 	})
-	mainWS := bot.MainWorkspaceID.Int64
+	mainWS := bot.MainSessionID.Int64
 	task, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
 		Owner: e.owner1, BotID: bot.ID, ProjectID: int64Ptr(e.p1.ID),
 		TaskType: service.BotTaskTypeAgent, Title: "委派任务",
@@ -646,7 +646,7 @@ func TestBotTaskMessages_DelegatedTaskDeliversToMainNotIM(t *testing.T) {
 	assert.Contains(t, task.Metadata, `"delegated":true`)
 	_, _, err = e.svc.StartBotTask(e.ctx, e.owner1, bot.ID, task.ID)
 	require.NoError(t, err)
-	taskWS := task.WorkspaceID.Int64
+	taskWS := task.ID
 
 	beforeCalls := len(e.deliverer.snapshot())
 	_, err = e.svc.PostTaskProgress(e.ctx, taskWS, service.BotTaskProgressInput{Text: "委派任务进度"})

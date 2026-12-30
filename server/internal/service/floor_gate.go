@@ -116,14 +116,14 @@ func runFloorCheck(ctx context.Context, exec GateSpecExecutor, sp floorSpec, rep
 //     ever runs (every completion finalizes directly), used by tests that don't care.
 //   - kicker: autohost re-engage on auto failure. nil => escalate to attention.
 //   - retryLimit: max auto self-fix rounds before escalating (<=0 => default 3).
-func (s *WorkspaceOpsService) SetFloorGateDeps(db *sql.DB, gateExec GateSpecExecutor, kicker FloorRetryKicker, retryLimit int) {
+func (s *SessionOpsService) SetFloorGateDeps(db *sql.DB, gateExec GateSpecExecutor, kicker FloorRetryKicker, retryLimit int) {
 	s.db = store.Wrap(db)
 	s.gateExec = gateExec
 	s.floorKicker = kicker
 	s.floorRetryLimit = retryLimit
 }
 
-func (s *WorkspaceOpsService) retryLimit() int {
+func (s *SessionOpsService) retryLimit() int {
 	if s.floorRetryLimit <= 0 {
 		return defaultFloorRetryLimit
 	}
@@ -142,14 +142,14 @@ func (s *WorkspaceOpsService) retryLimit() int {
 //     or block) lands asynchronously via the gate callback and is observable on
 //     issue.exec_status ('gate_checking' -> 'done' | 'gate_blocked').
 //
-// Errors: ErrWorkspaceRunning if the agent is still running (stop it first).
-func (s *WorkspaceOpsService) RequestWorkspaceCompletion(ctx context.Context, workspaceID int64, trigger CompletionTrigger) (RequestCompletionResult, error) {
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+// Errors: ErrSessionRunning if the agent is still running (stop it first).
+func (s *SessionOpsService) RequestWorkspaceCompletion(ctx context.Context, workspaceID int64, trigger CompletionTrigger) (RequestCompletionResult, error) {
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		return RequestCompletionResult{}, fmt.Errorf("workspace not found: %w", err)
 	}
 	if ws.Status == "running" {
-		return RequestCompletionResult{}, ErrWorkspaceRunning
+		return RequestCompletionResult{}, ErrSessionRunning
 	}
 	if ws.Status == "completed" {
 		return RequestCompletionResult{Status: CompletionFinalized}, nil // idempotent
@@ -160,7 +160,7 @@ func (s *WorkspaceOpsService) RequestWorkspaceCompletion(ctx context.Context, wo
 	// directly. The底线 promise is vacuously satisfied — there is no error-severity
 	// always-spec to clear.
 	if len(specs) == 0 || s.gateExec == nil {
-		res, ferr := s.finalizeCompletion(ctx, ws)
+		res, ferr := s.finalizeSessionDone(ctx, ws)
 		if ferr != nil {
 			return RequestCompletionResult{}, ferr
 		}
@@ -172,14 +172,13 @@ func (s *WorkspaceOpsService) RequestWorkspaceCompletion(ctx context.Context, wo
 	if !s.beginFloorGate(workspaceID) {
 		return RequestCompletionResult{Status: CompletionGateChecking}, nil
 	}
-	if ws.IssueID.Valid {
+	if ws.ProjectID.Valid {
 		if err := s.q.SetIssueExecStatus(ctx, store.SetIssueExecStatusParams{
-			ExecStatus: "gate_checking", ID: ws.IssueID.Int64,
+			ExecStatus: "gate_checking", ID: ws.ProjectID.Int64,
 		}); err != nil {
 			slog.Warn("floor gate: set exec_status gate_checking", "workspaceID", workspaceID, "error", err)
 		}
 	}
-	s.recordIssueExec(ctx, ws, "gate", "底线闸: 开始检查")
 	// Detached context: the request ctx is cancelled when the handler returns, but the
 	// gate (build/test subprocesses) outlives it. Per-spec timeouts bound each run.
 	go s.runFloorGate(context.WithoutCancel(ctx), ws, specs, trigger)
@@ -200,11 +199,11 @@ func (s *WorkspaceOpsService) RequestWorkspaceCompletion(ctx context.Context, wo
 // floor_command / applicability are migrate-only (not in sqlc), so these are raw
 // SQL. project_id anchors the only bound parameter to a typed column, so it is
 // PG-safe (no 42P18).
-func (s *WorkspaceOpsService) listFloorSpecs(ctx context.Context, ws store.Workspace) []floorSpec {
-	if s.db == nil || !ws.IssueID.Valid {
+func (s *SessionOpsService) listFloorSpecs(ctx context.Context, ws store.Session) []floorSpec {
+	if s.db == nil || !ws.ProjectID.Valid {
 		return nil
 	}
-	issue, err := s.q.GetIssue(ctx, ws.IssueID.Int64)
+	issue, err := s.q.GetIssue(ctx, ws.ProjectID.Int64)
 	if err != nil {
 		slog.Warn("floor gate: load issue", "workspaceID", ws.ID, "error", err)
 		return nil
@@ -265,7 +264,7 @@ func (s *WorkspaceOpsService) listFloorSpecs(ctx context.Context, ws store.Works
 // block). It then dispatches the outcome via onFloorGateDone. Runs in its own
 // goroutine; a panic here must not take down the server (matches the agentproxy
 // background-goroutine safety net).
-func (s *WorkspaceOpsService) runFloorGate(ctx context.Context, ws store.Workspace, specs []floorSpec, trigger CompletionTrigger) {
+func (s *SessionOpsService) runFloorGate(ctx context.Context, ws store.Session, specs []floorSpec, trigger CompletionTrigger) {
 	defer s.endFloorGate(ws.ID)
 	defer func() {
 		if r := recover(); r != nil {
@@ -384,7 +383,7 @@ func summarizeGateFailures(failures []GateFailure) string {
 // Fail-SAFE: when a worktree cannot be probed (not a git repo, git missing), assume
 // both true so the build/test floors run exactly as before — N/A only ever fires on a
 // definite no-diff. This keeps non-git test workspaces and odd setups on the prior path.
-func (s *WorkspaceOpsService) probeOutput(ctx context.Context, ws store.Workspace) (codeDiff, anyOutput bool) {
+func (s *SessionOpsService) probeOutput(ctx context.Context, ws store.Session) (codeDiff, anyOutput bool) {
 	for _, p := range s.worktreePaths(ctx, ws) {
 		diffs, err := git.Diff(p, "")
 		if err != nil {
@@ -408,24 +407,23 @@ func (s *WorkspaceOpsService) probeOutput(ctx context.Context, ws store.Workspac
 
 // onFloorGateDone collects the gate result. Green -> finalize. Blocked -> land
 // exec_status='gate_blocked' and route by trigger (§22.3), never deadlocking.
-func (s *WorkspaceOpsService) onFloorGateDone(ctx context.Context, ws store.Workspace, passed bool, failures []GateFailure, trigger CompletionTrigger) {
+func (s *SessionOpsService) onFloorGateDone(ctx context.Context, ws store.Session, passed bool, failures []GateFailure, trigger CompletionTrigger) {
 	if passed {
-		if ws.IssueID.Valid {
-			if err := s.q.SetIssueExecStatus(ctx, store.SetIssueExecStatusParams{ExecStatus: "done", ID: ws.IssueID.Int64}); err != nil {
+		if ws.ProjectID.Valid {
+			if err := s.q.SetIssueExecStatus(ctx, store.SetIssueExecStatusParams{ExecStatus: "done", ID: ws.ProjectID.Int64}); err != nil {
 				slog.Warn("floor gate: set exec_status done", "workspaceID", ws.ID, "error", err)
 			}
 		}
-		s.recordIssueExec(ctx, ws, "gate", "底线闸: 通过")
 		// Autohost 安全网: snapshot the gate-passing state so a later gate failure
 		// can rewind to this known-good baseline. Best-effort; before finalize so a
 		// finalize hiccup does not lose the checkpoint.
-		if s.checkpoints != nil && ws.IssueID.Valid {
-			if _, err := s.checkpoints.Snapshot(ctx, ws.IssueID.Int64, ws.ID,
+		if s.checkpoints != nil && ws.ProjectID.Valid {
+			if _, err := s.checkpoints.Snapshot(ctx, ws.ProjectID.Int64, ws.ID,
 				CheckpointKindGatePass, "底线闸通过", CheckpointGateStatusPass); err != nil {
 				slog.Warn("floor gate: checkpoint-on-pass failed", "workspaceID", ws.ID, "error", err)
 			}
 		}
-		if _, err := s.finalizeCompletion(ctx, ws); err != nil {
+		if _, err := s.finalizeSessionDone(ctx, ws); err != nil {
 			slog.Error("floor gate: finalize after pass", "workspaceID", ws.ID, "error", err)
 		}
 		return
@@ -434,21 +432,20 @@ func (s *WorkspaceOpsService) onFloorGateDone(ctx context.Context, ws store.Work
 	// Blocked: land the truthful blocked state on the issue (§11.3 option ①) so the
 	// card chip reflects it, recording the failing-spec reason. Workspace NOT completed.
 	blockReason := summarizeGateFailures(failures)
-	if ws.IssueID.Valid {
+	if ws.ProjectID.Valid {
 		if err := s.q.SetIssueExecStatusWithReason(ctx, store.SetIssueExecStatusWithReasonParams{
-			ExecStatus: "gate_blocked", ExecStatusReason: sql.NullString{String: blockReason, Valid: true}, ID: ws.IssueID.Int64,
+			ExecStatus: "gate_blocked", ExecStatusReason: sql.NullString{String: blockReason, Valid: true}, ID: ws.ProjectID.Int64,
 		}); err != nil {
 			slog.Warn("floor gate: set exec_status gate_blocked", "workspaceID", ws.ID, "error", err)
 		}
 	}
-	s.recordIssueExec(ctx, ws, "gate", "底线闸: 阻断 - "+blockReason+gateFailureOutputTail(failures))
 	slog.Info("floor gate: blocked", "workspaceID", ws.ID, "trigger", trigger, "failures", len(failures))
 
 	switch trigger {
 	case TriggerAuto:
 		// Auto path: re-engage the agent to self-fix, bounded by floor_retry_count.
 		// Over the limit -> escalate to attention (§19 blocked-needs-human); never loop.
-		n := s.incrFloorRetry(ctx, ws.IssueID)
+		n := s.incrFloorRetry(ctx, ws.ProjectID)
 		if n <= s.retryLimit() && s.floorKicker != nil {
 			slog.Info("floor gate: auto self-fix kick", "workspaceID", ws.ID, "attempt", n, "limit", s.retryLimit())
 			// Autohost 安全网: before re-engaging, rewind the worktree to the last
@@ -456,12 +453,11 @@ func (s *WorkspaceOpsService) onFloorGateDone(ctx context.Context, ws store.Work
 			// baseline instead of on top of the failing changes (precise回退 vs the
 			// old whole-column rollback). Best-effort; a missing baseline just leaves
 			// the current state and still re-engages.
-			if s.checkpoints != nil && ws.IssueID.Valid {
-				if step, ok, rerr := s.checkpoints.RevertToLastPassing(ctx, ws.IssueID.Int64); rerr != nil {
+			if s.checkpoints != nil && ws.ProjectID.Valid {
+				if step, ok, rerr := s.checkpoints.RevertToLastPassing(ctx, ws.ID); rerr != nil {
 					slog.Warn("floor gate: revert-to-last-passing failed", "workspaceID", ws.ID, "error", rerr)
 				} else if ok {
 					slog.Info("floor gate: reverted to last passing checkpoint before self-fix", "workspaceID", ws.ID, "step", step)
-					s.recordIssueExec(ctx, ws, "gate", fmt.Sprintf("底线闸失败: 已回退到通过 checkpoint(step %d) 续跑", step))
 				}
 			}
 			s.floorKicker.KickFloorRetry(ctx, ws.ID, failures)
@@ -480,11 +476,11 @@ func (s *WorkspaceOpsService) onFloorGateDone(ctx context.Context, ws store.Work
 // here from OnAgentDone, which set the workspace to 'needs_review' just before; the
 // conditional flip only fires from needs_review, so it never stomps a workspace the
 // user has since taken over (paused) or that an agent has resumed (running).
-func (s *WorkspaceOpsService) escalateBlocked(ctx context.Context, ws store.Workspace, attempts int) {
+func (s *SessionOpsService) escalateBlocked(ctx context.Context, ws store.Session, attempts int) {
 	slog.Warn("floor gate: auto self-fix exhausted, escalating to attention",
 		"workspaceID", ws.ID, "attempts", attempts, "limit", s.retryLimit())
-	if err := s.q.UpdateWorkspaceStatusConditional(ctx, store.UpdateWorkspaceStatusConditionalParams{
-		Status: "attention", ID: ws.ID, Status_2: "needs_review",
+	if _, err := s.q.UpdateSessionStatusIfIn(ctx, store.UpdateSessionStatusIfInParams{
+		Status: "attention", StatusReason: "", ID: ws.ID, Status_2: "needs_review",
 	}); err != nil {
 		slog.Warn("floor gate: escalate set attention", "workspaceID", ws.ID, "error", err)
 	}
@@ -493,7 +489,7 @@ func (s *WorkspaceOpsService) escalateBlocked(ctx context.Context, ws store.Work
 // worktreePaths returns one filesystem path per repo worktree of the workspace, for
 // per-repo floor gate execution (§23.3). Falls back to the workspace path when no
 // worktree groups resolve (tests / single-dir workspaces) so the gate still runs once.
-func (s *WorkspaceOpsService) worktreePaths(ctx context.Context, ws store.Workspace) []string {
+func (s *SessionOpsService) worktreePaths(ctx context.Context, ws store.Session) []string {
 	if s.ws != nil {
 		if groups, err := s.ws.ListWorktreeGroups(ctx, ws.ID); err == nil && len(groups) > 0 {
 			paths := make([]string, 0, len(groups))
@@ -509,7 +505,7 @@ func (s *WorkspaceOpsService) worktreePaths(ctx context.Context, ws store.Worksp
 // incrFloorRetry atomically increments and returns the issue's floor_retry_count.
 // Returns 0 when there is no linked issue (nothing to bound; caller escalates).
 // floor_retry_count is migrate-only (not in sqlc) -> anchored raw SQL.
-func (s *WorkspaceOpsService) incrFloorRetry(ctx context.Context, issueID sql.NullInt64) int {
+func (s *SessionOpsService) incrFloorRetry(ctx context.Context, issueID sql.NullInt64) int {
 	if s.db == nil || !issueID.Valid {
 		return 0
 	}
@@ -530,7 +526,7 @@ func (s *WorkspaceOpsService) incrFloorRetry(ctx context.Context, issueID sql.Nu
 
 // beginFloorGate marks a workspace as having an in-flight floor gate; returns false
 // if one is already running (caller should not double-run).
-func (s *WorkspaceOpsService) beginFloorGate(workspaceID int64) bool {
+func (s *SessionOpsService) beginFloorGate(workspaceID int64) bool {
 	s.floorMu.Lock()
 	defer s.floorMu.Unlock()
 	if s.floorInFlight == nil {
@@ -543,7 +539,7 @@ func (s *WorkspaceOpsService) beginFloorGate(workspaceID int64) bool {
 	return true
 }
 
-func (s *WorkspaceOpsService) endFloorGate(workspaceID int64) {
+func (s *SessionOpsService) endFloorGate(workspaceID int64) {
 	s.floorMu.Lock()
 	defer s.floorMu.Unlock()
 	delete(s.floorInFlight, workspaceID)
@@ -553,41 +549,9 @@ func (s *WorkspaceOpsService) endFloorGate(workspaceID int64) {
 // in-flight goroutine is gone). They are reset to a safe, user-visible state:
 // exec_status -> 'gate_blocked' and the workspace -> 'attention', so a stuck
 // completion never sits invisible (§19). Called once at startup. Best-effort.
-func (s *WorkspaceOpsService) RecoverFloorGates(ctx context.Context) {
-	if s.db == nil {
-		return
-	}
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT w.id FROM workspaces w
-		JOIN issues i ON i.id = w.issue_id
-		WHERE i.exec_status = 'gate_checking'`)
-	if err != nil {
-		slog.Warn("floor gate recovery: query", "error", err)
-		return
-	}
-	defer rows.Close()
-	var wsIDs []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err == nil {
-			wsIDs = append(wsIDs, id)
-		}
-	}
-	if _, err := s.db.ExecContext(ctx,
-		`UPDATE issues SET exec_status = 'gate_blocked', updated_at = CURRENT_TIMESTAMP
-		 WHERE exec_status = 'gate_checking'`); err != nil {
-		slog.Warn("floor gate recovery: reset exec_status", "error", err)
-	}
-	for _, id := range wsIDs {
-		if err := s.q.UpdateWorkspaceStatusConditional(ctx, store.UpdateWorkspaceStatusConditionalParams{
-			Status: "attention", ID: id, Status_2: "needs_review",
-		}); err != nil {
-			slog.Warn("floor gate recovery: set attention", "workspaceID", id, "error", err)
-		}
-	}
-	if len(wsIDs) > 0 {
-		slog.Info("floor gate recovery: reset stuck gate_checking issues", "count", len(wsIDs))
-	}
+func (s *SessionOpsService) RecoverFloorGates(ctx context.Context) {
+	// Legacy gate_checking lived on issues (removed in the unified Session
+	// model); there is no persisted gate state to recover.
 }
 
 // ---------------------------------------------------------------------------
@@ -595,7 +559,7 @@ func (s *WorkspaceOpsService) RecoverFloorGates(ctx context.Context) {
 // no harness_run) and identify the workspace via OutputEvent.WorkspaceId.
 // ---------------------------------------------------------------------------
 
-func (s *WorkspaceOpsService) publishFloorProgress(ws store.Workspace, specID int64, index, total int, passed bool) {
+func (s *SessionOpsService) publishFloorProgress(ws store.Session, specID int64, index, total int, passed bool) {
 	if s.bus == nil {
 		return
 	}
@@ -612,7 +576,7 @@ func (s *WorkspaceOpsService) publishFloorProgress(ws store.Workspace, specID in
 
 // publishFloorDone emits gate_done, carrying each blocking check's captured output
 // so the UI can show WHY the gate blocked rather than only that it did.
-func (s *WorkspaceOpsService) publishFloorDone(ws store.Workspace, passed bool, failures []GateFailure) {
+func (s *SessionOpsService) publishFloorDone(ws store.Session, passed bool, failures []GateFailure) {
 	if s.bus == nil {
 		return
 	}

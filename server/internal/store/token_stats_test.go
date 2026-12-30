@@ -18,16 +18,18 @@ func seedWorkspaceForStats(t *testing.T, q *Queries, ownerType string, ownerID i
 		"p-"+name, ownerType, ownerID).Scan(&projectID); err != nil {
 		t.Fatalf("seed project: %v", err)
 	}
-	ws, err := q.CreateSessionWorkspace(context.Background(), CreateSessionWorkspaceParams{
+	ws, err := q.CreateSession(context.Background(), CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: projectID, Valid: true},
-		Name:      name,
+		Kind:      "agent",
+		Title:     name,
 		Path:      "/tmp/" + name,
-		Status:    "created",
+		Status:    "queued",
+		Source:    "user",
 		OwnerType: ownerType,
 		OwnerID:   ownerID,
 	})
 	if err != nil {
-		t.Fatalf("CreateSessionWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	return ws.ID
 }
@@ -41,8 +43,8 @@ func TestWorkspaceTokenHourlyUpsertAccumulates(t *testing.T) {
 	hour := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
 
 	for i := 0; i < 3; i++ {
-		if err := q.UpsertWorkspaceTokenHourly(ctx, UpsertWorkspaceTokenHourlyParams{
-			WorkspaceID:         wsID,
+		if err := q.UpsertSessionSessionTokenHourly(ctx, UpsertSessionSessionTokenHourlyParams{
+			SessionID:         wsID,
 			BucketHour:          hour,
 			InputTokens:         100,
 			OutputTokens:        10,
@@ -52,8 +54,8 @@ func TestWorkspaceTokenHourlyUpsertAccumulates(t *testing.T) {
 			t.Fatalf("upsert %d: %v", i, err)
 		}
 	}
-	rows, err := q.ListWorkspaceTokenHourly(ctx, ListWorkspaceTokenHourlyParams{
-		WorkspaceID:  wsID,
+	rows, err := q.ListSessionSessionTokenHourly(ctx, ListSessionSessionTokenHourlyParams{
+		SessionID:  wsID,
 		BucketHour:   hour.Add(-time.Hour),
 		BucketHour_2: hour.Add(time.Hour),
 	})
@@ -67,13 +69,13 @@ func TestWorkspaceTokenHourlyUpsertAccumulates(t *testing.T) {
 	}
 
 	// A different hour lands in a separate bucket.
-	if err := q.UpsertWorkspaceTokenHourly(ctx, UpsertWorkspaceTokenHourlyParams{
-		WorkspaceID: wsID, BucketHour: hour.Add(time.Hour), InputTokens: 7,
+	if err := q.UpsertSessionSessionTokenHourly(ctx, UpsertSessionSessionTokenHourlyParams{
+		SessionID: wsID, BucketHour: hour.Add(time.Hour), InputTokens: 7,
 	}); err != nil {
 		t.Fatalf("upsert next hour: %v", err)
 	}
-	rows, _ = q.ListWorkspaceTokenHourly(ctx, ListWorkspaceTokenHourlyParams{
-		WorkspaceID: wsID, BucketHour: hour.Add(-time.Hour), BucketHour_2: hour.Add(2 * time.Hour),
+	rows, _ = q.ListSessionSessionTokenHourly(ctx, ListSessionSessionTokenHourlyParams{
+		SessionID: wsID, BucketHour: hour.Add(-time.Hour), BucketHour_2: hour.Add(2 * time.Hour),
 	})
 	if len(rows) != 2 {
 		t.Fatalf("want 2 buckets, got %d", len(rows))
@@ -92,18 +94,18 @@ func TestListOwnerTokenHourlySumsAcrossWorkspaces(t *testing.T) {
 	wsOther := seedWorkspaceForStats(t, q, "user", 9, "ws-other")
 
 	for _, id := range []int64{ws1, ws2} {
-		if err := q.UpsertWorkspaceTokenHourly(ctx, UpsertWorkspaceTokenHourlyParams{
-			WorkspaceID: id, BucketHour: hour, InputTokens: 100, OutputTokens: 10,
+		if err := q.UpsertSessionSessionTokenHourly(ctx, UpsertSessionSessionTokenHourlyParams{
+			SessionID: id, BucketHour: hour, InputTokens: 100, OutputTokens: 10,
 		}); err != nil {
 			t.Fatalf("upsert: %v", err)
 		}
 	}
 	// Different owner must not be counted.
-	_ = q.UpsertWorkspaceTokenHourly(ctx, UpsertWorkspaceTokenHourlyParams{
-		WorkspaceID: wsOther, BucketHour: hour, InputTokens: 999,
+	_ = q.UpsertSessionSessionTokenHourly(ctx, UpsertSessionSessionTokenHourlyParams{
+		SessionID: wsOther, BucketHour: hour, InputTokens: 999,
 	})
 
-	rows, err := q.ListOwnerTokenHourly(ctx, ListOwnerTokenHourlyParams{
+	rows, err := q.ListOwnerSessionTokenHourly(ctx, ListOwnerSessionTokenHourlyParams{
 		OwnerType: "org", OwnerID: 42,
 		BucketHour: hour.Add(-time.Hour), BucketHour_2: hour.Add(time.Hour),
 	})
@@ -124,15 +126,15 @@ func TestPruneRemovesOldBuckets(t *testing.T) {
 	old := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 	recent := time.Date(2026, 5, 31, 0, 0, 0, 0, time.UTC)
 
-	_ = q.UpsertWorkspaceTokenHourly(ctx, UpsertWorkspaceTokenHourlyParams{WorkspaceID: wsID, BucketHour: old, InputTokens: 1})
-	_ = q.UpsertWorkspaceTokenHourly(ctx, UpsertWorkspaceTokenHourlyParams{WorkspaceID: wsID, BucketHour: recent, InputTokens: 2})
+	_ = q.UpsertSessionSessionTokenHourly(ctx, UpsertSessionSessionTokenHourlyParams{SessionID: wsID, BucketHour: old, InputTokens: 1})
+	_ = q.UpsertSessionSessionTokenHourly(ctx, UpsertSessionSessionTokenHourlyParams{SessionID: wsID, BucketHour: recent, InputTokens: 2})
 
 	cutoff := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
-	if err := q.PruneWorkspaceTokenHourly(ctx, cutoff); err != nil {
+	if err := q.PruneSessionSessionTokenHourly(ctx, cutoff); err != nil {
 		t.Fatalf("prune: %v", err)
 	}
-	rows, _ := q.ListWorkspaceTokenHourly(ctx, ListWorkspaceTokenHourlyParams{
-		WorkspaceID: wsID, BucketHour: old.Add(-time.Hour), BucketHour_2: recent.Add(time.Hour),
+	rows, _ := q.ListSessionSessionTokenHourly(ctx, ListSessionSessionTokenHourlyParams{
+		SessionID: wsID, BucketHour: old.Add(-time.Hour), BucketHour_2: recent.Add(time.Hour),
 	})
 	if len(rows) != 1 || rows[0].InputTokens != 2 {
 		t.Fatalf("after prune want 1 recent row, got %+v", rows)
@@ -147,21 +149,21 @@ func TestUpsertWorkspaceStatsAIAccumulatesAndOwnerStable(t *testing.T) {
 	wsID := seedWorkspaceForStats(t, q, "org", 7, "ws-stats")
 
 	for i := 0; i < 2; i++ {
-		if err := q.UpsertWorkspaceStatsAI(ctx, UpsertWorkspaceStatsAIParams{
-			WorkspaceID: wsID, OwnerType: "org", OwnerID: 7,
+		if err := q.UpsertSessionStatsAI(ctx, UpsertSessionStatsAIParams{
+			SessionID: wsID, OwnerType: "org", OwnerID: 7,
 			TotalTurns: 3, TotalDurationMs: 1000,
 			InputTokens: 100, OutputTokens: 20, CacheCreationTokens: 5, CacheReadTokens: 50,
 		}); err != nil {
 			t.Fatalf("upsert ai %d: %v", i, err)
 		}
 	}
-	if err := q.IncrWorkspaceStatsUserMessage(ctx, IncrWorkspaceStatsUserMessageParams{
-		WorkspaceID: wsID, OwnerType: "org", OwnerID: 7,
+	if err := q.IncrSessionStatsUserMessage(ctx, IncrSessionStatsUserMessageParams{
+		SessionID: wsID, OwnerType: "org", OwnerID: 7,
 	}); err != nil {
 		t.Fatalf("incr user: %v", err)
 	}
 
-	st, err := q.GetWorkspaceStats(ctx, wsID)
+	st, err := q.GetSessionStats(ctx, wsID)
 	if err != nil {
 		t.Fatalf("get stats: %v", err)
 	}

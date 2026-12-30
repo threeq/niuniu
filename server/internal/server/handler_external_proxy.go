@@ -175,12 +175,12 @@ func (s *Server) confirmProbe(c *gin.Context, workspaceID int64, provider string
 	if workspaceID <= 0 || s.permService == nil || probe == nil {
 		return false, false
 	}
-	ws, err := s.queries.GetWorkspace(c.Request.Context(), workspaceID)
+	ws, err := s.queries.GetSession(c.Request.Context(), workspaceID)
 	if err != nil {
 		return false, false
 	}
 	resp, err := s.permService.Request(c.Request.Context(), ws.ID, ws.OwnerType, ws.OwnerID,
-		ws.SessionID.String, "ProviderProbe", map[string]any{
+		ws.AgentSessionID.String, "ProviderProbe", map[string]any{
 			"provider": provider,
 			"probe":    probe,
 			"detail":   detail,
@@ -357,7 +357,7 @@ func (s *Server) proxyListProviders(c *gin.Context) {
 	ownerType, ownerID := "", int64(0)
 	if wsScoped {
 		if wsID := c.GetInt64("mcp_workspace_id"); wsID > 0 {
-			if ws, wsErr := s.queries.GetWorkspace(c.Request.Context(), wsID); wsErr == nil && ws.OwnerType != "" && ws.OwnerID > 0 {
+			if ws, wsErr := s.queries.GetSession(c.Request.Context(), wsID); wsErr == nil && ws.OwnerType != "" && ws.OwnerID > 0 {
 				ownerType, ownerID = ws.OwnerType, ws.OwnerID
 			}
 		}
@@ -432,7 +432,7 @@ func (s *Server) proxyListProviders(c *gin.Context) {
 // provider list to nothing rather than leaking the user's full catalog.
 func (s *Server) workspaceSourceProviderNames(ctx context.Context, workspaceID int64) map[string]bool {
 	allowed := map[string]bool{}
-	projectID, err := s.queries.GetProjectIDForWorkspace(ctx, workspaceID)
+	projectID, err := s.queries.GetSessionProjectIDValue(ctx, workspaceID)
 	if err != nil {
 		slog.Warn("list_providers scope: resolve project for workspace failed",
 			"workspace_id", workspaceID, "error", err)

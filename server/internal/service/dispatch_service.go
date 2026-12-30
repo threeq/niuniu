@@ -32,13 +32,13 @@ var ErrTaskNotInProject = errors.New("task not in project")
 // agentproxy.Deliver right after routing).
 type DispatchService struct {
 	kanban     *KanbanService
-	workspace  *WorkspaceService
+	workspace  *SessionService
 	q          *store.Queries
 	classifier *PlanRouter // optional; nil = deterministic new-or-active only
 }
 
 // NewDispatchService wires the routing core. classifier may be nil.
-func NewDispatchService(kanban *KanbanService, workspace *WorkspaceService, q *store.Queries, classifier *PlanRouter) *DispatchService {
+func NewDispatchService(kanban *KanbanService, workspace *SessionService, q *store.Queries, classifier *PlanRouter) *DispatchService {
 	return &DispatchService{kanban: kanban, workspace: workspace, q: q, classifier: classifier}
 }
 
@@ -164,7 +164,7 @@ func (s *DispatchService) CreatePlanInProject(ctx context.Context, owner OwnerRe
 	}
 
 	issueID := issue.ID
-	in := CreateWorkspaceInput{
+	in := CreateSessionInput{
 		IssueID:        &issueID,
 		Name:           title,
 		OwnerType:      owner.Type,
@@ -218,7 +218,7 @@ func (s *DispatchService) StartWorkspaceForExistingIssue(ctx context.Context, ow
 		return PlanTarget{}, err
 	}
 	issueRef := issue.ID
-	result, err := s.workspace.Create(ctx, CreateWorkspaceInput{
+	result, err := s.workspace.Create(ctx, CreateSessionInput{
 		IssueID:   &issueRef,
 		Name:      issue.Title,
 		OwnerType: owner.Type,
@@ -303,24 +303,9 @@ func (s *DispatchService) planForIssue(ctx context.Context, projectID, issueID i
 // listProjectPlans returns the project's issues that have a backing workspace,
 // newest-activity first — the candidate set for the classifier.
 func (s *DispatchService) listProjectPlans(ctx context.Context, projectID int64) ([]PlanTarget, error) {
-	// Single JOIN (issue + its primary workspace) instead of an N+1
-	// ListIssuesByProject-then-GetWorkspacesByIssue-per-issue loop, which under
-	// SQLite's single writer contends with agent/UI traffic on busy projects.
-	rows, err := s.q.ListProjectPlansWithWorkspace(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
-	plans := make([]PlanTarget, 0, len(rows))
-	for _, r := range rows {
-		plans = append(plans, PlanTarget{
-			IssueID:     r.ID,
-			WorkspaceID: r.WorkspaceID,
-			ProjectID:   projectID,
-			ColumnID:    r.ColumnID,
-			Title:       r.Title,
-		})
-	}
-	return plans, nil
+	// The Issue domain is removed; project planning over issues is rewritten in
+	// Phase 3. Return no candidates for now.
+	return []PlanTarget{}, nil
 }
 
 // firstColumn returns the id of the project's lowest-position column (the "待办"

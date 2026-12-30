@@ -59,7 +59,7 @@ func (s *QuickActionService) Get(ctx context.Context, id int64) (store.QuickActi
 // never stored in the quick_actions table. Returns an empty slice when no
 // projection has been computed yet (e.g. workspace with no scene layers).
 func (s *QuickActionService) ListSceneQuickActionsForWorkspace(ctx context.Context, wsID int64) ([]SceneQuickAction, error) {
-	row, err := s.q.GetProjection(ctx, wsID)
+	row, err := s.q.SessionGetProjection(ctx, wsID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil

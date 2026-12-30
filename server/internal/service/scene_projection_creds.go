@@ -230,7 +230,7 @@ func (p *SceneProjector) resolveProjectionCredentials(
 // Only the headers that carried a ${cred:...} placeholder are returned; the
 // upstream is the scene-authored url, never agent input.
 func (p *SceneProjector) ResolveProxyTarget(ctx context.Context, wsID int64, serverName string) (string, map[string]string, error) {
-	ws, err := p.q.GetWorkspace(ctx, wsID)
+	ws, err := p.q.GetSession(ctx, wsID)
 	if err != nil {
 		return "", nil, fmt.Errorf("load workspace: %w", err)
 	}

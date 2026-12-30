@@ -252,7 +252,7 @@ func (h *PluginInstallHandler) resolveScope(c *gin.Context, scope string, wsID i
 	if h.q == nil {
 		return "", "claude", true
 	}
-	ws, err := h.q.GetWorkspace(c.Request.Context(), wsID)
+	ws, err := h.q.GetSession(c.Request.Context(), wsID)
 	if err != nil {
 		InternalError(c, err)
 		return "", "", false

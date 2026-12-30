@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -39,10 +40,10 @@ func TestBotMemoryMCP_ToolsAuthScopeAndAudit(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
 	mainToken := mintMCPToken(t, db, mainID)
-	base := "/mcp/workspaces/" + itoa(mainID) + "/bot/memories"
+	base := "/mcp/sessions/" + itoa(mainID) + "/bot/memories"
 
 	// 1. Write a bot-scope memory from the main conversation workspace. Bot and
 	// owner are derived server-side from the workspace token.
@@ -224,8 +225,8 @@ func TestBotMemoryMCP_ToolsAuthScopeAndAudit(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var otherBot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &otherBot))
-	otherToken := mintMCPToken(t, db, *otherBot.MainWorkspaceID)
-	otherBase := "/mcp/workspaces/" + itoa(*otherBot.MainWorkspaceID) + "/bot/memories"
+	otherToken := mintMCPToken(t, db, *otherBot.MainSessionID)
+	otherBase := "/mcp/sessions/" + itoa(*otherBot.MainSessionID) + "/bot/memories"
 	w = mcpBotReq(t, h, http.MethodGet, otherBase, otherToken, "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var otherSearch mcpBotMemorySearchResp
@@ -245,12 +246,11 @@ func TestBotMemoryMCP_ToolsAuthScopeAndAudit(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.Equal(t, "BOT_TASK_WORKSPACE_MISMATCH", decodeErrorCode(t, w))
 
-	plainWS, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "plain-memory-ws", Path: "/tmp/plain-memory-ws", Status: "created", OwnerType: "user", OwnerID: 0,
-	})
+	plainWS, err := q.CreateSession(ctx, store.CreateSessionParams{
+		Title: "plain-memory-ws", Path: "/tmp/plain-memory-ws", Status: "queued", OwnerType: "user", OwnerID: 0, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	require.NoError(t, err)
 	plainToken := mintMCPToken(t, db, plainWS.ID)
-	plainBase := "/mcp/workspaces/" + itoa(plainWS.ID) + "/bot/memories"
+	plainBase := "/mcp/sessions/" + itoa(plainWS.ID) + "/bot/memories"
 	w = mcpBotReq(t, h, http.MethodGet, plainBase, plainToken, "")
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	assert.Equal(t, "BOT_WORKSPACE_NOT_OWNED", decodeErrorCode(t, w))
@@ -296,12 +296,12 @@ func TestBotMemoryMCP_TaskWorkspaceAndBoundaryUX(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var bot api.BotResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot))
-	require.NotNil(t, bot.MainWorkspaceID)
-	mainID := *bot.MainWorkspaceID
+	require.NotNil(t, bot.MainSessionID)
+	mainID := *bot.MainSessionID
 	mainToken := mintMCPToken(t, db, mainID)
 
 	// Create an Agent task -> its own workspace with a project.
-	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/tasks",
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot.ID)+"/sessions",
 		`{"task_type":"agent","title":"记忆任务","project_id":`+itoa(project.ID)+`}`)
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var task api.BotTaskResponse
@@ -309,7 +309,7 @@ func TestBotMemoryMCP_TaskWorkspaceAndBoundaryUX(t *testing.T) {
 	require.NotNil(t, task.WorkspaceID)
 	taskID := *task.WorkspaceID
 	taskToken := mintMCPToken(t, db, taskID)
-	taskBase := "/mcp/workspaces/" + itoa(taskID) + "/bot/memories"
+	taskBase := "/mcp/sessions/" + itoa(taskID) + "/bot/memories"
 
 	// In a task workspace, project scope defaults to the task's project; the
 	// default search covers bot + project + run scopes.
@@ -347,7 +347,7 @@ func TestBotMemoryMCP_TaskWorkspaceAndBoundaryUX(t *testing.T) {
 	assert.True(t, contents[taskBotMem.Memory.ID])
 
 	// Bot main workspace boundary UX: no NO_PROJECT for project-id or extraction.
-	w = mcpBotReq(t, h, http.MethodGet, "/mcp/workspaces/"+itoa(mainID)+"/project-id", mainToken, "")
+	w = mcpBotReq(t, h, http.MethodGet, "/mcp/sessions/"+itoa(mainID)+"/project-id", mainToken, "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var projectIDResp struct {
 		Data struct {
@@ -365,19 +365,19 @@ func TestBotMemoryMCP_TaskWorkspaceAndBoundaryUX(t *testing.T) {
 
 	// Legacy project-memory MCP tools on the Bot main workspace return an
 	// actionable boundary error pointing at bot_memory_* instead of NO_PROJECT.
-	w = mcpBotReq(t, h, http.MethodGet, "/mcp/workspaces/"+itoa(mainID)+"/memory?q=x", mainToken, "")
+	w = mcpBotReq(t, h, http.MethodGet, "/mcp/sessions/"+itoa(mainID)+"/memory?q=x", mainToken, "")
 	assert.Equal(t, http.StatusUnprocessableEntity, w.Code, w.Body.String())
 	assert.Equal(t, "BOT_WORKSPACE_USE_BOT_MEMORY", decodeErrorCode(t, w))
 	assert.Contains(t, w.Body.String(), "bot_memory_")
 	assert.NotContains(t, strings.ToUpper(w.Body.String()), "NO_PROJECT")
 
-	w = mcpBotReq(t, h, http.MethodPost, "/mcp/workspaces/"+itoa(mainID)+"/memory/generate", mainToken,
+	w = mcpBotReq(t, h, http.MethodPost, "/mcp/sessions/"+itoa(mainID)+"/memory/generate", mainToken,
 		`{"title":"t","content":"c"}`)
 	assert.Equal(t, http.StatusUnprocessableEntity, w.Code, w.Body.String())
 	assert.Equal(t, "BOT_WORKSPACE_USE_BOT_MEMORY", decodeErrorCode(t, w))
 
 	// Project-memory extraction on the Bot main workspace is skipped, not 422 NO_PROJECT.
-	w = botReq(t, h, http.MethodPost, "/api/workspaces/"+itoa(mainID)+"/extract-learnings", "")
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(mainID)+"/extract-learnings", "")
 	require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 	var extractResp struct {
 		Data struct {
@@ -392,11 +392,10 @@ func TestBotMemoryMCP_TaskWorkspaceAndBoundaryUX(t *testing.T) {
 	assert.Equal(t, "bot_workspace", extractResp.Data.Reason)
 
 	// A non-Bot workspace old-memory search still works (no project boundary error).
-	plainWS, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "plain-old-mem", Path: "/tmp/plain-old-mem", Status: "created", OwnerType: "user", OwnerID: 0,
-	})
+	plainWS, err := q.CreateSession(ctx, store.CreateSessionParams{
+		Title: "plain-old-mem", Path: "/tmp/plain-old-mem", Status: "queued", OwnerType: "user", OwnerID: 0, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	require.NoError(t, err)
 	plainToken := mintMCPToken(t, db, plainWS.ID)
-	w = mcpBotReq(t, h, http.MethodGet, "/mcp/workspaces/"+itoa(plainWS.ID)+"/memory?q=x", plainToken, "")
+	w = mcpBotReq(t, h, http.MethodGet, "/mcp/sessions/"+itoa(plainWS.ID)+"/memory?q=x", plainToken, "")
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
 }

@@ -288,7 +288,7 @@ func (a *Authz) CanAccessHarnessSpec(ctx context.Context, userID, id int64) (Own
 func (a *Authz) CanAccessPermissionRequest(ctx context.Context, userID, requestID int64) error {
 	var workspaceID int64
 	err := a.db.QueryRowContext(ctx,
-		`SELECT workspace_id FROM agent_permission_requests WHERE id = ?`, requestID).Scan(&workspaceID)
+		`SELECT session_id FROM agent_permission_requests WHERE id = ?`, requestID).Scan(&workspaceID)
 	if err == sql.ErrNoRows {
 		return ErrNotFound
 	}
@@ -307,7 +307,7 @@ func (a *Authz) CanAccessPermissionRequest(ctx context.Context, userID, requestI
 func (a *Authz) CanAccessAskUserRequest(ctx context.Context, userID, requestID int64) error {
 	var workspaceID int64
 	err := a.db.QueryRowContext(ctx,
-		`SELECT workspace_id FROM agent_ask_user_requests WHERE id = ?`, requestID).Scan(&workspaceID)
+		`SELECT session_id FROM agent_ask_user_requests WHERE id = ?`, requestID).Scan(&workspaceID)
 	if err == sql.ErrNoRows {
 		return ErrNotFound
 	}

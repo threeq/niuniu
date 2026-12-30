@@ -66,32 +66,32 @@ func TestBotTaskTools_RegisteredAndForwarded(t *testing.T) {
 		return fake.calls[len(fake.calls)-1]
 	}
 
-	res := callBotTaskTool(t, s, "bot_task_stop", map[string]any{"task_id": float64(7)})
+	res := callBotTaskTool(t, s, "bot_task_stop", map[string]any{"session_id": float64(7)})
 	if res.IsError {
 		t.Fatalf("bot_task_stop returned error: %+v", res.Content)
 	}
 	got := last()
-	if got.Method != http.MethodPost || got.Path != "/mcp/workspaces/42/bot/tasks/7/stop" {
+	if got.Method != http.MethodPost || got.Path != "/mcp/sessions/42/bot/tasks/7/stop" {
 		t.Fatalf("stop forwarded to %s %s", got.Method, got.Path)
 	}
 
-	res = callBotTaskTool(t, s, "bot_task_delete", map[string]any{"task_id": float64(9)})
+	res = callBotTaskTool(t, s, "bot_task_delete", map[string]any{"session_id": float64(9)})
 	if res.IsError {
 		t.Fatalf("bot_task_delete returned error: %+v", res.Content)
 	}
 	got = last()
-	if got.Method != http.MethodDelete || got.Path != "/mcp/workspaces/42/bot/tasks/9" {
+	if got.Method != http.MethodDelete || got.Path != "/mcp/sessions/42/bot/tasks/9" {
 		t.Fatalf("delete forwarded to %s %s", got.Method, got.Path)
 	}
 
-	// Missing task_id is rejected without an API call.
+	// Missing session_id is rejected without an API call.
 	fake.mu.Lock()
 	before := len(fake.calls)
 	fake.mu.Unlock()
 	for _, name := range []string{"bot_task_stop", "bot_task_delete"} {
 		res = callBotTaskTool(t, s, name, map[string]any{})
 		if !res.IsError {
-			t.Fatalf("%s should require task_id", name)
+			t.Fatalf("%s should require session_id", name)
 		}
 	}
 	fake.mu.Lock()

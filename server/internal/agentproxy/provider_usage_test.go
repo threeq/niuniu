@@ -189,14 +189,14 @@ func TestMaybeMarkRateLimitedProvider_OpensEpisodeLog(t *testing.T) {
 	s := newDispatchTestSession(t)
 	p := newUsageTestProvider(t, s, "智谱-log")
 
-	ws, err := s.q.GetWorkspace(ctx, s.workspaceID)
+	ws, err := s.q.GetSession(ctx, s.workspaceID)
 	if err != nil {
-		t.Fatalf("GetWorkspace: %v", err)
+		t.Fatalf("GetSession: %v", err)
 	}
-	if err := s.q.SetWorkspaceEnvProvider(ctx, store.SetWorkspaceEnvProviderParams{
+	if err := s.q.SetSessionEnvProvider(ctx, store.SetSessionEnvProviderParams{
 		ID: ws.ID, EnvProviderID: sql.NullInt64{Int64: p.ID, Valid: true},
 	}); err != nil {
-		t.Fatalf("SetWorkspaceEnvProvider: %v", err)
+		t.Fatalf("SetSessionEnvProvider: %v", err)
 	}
 	s.activeProviderID = p.ID
 

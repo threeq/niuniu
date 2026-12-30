@@ -11,8 +11,8 @@ import (
 
 func TestBuildCodexExec_UsesCurrentCLIFlags(t *testing.T) {
 	q := setupDispatchDB(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "codex-argv-test",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:      "codex-argv-test",
 		Path:      t.TempDir(),
 		Status:    "created",
 		OwnerType: "user",
@@ -20,7 +20,7 @@ func TestBuildCodexExec_UsesCurrentCLIFlags(t *testing.T) {
 		CliType:   "codex",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	s := &WorkspaceSession{
 		workspaceID: ws.ID,
@@ -61,8 +61,8 @@ func TestBuildCodexExec_UsesCurrentCLIFlags(t *testing.T) {
 
 func TestBuildCodexExec_ResumeKeepsSkipGitRepoCheck(t *testing.T) {
 	q := setupDispatchDB(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "codex-resume-argv-test",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:      "codex-resume-argv-test",
 		Path:      t.TempDir(),
 		Status:    "created",
 		OwnerType: "user",
@@ -70,7 +70,7 @@ func TestBuildCodexExec_ResumeKeepsSkipGitRepoCheck(t *testing.T) {
 		CliType:   "codex",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	s := &WorkspaceSession{
 		workspaceID: ws.ID,
@@ -153,19 +153,19 @@ func (w *stubMCPWriter) WriteJSONMCPServer(string, config.MCPGenerateOptions) er
 // codex_sandbox_mode column flows through to the --sandbox CLI flag.
 func TestBuildCodexExec_ReadsSandboxFromWorkspace(t *testing.T) {
 	q := setupDispatchDB(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "codex-sandbox-test", Path: t.TempDir(), Status: "created",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title: "codex-sandbox-test", Path: t.TempDir(), Status: "created",
 		OwnerType: "user", OwnerID: 1, CliType: "codex",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
-	if err := q.SetWorkspaceCodexSandbox(context.Background(), store.SetWorkspaceCodexSandboxParams{
+	if err := q.SetSessionCodexSandbox(context.Background(), store.SetSessionCodexSandboxParams{
 		CodexSandboxMode:    "read-only",
 		CodexApprovalPolicy: "on-request",
 		ID:                  ws.ID,
 	}); err != nil {
-		t.Fatalf("SetWorkspaceCodexSandbox: %v", err)
+		t.Fatalf("SetSessionCodexSandbox: %v", err)
 	}
 
 	s := &WorkspaceSession{
@@ -187,19 +187,19 @@ func TestBuildCodexExec_ReadsSandboxFromWorkspace(t *testing.T) {
 
 func TestBuildCodexExec_FullyOpenedWorkspaceUsesBypassFlag(t *testing.T) {
 	q := setupDispatchDB(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "codex-open-test", Path: t.TempDir(), Status: "created",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title: "codex-open-test", Path: t.TempDir(), Status: "created",
 		OwnerType: "user", OwnerID: 1, CliType: "codex",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
-	if err := q.SetWorkspaceCodexSandbox(context.Background(), store.SetWorkspaceCodexSandboxParams{
+	if err := q.SetSessionCodexSandbox(context.Background(), store.SetSessionCodexSandboxParams{
 		CodexSandboxMode:    "danger-full-access",
 		CodexApprovalPolicy: "never",
 		ID:                  ws.ID,
 	}); err != nil {
-		t.Fatalf("SetWorkspaceCodexSandbox: %v", err)
+		t.Fatalf("SetSessionCodexSandbox: %v", err)
 	}
 
 	s := &WorkspaceSession{
@@ -220,12 +220,12 @@ func TestBuildCodexExec_FullyOpenedWorkspaceUsesBypassFlag(t *testing.T) {
 
 func TestBuildCodexExec_InlinesMCPConfigArgs(t *testing.T) {
 	q := setupDispatchDB(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "codex-mcp-args-test", Path: t.TempDir(), Status: "created",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title: "codex-mcp-args-test", Path: t.TempDir(), Status: "created",
 		OwnerType: "user", OwnerID: 1, CliType: "codex",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	writer := &stubMCPWriter{configArgs: []string{
 		"--config", `mcp_servers.niuniu.command="niuniu-mcp"`,
@@ -253,12 +253,12 @@ func TestBuildCodexExec_InlinesMCPConfigArgs(t *testing.T) {
 // launch trusts the outer workspace sandbox.
 func TestBuildCodexExec_DefaultsWhenSandboxUnset(t *testing.T) {
 	q := setupDispatchDB(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "codex-defaults-test", Path: t.TempDir(), Status: "created",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title: "codex-defaults-test", Path: t.TempDir(), Status: "created",
 		OwnerType: "user", OwnerID: 1, CliType: "codex",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	s := &WorkspaceSession{
 		workspaceID: ws.ID, q: q,

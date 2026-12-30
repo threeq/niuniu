@@ -83,7 +83,7 @@ func (s *WorkspaceSession) buildCodexOneShotExec(ctx context.Context, workDir st
 	// Codex bypass because niuniu provides the outer workspace isolation.
 	sandboxMode := "danger-full-access"
 	approvalPolicy := "never"
-	if cfg, cfgErr := s.q.GetWorkspaceCodexConfig(ctx, s.workspaceID); cfgErr == nil {
+	if cfg, cfgErr := s.q.GetSessionCodexConfig(ctx, s.workspaceID); cfgErr == nil {
 		if cfg.CodexSandboxMode != "" {
 			sandboxMode = cfg.CodexSandboxMode
 		}
@@ -100,7 +100,7 @@ func (s *WorkspaceSession) buildCodexOneShotExec(ctx context.Context, workDir st
 	s.mu.Unlock()
 
 	var worktreeDirs []string
-	worktrees, wtErr := s.q.ListWorktrees(ctx, s.workspaceID)
+	worktrees, wtErr := s.q.ListSessionSessionWorktrees(ctx, s.workspaceID)
 	if wtErr != nil {
 		slog.Warn("codex chat: failed to list worktrees", "workspaceID", s.workspaceID, "err", wtErr)
 	} else {
@@ -114,10 +114,10 @@ func (s *WorkspaceSession) buildCodexOneShotExec(ctx context.Context, workDir st
 
 	var mcpOpts *config.MCPGenerateOptions
 	if s.mcpWriter != nil {
-		projectID, _ := s.q.GetProjectIDForWorkspace(ctx, s.workspaceID)
+		projectID := sessionProjectID(ctx, s.q, s.workspaceID)
 		opts := config.MCPGenerateOptions{
 			ProjectID:           projectID,
-			WorkspaceID:         s.workspaceID,
+			WorkspaceID: s.workspaceID,
 			InboxDir:            filepath.Join(workDir, ".team", "inboxes"),
 			SessionToken:        s.mcpToken(),
 			CodexSandboxMode:    sandboxMode,

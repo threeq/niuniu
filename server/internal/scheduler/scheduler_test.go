@@ -30,7 +30,14 @@ func newSchedulerForTest(t *testing.T) (*Scheduler, *store.Queries, int64) {
 	store.Migrate(db)
 	q := store.New(db)
 
-	res, err := db.Exec(`INSERT INTO workspaces (path) VALUES ('/tmp/ws')`)
+	pres, err := db.Exec(`INSERT INTO projects (name, owner_type, owner_id) VALUES ('sched-p', 'user', 1)`)
+	if err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
+	projectID, _ := pres.LastInsertId()
+	res, err := db.Exec(
+		`INSERT INTO sessions (project_id, kind, title, path, status, owner_type, owner_id) VALUES (?, 'agent', 'sched-ws', '/tmp/ws', 'queued', 'user', 1)`,
+		projectID)
 	if err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}
@@ -57,7 +64,7 @@ func TestOnRateLimited_CreatesOneShotSchedule(t *testing.T) {
 	reset := time.Now().Add(1 * time.Hour)
 	s.OnRateLimited(ctx, wsID, reset.Unix())
 
-	scheds, err := q.ListSchedules(ctx, wsID)
+	scheds, err := q.ListSessionSessionSchedules(ctx, wsID)
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}
@@ -90,7 +97,7 @@ func TestOnAutohostWait_CreatesOneShotResumeWithMessage(t *testing.T) {
 	runAt := time.Now().Add(5 * time.Minute)
 	s.OnAutohostWait(ctx, wsID, runAt.Unix(), "继续推进当前任务")
 
-	scheds, err := q.ListSchedules(ctx, wsID)
+	scheds, err := q.ListSessionSessionSchedules(ctx, wsID)
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}
@@ -123,8 +130,8 @@ func TestCancelAutoResume_RemovesUnfiredAutoResumeOnly(t *testing.T) {
 	// Two auto-resume schedules (the gate-holders) + one user schedule (keep).
 	s.OnRateLimited(ctx, wsID, time.Now().Add(1*time.Hour).Unix())
 	s.OnAutohostWait(ctx, wsID, time.Now().Add(5*time.Minute).Unix(), "继续")
-	if _, err := q.CreateSchedule(ctx, store.CreateScheduleParams{
-		WorkspaceID:  wsID,
+	if _, err := q.CreateSessionSchedule(ctx, store.CreateSessionScheduleParams{
+		SessionID:  wsID,
 		Name:         "用户的定时任务",
 		ScheduleType: "once",
 		RunAt:        sql.NullTime{Time: time.Now().Add(2 * time.Hour), Valid: true},
@@ -135,7 +142,7 @@ func TestCancelAutoResume_RemovesUnfiredAutoResumeOnly(t *testing.T) {
 
 	s.CancelAutoResume(ctx, wsID)
 
-	scheds, err := q.ListSchedules(ctx, wsID)
+	scheds, err := q.ListSessionSessionSchedules(ctx, wsID)
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}
@@ -157,7 +164,7 @@ func TestOnAutohostWait_IdempotentWhilePending(t *testing.T) {
 	s.OnAutohostWait(ctx, wsID, runAt.Unix(), "msg")
 	s.OnAutohostWait(ctx, wsID, runAt.Add(1*time.Minute).Unix(), "msg")
 
-	scheds, err := q.ListSchedules(ctx, wsID)
+	scheds, err := q.ListSessionSessionSchedules(ctx, wsID)
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}
@@ -179,8 +186,8 @@ func TestOnAutohostWait_PastDueStaleRowIsReplaced(t *testing.T) {
 
 	// Seed the stale row exactly as the real world leaves it: unfired,
 	// enabled, RunAt in the past, no in-memory timer (never Registered here).
-	stale, err := q.CreateSchedule(ctx, store.CreateScheduleParams{
-		WorkspaceID:  wsID,
+	stale, err := q.CreateSessionSchedule(ctx, store.CreateSessionScheduleParams{
+		SessionID:  wsID,
 		Name:         autohostWaitScheduleName,
 		ScheduleType: "once",
 		RunAt:        sql.NullTime{Time: time.Now().Add(-10 * time.Minute), Valid: true},
@@ -195,7 +202,7 @@ func TestOnAutohostWait_PastDueStaleRowIsReplaced(t *testing.T) {
 		t.Fatalf("OnAutohostWait must report success after re-arming")
 	}
 
-	scheds, err := q.ListSchedules(ctx, wsID)
+	scheds, err := q.ListSessionSessionSchedules(ctx, wsID)
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}
@@ -234,15 +241,15 @@ func TestHasArmedAutoResume(t *testing.T) {
 	}
 
 	// Age the row past its RunAt → timer consumed → unarmed.
-	future, err := q.ListSchedules(ctx, wsID)
+	future, err := q.ListSessionSessionSchedules(ctx, wsID)
 	if err != nil || len(future) != 1 {
 		t.Fatalf("list schedules: %v (%d)", err, len(future))
 	}
-	if err := q.DeleteSchedule(ctx, future[0].ID); err != nil {
+	if err := q.DeleteSessionSchedule(ctx, future[0].ID); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	if _, err := q.CreateSchedule(ctx, store.CreateScheduleParams{
-		WorkspaceID:  wsID,
+	if _, err := q.CreateSessionSchedule(ctx, store.CreateSessionScheduleParams{
+		SessionID:  wsID,
 		Name:         autohostWaitScheduleName,
 		ScheduleType: "once",
 		RunAt:        sql.NullTime{Time: time.Now().Add(-1 * time.Minute), Valid: true},
@@ -264,7 +271,7 @@ func TestOnRateLimited_IdempotentWithinWindow(t *testing.T) {
 	s.OnRateLimited(ctx, wsID, reset.Unix())
 	s.OnRateLimited(ctx, wsID, reset.Add(1*time.Minute).Unix())
 
-	scheds, err := q.ListSchedules(ctx, wsID)
+	scheds, err := q.ListSessionSessionSchedules(ctx, wsID)
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}
@@ -280,8 +287,8 @@ func TestOnRateLimited_PrunesStaleFiredSchedules(t *testing.T) {
 	// Seed a previously-fired auto-resume schedule (an earlier rate-limit
 	// window that already resumed). It should be deleted when a new one is
 	// created so the schedule list doesn't accumulate spent rows.
-	old, err := q.CreateSchedule(ctx, store.CreateScheduleParams{
-		WorkspaceID:  wsID,
+	old, err := q.CreateSessionSchedule(ctx, store.CreateSessionScheduleParams{
+		SessionID:  wsID,
 		Name:         rateLimitScheduleName,
 		ScheduleType: "once",
 		RunAt:        sql.NullTime{Time: time.Now().Add(-2 * time.Hour), Valid: true},
@@ -289,13 +296,13 @@ func TestOnRateLimited_PrunesStaleFiredSchedules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed old schedule: %v", err)
 	}
-	if err := q.MarkScheduleFired(ctx, old.ID); err != nil {
+	if err := q.MarkSessionScheduleFired(ctx, old.ID); err != nil {
 		t.Fatalf("mark fired: %v", err)
 	}
 
 	s.OnRateLimited(ctx, wsID, time.Now().Add(1*time.Hour).Unix())
 
-	scheds, err := q.ListSchedules(ctx, wsID)
+	scheds, err := q.ListSessionSessionSchedules(ctx, wsID)
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}
@@ -316,8 +323,8 @@ func TestOnRateLimited_LeavesUserSchedulesAlone(t *testing.T) {
 	s, q, wsID := newSchedulerForTest(t)
 	ctx := context.Background()
 
-	user, err := q.CreateSchedule(ctx, store.CreateScheduleParams{
-		WorkspaceID:    wsID,
+	user, err := q.CreateSessionSchedule(ctx, store.CreateSessionScheduleParams{
+		SessionID:    wsID,
 		Name:           "user nightly",
 		DefaultMessage: "go",
 		ScheduleType:   "cron",
@@ -329,7 +336,7 @@ func TestOnRateLimited_LeavesUserSchedulesAlone(t *testing.T) {
 
 	s.OnRateLimited(ctx, wsID, time.Now().Add(1*time.Hour).Unix())
 
-	scheds, err := q.ListSchedules(ctx, wsID)
+	scheds, err := q.ListSessionSessionSchedules(ctx, wsID)
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}
@@ -354,7 +361,7 @@ func TestOnRateLimited_PastResetNoSchedule(t *testing.T) {
 	// Reset already elapsed — buffer keeps runAt in the past, so nothing fires.
 	s.OnRateLimited(ctx, wsID, time.Now().Add(-1*time.Hour).Unix())
 
-	scheds, err := q.ListSchedules(ctx, wsID)
+	scheds, err := q.ListSessionSessionSchedules(ctx, wsID)
 	if err != nil {
 		t.Fatalf("list schedules: %v", err)
 	}
@@ -393,7 +400,7 @@ func TestBuildDiscoveryPrompt(t *testing.T) {
 func TestAppendScheduleLogWritesFile(t *testing.T) {
 	dir := t.TempDir()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	sched := store.WorkspaceSchedule{ID: 5, Name: "nightly", ScheduleType: "cron", ActionKind: "autonomous_discovery"}
+	sched := store.SessionSchedule{ID: 5, Name: "nightly", ScheduleType: "cron", ActionKind: "autonomous_discovery"}
 
 	appendScheduleLog(dir, sched, "triggered", "ran a discovery pass\nwith a newline", log)
 	appendScheduleLog(dir, sched, "triggered", "second run", log)
@@ -419,5 +426,5 @@ func TestAppendScheduleLogWritesFile(t *testing.T) {
 func TestAppendScheduleLogEmptyPathNoop(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	// Must not panic or create anything when wsPath is empty.
-	appendScheduleLog("", store.WorkspaceSchedule{ID: 1}, "triggered", "x", log)
+	appendScheduleLog("", store.SessionSchedule{ID: 1}, "triggered", "x", log)
 }

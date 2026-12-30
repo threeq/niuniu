@@ -3,7 +3,6 @@ package service
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -25,25 +24,13 @@ import (
 //
 // No new database tables — the files on disk are the source of truth. The
 // service only aggregates reads, version-stamps saves (top-level revision +
-// updated_at), records change requests, and routes a change back to the
-// owning/child issue through the existing kanban request-changes path.
+// updated_at) and records change requests.
 //
 // All paths are built through OwnerRef.WorkspacePath (the only legal way to
 // construct per-owner paths, CLAUDE.md hard rule).
 type VideoProjectService struct {
 	q       *store.Queries
 	dataDir string
-	// dispatch is the issue-level request-changes path (the same service the
-	// POST /api/issues/:id/request-changes handler calls). Optional; when nil
-	// the dispatch endpoint reports a wiring error instead of panicking.
-	dispatch ChangeDispatcher
-}
-
-// ChangeDispatcher is the slice of EpicExecutionService the video-project
-// dispatch reuses. Kept as an interface so tests can substitute a fake and the
-// service does not depend on the whole execution engine.
-type ChangeDispatcher interface {
-	RequestChanges(ctx context.Context, in RequestChangesInput) (RequestChangesResult, error)
 }
 
 // NewVideoProjectService constructs the service. dataDir is <~/.niuniu> (the
@@ -51,10 +38,6 @@ type ChangeDispatcher interface {
 func NewVideoProjectService(q *store.Queries, dataDir string) *VideoProjectService {
 	return &VideoProjectService{q: q, dataDir: dataDir}
 }
-
-// SetChangeDispatcher wires the request-changes service path used by the
-// "送回重生成" dispatch action.
-func (s *VideoProjectService) SetChangeDispatcher(d ChangeDispatcher) { s.dispatch = d }
 
 // VideoProjectError is a contract-level failure carrying the HTTP status and a
 // user-facing Chinese message, so the thin API layer maps service failures to
@@ -104,16 +87,6 @@ func videoProductSpecByKey(key string) (videoProductSpec, bool) {
 	return videoProductSpec{}, false
 }
 
-// videoChangeRouteKeywords maps a target's product prefix to the substring that
-// identifies the child issue responsible for that product (plan §4.2).
-var videoChangeRouteKeywords = map[string]string{
-	"storyline":  "编剧",
-	"script":     "编剧",
-	"characters": "角色",
-	"scenes":     "场景",
-	"storyboard": "分镜",
-}
-
 // --- Wire shapes (plan §4.2) ---
 
 // VideoProduct is one product entry of the aggregate read / a product save.
@@ -160,27 +133,19 @@ type VideoShards struct {
 
 // VideoProjectAggregate is the GET /api/workspaces/:id/video-project payload.
 type VideoProjectAggregate struct {
-	Exists   bool          `json:"exists"`
+	Exists   bool           `json:"exists"`
 	Products []VideoProduct `json:"products"`
 	Changes  []VideoChange  `json:"changes"`
 	Outputs  []VideoOutput  `json:"outputs"`
 	Shards   VideoShards    `json:"shards"`
 }
 
-// VideoDispatchResult is the dispatch response: the updated change plus the
-// issue it was routed to.
-type VideoDispatchResult struct {
-	Change     VideoChange `json:"change"`
-	IssueID    int64       `json:"issue_id"`
-	IssueTitle string      `json:"issue_title"`
-}
-
 // workspaceContext loads the workspace row and resolves its on-disk directory
 // via the OwnerRef (the only legal per-owner path construction).
-func (s *VideoProjectService) workspaceContext(ctx context.Context, workspaceID int64) (store.Workspace, string, error) {
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+func (s *VideoProjectService) workspaceContext(ctx context.Context, workspaceID int64) (store.Session, string, error) {
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if err != nil {
-		return store.Workspace{}, "", videoErr(http.StatusNotFound, "工作空间不存在")
+		return store.Session{}, "", videoErr(http.StatusNotFound, "工作空间不存在")
 	}
 	wsDir := OwnerRef{Type: ws.OwnerType, ID: ws.OwnerID}.WorkspacePath(s.dataDir, ws.ID)
 	return ws, wsDir, nil
@@ -500,121 +465,6 @@ func nextVideoChangeID(changesDir string, now time.Time) string {
 		}
 	}
 	return fmt.Sprintf("%s%03d", prefix, max+1)
-}
-
-// DispatchChange routes a recorded change back to a regeneration issue (plan
-// §4.2 #4): the target issue is the explicit issue_id when given, else the
-// child issue whose title matches the target's product prefix, else the
-// workspace's own issue. The action reuses the existing request-changes service
-// path; on success the change file flips to status=dispatched with
-// dispatched_to_issue recorded.
-func (s *VideoProjectService) DispatchChange(ctx context.Context, workspaceID int64, changeID string, explicitIssueID, callerUserID int64) (VideoDispatchResult, error) {
-	ws, wsDir, err := s.workspaceContext(ctx, workspaceID)
-	if err != nil {
-		return VideoDispatchResult{}, err
-	}
-	changeID = strings.TrimSpace(changeID)
-	if changeID == "" || strings.ContainsAny(changeID, `/\`) {
-		return VideoDispatchResult{}, videoErr(http.StatusBadRequest, "修改请求 id 非法")
-	}
-	changePath := filepath.Join(wsDir, videoProjectDirName, "changes", changeID+".json")
-	raw, rerr := os.ReadFile(changePath)
-	if rerr != nil {
-		return VideoDispatchResult{}, videoErr(http.StatusNotFound, "修改请求 %s 不存在", changeID)
-	}
-	var chg VideoChange
-	if uerr := json.Unmarshal(raw, &chg); uerr != nil {
-		return VideoDispatchResult{}, videoErr(http.StatusInternalServerError, "修改请求文件损坏：%v", uerr)
-	}
-	chg.ID = changeID
-
-	issue, err := s.resolveDispatchIssue(ctx, ws, chg.Target, explicitIssueID)
-	if err != nil {
-		return VideoDispatchResult{}, err
-	}
-	if s.dispatch == nil {
-		return VideoDispatchResult{}, videoErr(http.StatusInternalServerError, "送回重生成通道未接线")
-	}
-	res, derr := s.dispatch.RequestChanges(ctx, RequestChangesInput{
-		IssueID:      issue.ID,
-		Comment:      videoChangeDispatchComment(chg),
-		Author:       "视频产物",
-		CallerUserID: callerUserID,
-	})
-	if derr != nil {
-		return VideoDispatchResult{}, videoErr(http.StatusBadRequest, "送回重生成失败：%v", derr)
-	}
-	if res.Blocked {
-		reason := strings.TrimSpace(res.BlockedReason)
-		if reason == "" {
-			reason = "路由被阻塞，需要人工处理"
-		}
-		return VideoDispatchResult{}, videoErr(http.StatusBadRequest, "送回重生成被阻塞：%s", reason)
-	}
-
-	chg.Status = "dispatched"
-	chg.DispatchedToIssue = issue.ID
-	body, merr := marshalVideoJSON(chg)
-	if merr != nil {
-		return VideoDispatchResult{}, merr
-	}
-	if werr := writeFileAtomic(changePath, body); werr != nil {
-		return VideoDispatchResult{}, videoErr(http.StatusInternalServerError, "修改请求已送出，但状态保存失败：%v", werr)
-	}
-	return VideoDispatchResult{Change: chg, IssueID: issue.ID, IssueTitle: issue.Title}, nil
-}
-
-// videoChangeDispatchComment renders the review comment handed to the routed
-// issue: the target is kept as routing context, the change content verbatim as
-// the modification opinion.
-func videoChangeDispatchComment(chg VideoChange) string {
-	if strings.TrimSpace(chg.Target) == "" {
-		return chg.Content
-	}
-	return fmt.Sprintf("【视频产物修改请求】目标：%s\n\n%s", chg.Target, chg.Content)
-}
-
-// resolveDispatchIssue picks the issue a change is routed to (plan §4.2):
-// explicit issue_id > child issue matching the target prefix > the workspace's
-// own issue. No usable issue → 400 with a Chinese explanation.
-func (s *VideoProjectService) resolveDispatchIssue(ctx context.Context, ws store.Workspace, target string, explicitIssueID int64) (store.Issue, error) {
-	if explicitIssueID > 0 {
-		issue, err := s.q.GetIssue(ctx, explicitIssueID)
-		if err != nil {
-			return store.Issue{}, videoErr(http.StatusBadRequest, "指定的 issue %d 不存在", explicitIssueID)
-		}
-		return issue, nil
-	}
-	// Auto-match: storyline|script → 编剧, characters → 角色, scenes → 场景,
-	// storyboard → 分镜, among the workspace issue's CHILDREN.
-	if keyword := videoChangeRouteKeywords[videoTargetProductKey(target)]; keyword != "" && ws.IssueID.Valid {
-		children, cerr := s.q.ListIssuesByParent(ctx, sql.NullInt64{Int64: ws.IssueID.Int64, Valid: true})
-		if cerr == nil {
-			for _, child := range children {
-				if strings.Contains(child.Title, keyword) {
-					return child, nil
-				}
-			}
-		}
-	}
-	// Fallback: the workspace's own issue.
-	if ws.IssueID.Valid {
-		if issue, err := s.q.GetIssue(ctx, ws.IssueID.Int64); err == nil {
-			return issue, nil
-		}
-	}
-	return store.Issue{}, videoErr(http.StatusBadRequest, "该工作空间未关联看板 issue，无法送回重生成（可显式传入 issue_id）")
-}
-
-// videoTargetProductKey extracts the product key a target starts with:
-// "storyboard.json#shots[2].visual.prompt" → "storyboard".
-func videoTargetProductKey(target string) string {
-	t := strings.TrimSpace(target)
-	t = strings.TrimPrefix(t, videoProjectDirName+"/")
-	if i := strings.IndexAny(t, ".#[/\\"); i >= 0 {
-		t = t[:i]
-	}
-	return t
 }
 
 // --- File helpers ---

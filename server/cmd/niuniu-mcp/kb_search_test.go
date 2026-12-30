@@ -40,7 +40,7 @@ func TestKBToolsForwarding(t *testing.T) {
 	api := &apiClient{base: strings.TrimRight(srv.URL, "/"), client: &http.Client{Timeout: 5 * time.Second}}
 
 	// kb_search forwards q + limit.
-	if _, err := api.get("/mcp/workspaces/7/kb/search?q=" + "%E5%85%A8%E6%96%87" + "&limit=5"); err != nil {
+	if _, err := api.get("/mcp/sessions/7/kb/search?q=" + "%E5%85%A8%E6%96%87" + "&limit=5"); err != nil {
 		t.Fatalf("kb/search get: %v", err)
 	}
 	if !strings.Contains(gotSearch, "q=") || !strings.Contains(gotSearch, "limit=5") {
@@ -48,10 +48,10 @@ func TestKBToolsForwarding(t *testing.T) {
 	}
 
 	// kb_list is a plain GET on the workspace-scoped path.
-	if _, err := api.get("/mcp/workspaces/7/kb/list"); err != nil {
+	if _, err := api.get("/mcp/sessions/7/kb/list"); err != nil {
 		t.Fatalf("kb/list get: %v", err)
 	}
-	if gotList != "GET /mcp/workspaces/7/kb/list" {
+	if gotList != "GET /mcp/sessions/7/kb/list" {
 		t.Fatalf("list not forwarded as GET: %q", gotList)
 	}
 }

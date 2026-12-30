@@ -310,15 +310,15 @@ func (s *IMBotService) resolveBotIMOriginBinding(ctx context.Context, owner Owne
 	if workspaceID <= 0 || s.bots == nil {
 		return store.BotChatBinding{}, ErrBotIMSendOriginUnavailable
 	}
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if err != nil || ws.OwnerType != owner.Type || ws.OwnerID != owner.ID {
 		return store.BotChatBinding{}, ErrBotIMSendOriginUnavailable
 	}
-	var task store.BotTask
-	belongs := bot.MainWorkspaceID.Valid && bot.MainWorkspaceID.Int64 == workspaceID
+	var task store.Session
+	belongs := bot.MainSessionID.Valid && bot.MainSessionID.Int64 == workspaceID
 	if !belongs {
-		t, terr := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: workspaceID, Valid: true})
-		if terr != nil || t.BotID != bot.ID || t.OwnerType != owner.Type || t.OwnerID != owner.ID {
+		t, terr := s.q.GetSession(ctx, workspaceID)
+		if terr != nil || nullInt64Value(t.BotID) != bot.ID || t.OwnerType != owner.Type || t.OwnerID != owner.ID {
 			return store.BotChatBinding{}, ErrBotIMSendOriginUnavailable
 		}
 		task = t

@@ -153,32 +153,25 @@ func bindImapCred(t *testing.T, cred *ExternalCredentialService, alias, host str
 // createWorkspaceInProject builds the project → column → issue → workspace chain
 // (1:1) so the office-mail projector can resolve the workspace's owning project
 // and read its bound imap external sources. Returns the workspace and project id.
-func createWorkspaceInProject(t *testing.T, db *sql.DB, dataDir string) (store.Workspace, int64) {
+func createWorkspaceInProject(t *testing.T, db *sql.DB, dataDir string) (store.Session, int64) {
 	t.Helper()
 	pr, err := db.Exec(`INSERT INTO projects (name, status, owner_type, owner_id) VALUES ('p', 'active', 'user', 1)`)
 	require.NoError(t, err)
 	projectID, _ := pr.LastInsertId()
-	cr, err := db.Exec(`INSERT INTO columns (project_id, name, position) VALUES (?, 'todo', 0)`, projectID)
-	require.NoError(t, err)
-	colID, _ := cr.LastInsertId()
-	ir, err := db.Exec(`INSERT INTO issues (column_id, title, position) VALUES (?, 't', 0)`, colID)
-	require.NoError(t, err)
-	issueID, _ := ir.LastInsertId()
-
 	q := store.New(db)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "ws-test", Path: filepath.Join(dataDir, "ws-tmp"), Status: "created",
+	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Kind: "agent", ProjectID: sql.NullInt64{Int64: projectID, Valid: true},
+		Title: "ws-test", Path: filepath.Join(dataDir, "ws-tmp"), Status: "queued",
 		OwnerType: "user", OwnerID: 1, CreatedBy: sql.NullInt64{Int64: 1, Valid: true},
-		IssueID: sql.NullInt64{Int64: issueID, Valid: true},
 	})
 	require.NoError(t, err)
 	wsDir := OwnerRef{Type: "user", ID: 1}.WorkspacePath(dataDir, ws.ID)
 	require.NoError(t, os.MkdirAll(wsDir, 0o755))
-	updated, err := q.UpdateWorkspacePath(context.Background(), store.UpdateWorkspacePathParams{ID: ws.ID, Path: wsDir})
+	updated, err := q.UpdateSessionPath(context.Background(), store.UpdateSessionPathParams{ID: ws.ID, Path: wsDir})
 	require.NoError(t, err)
 	// Default to an interactive permission mode so write-permission tests can
 	// exercise the send path; autohost tests override this to 'autohost'.
-	_, err = db.Exec(`INSERT INTO workspace_env (workspace_id, key, value) VALUES (?, 'NIUNIU_PERMISSION_MODE', 'default')`, ws.ID)
+	_, err = db.Exec(`INSERT INTO session_env (session_id, key, value) VALUES (?, 'NIUNIU_PERMISSION_MODE', 'default')`, ws.ID)
 	require.NoError(t, err)
 	return updated, projectID
 }
@@ -439,7 +432,7 @@ func TestApplyEmailIntegration_AutohostForcesReadOnly(t *testing.T) {
 	bindProjectImap(t, db, projectID, "work", bindImapCred(t, cred, "work", "imap.work.com"))
 	grantImapWrite(t, db, 1) // write-permission ON ...
 	// ... but the workspace is unattended (autohost).
-	_, err := db.Exec(`UPDATE workspace_env SET value = 'autohost' WHERE session_id = ? AND key = 'NIUNIU_PERMISSION_MODE'`, ws.ID)
+	_, err := db.Exec(`UPDATE session_env SET value = 'autohost' WHERE session_id = ? AND key = 'NIUNIU_PERMISSION_MODE'`, ws.ID)
 	require.NoError(t, err)
 
 	projector := NewSceneProjector(db, dataDir, &MCPConfigGenerator{}, nil, nil, cred)

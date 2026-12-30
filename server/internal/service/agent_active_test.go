@@ -29,14 +29,14 @@ func TestAgentManagerRecordActiveProvider(t *testing.T) {
 			ApiKey: "${ACCOUNT:智谱-1}", Model: "glm-5.1", GroupName: "智谱", Enabled: 1, OwnerType: "user", OwnerID: 1,
 		})
 		require.NoError(t, err)
-		require.NoError(t, q.SetWorkspaceEnvProvider(ctx, store.SetWorkspaceEnvProviderParams{
+		require.NoError(t, q.SetSessionEnvProvider(ctx, store.SetSessionEnvProviderParams{
 			ID:            ws.ID,
 			EnvProviderID: sql.NullInt64{Int64: bound.ID, Valid: true},
 		}))
 
 		m.recordActiveProvider(ctx, ws.ID, ws.OwnerType, ws.OwnerID)
 
-		got, err := q.GetWorkspace(ctx, ws.ID)
+		got, err := q.GetSession(ctx, ws.ID)
 		require.NoError(t, err)
 		require.Equal(t, "智谱-1", got.ActiveEnvProviderName)
 	})
@@ -46,7 +46,7 @@ func TestAgentManagerRecordActiveProvider(t *testing.T) {
 
 		m.recordActiveProvider(ctx, ws.ID, ws.OwnerType, ws.OwnerID)
 
-		got, err := q.GetWorkspace(ctx, ws.ID)
+		got, err := q.GetSession(ctx, ws.ID)
 		require.NoError(t, err)
 		require.Empty(t, got.ActiveEnvProviderName)
 	})

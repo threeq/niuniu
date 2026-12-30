@@ -44,7 +44,7 @@ func newBotTaskDAGAPIEnv(t *testing.T) *botTaskDAGAPIEnv {
 	require.NoError(t, err)
 	authz := service.NewAuthz(q, db)
 	dataDir := t.TempDir()
-	wsSvc := service.NewWorkspaceService(q, db, &config.WorkspaceConfig{
+	wsSvc := service.NewSessionService(q, db, &config.WorkspaceConfig{
 		BaseDir: filepath.Join(dataDir, "workspaces"),
 	}, dataDir, nil, authz)
 	svc := service.NewBotService(q, db, authz)
@@ -61,36 +61,36 @@ func newBotTaskDAGAPIEnv(t *testing.T) *botTaskDAGAPIEnv {
 		Owner: owner, Name: "另一个助手", DefaultProjectID: &pid, ProjectIDs: []int64{project.ID},
 	})
 	require.NoError(t, err)
-	require.True(t, bot.MainWorkspaceID.Valid)
-	require.True(t, otherBot.MainWorkspaceID.Valid)
+	require.True(t, bot.MainSessionID.Valid)
+	require.True(t, otherBot.MainSessionID.Valid)
 
 	handler := api.NewBotHandler(svc, authz)
 	handler.DB = db
 	r := gin.New()
 	apiGroup := r.Group("/api")
-	apiGroup.POST("/bots/:id/tasks", handler.CreateTask)
-	apiGroup.POST("/bots/:id/tasks/:taskId/start", handler.StartTask)
-	apiGroup.POST("/bots/:id/tasks/:taskId/dependencies", handler.UpdateTaskDependencies)
-	apiGroup.POST("/bots/:id/tasks/:taskId/cancel-subtree", handler.CancelTaskSubtree)
-	apiGroup.POST("/bots/:id/tasks/:taskId/retry", handler.RetryTask)
-	apiGroup.GET("/bots/:id/task-plan", handler.GetTaskPlan)
+	apiGroup.POST("/bots/:id/sessions", handler.CreateTask)
+	apiGroup.POST("/bots/:id/sessions/:sessionId/start", handler.StartTask)
+	apiGroup.POST("/bots/:id/sessions/:sessionId/dependencies", handler.UpdateTaskDependencies)
+	apiGroup.POST("/bots/:id/sessions/:sessionId/cancel-subtree", handler.CancelTaskSubtree)
+	apiGroup.POST("/bots/:id/sessions/:sessionId/retry", handler.RetryTask)
+	apiGroup.GET("/bots/:id/plan", handler.GetTaskPlan)
 
 	mcpGroup := r.Group("/mcp")
 	mcpGroup.Use(api.MCPTokenAuth(service.NewMCPSessionService(q), q))
-	mcpGroup.POST("/workspaces/:id/bot/tasks", handler.MCPBotCreateTask)
-	mcpGroup.GET("/workspaces/:id/bot/tasks", handler.MCPBotListTasks)
-	mcpGroup.GET("/workspaces/:id/bot/tasks/:taskId", handler.MCPBotGetTask)
-	mcpGroup.POST("/workspaces/:id/bot/tasks/:taskId/start", handler.MCPBotStartTask)
-	mcpGroup.POST("/workspaces/:id/bot/tasks/:taskId/dependencies", handler.MCPBotUpdateTaskDependencies)
-	mcpGroup.POST("/workspaces/:id/bot/tasks/:taskId/cancel-subtree", handler.MCPBotCancelTaskSubtree)
-	mcpGroup.POST("/workspaces/:id/bot/tasks/:taskId/retry", handler.MCPBotRetryTask)
-	mcpGroup.GET("/workspaces/:id/bot/task-plan", handler.MCPBotTaskPlanStatus)
+	mcpGroup.POST("/sessions/:id/bot/tasks", handler.MCPBotCreateTask)
+	mcpGroup.GET("/sessions/:id/bot/tasks", handler.MCPBotListTasks)
+	mcpGroup.GET("/sessions/:id/bot/tasks/:sessionId", handler.MCPBotGetTask)
+	mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/start", handler.MCPBotStartTask)
+	mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/dependencies", handler.MCPBotUpdateTaskDependencies)
+	mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/cancel-subtree", handler.MCPBotCancelTaskSubtree)
+	mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/retry", handler.MCPBotRetryTask)
+	mcpGroup.GET("/sessions/:id/bot/plan", handler.MCPBotTaskPlanStatus)
 
 	return &botTaskDAGAPIEnv{
 		engine: r, db: db, q: q, svc: svc, deliverer: deliverer, owner: owner,
 		project: project, bot: bot, otherBot: otherBot,
-		mainToken:  mintMCPToken(t, db, bot.MainWorkspaceID.Int64),
-		otherToken: mintMCPToken(t, db, otherBot.MainWorkspaceID.Int64),
+		mainToken:  mintMCPToken(t, db, bot.MainSessionID.Int64),
+		otherToken: mintMCPToken(t, db, otherBot.MainSessionID.Int64),
 	}
 }
 
@@ -98,7 +98,7 @@ func (e *botTaskDAGAPIEnv) mcpCreate(t *testing.T, token string, body map[string
 	t.Helper()
 	raw, err := json.Marshal(body)
 	require.NoError(t, err)
-	w := mcpBotReq(t, e.engine, http.MethodPost, "/mcp/workspaces/"+itoa(e.bot.MainWorkspaceID.Int64)+"/bot/tasks", token, string(raw))
+	w := mcpBotReq(t, e.engine, http.MethodPost, "/mcp/sessions/"+itoa(e.bot.MainSessionID.Int64)+"/bot/tasks", token, string(raw))
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var resp api.BotTaskResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
@@ -107,8 +107,8 @@ func (e *botTaskDAGAPIEnv) mcpCreate(t *testing.T, token string, body map[string
 
 func TestBotTaskDAG_MCPAndRESTFlow(t *testing.T) {
 	e := newBotTaskDAGAPIEnv(t)
-	mainTasks := "/mcp/workspaces/" + itoa(e.bot.MainWorkspaceID.Int64) + "/bot/tasks"
-	planPath := "/mcp/workspaces/" + itoa(e.bot.MainWorkspaceID.Int64) + "/bot/task-plan"
+	mainTasks := "/mcp/sessions/" + itoa(e.bot.MainSessionID.Int64) + "/bot/tasks"
+	planPath := "/mcp/sessions/" + itoa(e.bot.MainSessionID.Int64) + "/bot/plan"
 
 	// Create A, then B depending on A via MCP.
 	a := e.mcpCreate(t, e.mainToken, map[string]any{
@@ -121,7 +121,7 @@ func TestBotTaskDAG_MCPAndRESTFlow(t *testing.T) {
 	})
 	assert.Equal(t, service.BotTaskStatusBlocked, b.Status)
 	// Plan status from MCP exposes dependency and blocked reason.
-	w := mcpBotReq(t, e.engine, http.MethodGet, planPath+"?task_id="+itoa(b.ID), e.mainToken, "")
+	w := mcpBotReq(t, e.engine, http.MethodGet, planPath+"?session_id="+itoa(b.ID), e.mainToken, "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var plan service.BotTaskPlanStatus
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &plan))
@@ -150,14 +150,14 @@ func TestBotTaskDAG_MCPAndRESTFlow(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, service.BotTaskStatusRunning, aStored.Status)
 	e.svc.HandleTaskAgentOutcome(context.Background(), event.OutputEvent{
-		Type: event.EventAgentDone, WorkspaceId: aStored.WorkspaceID.Int64, Content: "A done",
+		Type: event.EventAgentDone, WorkspaceId: aStored.ID, Content: "A done",
 	})
 	bStored, err := e.svc.GetBotTask(context.Background(), e.owner, e.bot.ID, b.ID)
 	require.NoError(t, err)
 	assert.Equal(t, service.BotTaskStatusRunning, bStored.Status)
 
 	// REST plan endpoint works too.
-	w = botReq(t, e.engine, http.MethodGet, "/api/bots/"+itoa(e.bot.ID)+"/task-plan", "")
+	w = botReq(t, e.engine, http.MethodGet, "/api/bots/"+itoa(e.bot.ID)+"/plan", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 
 	// Dependency cycle / self / cross-bot rejected through MCP.
@@ -193,14 +193,14 @@ func TestBotTaskDAG_MCPAndRESTFlow(t *testing.T) {
 	assert.Equal(t, "BOT_TASK_DEPENDENCY_CROSS_BOT", decodeErrorCode(t, w))
 
 	// Cross-bot / cross-token isolation: other bot's main token cannot touch X.
-	otherMain := "/mcp/workspaces/" + itoa(e.otherBot.MainWorkspaceID.Int64) + "/bot/tasks/" + itoa(x.ID)
+	otherMain := "/mcp/sessions/" + itoa(e.otherBot.MainSessionID.Int64) + "/bot/tasks/" + itoa(x.ID)
 	w = mcpBotReq(t, e.engine, http.MethodPost, otherMain+"/dependencies", e.otherToken, `{"depends_on":[]}`)
 	assert.Equal(t, http.StatusNotFound, w.Code)
 	assert.Equal(t, "BOT_TASK_NOT_FOUND", decodeErrorCode(t, w))
 
 	// Task workspace token is not the main conversation -> rejected.
-	taskToken := mintMCPToken(t, e.db, bStored.WorkspaceID.Int64)
-	w = mcpBotReq(t, e.engine, http.MethodPost, "/mcp/workspaces/"+itoa(bStored.WorkspaceID.Int64)+"/bot/tasks/"+itoa(x.ID)+"/dependencies", taskToken, `{"depends_on":[]}`)
+	taskToken := mintMCPToken(t, e.db, bStored.ID)
+	w = mcpBotReq(t, e.engine, http.MethodPost, "/mcp/sessions/"+itoa(bStored.ID)+"/bot/tasks/"+itoa(x.ID)+"/dependencies", taskToken, `{"depends_on":[]}`)
 	assert.Equal(t, http.StatusForbidden, w.Code)
 	assert.Equal(t, "BOT_TASK_MAIN_CHAT_ONLY", decodeErrorCode(t, w))
 
@@ -213,7 +213,7 @@ func TestBotTaskDAG_MCPAndRESTFlow(t *testing.T) {
 	rStored, err := e.svc.GetBotTask(context.Background(), e.owner, e.bot.ID, r.ID)
 	require.NoError(t, err)
 	e.svc.HandleTaskAgentOutcome(context.Background(), event.OutputEvent{
-		Type: event.EventAgentFailed, WorkspaceId: rStored.WorkspaceID.Int64, Content: "boom",
+		Type: event.EventAgentFailed, WorkspaceId: rStored.ID, Content: "boom",
 	})
 	w = mcpBotReq(t, e.engine, http.MethodPost, mainTasks+"/"+itoa(r.ID)+"/retry", e.mainToken, `{}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())

@@ -76,18 +76,18 @@ type BotManagementActionRequest struct {
 // management action. The Bot and Owner are always derived from the
 // authenticated workspace, never from the request.
 type BotManagementActionDecision struct {
-	Status            string          `json:"status"`
-	Allowed           bool            `json:"allowed"`
-	RequiresApproval  bool            `json:"requires_approval"`
-	ApprovalRequestID int64           `json:"approval_request_id,omitempty"`
-	Reason            string          `json:"reason,omitempty"`
-	UntrustedData     bool            `json:"untrusted_data"`
-	SourceType        string          `json:"source_type"`
-	AuditEventID      int64           `json:"audit_event_id"`
-	Owner             OwnerRef        `json:"-"`
-	Bot               store.Bot       `json:"-"`
-	Workspace         store.Workspace `json:"-"`
-	IsMain            bool            `json:"-"`
+	Status            string        `json:"status"`
+	Allowed           bool          `json:"allowed"`
+	RequiresApproval  bool          `json:"requires_approval"`
+	ApprovalRequestID int64         `json:"approval_request_id,omitempty"`
+	Reason            string        `json:"reason,omitempty"`
+	UntrustedData     bool          `json:"untrusted_data"`
+	SourceType        string        `json:"source_type"`
+	AuditEventID      int64         `json:"audit_event_id"`
+	Owner             OwnerRef      `json:"-"`
+	Bot               store.Bot     `json:"-"`
+	Workspace         store.Session `json:"-"`
+	IsMain            bool          `json:"-"`
 }
 
 // deriveManagementSource classifies the origin of a management action using
@@ -120,7 +120,7 @@ func (s *BotPolicyService) AuthorizeManagementAction(ctx context.Context, req Bo
 	if req.WorkspaceID <= 0 || strings.TrimSpace(req.Category) == "" || strings.TrimSpace(req.Operation) == "" {
 		return decision, ErrBotPolicyInvalidRequest
 	}
-	ws, err := s.q.GetWorkspace(ctx, req.WorkspaceID)
+	ws, err := s.q.GetSession(ctx, req.WorkspaceID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return decision, ErrBotPolicyInvalidRequest
@@ -128,10 +128,13 @@ func (s *BotPolicyService) AuthorizeManagementAction(ctx context.Context, req Bo
 		return decision, err
 	}
 	wsRef := sql.NullInt64{Int64: req.WorkspaceID, Valid: true}
-	bot, err := s.q.GetBotByMainWorkspace(ctx, wsRef)
-	isMain := err == nil
-	if errors.Is(err, sql.ErrNoRows) {
-		taskBot, taskErr := s.q.GetBotByTaskWorkspace(ctx, wsRef)
+	var bot store.Bot
+	isMain := false
+	bot, err = s.q.GetBotByMainSession(ctx, req.WorkspaceID)
+	if err == nil {
+		isMain = true
+	} else if errors.Is(err, sql.ErrNoRows) {
+		taskBot, taskErr := s.q.GetBotBySession(ctx, wsRef.Int64)
 		if taskErr != nil {
 			if errors.Is(taskErr, sql.ErrNoRows) {
 				return decision, ErrBotNotFound
@@ -139,7 +142,7 @@ func (s *BotPolicyService) AuthorizeManagementAction(ctx context.Context, req Bo
 			return decision, taskErr
 		}
 		bot = taskBot
-	} else if err != nil {
+	} else {
 		return decision, err
 	}
 	if bot.OwnerType != ws.OwnerType || bot.OwnerID != ws.OwnerID {

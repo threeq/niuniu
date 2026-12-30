@@ -78,7 +78,7 @@ func (s *IMBotService) deliverToWorkspace(ctx context.Context, channel store.ImB
 	if s.deliverer == nil {
 		return errors.New("imbot: no deliverer wired")
 	}
-	ws, err := s.q.GetWorkspace(ctx, wsID)
+	ws, err := s.q.GetSession(ctx, wsID)
 	if err != nil {
 		return fmt.Errorf("imbot: load workspace %d: %w", wsID, err)
 	}

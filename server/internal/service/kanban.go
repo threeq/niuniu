@@ -1041,7 +1041,7 @@ func (s *KanbanService) ActiveWorkspaceIssueIDs(ctx context.Context, ids []int64
 	for i, id := range ids {
 		nullIDs[i] = sql.NullInt64{Int64: id, Valid: true}
 	}
-	rows, err := s.q.ListActiveWorkspaceIssueIDs(ctx, nullIDs)
+	rows, err := s.q.ListActiveSessionProjectIDs(ctx, nullIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -1736,8 +1736,8 @@ func (s *KanbanService) moveIssueLegacyNoTx(ctx context.Context, issueID int64, 
 
 // ListIssueWorkspaces returns every workspace bound to the issue (1:1 in
 // practice; archived rows included so issue deletion can clean them up too).
-func (s *KanbanService) ListIssueWorkspaces(ctx context.Context, issueID int64) ([]store.Workspace, error) {
-	return s.q.GetWorkspacesByIssue(ctx, sql.NullInt64{Int64: issueID, Valid: true})
+func (s *KanbanService) ListIssueWorkspaces(ctx context.Context, issueID int64) ([]store.Session, error) {
+	return s.q.ListSessionsByProject(ctx, issueID)
 }
 
 func (s *KanbanService) DeleteIssue(ctx context.Context, id int64) error {
@@ -1942,67 +1942,6 @@ func (s *KanbanService) CreateProjectWithDefaults(ctx context.Context, name, des
 		return project, err
 	}
 
-	// Create default columns (\u00a79 of the AI-native board execution design,
-	// phase 1b; extended 2026-06-07 with a human-review lane): five op-primitive
-	// columns \u2014 \u5f85\u529e(none) / \u5b9e\u73b0(instruct) / AI \u5ba1\u67e5(instruct) / \u4eba\u5de5\u5ba1\u67e5(none) /
-	// \u5b8c\u6210(complete) \u2014 replacing the legacy 6 lifecycle columns.
-	// Gate-spec bindings (\u5b9e\u73b0\u2192linter, AI \u5ba1\u67e5\u2192ai-judge\u00b7code-review, \u5b8c\u6210\u2192a
-	// severity=error floor) are seeded later, alongside the column-native gate
-	// dispatch that actually consumes them (see DefaultSpecs build-test-pass note);
-	// this phase only seeds the columns + their primitives, op_instructions, and
-	// routing hints.
-	//
-	// \u4eba\u5de5\u5ba1\u67e5 is a `none` parking lane (\u65e0\u6307\u4ee4): entering it never triggers/dispatches
-	// the agent \u2014 a human (or a human drag) parks issues needing human judgment,
-	// stakeholder approval, or a trade-off decision here. Because it carries a
-	// when_to_use hint it DOES appear in the AI board menu (a none lane is included
-	// once it has a when_to_use), so the agent can escalate into it via advance_issue;
-	// only when_to_use-less none lanes like \u5f85\u529e stay out of the menu.
-	//
-	// lifecycle_mapping is kept consistent with op_primitive (per the \u00a717
-	// lifecycle\u2192primitive backfill: created\u2192none, implement\u2192instruct,
-	// completed\u2192complete) so the legacy lifecycle-group sidebar and any residual
-	// lifecycle_mapping consumers keep working for newly seeded projects. \u4eba\u5de5\u5ba1\u67e5
-	// maps to "" deliberately: it is a new op-primitive lane, not a legacy lifecycle
-	// stage, so it neither auto-moves issues via lifecycle reverse-sync nor appears
-	// as a lifecycle sidebar group.
-	defaultColumns := []struct {
-		name        string
-		position    int64
-		lifecycle   string
-		opPrimitive string
-		instruction string // op_instruction (stored in phase_prompt); "" \u2192 NULL
-		whenToUse   string // AI routing hint; "" \u2192 NULL
-	}{
-		{"\u5f85\u529e", 0, "created", "none", "", ""},
-		{"\u5b9e\u73b0", 1, "implement", "instruct", "\u5b9e\u73b0\u672c issue \u7684\u4efb\u52a1\u5206\u6790\u3001\u9700\u6c42\u6539\u52a8\u6216\u95ee\u9898\u4fee\u590d", "\u9700\u8981\u5f00\u59cb\u3001\u5b9e\u73b0\u3001\u89e3\u51b3\u4efb\u52a1\u65f6"},
-		{"AI \u5ba1\u67e5", 2, "implement-review", "instruct", "\u5bf9\u672c issue \u7684\u4ea7\u51fa\u505a\u4e25\u683c\u5ba1\u67e5\uff0c\u5217\u51fa\u95ee\u9898\u5e76\u5c31\u5730\u4fee\u590d", "\u4ea7\u51fa\u6709\u590d\u6742\u5ea6\u3001\u503c\u5f97\u4e25\u683c\u5ba1\u67e5\u65f6"},
-		{"\u4eba\u5de5\u5ba1\u67e5", 3, "", "none", "", "\u9700\u8981\u4eba\u5de5\u5224\u65ad\u3001\u5229\u76ca\u76f8\u5173\u65b9\u6279\u51c6\u6216\u9700\u8981\u6743\u8861\u591a\u4e2a\u65b9\u6848\u7684\u95ee\u9898"},
-		{"\u5b8c\u6210", 4, "completed", "complete", "", ""},
-	}
-
-	for _, col := range defaultColumns {
-		created, err := s.q.CreateColumn(ctx, store.CreateColumnParams{
-			ProjectID:        project.ID,
-			Name:             col.name,
-			Position:         col.position,
-			LifecycleMapping: col.lifecycle,
-		})
-		if err != nil {
-			return project, err
-		}
-		// op_primitive / when_to_use live only as migrate.go ALTERs (deliberately
-		// outside the schema CREATE block, so SELECT*/RETURNING* don't widen on the
-		// next sqlc generate); they are not on the sqlc CreateColumn path. Set them
-		// \u2014 together with op_instruction (phase_prompt) \u2014 via raw SQL on the
-		// driver-aware *store.DB (rewrites ?\u2192$N for Postgres).
-		if _, err := s.db.ExecContext(ctx,
-			`UPDATE columns SET op_primitive = ?, when_to_use = ?, phase_prompt = ? WHERE id = ?`,
-			col.opPrimitive, toNullString(col.whenToUse), toNullString(col.instruction), created.ID,
-		); err != nil {
-			return project, err
-		}
-	}
 
 	// Org-owned projects emit a "project.created" entry in org_audit_log.
 	// The API handler calls THIS method (not ProjectService.Create), so the
@@ -2062,10 +2001,6 @@ func defaultColumnSeeds() []ColumnSeed {
 // seeds is empty it returns an error rather than producing a column-less project
 // — callers wanting the default five lanes should use CreateProjectWithDefaults.
 func (s *KanbanService) CreateProjectWithColumns(ctx context.Context, name, description, ownerType string, ownerID int64, seeds []ColumnSeed) (store.Project, error) {
-	if len(seeds) == 0 {
-		return store.Project{}, fmt.Errorf("CreateProjectWithColumns: empty column seeds")
-	}
-
 	// Owner-scoped duplicate check: names are unique per owner, not globally.
 	existing, err := s.q.GetProjectByOwnerAndName(ctx, store.GetProjectByOwnerAndNameParams{
 		OwnerType: ownerType,
@@ -2094,27 +2029,6 @@ func (s *KanbanService) CreateProjectWithColumns(ctx context.Context, name, desc
 			return store.Project{}, fmt.Errorf("%w: project name %q already exists", ErrProjectNameExists, name)
 		}
 		return project, err
-	}
-
-	for _, col := range seeds {
-		created, err := s.q.CreateColumn(ctx, store.CreateColumnParams{
-			ProjectID:        project.ID,
-			Name:             col.Name,
-			Position:         col.Position,
-			LifecycleMapping: col.Lifecycle,
-		})
-		if err != nil {
-			return project, err
-		}
-		// op_primitive / when_to_use are migrate.go ALTERs (not on the sqlc
-		// CreateColumn path); set them + op_instruction (phase_prompt) via raw SQL
-		// on the driver-aware *store.DB, same as CreateProjectWithDefaults.
-		if _, err := s.db.ExecContext(ctx,
-			`UPDATE columns SET op_primitive = ?, when_to_use = ?, phase_prompt = ? WHERE id = ?`,
-			col.OpPrimitive, toNullString(col.WhenToUse), toNullString(col.Instruction), created.ID,
-		); err != nil {
-			return project, err
-		}
 	}
 
 	appendResourceAudit(ctx, s.db, nil, ownerType, ownerID, 0, "project.created", "project", project.ID,

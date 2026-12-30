@@ -8,7 +8,7 @@ package api_test
 //   - /ws/sse          — subscribe-time gate (cross-org workspace dropped) and
 //                        per-event gate (events for dropped workspace filtered)
 //   - /ws/notify       — subscribe-time identity gate (anon user → 403)
-//   - /ws/workspaces/:id/terminal — subscribe-time gate (HTTP 403 before upgrade)
+//   - /ws/sessions/:id/terminal — subscribe-time gate (HTTP 403 before upgrade)
 //   - /api/events/stream — per-event gate (cross-org events dropped, global pass)
 
 import (
@@ -70,12 +70,14 @@ func newStreamingIsolationEnv(t *testing.T) *streamingIsolationEnv {
 	env := &streamingIsolationEnv{DB: db}
 	env.UserA = execID(`INSERT INTO users (username, password_hash, role) VALUES ('siso-user-a', 'x', 'admin')`)
 	env.UserB = execID(`INSERT INTO users (username, password_hash, role) VALUES ('siso-user-b', 'x', 'member')`)
+	projA := execID(`INSERT INTO projects (name, owner_type, owner_id) VALUES ('siso-pa', 'user', ?)`, env.UserA)
+	projB := execID(`INSERT INTO projects (name, owner_type, owner_id) VALUES ('siso-pb', 'user', ?)`, env.UserB)
 	env.WorkspaceA = execID(
-		`INSERT INTO workspaces (name, path, owner_type, owner_id) VALUES ('ws-a', '/tmp/ws-a', 'user', ?)`,
-		env.UserA)
+		`INSERT INTO sessions (project_id, title, path, kind, status, owner_type, owner_id) VALUES (?, 'ws-a', '/tmp/ws-a', 'agent', 'queued', 'user', ?)`,
+		projA, env.UserA)
 	env.WorkspaceB = execID(
-		`INSERT INTO workspaces (name, path, owner_type, owner_id) VALUES ('ws-b', '/tmp/ws-b', 'user', ?)`,
-		env.UserB)
+		`INSERT INTO sessions (project_id, title, path, kind, status, owner_type, owner_id) VALUES (?, 'ws-b', '/tmp/ws-b', 'agent', 'queued', 'user', ?)`,
+		projB, env.UserB)
 	env.Authz = service.NewAuthz(store.New(db), db)
 	return env
 }
@@ -384,7 +386,7 @@ func TestStreamingIsolation_Notify_SubscribeGate(t *testing.T) {
 	})
 }
 
-// ─── /ws/workspaces/:id/terminal — subscribe-time gate ──────────────────────
+// ─── /ws/sessions/:id/terminal — subscribe-time gate ──────────────────────
 
 // TestStreamingIsolation_Terminal_SubscribeGate verifies that the terminal
 // handler returns HTTP 403 before attempting the WS upgrade when the caller
@@ -398,7 +400,7 @@ func TestStreamingIsolation_Terminal_SubscribeGate(t *testing.T) {
 	h.Authz = env.Authz
 
 	r := gin.New()
-	r.GET("/ws/workspaces/:id/terminal", func(c *gin.Context) {
+	r.GET("/ws/sessions/:id/terminal", func(c *gin.Context) {
 		c.Set("auth_user_id", env.UserA)
 		h.Terminal(c)
 	})
@@ -407,7 +409,7 @@ func TestStreamingIsolation_Terminal_SubscribeGate(t *testing.T) {
 	defer srv.Close()
 
 	t.Run("own_workspace_passes_gate", func(t *testing.T) {
-		url := srv.URL + fmt.Sprintf("/ws/workspaces/%d/terminal", env.WorkspaceA)
+		url := srv.URL + fmt.Sprintf("/ws/sessions/%d/terminal", env.WorkspaceA)
 		resp, err := http.Get(url)
 		if err != nil {
 			// A panic-recovery or EOF from the nil agentMgr is acceptable here;
@@ -425,7 +427,7 @@ func TestStreamingIsolation_Terminal_SubscribeGate(t *testing.T) {
 	})
 
 	t.Run("cross_org_workspace_gets_403", func(t *testing.T) {
-		url := srv.URL + fmt.Sprintf("/ws/workspaces/%d/terminal", env.WorkspaceB)
+		url := srv.URL + fmt.Sprintf("/ws/sessions/%d/terminal", env.WorkspaceB)
 		resp, err := http.Get(url)
 		if err != nil {
 			t.Fatalf("request error: %v", err)

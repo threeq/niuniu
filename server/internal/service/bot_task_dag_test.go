@@ -34,7 +34,7 @@ func newDAGTestEnv(t *testing.T) *dagTestEnv {
 	return &dagTestEnv{botTestEnv: e, bot: bot, deliverer: deliverer, stopper: stopper}
 }
 
-func (d *dagTestEnv) mkTask(t *testing.T, title string, mut ...func(*service.CreateBotTaskInput)) store.BotTask {
+func (d *dagTestEnv) mkTask(t *testing.T, title string, mut ...func(*service.CreateBotTaskInput)) store.Session {
 	t.Helper()
 	in := service.CreateBotTaskInput{
 		Owner: d.owner1, BotID: d.bot.ID, ProjectID: int64Ptr(d.p1.ID),
@@ -55,21 +55,21 @@ func (d *dagTestEnv) status(t *testing.T, taskID int64) string {
 	return task.Status
 }
 
-func (d *dagTestEnv) runs(t *testing.T, taskID int64) []store.BotRun {
+func (d *dagTestEnv) runs(t *testing.T, taskID int64) []store.SessionRun {
 	t.Helper()
 	runs, err := d.svc.ListBotRuns(d.ctx, d.owner1, d.bot.ID, service.BotRunListFilter{TaskID: &taskID})
 	require.NoError(t, err)
 	return runs
 }
 
-func (d *dagTestEnv) finish(t *testing.T, task store.BotTask, failed bool, content string) {
+func (d *dagTestEnv) finish(t *testing.T, task store.Session, failed bool, content string) {
 	t.Helper()
 	evType := event.EventAgentDone
 	if failed {
 		evType = event.EventAgentFailed
 	}
 	d.svc.HandleTaskAgentOutcome(d.ctx, event.OutputEvent{
-		Type: evType, WorkspaceId: task.WorkspaceID.Int64, Content: content,
+		Type: evType, WorkspaceId: task.ID, Content: content,
 	})
 }
 
@@ -90,15 +90,15 @@ func TestBotTaskDAG_CreateWithDependenciesBlockedAndStartRejected(t *testing.T) 
 	b := d.mkTask(t, "下游 B", func(in *service.CreateBotTaskInput) { in.DependsOn = []int64{a.ID} })
 	require.Equal(t, service.BotTaskStatusBlocked, b.Status)
 	require.Equal(t, int64(1), b.AutoStart)
-	require.False(t, a.ParentTaskID.Valid)
+	require.False(t, a.ParentSessionID.Valid)
 
 	// A child with parent_task_id persists the real column.
 	child := d.mkTask(t, "子任务", func(in *service.CreateBotTaskInput) {
 		in.ParentTaskID = &a.ID
 		in.AutoStart = boolPtrTest(false)
 	})
-	require.True(t, child.ParentTaskID.Valid)
-	assert.Equal(t, a.ID, child.ParentTaskID.Int64)
+	require.True(t, child.ParentSessionID.Valid)
+	assert.Equal(t, a.ID, child.ParentSessionID.Int64)
 
 	// Starting a task whose dependencies are unsatisfied must not start it.
 	started, _, err := d.svc.StartBotTask(d.ctx, d.owner1, d.bot.ID, b.ID)
@@ -228,7 +228,7 @@ func TestBotTaskDAG_UpstreamFailureBlocksNotifiesAndContinueAllowed(t *testing.T
 	for _, call := range d.deliverer.calls {
 		if strings.Contains(call.content, "任务阻塞") && strings.Contains(call.content, "阻塞 B") {
 			blockedNotices++
-			assert.Equal(t, d.bot.MainWorkspaceID.Int64, call.workspaceID)
+			assert.Equal(t, d.bot.MainSessionID.Int64, call.workspaceID)
 		}
 	}
 	assert.Equal(t, 1, blockedNotices, "main conversation must be notified once about the blocked task")
@@ -265,7 +265,7 @@ func strPtrTest(v string) *string { return &v }
 
 func TestBotTaskDAG_UpdateDependenciesValidationAndDynamic(t *testing.T) {
 	d := newDAGTestEnv(t)
-	manual := func(title string) store.BotTask {
+	manual := func(title string) store.Session {
 		return d.mkTask(t, title, func(in *service.CreateBotTaskInput) {
 			in.Source = service.BotTaskSourceUser
 			in.AutoStart = boolPtrTest(false)
@@ -350,7 +350,7 @@ func TestBotTaskDAG_UpdateDependenciesValidationAndDynamic(t *testing.T) {
 
 	// Deleting the upstream task cascades/cleans dependency rows.
 	require.NoError(t, d.svc.DeleteBotTask(d.ctx, d.owner1, d.bot.ID, b.ID))
-	depRows, err := d.q.ListBotTaskDependenciesByTask(d.ctx, c.ID)
+	depRows, err := d.q.ListSessionDependenciesByTask(d.ctx, c.ID)
 	require.NoError(t, err)
 	assert.Empty(t, depRows)
 }
@@ -376,7 +376,7 @@ func TestBotTaskDAG_CancelSubtree(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []int64{b.ID, c.ID}, res.Cancelled)
 	assert.Equal(t, 1, res.CancelledRuns)
-	assert.Contains(t, d.stopper.snapshot(), b.WorkspaceID.Int64)
+	assert.Contains(t, d.stopper.snapshot(), b.ID)
 	assert.Equal(t, service.BotTaskStatusCancelled, d.status(t, b.ID))
 	assert.Equal(t, service.BotTaskStatusCancelled, d.status(t, c.ID))
 	assert.Equal(t, service.BotTaskStatusDone, d.status(t, a.ID))

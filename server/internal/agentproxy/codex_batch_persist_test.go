@@ -51,8 +51,8 @@ func TestCodexBurstDispatchPersistsAllToolResults(t *testing.T) {
 	}
 	s.dispatchCodexEvents(ctx, evs)
 
-	rows, err := s.q.ListAgentMessages(ctx, store.ListAgentMessagesParams{
-		WorkspaceID: s.workspaceID,
+	rows, err := s.q.ListSessionMessages(ctx, store.ListSessionMessagesParams{
+		SessionID: s.workspaceID,
 		Limit:       100,
 		Offset:      0,
 	})

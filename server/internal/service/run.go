@@ -43,7 +43,7 @@ type ColumnInstructDispatcher interface {
 
 // ExitGateDispatcher runs a source column's issue-bound exit gate (its
 // applicability='if_routed' specs) after an issue leaves that column. Column-native
-// and issue-bound (no harness_run); implemented by WorkspaceOpsService.RunExitGate.
+// and issue-bound (no harness_run); implemented by SessionOpsService.RunExitGate.
 // nil-safe here.
 type ExitGateDispatcher interface {
 	RunExitGate(ctx context.Context, issueID, srcColumnID int64)

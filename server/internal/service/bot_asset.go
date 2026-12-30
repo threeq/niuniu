@@ -1529,16 +1529,16 @@ func (s *BotAssetService) SelfModifyFromWorkspace(ctx context.Context, in Worksp
 		return BotAssetModifyResult{}, ErrBotAssetInvalidContext
 	}
 	wsRef := sql.NullInt64{Int64: in.WorkspaceID, Valid: true}
-	ws, err := s.q.GetWorkspace(ctx, in.WorkspaceID)
+	ws, err := s.q.GetSession(ctx, in.WorkspaceID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return BotAssetModifyResult{}, ErrBotAssetInvalidContext
 		}
 		return BotAssetModifyResult{}, err
 	}
-	bot, err := s.q.GetBotByMainWorkspace(ctx, wsRef)
+	bot, err := s.q.GetBotByAnySession(ctx, wsRef.Int64)
 	if errors.Is(err, sql.ErrNoRows) {
-		bot, err = s.q.GetBotByTaskWorkspace(ctx, wsRef)
+		bot, err = s.q.GetBotBySession(ctx, wsRef.Int64)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return BotAssetModifyResult{}, ErrBotAssetInvalidContext
@@ -1555,8 +1555,10 @@ func (s *BotAssetService) SelfModifyFromWorkspace(ctx context.Context, in Worksp
 		return BotAssetModifyResult{}, serr
 	}
 	var runID int64
-	if task, terr := s.q.GetBotTaskByWorkspace(ctx, wsRef); terr == nil && task.BotRunID.Valid {
-		runID = task.BotRunID.Int64
+	if task, terr := s.q.GetSession(ctx, wsRef.Int64); terr == nil {
+		if latest := latestSessionRunID(ctx, s.q, task.ID); latest.Valid {
+			runID = latest.Int64
+		}
 	}
 	return s.SelfModify(ctx, SelfModifyBotAssetInput{
 		Context: BotAssetModifyContext{

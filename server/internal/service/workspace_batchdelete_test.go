@@ -13,9 +13,14 @@ import (
 // newBatchDeleteWorkspace creates a no-repo workspace and returns its id. No-repo
 // keeps cleanup to a plain directory removal so the async path is deterministic
 // in tests (no git worktree plumbing required).
-func newBatchDeleteWorkspace(t *testing.T, svc *WorkspaceService, name string) int64 {
+func newBatchDeleteWorkspace(t *testing.T, svc *SessionService, name string) int64 {
 	t.Helper()
-	res, err := svc.Create(context.Background(), CreateWorkspaceInput{
+	proj, err := svc.Query().CreateProject(context.Background(), store.CreateProjectParams{
+		Name: "p-" + name, OwnerType: "user", OwnerID: 1,
+	})
+	require.NoError(t, err)
+	res, err := svc.Create(context.Background(), CreateSessionInput{
+		ProjectID: &proj.ID,
 		Name:      name,
 		OwnerType: "user",
 		OwnerID:   1,
@@ -53,7 +58,8 @@ func TestBatchDelete_AlreadyDeleting(t *testing.T) {
 	q := store.New(db)
 
 	id := newBatchDeleteWorkspace(t, svc, "ws-already-deleting")
-	require.NoError(t, q.UpdateWorkspaceStatus(ctx, store.UpdateWorkspaceStatusParams{Status: "deleting", ID: id}))
+	_, err := q.MarkSessionDeleting(ctx, id)
+	require.NoError(t, err)
 
 	res := svc.BatchDelete(ctx, []int64{id}, true, nil)
 
@@ -63,9 +69,10 @@ func TestBatchDelete_AlreadyDeleting(t *testing.T) {
 	require.Equal(t, "already_deleting", res.Skipped[0].Reason)
 
 	// The workspace must still exist and remain in 'deleting' — never re-deleted.
-	ws, err := q.GetWorkspace(ctx, id)
+	ws, err := q.GetSession(ctx, id)
 	require.NoError(t, err)
-	require.Equal(t, "deleting", ws.Status)
+	require.Equal(t, "cancelled", ws.Status)
+	require.Equal(t, "deleting", ws.StatusReason)
 }
 
 // TestBatchDelete_Accepted verifies the happy path: the workspace is accepted,
@@ -95,7 +102,7 @@ func TestBatchDelete_Accepted(t *testing.T) {
 	// because removeDirectoryWithProcessCleanup can be slow on Windows under load
 	// (process enumeration + retries) — the deletion still completes.
 	require.Eventually(t, func() bool {
-		_, err := q.GetWorkspace(ctx, id)
+		_, err := q.GetSession(ctx, id)
 		return err != nil
 	}, 30*time.Second, 50*time.Millisecond, "workspace should be deleted asynchronously")
 
@@ -114,7 +121,8 @@ func TestBatchDelete_MixedBatch(t *testing.T) {
 
 	okID := newBatchDeleteWorkspace(t, svc, "ws-ok")
 	dupID := newBatchDeleteWorkspace(t, svc, "ws-dup")
-	require.NoError(t, q.UpdateWorkspaceStatus(ctx, store.UpdateWorkspaceStatusParams{Status: "deleting", ID: dupID}))
+	_, err := q.MarkSessionDeleting(ctx, dupID)
+	require.NoError(t, err)
 
 	res := svc.BatchDelete(ctx, []int64{okID, 888888, dupID}, true, nil)
 
@@ -129,7 +137,7 @@ func TestBatchDelete_MixedBatch(t *testing.T) {
 
 	// Let the accepted workspace's async cleanup finish before the test DB closes.
 	require.Eventually(t, func() bool {
-		_, err := q.GetWorkspace(ctx, okID)
+		_, err := q.GetSession(ctx, okID)
 		return err != nil
 	}, 30*time.Second, 50*time.Millisecond)
 }

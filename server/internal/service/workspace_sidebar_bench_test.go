@@ -35,41 +35,28 @@ func TestSidebarListFirstPaintScales(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateProject: %v", err)
 	}
-	col, err := q.CreateColumn(ctx, store.CreateColumnParams{
-		ProjectID: proj.ID, Name: "todo", Position: 0, LifecycleMapping: "",
-	})
-	if err != nil {
-		t.Fatalf("CreateColumn: %v", err)
-	}
-
 	for i := 0; i < n; i++ {
-		issue, err := q.CreateIssue(ctx, store.CreateIssueParams{
-			ColumnID: col.ID, Title: fmt.Sprintf("issue-%d", i), Position: int64(i),
-		})
-		if err != nil {
-			t.Fatalf("CreateIssue %d: %v", i, err)
-		}
-		ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-			Name:      fmt.Sprintf("ws-%d", i),
-			Path:      fmt.Sprintf("/tmp/ws-%d", i),
-			Status:    "created",
+		ws, err := q.CreateSession(ctx, store.CreateSessionParams{
+			Kind:      "agent",
+			ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
+			Title:     fmt.Sprintf("ws-%d", i),
+			Status:    "queued",
 			OwnerType: "user",
 			OwnerID:   1,
-			IssueID:   sql.NullInt64{Int64: issue.ID, Valid: true},
 		})
 		if err != nil {
-			t.Fatalf("CreateWorkspace %d: %v", i, err)
+			t.Fatalf("CreateSession %d: %v", i, err)
 		}
 		for m := 0; m < msgsPerWs; m++ {
-			if err := q.CreateAgentMessage(ctx, store.CreateAgentMessageParams{
+			if err := q.CreateSessionMessage(ctx, store.CreateSessionMessageParams{
 				ID:          fmt.Sprintf("m-%d-%d", i, m),
-				WorkspaceID: ws.ID,
+				SessionID: ws.ID,
 				Role:        "assistant",
 				Content:     "x",
 				MessageID:   fmt.Sprintf("mid-%d-%d", i, m),
 				EventType:   "text",
 			}); err != nil {
-				t.Fatalf("CreateAgentMessage: %v", err)
+				t.Fatalf("CreateSessionMessage: %v", err)
 			}
 		}
 	}
@@ -116,9 +103,9 @@ func TestSidebarListFirstPaintScales(t *testing.T) {
 	}
 }
 
-// svcListWithSidebarMeta builds a WorkspaceService bound to q and runs the
+// svcListWithSidebarMeta builds a SessionService bound to q and runs the
 // no-auth first-paint path (ListWithSidebarMeta -> enrichSidebarMeta).
-func svcListWithSidebarMeta(t *testing.T, q *store.Queries) ([]WorkspaceSidebarMeta, error) {
+func svcListWithSidebarMeta(t *testing.T, q *store.Queries) ([]SessionSidebarMeta, error) {
 	t.Helper()
 	svc := newWorkspaceServiceForGitStatus(t, q)
 	return svc.ListWithSidebarMeta(context.Background())

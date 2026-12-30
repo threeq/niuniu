@@ -316,7 +316,7 @@ func (s *KBService) ResolveDatasetDirs(ctx context.Context, owner OwnerRef, proj
 // legacy project-implicit inheritance (project-bound KBs, resolved at their
 // source root) so existing workspaces keep working until they mount explicitly.
 func (s *KBService) WorkspaceDatasetDirs(ctx context.Context, workspaceID int64) ([]KBDatasetDir, error) {
-	ws, err := s.q.GetWorkspace(ctx, workspaceID)
+	ws, err := s.q.GetSession(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -330,7 +330,7 @@ func (s *KBService) WorkspaceDatasetDirs(ctx context.Context, workspaceID int64)
 	// project-bound KBs it never chose. Explicit mounts (even all-disabled) mean
 	// the workspace opted out of project inheritance; only a workspace with zero
 	// workspace_kbs rows falls back.
-	raw, err := s.q.ListWorkspaceKBsForWorkspace(ctx, workspaceID)
+	raw, err := s.q.ListSessionKBsForSession(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -363,9 +363,9 @@ func (s *KBService) WorkspaceDatasetDirs(ctx context.Context, workspaceID int64)
 		return out, nil
 	}
 	// No explicit mounts: fall back to project-bound KBs (backward compat). A
-	// project-less workspace (GetProjectIDForWorkspace returns 0 or errors) sees
+	// project-less workspace (GetSessionProjectIDValue returns 0 or errors) sees
 	// no bound KB — mirror ListVisibleKBs' nil-project behavior.
-	projectID, _ := s.q.GetProjectIDForWorkspace(ctx, workspaceID)
+	projectID, _ := s.q.GetSessionProjectIDValue(ctx, workspaceID)
 	return s.ResolveDatasetDirs(ctx, owner, projectID)
 }
 

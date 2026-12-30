@@ -33,7 +33,7 @@ import (
 func ownerScopeParams(ctx context.Context, q Querier, wsID int64) (store.ListEnvAccountsForOwnersParams, store.ListEnvProvidersForOwnersParams) {
 	var accountParams store.ListEnvAccountsForOwnersParams
 	var providerParams store.ListEnvProvidersForOwnersParams
-	ws, werr := q.GetWorkspace(ctx, wsID)
+	ws, werr := q.GetSession(ctx, wsID)
 	if werr == nil && ws.OwnerType == "org" {
 		accountParams.OwnerID = 0
 		accountParams.OrgIds = []int64{ws.OwnerID}
@@ -88,14 +88,15 @@ func providerUsable(p store.EnvProvider, now time.Time) bool {
 func ActiveProvider(ctx context.Context, q Querier, wsID int64) (store.EnvProvider, bool) {
 	// Group binding takes precedence over a specific provider binding (the two
 	// are mutually exclusive, but a stale id may coexist after an edit).
-	if ws, werr := q.GetWorkspace(ctx, wsID); werr == nil && ws.EnvProviderGroup != "" {
+	if ws, werr := q.GetSession(ctx, wsID); werr == nil && ws.EnvProviderGroup != "" {
 		return GroupProvider(ctx, q, wsID, ws.EnvProviderGroup)
 	}
 
-	pid, err := q.GetWorkspaceEnvProviderID(ctx, wsID)
-	if err != nil || pid <= 0 {
+	ws, werr := q.GetSession(ctx, wsID)
+	if werr != nil || !ws.EnvProviderID.Valid || ws.EnvProviderID.Int64 <= 0 {
 		return store.EnvProvider{}, false
 	}
+	pid := ws.EnvProviderID.Int64
 	bound, err := q.GetEnvProvider(ctx, pid)
 	if err != nil {
 		return store.EnvProvider{}, false
@@ -138,7 +139,10 @@ func GroupProvider(ctx context.Context, q Querier, wsID int64, group string) (st
 		slog.Warn("sceneenv: list providers for group failed", "workspace_id", wsID, "group", group, "error", err)
 		return store.EnvProvider{}, false
 	}
-	cliType, _ := q.GetWorkspaceCliType(ctx, wsID)
+	cliType := ""
+	if sess, serr := q.GetSession(ctx, wsID); serr == nil {
+		cliType = sess.CliType
+	}
 	now := time.Now()
 
 	var best *store.EnvProvider

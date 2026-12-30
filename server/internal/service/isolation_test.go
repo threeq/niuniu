@@ -94,7 +94,7 @@ func TestWorkspaceIsolation(t *testing.T) {
 	runIsolationTest(t, "workspace",
 		func(env *isolationEnv) any {
 			authz := NewAuthz(store.New(env.DB), env.DB)
-			return NewWorkspaceService(store.New(env.DB), env.DB, nil, t.TempDir(), nil, authz)
+			return NewSessionService(store.New(env.DB), env.DB, nil, t.TempDir(), nil, authz)
 		},
 		func(env *isolationEnv) {
 			res, _ := env.DB.Exec(`INSERT INTO projects (name, owner_type, owner_id) VALUES ('iso-a', 'org', ?)`, env.OrgA)
@@ -113,7 +113,7 @@ func TestWorkspaceIsolation(t *testing.T) {
 			)
 		},
 		func(svc any, userID int64) (int, error) {
-			items, err := svc.(*WorkspaceService).ListForUser(context.Background(), userID, WorkspaceListFilter{})
+			items, err := svc.(*SessionService).ListForUser(context.Background(), userID, SessionListFilter{})
 			return len(items), err
 		},
 	)

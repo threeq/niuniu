@@ -1049,7 +1049,7 @@ func (s *ConnectionService) resolveScope(ctx context.Context, userID, workspaceI
 		if err != nil {
 			return scope, err
 		}
-		pid, err := s.q.GetProjectIDForWorkspace(ctx, workspaceID)
+		pid, err := s.q.GetSessionProjectIDValue(ctx, workspaceID)
 		if err != nil || pid <= 0 {
 			return scope, fmt.Errorf("%w: the workspace has no linked project", ErrConnectionInvalid)
 		}

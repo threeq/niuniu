@@ -12,7 +12,7 @@ import (
 )
 
 func registerBotIMTools(s *server.MCPServer, api *apiClient, wsid string) {
-	path := "/mcp/workspaces/" + wsid + "/bot/im/messages"
+	path := "/mcp/sessions/" + wsid + "/bot/im/messages"
 	handler := func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		args := req.GetArguments()
 		message, errRes := requireString(args, "message")
@@ -58,7 +58,7 @@ func registerBotIMTools(s *server.MCPServer, api *apiClient, wsid string) {
 			mcp.WithDescription("List this Bot's IM chat bindings (id, channel, purpose, enabled) so you can choose a binding_id target for bot_send_im_message."),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			data, err := api.get("/mcp/workspaces/" + wsid + "/bot/im/bindings")
+			data, err := api.get("/mcp/sessions/" + wsid + "/bot/im/bindings")
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}

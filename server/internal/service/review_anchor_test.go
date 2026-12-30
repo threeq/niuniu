@@ -56,11 +56,11 @@ func writeAnchorFile(t *testing.T, dir, name, content string) {
 	}
 }
 
-// anchorComment builds a stored comment the way CreateComment would: pinned to
+// anchorComment builds a stored comment the way CreateSessionComment would: pinned to
 // the file's current blob with a context snapshot around the commented line.
-func anchorComment(t *testing.T, dir, file string, line int64) store.Comment {
+func anchorComment(t *testing.T, dir, file string, line int64) store.SessionComment {
 	t.Helper()
-	return store.Comment{
+	return store.SessionComment{
 		ID:           1,
 		FilePath:     file,
 		LineNumber:   nullInt(line),
@@ -231,7 +231,7 @@ func TestResolveCommentAnchor_PrefersContextMatchOverLookalike(t *testing.T) {
 func TestResolveCommentAnchor_LegacyCommentCannotClaimCurrent(t *testing.T) {
 	dir := anchorRepo(t, "main.go", anchorSrc)
 
-	legacy := store.Comment{
+	legacy := store.SessionComment{
 		ID: 1, FilePath: "main.go", LineNumber: nullInt(6), Side: "new",
 		// No BlobSha, no ContextLines — the shape addColumnIfNotExists leaves behind.
 	}
@@ -244,7 +244,7 @@ func TestResolveCommentAnchor_LegacyCommentCannotClaimCurrent(t *testing.T) {
 // An unresolvable worktree means the content was never read; the anchor cannot
 // be confirmed and must not present itself as current.
 func TestResolveCommentAnchor_NoWorktreeIsOutdated(t *testing.T) {
-	c := store.Comment{ID: 1, FilePath: "main.go", LineNumber: nullInt(6), Side: "new", BlobSha: "abc"}
+	c := store.SessionComment{ID: 1, FilePath: "main.go", LineNumber: nullInt(6), Side: "new", BlobSha: "abc"}
 
 	if got := ResolveCommentAnchor("", c); got.Status != AnchorStatusOutdated {
 		t.Errorf("status: want %q when the worktree is unknown, got %q", AnchorStatusOutdated, got.Status)
@@ -259,7 +259,7 @@ func TestResolveCommentAnchor_NoWorktreeIsOutdated(t *testing.T) {
 func TestResolveCommentAnchor_OldSideCommentIsStable(t *testing.T) {
 	dir := anchorRepo(t, "main.go", anchorSrc)
 
-	c := store.Comment{
+	c := store.SessionComment{
 		ID: 1, FilePath: "main.go", LineNumber: nullInt(6),
 		Side:         CommentSideOld,
 		ContextLines: `{"before":["func greet(name string) string {"],"line":"\treturn fmt.Sprintf(\"hello %s\", name)","after":["}"]}`,
@@ -410,7 +410,7 @@ func TestResolveCommentAnchor_OutdatedCarriesNoCurrent(t *testing.T) {
 func TestResolveCommentAnchor_OldSideWithoutSnapshotIsOutdated(t *testing.T) {
 	dir := anchorRepo(t, "main.go", anchorSrc)
 
-	c := store.Comment{
+	c := store.SessionComment{
 		ID: 1, FilePath: "main.go", LineNumber: nullInt(42), Side: CommentSideOld,
 		ContextLines: "", // nothing was ever recorded
 	}
@@ -431,7 +431,7 @@ func TestResolveCommentAnchor_OldSideWithoutSnapshotIsOutdated(t *testing.T) {
 func TestResolveCommentAnchor_OldSideInDeletedFileIsOutdated(t *testing.T) {
 	dir := anchorRepo(t, "main.go", anchorSrc)
 
-	c := store.Comment{
+	c := store.SessionComment{
 		ID: 1, FilePath: "gone.go", LineNumber: nullInt(3), Side: CommentSideOld,
 		ContextLines: `{"before":["func x() {"],"line":"\tauditLog()","after":["}"]}`,
 	}

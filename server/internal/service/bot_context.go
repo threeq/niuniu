@@ -420,7 +420,7 @@ func (s *BotContextService) Assemble(ctx context.Context, in AssembleBotContextI
 		runID = *in.RunID
 	}
 	if surface != BotContextSurfaceMainChat && in.TaskID != nil {
-		task, err := s.q.GetBotTaskForOwner(ctx, store.GetBotTaskForOwnerParams{
+		task, err := s.q.GetSessionForOwner(ctx, store.GetSessionForOwnerParams{
 			ID:        *in.TaskID,
 			OwnerType: in.Owner.Type,
 			OwnerID:   in.Owner.ID,
@@ -431,7 +431,7 @@ func (s *BotContextService) Assemble(ctx context.Context, in AssembleBotContextI
 		if err != nil {
 			return AssembledBotContext{}, err
 		}
-		if task.BotID != bot.ID {
+		if nullInt64Value(task.BotID) != bot.ID {
 			return AssembledBotContext{}, ErrBotContextInvalidTask
 		}
 		if projectID == 0 && task.ProjectID.Valid {
@@ -439,15 +439,15 @@ func (s *BotContextService) Assemble(ctx context.Context, in AssembleBotContextI
 		}
 		taskTitle = strings.TrimSpace(task.Title)
 		taskDescription = mergeBotTaskDescription(taskDescription, task)
-		if surface == BotContextSurfaceRun && runID == 0 && task.BotRunID.Valid {
-			runID = task.BotRunID.Int64
+		if surface == BotContextSurfaceRun && runID == 0 && latestSessionRunID(ctx, s.q, task.ID).Valid {
+			runID = latestSessionRunID(ctx, s.q, task.ID).Int64
 		}
 	}
 	if surface == BotContextSurfaceRun {
 		if runID <= 0 {
 			return AssembledBotContext{}, ErrBotContextRunRequired
 		}
-		run, err := s.q.GetBotRunForOwner(ctx, store.GetBotRunForOwnerParams{
+		run, err := s.q.GetSessionRunForOwner(ctx, store.GetSessionRunForOwnerParams{
 			ID:        runID,
 			OwnerType: in.Owner.Type,
 			OwnerID:   in.Owner.ID,
@@ -458,13 +458,13 @@ func (s *BotContextService) Assemble(ctx context.Context, in AssembleBotContextI
 		if err != nil {
 			return AssembledBotContext{}, err
 		}
-		if run.BotID != bot.ID {
+		if nullInt64Value(run.BotID) != bot.ID {
 			return AssembledBotContext{}, ErrBotMemoryInvalidScopeID
 		}
-		if projectID > 0 && projectID != run.ProjectID {
+		if projectID > 0 && projectID != nullInt64Value(run.ProjectID) {
 			return AssembledBotContext{}, ErrBotContextProjectMismatch
 		}
-		projectID = run.ProjectID
+		projectID = nullInt64Value(run.ProjectID)
 		if err := s.resolveProjectForContext(ctx, in.Owner, projectID); err != nil {
 			return AssembledBotContext{}, err
 		}
@@ -769,7 +769,7 @@ func botTaskMetadataParts(metadata string) []string {
 
 // botTaskContextText builds the canonical task context: title followed by every
 // description/instructions/context field, de-duplicated.
-func botTaskContextText(task store.BotTask) string {
+func botTaskContextText(task store.Session) string {
 	parts := make([]string, 0, 4)
 	seen := map[string]bool{}
 	add := func(s string) {
@@ -789,7 +789,7 @@ func botTaskContextText(task store.BotTask) string {
 
 // mergeBotTaskDescription folds the canonical task context into a
 // caller-supplied description without dropping either side or duplicating it.
-func mergeBotTaskDescription(current string, task store.BotTask) string {
+func mergeBotTaskDescription(current string, task store.Session) string {
 	canonical := botTaskContextText(task)
 	current = strings.TrimSpace(current)
 	title := strings.TrimSpace(task.Title)
@@ -1154,19 +1154,21 @@ func (s *BotContextService) WorkspaceBotContext(ctx context.Context, workspaceID
 // the latest user message in the workspace (main chat) or the task context.
 func (s *BotContextService) WorkspaceBotContextForQuery(ctx context.Context, workspaceID int64, query string) (*AssembledBotContext, error) {
 	wsRef := sql.NullInt64{Int64: workspaceID, Valid: true}
-	bot, err := s.q.GetBotByMainWorkspace(ctx, wsRef)
-	isMain := err == nil
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
-	}
-	if !isMain {
-		bot, err = s.q.GetBotByTaskWorkspace(ctx, wsRef)
+	var bot store.Bot
+	isMain := false
+	bot, err := s.q.GetBotByMainSession(ctx, workspaceID)
+	if err == nil {
+		isMain = true
+	} else if errors.Is(err, sql.ErrNoRows) {
+		bot, err = s.q.GetBotBySession(ctx, wsRef.Int64)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
 		if err != nil {
 			return nil, err
 		}
+	} else {
+		return nil, err
 	}
 	owner := OwnerRef{Type: bot.OwnerType, ID: bot.OwnerID}
 	in := AssembleBotContextInput{
@@ -1180,7 +1182,7 @@ func (s *BotContextService) WorkspaceBotContextForQuery(ctx context.Context, wor
 			in.Query = s.latestWorkspaceUserMessage(ctx, workspaceID)
 		}
 	} else {
-		task, err := s.q.GetBotTaskByWorkspace(ctx, wsRef)
+		task, err := s.q.GetSession(ctx, wsRef.Int64)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
@@ -1193,9 +1195,9 @@ func (s *BotContextService) WorkspaceBotContextForQuery(ctx context.Context, wor
 			pid := task.ProjectID.Int64
 			in.ProjectID = &pid
 		}
-		if task.BotRunID.Valid {
+		if latestSessionRunID(ctx, s.q, task.ID).Valid {
 			in.Surface = BotContextSurfaceRun
-			rid := task.BotRunID.Int64
+			rid := latestSessionRunID(ctx, s.q, task.ID).Int64
 			in.RunID = &rid
 		} else {
 			in.Surface = BotContextSurfaceTask
@@ -1211,9 +1213,9 @@ func (s *BotContextService) WorkspaceBotContextForQuery(ctx context.Context, wor
 // latestWorkspaceUserMessage returns the most recent human-authored text
 // message in a workspace, used as the default retrieval query at spawn time.
 func (s *BotContextService) latestWorkspaceUserMessage(ctx context.Context, workspaceID int64) string {
-	rows, err := s.q.ListAgentMessagesLatest(ctx, store.ListAgentMessagesLatestParams{
-		WorkspaceID: workspaceID,
-		Limit:       30,
+	rows, err := s.q.ListSessionMessagesLatest(ctx, store.ListSessionMessagesLatestParams{
+		SessionID: workspaceID,
+		Limit:     30,
 	})
 	if err != nil {
 		return ""

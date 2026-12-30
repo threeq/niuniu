@@ -20,23 +20,23 @@ import (
 // differs from the current interacting user (B), the effective author is B.
 func TestEffectiveGitUserID_PrefersInteractingUser(t *testing.T) {
 	q := setupDispatchDB(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "git-author-test",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:      "git-author-test",
 		Path:      t.TempDir(),
 		Status:    "created",
 		OwnerType: "org",
 		OwnerID:   7,
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	const userA, userB = int64(11), int64(22)
-	if err := q.UpdateWorkspaceSessionUser(context.Background(), store.UpdateWorkspaceSessionUserParams{
+	if err := q.UpdateSessionSessionUser(context.Background(), store.UpdateSessionSessionUserParams{
 		CurrentSessionUserID: sql.NullInt64{Int64: userB, Valid: true},
 		ID:                   ws.ID,
 	}); err != nil {
-		t.Fatalf("UpdateWorkspaceSessionUser: %v", err)
+		t.Fatalf("UpdateSessionSessionUser: %v", err)
 	}
 
 	// Session frozen to start-user A; current sender is B.
@@ -54,8 +54,8 @@ func TestEffectiveGitUserID_FallbackChain(t *testing.T) {
 	q := setupDispatchDB(t)
 
 	// (a) current_session_user_id unset, s.userID>0 → s.userID.
-	wsA, _ := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "fb-a", Path: t.TempDir(), Status: "created", OwnerType: "org", OwnerID: 7,
+	wsA, _ := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title: "fb-a", Path: t.TempDir(), Status: "created", OwnerType: "org", OwnerID: 7,
 	})
 	s := &WorkspaceSession{q: q, workspaceID: wsA.ID, userID: 33, ownerType: "org", ownerID: 7}
 	if got := s.effectiveGitUserID(context.Background()); got != 33 {
@@ -63,8 +63,8 @@ func TestEffectiveGitUserID_FallbackChain(t *testing.T) {
 	}
 
 	// (b) nothing set, user-owned workspace → owner id.
-	wsB, _ := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "fb-b", Path: t.TempDir(), Status: "created", OwnerType: "user", OwnerID: 44,
+	wsB, _ := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title: "fb-b", Path: t.TempDir(), Status: "created", OwnerType: "user", OwnerID: 44,
 	})
 	s = &WorkspaceSession{q: q, workspaceID: wsB.ID, userID: 0, ownerType: "user", ownerID: 44}
 	if got := s.effectiveGitUserID(context.Background()); got != 44 {
@@ -72,8 +72,8 @@ func TestEffectiveGitUserID_FallbackChain(t *testing.T) {
 	}
 
 	// (c) nothing set, org-owned (no single user owner) → 0 (skip injection).
-	wsC, _ := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "fb-c", Path: t.TempDir(), Status: "created", OwnerType: "org", OwnerID: 7,
+	wsC, _ := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title: "fb-c", Path: t.TempDir(), Status: "created", OwnerType: "org", OwnerID: 7,
 	})
 	s = &WorkspaceSession{q: q, workspaceID: wsC.ID, userID: 0, ownerType: "org", ownerID: 7}
 	if got := s.effectiveGitUserID(context.Background()); got != 0 {

@@ -28,9 +28,9 @@ func TestBotService_DeleteBotTask_ProtectsManualWorkspace(t *testing.T) {
 	// 1. Manually linked workspace: never destroyed, only detached.
 	manualDir := filepath.Join(t.TempDir(), "manual-ws")
 	require.NoError(t, os.MkdirAll(manualDir, 0o755))
-	manualWS, err := e.q.CreateSessionWorkspace(e.ctx, store.CreateSessionWorkspaceParams{
+	manualWS, err := e.q.CreateSession(e.ctx, store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: e.p1.ID, Valid: true},
-		Name:      "user-owned", Path: manualDir, Status: "created",
+		Title:      "user-owned", Path: manualDir, Status: "queued",
 		OwnerType: e.owner1.Type, OwnerID: e.owner1.ID, CliType: "claude", Language: "en",
 	})
 	require.NoError(t, err)
@@ -42,7 +42,7 @@ func TestBotService_DeleteBotTask_ProtectsManualWorkspace(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(0), manualTask.WorkspaceOwned)
 	require.NoError(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, manualTask.ID))
-	gotManual, err := e.q.GetWorkspace(e.ctx, manualWS.ID)
+	gotManual, err := e.q.GetSession(e.ctx, manualWS.ID)
 	require.NoError(t, err)
 	assert.Equal(t, manualDir, gotManual.Path)
 	assert.DirExists(t, manualDir, "manually linked workspace directory must survive task delete")
@@ -52,7 +52,7 @@ func TestBotService_DeleteBotTask_ProtectsManualWorkspace(t *testing.T) {
 	assert.Contains(t, details, `"workspace_cleanup_reason":"not_task_owned"`)
 
 	// Bot main workspace and its directory survive every delete above.
-	mainWS, err := e.q.GetWorkspace(e.ctx, bot.MainWorkspaceID.Int64)
+	mainWS, err := e.q.GetSession(e.ctx, bot.MainSessionID.Int64)
 	require.NoError(t, err)
 	assert.DirExists(t, mainWS.Path)
 }
@@ -67,18 +67,18 @@ func TestBotService_DeleteBotTask_CleansAutoProvisionedNoRepoWorkspace(t *testin
 		Title: "no-repo sandbox", Source: service.BotTaskSourceUser,
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
+	require.True(t, task.ID != 0)
 	assert.Equal(t, int64(1), task.WorkspaceOwned)
-	ws, err := e.q.GetWorkspace(e.ctx, task.WorkspaceID.Int64)
+	ws, err := e.q.GetSession(e.ctx, task.ID)
 	require.NoError(t, err)
-	assert.False(t, ws.IssueID.Valid)
+	assert.False(t, ws.ProjectID.Valid)
 	require.DirExists(t, ws.Path)
-	worktrees, err := e.q.ListWorktrees(e.ctx, ws.ID)
+	worktrees, err := e.q.ListSessionSessionWorktrees(e.ctx, ws.ID)
 	require.NoError(t, err)
 	assert.Empty(t, worktrees)
 
 	require.NoError(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, task.ID))
-	_, err = e.q.GetWorkspace(e.ctx, ws.ID)
+	_, err = e.q.GetSession(e.ctx, ws.ID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 	assert.NoDirExists(t, ws.Path, "task sandbox directory must be removed")
 	outcome, _, details := latestTaskDeleteAuditDetails(t, e.db, bot.ID)
@@ -105,8 +105,8 @@ func TestBotService_DeleteBotTask_WorkspaceCleanupFailureIsRetryable(t *testing.
 		TaskType: service.BotTaskTypeAgent, Title: "清理失败可重试", Source: service.BotTaskSourceBot,
 	})
 	require.NoError(t, err)
-	require.True(t, task.WorkspaceID.Valid)
-	ws, err := e.q.GetWorkspace(e.ctx, task.WorkspaceID.Int64)
+	require.True(t, task.ID != 0)
+	ws, err := e.q.GetSession(e.ctx, task.ID)
 	require.NoError(t, err)
 
 	_, err = e.db.Exec(fmt.Sprintf(`CREATE TRIGGER block_task_ws_delete BEFORE DELETE ON sessions
@@ -117,9 +117,9 @@ func TestBotService_DeleteBotTask_WorkspaceCleanupFailureIsRetryable(t *testing.
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "delete task workspace")
 	// Task + workspace rows remain so the caller can retry; failure is audited.
-	_, err = e.q.GetBotTask(e.ctx, task.ID)
+	_, err = e.q.GetSession(e.ctx, task.ID)
 	require.NoError(t, err, "task row must be kept when workspace cleanup fails")
-	_, err = e.q.GetWorkspace(e.ctx, ws.ID)
+	_, err = e.q.GetSession(e.ctx, ws.ID)
 	require.NoError(t, err, "workspace row must remain retryable")
 	outcome, reason, details := latestTaskDeleteAuditDetails(t, e.db, bot.ID)
 	assert.Equal(t, service.BotAuditOutcomeDenied, outcome)
@@ -130,9 +130,9 @@ func TestBotService_DeleteBotTask_WorkspaceCleanupFailureIsRetryable(t *testing.
 	_, err = e.db.Exec(`DROP TRIGGER block_task_ws_delete`)
 	require.NoError(t, err)
 	require.NoError(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, task.ID))
-	_, err = e.q.GetBotTask(e.ctx, task.ID)
+	_, err = e.q.GetSession(e.ctx, task.ID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
-	_, err = e.q.GetWorkspace(e.ctx, ws.ID)
+	_, err = e.q.GetSession(e.ctx, ws.ID)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 	assert.NoDirExists(t, ws.Path)
 	outcome, _, details = latestTaskDeleteAuditDetails(t, e.db, bot.ID)

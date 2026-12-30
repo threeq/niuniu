@@ -2,6 +2,7 @@ package agentproxy
 
 import (
 	"context"
+	"database/sql"
 	"strconv"
 	"testing"
 
@@ -11,20 +12,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func seedBotTaskWorkspace(t *testing.T, db *store.DB, q *store.Queries, projectID *int64) store.Workspace {
+func seedBotTaskWorkspace(t *testing.T, db *store.DB, q *store.Queries, projectID *int64) store.Session {
 	t.Helper()
 	ctx := context.Background()
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "bot-task-ws", Path: t.TempDir(), Status: "created",
-		OwnerType: "user", OwnerID: 1, CliType: "claude",
-	})
-	require.NoError(t, err)
 	var botID int64
 	require.NoError(t, db.QueryRowContext(ctx,
 		`INSERT INTO bots (owner_type, owner_id, name) VALUES ('user', 1, 'b') RETURNING id`).Scan(&botID))
-	_, err = db.ExecContext(ctx,
-		`INSERT INTO bot_tasks (bot_id, owner_type, owner_id, project_id, workspace_id, task_type, title, status, source)
-		 VALUES (?, 'user', 1, ?, ?, 'agent', 't', 'queued', 'user')`, botID, projectID, ws.ID)
+	params := store.CreateSessionParams{
+		Title: "bot-task-ws", Path: t.TempDir(), Status: "queued",
+		OwnerType: "user", OwnerID: 1, CliType: "claude", Kind: "agent", Source: "bot",
+		BotID: sql.NullInt64{Int64: botID, Valid: true},
+	}
+	if projectID != nil {
+		params.ProjectID = sql.NullInt64{Int64: *projectID, Valid: true}
+	}
+	ws, err := createTestSession(ctx, q, params)
 	require.NoError(t, err)
 	return ws
 }
@@ -42,17 +44,7 @@ func TestGetOrStartSession_BotTaskWorkspaceResolvesProject(t *testing.T) {
 	assert.Equal(t, proj.ID, sess.projectID)
 	assert.Equal(t, int64(0), sess.issueID)
 
-	// A plain workspace (no issue, no bot task) still resolves to 0.
-	plain, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "plain", Path: t.TempDir(), Status: "created",
-		OwnerType: "user", OwnerID: 1, CliType: "claude",
-	})
-	require.NoError(t, err)
-	plainSess, err := p.GetOrStartSession(ctx, plain.ID, 1)
-	require.NoError(t, err)
-	assert.Equal(t, int64(0), plainSess.projectID)
-
-	// A Bot task workspace with no project resolves to 0.
+	// A project-less session resolves to 0.
 	unbound := seedBotTaskWorkspace(t, db, q, nil)
 	unboundSess, err := p.GetOrStartSession(ctx, unbound.ID, 1)
 	require.NoError(t, err)
@@ -123,11 +115,7 @@ func TestDshMcpServers_BotTaskWorkspacePassesProjectID(t *testing.T) {
 	}
 
 	// Project-less workspace still gets projectID 0.
-	plain, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		Name: "plain", Path: t.TempDir(), Status: "created",
-		OwnerType: "user", OwnerID: 1, CliType: "claude",
-	})
-	require.NoError(t, err)
+	plain := seedBotTaskWorkspace(t, db, q, nil)
 	plainWriter := &recordingMCPWriter{}
 	plainSess := &WorkspaceSession{workspaceID: plain.ID, workDir: plain.Path, q: q, db: db, mcpWriter: plainWriter}
 	_ = plainSess.dshMcpServers(ctx, plain.Path)

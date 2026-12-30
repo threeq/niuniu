@@ -54,9 +54,10 @@ func TestSSE_DeliversPermissionRequest(t *testing.T) {
 		return id
 	}
 	userID := execID(`INSERT INTO users (username, password_hash, role) VALUES ('perm-evt-user', 'x', 'admin')`)
+	projID := execID(`INSERT INTO projects (name, owner_type, owner_id) VALUES ('perm-p', 'user', ?)`, userID)
 	wsID := execID(
-		`INSERT INTO workspaces (name, path, owner_type, owner_id) VALUES ('ws-perm', '/tmp/ws-perm', 'user', ?)`,
-		userID)
+		`INSERT INTO sessions (project_id, title, path, kind, status, owner_type, owner_id) VALUES (?, 'ws-perm', '/tmp/ws-perm', 'agent', 'queued', 'user', ?)`,
+		projID, userID)
 
 	bus := event.NewBus()
 	defer bus.Close()

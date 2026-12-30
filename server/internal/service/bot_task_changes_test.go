@@ -27,12 +27,12 @@ func TestBotService_WorkspaceGitSummariesAggregatesAcrossRepositories(t *testing
 		t.Fatalf("CreateProject: %v", err)
 	}
 	wsDir := t.TempDir()
-	ws, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
-		Name:      "multi-repo-task", Path: wsDir, Status: "created", OwnerType: "user", OwnerID: 1,
+		Title:      "multi-repo-task", Path: wsDir, Status: "queued", OwnerType: "user", OwnerID: 1,
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	// Two repositories (worktrees) in one task workspace with 2 and 1 changes.
@@ -56,11 +56,11 @@ func TestBotService_WorkspaceGitSummariesAggregatesAcrossRepositories(t *testing
 		if err != nil {
 			t.Fatalf("CreateRepository: %v", err)
 		}
-		if _, err := q.CreateWorktree(ctx, store.CreateWorktreeParams{
-			WorkspaceID: ws.ID, RepositoryID: repo.ID, WorktreePath: wtPath,
+		if _, err := q.CreateSessionWorktree(ctx, store.CreateSessionWorktreeParams{
+			SessionID: ws.ID, RepositoryID: repo.ID, WorktreePath: wtPath,
 			Branch: "feat" + string(rune('a'+i)), BaseBranch: "main",
 		}); err != nil {
-			t.Fatalf("CreateWorktree: %v", err)
+			t.Fatalf("CreateSessionWorktree: %v", err)
 		}
 	}
 

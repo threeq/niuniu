@@ -25,36 +25,36 @@ import (
 func TestStop_BroadcastsAgentDoneNotify(t *testing.T) {
 	q := setupDispatchDB(t)
 
-	// Real workspace row required — Stop() reads it via GetWorkspace to
+	// Real workspace row required — Stop() reads it via GetSession to
 	// populate Owner{Type,ID} on the broadcast envelope.
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "stop-broadcast-test",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:      "stop-broadcast-test",
 		Path:      t.TempDir(),
 		Status:    "running",
 		OwnerType: "user",
 		OwnerID:   42,
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	// Verify the create return carries the owner; helps localize DB-schema
 	// vs notify-broadcast bugs if this assertion ever fires.
 	if ws.OwnerType != "user" || ws.OwnerID != 42 {
 		t.Fatalf("workspace create-return owner = (%q,%d), want (user,42)", ws.OwnerType, ws.OwnerID)
 	}
-	if got, err := q.GetWorkspace(context.Background(), ws.ID); err != nil {
-		t.Fatalf("GetWorkspace: %v", err)
+	if got, err := q.GetSession(context.Background(), ws.ID); err != nil {
+		t.Fatalf("GetSession: %v", err)
 	} else if got.OwnerType != "user" || got.OwnerID != 42 {
-		t.Fatalf("GetWorkspace owner = (%q,%d), want (user,42)", got.OwnerType, got.OwnerID)
+		t.Fatalf("GetSession owner = (%q,%d), want (user,42)", got.OwnerType, got.OwnerID)
 	}
 
 	// Mark the workspace running so Stop() actually transitions it.
-	if err := q.UpdateAgentStatus(context.Background(), store.UpdateAgentStatusParams{
+	if err := q.UpdateSessionAgentStatus(context.Background(), store.UpdateSessionAgentStatusParams{
 		AgentPid:    sql.NullInt64{Valid: false},
 		AgentStatus: sql.NullString{String: "running", Valid: true},
 		ID:          ws.ID,
 	}); err != nil {
-		t.Fatalf("UpdateAgentStatus: %v", err)
+		t.Fatalf("UpdateSessionAgentStatus: %v", err)
 	}
 
 	hub := NewSessionHub()
@@ -172,11 +172,11 @@ func (f *fakeMCPSessions) Revoke(_ context.Context, _ int64) error {
 // of requiring the user to restart the workspace by hand.
 func TestEnsureMCPToken_RotatesStaleToken(t *testing.T) {
 	q := setupDispatchDB(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "token-rotate", Path: t.TempDir(), Status: "created", OwnerType: "user",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title: "token-rotate", Path: t.TempDir(), Status: "created", OwnerType: "user",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	fake := &fakeMCPSessions{tokenToReturn: "tok-fresh", validateWorkspace: ws.ID}
 	p := NewAgentProxy(q, nil)
@@ -222,14 +222,14 @@ func TestEnsureMCPToken_RotatesStaleToken(t *testing.T) {
 // per-session auth).
 func TestGetOrStartSession_IssuesTokenWhenUserIDIsZero(t *testing.T) {
 	q := setupDispatchDB(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "harness-start-test",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:      "harness-start-test",
 		Path:      t.TempDir(),
 		Status:    "created",
 		OwnerType: "user",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	fake := &fakeMCPSessions{tokenToReturn: "tok-issued-for-userID-0"}
@@ -254,9 +254,9 @@ func TestGetOrStartSession_IssuesTokenWhenUserIDIsZero(t *testing.T) {
 
 	// Sanity: current_session_user_id must remain unset for userID=0
 	// (autonomous start — there's no real user to attribute the session to).
-	got, err := q.GetWorkspace(context.Background(), ws.ID)
+	got, err := q.GetSession(context.Background(), ws.ID)
 	if err != nil {
-		t.Fatalf("GetWorkspace: %v", err)
+		t.Fatalf("GetSession: %v", err)
 	}
 	if got.CurrentSessionUserID.Valid {
 		t.Errorf("current_session_user_id should be NULL for userID=0 start, got Valid=true Int64=%d", got.CurrentSessionUserID.Int64)
@@ -268,14 +268,14 @@ func TestGetOrStartSession_IssuesTokenWhenUserIDIsZero(t *testing.T) {
 // session, both the token AND the current_session_user_id must update.
 func TestGetOrStartSession_IssuesTokenAndSetsUserWhenUserIDProvided(t *testing.T) {
 	q := setupDispatchDB(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "chat-start-test",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:      "chat-start-test",
 		Path:      t.TempDir(),
 		Status:    "created",
 		OwnerType: "user",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 
 	fake := &fakeMCPSessions{tokenToReturn: "tok-issued-for-user-7"}
@@ -295,9 +295,9 @@ func TestGetOrStartSession_IssuesTokenAndSetsUserWhenUserIDProvided(t *testing.T
 		t.Errorf("sessionToken = %q, want issued token", s.sessionToken)
 	}
 
-	got, err := q.GetWorkspace(context.Background(), ws.ID)
+	got, err := q.GetSession(context.Background(), ws.ID)
 	if err != nil {
-		t.Fatalf("GetWorkspace: %v", err)
+		t.Fatalf("GetSession: %v", err)
 	}
 	if !got.CurrentSessionUserID.Valid || got.CurrentSessionUserID.Int64 != 7 {
 		t.Errorf("current_session_user_id = (Valid=%v, Int64=%d), want (true, 7)", got.CurrentSessionUserID.Valid, got.CurrentSessionUserID.Int64)
@@ -311,14 +311,14 @@ func TestGetOrStartSession_IssuesTokenAndSetsUserWhenUserIDProvided(t *testing.T
 // every non-hub Stop() would crash.
 func TestStop_TolerantOfNilNotifyHub(t *testing.T) {
 	q := setupDispatchDB(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "stop-nil-hub-test",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:      "stop-nil-hub-test",
 		Path:      t.TempDir(),
 		Status:    "running",
 		OwnerType: "user",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	hub := NewSessionHub()
 	t.Cleanup(hub.Stop)

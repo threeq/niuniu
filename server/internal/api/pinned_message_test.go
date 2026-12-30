@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -27,19 +28,17 @@ func pinRESTSetup(t *testing.T) (*gin.Engine, int64, int64) {
 	db := openPermREST(t) // reuses the in-memory schema helper from permission_test.go
 
 	q := store.New(db)
-	wsAlice, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "alice-ws", Path: "/tmp/ws-a", Status: "created",
-		OwnerType: "user", OwnerID: 1,
-	})
+	wsAlice, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Title: "alice-ws", Path: "/tmp/ws-a", Status: "queued",
+		OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
-		t.Fatalf("CreateWorkspace alice: %v", err)
+		t.Fatalf("CreateSession alice: %v", err)
 	}
-	wsBob, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name: "bob-ws", Path: "/tmp/ws-b", Status: "created",
-		OwnerType: "user", OwnerID: 2,
-	})
+	wsBob, err := q.CreateSession(context.Background(), store.CreateSessionParams{
+		Title: "bob-ws", Path: "/tmp/ws-b", Status: "queued",
+		OwnerType: "user", OwnerID: 2, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
-		t.Fatalf("CreateWorkspace bob: %v", err)
+		t.Fatalf("CreateSession bob: %v", err)
 	}
 
 	authz := service.NewAuthz(q, db)
@@ -56,9 +55,9 @@ func pinRESTSetup(t *testing.T) (*gin.Engine, int64, int64) {
 		c.Set("auth_user_id", uid)
 		c.Next()
 	})
-	r.GET("/api/workspaces/:id/pinned-messages", h.List)
-	r.POST("/api/workspaces/:id/pinned-messages", h.Create)
-	r.DELETE("/api/workspaces/:id/pinned-messages/:pinId", h.Delete)
+	r.GET("/api/sessions/:id/pinned-messages", h.List)
+	r.POST("/api/sessions/:id/pinned-messages", h.Create)
+	r.DELETE("/api/sessions/:id/pinned-messages/:pinId", h.Delete)
 	return r, wsAlice.ID, wsBob.ID
 }
 
@@ -81,7 +80,7 @@ func pinReq(t *testing.T, r *gin.Engine, method, path, body string, userID int64
 
 func TestPinnedMessage_CreateListDelete(t *testing.T) {
 	r, wsID, _ := pinRESTSetup(t)
-	base := "/api/workspaces/" + strconv.FormatInt(wsID, 10) + "/pinned-messages"
+	base := "/api/sessions/" + strconv.FormatInt(wsID, 10) + "/pinned-messages"
 
 	// Empty list initially.
 	w := pinReq(t, r, http.MethodGet, base, "", 1)
@@ -138,7 +137,7 @@ func TestPinnedMessage_CreateListDelete(t *testing.T) {
 
 func TestPinnedMessage_UpsertIdempotent(t *testing.T) {
 	r, wsID, _ := pinRESTSetup(t)
-	base := "/api/workspaces/" + strconv.FormatInt(wsID, 10) + "/pinned-messages"
+	base := "/api/sessions/" + strconv.FormatInt(wsID, 10) + "/pinned-messages"
 
 	pinReq(t, r, http.MethodPost, base, `{"message_id":"m1","role":"user","preview":"first"}`, 1)
 	pinReq(t, r, http.MethodPost, base, `{"message_id":"m1","role":"user","preview":"second"}`, 1)
@@ -158,7 +157,7 @@ func TestPinnedMessage_UpsertIdempotent(t *testing.T) {
 
 func TestPinnedMessage_CrossOwnerForbidden(t *testing.T) {
 	r, _, wsBob := pinRESTSetup(t)
-	base := "/api/workspaces/" + strconv.FormatInt(wsBob, 10) + "/pinned-messages"
+	base := "/api/sessions/" + strconv.FormatInt(wsBob, 10) + "/pinned-messages"
 
 	// User 1 cannot list or pin in user 2's workspace.
 	w := pinReq(t, r, http.MethodGet, base, "", 1)
@@ -170,4 +169,3 @@ func TestPinnedMessage_CrossOwnerForbidden(t *testing.T) {
 		t.Fatalf("cross-owner create: want 403/404 got %d: %s", w.Code, w.Body.String())
 	}
 }
-

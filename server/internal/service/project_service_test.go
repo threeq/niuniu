@@ -22,14 +22,14 @@ func TestProjectService_List(t *testing.T) {
 	p1, err := q.CreateProject(ctx, store.CreateProjectParams{
 		Name:        "Project 1",
 		Description: sql.NullString{String: "Description 1", Valid: true},
-			OwnerType: "user",
+		OwnerType:   "user",
 	})
 	require.NoError(t, err)
 
 	p2, err := q.CreateProject(ctx, store.CreateProjectParams{
 		Name:        "Project 2",
 		Description: sql.NullString{String: "Description 2", Valid: true},
-			OwnerType: "user",
+		OwnerType:   "user",
 	})
 	require.NoError(t, err)
 
@@ -80,7 +80,7 @@ func TestProjectService_Get(t *testing.T) {
 	created, err := q.CreateProject(ctx, store.CreateProjectParams{
 		Name:        "Project 1",
 		Description: sql.NullString{String: "Description 1", Valid: true},
-			OwnerType: "user",
+		OwnerType:   "user",
 	})
 	require.NoError(t, err)
 
@@ -195,7 +195,7 @@ func TestProjectService_Update(t *testing.T) {
 	original, err := q.CreateProject(ctx, store.CreateProjectParams{
 		Name:        "Original Name",
 		Description: sql.NullString{String: "Original Description", Valid: true},
-			OwnerType: "user",
+		OwnerType:   "user",
 	})
 	require.NoError(t, err)
 
@@ -265,49 +265,19 @@ func TestProjectService_ListWithStats(t *testing.T) {
 	svc := service.NewProjectService(q, nil, nil, nil)
 	ctx := context.Background()
 
-	// Create project with columns and issues
+	// Create project with a workspace.
 	p1, err := q.CreateProject(ctx, store.CreateProjectParams{
 		Name:        "Stats Project",
 		Description: sql.NullString{String: "test", Valid: true},
-			OwnerType: "user",
+		OwnerType:   "user",
 	})
 	require.NoError(t, err)
 
-	col1, err := q.CreateColumn(ctx, store.CreateColumnParams{
-		ProjectID: p1.ID,
-		Name:      "待办",
-		Position:  0,
-	})
-	require.NoError(t, err)
-
-	col2, err := q.CreateColumn(ctx, store.CreateColumnParams{
-		ProjectID: p1.ID,
-		Name:      "进行中",
-		Position:  1,
-	})
-	require.NoError(t, err)
-
-	// Create issues in columns
-	_, err = q.CreateIssue(ctx, store.CreateIssueParams{
-		ColumnID: col1.ID, Title: "Issue 1", Position: 0,
-	})
-	require.NoError(t, err)
-	_, err = q.CreateIssue(ctx, store.CreateIssueParams{
-		ColumnID: col1.ID, Title: "Issue 2", Position: 1,
-	})
-	require.NoError(t, err)
-	issue3, err := q.CreateIssue(ctx, store.CreateIssueParams{
-		ColumnID: col2.ID, Title: "Issue 3", Position: 0,
-	})
-	require.NoError(t, err)
-
-	// Create workspace linked to issue3
-	_, err = q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		IssueID: sql.NullInt64{Int64: issue3.ID, Valid: true},
-		Name:    "WS 1",
-		Path:    t.TempDir(),
-		Status:  "running",
-			OwnerType: "user",
+	_, err = q.CreateSession(ctx, store.CreateSessionParams{
+		Title:     "WS 1",
+		Path:      t.TempDir(),
+		Status:    "running",
+		OwnerType: "user", ProjectID: sql.NullInt64{Int64: p1.ID, Valid: true},
 	})
 	require.NoError(t, err)
 
@@ -315,7 +285,7 @@ func TestProjectService_ListWithStats(t *testing.T) {
 	_, err = q.CreateProject(ctx, store.CreateProjectParams{
 		Name:        "Empty Project",
 		Description: sql.NullString{Valid: false},
-			OwnerType: "user",
+		OwnerType:   "user",
 	})
 	require.NoError(t, err)
 
@@ -333,12 +303,8 @@ func TestProjectService_ListWithStats(t *testing.T) {
 			}
 		}
 
-		// Issue stats: 待办=2, 进行中=1
-		require.Len(t, statsProject.Issues, 2)
-		assert.Equal(t, "待办", statsProject.Issues[0].ColumnName)
-		assert.Equal(t, int64(2), statsProject.Issues[0].Count)
-		assert.Equal(t, "进行中", statsProject.Issues[1].ColumnName)
-		assert.Equal(t, int64(1), statsProject.Issues[1].Count)
+		// Legacy issue stats were removed with the Issue domain.
+		assert.Empty(t, statsProject.Issues)
 
 		// Workspace stats: running=1
 		require.Len(t, statsProject.Ws, 1)
@@ -532,7 +498,7 @@ func TestProjectService_Delete(t *testing.T) {
 	p1, err := q.CreateProject(ctx, store.CreateProjectParams{
 		Name:        "To Delete",
 		Description: sql.NullString{String: "", Valid: false},
-			OwnerType: "user",
+		OwnerType:   "user",
 	})
 	require.NoError(t, err)
 

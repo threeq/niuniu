@@ -21,8 +21,8 @@ import (
 func newDSHTestSession(t *testing.T) *WorkspaceSession {
 	t.Helper()
 	db, q := setupDispatchDBRaw(t)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "dsh-runtime-test",
+	ws, err := createTestSession(context.Background(), q, store.CreateSessionParams{
+		Title:      "dsh-runtime-test",
 		Path:      t.TempDir(),
 		Status:    "created",
 		OwnerType: "user",
@@ -30,7 +30,7 @@ func newDSHTestSession(t *testing.T) *WorkspaceSession {
 		CliType:   "dsh",
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSession: %v", err)
 	}
 	hub := NewSessionHub()
 	t.Cleanup(hub.Stop)

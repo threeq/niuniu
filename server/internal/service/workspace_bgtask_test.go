@@ -11,7 +11,7 @@ import (
 func TestFillBgTaskMeta_NoSession_NoOp(t *testing.T) {
 	ap := agentproxy.NewAgentProxy(nil, nil)
 	t.Cleanup(ap.Stop)
-	meta := &WorkspaceSidebarMeta{Workspace: store.Workspace{ID: 1}}
+	meta := &SessionSidebarMeta{Workspace: store.Session{ID: 1}}
 	fillBgTaskMeta(meta, ap)
 	if meta.BgAgentBusy || meta.BgBashCount != 0 || meta.BgHighlight != nil {
 		t.Fatalf("expected zero values, got %+v", meta)
