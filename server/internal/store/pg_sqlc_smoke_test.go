@@ -205,35 +205,34 @@ func TestPGSmokeWorkspacesOwnerFilter(t *testing.T) {
 	// (a) no creator filter — exercises the ? = 0 sentinel branch.
 	// Column3 = 0 means ? = 0 → TRUE, bypassing the filter entirely.
 	mustNoErr(t, "ListSessionsForOwners/no-creator-filter", func() error {
-		_, err := q.ListSessionsForOwners(ctx, store.ListSessionsForOwnersParams{
-			OwnerID:         seed.UserID,
-			OrgIds:          []int64{seed.OrgID},
-			CreatedByFilter: 0,
-		})
+		_, err := q.ListSessionsForOwners(ctx, store.NewListSessionsForOwnersParams(seed.UserID, []int64{seed.OrgID}, 0))
 		return err
 	})
 	// (b) created_by=me filter — exercises the typed-column-anchored branch
 	mustNoErr(t, "ListSessionsForOwners/created-by-me", func() error {
-		_, err := q.ListSessionsForOwners(ctx, store.ListSessionsForOwnersParams{
-			OwnerID:         seed.UserID,
-			OrgIds:          []int64{seed.OrgID},
-			CreatedByFilter: seed.UserID,
-		})
+		_, err := q.ListSessionsForOwners(ctx, store.NewListSessionsForOwnersParams(seed.UserID, []int64{seed.OrgID}, seed.UserID))
 		return err
 	})
 	// (c) empty OrgIds slice — exercises the NULL replacement path in generated code
 	mustNoErr(t, "ListSessionsForOwners/empty-org-ids", func() error {
-		_, err := q.ListSessionsForOwners(ctx, store.ListSessionsForOwnersParams{
-			OwnerID:         seed.UserID,
-			OrgIds:          nil,
-			CreatedByFilter: 0,
-		})
+		_, err := q.ListSessionsForOwners(ctx, store.NewListSessionsForOwnersParams(seed.UserID, nil, 0))
+		return err
+	})
+	mustNoErr(t, "ListSessionsForOwners/multi-org-ids", func() error {
+		_, err := q.ListSessionsForOwners(ctx, store.NewListSessionsForOwnersParams(seed.UserID, []int64{seed.OrgID, seed.OrgID + 1}, seed.UserID))
 		return err
 	})
 	mustNoErr(t, "ListSessionCreatorsForOwners", func() error {
 		_, err := q.ListSessionCreatorsForOwners(ctx, store.ListSessionCreatorsForOwnersParams{
 			OwnerID: seed.UserID,
 			OrgIds:  []int64{seed.OrgID},
+		})
+		return err
+	})
+	mustNoErr(t, "ListSessionCreatorsForOwners/empty-org-ids", func() error {
+		_, err := q.ListSessionCreatorsForOwners(ctx, store.ListSessionCreatorsForOwnersParams{
+			OwnerID: seed.UserID,
+			OrgIds:  nil,
 		})
 		return err
 	})

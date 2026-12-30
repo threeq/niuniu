@@ -1479,6 +1479,22 @@ type SessionAgentTask struct {
 	UpdatedAt    time.Time     `json:"updated_at"`
 }
 
+type SessionCheckpoint struct {
+	ID           int64         `json:"id"`
+	SessionID    int64         `json:"session_id"`
+	RepositoryID sql.NullInt64 `json:"repository_id"`
+	RepoName     string        `json:"repo_name"`
+	WorktreePath string        `json:"worktree_path"`
+	Step         int64         `json:"step"`
+	Kind         string        `json:"kind"`
+	GateStatus   string        `json:"gate_status"`
+	Label        string        `json:"label"`
+	GitRef       string        `json:"git_ref"`
+	CommitHash   string        `json:"commit_hash"`
+	ParentHash   string        `json:"parent_hash"`
+	CreatedAt    time.Time     `json:"created_at"`
+}
+
 type SessionComment struct {
 	ID           int64         `json:"id"`
 	SessionID    int64         `json:"session_id"`

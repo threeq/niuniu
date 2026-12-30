@@ -192,9 +192,7 @@ func (s *AdminUserService) ListUserResources(ctx context.Context, userID int64) 
 	if err != nil {
 		return nil, fmt.Errorf("list projects: %w", err)
 	}
-	workspaces, err := s.q.ListSessionsForOwners(ctx, store.ListSessionsForOwnersParams{
-		OwnerID: userID, OrgIds: noOrgs,
-	})
+	workspaces, err := s.q.ListSessionsForOwners(ctx, store.NewListSessionsForOwnersParams(userID, noOrgs, 0))
 	if err != nil {
 		return nil, fmt.Errorf("list workspaces: %w", err)
 	}
