@@ -1,5 +1,8 @@
 # Workspace 数据模型与执行约束
 
+> **已被取代（设计阶段）**：新 Session 统一模型（Workspace 与 Bot Task 合并为 `sessions`，Issue 域整体下线）
+> 见 [`session-model-unification.md`](./session-model-unification.md)。本文在实现阶段前仍描述当前代码。
+
 定义 workspace 与 issue / project / repository / schedule 之间的关系，以及
 所有"在 workspace 中执行"的子系统（agent、harness、scheduler、code review）
 必须遵守的解析路径。

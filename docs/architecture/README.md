@@ -9,7 +9,8 @@ the design.
 |------|-----------|
 | `agentproxy-flow.md` | Claude / Codex 两种 CLI backend、Send loop 时序、bg-task tracker + 进程树探针、SSE OutputEvent、与 autohost 的接口 |
 | `personal-edition.md` | `niuniu-desktop` Wails app, `--embedded` server mode, desktop bundle, probe |
-| `workspace-model.md` | Workspace ↔ issue ↔ project / workspace ↔ schedule 关系约束；harness 与 scheduler 的解析路径 |
+| `workspace-model.md` | Workspace ↔ issue ↔ project / workspace ↔ schedule 关系约束；harness 与 scheduler 的解析路径（将被 `session-model-unification.md` 取代） |
+| `session-model-unification.md` | Session 统一模型（= Workspace = Task）：依赖清点、状态机、权限、一次性迁移与阶段拆分（Phase 0 设计定稿） |
 
 ## What belongs here
 
