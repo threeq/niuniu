@@ -140,6 +140,7 @@ describe('BotContextBar', () => {
 
     expect(screen.getByRole('link', { name: /运营助手/ })).toHaveAttribute('href', '/bots/1');
     expect(screen.getByText('修复登录页构建失败')).toBeInTheDocument();
+    expect(screen.getByText(`#${task.id}`)).toBeInTheDocument();
     expect(screen.getByText('Agent')).toBeInTheDocument();
     expect(screen.getByText('关联项目')).toBeInTheDocument();
     expect(screen.getByText('项目 A')).toBeInTheDocument();

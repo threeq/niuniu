@@ -314,6 +314,7 @@ describe('BotRightRail', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '任务' }));
     await waitFor(() => expect(screen.getByText('生成周报草稿')).toBeInTheDocument());
+    expect(screen.getByText('#5')).toBeInTheDocument();
   });
 
   it('opens the task dependency panel for the current task', async () => {

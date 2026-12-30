@@ -922,6 +922,7 @@ function BotSidebarItem({
                   aria-current={taskActive ? 'page' : undefined}
                   data-active={taskActive ? 'true' : undefined}
                   data-testid={`bot-task-row-${task.id}`}
+                  title={`#${task.id} ${task.title}`}
                   className={cn(
                     'relative flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors',
                     taskActive
@@ -947,6 +948,15 @@ function BotSidebarItem({
                       <Terminal className="h-3 w-3" aria-hidden="true" />
                     </span>
                   )}
+                  <span
+                    className={cn(
+                      'shrink-0 text-[11px] font-medium tabular-nums',
+                      taskActive ? 'text-brand' : 'text-muted-foreground',
+                    )}
+                    data-testid={`bot-task-id-${task.id}`}
+                  >
+                    #{task.id}
+                  </span>
                   <span
                     className={cn(
                       'min-w-0 flex-1 truncate text-xs',
