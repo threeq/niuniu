@@ -76,7 +76,6 @@ var (
 	ErrBotInvalidWorkspace  = errors.New("invalid workspace")
 	ErrBotWorkspaceInUse    = errors.New("workspace is already linked to another task")
 	ErrBotMainWorkspaceUsed = errors.New("workspace is not available for tasks")
-	ErrBotIssueMismatch     = errors.New("issue does not belong to the task project")
 	ErrBotInvalidTaskType   = errors.New("invalid task type")
 	ErrBotTaskTitleRequired = errors.New("task title is required")
 	ErrBotInvalidTaskStatus = errors.New("invalid task status")

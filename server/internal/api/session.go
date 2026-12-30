@@ -64,13 +64,13 @@ type CreateWorkspaceRequest struct {
 	Repos      []RepoBranchRequest          `json:"repos"`
 	Owner      *CreateWorkspaceOwnerRequest `json:"owner"`
 	MCPServers []string                     `json:"mcp_servers,omitempty"` // workspace-scoped MCP server names
-	// CliType picks the agent CLI for the workspace. "claude" (default) or
+	// CliType picks the agent CLI for the session. "claude" (default) or
 	// "codex". Empty string normalizes to "claude" in the SQL layer.
-	// Immutable after create: PATCH /api/workspaces/:id rejects this field.
+	// Immutable after create: PATCH /api/sessions/:id rejects this field.
 	CliType string `json:"cli_type,omitempty"`
 	// NoRepo creates a plain owner-isolated directory with no git worktrees
 	// (office / non-code tasks). When true, Repos must be empty; when false,
-	// at least one repo is required. See docs/architecture/workspace-model.md.
+	// at least one repo is required. See docs/architecture/session-model.md.
 	NoRepo bool `json:"no_repo,omitempty"`
 }
 
@@ -78,25 +78,25 @@ type RepoBranchRequest struct {
 	RepoID int64 `json:"repo_id" binding:"required"` // int64
 	// Branch is the base branch the new worktree forks from. Required so the
 	// server never silently falls back to a guessed default (e.g. "main") that
-	// may not exist in the repo — that fallback used to leave the workspace
+	// may not exist in the repo — that fallback used to leave the session
 	// shell in place with no worktree on disk and the failure swallowed.
 	Branch string `json:"branch" binding:"required"`
 }
 
-// List returns all workspaces
-// @Summary      List workspaces
-// @Description  Get all workspaces
-// @Tags         Workspaces
+// List returns all sessions
+// @Summary      List sessions
+// @Description  Get all sessions
+// @Tags         Sessions
 // @Accept       json
 // @Produce      json
 // @Success      200  {array}   WorkspaceResponse
 // @Failure      500  {object}  Error
-// @Router       /workspaces [get]
+// @Router       /sessions [get]
 func (h *SessionHandler) List(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	ctx := c.Request.Context()
 	// Optional ?owner=user:<id>|org:<slug> filter — used by the org detail
-	// "资源" tab to count workspaces belonging to a specific org.
+	// "资源" tab to count sessions belonging to a specific org.
 	ownerF, err := ParseOwnerFilter(c, h.DB)
 	if err != nil {
 		BadRequest(c, err.Error())
@@ -130,7 +130,7 @@ func (h *SessionHandler) List(c *gin.Context) {
 	}
 
 	// Build owner lookup once for the whole page (two batch queries max).
-	// Include workspace owners, project owners, and workspace creators
+	// Include session owners, project owners, and session creators
 	// (always users); newOwnerLookup deduplicates.
 	var lk *ownerLookup
 	if h.DB != nil {
@@ -152,24 +152,6 @@ func (h *SessionHandler) List(c *gin.Context) {
 		var projName *string
 		if m.ProjectName != "" {
 			projName = &m.ProjectName
-		}
-		var lcStatus *string
-		if m.LifecycleStatus != "" {
-			lcStatus = &m.LifecycleStatus
-		}
-		// Only surface issue_type for Epics; regular tasks stay omitted so the
-		// JSON contract matches the SPA's "render marker only when 'epic'" gate.
-		var issueType *string
-		if m.IssueType == "epic" {
-			it := m.IssueType
-			issueType = &it
-		}
-		// Surface parent_issue_id only for sub-issues (linked issue has a parent)
-		// so the SPA renders the sub-issue marker; top-level issues stay omitted.
-		var parentIssueID *int64
-		if m.ParentIssueID != 0 {
-			pid := m.ParentIssueID
-			parentIssueID = &pid
 		}
 		var taskStats *TaskStatsDTO
 		if m.TaskTotal > 0 {
@@ -239,20 +221,17 @@ func (h *SessionHandler) List(c *gin.Context) {
 			}
 		}
 		metaDTO := SidebarMeta{
-			ChangesCount:    m.ChangesCount,
-			AheadCount:      m.AheadCount,
-			MessageCount:    &m.MessageCount,
-			LastMessageAt:   m.LastMessageAt,
-			ProjectName:     projName,
-			LifecycleStatus: lcStatus,
-			IssueType:       issueType,
-			ParentIssueID:   parentIssueID,
-			TaskStats:       taskStats,
-			Worktrees:       wtDTOs,
-			ScheduleCount:   schedCount,
-			BgTasks:         bgAgg,
-			BotTaskType:     m.BotTaskType,
-			BotTaskStatus:   m.BotTaskStatus,
+			ChangesCount:  m.ChangesCount,
+			AheadCount:    m.AheadCount,
+			MessageCount:  &m.MessageCount,
+			LastMessageAt: m.LastMessageAt,
+			ProjectName:   projName,
+			TaskStats:     taskStats,
+			Worktrees:     wtDTOs,
+			ScheduleCount: schedCount,
+			BgTasks:       bgAgg,
+			BotTaskType:   m.BotTaskType,
+			BotTaskStatus: m.BotTaskStatus,
 		}
 		if m.BotID > 0 {
 			bid := m.BotID
@@ -292,8 +271,8 @@ type WorktreeGitStatusDTO struct {
 	AheadCount   int    `json:"ahead_count"`
 }
 
-// WorkspaceGitStatusDTO is the lazily-loaded git badge for one workspace,
-// returned by GET /api/workspaces/sidebar-git. workspace_id is a string to
+// WorkspaceGitStatusDTO is the lazily-loaded git badge for one session,
+// returned by GET /api/sessions/sidebar-git. session_id is a string to
 // match WorkspaceResponse.id so the SPA can merge it into the list cache.
 type WorkspaceGitStatusDTO struct {
 	WorkspaceID  string                 `json:"session_id"`
@@ -304,15 +283,15 @@ type WorkspaceGitStatusDTO struct {
 
 // SidebarGitStatus godoc
 // @Summary      Sidebar git status (lazy)
-// @Description  Per-workspace git change/ahead counts for the caller's accessible
-// @Description  workspaces. The sidebar list (GET /workspaces) returns instantly
+// @Description  Per-session git change/ahead counts for the caller's accessible
+// @Description  sessions. The sidebar list (GET /sessions) returns instantly
 // @Description  without git; the SPA calls this afterwards and merges the badges.
-// @Tags         Workspaces
+// @Tags         Sessions
 // @Produce      json
 // @Param        created_by  query     string  false  "me | all | <user id>"
 // @Success      200  {array}   WorkspaceGitStatusDTO
 // @Failure      500  {object}  Error
-// @Router       /workspaces/sidebar-git [get]
+// @Router       /sessions/sidebar-git [get]
 func (h *SessionHandler) SidebarGitStatus(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	ctx := c.Request.Context()
@@ -352,17 +331,17 @@ func (h *SessionHandler) SidebarGitStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
-// SearchContent returns the IDs of workspaces accessible to the caller whose
+// SearchContent returns the IDs of sessions accessible to the caller whose
 // user-authored chat messages match the keyword q. The sidebar uses these IDs
 // to extend its instant name/id filter with conversation-content matching.
-// @Summary      Search workspaces by conversation content
-// @Description  Workspace IDs whose user-sent chat messages contain the keyword.
-// @Tags         Workspaces
+// @Summary      Search sessions by conversation content
+// @Description  Session IDs whose user-sent chat messages contain the keyword.
+// @Tags         Sessions
 // @Produce      json
 // @Param        q  query  string  true  "search keyword"
 // @Success      200  {object}  map[string][]int64
 // @Failure      500  {object}  Error
-// @Router       /workspaces/search [get]
+// @Router       /sessions/search [get]
 func (h *SessionHandler) SearchContent(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	q := c.Query("q")
@@ -381,18 +360,18 @@ func (h *SessionHandler) SearchContent(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"session_ids": ids})
 }
 
-// Overview returns the cross-workspace dashboard payload (cost roll-ups,
+// Overview returns the cross-session dashboard payload (cost roll-ups,
 // stuck-detection, activity timestamps) restricted to the caller's accessible
 // owners. Optional ?owner=user:<id>|org:<slug> narrows further.
-// @Summary      Cross-workspace overview
-// @Description  Aggregated cost / activity / stuck-detection across workspaces accessible to the caller.
-// @Tags         Workspaces
+// @Summary      Cross-session overview
+// @Description  Aggregated cost / activity / stuck-detection across sessions accessible to the caller.
+// @Tags         Sessions
 // @Produce      json
 // @Param        owner  query  string  false  "owner filter (user:<id> or org:<slug>)"
 // @Success      200    {object}  service.WorkspaceOverview
 // @Failure      400    {object}  Error
 // @Failure      500    {object}  Error
-// @Router       /workspaces/overview [get]
+// @Router       /sessions/overview [get]
 func (h *SessionHandler) Overview(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	ctx := c.Request.Context()
@@ -436,7 +415,7 @@ func (h *SessionHandler) Overview(c *gin.Context) {
 	// WorkspaceOverviewItem type marks owner as required, and OwnerBadge
 	// would crash on undefined. When the lookup fails or DB is nil, fill
 	// with a synthetic OwnerDTO carrying type+id only (no display name).
-	// Build the workspace owner lookup AND a creator lookup. Creators are
+	// Build the session owner lookup AND a creator lookup. Creators are
 	// always users, so we extend the same ownerLookup with user refs.
 	var lk *ownerLookup
 	if h.DB != nil && len(overview.Workspaces) > 0 {
@@ -478,7 +457,7 @@ func (h *SessionHandler) Overview(c *gin.Context) {
 	})
 }
 
-// workspaceOverviewItemDTO embeds the service item and adds owner display
+// sessionOverviewItemDTO embeds the service item and adds owner display
 // info (mirrors the OwnerDTO pattern used by WorkspaceResponse).
 type workspaceOverviewItemDTO struct {
 	service.WorkspaceOverviewItem
@@ -486,17 +465,17 @@ type workspaceOverviewItemDTO struct {
 	CreatorOwner *OwnerDTO `json:"creator_owner,omitempty"`
 }
 
-// Get retrieves a workspace by ID
-// @Summary      Get a workspace
-// @Description  Get a workspace by ID
-// @Tags         Workspaces
+// Get retrieves a session by ID
+// @Summary      Get a session
+// @Description  Get a session by ID
+// @Tags         Sessions
 // @Accept       json
 // @Produce      json
-// @Param        id   path      string  true  "Workspace ID"
+// @Param        id   path      string  true  "Session ID"
 // @Success      200  {object}  WorkspaceResponse
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id} [get]
+// @Router       /sessions/{id} [get]
 func (h *SessionHandler) Get(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -523,18 +502,12 @@ func (h *SessionHandler) Get(c *gin.Context) {
 		pn := meta.ProjectName
 		projName = &pn
 	}
-	var lcStatus *string
-	if meta.LifecycleStatus != "" {
-		ls := meta.LifecycleStatus
-		lcStatus = &ls
-	}
 	metaDTO := SidebarMeta{
-		ChangesCount:    meta.ChangesCount,
-		AheadCount:      meta.AheadCount,
-		ProjectName:     projName,
-		LifecycleStatus: lcStatus,
-		BotTaskType:     meta.BotTaskType,
-		BotTaskStatus:   meta.BotTaskStatus,
+		ChangesCount:  meta.ChangesCount,
+		AheadCount:    meta.AheadCount,
+		ProjectName:   projName,
+		BotTaskType:   meta.BotTaskType,
+		BotTaskStatus: meta.BotTaskStatus,
 	}
 	if meta.BotID > 0 {
 		bid := meta.BotID
@@ -558,17 +531,17 @@ func (h *SessionHandler) Get(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// Create creates a new workspace
-// @Summary      Create a workspace
-// @Description  Create a new workspace with repositories
-// @Tags         Workspaces
+// Create creates a new session
+// @Summary      Create a session
+// @Description  Create a new session with repositories
+// @Tags         Sessions
 // @Accept       json
 // @Produce      json
-// @Param        request  body      CreateWorkspaceRequest  true  "Workspace details"
+// @Param        request  body      CreateWorkspaceRequest  true  "Session details"
 // @Success      201     {object}  CreateWorkspaceResponse
 // @Failure      400     {object}  Error
 // @Failure      500     {object}  Error
-// @Router       /workspaces [post]
+// @Router       /sessions [post]
 func (h *SessionHandler) Create(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	var req CreateWorkspaceRequest
@@ -733,7 +706,7 @@ func (h *SessionHandler) Create(c *gin.Context) {
 	})
 }
 
-// CreateFromDirectoryRequest is the body for POST /api/workspaces/from-directory.
+// CreateFromDirectoryRequest is the body for POST /api/sessions/from-directory.
 type CreateFromDirectoryRequest struct {
 	// Dir is the local directory the user picked. Already a git repo => bound
 	// in place; otherwise auto-init'd (with default .gitignore + Git LFS, #233).
@@ -748,25 +721,25 @@ type CreateFromDirectoryRequest struct {
 	WorkflowTemplateID *int64 `json:"workflow_template_id,omitempty"`
 }
 
-// CreateFromDirectory builds a studio workspace from a local directory in one
+// CreateFromDirectory builds a studio session from a local directory in one
 // step (issue #232). Orchestration reuses existing services end to end:
 //  1. RepositoryService.Create (AutoInit) — auto-init a plain folder (with
 //     .gitignore + Git LFS, #233) or bind an existing repo in place (plan A:
 //     the user's directory stays the main working tree, untouched).
 //  2. SessionService.Create — one worktree forked off the repo's base branch
-//     onto ws-<id>/<branch>; the workspace is flagged is_studio.
+//     onto ws-<id>/<branch>; the session is flagged is_studio.
 //  3. PermissionService.PresetGitBashAllowlist (#235) — so save/deliver quick
 //     actions run git unattended.
 //
-// @Summary      Create a workspace from a local directory
-// @Tags         Workspaces
+// @Summary      Create a session from a local directory
+// @Tags         Sessions
 // @Accept       json
 // @Produce      json
 // @Param        request  body      CreateFromDirectoryRequest  true  "Directory + owner"
 // @Success      201     {object}  CreateWorkspaceResponse
 // @Failure      400     {object}  Error
 // @Failure      500     {object}  Error
-// @Router       /workspaces/from-directory [post]
+// @Router       /sessions/from-directory [post]
 func (h *SessionHandler) CreateFromDirectory(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	var req CreateFromDirectoryRequest
@@ -799,7 +772,7 @@ func (h *SessionHandler) CreateFromDirectory(c *gin.Context) {
 	//    directory is one we already track for this owner. Without this,
 	//    re-selecting a directory that is already a repo fails the whole studio
 	//    create with REPO_NAME_EXISTS (the base name collides on
-	//    RepositoryService.Create) — the user just wants a new workspace on the
+	//    RepositoryService.Create) — the user just wants a new session on the
 	//    existing repo.
 	var (
 		repo         store.Repository
@@ -824,7 +797,7 @@ func (h *SessionHandler) CreateFromDirectory(c *gin.Context) {
 		}
 	}
 
-	// 2) Create the studio workspace. Branch:"" lets resolveBaseBranch pick the
+	// 2) Create the studio session. Branch:"" lets resolveBaseBranch pick the
 	//    repo's current/default branch (e.g. the branch produced by git init).
 	// Under the unified Session model a session must belong to a project or a
 	// Bot; studio sessions without an explicit project are bound to a
@@ -939,18 +912,18 @@ func writeRepoCreateError(c *gin.Context, err error) {
 	}
 }
 
-// @Summary      Delete a workspace
-// @Description  Delete a workspace and all its worktrees. Use ?force=true to skip change checks.
-// @Tags         Workspaces
+// @Summary      Delete a session
+// @Description  Delete a session and all its worktrees. Use ?force=true to skip change checks.
+// @Tags         Sessions
 // @Accept       json
 // @Produce      json
-// @Param        id     path      string  true   "Workspace ID"
+// @Param        id     path      string  true   "Session ID"
 // @Param        force  query     bool    false  "Force delete without change check"
 // @Success      204
 // @Failure      404  {object}  Error
 // @Failure      409  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id} [delete]
+// @Router       /sessions/{id} [delete]
 func (h *SessionHandler) Delete(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -1006,26 +979,26 @@ func (h *SessionHandler) Delete(c *gin.Context) {
 
 type batchDeleteWorkspacesRequest struct {
 	SessionIDs []int64 `json:"session_ids" binding:"required"`
-	// Force skips the per-workspace uncommitted/unmerged change check. When
-	// false, a workspace with changes is reported in `skipped` (reason
+	// Force skips the per-session uncommitted/unmerged change check. When
+	// false, a session with changes is reported in `skipped` (reason
 	// "has_changes") instead of being destroyed.
 	Force bool `json:"force"`
 }
 
-// BatchDelete asynchronously deletes multiple workspaces. Each accepted
-// workspace is marked 'deleting' and cleaned up in a background goroutine; the
+// BatchDelete asynchronously deletes multiple sessions. Each accepted
+// session is marked 'deleting' and cleaned up in a background goroutine; the
 // response returns immediately with the accepted ids and a per-id skip list.
 // The 'deleting' marker is also the dedup gate, so re-submitting an id that is
 // already being deleted is skipped (reason "already_deleting"), never run twice.
-// @Summary      Batch delete workspaces (async)
-// @Description  Mark workspaces 'deleting' and clean them up in the background. Idempotent: ids already deleting are skipped.
-// @Tags         Workspaces
+// @Summary      Batch delete sessions (async)
+// @Description  Mark sessions 'deleting' and clean them up in the background. Idempotent: ids already deleting are skipped.
+// @Tags         Sessions
 // @Accept       json
 // @Produce      json
-// @Param        body  body      batchDeleteWorkspacesRequest  true  "workspace ids + force"
+// @Param        body  body      batchDeleteWorkspacesRequest  true  "session ids + force"
 // @Success      200   {object}  service.BatchDeleteResult
 // @Failure      400   {object}  Error
-// @Router       /workspaces/batch-delete [post]
+// @Router       /sessions/batch-delete [post]
 func (h *SessionHandler) BatchDelete(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	var req batchDeleteWorkspacesRequest
@@ -1071,17 +1044,17 @@ func (h *SessionHandler) BatchDelete(c *gin.Context) {
 	c.JSON(http.StatusOK, result)
 }
 
-// GetTree retrieves the directory tree of a workspace
-// @Summary      Get workspace directory tree
-// @Description  Get the directory tree structure of a workspace
-// @Tags         Workspaces
+// GetTree retrieves the directory tree of a session
+// @Summary      Get session directory tree
+// @Description  Get the directory tree structure of a session
+// @Tags         Sessions
 // @Accept       json
 // @Produce      json
-// @Param        id   path      string  true  "Workspace ID"
+// @Param        id   path      string  true  "Session ID"
 // @Success      200  {object}  interface{}
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/tree [get]
+// @Router       /sessions/{id}/tree [get]
 func (h *SessionHandler) GetTree(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -1104,7 +1077,7 @@ func (h *SessionHandler) GetTree(c *gin.Context) {
 	c.JSON(http.StatusOK, tree)
 }
 
-// GetMainTree returns the main workspace tree (excluding worktrees/)
+// GetMainTree returns the main session tree (excluding worktrees/)
 func (h *SessionHandler) GetMainTree(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -1214,17 +1187,17 @@ func (h *SessionHandler) GetWorktreeGitStatus(c *gin.Context) {
 	c.JSON(http.StatusOK, status)
 }
 
-// ListRepositories returns all repositories bound to a workspace
-// @Summary      List workspace repositories
-// @Description  Get all repositories bound to a workspace
-// @Tags         Workspaces
+// ListRepositories returns all repositories bound to a session
+// @Summary      List session repositories
+// @Description  Get all repositories bound to a session
+// @Tags         Sessions
 // @Accept       json
 // @Produce      json
-// @Param        id   path      string  true  "Workspace ID"
+// @Param        id   path      string  true  "Session ID"
 // @Success      200  {array}   interface{}
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/repositories [get]
+// @Router       /sessions/{id}/repositories [get]
 func (h *SessionHandler) ListRepositories(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -1247,24 +1220,24 @@ func (h *SessionHandler) ListRepositories(c *gin.Context) {
 	c.JSON(http.StatusOK, repos)
 }
 
-// AddRepositoryRequest is the request body for adding a repository to a workspace
+// AddRepositoryRequest is the request body for adding a repository to a session
 type AddRepositoryRequest struct {
 	RepositoryID string `json:"repository_id" binding:"required"`
 	Branch       string `json:"branch"`
 }
 
-// AddRepository adds a repository to a workspace by creating a worktree
-// @Summary      Add repository to workspace
-// @Description  Add a repository to a workspace by creating a git worktree
-// @Tags         Workspaces
+// AddRepository adds a repository to a session by creating a worktree
+// @Summary      Add repository to session
+// @Description  Add a repository to a session by creating a git worktree
+// @Tags         Sessions
 // @Accept       json
 // @Produce      json
-// @Param        id   path      string               true  "Workspace ID"
+// @Param        id   path      string               true  "Session ID"
 // @Param        request  body    AddRepositoryRequest true  "Repository details"
 // @Success      201  {object}  interface{}
 // @Failure      400  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/repositories [post]
+// @Router       /sessions/{id}/repositories [post]
 func (h *SessionHandler) AddRepository(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -1314,7 +1287,7 @@ func (h *SessionHandler) AddRepository(c *gin.Context) {
 	c.JSON(http.StatusCreated, wsRepo)
 }
 
-// UpdateName renames a workspace
+// UpdateName renames a session
 func (h *SessionHandler) UpdateName(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -1354,17 +1327,17 @@ func (h *SessionHandler) UpdateName(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"name": req.Name})
 }
 
-// GetEnv returns the environment variables for a workspace
-// @Summary      Get workspace env vars
-// @Description  Get all environment variables for a workspace
-// @Tags         Workspaces
+// GetEnv returns the environment variables for a session
+// @Summary      Get session env vars
+// @Description  Get all environment variables for a session
+// @Tags         Sessions
 // @Accept       json
 // @Produce      json
-// @Param        id   path      string  true  "Workspace ID"
+// @Param        id   path      string  true  "Session ID"
 // @Success      200  {object}  map[string]string
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/env [get]
+// @Router       /sessions/{id}/env [get]
 func (h *SessionHandler) GetEnv(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -1384,11 +1357,11 @@ func (h *SessionHandler) GetEnv(c *gin.Context) {
 		InternalError(c, err)
 		return
 	}
-	// explicit_env is the raw workspace_env table (what the settings dialogs
+	// explicit_env is the raw session_env table (what the settings dialogs
 	// may safely PUT back). env is the resolved effective view (provider +
 	// scene + explicit + account substitution) for read-only consumers such as
 	// /model. Editing dialogs MUST start from explicit_env — writing resolved
-	// keys back materializes provider config into workspace_env so it outlives
+	// keys back materializes provider config into session_env so it outlives
 	// provider unbind/cleanup.
 	explicit, err := h.Svc.GetWorkspaceExplicitEnv(c.Request.Context(), id)
 	if err != nil {
@@ -1398,23 +1371,23 @@ func (h *SessionHandler) GetEnv(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"env": env, "explicit_env": explicit})
 }
 
-// SetEnvRequest is the request body for setting workspace env vars
+// SetEnvRequest is the request body for setting session env vars
 type SetEnvRequest struct {
 	Env map[string]string `json:"env"`
 }
 
-// SetEnv updates the environment variables for a workspace
-// @Summary      Set workspace env vars
-// @Description  Replace all environment variables for a workspace
-// @Tags         Workspaces
+// SetEnv updates the environment variables for a session
+// @Summary      Set session env vars
+// @Description  Replace all environment variables for a session
+// @Tags         Sessions
 // @Accept       json
 // @Produce      json
-// @Param        id   path      string       true  "Workspace ID"
+// @Param        id   path      string       true  "Session ID"
 // @Param        request  body    SetEnvRequest true  "Environment variables"
 // @Success      200  {object}  map[string]string
 // @Failure      400  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/env [put]
+// @Router       /sessions/{id}/env [put]
 func (h *SessionHandler) SetEnv(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -1451,7 +1424,7 @@ func (h *SessionHandler) SetEnv(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"env": req.Env})
 }
 
-// SetEnvProvider binds the workspace to a subscription-platform provider
+// SetEnvProvider binds the session to a subscription-platform provider
 // directly (env_provider_id), or to a provider GROUP (env_provider_group), so
 // its base_url/models/account reach the agent at spawn without mounting a
 // scene. The two are mutually exclusive; sending neither unbinds.
@@ -1495,8 +1468,8 @@ func (h *SessionHandler) SetEnvProvider(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"env_provider_id": pid, "env_provider_group": ""})
 }
 
-// GET /api/workspaces/project-defaults?project_id=N
-// Repositories (and their preferred branch) a new workspace in this project
+// GET /api/sessions/project-defaults?project_id=N
+// Repositories (and their preferred branch) a new session in this project
 // inherits. The dialog uses it to show what will be carried over; the create
 // handler resolves the same list server-side, so the client's copy is
 // informational only.
@@ -1700,13 +1673,13 @@ func (h *SessionHandler) Archive(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// ListPins returns the caller's pinned workspace ids, most-recently-pinned
+// ListPins returns the caller's pinned session ids, most-recently-pinned
 // first. Drives the sidebar pinned zone (per-user, server-backed).
-// @Summary      List pinned workspaces
-// @Tags         Workspaces
+// @Summary      List pinned sessions
+// @Tags         Sessions
 // @Produce      json
 // @Success      200  {object}  map[string][]int64
-// @Router       /workspaces/pins [get]
+// @Router       /sessions/pins [get]
 func (h *SessionHandler) ListPins(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	ids, err := h.Svc.ListPinnedWorkspaceIDs(c.Request.Context(), userID)
@@ -1717,15 +1690,15 @@ func (h *SessionHandler) ListPins(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"session_ids": ids})
 }
 
-// Pin pins a workspace to the top of the caller's sidebar list (per-user).
-// Idempotent. Requires workspace access.
-// @Summary      Pin a workspace
-// @Tags         Workspaces
-// @Param        id   path  string  true  "Workspace ID"
+// Pin pins a session to the top of the caller's sidebar list (per-user).
+// Idempotent. Requires session access.
+// @Summary      Pin a session
+// @Tags         Sessions
+// @Param        id   path  string  true  "Session ID"
 // @Success      204
 // @Failure      400  {object}  Error
 // @Failure      403  {object}  Error
-// @Router       /workspaces/{id}/pin [put]
+// @Router       /sessions/{id}/pin [put]
 func (h *SessionHandler) Pin(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -1752,14 +1725,14 @@ func (h *SessionHandler) Pin(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-// Unpin removes the caller's pin for a workspace. Idempotent.
-// @Summary      Unpin a workspace
-// @Tags         Workspaces
-// @Param        id   path  string  true  "Workspace ID"
+// Unpin removes the caller's pin for a session. Idempotent.
+// @Summary      Unpin a session
+// @Tags         Sessions
+// @Param        id   path  string  true  "Session ID"
 // @Success      204
 // @Failure      400  {object}  Error
 // @Failure      403  {object}  Error
-// @Router       /workspaces/{id}/pin [delete]
+// @Router       /sessions/{id}/pin [delete]
 func (h *SessionHandler) Unpin(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -1823,23 +1796,23 @@ func (h *SessionHandler) ListArchived(c *gin.Context) {
 }
 
 // OverviewCreators returns the distinct list of users who created at
-// least one workspace inside the requested ?owner= scope (defaulting
+// least one session inside the requested ?owner= scope (defaulting
 // to the caller's full Authz set). Powers the creator-picker dropdown
-// on the workspace overview page.
+// on the session overview page.
 //
 // Returns 403 when ?owner= references an org/user outside the caller's
 // access -- this prevents cross-org name leakage in the picker.
 //
 // @Summary      Overview creator list
-// @Description  Distinct creators of workspaces inside the requested owner scope.
-// @Tags         Workspaces
+// @Description  Distinct creators of sessions inside the requested owner scope.
+// @Tags         Sessions
 // @Produce      json
 // @Param        owner  query  string  false  "owner filter (user:<id> or org:<slug>)"
 // @Success      200    {object}  overviewCreatorsResponse
 // @Failure      400    {object}  Error
 // @Failure      403    {object}  Error
 // @Failure      500    {object}  Error
-// @Router       /workspaces/overview/creators [get]
+// @Router       /sessions/overview/creators [get]
 func (h *SessionHandler) OverviewCreators(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	ctx := c.Request.Context()

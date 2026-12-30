@@ -248,9 +248,6 @@ type SessionSidebarMeta struct {
 	ProjectName      string // empty if no project
 	ProjectOwnerType string // "user" / "org" / ""
 	ProjectOwnerID   int64  // 0 if no project
-	LifecycleStatus  string // from linked issue
-	IssueType        string // linked issue's type ('task'|'epic'); empty if no issue
-	ParentIssueID    int64  // linked issue's parent (0 = top-level / no parent / no issue)
 	TaskTotal        int
 	TaskDone         int
 	TaskCurrent      string // active_form of in_progress task; empty if none
@@ -522,7 +519,7 @@ type WorktreeGitStatus struct {
 }
 
 // SessionGitStatus is the lazily-computed git badge data for one workspace,
-// served by GET /api/workspaces/sidebar-git after the (DB-only) sidebar list.
+// served by GET /api/sessions/sidebar-git after the (DB-only) sidebar list.
 type SessionGitStatus struct {
 	WorkspaceID  int64
 	ChangesCount int

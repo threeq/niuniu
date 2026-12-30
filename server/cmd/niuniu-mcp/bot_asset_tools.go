@@ -1,6 +1,6 @@
 // bot_asset_tools.go registers the Bot operational-asset self-modification
-// MCP tool. The tool is workspace-scoped: the server derives the Bot and Owner
-// from the authenticated MCP workspace token and runs the change through the
+// MCP tool. The tool is session-scoped: the server derives the Bot and Owner
+// from the authenticated MCP session token and runs the change through the
 // policy gate (locked core/governance rejection, capability checks, field
 // whitelist, size/rate limits, concurrency, eval, versioning and audit).
 package main
@@ -20,7 +20,7 @@ func registerBotAssetTools(s *server.MCPServer, api *apiClient, wsid string) {
 				"working_policy, prompt_template, automation_draft, ops_config. Locked assets (soul_core and all governance/security/"+
 				"tool/credential/approval/budget/kill-switch/audit controls) can never be changed by the Bot. Changes are versioned, "+
 				"audited and rollback-able; attempts to widen permissions, credentials, approvals or budgets are rejected. "+
-				"The server derives the change origin from verified workspace/task/trigger provenance (never from arguments); "+
+				"The server derives the change origin from verified session/task/trigger provenance (never from arguments); "+
 				"changes triggered by external web/IM/email/webhook/tool content are only recorded as pending owner-approved proposals."),
 			mcp.WithString("kind", mcp.Description("Asset kind: soul_learned | skill | sop | working_policy | prompt_template | automation_draft | ops_config"), mcp.Required()),
 			mcp.WithString("key", mcp.Description("Asset key within the kind (default: default)")),

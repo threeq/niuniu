@@ -1,5 +1,11 @@
 # 任务来源补全：CI、邮件、Webhook 设计
 
+> **SUPERSEDED（已下线）** — 本文描述的 Intake Sources（CI / 邮件 / Webhook）设计 已在 Session 统一模型（Phase 1–5）中整体删除：
+> Issue / 看板 / 列 / Intake / 外部 Issue 同步 / Completion Profiles 域及对应表、API、MCP 工具均不再存在。
+> 本文仅作历史归档，**不可作为当前操作依据**；当前模型见
+> [`docs/architecture/session-model-unification.md`](../../../architecture/session-model-unification.md)。
+
+
 日期：2026-11-06 ｜ 状态：待审核（Draft for review）
 关联：`2026-11-03-intake-completion-autonomy-design.md`
 

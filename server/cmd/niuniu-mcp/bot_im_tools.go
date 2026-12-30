@@ -1,5 +1,5 @@
 // bot_im_tools.go registers the proactive Bot IM send tools. Bot and Owner are
-// derived server-side from the authenticated workspace token; targets are
+// derived server-side from the authenticated session token; targets are
 // restricted to this Bot's own active chat bindings. External content triggers
 // owner approval instead of sending directly.
 package main

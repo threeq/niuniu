@@ -1,6 +1,6 @@
 slug: geo-audit
 display_name: GEO 引用率实测
-description: 用现有多 agent 后端（Claude/Qwen/Codex）跑一批 query，统计品牌/URL 被 LLM 引用的次数与占比，产出引用率报告与缺口清单。GEO 最核心、其他工具最缺的指标；零新依赖。说「测一下我的品牌被 AI 引用多少」「跑个引用率」即启动。适合无仓库的营销/GEO/内容工作空间。
+description: 用现有多 agent 后端（Claude/Qwen/Codex）跑一批 query，统计品牌/URL 被 LLM 引用的次数与占比，产出引用率报告与缺口清单。GEO 最核心、其他工具最缺的指标；零新依赖。说「测一下我的品牌被 AI 引用多少」「跑个引用率」即启动。适合无仓库的营销/GEO/内容会话。
 
 tags: [geo, citation, marketing, llm, brand, research]
 
@@ -20,10 +20,10 @@ assets:
   quick_actions:
     - slug: run-geo-audit
       label: 跑一次引用率实测
-      prompt: "用 geo-citation-audit 技能做一次 GEO 引用率实测：1) 先和我确认品牌名、别名、URL/域名、竞品，以及要测的 query（我没给就基于品牌/主题生成 8–15 条中立的领域问题让我确认，问题里绝不出现品牌名）；2) 用 scripts/geo_audit.py init 生成 config.json 并填入上述信息，probe 探测可用模型（只有一个也照跑，多跑几轮）；3) 每个 query×模型×轮问一次、把回答收进 answers.jsonl（CLI 就绪用 collect 自动驱动，否则分发 sub-agent 采集，跑前给我一个调用次数预估）；4) 用 score 出 geo-report.md/json 并登记到本工作空间产物；5) 汇报总体引用率、零引用缺口 query、分模型差异与声量占比，并指出 GEO 优化落点。数字一律来自引擎，不要口算。"
+      prompt: "用 geo-citation-audit 技能做一次 GEO 引用率实测：1) 先和我确认品牌名、别名、URL/域名、竞品，以及要测的 query（我没给就基于品牌/主题生成 8–15 条中立的领域问题让我确认，问题里绝不出现品牌名）；2) 用 scripts/geo_audit.py init 生成 config.json 并填入上述信息，probe 探测可用模型（只有一个也照跑，多跑几轮）；3) 每个 query×模型×轮问一次、把回答收进 answers.jsonl（CLI 就绪用 collect 自动驱动，否则分发 sub-agent 采集，跑前给我一个调用次数预估）；4) 用 score 出 geo-report.md/json 并登记到本会话产物；5) 汇报总体引用率、零引用缺口 query、分模型差异与声量占比，并指出 GEO 优化落点。数字一律来自引擎，不要口算。"
     - slug: geo-gap-actions
       label: 缺口 query → 优化建议
-      prompt: "读取当前工作空间的 geo-report.json，针对其中 gap_queries（零引用的 query）给出可执行的 GEO 优化建议：每条缺口对应 1) 用户真正想要的答案是什么、2) 我方应补什么权威内容/落地页/FAQ 才能让模型学到并引用、3) 可衡量的复测方式。只基于报告里的真实数据，不编造引用率。"
+      prompt: "读取当前会话的 geo-report.json，针对其中 gap_queries（零引用的 query）给出可执行的 GEO 优化建议：每条缺口对应 1) 用户真正想要的答案是什么、2) 我方应补什么权威内容/落地页/FAQ 才能让模型学到并引用、3) 可衡量的复测方式。只基于报告里的真实数据，不编造引用率。"
   project_templates: []
   harness_specs: []
   agents: []
@@ -56,7 +56,7 @@ prompts:
       - 汇报进展讲「测了哪些问题、得到什么结论」，而不是「跑了哪条命令」。
       - 交付时把 geo-report.md 作为主产物，说明缺口 query 与下一步优化动作。
 
-      交付物登记：最终报告已由引擎登记到工作空间 `.niuniu/artifacts.json`，右侧产物
+      交付物登记：最终报告已由引擎登记到会话 `.niuniu/artifacts.json`，右侧产物
       预览面板据此显示；不要登记中间的 config.json / answers.jsonl / 脚本。
 
 required_credentials: []
@@ -71,6 +71,3 @@ match:
     - signal: workspace.has_repo_count
       args: { max: 0 }
       weight: 16
-    - signal: kanban.label_term_frequency
-      args: { terms: ["引用率", "被引用", "GEO", "生成引擎", "品牌", "声量", "citation", "share of voice", "geo", "brand mention"] }
-      weight: 20

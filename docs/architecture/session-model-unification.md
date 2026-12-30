@@ -1,9 +1,9 @@
 # Session 统一模型：依赖清点、状态机与迁移设计
 
-> 状态：**Phase 0 设计定稿（W9-1 / 任务 #68）** ｜ 日期：2026-12-30
-> 基线：`main = 4e2b9310`
-> 范围：仅设计与清点，不改业务代码、不改现有表。
-> 后续实现以此文档为唯一蓝图；实现阶段按 §6 拆分推进。
+> 状态：**Phase 0–6 全部完成（2026-12-31）**（Phase 0 设计定稿 W9-1 / 任务 #68；Phase 1–5 已合并；Phase 6 收尾见 §5 实现备注） ｜ 日期：2026-12-30
+> 基线：`main = 4e2b9310`（Phase 0 设计基线；实现已随 Phase 1–6 合入）
+> 范围：Phase 0 设计 + Phase 1–6 实现备注；§1 的清点数字为设计基线快照，最终实现见 §5 各阶段备注。
+> 后续实现以此文档为唯一蓝图；实现阶段按 §4 拆分推进。
 
 ---
 
@@ -1404,6 +1404,35 @@ SELECT COUNT(*) FROM sessions s WHERE s.bot_id IS NOT NULL AND s.project_id IS N
     `GET /sessions` 侧栏响应补充 `bot_name` 以便移动端全局列表直接显示 Bot 名称（当前无 bot_name 时回退 `Bot #id`）；
   - 移动端后续：按环境补跑 Expo 原生打包/端到端冒烟；如产品需要，可将 Bot 列表并入独立 Tab 或左侧导航；
     `useSSE` 通知名称目前以 `会话 {id}` 占位，可在服务端事件携带 title 后完善。
+
+### Phase 6 实现备注（2026-12-31）
+
+- **文档与规范**：
+  - `docs/architecture/workspace-model.md` 整体重写为 **SUPERSEDED** 摘要（旧 Workspace/Issue 规则作废，指向本文并列出当前 Session 核心规则）；`docs/architecture/README.md` 索引同步。
+  - `CLAUDE.md` 与 `AGENTS.md` 同步更新：Project at a glance、Session 统一模型核心约束（`sessions`/`kind`/`project_id`/`bot_id`+`bot_projects` 硬 ACL/10 状态/消息事件运行分层/`/api/sessions/*`+`/mcp/sessions/:id/*`）、Session isolation、autohost、session-scoped model providers；移除过期的 `project_templates` 术语行，注明保留的历史标识（`workspace_owned`、`OwnerRef.WorkspacePath`、`bot_task_*` 工具名）。
+  - `README.md` / `README.zh-CN.md` 改写为 Project → Repository → Session + Bot 模型，移除 Kanban/Issue 旧特性与 `docs/images/board.png`（图片已删除）；截图说明改为会话/会话总览/场景。
+  - `docs/operations/bot-runbook.md` 全量更新到 Session 表结构（`sessions`/`session_runs`/`session_events`/`session_dependencies`/`session_provenance`）、路由（`/api/bots/:id/sessions`、`/api/sessions/*`、`/mcp/sessions/:id/*`）、错误码与 DAG/IM/记忆/自动化语义；`docs/operations/bot-observability-safety-runbook.md` 保持不变。
+  - 旧域文档归档：`docs/operations/intake-sources-runbook.md`、`docs/operations/intake-completion-rollout.md`、`docs/superpowers/specs/2026-11-03/04/06-intake-*`、`docs/superpowers/plans/2026-11-06-intake-*`、`docs/superpowers/specs/2026-09-28-epic-unified-branch-design.md` 顶部加 `SUPERSEDED` banner；`docs/superpowers/specs/2026-12-23-niuniu-bot-design.md` 顶部加 Session 迁移说明；`docs/scenes/{marketing,wechat-mp}-scene-e2e-example.md` 标注为旧 Issue/看板模型历史示例。
+  - 其余当前文档改为 session 语义：`agent-session-id-resume.md`（`sessions.agent_session_id`、`/api/sessions/:id/session`）、`agentproxy-flow.md`（`sessions.status`、`session_queue`、`sessions.goal_condition`）、`personal-edition.md`、`shared-model-library-runbook.md`、`deepseek-harness.md`、`postgres-upgrade-verification.md`（增补 `pg-session-upgrade-verify.sh` 说明与 2026-12-31 结果）。
+  - 场景/技能文档与内置镜像：`docs/scenes/builtin/*.yaml` 与 `docs/scenes/skills/{info-radar,shortvideo-forge}` 移除已删除 MCP 工具引用（`batch_create_issues`/`start_workspace`/`advance_issue`/`update_issue`/`approve_review`/`request_changes`/`list_issues`/`get_issue_detail`/`ai_native_review`），改为 Session / `bot_task_*`（`parent_session_id`/`depends_on`/`goal`/`bot_task_report_result` 等）语义；移除无消费方的 `kanban.label_term_frequency` 场景匹配规则；"工作空间" 文案统一为 "会话"；同步 `server/internal/service/builtin_scenes` 与 `builtin_skills`（并顺带把内置 `integration-onboarding` 的新版内容同步回 `docs/scenes/skills`）。
+  - API 文档：修复 `make docs`（原硬编码 Windows 路径且未指定入口文件）为 `go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g cmd/niuniu/main.go --output ../docs ...`；更新 Swagger 注解（`/workspaces*`→`/sessions*`、`/ws/workspaces`→`/ws/sessions`、`@Tags Workspaces`→`Sessions`、`session_id` 参数、移除 kanban/issue 描述），重生成 `docs/docs.go`、`docs/swagger.{json,yaml}`（68 paths，已无旧域路由）；并用 `swagger2openapi` 从 swagger.json 重新生成 OpenAPI 3 `docs/openapi.yaml`（原手写旧文件已整体替换）。
+- **MCP/工具与旧术语残留**：
+  - `server/cmd/niuniu-mcp` 工具说明/注释统一为 Session 语义（`bot_task_*`、`bot_memory_*`、`kb_*`、`memory_*`、`data_proxy`、`localrunner`、`managed_task`、`dashboard/connection/draft` 等；automation 事件示例改为实际发布的 `workspace.created`/`git.push`）；确认所有工具参数均无 `workspace_id`/`task_id`/`issue_id`（`bot_task_*` 工具名与 `task_type` 兼容参数保留，`task_type` 映射到 `sessions.kind`）；未恢复旧兼容入口。
+  - 修复前后端 Session 字段契约残留（后端已输出 `session_id`，前端仍读写 `workspace_id` 导致真实界面/接口不匹配）：connections（`/me/connections/start|approve` body 与 `/me/connections/state` query 统一 `session_id`，`ConnectionStartResult.session_id`）、dashboards `PinQueryBody.session_id`、integration draft publish `session_id`、git status `?session_id=`、slash-commands query `session_id`、Bot 记忆中心（`session_id` 响应/请求字段与 hooks/components/tests）、BotTriggerSpec / BotGroupMessageDelivery、repository `WorktreeWithWorkspace.session_id`、Memory/Learning/Queue/SceneLayer 等 DTO 字段；同步更新对应测试 fixture。
+  - 死代码/死字段清理：`api/response.go` 与 `service/session.go` 移除无写入的 `lifecycle_status`/`issue_type`/`parent_issue_id` 与对应 SidebarMeta 字段；`store/open.go` 删除 4 个无调用的旧 issue 迁移函数（`addLifecycleStatusColumn`/`migrateIssueFields`/`addColumnLifecycleMapping`/`addIssueExternalColumns`）；删除无调用 sqlc 查询 `GetProjectContextByWorkspace`、`GetSessionByRepository` 并重生成 sqlc；删除死错误 `ErrBotIssueMismatch`/`ISSUE_PROJECT_MISMATCH` 映射；`memory_orchestrator` 会话标题去“看板”；前端删除死类型字段 `issue_stats`/`issueTitle`/`pinned_issue_id`、`share` 页死字段与测试 fixture。
+  - i18n 清理：删除已确认无引用的旧域 key（sessions `panels.issue`/旧 `dialogs.newWorkspace` 字段/`sidebar.openKanban`/`sidebar.card.subIssueMarker`/`workspace.empty`/`artifactPreview.sendToKanban*`/`videoProduct.dispatched*`；projects `tabs.detail.defaultTemplate`/`tabs.settings.specs`/`settings.labels`/`imbot.intakeMode*` 等；settings `imbot.intakeMode*`/`routeNoIssues`；bots `task.noWorkspace*`），并更新仍在使用的旧文案（`sidebar.kanbanOverview`→会话总览、`markDone.partialSuccess`、autohost fallback hint、项目删除/清理/floors/模板说明、bots 自动化占位示例/任务删除确认/表单模板、通知 scope 说明、蓝图编辑器列字段）；zh-TW 重新生成，`i18n-check` exit 0（仅保留既有 glossary WARN）。
+  - 保留的历史命名（有意保留或后续可选清理，见下）：`bot_task_*` MCP 工具名；错误码 `BOT_MAIN_WORKSPACE_BOUNDARY` / `MAIN_WORKSPACE_NOT_ALLOWED` / `BOT_WORKSPACE_NOT_OWNED` / `BOT_WORKSPACE_USE_BOT_MEMORY` / `BOT_TASK_TASK_WORKSPACE_ONLY` / `WORKSPACE_PATH_NOT_ALLOWED`；列名 `sessions.workspace_owned`、`OwnerRef.WorkspacePath`；SSE `OutputEvent.WorkspaceId`（wire `workspaceId`）；`/api/model-usage/summary?group_by=workspace`；`/api/sessions/:id/workspace-tasks`；`video_project.go` 持久化字段 `dispatched_to_issue`；前端 `/workspaces`、`/intake` 重定向（Phase 4 有意保留）；MCP/后端上下文 key `mcp_workspace_id`；日志/审计 details 中的 `workspace_id`/`task_id` 键（Phase 3 已记录为可选后续清理）；`types/team.ts` 未挂载的旧类型与 `mocks/handlers.ts` 内部 mock 命名。
+- **全量验证（2026-12-31）**：
+  - `make schema-diff` → `OK: no table-level drift detected between SQLite and PostgreSQL schemas`。
+  - `go build ./...` 通过；`go vet ./...` 通过。
+  - `go test ./internal/store ./internal/migration ./internal/api ./internal/agentproxy ./internal/server ./internal/scheduler ./internal/testing ./cmd/niuniu-mcp -count=1` 全部通过；`go test ./internal/service -count=1` 仅剩两项已知环境基线失败：`TestClaudeConfigList` / `TestClaudeConfigListInstalledFlag`（依赖宿主 Playwright 配置）与 `TestOperationFunctionEndToEnd` / `TestOperationFunctionRefusesToRunWithoutAFence`（沙箱 fenced-spawn 在 macOS 本机 `signal: abort trap`），与本阶段改动无关。
+  - PostgreSQL 升级脚本（Docker 真实 PG16）：`server/scripts/pg-upgrade-verify.sh` → `ALL CHECKS PASSED`；`server/scripts/pg-session-upgrade-verify.sh` → `ALL CHECKS PASSED`（`TestSessionUnificationPostgresUpgrade`、`TestBotSchemas_PostgresConstraints` 通过，schema-diff 无漂移）。注：两者并行首次运行时 pg-upgrade 容器初始化出现瞬时失败，单独复跑通过。
+  - 前端：`npx tsc -p tsconfig.app.json --noEmit` 通过；`node scripts/i18n-check.mjs` exit 0；`NODE_OPTIONS=--localstorage-file=/tmp/niuniu-vitest-ls.json npx vitest run --maxWorkers=1` 153 files / 1059 tests 全部通过；`npx vite build --mode production` 成功。
+  - Mobile：`npx tsc --noEmit` 通过；`NODE_OPTIONS=--no-experimental-webstorage npx jest --runInBand` 44 suites / 302 tests 全部通过。
+  - 安全回归：权限/隔离/安全测试存在并通过（`api/{permission,owner_filter,project_handler,data_source_owner,bot_org_owner,bot_security_regression_e2e,bot_memory_security_e2e,mcp_token,events_permission,streaming_isolation}_test.go`、`service/{authz_test,bot_security_logging_test}.go` 等随上列包测试通过）；密钥/后门扫描未发现生产代码硬编码密钥或调试后门，命中仅为测试 fixture 与 UI 占位/提示文案（未打印密钥值）。
+- **遗留项（none blocking）**：
+  - 可选后续命名清理（不阻塞 Phase 6）：上述保留历史标识（错误码名、`mcp_workspace_id` 上下文 key、SSE `workspaceId`、`group_by=workspace`、`/workspace-tasks`、`bot_task_*` 工具名与 `task_type` 参数、`workspace_owned`、`dispatched_to_issue` 持久化字段、审计/日志 details 键）；`types/team.ts` 未挂载旧类型与 `mocks/handlers.ts` 内部命名；`docs/specs/*` / `docs/product-analysis/*` / `docs/superpowers/*` 中历史日期 spec/plan 的旧术语未逐条改写（仅旧域文档加 SUPERSEDED 标记）。
+  - `mobile` Expo 原生打包未在本次环境执行（环境限制）；`server/web` 测试需 Node 26 下 `NODE_OPTIONS=--localstorage-file=...`（已有基线说明）。
 
 ---
 

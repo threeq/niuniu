@@ -131,7 +131,7 @@ type VideoShards struct {
 	QC     int `json:"qc"`
 }
 
-// VideoProjectAggregate is the GET /api/workspaces/:id/video-project payload.
+// VideoProjectAggregate is the GET /api/sessions/:id/video-project payload.
 type VideoProjectAggregate struct {
 	Exists   bool           `json:"exists"`
 	Products []VideoProduct `json:"products"`

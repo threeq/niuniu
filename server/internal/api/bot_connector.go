@@ -382,7 +382,7 @@ func (h *BotHandler) EvaluateToolCall(c *gin.Context) {
 	c.JSON(status, res)
 }
 
-// MCPBotConnectorCall POST /mcp/workspaces/:id/bot/connectors/call
+// MCPBotConnectorCall POST /mcp/sessions/:id/bot/connectors/call
 // Bot and Owner are derived server-side from the authenticated workspace.
 func (h *BotHandler) MCPBotConnectorCall(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")

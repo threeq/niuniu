@@ -32,7 +32,7 @@ const (
 	// declared by a layer, but auto-install is OFF: niuniu never runs
 	// `claude plugin install` without an explicit user request. The SPA
 	// surfaces these in a "click to install" list. The user opts in per
-	// workspace via POST /api/workspaces/:id/scene/plugins/install (or per
+	// workspace via POST /api/sessions/:id/scene/plugins/install (or per
 	// plugin, by passing a filtered `plugins` body).
 	PluginInstallStatusPending PluginInstallStatus = "pending"
 	// PluginInstallStatusUnsupported — scene declares plugins but the
@@ -118,7 +118,7 @@ func NewPluginInstaller(claudeBin string) *PluginInstaller {
 // Install is idempotent: installOne pre-flights an on-disk check and resolves
 // already-present plugins to "skipped" without touching disk / network. Scene
 // Apply uses this to auto-install scene-provided skills (enabling the scene
-// is the user's explicit action); the /api/workspaces/:id/scene/plugins/install
+// is the user's explicit action); the /api/sessions/:id/scene/plugins/install
 // handler uses it for manual retries of failed rows.
 func (pi *PluginInstaller) Apply(ctx context.Context, configDir string, plugins []PluginDecl) []PluginInstallResult {
 	return pi.ApplyForCLI(ctx, "claude", configDir, plugins)

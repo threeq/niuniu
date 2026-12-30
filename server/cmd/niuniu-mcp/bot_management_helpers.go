@@ -20,7 +20,7 @@ func appendQuery(path, key, value string) string {
 
 func mcpManagementControlToolOptions() []mcp.ToolOption {
 	return []mcp.ToolOption{
-		mcp.WithString("source_type", mcp.Description("Optional origin hint (advisory only). The server classifies trust from its own workspace input-origin tracker; external content triggers owner approval.")),
+		mcp.WithString("source_type", mcp.Description("Optional origin hint (advisory only). The server classifies trust from its own session input-origin tracker; external content triggers owner approval.")),
 		mcp.WithString("trigger_ref", mcp.Description("Optional trigger reference for audit/approval correlation")),
 		mcp.WithNumber("approval_request_id", mcp.Description("Approval request id returned by a previous pending_approval response; retry the same action with it after owner approval")),
 	}
@@ -28,7 +28,7 @@ func mcpManagementControlToolOptions() []mcp.ToolOption {
 
 // mcpControlArgs extracts the optional policy control fields (source_type,
 // trigger_ref, approval_request_id) from tool arguments. They are advisory:
-// the server classifies trust from its own workspace input-origin tracker.
+// the server classifies trust from its own session input-origin tracker.
 func mcpControlArgs(args map[string]any) map[string]any {
 	out := map[string]any{}
 	if v, ok := args["source_type"].(string); ok && v != "" {

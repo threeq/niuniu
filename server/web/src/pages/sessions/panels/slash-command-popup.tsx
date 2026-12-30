@@ -78,7 +78,7 @@ export const SlashCommandPopup = forwardRef<SlashCommandPopupHandle, SlashComman
       setLoading(true);
       const params = new URLSearchParams();
       if (normalizedCli === 'codex') params.set('cli_type', 'codex');
-      if (workspaceId != null) params.set('workspace_id', String(workspaceId));
+      if (workspaceId != null) params.set('session_id', String(workspaceId));
       const query = params.size > 0 ? `?${params.toString()}` : '';
       api
         .get<{ commands: SlashCommandItem[] }>(`/slash-commands${query}`)

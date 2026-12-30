@@ -3,7 +3,7 @@ display_name: 自有知识库（通用）
 description: 接入你自己的任意「知识库 MCP」——不限行业。填入你的 KB MCP 端点与凭据即可用，助手经 MCP 检索你的私有知识回答问题。数据在你的 MCP 后面，牛牛只做编排调用、不碰数据本身；也是自定义行业知识库的起点。
 tags: [knowledge-base, kb-mcp, custom, 自有, retrieval]
 
-# 用户自配知识库 MCP —— inline HTTP 配置，投射时原样写入工作空间 .mcp.json。
+# 用户自配知识库 MCP —— inline HTTP 配置，投射时原样写入会话 .mcp.json。
 # url 为占位端点，请在「知识库 MCP 配置」向导或场景编辑里替换成你自己的 KB MCP 端点。
 # 鉴权走 Authorization 头，${cred:kb-api.token} 由牛牛在投射时从 credstore 解密注入——
 # token 永不落在场景定义或投射缓存里；凭据缺失时该 server 会被整体丢弃。

@@ -1,7 +1,7 @@
 ---
 name: shortvideo-forge
 version: 1.0.0
-description: 一站式 AI 短视频创作编排 — 从故事/商品/想法（或一批现有素材）到可交付成片：按 R1 单控制工作空间拓扑用 batch_create_issues 派发波次子 issue（导演阐述 → 编剧 → 角色∥场景 → 分镜 → 生成合成），产物族直落 video-project/，全程 G0–G5 质量闸门与 L1/L2/L3 分级成本护栏，最终由视频能力模块（quote_estimate / tts_generate / image_generate / video_generate / media_compose）合成 output/final.mp4。触发词：短视频、出片、分镜、视频创作、AI 视频、口播、带货视频、解说二创、storyboard、短剧、video。
+description: 一站式 AI 短视频创作编排 — 从故事/商品/想法（或一批现有素材）到可交付成片：按 R1 单控制会话拓扑用 bot_task_create 派发波次子任务会话（导演阐述 → 编剧 → 角色∥场景 → 分镜 → 生成合成），产物族直落 video-project/，全程 G0–G5 质量闸门与 L1/L2/L3 分级成本护栏，最终由视频能力模块（quote_estimate / tts_generate / image_generate / video_generate / media_compose）合成 output/final.mp4。触发词：短视频、出片、分镜、视频创作、AI 视频、口播、带货视频、解说二创、storyboard、短剧、video。
 license: MIT
 platforms: [macos, linux, windows]
 metadata: {"hermes":{"tags":["video","shortvideo","storyboard","orchestration","media"],"category":"media"},"author":"niuniu"}
@@ -11,30 +11,28 @@ metadata: {"hermes":{"tags":["video","shortvideo","storyboard","orchestration","
 
 把一个故事 / 商品 / 想法（或一批现有素材）编排成可交付的短视频成片。本 skill 是**编排纪律**：子任务拓扑、产物族、质量闸门与成本护栏都在这里定义；逐工具的调用配方与 FFmpeg 细节见 `references/`。
 
-**做**：多波次创作编排（子 issue 流转 + 波内并行子 agent）、结构化产物族落 `video-project/`、G0–G5 质量闸门、L1/L2/L3 分级成本护栏、最终合成 `output/final.mp4`。
+**做**：多波次创作编排（子任务会话流转 + 波内并行子 agent）、结构化产物族落 `video-project/`、G0–G5 质量闸门、L1/L2/L3 分级成本护栏、最终合成 `output/final.mp4`。
 
 **不做（硬边界）**：时间轴 / 画布 / 剪辑 UI；内置合成服务；搬任何第三方项目代码；深度精剪引导用户去剪映 / PR 等专业工具。
 
 两条路径：
 
-- **完整流程（默认）**：主 issue = Epic + 子 issue 波次流转 + 审查列闸门（下文 §1–§6）。
-- **快速模式**：不看板流转、无闸门矩阵，控制 agent 一口气线性跑完，产物族 schema 完全兼容。仅建议一次性快速出片，可随时升级为完整流程。
+- **完整流程（默认）**：父任务会话 + 子任务会话波次流转（`parent_session_id` / `depends_on`）+ 人工审核闸门（下文 §1–§6）。
+- **快速模式**：不走会话流转、无闸门矩阵，控制 agent 一口气线性跑完，产物族 schema 完全兼容。仅建议一次性快速出片，可随时升级为完整流程。
 
-## 1. 子任务拓扑（R1：单控制工作空间）
+## 1. 子任务拓扑（R1：单控制会话）
 
-主 issue 作为 **Epic 父任务**；子任务用 `batch_create_issues` 一次建齐（每个 task 带 `parent_issue_id=<主 issue>` 与 `exec_wave`）。**5 个子 issue 覆盖 wave 0–3**；wave4（生成与合成）由控制会话直接驱动能力工具完成，不建子 issue（如需独立审核留痕，也可补一个同 Epic 的 task）。
+父任务会话作为 **`parent_session_id` 父会话**；子任务用 `bot_task_create` 创建（每个 task 带 `parent_session_id=<父会话>`，用 `depends_on` 表达波次依赖；仅 Bot 主对话可用，其他会话可用会话内子 agent 承担）。**5 个子任务会话覆盖 wave 0–3**；wave4（生成与合成）由控制会话直接驱动能力工具完成，不建子任务会话（如需独立审核留痕，也可补一个同父会话的 agent 任务）。
 
 ```
-batch_create_issues(tasks=[
-  {title:"wave0 导演阐述", description:"…基调/节奏/角色心象，用户确认基调", issue_type:"task", parent_issue_id:<主issue>, exec_wave:0},
-  {title:"wave1 编剧",     description:"storyline.json + script.json，过 G1", issue_type:"task", parent_issue_id:<主issue>, exec_wave:1},
-  {title:"wave2 角色设计", description:"characters.json + 参考图，过 G2",     issue_type:"task", parent_issue_id:<主issue>, exec_wave:2},
-  {title:"wave2 场景设定", description:"scenes.json + 参考图，过 G2",         issue_type:"task", parent_issue_id:<主issue>, exec_wave:2},
-  {title:"wave3 分镜",     description:"storyboard.json（引用 wave1/2 资产 id），过 G3", issue_type:"task", parent_issue_id:<主issue>, exec_wave:3},
-])
+bot_task_create(title="wave0 导演阐述", description="…基调/节奏/角色心象，用户确认基调", parent_session_id=<父会话>)
+bot_task_create(title="wave1 编剧",     description="storyline.json + script.json，过 G1", parent_session_id=<父会话>, depends_on=[<wave0会话>])
+bot_task_create(title="wave2 角色设计", description="characters.json + 参考图，过 G2",     parent_session_id=<父会话>, depends_on=[<wave1会话>])
+bot_task_create(title="wave2 场景设定", description="scenes.json + 参考图，过 G2",         parent_session_id=<父会话>, depends_on=[<wave1会话>])
+bot_task_create(title="wave3 分镜",     description="storyboard.json（引用 wave1/2 资产 id），过 G3", parent_session_id=<父会话>, depends_on=[<wave2角色会话>, <wave2场景会话>])
 ```
 
-| wave | 子 issue（产物） | 执行者 | 审核点 |
+| wave | 子任务会话（产物） | 执行者 | 审核点 |
 |:---:|---|---|---|
 | 0 | 导演阐述（导演自产，全管线必读） | 导演 / 控制会话 | 用户确认基调（最便宜的对齐点） |
 | 1 | 编剧 → `storyline.json` + `script.json` | S1 会话 | G1 故事线 + 剧本评审（改这里最便宜） |
@@ -44,11 +42,11 @@ batch_create_issues(tasks=[
 
 纪律：
 
-1. **波间串行、波内并行**：`exec_wave` 标波次（波间依赖）；波内并行（角色 ∥ 场景这类）用**会话内子 agent** 承担，每个子 agent 只承载单产物职责，不额外起工作空间。wave N+1 必须等 wave N 的产物 `review_status=approved` 才开始。
+1. **波间串行、波内并行**：`depends_on` 标波次依赖（同波可并行）；波内并行（角色 ∥ 场景这类）用**会话内子 agent** 承担，每个子 agent 只承载单产物职责，不额外起会话。wave N+1 必须等 wave N 的产物 `review_status=approved` 才开始。
 2. **按波次分会话（3 个会话）**：S1 编剧（wave0 导演阐述由导演自产 + wave1 编剧）→ S2 角色 ∥ 场景（wave2）→ S3 分镜（wave3，并延续驱动 wave4 生成合成）。每个会话开始前，用「导演阐述 + 产物区现状」刷新心智，避免长会话衰减。子 agent 只做单产物，不串联多产物职责。
-3. **逃生门（默认不用）**：个别子任务确需异构 MCP 工具环境时，才对该子任务单独 `start_workspace(issue_id)`；逃生门空间按最小授权声明工具（不继承全组），其产物仍按 `video-project/` 布局产出，完成后并入控制空间产物区。
-4. **子任务自治**：逐子任务 `update_issue(goal_condition)` 写明收敛判据；产物审核走 `approve_review` / `request_changes`——打回 = 把修改意见交回控制空间重做该产物（revision 递增）→ 再评审。
-5. **产物直落产物区**，无归档同步；主 issue 为 Epic，按看板规则**需人工审核后移入完成列**（Epic 不自动收尾）。收尾前确认 `git status` 干净（产物目录不入库）。
+3. **逃生门（默认不用）**：个别子任务确需异构 MCP 工具环境时，才对该子任务单独创建并 `bot_task_start(session_id)` 启动独立任务会话；逃生门会话按最小授权声明工具（不继承全组），其产物仍按 `video-project/` 布局产出，完成后并入控制会话产物区。
+4. **子任务自治**：创建子任务时用 `bot_task_create(goal=...)` 写明收敛判据（或在会话「目标」面板设置 `goal_condition`）；产物审核通过后由人工确认完成（`bot_task_report_result(status="done")` 或 UI 标记完成），打回 = 用 `bot_task_send_message(session_id, kind="instruction")` 把修改意见交回对应任务会话重做该产物（revision 递增）→ 再评审。
+5. **产物直落产物区**，无归档同步；父任务会话**需人工审核后再标记完成**（不自动收尾）。收尾前确认 `git status` 干净（产物目录不入库）。
 
 ## 2. 产物族（唯一事实源）
 
@@ -84,17 +82,17 @@ video-project/
 - **一致性锚（AI 视频核心难题的对策）**：角色卡含 `appearance_prompt`（稳定模板段，描述外观特征，措辞不随镜头变化）+ `reference_image`（`assets/` 参考图）+ 可选 `seed`；生成时**模板化拼接** prompt（画风包段 + 角色 appearance_prompt 段 + 场景段 + 镜头动作），不靠 LLM 每次即兴复述；画风包模板段强制进所有视觉 prompt，**不允许 agent 即兴风格词**。
 - 每份产物顶层带 `revision`（整数，每次重做递增）与 `review_status`（`draft|in-review|approved`）；审核打回后 revision 递增再评审。
 - 分镜的机器可校验 schema：`schemas/storyboard.schema.json`（必填字段为冻结契约：`title / aspect_ratio / fps / resolution / review_status / shots[{id, duration_sec, narration, subtitle, visual{type,tier,prompt,asset}, tts{voice,asset}, transition}]`；可选合规字段：顶层 `aigc_label: true` + `aigc_label_text`，含 AI 生成内容时置 true，`media_compose` 合成时自动烧录显式标识角标并记入 G5 技术 QC）。`media_compose` 的硬前置是 `review_status == "approved"`。
-- 修改请求（层二 / 看板路由的交换格式，落 `changes/`）：`{id, target:"<产物>#<路径>", kind:"annotation|edit", content, route:"<子issue>", status:"pending|dispatched|regenerated|approved"}`。
+- 修改请求（层二 / 看板路由的交换格式，落 `changes/`）：`{id, target:"<产物>#<路径>", kind:"annotation|edit", content, route:"<子任务会话>", status:"pending|dispatched|regenerated|approved"}`。
 
 ## 3. 质量闸门 G0–G5
 
-工程语义：AI 生成是随机的，单次质量不可承诺；本体系保证**不合格产物进不了成片**——逐层三道审（机器确定性审 / AI 评审 / 人审），坏镜被拦截、修复或淘汰。闸门挂在看板流转上，**不可跳过**。逐闸门检查项明细见 `references/quality-rubrics.md`。
+工程语义：AI 生成是随机的，单次质量不可承诺；本体系保证**不合格产物进不了成片**——逐层三道审（机器确定性审 / AI 评审 / 人审），坏镜被拦截、修复或淘汰。闸门挂在会话状态流转上，**不可跳过**。逐闸门检查项明细见 `references/quality-rubrics.md`。
 
 | 闸门 | 机器审 | AI 审 | 人审 |
 |:--:|---|---|---|
 | G0 导演阐述 | 模板字段完整（意图 / 基调 / 节奏 / 各场气氛 / 角色心象） | — | 基调确认 |
 | G1 剧本 / 故事线 | 结构完整、时长预算、违禁词扫描 | 判官团（钩子 / 逻辑 / 节奏逐项挑刺、等长重写） | 评审列 |
-| G2 角色 / 场景图 | 尺寸 / 格式 | 优先原生多模态视觉回看（模型不支持视觉时用 `read_image`）：风格一致 / 细节；多角色同框测试 | 人工选图 |
+| G2 角色 / 场景图 | 尺寸 / 格式 | `read_image` 回看：风格一致 / 细节；多角色同框测试 | 人工选图 |
 | G3 分镜表 | id 引用完整、时长合计 = 目标、字段齐备 | 逐镜可行性打分 | **分镜 + 报价联合评审（花钱总闸门）** |
 | G4 镜头素材 | 分辨率 / 时长 / 格式 | 抽帧逐维打分，低分自动进修复回路 | 抽检 + 坏镜修复确认 |
 | G5 成片 | 技术 QC：音画同步 / 字幕时轴 / 电平 / 时长 / AIGC 标识位 | 整体观感（节奏 / 转场 / 音乐情绪） | **结构化 checklist 全过才放行交付（发布门禁）** |
@@ -153,7 +151,7 @@ video-project/
 | 无 TTS / 图像 / 视频账号（能力配置为空） | 对应档位不可用并在评审信息中明示；L1 自有素材兜底 |
 | L3 报价被拒 / 超上限 | 回落 L2 出图，成片改图串片 |
 | 生成 API 失败 | 任务留痕 `quotes/`，不自动重试，用户决定 |
-| 产物不合格 | `request_changes` 打回，控制空间按意见重做该产物（revision 递增）后再评审 |
+| 产物不合格 | 用 `bot_task_send_message(session_id, kind="instruction")` 打回，对应任务会话按意见重做该产物（revision 递增）后再评审 |
 | 可选免费 TTS 路径（Edge 等） | 默认关闭、显式启用；启用时告知数据流向第三方端点 |
 
 降级一律**优雅提示、不抛错误堆栈**；任何降级都要在给用户的结论里写明「哪一层降了、影响什么、下一步可选什么」。

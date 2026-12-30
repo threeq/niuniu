@@ -3,7 +3,7 @@ display_name: 邮件助手
 description: 让助手帮你读邮件、起草回复、分类整理、收发与清理——接入你自己的邮箱，按需调用；发信/删除等写操作由你的写权限控制，默认只读
 tags: [office, email, mail, imap, 邮件]
 
-# ai-zerolab/mcp-email-server 支持多账户：niuniu 投射时把【工作空间所属项目】在「外部源管理」
+# ai-zerolab/mcp-email-server 支持多账户：niuniu 投射时把【会话所属项目】在「外部源管理」
 # 里绑定的 imap 邮箱（可不同域名/服务商、可绑多个）解密后物化成每 workspace 独立的 config.toml
 # （[[emails]] 每账户一段），并用 MCP_EMAIL_SERVER_CONFIG_PATH 指向它。写操作受写权限控制：未开
 # 启写权限时各账户不写 outgoing(SMTP)→服务端只读隐藏发信/草稿；删除/移动等由 niuniu 兜底禁用。
@@ -72,6 +72,3 @@ match:
     - signal: workspace.has_repo_count
       args: { max: 0 }
       weight: 20
-    - signal: kanban.label_term_frequency
-      args: { terms: ["email", "mail", "邮件", "邮箱", "收件箱", "回复", "inbox"] }
-      weight: 18

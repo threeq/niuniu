@@ -13,7 +13,7 @@ metadata: {"hermes":{"tags":["radar","digest","proactive","news","subscription",
 
 ## 输入（来自托管任务的 description）
 - **关注主题**：用户显式给的方向/关键词。
-- **是否结合工作信息**：若开启，用 niuniu MCP（`list_issues`、`get_issue_detail`）取近期 issue/工作空间/关注方向，汇总一段**紧凑**工作语境摘要（控制 token，只取标题/标签/要点）。
+- **是否结合工作信息**：若开启，用 niuniu MCP（`list_sessions`、`bot_task_list`、`bot_overview` 等）取近期任务/会话/关注方向，汇总一段**紧凑**工作语境摘要（控制 token，只取标题/标签/要点）。
 - **是否结合浏览器记录**：若开启且工具可用，用 `read_browser_history`（本场景已启用，OFF-by-default 的隐私工具）取近期浏览记录，**压成"最近在看 X/Y 方向"的摘要**——只取方向，**绝不把原始 URL/标题写进推送或落库**。默认时间窗小（如近 7 天），可按需带 `domains` 收敛。
 - **推送渠道**：imbot 某频道或站内收件箱。
 - **每轮上限 N**（默认 3）、**相关性门槛**（默认「跟用户方向有实质关联才推」）。
@@ -22,7 +22,7 @@ metadata: {"hermes":{"tags":["radar","digest","proactive","news","subscription",
 1. **组装语境**：合并「关注主题」+（可选）「工作信息摘要」+（可选）「浏览器记录摘要」为一段"用户透镜"。
 2. **取外部资讯**：用 `WebSearch` 按主题/派生查询检索；必要时 `WebFetch` 补全要点。
 3. **判相关**：逐条对「候选 × 用户透镜」判断关联度；达不到门槛的**丢弃**。命中的写清：`{资讯摘要} + "跟你 X 有关，因为…" + "建议：可以…"`。
-4. **去重**：对每条算稳定 hash（规范化 URL 或标题）。`blackboard_read` 键 `radar:pushed`（该工作空间持久）取历史已推 hash；已存在的**跳过**。
+4. **去重**：对每条算稳定 hash（规范化 URL 或标题）。`blackboard_read` 键 `radar:pushed`（该会话持久）取历史已推 hash；已存在的**跳过**。
 5. **推送**：存活项按相关度排序取 top-N，经指定渠道推送（imbot 频道用对应工具 / 站内用 `inbox_send`）。**无存活项则静默、不推送任何"本轮无更新"噪音。**
 6. **记账**：把本轮已推 hash 追加写回 `blackboard_write` 键 `radar:pushed`。
 

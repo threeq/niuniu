@@ -1001,25 +1001,17 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.spillHandler = api.NewSpillHandler(s.spillSvc)
 	s.agentProxy.SetMemoryFileWriter(s.memorySvc)
 
-	// Workspace auto-cleanup: an hourly sweeper runs (a) the global expiry pass
-	// for every workspace idle past the server setting workspace.expire_days
+	// Session auto-cleanup: an hourly sweeper runs (a) the global expiry pass
+	// for every session idle past the server setting workspace.expire_days
 	// (0 = off) and (b) per-project policies that delete completed / not-started
-	// workspaces idle past the project's retention window (projects.cleanup_enabled,
-	// OFF by default). Both delete the linked issue along with the workspace.
+	// sessions idle past the project's retention window (projects.cleanup_enabled,
+	// OFF by default).
 	s.cleanupSvc = service.NewSessionCleanupService(s.queries, db, s.sessionSvc, s.serverSettingsSvc)
 	s.cleanupHandler = api.NewSessionCleanupHandler(s.cleanupSvc, authz)
 	// Per-project 底线 command: the single build/test command that must exit 0
-	// before an issue may complete. Empty by default (no floor).
+	// before a session may complete. Empty by default (no floor).
 	s.projectFloorSvc = service.NewProjectFloorService(db, s.queries)
 	s.projectFloorHandler = api.NewProjectFloorHandler(s.projectFloorSvc, authz)
-	// Intake + Completion contract surface (design §6.9). The IM service is wired
-	// as the decision acceptor further below (it is constructed after this point);
-	// until then accept answers 501 rather than consuming the queue entry.
-	// Mission control reads across the Intake/Completion tables, so it is built
-	// after intakeSvc (it reuses its pause get/set) and owns no writes of its own.
-
-	// PATCH /api/issues/:id carries completion_profile_id; the kanban handler owns
-	// that route, so give it the completion service.
 	s.worktreeHandler = api.NewWorktreeHandler(s.worktreeSvc)
 	s.agentHandler = api.NewAgentHandler(s.agentMgr, s.sessionSvc)
 	s.agentHandler.Authz = authz

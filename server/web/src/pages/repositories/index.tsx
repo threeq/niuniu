@@ -1277,7 +1277,7 @@ function RepoWorktreesTab({ repoId }: { repoId: string }) {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {wt.workspace_id ? <span className="text-xs text-success bg-success/10 dark:bg-emerald-950/30 dark:text-emerald-300 px-2 py-0.5 rounded">{t('detail.worktrees.workspaceLabel', { path: wt.workspace_path })}</span> : <span className="text-xs text-muted-foreground">{t('detail.worktrees.noWorkspace')}</span>}
+              {wt.session_id ? <span className="text-xs text-success bg-success/10 dark:bg-emerald-950/30 dark:text-emerald-300 px-2 py-0.5 rounded">{t('detail.worktrees.workspaceLabel', { path: wt.workspace_path })}</span> : <span className="text-xs text-muted-foreground">{t('detail.worktrees.noWorkspace')}</span>}
               {wt.has_changes && <span className="text-xs text-warning">{t('detail.worktrees.uncommittedChanges')}</span>}
               {wt.id && <Button variant="ghost" size="sm" className="h-7 text-xs text-destructive hover:text-destructive/80" onClick={() => handleRemoveWorktree(wt)}>{t('detail.worktrees.remove')}</Button>}
             </div>

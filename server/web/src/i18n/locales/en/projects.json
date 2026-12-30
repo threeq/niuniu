@@ -59,20 +59,14 @@
     "confirmSuffix": "?",
     "openQuote": "\"",
     "closeQuote": "\"",
-    "warning": "This action cannot be undone. All columns, issues, execution plans, and related data will be permanently deleted.",
+    "warning": "This action cannot be undone. All sessions, project data, and related records will be permanently deleted.",
     "hint": "If you only want to remove it temporarily, use the \"Hide project\" feature.",
     "cancel": "Cancel",
     "deleteForever": "Delete forever",
     "deleting": "Deleting..."
   },
   "tabs": {
-    "detail": {
-      "defaultTemplate": {
-        "label": "Default workflow",
-        "clear": "(None / follow project default)",
-        "hint": "Choose the default workflow to use when launching a Run for this issue"
-      }
-    },
+    "detail": {},
     "learnings": {
       "title": "Learnings",
       "add": "Add",
@@ -156,10 +150,10 @@
       "projectName": "Project name",
       "projectDescription": "Project description",
       "defaultAgent": "Default agent",
-      "defaultAgentHint": "Pre-selected when creating sessions under this project; used as-is for issue-auto-created sessions.",
+      "defaultAgentHint": "Pre-selected when creating sessions under this project; used as-is for automation-created sessions.",
       "defaultProvider": "Default Provider",
       "defaultProviderNone": "No binding (session picks its own)",
-      "defaultProviderHint": "New sessions created from issues under this project inherit this binding (provider or group); can be changed afterward. Pick a group to auto-use the group's best available provider.",
+      "defaultProviderHint": "New sessions created under this project inherit this binding (provider or group); can be changed afterward. Pick a group to auto-use the group's best available provider.",
       "defaultProviderGroups": "Groups (auto-pick best available)",
       "defaultProviderGroupLabel": "Group: {{group}}",
       "defaultProviderSingles": "Single providers",
@@ -170,7 +164,7 @@
       "saving": "Saving...",
       "saveFailed": "Save failed",
       "linkedRepos": "Linked repositories",
-      "linkedReposHint": "These repos will be selected by default when creating issues. Only repos with the same owner as the project can be linked. Changes take effect immediately.",
+      "linkedReposHint": "These repos will be selected by default when creating sessions. Only repos with the same owner as the project can be linked. Changes take effect immediately.",
       "noLinkedRepos": "No linked repositories",
       "addRepoFailed": "Failed to add repository: {{message}}",
       "addRepo": "Add",
@@ -179,7 +173,7 @@
       "dangerZone": "Danger zone",
       "hideProjectDesc": "Hidden projects disappear from the sidebar; toggle \"Show hidden\" in the sidebar header to find and restore them.",
       "showProjectDesc": "This project is currently hidden and not visible in the sidebar.",
-      "deleteProjectDesc": "Deleting permanently removes the project and all of its issues and columns. This cannot be undone.",
+      "deleteProjectDesc": "Deleting permanently removes the project and its sessions. This cannot be undone.",
       "sections": {
         "basic": "Basic info",
         "repos": "Repositories",
@@ -242,7 +236,7 @@
       },
       "floor": {
         "title": "Floor (command required before done)",
-        "description": "One shell command that must succeed (exit 0) before an issue can move to Done. Leave empty for no floor. This is the only non-LLM objective check in the autohost loop.",
+        "description": "One shell command that must succeed (exit 0) before a session can be marked done. Leave empty for no floor. This is the only non-LLM objective check in the autohost loop.",
         "command": "Command",
         "commandPlaceholder": "e.g. make test",
         "commandHint": "Runs in each repo worktree. A failure blocks completion; autohost lets the AI self-fix first.",
@@ -278,7 +272,7 @@
         "defaultSet": "Set as the default template",
         "defaultFailed": "Failed to set default template: {{message}}",
         "manageTitle": "Project templates",
-        "manageHint": "Manage reusable project templates (kanban columns + scenes). Builtin templates ship with the system, cannot be deleted, and can be duplicated to customise.",
+        "manageHint": "Manage reusable project templates (scenes). Builtin templates ship with the system, cannot be deleted, and can be duplicated to customise.",
         "add": "New template",
         "view": "Details",
         "edit": "Edit",
@@ -294,14 +288,7 @@
         "editor": {
           "titleCreate": "New project template",
           "titleEdit": "Edit project template",
-          "description": "Configure the template name and kanban columns. Scenes are not edited here — capture them via \"Save as template\" on a project.",
-          "columns": "Columns",
-          "addColumn": "Add column",
-          "columnNamePlaceholder": "Column name",
-          "moveUp": "Move up",
-          "moveDown": "Move down",
-          "removeColumn": "Remove column",
-          "scenesNote": "Note: scenes are captured via \"Save as template\" on a project; existing scenes are preserved when editing.",
+          "description": "Configure the template name. Scenes are not edited here — capture them via \"Save as template\" on a project.",
           "saved": "Template saved",
           "saveFailed": "Failed to save template: {{message}}",
           "loadFailed": "Failed to load template: {{message}}",
@@ -340,24 +327,6 @@
           "builtin": "Built-in",
           "user": "Custom",
           "registry": "Registry"
-        }
-      },
-      "specs": {
-        "title": "Gate Specs",
-        "description": "Configure gate specs for each kanban column. Specs are executed in order; all error-level specs must pass before an issue can advance.",
-        "columnLabel": "{{name}}",
-        "noSpecs": "No specs configured",
-        "addSpec": "Add spec",
-        "applicability": {
-          "ifRouted": "If routed",
-          "always": "Floor"
-        },
-        "specPicker": {
-          "title": "Manage gate specs for {{column}}",
-          "search": "Search specs...",
-          "noMatch": "No matching specs",
-          "save": "Save",
-          "cancel": "Cancel"
         }
       }
     }
@@ -413,7 +382,6 @@
     "removeChatConfirm": "Remove chat \"{{name}}\"?",
     "removeChat": "Remove chat",
     "bindProject": "Intent routing",
-    "bindWorkspace": "Pinned task",
     "pendingTitle": "{{count}} chat(s) awaiting pairing",
     "approve": "Approve",
     "approveOk": "Chat approved.",
@@ -440,25 +408,11 @@
     "copyFailed": "Copy failed.",
     "bindModeTitle": "Routing mode",
     "bindProjectHint": "Continue or start a task automatically from message intent.",
-    "bindWorkspaceHint": "Pin to one task: every message in this chat goes straight to it.",
-    "bindNoIssues": "No tasks in this project to pin yet.",
     "agentModeTitle": "Employee mode",
     "agentModeCommand": "On command",
     "agentModeCommandHint": "Act only when @-mentioned, messaged directly, or given a command.",
     "agentModeObserve": "Listen mode",
     "agentModeObserveHint": "Records the group discussion and analyzes it periodically; discovered work goes to the review queue and only starts after you accept it.",
-    "intakeModeTitle": "Response mode",
-    "intakeMode": {
-      "inherit": "Inherit project",
-      "off": "Off",
-      "observe": "Observe",
-      "auto": "Automatic",
-      "inheritEffective": "Inherit ({{mode}})",
-      "respond": "Respond only"
-    },
-    "intakeModeOverridden": "Overrides project default",
-    "intakeModeObserveHint": "Messages are recorded as suggestions; the bot will not act on its own.",
-    "intakePendingLink": "Review {{count}} task suggestions",
     "wechat": {
       "scanHint": "Scan the QR code below with WeChat (Discover → Scan) to connect the bot.",
       "starting": "Fetching QR code…",
@@ -502,9 +456,7 @@
       "webhookUrlHint": "Paste this URL into the platform's callback / server URL config and complete URL verification.",
       "channelIdLabel": "Channel ID (channel_id)",
       "channelIdHint": "Go back to the chat and tell the assistant this number to continue the connectivity test."
-    },
-    "intakeModeProjectHint": "Intake mode: inherits the project default (Project settings → Task sources); override it here for this chat.",
-    "intakeModeAutoHint": "Unmatched group messages and background findings go to the review queue; matched ones run within the daily cap."
+    }
   },
   "credentialOnboarding": {
     "pageTitle": "Credential entry",
@@ -519,21 +471,6 @@
     "hideSecret": "Hide"
   },
   "settings": {
-    "labels": {
-      "title": "Labels",
-      "create": "New label",
-      "empty": "No labels yet",
-      "confirmDelete": "This label will be removed from {{count}} issues. Delete?",
-      "placeholder": {
-        "name": "Label name",
-        "description": "Description (optional)"
-      },
-      "col": {
-        "label": "Label",
-        "description": "Description",
-        "usage": "Usage"
-      }
-    },
     "color": {
       "label": "Project color",
       "clear": "No color",

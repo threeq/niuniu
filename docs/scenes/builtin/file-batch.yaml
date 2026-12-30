@@ -3,7 +3,7 @@ display_name: 文件批量处理
 description: 本地文件批量整理/重命名工作舱 — 场景门控挂载文件系统 MCP（仅本场景可见），先确认操作目录，移动/覆盖/删除等高风险操作一律先列清单再请用户确认，适合「整理下载文件夹/批量重命名/按类型归档」
 tags: [files, batch, automation, rpa, generic]
 
-# 文件操作 MCP 仅在本场景声明 —— 未挂本场景的工作空间（含团队版）投影出的 .mcp.json
+# 文件操作 MCP 仅在本场景声明 —— 未挂本场景的会话（含团队版）投影出的 .mcp.json
 # 里不会出现这台 server，工具列表中也看不到（issue #390 goal 1/6）。inline config 逐字
 # 写入 .mcp.json，不依赖 Claude registry 是否预装；${HOME} 由 Claude Code 展开为本机家目录。
 mcp:
@@ -95,6 +95,3 @@ match:
     - signal: workspace.has_repo_count
       args: { max: 0 }
       weight: 16
-    - signal: kanban.label_term_frequency
-      args: { terms: ["file", "文件", "整理", "重命名", "归档", "下载", "downloads", "rename", "批量", "清理", "文件夹"] }
-      weight: 20

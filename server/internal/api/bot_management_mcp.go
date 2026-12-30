@@ -103,7 +103,7 @@ func managementMeta(dec service.BotManagementActionDecision) service.BotManageme
 // Automation management
 // ---------------------------------------------------------------------------
 
-// MCPBotListAutomations GET /mcp/workspaces/:id/bot/automations
+// MCPBotListAutomations GET /mcp/sessions/:id/bot/automations
 func (h *BotHandler) MCPBotListAutomations(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -144,7 +144,7 @@ type mcpCreateAutomationRequest struct {
 	mcpManagementControl
 }
 
-// MCPBotCreateAutomation POST /mcp/workspaces/:id/bot/automations
+// MCPBotCreateAutomation POST /mcp/sessions/:id/bot/automations
 func (h *BotHandler) MCPBotCreateAutomation(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -200,7 +200,7 @@ func (h *BotHandler) MCPBotCreateAutomation(c *gin.Context) {
 	c.JSON(http.StatusCreated, toBotAutomationResponse(auto))
 }
 
-// MCPBotGetAutomation GET /mcp/workspaces/:id/bot/automations/:automationId
+// MCPBotGetAutomation GET /mcp/sessions/:id/bot/automations/:automationId
 func (h *BotHandler) MCPBotGetAutomation(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -238,7 +238,7 @@ type mcpUpdateAutomationRequest struct {
 	mcpManagementControl
 }
 
-// MCPBotUpdateAutomation PATCH /mcp/workspaces/:id/bot/automations/:automationId
+// MCPBotUpdateAutomation PATCH /mcp/sessions/:id/bot/automations/:automationId
 func (h *BotHandler) MCPBotUpdateAutomation(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -313,7 +313,7 @@ func (h *BotHandler) MCPBotUpdateAutomation(c *gin.Context) {
 	c.JSON(http.StatusOK, toBotAutomationResponse(auto))
 }
 
-// MCPBotDeleteAutomation DELETE /mcp/workspaces/:id/bot/automations/:automationId
+// MCPBotDeleteAutomation DELETE /mcp/sessions/:id/bot/automations/:automationId
 func (h *BotHandler) MCPBotDeleteAutomation(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -369,10 +369,10 @@ func (h *BotHandler) mcpSetAutomationEnabled(c *gin.Context, enabled bool) {
 	c.JSON(http.StatusOK, toBotAutomationResponse(auto))
 }
 
-// MCPBotEnableAutomation POST /mcp/workspaces/:id/bot/automations/:automationId/enable
+// MCPBotEnableAutomation POST /mcp/sessions/:id/bot/automations/:automationId/enable
 func (h *BotHandler) MCPBotEnableAutomation(c *gin.Context) { h.mcpSetAutomationEnabled(c, true) }
 
-// MCPBotDisableAutomation POST /mcp/workspaces/:id/bot/automations/:automationId/disable
+// MCPBotDisableAutomation POST /mcp/sessions/:id/bot/automations/:automationId/disable
 func (h *BotHandler) MCPBotDisableAutomation(c *gin.Context) { h.mcpSetAutomationEnabled(c, false) }
 
 type mcpTriggerAutomationRequest struct {
@@ -382,7 +382,7 @@ type mcpTriggerAutomationRequest struct {
 	mcpManagementControl
 }
 
-// MCPBotTriggerAutomation POST /mcp/workspaces/:id/bot/automations/:automationId/trigger
+// MCPBotTriggerAutomation POST /mcp/sessions/:id/bot/automations/:automationId/trigger
 func (h *BotHandler) MCPBotTriggerAutomation(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -441,7 +441,7 @@ func (h *BotHandler) MCPBotTriggerAutomation(c *gin.Context) {
 	c.JSON(status, resp)
 }
 
-// MCPBotListAutomationRuns GET /mcp/workspaces/:id/bot/automations/:automationId/runs
+// MCPBotListAutomationRuns GET /mcp/sessions/:id/bot/automations/:automationId/runs
 func (h *BotHandler) MCPBotListAutomationRuns(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -481,7 +481,7 @@ func (h *BotHandler) MCPBotListAutomationRuns(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// MCPBotGetAutomationRun GET /mcp/workspaces/:id/bot/automations/:automationId/runs/:runId
+// MCPBotGetAutomationRun GET /mcp/sessions/:id/bot/automations/:automationId/runs/:runId
 func (h *BotHandler) MCPBotGetAutomationRun(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -516,7 +516,7 @@ func (h *BotHandler) MCPBotGetAutomationRun(c *gin.Context) {
 // Skill management
 // ---------------------------------------------------------------------------
 
-// MCPBotListSkills GET /mcp/workspaces/:id/bot/skills
+// MCPBotListSkills GET /mcp/sessions/:id/bot/skills
 func (h *BotHandler) MCPBotListSkills(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -567,7 +567,7 @@ type mcpCreateSkillRequest struct {
 	mcpManagementControl
 }
 
-// MCPBotCreateSkill POST /mcp/workspaces/:id/bot/skills
+// MCPBotCreateSkill POST /mcp/sessions/:id/bot/skills
 func (h *BotHandler) MCPBotCreateSkill(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -611,7 +611,7 @@ func (h *BotHandler) MCPBotCreateSkill(c *gin.Context) {
 	c.JSON(http.StatusCreated, toBotAssetModifyResponse(res))
 }
 
-// MCPBotGetSkill GET /mcp/workspaces/:id/bot/skills/:skillId
+// MCPBotGetSkill GET /mcp/sessions/:id/bot/skills/:skillId
 func (h *BotHandler) MCPBotGetSkill(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -649,7 +649,7 @@ type mcpUpdateSkillRequest struct {
 	mcpManagementControl
 }
 
-// MCPBotUpdateSkill PATCH /mcp/workspaces/:id/bot/skills/:skillId
+// MCPBotUpdateSkill PATCH /mcp/sessions/:id/bot/skills/:skillId
 func (h *BotHandler) MCPBotUpdateSkill(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -694,7 +694,7 @@ func (h *BotHandler) MCPBotUpdateSkill(c *gin.Context) {
 	c.JSON(http.StatusOK, toBotAssetModifyResponse(res))
 }
 
-// MCPBotValidateSkill POST /mcp/workspaces/:id/bot/skills/:skillId/validate
+// MCPBotValidateSkill POST /mcp/sessions/:id/bot/skills/:skillId/validate
 func (h *BotHandler) MCPBotValidateSkill(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -740,7 +740,7 @@ type mcpTestSkillRequest struct {
 	mcpManagementControl
 }
 
-// MCPBotTestSkill POST /mcp/workspaces/:id/bot/skills/:skillId/test
+// MCPBotTestSkill POST /mcp/sessions/:id/bot/skills/:skillId/test
 func (h *BotHandler) MCPBotTestSkill(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -810,13 +810,13 @@ func (h *BotHandler) mcpSetSkillEnabled(c *gin.Context, enabled bool) {
 	c.JSON(http.StatusOK, toBotAssetResponse(updated))
 }
 
-// MCPBotEnableSkill POST /mcp/workspaces/:id/bot/skills/:skillId/enable
+// MCPBotEnableSkill POST /mcp/sessions/:id/bot/skills/:skillId/enable
 func (h *BotHandler) MCPBotEnableSkill(c *gin.Context) { h.mcpSetSkillEnabled(c, true) }
 
-// MCPBotDisableSkill POST /mcp/workspaces/:id/bot/skills/:skillId/disable
+// MCPBotDisableSkill POST /mcp/sessions/:id/bot/skills/:skillId/disable
 func (h *BotHandler) MCPBotDisableSkill(c *gin.Context) { h.mcpSetSkillEnabled(c, false) }
 
-// MCPBotListSkillVersions GET /mcp/workspaces/:id/bot/skills/:skillId/versions
+// MCPBotListSkillVersions GET /mcp/sessions/:id/bot/skills/:skillId/versions
 func (h *BotHandler) MCPBotListSkillVersions(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -853,7 +853,7 @@ type mcpRollbackSkillRequest struct {
 	mcpManagementControl
 }
 
-// MCPBotRollbackSkill POST /mcp/workspaces/:id/bot/skills/:skillId/rollback
+// MCPBotRollbackSkill POST /mcp/sessions/:id/bot/skills/:skillId/rollback
 func (h *BotHandler) MCPBotRollbackSkill(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -897,7 +897,7 @@ func (h *BotHandler) MCPBotRollbackSkill(c *gin.Context) {
 // Connector management
 // ---------------------------------------------------------------------------
 
-// MCPBotListConnectors GET /mcp/workspaces/:id/bot/connectors
+// MCPBotListConnectors GET /mcp/sessions/:id/bot/connectors
 func (h *BotHandler) MCPBotListConnectors(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -937,7 +937,7 @@ type mcpCreateConnectorRequest struct {
 	mcpManagementControl
 }
 
-// MCPBotCreateConnector POST /mcp/workspaces/:id/bot/connectors
+// MCPBotCreateConnector POST /mcp/sessions/:id/bot/connectors
 func (h *BotHandler) MCPBotCreateConnector(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -977,7 +977,7 @@ func (h *BotHandler) MCPBotCreateConnector(c *gin.Context) {
 	c.JSON(http.StatusCreated, toBotConnectorResponse(row))
 }
 
-// MCPBotGetConnector GET /mcp/workspaces/:id/bot/connectors/:connectorId
+// MCPBotGetConnector GET /mcp/sessions/:id/bot/connectors/:connectorId
 func (h *BotHandler) MCPBotGetConnector(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1016,7 +1016,7 @@ type mcpUpdateConnectorRequest struct {
 	mcpManagementControl
 }
 
-// MCPBotUpdateConnector PATCH /mcp/workspaces/:id/bot/connectors/:connectorId
+// MCPBotUpdateConnector PATCH /mcp/sessions/:id/bot/connectors/:connectorId
 func (h *BotHandler) MCPBotUpdateConnector(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1057,7 +1057,7 @@ func (h *BotHandler) MCPBotUpdateConnector(c *gin.Context) {
 	c.JSON(http.StatusOK, toBotConnectorResponse(row))
 }
 
-// MCPBotDeleteConnector DELETE /mcp/workspaces/:id/bot/connectors/:connectorId
+// MCPBotDeleteConnector DELETE /mcp/sessions/:id/bot/connectors/:connectorId
 func (h *BotHandler) MCPBotDeleteConnector(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1113,10 +1113,10 @@ func (h *BotHandler) mcpSetConnectorEnabled(c *gin.Context, enabled bool) {
 	c.JSON(http.StatusOK, toBotConnectorResponse(row))
 }
 
-// MCPBotEnableConnector POST /mcp/workspaces/:id/bot/connectors/:connectorId/enable
+// MCPBotEnableConnector POST /mcp/sessions/:id/bot/connectors/:connectorId/enable
 func (h *BotHandler) MCPBotEnableConnector(c *gin.Context) { h.mcpSetConnectorEnabled(c, true) }
 
-// MCPBotDisableConnector POST /mcp/workspaces/:id/bot/connectors/:connectorId/disable
+// MCPBotDisableConnector POST /mcp/sessions/:id/bot/connectors/:connectorId/disable
 func (h *BotHandler) MCPBotDisableConnector(c *gin.Context) { h.mcpSetConnectorEnabled(c, false) }
 
 // ---------------------------------------------------------------------------
@@ -1131,7 +1131,7 @@ func normalBotMemorySource(requested string, dec service.BotManagementActionDeci
 	return service.BotMemorySourceManual
 }
 
-// MCPBotListMemories GET /mcp/workspaces/:id/bot/memories
+// MCPBotListMemories GET /mcp/sessions/:id/bot/memories
 func (h *BotHandler) MCPBotListMemories(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1180,7 +1180,7 @@ func (h *BotHandler) MCPBotListMemories(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// MCPBotGetMemory GET /mcp/workspaces/:id/bot/memories/:memoryId
+// MCPBotGetMemory GET /mcp/sessions/:id/bot/memories/:memoryId
 func (h *BotHandler) MCPBotGetMemory(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1219,7 +1219,7 @@ type mcpUpdateMemoryRequest struct {
 	mcpManagementControl
 }
 
-// MCPBotUpdateMemory PATCH /mcp/workspaces/:id/bot/memories/:memoryId
+// MCPBotUpdateMemory PATCH /mcp/sessions/:id/bot/memories/:memoryId
 func (h *BotHandler) MCPBotUpdateMemory(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1259,7 +1259,7 @@ func (h *BotHandler) MCPBotUpdateMemory(c *gin.Context) {
 	c.JSON(http.StatusOK, toBotMemoryResponse(m))
 }
 
-// MCPBotDeleteMemory DELETE /mcp/workspaces/:id/bot/memories/:memoryId
+// MCPBotDeleteMemory DELETE /mcp/sessions/:id/bot/memories/:memoryId
 func (h *BotHandler) MCPBotDeleteMemory(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1287,7 +1287,7 @@ func (h *BotHandler) MCPBotDeleteMemory(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"deleted": true})
 }
 
-// MCPBotRestoreMemory POST /mcp/workspaces/:id/bot/memories/:memoryId/restore
+// MCPBotRestoreMemory POST /mcp/sessions/:id/bot/memories/:memoryId/restore
 func (h *BotHandler) MCPBotRestoreMemory(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1314,7 +1314,7 @@ func (h *BotHandler) MCPBotRestoreMemory(c *gin.Context) {
 	c.JSON(http.StatusOK, toBotMemoryResponse(m))
 }
 
-// MCPBotMemoryChain GET /mcp/workspaces/:id/bot/memories/:memoryId/chain
+// MCPBotMemoryChain GET /mcp/sessions/:id/bot/memories/:memoryId/chain
 func (h *BotHandler) MCPBotMemoryChain(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1352,7 +1352,7 @@ type mcpRetrieveMemoriesRequest struct {
 	mcpManagementControl
 }
 
-// MCPBotRetrieveMemories POST /mcp/workspaces/:id/bot/memory-retrieve
+// MCPBotRetrieveMemories POST /mcp/sessions/:id/bot/memory-retrieve
 func (h *BotHandler) MCPBotRetrieveMemories(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1396,7 +1396,7 @@ func (h *BotHandler) MCPBotRetrieveMemories(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// MCPBotExpireMemories POST /mcp/workspaces/:id/bot/memory-expire
+// MCPBotExpireMemories POST /mcp/sessions/:id/bot/memory-expire
 func (h *BotHandler) MCPBotExpireMemories(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1418,7 +1418,7 @@ func (h *BotHandler) MCPBotExpireMemories(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"expired": n})
 }
 
-// MCPBotRunMemoryUpkeep POST /mcp/workspaces/:id/bot/memory-upkeep/run
+// MCPBotRunMemoryUpkeep POST /mcp/sessions/:id/bot/memory-upkeep/run
 func (h *BotHandler) MCPBotRunMemoryUpkeep(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1440,7 +1440,7 @@ func (h *BotHandler) MCPBotRunMemoryUpkeep(c *gin.Context) {
 	c.JSON(http.StatusOK, toBotMemoryUpkeepResponse(res))
 }
 
-// MCPBotListMemoryVersions GET /mcp/workspaces/:id/bot/memory-versions
+// MCPBotListMemoryVersions GET /mcp/sessions/:id/bot/memory-versions
 func (h *BotHandler) MCPBotListMemoryVersions(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1466,7 +1466,7 @@ func (h *BotHandler) MCPBotListMemoryVersions(c *gin.Context) {
 	c.JSON(http.StatusOK, out)
 }
 
-// MCPBotGetMemoryVersion GET /mcp/workspaces/:id/bot/memory-versions/:versionId
+// MCPBotGetMemoryVersion GET /mcp/sessions/:id/bot/memory-versions/:versionId
 func (h *BotHandler) MCPBotGetMemoryVersion(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1493,7 +1493,7 @@ func (h *BotHandler) MCPBotGetMemoryVersion(c *gin.Context) {
 	c.JSON(http.StatusOK, toBotMemoryVersionResponse(v))
 }
 
-// MCPBotDiffMemoryVersion GET /mcp/workspaces/:id/bot/memory-versions/:versionId/diff
+// MCPBotDiffMemoryVersion GET /mcp/sessions/:id/bot/memory-versions/:versionId/diff
 func (h *BotHandler) MCPBotDiffMemoryVersion(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -1520,7 +1520,7 @@ func (h *BotHandler) MCPBotDiffMemoryVersion(c *gin.Context) {
 	c.JSON(http.StatusOK, diff)
 }
 
-// MCPBotUndoMemoryVersion POST /mcp/workspaces/:id/bot/memory-versions/:versionId/undo
+// MCPBotUndoMemoryVersion POST /mcp/sessions/:id/bot/memory-versions/:versionId/undo
 func (h *BotHandler) MCPBotUndoMemoryVersion(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {

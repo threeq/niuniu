@@ -57,8 +57,6 @@
     "remove": "Remove",
     "removeDone": "Deliverable \"{{name}}\" removed",
     "removeFailed": "Failed to remove deliverable",
-    "sendToKanban": "Send to kanban",
-    "sentToKanban": "\"{{name}}\" sent to the kanban",
     "emptySlide": "Slide {{n}} has no text",
     "gotoSlide": "Go to slide {{n}}",
     "prevSlide": "Previous slide",
@@ -85,10 +83,9 @@
   "sidebar": {
     "title": "Sessions",
     "newWorkspace": "New session",
-    "openKanban": "Open project kanban",
     "archivedList": "Archived list",
     "overview": "Overview",
-    "kanbanOverview": "Kanban overview",
+    "kanbanOverview": "Session overview",
     "archived": "Archived",
     "searchPlaceholder": "Search sessions or content…",
     "filterAll": "All",
@@ -124,7 +121,7 @@
       "undoStale": "Undo failed: session is no longer in the completed state",
       "error": "Failed to mark as done",
       "runningError": "Stop the agent first before marking a running session as done",
-      "partialSuccess": "Marked done, but issue sync failed"
+      "partialSuccess": "Marked done with warnings"
     },
     "scope": {
       "mine": "Mine",
@@ -143,8 +140,7 @@
       "lastMessageLabel": "Last conversation activity",
       "createdAtLabel": "Created at",
       "durationLabel": "Duration (last active − created)",
-      "epicMarker": "Epic",
-      "subIssueMarker": "Subtask"
+      "epicMarker": "Epic"
     },
     "tree": {
       "collapse": "Collapse sub-tasks",
@@ -171,12 +167,6 @@
       "popover": {
         "mine": "Sessions I created",
         "all": "All in organization"
-      }
-    },
-    "empty": {
-      "mine": {
-        "title": "No sessions yet",
-        "cta": "Go to session overview"
       }
     }
   },
@@ -340,36 +330,8 @@
     "newWorkspace": {
       "title": "New session",
       "description": "Pick a project and describe the task. Repositories, scenes, and CLI inherit the project defaults.",
-      "mode": {
-        "label": "Create from",
-        "standard": "Issue / repositories",
-        "fromDirectory": "From local directory",
-        "standardHint": "Create a dev session linking existing repositories and an issue.",
-        "fromDirectoryHint": "Pick a local folder to build from: a non-git folder is auto-initialized (with .gitignore and Git LFS); an existing repo is bound in place."
-      },
-      "fromDir": {
-        "pathLabel": "Local directory",
-        "pathHint": "Pick the local folder to build from. Drafts iterate in the session; click Deliver to write back to the original directory.",
-        "missingDir": "Please pick a local directory first",
-        "lfsMissing": "git-lfs not detected; large files are not LFS-tracked (the repo may bloat). Install git-lfs in system dependencies and retry.",
-        "identityMissing": "git user.name / user.email is not configured, so the repo could not be auto-initialized. Configure your git identity in settings and retry."
-      },
-      "repoSource": {
-        "existing": "Existing repo",
-        "directory": "Local directory",
-        "directoryHint": "Pick a local folder to add: a non-git folder is auto-initialized, an already-registered folder is reused.",
-        "adding": "Adding...",
-        "nameExists": "A repository with that name already exists. Rename the folder or use \"Existing repo\".",
-        "notGitRepo": "That directory is not a valid git repository.",
-        "addFailed": "Failed to add the repository. Please try again."
-      },
       "name": "Session name",
       "namePlaceholder": "Enter session name",
-      "linkIssue": "Link issue",
-      "selectIssue": "Select issue (optional)",
-      "searchIssue": "Search issue...",
-      "noAvailableIssue": "No available issues",
-      "issueHint": "Optional: only shows incomplete issues not linked to a session",
       "project": "Project",
       "selectProject": "Select a project",
       "noProject": "No projects available",
@@ -380,31 +342,14 @@
       "newProjectNameRequired": "Enter a name for the new project",
       "newProjectHint": "Submit to create the project and link the selected repositories automatically; the session inherits them.",
       "createProjectFailed": "Failed to create the project. Please try again.",
-      "nameAndNewIssue": "Session name / new issue title",
-      "nameRequiredForNewIssue": "Enter a name (it becomes the new issue's title)",
       "inheritTitle": "Inherited from the project",
       "inheritNoRepos": "This project binds no repositories - a plain-directory session will be created",
       "inheritRepos": "{{count}} repositories: {{names}}",
-      "noRepo": {
-        "label": "No repository (office / plain-directory task)",
-        "hint": "Create a plain directory with no git worktrees. Good for non-code tasks."
-      },
-      "addRepo": "Add repository",
-      "selectRepo": "Select repository...",
-      "allReposAdded": "All repositories added",
-      "selectedRepos": "Selected repositories ({{count}})",
-      "missingBranch": "Please select a branch for repository \"{{name}}\"",
       "partialSuccess": "Session created, but some repositories failed to create worktrees:\n\n{{lines}}",
       "createFailed": "Failed to create session",
       "submitting": "Creating...",
       "submit": "Create",
-      "claudeAccount": "Claude Account",
-      "claudeAccountDefault": "(Default account)",
-      "codexAccount": "Codex account",
-      "codexAccountDefault": "Use host global ~/.codex/",
-      "unassignedProject": "Unassigned",
       "loadingDefaults": "Loading default repositories...",
-      "loadDefaultsFailed": "Failed to load default repositories — please select manually",
       "cliType": {
         "label": "Agent CLI",
         "claude": "Claude Code",
@@ -659,17 +604,6 @@
       "delete": "Delete",
       "save": "Save",
       "cancel": "Cancel"
-    },
-    "issue": {
-      "noIssue": "No linked issue",
-      "loading": "Loading...",
-      "notFound": "Issue not found",
-      "confirmDelete": "Are you sure to delete this issue?",
-      "copyIdTitle": "Click to copy ID",
-      "copyTitleTitle": "Click to copy title",
-      "editTitleTitle": "Edit title",
-      "run": "Run",
-      "runTitle": "Compose this issue's title + description as markdown into the chat input"
     },
     "claudeSettings": {
       "trigger": "Claude",
@@ -1131,7 +1065,7 @@
   "autohost": {
     "fallbackCondition": {
       "title": "Completion criterion fallback (optional)",
-      "hint": "Only used when the issue bound to this session has no completion criterion. Prefer setting it on the issue so the criterion follows the task.",
+      "hint": "Only used when this session has no goal condition. Prefer setting it in the session Goal panel so the criterion follows the task.",
       "placeholder": "e.g. All unit tests pass",
       "charCount": "{{n}} / {{max}} chars"
     }
@@ -1258,8 +1192,6 @@
       "approved": "Approved"
     },
     "dispatch": "Send for regeneration",
-    "dispatched": "Routed to issue: {{title}}",
-    "dispatchPending": "The issue is blocked, so the request stays pending",
     "dispatchFailed": "Failed to send back",
     "note": {
       "title": "Note",

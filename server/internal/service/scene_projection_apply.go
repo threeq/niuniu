@@ -491,7 +491,7 @@ func (p *SceneProjector) Apply(ctx context.Context, wsID int64) (*ApplyResult, e
 }
 
 // InstallPlugins is the user-initiated counterpart to Apply's Plan step.
-// Called by the /api/workspaces/:id/scene/plugins/install handler when the
+// Called by the /api/sessions/:id/scene/plugins/install handler when the
 // user clicks "Install" in the SPA. Re-uses the same projection (Recompute)
 // to make sure we install the *current* plugin set, not a stale one. If
 // `sources` is non-empty, only plugins whose `source` matches are installed
@@ -814,7 +814,7 @@ func (p *SceneProjector) importAssets(ctx context.Context, ws store.Session, pro
 	}
 	// NOTE: quick_actions are intentionally NOT imported into the quick_actions
 	// table. Scene-provided quick actions are surfaced live (parsed from the
-	// projection) by GET /api/workspaces/:id/quick-actions as a separate group,
+	// projection) by GET /api/sessions/:id/quick-actions as a separate group,
 	// so persisting them here would duplicate them and blur the boundary with
 	// the user's own personal/org quick actions.
 	for _, hs := range proj.Assets.HarnessSpecs {

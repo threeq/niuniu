@@ -11,7 +11,7 @@ import (
 	"github.com/niuniu-dev/niuniu/internal/service"
 )
 
-// MCPBotGroupList GET /mcp/workspaces/:id/bot/groups
+// MCPBotGroupList GET /mcp/sessions/:id/bot/groups
 // Lists discussion groups the Bot behind the authenticated workspace belongs
 // to. Bot and Owner are derived from the MCP token workspace.
 func (h *BotGroupHandler) MCPBotGroupList(c *gin.Context) {
@@ -30,7 +30,7 @@ func (h *BotGroupHandler) MCPBotGroupList(c *gin.Context) {
 	c.JSON(http.StatusOK, groups)
 }
 
-// MCPBotGroupMembers GET /mcp/workspaces/:id/bot/groups/:groupId/members
+// MCPBotGroupMembers GET /mcp/sessions/:id/bot/groups/:groupId/members
 func (h *BotGroupHandler) MCPBotGroupMembers(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -75,7 +75,7 @@ func (r mcpBotGroupSendRequest) text() string {
 	return r.Content
 }
 
-// MCPBotGroupSend POST /mcp/workspaces/:id/bot/groups/:groupId/messages
+// MCPBotGroupSend POST /mcp/sessions/:id/bot/groups/:groupId/messages
 // Broadcast (no explicit target) persists history without waking any Bot;
 // explicit targets are persisted and delivered to the target Bot main
 // conversations.
@@ -123,7 +123,7 @@ func (r mcpBotGroupSendRequest) GroupIDOr(pathID int64) int64 {
 	return r.GroupID
 }
 
-// MCPBotGroupMessages GET /mcp/workspaces/:id/bot/groups/:groupId/messages
+// MCPBotGroupMessages GET /mcp/sessions/:id/bot/groups/:groupId/messages
 // Reads recent group history for a member Bot (limit / since_id / before_id).
 func (h *BotGroupHandler) MCPBotGroupMessages(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
@@ -174,7 +174,7 @@ type mcpBotGroupRetryRequest struct {
 	TargetBotID *int64 `json:"target_bot_id"`
 }
 
-// MCPBotGroupRetryDelivery POST /mcp/workspaces/:id/bot/groups/:groupId/messages/:messageId/retry
+// MCPBotGroupRetryDelivery POST /mcp/sessions/:id/bot/groups/:groupId/messages/:messageId/retry
 // Retries delivery of a persisted group message for a member Bot. Bot and
 // Owner are derived from the MCP workspace token.
 func (h *BotGroupHandler) MCPBotGroupRetryDelivery(c *gin.Context) {

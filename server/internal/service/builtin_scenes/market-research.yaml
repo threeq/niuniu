@@ -47,6 +47,3 @@ match:
     - signal: workspace.has_repo_count
       args: { max: 0 }
       weight: 25
-    - signal: kanban.label_term_frequency
-      args: { terms: ["调研", "research", "市场"] }
-      weight: 20

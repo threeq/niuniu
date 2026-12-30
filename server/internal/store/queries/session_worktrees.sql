@@ -40,12 +40,6 @@ SELECT * FROM session_worktrees WHERE session_id = ? AND repository_id = ?;
 -- name: GetSessionWorktree :one
 SELECT * FROM session_worktrees WHERE id = ?;
 
--- name: GetSessionByRepository :one
-SELECT w.id, w.project_id AS issue_id, w.path, w.status, w.agent_pid, w.agent_status, w.created_at, w.updated_at
-FROM session_worktrees wt
-JOIN sessions w ON w.id = wt.session_id
-WHERE wt.repository_id = ?;
-
 -- name: ListSessionSessionWorktreesByRepositoryWithSession :many
 SELECT wt.id, wt.session_id, wt.repository_id, wt.worktree_path, wt.branch, wt.base_branch, wt.created_at, w.path as workspace_path
 FROM session_worktrees wt

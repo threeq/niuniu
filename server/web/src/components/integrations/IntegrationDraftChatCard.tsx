@@ -84,7 +84,7 @@ export function IntegrationDraftChatCard({ draft, workspaceId }: Props) {
     try {
       const res = await integrationDraftApi.publish(view.id, {
         owner,
-        workspace_id: workspaceId ? Number(workspaceId) : undefined,
+        session_id: workspaceId ? Number(workspaceId) : undefined,
       });
       setBinding(res.binding);
       setFeedback(

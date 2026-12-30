@@ -455,7 +455,7 @@ function memoryParams(
   owner?: BotOwner,
 ) {
   const query: Record<string, string | number | boolean | undefined> = {};
-  if (params?.workspace_id !== undefined) query.session_id = params.workspace_id;
+  if (params?.session_id !== undefined) query.session_id = params.session_id;
   if (params?.project_id !== undefined) query.project_id = params.project_id;
   if (params?.run_id !== undefined) query.run_id = params.run_id;
   if (params?.q) query.q = params.q;
@@ -559,13 +559,13 @@ export const botMemoryApi = {
     }),
   resetSession: (
     botId: number | string,
-    input: { workspace_id?: number; targets: string[]; confirm: boolean },
+    input: { session_id?: number; targets: string[]; confirm: boolean },
     owner?: BotOwner,
   ) =>
     apiFetch<BotSessionResetResult>(`/bots/${botId}/memory/session/reset`, {
       method: 'POST',
       body: JSON.stringify({
-        session_id: input.workspace_id,
+        session_id: input.session_id,
         targets: input.targets,
         confirm: input.confirm,
       }),
@@ -578,13 +578,13 @@ export const botMemoryApi = {
     }),
   deleteAgentNative: (
     botId: number | string,
-    input: { workspace_id?: number; layer: 'user' | 'project'; id: string; confirm: boolean },
+    input: { session_id?: number; layer: 'user' | 'project'; id: string; confirm: boolean },
     owner?: BotOwner,
   ) =>
     apiFetch<DeleteBotAgentMemoryResult>(`/bots/${botId}/memory/agent-native/delete`, {
       method: 'POST',
       body: JSON.stringify({
-        session_id: input.workspace_id,
+        session_id: input.session_id,
         layer: input.layer,
         id: input.id,
         confirm: input.confirm,
@@ -598,12 +598,12 @@ export const botMemoryApi = {
     }),
   projectContext: (
     botId: number | string,
-    params?: { project_id?: number; workspace_id?: number },
+    params?: { project_id?: number; session_id?: number },
     owner?: BotOwner,
   ) => {
     const query: Record<string, string | number | boolean | undefined> = {};
     if (params?.project_id !== undefined) query.project_id = params.project_id;
-    if (params?.workspace_id !== undefined) query.session_id = params.workspace_id;
+    if (params?.session_id !== undefined) query.session_id = params.session_id;
     const key = getBotOwnerKey(botId, owner);
     if (key) query.owner = key;
     return api.get<BotProjectMemoryContext>(`/bots/${botId}/memory/project`, {

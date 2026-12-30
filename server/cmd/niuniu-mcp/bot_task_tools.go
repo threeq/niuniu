@@ -1,8 +1,8 @@
-// bot_task_tools.go registers the Bot task MCP tools available to workspaces
-// owned by a Bot. Creation is a formal server-side write (bot_tasks row +
-// provisioned task workspace), not an in-conversation todo: the server derives
-// the Bot and Owner from the authenticated workspace, applies the Bot project
-// resolution order, and records source=bot + audit.
+// bot_task_tools.go registers the Bot task MCP tools available to sessions
+// owned by a Bot. Creation is a formal server-side write (a sessions row with
+// kind=agent|terminal + provisioned session directory), not an in-conversation
+// todo: the server derives the Bot and Owner from the authenticated session,
+// applies the Bot project resolution order, and records source=bot + audit.
 package main
 
 import (
@@ -18,12 +18,12 @@ import (
 func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 	s.AddTool(
 		mcp.NewTool("bot_task_create",
-			mcp.WithDescription("Create a formal Bot task (persisted in Bot task storage and visible in the Bot task list / project side). "+
+			mcp.WithDescription("Create a formal Bot task session (kind=agent|terminal, persisted in sessions and visible in the Bot task list / project side). "+
 				"Use this whenever a user asks to create an Agent or Terminal task. "+
 				"Agent tasks must resolve a target project via the Bot project resolution order (explicit project_id, otherwise Bot default, otherwise the call returns PROJECT_CLARIFICATION_REQUIRED). "+
 				"Only use from the Bot main conversation. Never claim a task was created unless this tool returns a session id."),
 			mcp.WithString("title", mcp.Description("Task title"), mcp.Required()),
-			mcp.WithString("task_type", mcp.Description("Task type: agent (default) | terminal")),
+			mcp.WithString("task_type", mcp.Description("Task session kind: agent (default) | terminal (stored as sessions.kind)")),
 			mcp.WithNumber("project_id", mcp.Description("Explicit target project id; omit to use the Bot default project")),
 			mcp.WithString("project_name", mcp.Description("Explicit target project name (resolved among the Bot's associated projects, e.g. from bot_project_list)")),
 			mcp.WithString("description", mcp.Description("Task description / goal")),
@@ -31,8 +31,8 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			mcp.WithString("prompt_template_key", mcp.Description("Optional prompt_template asset key used to render the task instructions")),
 			mcp.WithObject("template_input", mcp.Description("Template variables available as {{input.<key>}} when rendering prompt_template_key")),
 			mcp.WithBoolean("sandbox", mcp.Description("Terminal tasks only: use the Bot isolated sandbox when no project resolves")),
-			mcp.WithString("goal", mcp.Description("Structured Task Contract goal (stored in metadata.task_contract and rendered into the task start prompt)")),
-			mcp.WithArray("context_refs", mcp.Description("Context references for the task: strings or objects pointing at parent conversation/messages/memories/files/issues")),
+			mcp.WithString("goal", mcp.Description("Goal / completion condition (stored in the session goal_condition and rendered into the task start prompt)")),
+			mcp.WithArray("context_refs", mcp.Description("Context references for the task: strings or objects pointing at parent conversation/messages/memories/files/projects/sessions")),
 			mcp.WithArray("constraints", mcp.Description("Constraints the task must respect (string array)")),
 			mcp.WithArray("acceptance", mcp.Description("Acceptance criteria for the task (string array)")),
 			mcp.WithArray("artifacts", mcp.Description("Expected artifacts/deliverables (string array)")),
@@ -118,7 +118,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 		mcp.NewTool("bot_task_list",
 			mcp.WithDescription("List this Bot's formal tasks (newest activity first) so the main conversation can report real session ids and statuses."),
 			mcp.WithString("task_type", mcp.Description("Filter by task type: agent | terminal")),
-			mcp.WithString("status", mcp.Description("Filter by status: queued | running | waiting_human | done | failed | cancelled | archived")),
+			mcp.WithString("status", mcp.Description("Filter by canonical session status: queued | running | needs_review | waiting_human | attention | blocked | done | failed | cancelled | archived")),
 			mcp.WithBoolean("include_archived", mcp.Description("Include archived tasks")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -147,7 +147,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 
 	s.AddTool(
 		mcp.NewTool("bot_task_start",
-			mcp.WithDescription("Start an Agent task: creates a BotRun, launches the task workspace agent with the task title/description/instructions, "+
+			mcp.WithDescription("Start an Agent task session: creates a session run, launches the task session agent with the task title/description/instructions, "+
 				"and moves the task + run to running. Use this after bot_task_create (or for any queued/failed/done/cancelled Agent task) so the task actually executes. "+
 				"Terminal tasks are manual-only and cannot be auto-started. Returns the updated task and run."),
 			mcp.WithNumber("session_id", mcp.Description("Session id (Bot task) to start"), mcp.Required()),
@@ -169,7 +169,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 	s.AddTool(
 		mcp.NewTool("bot_task_stop",
 			mcp.WithDescription("Stop the current execution of a Bot task owned by this Bot (only available from the Bot main conversation). "+
-				"Cancels active BotRuns as cancelled, stops the task workspace's running agent session, and moves the task to cancelled so late agent outcomes cannot overwrite it. "+
+				"Cancels active session runs as cancelled, stops the task session's running agent, and moves the task to cancelled so late agent outcomes cannot overwrite it. "+
 				"Idempotent: a queued task is marked cancelled; a task already done/failed/cancelled/archived with no active run is returned unchanged with stopped=false. "+
 				"Never stops the Bot main conversation or tasks owned by another Bot/Owner. "+
 				"Returns JSON: {task, stopped, cancelled_runs}."),
@@ -194,9 +194,9 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			mcp.WithDescription("Permanently delete a Bot task owned by this Bot (only available from the Bot main conversation). "+
 				"If the task is still running it is stopped first with the same flow as bot_task_stop (active run cancelled, agent session stopped). "+
 				"IRREVERSIBLE: ask the user to confirm before calling unless the user has already explicitly instructed you to delete this specific task. "+
-				"Deleting a task also removes its task-exclusive workspace to free disk space: git worktrees and branches, the workspace directory, and the workspace record. "+
-				"The Bot main conversation workspace and issue-linked shared project workspaces are preserved; manually linked/reused workspaces are detached but not deleted. "+
-				"If workspace cleanup fails, an error is returned and the task record is kept so deletion can be retried. "+
+				"Deleting a task also removes its task-exclusive session directory to free disk space: git worktrees and branches, the session directory, and the sessions row. "+
+				"The Bot main session and shared project sessions are preserved; manually linked/reused sessions (workspace_owned=0) are detached but not deleted. "+
+				"If session-directory cleanup fails, an error is returned and the session record is kept so deletion can be retried. "+
 				"Run history rows are kept with session_id set to null. "+
 				"Never deletes the Bot main conversation or tasks owned by another Bot/Owner. "+
 				"Returns JSON: {session_id, deleted}."),
@@ -218,7 +218,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 
 	s.AddTool(
 		mcp.NewTool("bot_task_get",
-			mcp.WithDescription("Get one formal Bot task by id, including its project, workspace, status and metadata."),
+			mcp.WithDescription("Get one formal Bot task session by id, including its project, path, status and metadata."),
 			mcp.WithNumber("session_id", mcp.Description("Session id (Bot task)"), mcp.Required()),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

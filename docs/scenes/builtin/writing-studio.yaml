@@ -56,6 +56,3 @@ match:
     - signal: workspace.has_repo_count
       args: { max: 0 }
       weight: 20
-    - signal: kanban.label_term_frequency
-      args: { terms: ["writing", "写作", "文案", "创作", "内容"] }
-      weight: 18

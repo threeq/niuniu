@@ -114,7 +114,7 @@ func (r postTaskMessageRequest) content() string {
 	return r.Message
 }
 
-// ListTaskMessages GET /api/bots/:id/tasks/:taskId/messages
+// ListTaskMessages GET /api/bots/:id/sessions/:sessionId/messages
 func (h *BotHandler) ListTaskMessages(c *gin.Context) {
 	owner, _, ok := h.resolveOwner(c, false)
 	if !ok {
@@ -140,7 +140,7 @@ func (h *BotHandler) ListTaskMessages(c *gin.Context) {
 	c.JSON(http.StatusOK, toBotTaskMessageResponses(msgs))
 }
 
-// PostTaskMessage POST /api/bots/:id/tasks/:taskId/messages
+// PostTaskMessage POST /api/bots/:id/sessions/:sessionId/messages
 func (h *BotHandler) PostTaskMessage(c *gin.Context) {
 	owner, _, ok := h.resolveOwner(c, true)
 	if !ok {
@@ -172,7 +172,7 @@ func (h *BotHandler) PostTaskMessage(c *gin.Context) {
 	c.JSON(http.StatusCreated, toBotTaskMessageResponse(msg))
 }
 
-// MCPBotTaskMessages GET /mcp/workspaces/:id/bot/tasks/:taskId/messages
+// MCPBotTaskMessages GET /mcp/sessions/:id/bot/tasks/:taskId/messages
 func (h *BotHandler) MCPBotTaskMessages(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -197,7 +197,7 @@ func (h *BotHandler) MCPBotTaskMessages(c *gin.Context) {
 	c.JSON(http.StatusOK, toBotTaskMessageResponses(msgs))
 }
 
-// MCPBotTaskSendMessage POST /mcp/workspaces/:id/bot/tasks/:taskId/messages
+// MCPBotTaskSendMessage POST /mcp/sessions/:id/bot/tasks/:taskId/messages
 // Main-conversation side only: appends an instruction or answer and delivers
 // it to the task workspace.
 func (h *BotHandler) MCPBotTaskSendMessage(c *gin.Context) {
@@ -246,7 +246,7 @@ type mcpTaskProgressRequest struct {
 	IdempotencyKey string          `json:"idempotency_key"`
 }
 
-// MCPBotTaskProgress POST /mcp/workspaces/:id/bot/task/progress
+// MCPBotTaskProgress POST /mcp/sessions/:id/bot/task/progress
 // Task-workspace side only: records progress and delivers it to the main
 // conversation workspace (never directly to IM).
 func (h *BotHandler) MCPBotTaskProgress(c *gin.Context) {
@@ -284,7 +284,7 @@ type mcpTaskQuestionRequest struct {
 	IdempotencyKey string          `json:"idempotency_key"`
 }
 
-// MCPBotTaskAskMain POST /mcp/workspaces/:id/bot/task/question
+// MCPBotTaskAskMain POST /mcp/sessions/:id/bot/task/question
 func (h *BotHandler) MCPBotTaskAskMain(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -327,7 +327,7 @@ type mcpTaskResultRequest struct {
 	IdempotencyKey string          `json:"idempotency_key"`
 }
 
-// MCPBotTaskReportResult POST /mcp/workspaces/:id/bot/task/result
+// MCPBotTaskReportResult POST /mcp/sessions/:id/bot/task/result
 func (h *BotHandler) MCPBotTaskReportResult(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {

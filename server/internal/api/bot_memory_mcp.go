@@ -190,7 +190,7 @@ type mcpBotMemorySearchResponse struct {
 	Memories []BotMemoryScoredResponse `json:"memories"`
 }
 
-// MCPBotMemorySearch GET /mcp/workspaces/:id/bot/memories
+// MCPBotMemorySearch GET /mcp/sessions/:id/bot/memories
 // Query params: q (alias query), scope (bot|project|user|run|all), scope_id,
 // kind, limit.
 func (h *BotHandler) MCPBotMemorySearch(c *gin.Context) {
@@ -329,7 +329,7 @@ type mcpBotMemoryWriteRequest struct {
 	SupersedesID  *int64     `json:"supersedes_id"`
 }
 
-// MCPBotMemoryWrite POST /mcp/workspaces/:id/bot/memories
+// MCPBotMemoryWrite POST /mcp/sessions/:id/bot/memories
 func (h *BotHandler) MCPBotMemoryWrite(c *gin.Context) {
 	mc, ok := h.resolveBotMemoryMCPContext(c)
 	if !ok {
@@ -394,7 +394,7 @@ type mcpBotMemoryUpdateRequest struct {
 	ClearExpiry   bool       `json:"clear_expiry"`
 }
 
-// MCPBotMemoryUpdate PATCH /mcp/workspaces/:id/bot/memories/:memoryId
+// MCPBotMemoryUpdate PATCH /mcp/sessions/:id/bot/memories/:memoryId
 func (h *BotHandler) MCPBotMemoryUpdate(c *gin.Context) {
 	mc, ok := h.resolveBotMemoryMCPContext(c)
 	if !ok {
@@ -446,7 +446,7 @@ type mcpBotMemorySupersedeRequest struct {
 	ExpiresAt     *time.Time `json:"expires_at"`
 }
 
-// MCPBotMemorySupersede POST /mcp/workspaces/:id/bot/memories/:memoryId/supersede
+// MCPBotMemorySupersede POST /mcp/sessions/:id/bot/memories/:memoryId/supersede
 func (h *BotHandler) MCPBotMemorySupersede(c *gin.Context) {
 	mc, ok := h.resolveBotMemoryMCPContext(c)
 	if !ok {
@@ -525,7 +525,7 @@ type mcpBotMemoryForgetRequest struct {
 	Reason string `json:"reason"`
 }
 
-// MCPBotMemoryForget POST /mcp/workspaces/:id/bot/memories/:memoryId/forget
+// MCPBotMemoryForget POST /mcp/sessions/:id/bot/memories/:memoryId/forget
 // Bot-initiated soft-delete/forget. Core memories are protected and user-scope
 // memories still require explicit Owner confirmation (the Bot cannot confirm
 // on the Owner's behalf).
@@ -572,7 +572,7 @@ type mcpBotMemoryListResponse struct {
 	Memories []BotMemoryResponse `json:"memories"`
 }
 
-// MCPBotMemoryList GET /mcp/workspaces/:id/bot/memories/list
+// MCPBotMemoryList GET /mcp/sessions/:id/bot/memories/list
 // Lists this Bot's memories including inactive/deleted/superseded rows for
 // management. Query params: scope (all|bot|project|user|run), scope_id, q,
 // kind, include_inactive, include_deleted, include_superseded, limit.
@@ -674,7 +674,7 @@ func (h *BotHandler) MCPBotMemoryList(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// MCPBotMemoryRestore POST /mcp/workspaces/:id/bot/memories/:memoryId/restore
+// MCPBotMemoryRestore POST /mcp/sessions/:id/bot/memories/:memoryId/restore
 // Restores a soft-deleted Bot memory. Restoring is non-destructive and does
 // not require owner confirmation; ownership and Bot isolation are enforced.
 func (h *BotHandler) MCPBotMemoryRestore(c *gin.Context) {

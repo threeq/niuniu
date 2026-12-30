@@ -1,6 +1,6 @@
 // bot_connector_tools.go exposes Bot connector management and policy-gated
 // connector calls to the main conversation. Bot/Owner are derived from the MCP
-// workspace token; management actions pass the server-side management policy
+// session token; management actions pass the server-side management policy
 // gate and calls pass the connector policy engine.
 package main
 

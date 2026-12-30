@@ -296,8 +296,8 @@ func (h *HarnessHandler) TestSpec(c *gin.Context) {
 }
 
 // PreCommitCheckRequest carries the agent's pre-commit context. Reused by
-// the HTTP-side handler (/api/workspaces/:id/harness/pre-commit-check) and
-// the MCP-side handler (/mcp/workspaces/:id/harness/pre-commit-check) that
+// the HTTP-side handler (/api/sessions/:id/harness/pre-commit-check) and
+// the MCP-side handler (/mcp/sessions/:id/harness/pre-commit-check) that
 // the niuniu-mcp `harness_pre_commit_check` tool wraps.
 type PreCommitCheckRequest struct {
 	CommitMessage string `json:"commit_message"`
@@ -316,7 +316,7 @@ type PreCommitCheckResponse struct {
 	Results []harness.CheckResult `json:"results"`
 }
 
-// POST /api/workspaces/:id/harness/pre-commit-check (also /mcp/...)
+// POST /api/sessions/:id/harness/pre-commit-check (also /mcp/...)
 //
 // Runs every spec with trigger_on='pre_commit' visible to the caller's
 // project against the supplied commit context, persists each result into
@@ -440,7 +440,7 @@ func (h *HarnessHandler) PreCommitCheck(c *gin.Context) {
 	})
 }
 
-// POST /api/workspaces/:id/harness/gate-check
+// POST /api/sessions/:id/harness/gate-check
 // Actually executes the workspace's phase_exit specs and returns the verdict.
 // It previously only replayed rows from harness_checks, so an agent calling
 // `gate_run` before anything had executed got `{checks: [], blocking: false}` —
@@ -481,7 +481,7 @@ func (h *HarnessHandler) RunGateCheck(c *gin.Context) {
 	c.JSON(http.StatusOK, map[string]any{"checks": toHarnessCheckResponses(checks), "blocking": hasBlocking})
 }
 
-// GET /api/workspaces/:id/harness/checks
+// GET /api/sessions/:id/harness/checks
 func (h *HarnessHandler) ListChecks(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {

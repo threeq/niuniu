@@ -31,7 +31,7 @@ export interface ConnectionStartResult {
   owner_type: string;
   owner_id: number;
   project_id: number;
-  workspace_id?: number;
+  session_id?: number;
   operations: ConnectionOperation[];
   needs_admin?: boolean;
   detail?: string;

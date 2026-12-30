@@ -18,7 +18,7 @@ assets:
   quick_actions:
     - slug: list-data-sources
       label: 盘点可用数据源
-      prompt: "调用 list_data_sources 列出当前工作空间可访问的数据源，逐条说明：name、kind（mysql/postgres/clickhouse/trino/mongo/redis/elasticsearch 等）、读写模式与 scope_config（可触达的库/表/集合/索引）。据此告诉我各源适合回答哪类问题，再等我指定要查什么。"
+      prompt: "调用 list_data_sources 列出当前会话可访问的数据源，逐条说明：name、kind（mysql/postgres/clickhouse/trino/mongo/redis/elasticsearch 等）、读写模式与 scope_config（可触达的库/表/集合/索引）。据此告诉我各源适合回答哪类问题，再等我指定要查什么。"
     - slug: query-data-source
       label: 查数据源
       prompt: "用 run_data_query 查询数据源：先 list_data_sources 确认目标源的 kind 与 scope；SQL/Trino 源传单条只读 statement（SELECT/SHOW/EXPLAIN/WITH…SELECT，方言随 kind，Trino 表用 catalog.schema.table），redis/mongo/elasticsearch 源改传对应 operation。一次一条语句、加合理 LIMIT、绝不写改数据。返回后用 Markdown 表格呈现，并对关键结论给出 niuniu-data 图表块。"
@@ -28,11 +28,11 @@ assets:
         端到端生成一份数据周报（.xlsx），全程不要编造数字：
         1) list_data_sources 选定数据源，与我确认本周口径（时间范围、关键指标、维度）；
         2) run_data_query 取「本周 / 上周 / 同比」关键指标——只读 SELECT，带显式日期过滤与 LIMIT，必要时分多条查询；
-        3) 用 xlsx 技能生成 .xlsx：含「概览 / 明细 / 环比」工作表，设置表头、数字/百分比格式、环比与同比公式、必要的条件格式或迷你图，落到当前工作空间目录，文件名语义化；
+        3) 用 xlsx 技能生成 .xlsx：含「概览 / 明细 / 环比」工作表，设置表头、数字/百分比格式、环比与同比公式、必要的条件格式或迷你图，落到当前会话目录，文件名语义化；
         4) 同时把核心趋势用 niuniu-data 围栏块直接渲染在回复里（关键图建议 pin 到数据看板）；
         5) 用 read_document（meta_only 看 sheet 数、再抽查正文）自检：sheet 数、关键单元格数值与公式结果正确、文件能正常打开，然后才算交付。
     - slug: render-chart
-      label: 在工作空间出图
+      label: 在会话出图
       prompt: "把刚才的数据用图表直接渲染在聊天里：输出一个语言标记为 niuniu-data 的围栏代码块。优先用 ECharts 直出模式 {\"title\":\"...\",\"chart\":{\"type\":\"echarts\",\"option\":{ ...完整 ECharts option... }}}（纯 JSON、声明式、无函数）。若数据来自数据源（run_data_query），务必在块里带上 source（SQL 源加 statement、NoSQL 源如 ES/Mongo/Redis 加 operation——即你刚传给工具的那个 operation 对象），这样图表才会出现「Pin 实时数据」、可 pin 成实时数据面板；直出 ECharts 模式同样要带 source。选最能表达该数据的图型（趋势用折线、对比用柱状、占比用饼图、相关用散点）。"
     - slug: pin-to-dashboard
       label: 图表 pin 到数据看板
@@ -69,7 +69,7 @@ prompts:
          异常点、缺失与口径问题都要点明，数据缺失就标注并向用户索取，不编造数字。
       4. **出产物**：
          - 表/报表：用投射进来的 `xlsx`（Excel）或 `docx`（Word）技能生成文件，
-           **落到当前工作空间目录**，设置表头/数字格式/公式，文件名语义化。
+           **落到当前会话目录**，设置表头/数字格式/公式，文件名语义化。
          - 图表：用 `niuniu-data` 围栏块直接渲染在回复里（见「图表渲染」段）。
          - 看板：值得长期跟踪的图用 `pin_query` pin 到数据看板。**支持实时数据**：
            传 source + 只读 statement + 数据驱动 chart_spec → 建成**实时数据面板**，看板
@@ -94,7 +94,7 @@ prompts:
       产出物：一份 EDA 报告，包含上述每一步的结论、可视化截图、待澄清问题列表。结论用「我们看到 X，因此推断 Y」的句式，区分观察与推断。
 
   - id: chart-rendering
-    title: 在工作空间直接渲染图表（ECharts）
+    title: 在会话直接渲染图表（ECharts）
     body: |
       你可以把图表**直接渲染在聊天消息里**，无需用户额外操作——只要输出一个语言标记为
       `niuniu-data`（别名 `chart`）的围栏代码块，块体是 JSON。前端会自动用 ECharts 渲染。
@@ -158,14 +158,14 @@ prompts:
       送进飞书时，通过命令行工具 `lark`（lark-cli）操作，用 Bash 调用即可。
 
       - **鉴权自管、按 owner 隔离**：token 由 lark CLI 自己管理并存放在按 owner 隔离的
-        配置目录里，**场景与工作空间都不保存任何密钥**。首次使用先 `lark whoami` 探测，
+        配置目录里，**场景与会话都不保存任何密钥**。首次使用先 `lark whoami` 探测，
         未登录就提示用户 `lark login`（OAuth），登录态由 CLI 持久化。
       - **常见动作**：
         - 上传/更新云文档或在线表格：`lark drive upload <本地文件> ...`（把刚生成的
           .xlsx 周报、.docx 报告同步到飞书云空间）；
         - 发送消息/图片到群或个人：`lark im send ...`（把关键图表或结论推送出去）。
       - **纪律**：只在用户明确要求推送时才执行；推送前确认目标（云空间目录 / 群 / 接收人）；
-        推送后回报可访问链接。`lark` 不可用时如实说明并退化为仅在工作空间产出文件，不要
+        推送后回报可访问链接。`lark` 不可用时如实说明并退化为仅在会话产出文件，不要
         伪造推送成功。
 
 required_credentials: []
@@ -180,6 +180,3 @@ match:
     - signal: workspace.has_repo_language
       args: { language: python }
       weight: 20
-    - signal: kanban.label_term_frequency
-      args: { terms: ["data", "analysis", "数据", "数据源", "报表", "周报", "看板", "sql", "excel", "dashboard"] }
-      weight: 15

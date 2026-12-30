@@ -24,14 +24,17 @@ Everything runs on your machine and persists to a local database. No data leaves
 ---
 
 Niuniu started as a way to drive many parallel Claude Code sessions and grew into a
-general **AI work platform**. You create **projects** (kanban boards of issues),
-attach **repositories**, then spin up **workspaces** — isolated directories each
-holding one git worktree per attached repo — and run an agent inside each workspace
-to get work done. Seven agent engines are supported, including **niuniu-agent**, our
-own zero-dependency Go agent bundled with the desktop app.
+general **AI work platform**. You create **projects**, attach **repositories**,
+then create **sessions** — isolated directories each holding one git worktree per
+attached repo (or a no-repo session directory for non-code work) — and run an agent inside
+each session to get work done. Sessions are the single work unit for both project
+work and Bot tasks (`kind = main / agent / terminal`), with an optional goal
+condition, run history, events and DAG dependencies. Seven agent engines are
+supported, including **niuniu-agent**, our own zero-dependency Go agent bundled
+with the desktop app.
 
-A workspace is not limited to code. Through **scenes** — one-click, declarative work
-modes — the same workspace becomes an office studio (Word/Excel/PPT), a data cockpit
+A session is not limited to code. Through **scenes** — one-click, declarative work
+modes — the same session becomes an office studio (Word/Excel/PPT), a data cockpit
 (query databases, pin live dashboards), a design/diagram bench, a writing/research
 desk, or a support console.
 
@@ -42,28 +45,28 @@ desk, or a support console.
 
 ## Screenshots
 
-| Project kanban | Workspace & agent |
+| Session & agent | Session overview |
 |:---:|:---:|
-| ![Kanban board](docs/images/board.png) | ![Workspace with agent chat](docs/images/workspace.png) |
-| **Kanban per project** — issues flow through columns (todo → implement → review → human review → done); each issue can spawn its own agent workspace. | **Workspace** — an isolated worktree plus a chat with the agent: tool timeline, plans, checklists, token usage, and change review. |
+| ![Session with agent chat](docs/images/workspace.png) | ![Session overview](docs/images/overview.png) |
+| **Session** — an isolated worktree plus a chat with the agent: tool timeline, plans, goal condition, token usage, and change review. | **Session overview** — activity, stuck detection, and token / cost analytics across all sessions. |
 
-| Workspace overview | Scene catalog |
-|:---:|:---:|
-| ![Workspace overview](docs/images/overview.png) | ![Scene catalog](docs/images/scenes.png) |
-| **Mission control** — activity, stuck detection, and token / cost analytics across all workspaces. | **Scene catalog** — 27 built-in work modes for dev, office, data, content, marketing, knowledge and ops. |
+| Scene catalog |
+|:---:|
+| ![Scene catalog](docs/images/scenes.png) |
+| **Scene catalog** — 27 built-in work modes for dev, office, data, content, marketing, knowledge and ops. |
 
 ## Key features
 
-- **Parallel workspaces with git worktree isolation** — every workspace is a self-contained directory with one worktree per attached repo; the IDE view ships terminal, file tree, git panel, diff viewer, artifacts and AI chat. Parallel work never collides.
-- **Project & kanban management** — issues, columns, checklists, comments, labels; **epics** with a unified epic branch and merge-to-main flow; execution plans and **autohost**, an unattended watchdog that keeps an agent working until the issue's goal condition is met.
+- **Parallel sessions with git worktree isolation** — every session is a self-contained directory with one worktree per attached repo; the IDE view ships terminal, file tree, git panel, diff viewer, artifacts and AI chat. Parallel work never collides.
+- **Projects, Bots & unified sessions** — sessions belong to a project and/or a Bot (`main` / `agent` / `terminal`); Bot tasks support parent/child sessions, DAG dependencies, run history, and **autohost**, an unattended watchdog that keeps an agent working until the session's goal condition is met.
 - **Seven agent engines** — built-in **niuniu-agent** (zero-dependency Go, ACP protocol, streaming thinking, MCP client, skills, subagents, native memory, auto-compact, self-evolution experiments), plus **Claude Code**, **Codex**, **Qwen Code**, **Cursor**, **Goose** and **omp**.
-- **Any model, per workspace** — point an engine at any Anthropic- or OpenAI-compatible endpoint (GLM, DeepSeek, Kimi, MiniMax, Ollama, self-hosted gateways) through workspace-scoped environment providers; model and thinking level are selectable per workspace.
-- **Scenes** — 27 built-in work modes that project curated MCP servers, plugins, skills, env presets and conventions into a workspace: dev (Go / TS+React / generic), office (docs, mail, writing, posters, diagrams, media studio), data analysis, knowledge bases (legal / medical / e-commerce / custom), marketing & GEO, bastion ops, customer support, file batching.
+- **Any model, per session** — point an engine at any Anthropic- or OpenAI-compatible endpoint (GLM, DeepSeek, Kimi, MiniMax, Ollama, self-hosted gateways) through session-scoped environment providers; model and thinking level are selectable per session.
+- **Scenes** — 27 built-in work modes that project curated MCP servers, plugins, skills, env presets and conventions into a session: dev (Go / TS+React / generic), office (docs, mail, writing, posters, diagrams, media studio), data analysis, knowledge bases (legal / medical / e-commerce / custom), marketing & GEO, bastion ops, customer support, file batching.
 - **Office & content generation** — Word / Excel / PPT / PDF / Markdown from a brief, diagrams (draw.io / Excalidraw / architecture), posters and landing pages, plus a short-video pipeline (material grading, quotes, quality gates) backed by an optional video-gen MCP (TTS / image / video / compose).
 - **Data intelligence** — connect SQL (MySQL/PostgreSQL/ClickHouse/…), Redis, MongoDB, Elasticsearch and HTTP sources under a strict scope + read/write permission model; run agent-authored queries, render charts, and pin live re-runnable dashboards.
 - **Knowledge & memory** — ingest local docs (PDF/Office/text) into searchable knowledge bases; versioned project memory (patterns, gotchas, decisions) distilled from sessions; the built-in agent keeps its own layered memory per project.
-- **Scheduled tasks & proactive workflows** — cron-scheduled managed workspaces, IM bot channels (Lark / DingTalk / WeCom / WeChat / Telegram), an attention inbox, and an info-radar scene for filtered digests.
-- **Cost & token analytics** — per-workspace usage accounting (input / output / cache read / cache write), a token consumption chart, and stuck-workspace detection.
+- **Scheduled tasks & proactive workflows** — cron-scheduled sessions, IM bot channels (Lark / DingTalk / WeCom / WeChat / Telegram), Bot automations/workflows, an attention inbox, and an info-radar scene for filtered digests.
+- **Cost & token analytics** — per-session usage accounting (input / output / cache read / cache write), a token consumption chart, and stuck-session detection.
 - **Native clients** — Tauri v2 desktop app (Windows / macOS / Linux, bundling the server and the niuniu-agent sidecar), React Native mobile app (Expo Router), and a browser UI.
 
 ## Architecture
@@ -122,7 +125,7 @@ the GitHub Releases page; hosted editions and docs live at [niu6ai.com](https://
 ### Runtime extras (optional, feature-gated)
 
 - **Tesseract OCR** — enables text extraction in `read_image` (otherwise falls back to model vision)
-- **Claude Code / Codex / Qwen Code / Cursor / Goose / omp CLI** — external agent engines driven inside workspaces (the built-in niuniu engine needs none of them)
+- **Claude Code / Codex / Qwen Code / Cursor / Goose / omp CLI** — external agent engines driven inside sessions (the built-in niuniu engine needs none of them)
 
 ## Configuration
 

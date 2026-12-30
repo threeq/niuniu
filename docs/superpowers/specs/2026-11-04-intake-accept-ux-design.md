@@ -1,5 +1,11 @@
 # 待校准队列：采纳落点与跨项目 UX
 
+> **SUPERSEDED（已下线）** — 本文描述的 Intake 接活 UX 设计 已在 Session 统一模型（Phase 1–5）中整体删除：
+> Issue / 看板 / 列 / Intake / 外部 Issue 同步 / Completion Profiles 域及对应表、API、MCP 工具均不再存在。
+> 本文仅作历史归档，**不可作为当前操作依据**；当前模型见
+> [`docs/architecture/session-model-unification.md`](../../../architecture/session-model-unification.md)。
+
+
 ## 背景
 
 Epic #755 交付了待校准队列（`/intake`），但实际使用中暴露四个问题：

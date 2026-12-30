@@ -2,7 +2,7 @@ package main
 
 // MCP tools for the read-accel document fast path (issue #281).
 //
-// One tool, always registered (no project/workspace context needed):
+// One tool, always registered (no project/session context needed):
 //   - read_document: extract text from a PDF/docx/xlsx/pptx, with optional
 //     page range, keyword search, and a byte cap so a huge file never floods
 //     the context window. With meta_only=true it returns just the cheap

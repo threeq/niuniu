@@ -8,7 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// MCPBotOverview GET /mcp/workspaces/:id/bot/overview
+// MCPBotOverview GET /mcp/sessions/:id/bot/overview
 // One-call snapshot of the Bot: profile, linked project progress, tasks, runs,
 // automations and safety state. Exists to avoid dozens of per-resource MCP
 // calls from the main conversation.
@@ -33,7 +33,7 @@ func (h *BotHandler) MCPBotOverview(c *gin.Context) {
 	c.JSON(http.StatusOK, overview)
 }
 
-// MCPBotProjectProgress GET /mcp/workspaces/:id/bot/project-progress
+// MCPBotProjectProgress GET /mcp/sessions/:id/bot/project-progress
 // Detailed progress for one linked project (columns/counts/open + recent and
 // active issues). Accepts project_id or project_name, plus optional limits.
 func (h *BotHandler) MCPBotProjectProgress(c *gin.Context) {

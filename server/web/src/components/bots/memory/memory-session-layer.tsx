@@ -84,7 +84,7 @@ export function BotMemorySessionLayer({
     }
     try {
       await resetSession.mutateAsync({
-        workspace_id: workspaceId,
+        session_id: workspaceId,
         targets: selected,
         confirm: true,
       });
@@ -131,7 +131,7 @@ export function BotMemorySessionLayer({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-col gap-0.5 text-[11px] text-muted-foreground">
           <span>
-            {t('memoryCenter.workspace')}: {data.workspace_name || `#${data.workspace_id}`}
+            {t('memoryCenter.workspace')}: {data.workspace_name || `#${data.session_id}`}
           </span>
           {data.updated_at && (
             <span>{t('memoryCenter.sessionUpdatedAt', { time: formatMemoryTime(data.updated_at) })}</span>
@@ -143,7 +143,7 @@ export function BotMemorySessionLayer({
           variant="outline"
           className="h-7 gap-1 px-2 text-xs"
           onClick={() => setResetOpen(true)}
-          disabled={!data.workspace_id}
+          disabled={!data.session_id}
         >
           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           {t('memoryCenter.sessionReset')}

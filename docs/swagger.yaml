@@ -175,40 +175,6 @@ definitions:
       path:
         type: string
     type: object
-  github_com_niuniu-dev_niuniu_internal_intake.RuleConditions:
-    properties:
-      actors:
-        items:
-          type: string
-        type: array
-      keywords:
-        items:
-          type: string
-        type: array
-    type: object
-  github_com_niuniu-dev_niuniu_internal_integration.ExternalComment:
-    properties:
-      author:
-        type: string
-      body:
-        type: string
-      created_at:
-        description: as-provided by source (RFC3339 for GitHub, "YYYY-MM-DD HH:MM:SS"
-          for TAPD)
-        type: string
-      id:
-        type: string
-      url:
-        description: direct link to the comment in the external UI
-        type: string
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.AcceptDecisionInput:
-    properties:
-      brief:
-        $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.DecisionBriefDraft'
-      target_issue_id:
-        type: integer
-    type: object
   github_com_niuniu-dev_niuniu_internal_service.BatchDeleteResult:
     properties:
       accepted:
@@ -281,80 +247,6 @@ definitions:
       line:
         type: string
     type: object
-  github_com_niuniu-dev_niuniu_internal_service.CompletionProfileDTO:
-    properties:
-      autohost_enabled:
-        type: boolean
-      created_at:
-        type: string
-      id:
-        type: integer
-      issue_count:
-        description: |-
-          IssueCount is how many issues currently select this profile. The UI shows
-          it and refuses deletion while non-zero (design §6.7.4); the server still
-          enforces the same guard in DeleteProfile.
-        type: integer
-      max_rounds:
-        type: integer
-      name:
-        type: string
-      project_id:
-        type: integer
-      require_review:
-        type: boolean
-      stop_on_decision:
-        type: boolean
-      token_budget:
-        type: integer
-      updated_at:
-        type: string
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.CompletionProfileInput:
-    properties:
-      autohost_enabled:
-        type: boolean
-      max_rounds:
-        type: integer
-      name:
-        type: string
-      require_review:
-        type: boolean
-      stop_on_decision:
-        type: boolean
-      token_budget:
-        type: integer
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.CompletionSettingsInput:
-    properties:
-      autohost_enabled:
-        type: boolean
-      max_rounds:
-        type: integer
-      require_review:
-        type: boolean
-      stop_on_decision:
-        type: boolean
-      token_budget:
-        type: integer
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.CompletionSettingsView:
-    properties:
-      autohost_enabled:
-        type: boolean
-      max_rounds:
-        type: integer
-      project_id:
-        type: integer
-      require_review:
-        type: boolean
-      stop_on_decision:
-        type: boolean
-      token_budget:
-        type: integer
-      updated_at:
-        type: string
-    type: object
   github_com_niuniu-dev_niuniu_internal_service.CreatorBrief:
     properties:
       display_name:
@@ -364,32 +256,6 @@ definitions:
       username:
         type: string
     type: object
-  github_com_niuniu-dev_niuniu_internal_service.DecisionBriefDraft:
-    properties:
-      Acceptance:
-        items:
-          type: string
-        type: array
-      Goal:
-        type: string
-      ScopeIn:
-        items:
-          type: string
-        type: array
-      ScopeOut:
-        items:
-          type: string
-        type: array
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.DeliverySpec:
-    properties:
-      reply_mode:
-        type: string
-      source_kind:
-        type: string
-      thread_ext_id:
-        type: string
-    type: object
   github_com_niuniu-dev_niuniu_internal_service.GitIdentity:
     properties:
       configured:
@@ -397,381 +263,6 @@ definitions:
       email:
         type: string
       name:
-        type: string
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.IgnoreDecisionInput:
-    properties:
-      reason:
-        type: string
-      reason_code:
-        type: string
-      reason_text:
-        type: string
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.IntakeCalibrationRecord:
-    properties:
-      actor_ext_id:
-        type: string
-      actor_name:
-        type: string
-      created_at:
-        type: string
-      id:
-        type: integer
-      outcome:
-        description: accepted | ignored
-        type: string
-      reason_code:
-        type: string
-      reason_text:
-        type: string
-      source_kind:
-        type: string
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.IntakeCalibrationSourceStats:
-    properties:
-      acceptance_rate:
-        type: number
-      accepted:
-        type: integer
-      calibrated:
-        type: integer
-      ignored:
-        type: integer
-      pending:
-        type: integer
-      source_kind:
-        type: string
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.IntakeCalibrationStats:
-    properties:
-      acceptance_rate:
-        type: number
-      accepted:
-        type: integer
-      calibrated:
-        type: integer
-      ignored:
-        type: integer
-      min_acceptance_rate:
-        type: number
-      min_calibrated:
-        type: integer
-      pending:
-        type: integer
-      project_id:
-        type: integer
-      ready:
-        type: boolean
-      recent:
-        items:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeCalibrationRecord'
-        type: array
-      sources:
-        items:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeCalibrationSourceStats'
-        type: array
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.IntakeDailyCount:
-    properties:
-      count:
-        type: integer
-      day:
-        description: YYYY-MM-DD, local time
-        type: string
-      source_kind:
-        type: string
-      thread_ext_id:
-        type: string
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.IntakeDecisionDTO:
-    properties:
-      actor_ext_id:
-        type: string
-      actor_name:
-        type: string
-      consumed:
-        description: |-
-          Consumed marks a suggestion that a later automatic execution already
-          absorbed; it is never processed again.
-        type: boolean
-      created_at:
-        type: string
-      decision:
-        type: string
-      delivery_error:
-        type: string
-      delivery_failed:
-        description: |-
-          DeliveryFailed reports that the task/workspace was created and recorded,
-          but handing the message to its agent failed. The entry still counts as
-          accepted — the UI warns so the user can open the task manually.
-        type: boolean
-      event_id:
-        type: integer
-      event_kind:
-        type: string
-      executed:
-        type: boolean
-      id:
-        type: integer
-      issue_id:
-        type: integer
-      matched_rule_ids:
-        items:
-          type: integer
-        type: array
-      mode_at_decision:
-        type: string
-      payload:
-        items:
-          type: integer
-        type: array
-      policy_version:
-        type: integer
-      project_id:
-        type: integer
-      reason_code:
-        type: string
-      reason_text:
-        type: string
-      source_kind:
-        type: string
-      status:
-        description: |-
-          Status is the queue-facing state derived from decision+executed:
-          pending | accepted | ignored. Deriving it keeps the schema unchanged.
-        type: string
-      strength:
-        type: string
-      thread_ext_id:
-        type: string
-      workspace_id:
-        type: integer
-      would_do:
-        items:
-          type: integer
-        type: array
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.IntakePolicyVersionDTO:
-    properties:
-      created_at:
-        type: string
-      id:
-        type: integer
-      project_id:
-        type: integer
-      snapshot:
-        items:
-          type: integer
-        type: array
-      source_kind:
-        type: string
-      version:
-        type: integer
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.IntakeRuleDTO:
-    properties:
-      conditions:
-        $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_intake.RuleConditions'
-      created_at:
-        type: string
-      enabled:
-        type: boolean
-      id:
-        type: integer
-      instruction:
-        type: string
-      name:
-        type: string
-      priority:
-        type: integer
-      project_id:
-        type: integer
-      source_kind:
-        type: string
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.IntakeSettingDTO:
-    properties:
-      allow_list:
-        items:
-          type: string
-        type: array
-      bot_list:
-        items:
-          type: string
-        type: array
-      daily_cap:
-        type: integer
-      enabled:
-        description: |-
-          Enabled is the project-wide switch for this source. IM chats still carry
-          their own mode; a disabled source is off for every one of them.
-        type: boolean
-      mode:
-        type: string
-      source_kind:
-        type: string
-      updated_at:
-        type: string
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.IntakeSettingInput:
-    properties:
-      allow_list:
-        items:
-          type: string
-        type: array
-      bot_list:
-        items:
-          type: string
-        type: array
-      daily_cap:
-        type: integer
-      enabled:
-        description: |-
-          Enabled is optional: nil preserves the stored value (default true for a
-          source that has never been configured), so callers that only touch mode
-          do not silently re-enable a source the user turned off.
-        type: boolean
-      mode:
-        type: string
-      source_kind:
-        type: string
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.IntakeSettingsView:
-    properties:
-      paused:
-        description: |-
-          Paused is the project-level stop switch: while true the pipeline forces
-          every source to mode off, so inferred/observe work stops immediately
-          while explicit requests keep working.
-        type: boolean
-      project_id:
-        type: integer
-      settings:
-        items:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeSettingDTO'
-        type: array
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.IssueBriefView:
-    properties:
-      brief:
-        $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.TaskBriefView'
-      goal_condition:
-        type: string
-      issue_id:
-        type: integer
-      provenance_event:
-        $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.ProvenanceEventView'
-      versions:
-        items:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.TaskBriefView'
-        type: array
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.MissionControlCompletion:
-    properties:
-      metrics:
-        items:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.MissionControlMetric'
-        type: array
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.MissionControlIntake:
-    properties:
-      metrics:
-        items:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.MissionControlMetric'
-        type: array
-      paused:
-        type: boolean
-      per_chat:
-        items:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeDailyCount'
-        type: array
-      per_source:
-        items:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeDailyCount'
-        type: array
-      project_count:
-        type: integer
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.MissionControlMetric:
-    properties:
-      denom:
-        type: integer
-      drill:
-        description: intake | intake_source | workspaces | tokens
-        type: string
-      key:
-        type: string
-      num:
-        description: |-
-          Num/Denom carry the sample the value was computed from (e.g. 3 of 12) so
-          the tile can show a muted ratio without the server sending prose.
-        type: integer
-      status:
-        description: ok | warning | no_data
-        type: string
-      unit:
-        description: count | percent | minutes | rounds | tokens | usd
-        type: string
-      value:
-        type: number
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.MissionControlView:
-    properties:
-      completion:
-        $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.MissionControlCompletion'
-      intake:
-        $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.MissionControlIntake'
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.Provenance:
-    properties:
-      actor_ext_id:
-        type: string
-      decision_id:
-        type: integer
-      policy_version:
-        type: integer
-      rule_ids:
-        items:
-          type: integer
-        type: array
-      strength:
-        type: string
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.ProvenanceEventView:
-    properties:
-      actor_ext_id:
-        type: string
-      actor_name:
-        type: string
-      event_ext_id:
-        type: string
-      event_kind:
-        type: string
-      payload:
-        items:
-          type: integer
-        type: array
-      received_at:
-        type: string
-      rule_names:
-        items:
-          type: string
-        type: array
-      source_kind:
-        type: string
-      source_ref:
-        type: string
-      text:
-        description: |-
-          Text and URL are source-neutral projections of Payload: adapters keep
-          their own raw shape (IM marshals Go field names, GitHub the REST JSON), so
-          the popover reads these instead of guessing keys.
-        type: string
-      thread_ext_id:
-        type: string
-      url:
         type: string
     type: object
   github_com_niuniu-dev_niuniu_internal_service.RepoDiff:
@@ -840,62 +331,6 @@ definitions:
           $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.ToolStatus'
         type: array
     type: object
-  github_com_niuniu-dev_niuniu_internal_service.TaskBriefInput:
-    properties:
-      acceptance:
-        items:
-          type: string
-        type: array
-      delivery:
-        $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.DeliverySpec'
-      goal:
-        type: string
-      provenance:
-        $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.Provenance'
-      scope_in:
-        items:
-          type: string
-        type: array
-      scope_out:
-        items:
-          type: string
-        type: array
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.TaskBriefView:
-    properties:
-      acceptance:
-        items:
-          type: string
-        type: array
-      created_at:
-        type: string
-      created_by:
-        type: integer
-      delivery:
-        $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.DeliverySpec'
-      goal:
-        type: string
-      id:
-        type: integer
-      intake_decision_id:
-        type: integer
-      issue_id:
-        type: integer
-      policy_version:
-        type: integer
-      provenance:
-        $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.Provenance'
-      scope_in:
-        items:
-          type: string
-        type: array
-      scope_out:
-        items:
-          type: string
-        type: array
-      version:
-        type: integer
-    type: object
   github_com_niuniu-dev_niuniu_internal_service.ToolExtras:
     properties:
       git_identity:
@@ -907,6 +342,12 @@ definitions:
         $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.ToolExtras'
       found:
         type: boolean
+      install_hint:
+        description: |-
+          InstallHint is a copy-pasteable install/upgrade command for tools whose
+          version must be pinned (currently dsh). Empty for tools the page installs
+          through the normal one-click flow.
+        type: string
       installable:
         description: |-
           Installable mirrors whether Install would actually run a package-manager
@@ -931,32 +372,39 @@ definitions:
         type: boolean
       name:
         type: string
+      node_requirement:
+        description: |-
+          NodeRequirement is the Node.js range a tool needs. dsh requires
+          `^22.19 || >=24` (design §11.3); empty for every other row.
+        type: string
       path:
+        type: string
+      pinned_version:
+        description: |-
+          PinnedVersion is the exact version niuniu expects for a pinned tool.
+          Empty when the tool has no pinned-version requirement.
+        type: string
+      platform_note:
+        description: |-
+          PlatformNote is a per-tool caveat for the current platform. dsh sets it
+          on Windows: the local sandbox is experimental until the platform
+          validation in design §11.3/§13.3 passes.
         type: string
       version:
         type: string
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.UpdateIntakeSettingsRequest:
-    properties:
-      settings:
-        items:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeSettingInput'
-        type: array
-    type: object
-  github_com_niuniu-dev_niuniu_internal_service.UpsertIntakeRuleInput:
-    properties:
-      conditions:
-        $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_intake.RuleConditions'
-      enabled:
+      version_error:
+        description: |-
+          VersionError is a human-readable explanation when VersionOK is false:
+          the reported dsh version is not the pinned one, `dsh --version` could not
+          be parsed, or Node.js does not satisfy NodeRequirement.
+        type: string
+      version_ok:
+        description: |-
+          VersionOK reports whether the found version satisfies PinnedVersion
+          (and, for dsh, whether Node satisfies NodeRequirement). nil when the tool
+          has no pinned-version requirement, so the SPA can tell "not applicable"
+          apart from "checked and mismatched".
         type: boolean
-      instruction:
-        type: string
-      name:
-        type: string
-      priority:
-        type: integer
-      source_kind:
-        type: string
     type: object
   github_com_niuniu-dev_niuniu_internal_service.WorkspaceOverview:
     properties:
@@ -1005,6 +453,8 @@ definitions:
         type: string
       project_name:
         type: string
+      session_id:
+        type: integer
       session_status:
         type: string
       status:
@@ -1015,8 +465,6 @@ definitions:
         description: |-
           Token usage by type (lifetime, from workspace_stats). Cost in $ is no
           longer surfaced (we record tokens, not money).
-        type: integer
-      workspace_id:
         type: integer
     type: object
   github_com_niuniu-dev_niuniu_internal_service.WorkspaceOverviewSummary:
@@ -1090,20 +538,6 @@ definitions:
       current_branch:
         type: string
     type: object
-  internal_api.ChecklistStatsDTO:
-    properties:
-      completed:
-        type: integer
-      total:
-        type: integer
-    type: object
-  internal_api.ColumnIssueStat:
-    properties:
-      column_name:
-        type: string
-      count:
-        type: integer
-    type: object
   internal_api.CommentResponse:
     properties:
       anchor:
@@ -1151,14 +585,14 @@ definitions:
       sent_to_agent:
         example: true
         type: boolean
+      session_id:
+        type: integer
       side:
         description: |-
           Side is "old" (a line the diff deletes) or "new" — old-side anchoring is
           what makes deleted lines commentable.
         example: new
         type: string
-      workspace_id:
-        type: integer
     type: object
   internal_api.CommitRequest:
     properties:
@@ -1185,17 +619,6 @@ definitions:
         type: boolean
       truncatedReason:
         type: string
-    type: object
-  internal_api.CreateColumnRequest:
-    properties:
-      lifecycle_mapping:
-        type: string
-      name:
-        type: string
-      position:
-        type: integer
-    required:
-    - name
     type: object
   internal_api.CreateCommentRequest:
     properties:
@@ -1237,6 +660,8 @@ definitions:
         type: string
       owner:
         $ref: '#/definitions/internal_api.CreateWorkspaceOwnerRequest'
+      project_id:
+        type: integer
       workflow_template_id:
         description: |-
           WorkflowTemplateID optionally pre-selects a workflow (project_templates).
@@ -1244,45 +669,6 @@ definitions:
         type: integer
     required:
     - dir
-    type: object
-  internal_api.CreateIssueRequest:
-    properties:
-      assignee_user_ids:
-        items:
-          type: integer
-        type: array
-      description:
-        type: string
-      due_date:
-        type: string
-      estimate:
-        type: number
-      estimate_type:
-        type: string
-      exec_wave:
-        type: integer
-      issue_type:
-        type: string
-      label_ids:
-        items:
-          type: integer
-        type: array
-      parent_issue_id:
-        description: |-
-          Executable Epic (optional): ParentIssueID attaches this issue as a child of
-          an Epic (nil = top-level), IssueType is 'task' (default) or 'epic', ExecWave
-          is the child execution wave.
-        type: integer
-      position:
-        type: integer
-      priority:
-        type: integer
-      start_date:
-        type: string
-      title:
-        type: string
-    required:
-    - title
     type: object
   internal_api.CreateProjectRequest:
     properties:
@@ -1321,19 +707,35 @@ definitions:
     type: object
   internal_api.CreateWorkspaceRequest:
     properties:
+      auto_start:
+        type: boolean
+      bot_id:
+        type: integer
       cli_type:
         description: |-
-          CliType picks the agent CLI for the workspace. "claude" (default) or
+          CliType picks the agent CLI for the session. "claude" (default) or
           "codex". Empty string normalizes to "claude" in the SQL layer.
-          Immutable after create: PATCH /api/workspaces/:id rejects this field.
+          Immutable after create: PATCH /api/sessions/:id rejects this field.
         type: string
-      issue_id:
-        description: nullable int64
-        type: integer
+      contract:
+        items:
+          type: integer
+        type: array
+      goal_condition:
+        type: string
+      is_temporary:
+        type: boolean
+      kind:
+        description: Canonical Session fields.
+        type: string
       mcp_servers:
         description: workspace-scoped MCP server names
         items:
           type: string
+        type: array
+      metadata:
+        items:
+          type: integer
         type: array
       name:
         type: string
@@ -1341,21 +743,28 @@ definitions:
         description: |-
           NoRepo creates a plain owner-isolated directory with no git worktrees
           (office / non-code tasks). When true, Repos must be empty; when false,
-          at least one repo is required. See docs/architecture/workspace-model.md.
+          at least one repo is required. See docs/architecture/session-model.md.
         type: boolean
       owner:
         $ref: '#/definitions/internal_api.CreateWorkspaceOwnerRequest'
+      parent_session_id:
+        type: integer
       project_id:
         description: |-
-          ProjectID lets the SPA create a project-scoped workspace without binding
-          it to a specific issue. When set, used to prefill any project-default
-          scenes (see WorkspaceService.Create scene-layer prefill). Ignored if
-          IssueID is also set — issue's project takes precedence.
+          ProjectID lets the SPA create a project-scoped session. When set, used to
+          prefill any project-default scenes (see SessionService.Create scene-layer
+          prefill).
         type: integer
       repos:
         items:
           $ref: '#/definitions/internal_api.RepoBranchRequest'
         type: array
+      source:
+        type: string
+      source_ref:
+        type: string
+      title:
+        type: string
     type: object
   internal_api.CreateWorkspaceResponse:
     properties:
@@ -1370,8 +779,6 @@ definitions:
           IsStudio marks a studio workspace (#232) so the SPA can show the delivery
           hint (#238). Omitted (false) for regular workspaces.
         type: boolean
-      issue_id:
-        type: string
       path:
         type: string
       repositories:
@@ -1467,142 +874,6 @@ definitions:
           type: string
         type: array
     type: object
-  internal_api.IssueAssigneeResponse:
-    properties:
-      display_name:
-        type: string
-      id:
-        type: integer
-      username:
-        type: string
-    type: object
-  internal_api.IssueResponse:
-    properties:
-      actual_time:
-        type: number
-      assignees:
-        items:
-          $ref: '#/definitions/internal_api.IssueAssigneeResponse'
-        type: array
-      checklist_stats:
-        $ref: '#/definitions/internal_api.ChecklistStatsDTO'
-      column_id:
-        type: integer
-      completion_profile_id:
-        description: |-
-          CompletionProfileID is the issue-level completion profile override.
-          Nil means the issue inherits the project default (§6.5).
-        type: integer
-      created_at:
-        example: "2026-03-17T12:00:00Z"
-        type: string
-      description:
-        example: Add JWT-based user authentication
-        type: string
-      due_date:
-        type: string
-      estimate:
-        type: number
-      estimate_type:
-        type: string
-      exec_status:
-        type: string
-      exec_status_reason:
-        description: |-
-          ExecStatusReason is the human-readable reason behind a terminal exec_status
-          (blocked-needs-human / abandoned-with-reason, spec §19). Nil when empty.
-        type: string
-      exec_wave:
-        type: integer
-      external_comments_snapshot:
-        items:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_integration.ExternalComment'
-        type: array
-      external_comments_snapshot_at:
-        type: string
-      external_id:
-        type: string
-      external_source:
-        description: |-
-          External tracker linkage. Empty when the issue is not linked to any
-          external source. ExternalSource is the provider name (e.g. "github");
-          ExternalID is canonical ("owner/repo#123"); ExternalURL is the
-          upstream permalink.
-        type: string
-      external_url:
-        type: string
-      goal_condition:
-        description: |-
-          GoalCondition is the per-issue autohost LLM-judge stop condition.
-          Empty string means "use the workspace-level fallback (or no judge)".
-        type: string
-      has_workspace:
-        description: |-
-          HasWorkspace (spec 2026-09-28 §3 frontend flag): the issue owns a live
-          (non-archived) workspace, so its parent/child relations are frozen — the
-          UI hides the parent/child entries the server guardrail would 409 anyway.
-        type: boolean
-      id:
-        type: integer
-      issue_type:
-        type: string
-      labels:
-        items:
-          $ref: '#/definitions/internal_api.LabelResponse'
-        type: array
-      lifecycle_status:
-        example: created
-        type: string
-      parent_issue_id:
-        description: |-
-          Executable Epic: ParentIssueID is the parent Epic (nil = top-level),
-          IssueType is 'task' | 'epic', ExecWave is the child execution wave,
-          ExecStatus is the Epic execution lifecycle (idle/running/done/failed/paused).
-        type: integer
-      position:
-        example: 0
-        type: integer
-      priority:
-        example: 1
-        type: integer
-      project_id:
-        type: integer
-      start_date:
-        type: string
-      title:
-        example: Implement user authentication
-        type: string
-      updated_at:
-        example: "2026-03-17T12:00:00Z"
-        type: string
-    type: object
-  internal_api.LabelResponse:
-    properties:
-      color:
-        type: string
-      created_at:
-        type: string
-      created_by:
-        type: integer
-      description:
-        type: string
-      id:
-        type: integer
-      name:
-        type: string
-      project_id:
-        type: integer
-    type: object
-  internal_api.MoveIssueRequest:
-    properties:
-      column_id:
-        type: integer
-      position:
-        minimum: 0
-        type: integer
-    required:
-    - column_id
-    type: object
   internal_api.OwnerDTO:
     properties:
       id:
@@ -1649,10 +920,6 @@ definitions:
         type: integer
       id:
         type: integer
-      issue_stats:
-        items:
-          $ref: '#/definitions/internal_api.ColumnIssueStat'
-        type: array
       name:
         example: My Project
         type: string
@@ -1679,7 +946,7 @@ definitions:
         description: |-
           Branch is the base branch the new worktree forks from. Required so the
           server never silently falls back to a guessed default (e.g. "main") that
-          may not exist in the repo — that fallback used to leave the workspace
+          may not exist in the repo — that fallback used to leave the session
           shell in place with no worktree on disk and the failure swallowed.
         type: string
       repo_id:
@@ -1758,6 +1025,15 @@ definitions:
     required:
     - input
     type: object
+  internal_api.SessionRuntimeDTO:
+    properties:
+      agent_session_id:
+        type: string
+      agent_status:
+        type: string
+      runtime_status:
+        type: string
+    type: object
   internal_api.SetEnvRequest:
     properties:
       env:
@@ -1768,11 +1044,6 @@ definitions:
   internal_api.StartAgentRequest:
     properties:
       prompt:
-        type: string
-    type: object
-  internal_api.SuggestGoalConditionResponse:
-    properties:
-      suggestion:
         type: string
     type: object
   internal_api.SystemInfoResponse:
@@ -1811,55 +1082,12 @@ definitions:
       color:
         type: string
     type: object
-  internal_api.UpdateColumnPositionRequest:
-    properties:
-      position:
-        type: integer
-    type: object
-  internal_api.UpdateColumnRequest:
-    properties:
-      name:
-        type: string
-    required:
-    - name
-    type: object
   internal_api.UpdateDefaultCliTypeRequest:
     properties:
       default_cli_type:
         type: string
     required:
     - default_cli_type
-    type: object
-  internal_api.UpdateIssueRequest:
-    properties:
-      actual_time:
-        type: number
-      completion_profile_id:
-        description: |-
-          CompletionProfileID distinguishes three cases: absent (unchanged), null
-          (clear the override and inherit the project default), or a profile id.
-          json.RawMessage is required because *int64 cannot tell null from absent.
-        items:
-          type: integer
-        type: array
-      description:
-        type: string
-      due_date:
-        type: string
-      estimate:
-        type: number
-      estimate_type:
-        type: string
-      goal_condition:
-        type: string
-      priority:
-        type: integer
-      start_date:
-        type: string
-      title:
-        type: string
-    required:
-    - title
     type: object
   internal_api.UpdateProjectRequest:
     properties:
@@ -1890,7 +1118,7 @@ definitions:
         type: integer
       changes_count:
         type: integer
-      workspace_id:
+      session_id:
         type: string
       worktrees:
         items:
@@ -1915,8 +1143,23 @@ definitions:
         type: integer
       archived_at:
         type: string
+      auto_start:
+        type: integer
       bg_tasks:
         $ref: '#/definitions/internal_api.BgTaskAggregateDTO'
+      bot_id:
+        description: |-
+          Bot task linkage, present only for workspaces owned by a bot task. The
+          Bot-side task and project-side workspace reference the same workspace row.
+        type: integer
+      bot_task_id:
+        type: integer
+      bot_task_project_id:
+        type: integer
+      bot_task_status:
+        type: string
+      bot_task_type:
+        type: string
       changes_count:
         type: integer
       cli_type:
@@ -1929,6 +1172,10 @@ definitions:
           Codex-only fields. Always populated for codex workspaces (defaults
           applied if column is empty). Ignored by the SPA for claude workspaces.
         type: string
+      contract:
+        items:
+          type: integer
+        type: array
       created_at:
         example: "2026-03-17T12:00:00Z"
         type: string
@@ -1947,6 +1194,8 @@ definitions:
           EnvProviderID is the directly-bound subscription-platform provider (issue
           #653). nil = no direct binding (env comes from scene/ explicit workspace_env).
         type: integer
+      goal_condition:
+        type: string
       id:
         type: string
       is_archived:
@@ -1956,34 +1205,28 @@ definitions:
           IsStudio marks workspaces created via the studio "from local directory"
           flow (#232). The SPA shows the delivery hint (#238) when true.
         type: integer
-      issue_id:
-        type: string
-      issue_type:
-        description: |-
-          IssueType is the linked issue's type ('task'|'epic'). Omitted for regular
-          tasks and workspaces with no linked issue; the SPA renders an Epic marker
-          in the sidebar only when this is "epic".
+      kind:
         type: string
       last_message_at:
         type: string
-      lifecycle_status:
-        type: string
       message_count:
         type: integer
+      metadata:
+        items:
+          type: integer
+        type: array
       name:
         example: My Workspace
         type: string
       owner:
         $ref: '#/definitions/internal_api.OwnerDTO'
-      parent_issue_id:
-        description: |-
-          ParentIssueID is the linked issue's parent (the Epic it belongs to).
-          Present only when the linked issue is a sub-issue; the SPA renders a
-          sub-issue marker in the sidebar when this is set.
+      parent_session_id:
         type: integer
       path:
         example: /path/to/workspace
         type: string
+      project_id:
+        type: integer
       project_name:
         type: string
       project_owner_id:
@@ -1992,16 +1235,30 @@ definitions:
         type: string
       project_owner_type:
         type: string
+      runtime:
+        $ref: '#/definitions/internal_api.SessionRuntimeDTO'
       schedule_count:
         type: integer
+      session_id:
+        type: integer
+      source:
+        type: string
+      source_ref:
+        type: string
       status:
         example: active
         type: string
+      status_reason:
+        type: string
       task_stats:
         $ref: '#/definitions/internal_api.TaskStatsDTO'
+      title:
+        type: string
       updated_at:
         example: "2026-03-17T12:00:00Z"
         type: string
+      workspace_owned:
+        type: integer
       worktrees:
         items:
           $ref: '#/definitions/internal_api.WorktreeSidebarDTO'
@@ -2042,16 +1299,16 @@ definitions:
     properties:
       force:
         description: |-
-          Force skips the per-workspace uncommitted/unmerged change check. When
-          false, a workspace with changes is reported in `skipped` (reason
+          Force skips the per-session uncommitted/unmerged change check. When
+          false, a session with changes is reported in `skipped` (reason
           "has_changes") instead of being destroyed.
         type: boolean
-      workspace_ids:
+      session_ids:
         items:
           type: integer
         type: array
     required:
-    - workspace_ids
+    - session_ids
     type: object
   internal_api.contentFileResult:
     properties:
@@ -2158,40 +1415,14 @@ definitions:
       tag_name:
         type: string
     type: object
-  sql.NullString:
-    properties:
-      string:
-        type: string
-      valid:
-        description: Valid is true if String is not NULL
-        type: boolean
-    type: object
-  store.Column:
-    properties:
-      auto_advance:
-        type: integer
-      id:
-        type: integer
-      lifecycle_mapping:
-        type: string
-      name:
-        type: string
-      phase_prompt:
-        $ref: '#/definitions/sql.NullString'
-      position:
-        type: integer
-      project_id:
-        type: integer
-      reviewer_agent:
-        $ref: '#/definitions/sql.NullString'
-    type: object
 host: localhost:3000
 info:
   contact:
     name: Niuniu
     url: https://github.com/niuniu-dev/niuniu
-  description: Niuniu is a full-stack application for managing multi-project, multi-task
-    parallel development with Claude Code integration.
+  description: 'Niuniu is a full-stack application for managing parallel AI agent
+    sessions across projects and repositories (unified Session model: Project / Bot
+    / Session).'
   license:
     name: MIT
     url: https://opensource.org/licenses/MIT
@@ -2211,165 +1442,6 @@ paths:
       summary: Latest desktop release (proxied from the official changelog)
       tags:
       - system
-  /columns/{id}:
-    delete:
-      consumes:
-      - application/json
-      description: Delete a column and all associated issues
-      parameters:
-      - description: Column ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "204":
-          description: No Content
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Delete a column
-      tags:
-      - Columns
-    put:
-      consumes:
-      - application/json
-      description: Update column details
-      parameters:
-      - description: Column ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Updated column details
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.UpdateColumnRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/store.Column'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Update a column
-      tags:
-      - Columns
-  /columns/{id}/issues:
-    get:
-      consumes:
-      - application/json
-      description: Get all issues for a column
-      parameters:
-      - description: Column ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            items:
-              $ref: '#/definitions/internal_api.IssueResponse'
-            type: array
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: List issues
-      tags:
-      - Issues
-    post:
-      consumes:
-      - application/json
-      description: Create a new issue for a column
-      parameters:
-      - description: Column ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Issue details
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.CreateIssueRequest'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/internal_api.IssueResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Create an issue
-      tags:
-      - Issues
-  /columns/{id}/position:
-    put:
-      consumes:
-      - application/json
-      description: Update column position by swapping with another column
-      parameters:
-      - description: Column ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: New position
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.UpdateColumnPositionRequest'
-      produces:
-      - application/json
-      responses:
-        "204":
-          description: No Content
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Update column position
-      tags:
-      - Columns
   /comments/{id}/resolved:
     patch:
       consumes:
@@ -2465,390 +1537,6 @@ paths:
       summary: List directories
       tags:
       - Directories
-  /issues/{id}:
-    delete:
-      consumes:
-      - application/json
-      description: Delete an issue
-      parameters:
-      - description: Issue ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "204":
-          description: No Content
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Delete an issue
-      tags:
-      - Issues
-    get:
-      description: Get issue details by ID
-      parameters:
-      - description: Issue ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/internal_api.IssueResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Get an issue
-      tags:
-      - Issues
-    put:
-      consumes:
-      - application/json
-      description: Update issue details
-      parameters:
-      - description: Issue ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Updated issue details
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.UpdateIssueRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/internal_api.IssueResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Update an issue
-      tags:
-      - Issues
-  /issues/{id}/brief:
-    get:
-      description: Current brief (highest version) plus all versions, newest first.
-        brief is null for issues that did not come from Intake.
-      parameters:
-      - description: Issue ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IssueBriefView'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Read an issue's Task Brief
-      tags:
-      - Issues
-    put:
-      consumes:
-      - application/json
-      description: Appends a new version and returns the updated current brief plus
-        the full history. delivery/provenance are inherited from the current version
-        when omitted.
-      parameters:
-      - description: Issue ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Brief fields
-        in: body
-        name: body
-        required: true
-        schema:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.TaskBriefInput'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IssueBriefView'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Edit an issue's Task Brief
-      tags:
-      - Issues
-  /issues/{id}/move:
-    put:
-      consumes:
-      - application/json
-      description: Move an issue to a different column and/or position
-      parameters:
-      - description: Issue ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: New column and position
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.MoveIssueRequest'
-      produces:
-      - application/json
-      responses:
-        "204":
-          description: No Content
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Move an issue
-      tags:
-      - Issues
-  /issues/{id}/suggest-goal-condition:
-    post:
-      description: Spawn `claude -p --model haiku` to propose a completion criterion
-      parameters:
-      - description: Issue ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/internal_api.SuggestGoalConditionResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "429":
-          description: Too Many Requests
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "502":
-          description: Bad Gateway
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "503":
-          description: Service Unavailable
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: AI-suggest a goal_condition for an issue
-      tags:
-      - Issues
-  /issues/{id}/workspace:
-    get:
-      consumes:
-      - application/json
-      description: Get workspace linked to a specific issue
-      parameters:
-      - description: Issue ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/internal_api.WorkspaceResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Get workspace by issue
-      tags:
-      - Workspaces
-    post:
-      consumes:
-      - application/json
-      description: Create a new workspace for a specific issue
-      parameters:
-      - description: Issue ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Workspace details
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.CreateWorkspaceRequest'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/internal_api.CreateWorkspaceResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Create a workspace for an issue
-      tags:
-      - Workspaces
-  /mission-control:
-    get:
-      description: 'Two independent panels: Intake (today accepted / pending / approval
-        / misfire / duplicate / event-to-start, per source+chat daily counts) and
-        Completion (in progress / stuck / first pass / avg rounds / fake completion
-        / interventions / today tokens+cost). Scoped to the caller''s accessible projects;
-        ?owner=user:<id>|org:<slug> narrows further.'
-      parameters:
-      - description: owner filter
-        in: query
-        name: owner
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.MissionControlView'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Mission control metrics
-      tags:
-      - MissionControl
-  /mission-control/pause:
-    put:
-      consumes:
-      - application/json
-      description: Flips the intake stop switch on all accessible projects (or the
-        ?owner= subset). Pausing only stops inferred/auto work; explicit requests
-        keep flowing.
-      parameters:
-      - description: owner filter
-        in: query
-        name: owner
-        type: string
-      - description: Pause state
-        in: body
-        name: body
-        required: true
-        schema:
-          properties:
-            paused:
-              type: boolean
-          type: object
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            properties:
-              paused:
-                type: boolean
-              projects:
-                type: integer
-            type: object
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Pause or resume intake for every project in scope
-      tags:
-      - MissionControl
   /projects:
     get:
       consumes:
@@ -2883,7 +1571,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: Create a new project with default columns using the kanban service
+      description: Create a new project
       parameters:
       - description: Project details
         in: body
@@ -3037,280 +1725,6 @@ paths:
       summary: Update project color
       tags:
       - Projects
-  /projects/{id}/columns:
-    get:
-      consumes:
-      - application/json
-      description: Get all columns for a project
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            items:
-              $ref: '#/definitions/store.Column'
-            type: array
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: List columns
-      tags:
-      - Columns
-    post:
-      consumes:
-      - application/json
-      description: Create a new column for a project
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Column details
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.CreateColumnRequest'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/store.Column'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Create a column
-      tags:
-      - Columns
-  /projects/{id}/completion/profiles:
-    get:
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            items:
-              $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.CompletionProfileDTO'
-            type: array
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: List a project's named completion profiles
-      tags:
-      - Completion
-    post:
-      consumes:
-      - application/json
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Profile
-        in: body
-        name: body
-        required: true
-        schema:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.CompletionProfileInput'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.CompletionProfileDTO'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Create a named completion profile
-      tags:
-      - Completion
-  /projects/{id}/completion/profiles/{pid}:
-    delete:
-      description: Refused with 409 while any issue still references the profile.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Profile ID
-        in: path
-        name: pid
-        required: true
-        type: integer
-      responses:
-        "204":
-          description: No Content
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Delete a named completion profile
-      tags:
-      - Completion
-    patch:
-      consumes:
-      - application/json
-      description: 'Partial: omitted fields keep their current value.'
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Profile ID
-        in: path
-        name: pid
-        required: true
-        type: integer
-      - description: Fields to change
-        in: body
-        name: body
-        required: true
-        schema:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.CompletionProfileInput'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.CompletionProfileDTO'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Edit a named completion profile
-      tags:
-      - Completion
-  /projects/{id}/completion/settings:
-    get:
-      description: Falls back to schema defaults when no row has been stored yet.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.CompletionSettingsView'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Read a project's default completion policy
-      tags:
-      - Completion
-    put:
-      consumes:
-      - application/json
-      description: 'Partial: omitted fields keep their current value.'
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Policy fields
-        in: body
-        name: body
-        required: true
-        schema:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.CompletionSettingsInput'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.CompletionSettingsView'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Update a project's default completion policy
-      tags:
-      - Completion
   /projects/{id}/default-cli-type:
     put:
       consumes:
@@ -3341,628 +1755,6 @@ paths:
       summary: Update project default agent
       tags:
       - Projects
-  /projects/{id}/intake/calibration:
-    get:
-      description: Resolved dry-run decisions (accepted vs ignored), the acceptance
-        rate, per-source breakdown, and whether the auto-mode threshold is met.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeCalibrationStats'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Read the project's calibration sample
-      tags:
-      - Intake
-  /projects/{id}/intake/decisions:
-    get:
-      description: 'Joins each decision with its event. Query: executed=true|false,
-        decision=accept|resume|ignore|unavailable, limit.'
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Filter by execution state
-        in: query
-        name: executed
-        type: boolean
-      - description: Filter by decision outcome
-        in: query
-        name: decision
-        type: string
-      - description: Filter by source kind (im_bot/github/ci/email/webhook)
-        in: query
-        name: source_kind
-        type: string
-      - description: Max rows (default 100)
-        in: query
-        name: limit
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            items:
-              $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeDecisionDTO'
-            type: array
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: List intake decisions (calibration queue)
-      tags:
-      - Intake
-  /projects/{id}/intake/decisions/{did}:
-    delete:
-      description: Removes the decision row. The originating event and any task the
-        decision produced are left untouched.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Decision ID
-        in: path
-        name: did
-        required: true
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            additionalProperties:
-              format: int64
-              type: integer
-            type: object
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Delete a calibration-queue entry
-      tags:
-      - Intake
-    patch:
-      consumes:
-      - application/json
-      description: Updates only the pending decision's would-do brief. No issue, workspace
-        or message is created.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Decision ID
-        in: path
-        name: did
-        required: true
-        type: integer
-      - description: Brief draft
-        in: body
-        name: body
-        required: true
-        schema:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.DecisionBriefDraft'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeDecisionDTO'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Save an edited Task Brief draft
-      tags:
-      - Intake
-  /projects/{id}/intake/decisions/{did}/accept:
-    post:
-      consumes:
-      - application/json
-      description: Executes the decision through the intake pipeline, creating the
-        issue/workspace (or continuing the bound task for a resume). An optional brief
-        body replaces the proposed Task Brief.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Decision ID
-        in: path
-        name: did
-        required: true
-        type: integer
-      - description: Edited Task Brief
-        in: body
-        name: body
-        schema:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.AcceptDecisionInput'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeDecisionDTO'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Accept a dry-run intake decision
-      tags:
-      - Intake
-  /projects/{id}/intake/decisions/{did}/ignore:
-    post:
-      consumes:
-      - application/json
-      description: Records why the decision was rejected; a reason is mandatory.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Decision ID
-        in: path
-        name: did
-        required: true
-        type: integer
-      - description: Reason
-        in: body
-        name: body
-        required: true
-        schema:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IgnoreDecisionInput'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeDecisionDTO'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Ignore a dry-run intake decision
-      tags:
-      - Intake
-  /projects/{id}/intake/decisions/{did}/suggest-goal-condition:
-    post:
-      description: Reuses the issue goal_condition suggester against the decision's
-        proposed goal + original message. Nothing is persisted.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Decision ID
-        in: path
-        name: did
-        required: true
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/internal_api.SuggestGoalConditionResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "429":
-          description: Too Many Requests
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "502":
-          description: Bad Gateway
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "503":
-          description: Service Unavailable
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: AI-suggest the brief goal for a pending decision
-      tags:
-      - Intake
-  /projects/{id}/intake/pause:
-    put:
-      consumes:
-      - application/json
-      description: 'While paused the pipeline forces every source to mode off: explicit
-        requests keep working, inferred/observe work stops immediately.'
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Pause state
-        in: body
-        name: body
-        required: true
-        schema:
-          properties:
-            paused:
-              type: boolean
-          type: object
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            properties:
-              paused:
-                type: boolean
-            type: object
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Pause or resume intake for a project
-      tags:
-      - Intake
-  /projects/{id}/intake/policy-versions:
-    get:
-      description: Auditable snapshots for one source, newest first.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Source kind
-        in: query
-        name: source_kind
-        required: true
-        type: string
-      - description: Max rows (default 50)
-        in: query
-        name: limit
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            items:
-              $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakePolicyVersionDTO'
-            type: array
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: List intake policy versions
-      tags:
-      - Intake
-  /projects/{id}/intake/rules:
-    get:
-      description: Rules for a project, optionally filtered by source_kind, priority
-        order.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Filter by source kind
-        in: query
-        name: source_kind
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            items:
-              $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeRuleDTO'
-            type: array
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: List intake rules
-      tags:
-      - Intake
-    post:
-      consumes:
-      - application/json
-      description: Adds a rule and records a policy version for its source.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Rule
-        in: body
-        name: body
-        required: true
-        schema:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.UpsertIntakeRuleInput'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeRuleDTO'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Create an intake rule
-      tags:
-      - Intake
-  /projects/{id}/intake/rules/{rid}:
-    delete:
-      description: Removes a rule and records a policy version for its source.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Rule ID
-        in: path
-        name: rid
-        required: true
-        type: integer
-      responses:
-        "204":
-          description: No Content
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Delete an intake rule
-      tags:
-      - Intake
-    put:
-      consumes:
-      - application/json
-      description: Edits a rule in place and records a policy version for its source.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Rule ID
-        in: path
-        name: rid
-        required: true
-        type: integer
-      - description: Rule
-        in: body
-        name: body
-        required: true
-        schema:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.UpsertIntakeRuleInput'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeRuleDTO'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Update an intake rule
-      tags:
-      - Intake
-  /projects/{id}/intake/settings:
-    get:
-      description: One row per source kind (im_bot/github/ci/email/webhook); kinds
-        without a stored row are rendered with defaults.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeSettingsView'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Read a project's intake settings
-      tags:
-      - Intake
-    put:
-      consumes:
-      - application/json
-      description: Upserts each supplied source row and records one policy version
-        per touched source.
-      parameters:
-      - description: Project ID
-        in: path
-        name: id
-        required: true
-        type: integer
-      - description: Settings to upsert
-        in: body
-        name: body
-        required: true
-        schema:
-          $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.UpdateIntakeSettingsRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.IntakeSettingsView'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Write a project's intake settings
-      tags:
-      - Intake
   /repositories:
     post:
       consumes:
@@ -4571,17 +2363,17 @@ paths:
     get:
       consumes:
       - application/json
-      description: Get the git status for a repository. Uses workspace worktree if
-        workspace_id is provided, otherwise uses the repository's original path.
+      description: Get the git status for a repository. Uses session worktree if session_id
+        is provided, otherwise uses the repository's original path.
       parameters:
       - description: Repository ID
         in: path
         name: id
         required: true
         type: integer
-      - description: Workspace ID (optional, for worktree path)
+      - description: Session ID (optional, for worktree path)
         in: query
-        name: workspace_id
+        name: session_id
         type: integer
       produces:
       - application/json
@@ -4849,6 +2641,1071 @@ paths:
       summary: Remove worktree
       tags:
       - Repositories
+  /sessions:
+    get:
+      consumes:
+      - application/json
+      description: Get all sessions
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/internal_api.WorkspaceResponse'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: List sessions
+      tags:
+      - Sessions
+    post:
+      consumes:
+      - application/json
+      description: Create a new session with repositories
+      parameters:
+      - description: Session details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api.CreateWorkspaceRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/internal_api.CreateWorkspaceResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Create a session
+      tags:
+      - Sessions
+  /sessions/{id}:
+    delete:
+      consumes:
+      - application/json
+      description: Delete a session and all its worktrees. Use ?force=true to skip
+        change checks.
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Force delete without change check
+        in: query
+        name: force
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Delete a session
+      tags:
+      - Sessions
+    get:
+      consumes:
+      - application/json
+      description: Get a session by ID
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api.WorkspaceResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Get a session
+      tags:
+      - Sessions
+  /sessions/{id}/agent/send:
+    post:
+      consumes:
+      - application/json
+      description: Send input to a running agent
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Input to send
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api.SendInputRequest'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Send input to an agent
+      tags:
+      - Agents
+  /sessions/{id}/agent/start:
+    post:
+      consumes:
+      - application/json
+      description: Start an agent for a session with optional prompt
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Agent start request
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/internal_api.StartAgentRequest'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Start an agent
+      tags:
+      - Agents
+  /sessions/{id}/agent/status:
+    get:
+      consumes:
+      - application/json
+      description: Get the current status of an agent
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Get agent status
+      tags:
+      - Agents
+  /sessions/{id}/agent/stop:
+    post:
+      consumes:
+      - application/json
+      description: Stop an agent for a session
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Stop an agent
+      tags:
+      - Agents
+  /sessions/{id}/comments:
+    get:
+      consumes:
+      - application/json
+      description: Get all comments for a session
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/internal_api.CommentResponse'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: List comments
+      tags:
+      - Review
+    post:
+      consumes:
+      - application/json
+      description: Create a new comment for a session
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Comment details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api.CreateCommentRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/internal_api.CommentResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Create a comment
+      tags:
+      - Review
+  /sessions/{id}/diff:
+    get:
+      consumes:
+      - application/json
+      description: Get aggregated diff for all repositories in a session
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.RepoDiff'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Get session diff
+      tags:
+      - Review
+  /sessions/{id}/env:
+    get:
+      consumes:
+      - application/json
+      description: Get all environment variables for a session
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Get session env vars
+      tags:
+      - Sessions
+    put:
+      consumes:
+      - application/json
+      description: Replace all environment variables for a session
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Environment variables
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api.SetEnvRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Set session env vars
+      tags:
+      - Sessions
+  /sessions/{id}/pin:
+    delete:
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Unpin a session
+      tags:
+      - Sessions
+    put:
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Pin a session
+      tags:
+      - Sessions
+  /sessions/{id}/repositories:
+    get:
+      consumes:
+      - application/json
+      description: Get all repositories bound to a session
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items: {}
+            type: array
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: List session repositories
+      tags:
+      - Sessions
+    post:
+      consumes:
+      - application/json
+      description: Add a repository to a session by creating a git worktree
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Repository details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api.AddRepositoryRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema: {}
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Add repository to session
+      tags:
+      - Sessions
+  /sessions/{id}/repositories/{repo_id}/diff:
+    get:
+      consumes:
+      - application/json
+      description: Get diff for a specific repository in a session
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Repository ID
+        in: path
+        name: repo_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema: {}
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Get repository diff
+      tags:
+      - Review
+  /sessions/{id}/repositories/{repo_id}/diff/{path}:
+    get:
+      consumes:
+      - application/json
+      description: Get the git diff for a specific file
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Repository ID
+        in: path
+        name: repo_id
+        required: true
+        type: string
+      - description: File path (supports nested paths)
+        in: path
+        name: path
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_git.FileDiff'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Get file diff
+      tags:
+      - Git
+  /sessions/{id}/repositories/{repo_id}/files:
+    get:
+      consumes:
+      - application/json
+      description: Get the content of a file from the repository HEAD
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Repository ID
+        in: path
+        name: repo_id
+        required: true
+        type: string
+      - description: File path
+        in: query
+        name: path
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api.FileContentResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Get file content
+      tags:
+      - Git
+  /sessions/{id}/repositories/{repo_id}/git/branches:
+    get:
+      consumes:
+      - application/json
+      description: Get all branches and the current branch for a repository
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Repository ID
+        in: path
+        name: repo_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api.BranchesResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Get branches
+      tags:
+      - Git
+  /sessions/{id}/repositories/{repo_id}/git/commit:
+    post:
+      consumes:
+      - application/json
+      description: Create a commit with all current changes
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Repository ID
+        in: path
+        name: repo_id
+        required: true
+        type: string
+      - description: Commit details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api.CommitRequest'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Create a commit
+      tags:
+      - Git
+  /sessions/{id}/repositories/{repo_id}/git/fetch:
+    post:
+      consumes:
+      - application/json
+      description: Fetch remote branches without merging
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Repository ID
+        in: path
+        name: repo_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Fetch branches
+      tags:
+      - Git
+  /sessions/{id}/repositories/{repo_id}/git/log:
+    get:
+      consumes:
+      - application/json
+      description: Get the commit history for a repository in a session
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Repository ID
+        in: path
+        name: repo_id
+        required: true
+        type: string
+      - description: 'Limit number of commits (default: 10)'
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema: {}
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Get commit history
+      tags:
+      - Git
+  /sessions/{id}/repositories/{repo_id}/git/pull:
+    post:
+      consumes:
+      - application/json
+      description: Fetch and merge changes from remote
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Repository ID
+        in: path
+        name: repo_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Pull changes
+      tags:
+      - Git
+  /sessions/{id}/repositories/{repo_id}/git/push:
+    post:
+      consumes:
+      - application/json
+      description: Push local changes to remote
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Repository ID
+        in: path
+        name: repo_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Push changes
+      tags:
+      - Git
+  /sessions/{id}/repositories/{repo_id}/git/status:
+    get:
+      consumes:
+      - application/json
+      description: Get the git status for a repository in a session
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Repository ID
+        in: path
+        name: repo_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api.GitStatusResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Get git status
+      tags:
+      - Git
+  /sessions/{id}/tree:
+    get:
+      consumes:
+      - application/json
+      description: Get the directory tree structure of a session
+      parameters:
+      - description: Session ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema: {}
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Get session directory tree
+      tags:
+      - Sessions
+  /sessions/batch-delete:
+    post:
+      consumes:
+      - application/json
+      description: 'Mark sessions ''deleting'' and clean them up in the background.
+        Idempotent: ids already deleting are skipped.'
+      parameters:
+      - description: session ids + force
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api.batchDeleteWorkspacesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.BatchDeleteResult'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Batch delete sessions (async)
+      tags:
+      - Sessions
+  /sessions/from-directory:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Directory + owner
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_api.CreateFromDirectoryRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/internal_api.CreateWorkspaceResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Create a session from a local directory
+      tags:
+      - Sessions
+  /sessions/overview:
+    get:
+      description: Aggregated cost / activity / stuck-detection across sessions accessible
+        to the caller.
+      parameters:
+      - description: owner filter (user:<id> or org:<slug>)
+        in: query
+        name: owner
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.WorkspaceOverview'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Cross-session overview
+      tags:
+      - Sessions
+  /sessions/overview/creators:
+    get:
+      description: Distinct creators of sessions inside the requested owner scope.
+      parameters:
+      - description: owner filter (user:<id> or org:<slug>)
+        in: query
+        name: owner
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_api.overviewCreatorsResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Overview creator list
+      tags:
+      - Sessions
+  /sessions/pins:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                format: int64
+                type: integer
+              type: array
+            type: object
+      summary: List pinned sessions
+      tags:
+      - Sessions
+  /sessions/search:
+    get:
+      description: Session IDs whose user-sent chat messages contain the keyword.
+      parameters:
+      - description: search keyword
+        in: query
+        name: q
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                format: int64
+                type: integer
+              type: array
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Search sessions by conversation content
+      tags:
+      - Sessions
+  /sessions/sidebar-git:
+    get:
+      description: |-
+        Per-session git change/ahead counts for the caller's accessible
+        sessions. The sidebar list (GET /sessions) returns instantly
+        without git; the SPA calls this afterwards and merges the badges.
+      parameters:
+      - description: me | all | <user id>
+        in: query
+        name: created_by
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/internal_api.WorkspaceGitStatusDTO'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_api.Error'
+      summary: Sidebar git status (lazy)
+      tags:
+      - Sessions
   /system-deps:
     get:
       description: Returns install status and version for node/python3/git/claude
@@ -4946,1071 +3803,6 @@ paths:
       summary: Get system info
       tags:
       - Directories
-  /workspaces:
-    get:
-      consumes:
-      - application/json
-      description: Get all workspaces
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            items:
-              $ref: '#/definitions/internal_api.WorkspaceResponse'
-            type: array
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: List workspaces
-      tags:
-      - Workspaces
-    post:
-      consumes:
-      - application/json
-      description: Create a new workspace with repositories
-      parameters:
-      - description: Workspace details
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.CreateWorkspaceRequest'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/internal_api.CreateWorkspaceResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Create a workspace
-      tags:
-      - Workspaces
-  /workspaces/{id}:
-    delete:
-      consumes:
-      - application/json
-      description: Delete a workspace and all its worktrees. Use ?force=true to skip
-        change checks.
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Force delete without change check
-        in: query
-        name: force
-        type: boolean
-      produces:
-      - application/json
-      responses:
-        "204":
-          description: No Content
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Delete a workspace
-      tags:
-      - Workspaces
-    get:
-      consumes:
-      - application/json
-      description: Get a workspace by ID
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/internal_api.WorkspaceResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Get a workspace
-      tags:
-      - Workspaces
-  /workspaces/{id}/agent/send:
-    post:
-      consumes:
-      - application/json
-      description: Send input to a running agent
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Input to send
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.SendInputRequest'
-      produces:
-      - application/json
-      responses:
-        "204":
-          description: No Content
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Send input to an agent
-      tags:
-      - Agents
-  /workspaces/{id}/agent/start:
-    post:
-      consumes:
-      - application/json
-      description: Start an agent for a workspace with optional prompt
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Agent start request
-        in: body
-        name: request
-        schema:
-          $ref: '#/definitions/internal_api.StartAgentRequest'
-      produces:
-      - application/json
-      responses:
-        "204":
-          description: No Content
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Start an agent
-      tags:
-      - Agents
-  /workspaces/{id}/agent/status:
-    get:
-      consumes:
-      - application/json
-      description: Get the current status of an agent
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            additionalProperties:
-              type: string
-            type: object
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Get agent status
-      tags:
-      - Agents
-  /workspaces/{id}/agent/stop:
-    post:
-      consumes:
-      - application/json
-      description: Stop an agent for a workspace
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "204":
-          description: No Content
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Stop an agent
-      tags:
-      - Agents
-  /workspaces/{id}/comments:
-    get:
-      consumes:
-      - application/json
-      description: Get all comments for a workspace
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            items:
-              $ref: '#/definitions/internal_api.CommentResponse'
-            type: array
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: List comments
-      tags:
-      - Review
-    post:
-      consumes:
-      - application/json
-      description: Create a new comment for a workspace
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Comment details
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.CreateCommentRequest'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/internal_api.CommentResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Create a comment
-      tags:
-      - Review
-  /workspaces/{id}/diff:
-    get:
-      consumes:
-      - application/json
-      description: Get aggregated diff for all repositories in a workspace
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            items:
-              $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.RepoDiff'
-            type: array
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Get workspace diff
-      tags:
-      - Review
-  /workspaces/{id}/env:
-    get:
-      consumes:
-      - application/json
-      description: Get all environment variables for a workspace
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            additionalProperties:
-              type: string
-            type: object
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Get workspace env vars
-      tags:
-      - Workspaces
-    put:
-      consumes:
-      - application/json
-      description: Replace all environment variables for a workspace
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Environment variables
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.SetEnvRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            additionalProperties:
-              type: string
-            type: object
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Set workspace env vars
-      tags:
-      - Workspaces
-  /workspaces/{id}/pin:
-    delete:
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      responses:
-        "204":
-          description: No Content
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Unpin a workspace
-      tags:
-      - Workspaces
-    put:
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      responses:
-        "204":
-          description: No Content
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Pin a workspace
-      tags:
-      - Workspaces
-  /workspaces/{id}/repositories:
-    get:
-      consumes:
-      - application/json
-      description: Get all repositories bound to a workspace
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            items: {}
-            type: array
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: List workspace repositories
-      tags:
-      - Workspaces
-    post:
-      consumes:
-      - application/json
-      description: Add a repository to a workspace by creating a git worktree
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Repository details
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.AddRepositoryRequest'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema: {}
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Add repository to workspace
-      tags:
-      - Workspaces
-  /workspaces/{id}/repositories/{repo_id}/diff:
-    get:
-      consumes:
-      - application/json
-      description: Get diff for a specific repository in a workspace
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Repository ID
-        in: path
-        name: repo_id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema: {}
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Get repository diff
-      tags:
-      - Review
-  /workspaces/{id}/repositories/{repo_id}/diff/{path}:
-    get:
-      consumes:
-      - application/json
-      description: Get the git diff for a specific file
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Repository ID
-        in: path
-        name: repo_id
-        required: true
-        type: string
-      - description: File path (supports nested paths)
-        in: path
-        name: path
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_git.FileDiff'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Get file diff
-      tags:
-      - Git
-  /workspaces/{id}/repositories/{repo_id}/files:
-    get:
-      consumes:
-      - application/json
-      description: Get the content of a file from the repository HEAD
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Repository ID
-        in: path
-        name: repo_id
-        required: true
-        type: string
-      - description: File path
-        in: query
-        name: path
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/internal_api.FileContentResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Get file content
-      tags:
-      - Git
-  /workspaces/{id}/repositories/{repo_id}/git/branches:
-    get:
-      consumes:
-      - application/json
-      description: Get all branches and the current branch for a repository
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Repository ID
-        in: path
-        name: repo_id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/internal_api.BranchesResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Get branches
-      tags:
-      - Git
-  /workspaces/{id}/repositories/{repo_id}/git/commit:
-    post:
-      consumes:
-      - application/json
-      description: Create a commit with all current changes
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Repository ID
-        in: path
-        name: repo_id
-        required: true
-        type: string
-      - description: Commit details
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.CommitRequest'
-      produces:
-      - application/json
-      responses:
-        "204":
-          description: No Content
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Create a commit
-      tags:
-      - Git
-  /workspaces/{id}/repositories/{repo_id}/git/fetch:
-    post:
-      consumes:
-      - application/json
-      description: Fetch remote branches without merging
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Repository ID
-        in: path
-        name: repo_id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "204":
-          description: No Content
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Fetch branches
-      tags:
-      - Git
-  /workspaces/{id}/repositories/{repo_id}/git/log:
-    get:
-      consumes:
-      - application/json
-      description: Get the commit history for a repository in a workspace
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Repository ID
-        in: path
-        name: repo_id
-        required: true
-        type: string
-      - description: 'Limit number of commits (default: 10)'
-        in: query
-        name: limit
-        type: integer
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema: {}
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Get commit history
-      tags:
-      - Git
-  /workspaces/{id}/repositories/{repo_id}/git/pull:
-    post:
-      consumes:
-      - application/json
-      description: Fetch and merge changes from remote
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Repository ID
-        in: path
-        name: repo_id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "204":
-          description: No Content
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Pull changes
-      tags:
-      - Git
-  /workspaces/{id}/repositories/{repo_id}/git/push:
-    post:
-      consumes:
-      - application/json
-      description: Push local changes to remote
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Repository ID
-        in: path
-        name: repo_id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "204":
-          description: No Content
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Push changes
-      tags:
-      - Git
-  /workspaces/{id}/repositories/{repo_id}/git/status:
-    get:
-      consumes:
-      - application/json
-      description: Get the git status for a repository in a workspace
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      - description: Repository ID
-        in: path
-        name: repo_id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/internal_api.GitStatusResponse'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Get git status
-      tags:
-      - Git
-  /workspaces/{id}/tree:
-    get:
-      consumes:
-      - application/json
-      description: Get the directory tree structure of a workspace
-      parameters:
-      - description: Workspace ID
-        in: path
-        name: id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema: {}
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Get workspace directory tree
-      tags:
-      - Workspaces
-  /workspaces/batch-delete:
-    post:
-      consumes:
-      - application/json
-      description: 'Mark workspaces ''deleting'' and clean them up in the background.
-        Idempotent: ids already deleting are skipped.'
-      parameters:
-      - description: workspace ids + force
-        in: body
-        name: body
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.batchDeleteWorkspacesRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.BatchDeleteResult'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Batch delete workspaces (async)
-      tags:
-      - Workspaces
-  /workspaces/from-directory:
-    post:
-      consumes:
-      - application/json
-      parameters:
-      - description: Directory + owner
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/internal_api.CreateFromDirectoryRequest'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            $ref: '#/definitions/internal_api.CreateWorkspaceResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Create a workspace from a local directory
-      tags:
-      - Workspaces
-  /workspaces/overview:
-    get:
-      description: Aggregated cost / activity / stuck-detection across workspaces
-        accessible to the caller.
-      parameters:
-      - description: owner filter (user:<id> or org:<slug>)
-        in: query
-        name: owner
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/github_com_niuniu-dev_niuniu_internal_service.WorkspaceOverview'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Cross-workspace overview
-      tags:
-      - Workspaces
-  /workspaces/overview/creators:
-    get:
-      description: Distinct creators of workspaces inside the requested owner scope.
-      parameters:
-      - description: owner filter (user:<id> or org:<slug>)
-        in: query
-        name: owner
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/internal_api.overviewCreatorsResponse'
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "403":
-          description: Forbidden
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Overview creator list
-      tags:
-      - Workspaces
-  /workspaces/pins:
-    get:
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            additionalProperties:
-              items:
-                format: int64
-                type: integer
-              type: array
-            type: object
-      summary: List pinned workspaces
-      tags:
-      - Workspaces
-  /workspaces/search:
-    get:
-      description: Workspace IDs whose user-sent chat messages contain the keyword.
-      parameters:
-      - description: search keyword
-        in: query
-        name: q
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            additionalProperties:
-              items:
-                format: int64
-                type: integer
-              type: array
-            type: object
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Search workspaces by conversation content
-      tags:
-      - Workspaces
-  /workspaces/sidebar-git:
-    get:
-      description: |-
-        Per-workspace git change/ahead counts for the caller's accessible
-        workspaces. The sidebar list (GET /workspaces) returns instantly
-        without git; the SPA calls this afterwards and merges the badges.
-      parameters:
-      - description: me | all | <user id>
-        in: query
-        name: created_by
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            items:
-              $ref: '#/definitions/internal_api.WorkspaceGitStatusDTO'
-            type: array
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/internal_api.Error'
-      summary: Sidebar git status (lazy)
-      tags:
-      - Workspaces
   /ws/repositories/{id}/terminal:
     get:
       description: Open a WebSocket terminal session in the repository directory
@@ -6024,13 +3816,13 @@ paths:
       summary: Repository terminal
       tags:
       - Repositories
-  /ws/workspaces/{id}/terminal:
+  /ws/sessions/{id}/terminal:
     get:
       consumes:
       - application/json
       description: Establish a WebSocket connection to the agent's terminal
       parameters:
-      - description: Workspace ID
+      - description: Session ID
         in: path
         name: id
         required: true

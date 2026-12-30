@@ -1,12 +1,12 @@
 // bot_memory_tools.go registers the Bot memory MCP tools available in
-// Bot-owned workspaces (the Bot main conversation and Bot task workspaces).
-// The server derives the Bot and Owner from the authenticated MCP workspace
+// Bot-owned sessions (the Bot main conversation and Bot task sessions).
+// The server derives the Bot and Owner from the authenticated MCP session
 // token and validates every scope id against the Bot's linked projects/runs;
 // callers can never supply an owner or bot id.
 //
 // Boundary: bot_memory_* is the Bot's four-scope memory (bot / project / user /
 // run). The legacy memory_* tools operate on the project memory library and
-// only apply to project-bound workspaces.
+// only apply to project-bound sessions.
 package main
 
 import (
@@ -20,20 +20,20 @@ import (
 )
 
 const botMemoryScopeDesc = "Memory scope: bot (default; shared across all this Bot's conversations), " +
-	"project (requires scope_id or the task workspace's project), user (owner preferences), " +
-	"run (requires scope_id or the task workspace's current run)"
+	"project (requires scope_id or the task session's project), user (owner preferences), " +
+	"run (requires scope_id or the task session's current run)"
 const botMemorySourceDesc = "Source: user_correction | task_result | automation_feedback | bot_reflection | claude_auto_memory | manual | system"
 
 func registerBotMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 	s.AddTool(
 		mcp.NewTool("bot_memory_search",
 			mcp.WithDescription("Search this Bot's durable four-scope memory (bot_memory_*). "+
-				"Owner and Bot are derived server-side from this workspace; results are limited to this Bot. "+
-				"Use this for Bot long-term memory; do NOT use the legacy memory_* tools in the Bot main workspace. "+
+				"Owner and Bot are derived server-side from this session; results are limited to this Bot. "+
+				"Use this for Bot long-term memory; do NOT use the legacy memory_* tools in the Bot main session. "+
 				"Returns memories with scope, source_type, source_ref, confidence and version."),
 			mcp.WithString("query", mcp.Description("Search keyword; empty returns the highest-ranked memories")),
 			mcp.WithString("scope", mcp.Description("Scope filter: all (default) | bot | project | user | run")),
-			mcp.WithNumber("scope_id", mcp.Description("Scope id when searching project/user/run explicitly; defaults to the task workspace's project/run")),
+			mcp.WithNumber("scope_id", mcp.Description("Scope id when searching project/user/run explicitly; defaults to the task session's project/run")),
 			mcp.WithString("kind", mcp.Description("Optional kind filter (e.g. preference, correction, task_result, automation_feedback, reflection)")),
 			mcp.WithNumber("limit", mcp.Description("Max memories to return (default 20, max 100)")),
 		),
@@ -72,9 +72,9 @@ func registerBotMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			mcp.WithDescription("List this Bot's memories for management, including deleted/inactive/superseded rows when requested. "+
 				"Unlike bot_memory_search (ranked active-only retrieval), this returns exact storage rows ordered by update time "+
 				"with scope, source_type, source_ref, confidence, version and lifecycle timestamps. "+
-				"Owner and Bot are derived server-side from this workspace."),
+				"Owner and Bot are derived server-side from this session."),
 			mcp.WithString("scope", mcp.Description("Scope filter: all (default) | bot | project | user | run")),
-			mcp.WithNumber("scope_id", mcp.Description("Scope id for project/user/run; defaults to the task workspace's project/run")),
+			mcp.WithNumber("scope_id", mcp.Description("Scope id for project/user/run; defaults to the task session's project/run")),
 			mcp.WithString("query", mcp.Description("Optional keyword filter over content/kind")),
 			mcp.WithString("kind", mcp.Description("Optional kind filter (e.g. preference, note, correction)")),
 			mcp.WithBoolean("include_deleted", mcp.Description("Include soft-deleted memories")),
@@ -122,10 +122,10 @@ func registerBotMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 			mcp.WithDescription("Write a durable memory into this Bot's four-scope memory store. "+
 				"Writes are owner/bot-scoped, deduplicated (identical active content returns the existing row), "+
 				"secret-filtered (never store keys/tokens/passwords; use credential_ref), versioned and audited. "+
-				"Use this instead of the legacy memory_* tools in Bot workspaces."),
+				"Use this instead of the legacy memory_* tools in Bot sessions."),
 			mcp.WithString("content", mcp.Description("Memory content (durable fact, preference, correction or decision)"), mcp.Required()),
 			mcp.WithString("scope", mcp.Description(botMemoryScopeDesc)),
-			mcp.WithNumber("scope_id", mcp.Description("Scope id; omit for bot scope or to use the task workspace's project/user/run")),
+			mcp.WithNumber("scope_id", mcp.Description("Scope id; omit for bot scope or to use the task session's project/user/run")),
 			mcp.WithString("kind", mcp.Description("Kind label: note (default) | preference | correction | task_result | automation_feedback | reflection")),
 			mcp.WithNumber("confidence", mcp.Description("Confidence between 0 and 1 (default 0.5)")),
 			mcp.WithString("source_type", mcp.Description(botMemorySourceDesc)),

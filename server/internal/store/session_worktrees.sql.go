@@ -54,40 +54,6 @@ func (q *Queries) DeleteSessionWorktree(ctx context.Context, id int64) error {
 	return err
 }
 
-const getSessionByRepository = `-- name: GetSessionByRepository :one
-SELECT w.id, w.project_id AS issue_id, w.path, w.status, w.agent_pid, w.agent_status, w.created_at, w.updated_at
-FROM session_worktrees wt
-JOIN sessions w ON w.id = wt.session_id
-WHERE wt.repository_id = ?
-`
-
-type GetSessionByRepositoryRow struct {
-	ID          int64          `json:"id"`
-	IssueID     sql.NullInt64  `json:"issue_id"`
-	Path        string         `json:"path"`
-	Status      string         `json:"status"`
-	AgentPid    sql.NullInt64  `json:"agent_pid"`
-	AgentStatus sql.NullString `json:"agent_status"`
-	CreatedAt   time.Time      `json:"created_at"`
-	UpdatedAt   time.Time      `json:"updated_at"`
-}
-
-func (q *Queries) GetSessionByRepository(ctx context.Context, repositoryID int64) (GetSessionByRepositoryRow, error) {
-	row := q.db.QueryRowContext(ctx, getSessionByRepository, repositoryID)
-	var i GetSessionByRepositoryRow
-	err := row.Scan(
-		&i.ID,
-		&i.IssueID,
-		&i.Path,
-		&i.Status,
-		&i.AgentPid,
-		&i.AgentStatus,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
 const getSessionWorktree = `-- name: GetSessionWorktree :one
 SELECT id, session_id, repository_id, worktree_path, branch, base_branch, created_at FROM session_worktrees WHERE id = ?
 `

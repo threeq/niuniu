@@ -1,5 +1,11 @@
 # Epic 统一分支方案：父工作空间检出 epic/<id> + 收尾集成下放工作树
 
+> **SUPERSEDED（已下线）** — 本文描述的 Epic / 父工作空间 / 看板 Epic 分支方案 已在 Session 统一模型（Phase 1–5）中整体删除：
+> Issue / 看板 / 列 / Intake / 外部 Issue 同步 / Completion Profiles 域及对应表、API、MCP 工具均不再存在。
+> 本文仅作历史归档，**不可作为当前操作依据**；当前模型见
+> [`docs/architecture/session-model-unification.md`](../../../architecture/session-model-unification.md)。
+
+
 日期：2026-09-28 ｜ 状态：已批准（2026-09-30 修订 §4：删除服务端合并流水线，集成收尾改由控制工作空间 Agent 在工作树内完成）
 
 ## 背景与根因

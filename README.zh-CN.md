@@ -23,11 +23,13 @@
 ---
 
 牛牛最初只是为了并行驱动多个 Claude Code 会话，如今已成长为一个通用的 **AI 工作平台**。
-你创建**项目**（问题看板），挂上**仓库**，再为问题开启**工作空间**——每个工作空间是独立目录，
-为每个挂载仓库检出各自的 git worktree——然后在工作空间里跑一个 Agent 把活干完。
-支持七种 Agent 引擎，包括随桌面端内置的**自研引擎 niuniu-agent**（零第三方依赖的 Go Agent）。
+你创建**项目**，挂上**仓库**，再创建**会话**——每个会话是独立目录，为每个挂载仓库检出各自的
+git worktree（非代码任务则使用无仓库目录）——然后在会话里跑一个 Agent 把活干完。
+会话是项目工作与 Bot 任务的统一工作单元（`kind = main / agent / terminal`），自带目标条件、
+执行记录、事件时间线与 DAG 依赖。支持七种 Agent 引擎，包括随桌面端内置的**自研引擎
+niuniu-agent**（零第三方依赖的 Go Agent）。
 
-工作空间不只能写代码。通过**场景**（一键挂载的声明式工作模式），同一个工作空间可以变成
+会话不只能写代码。通过**场景**（一键挂载的声明式工作模式），同一个会话可以变成
 办公舱（Word/Excel/PPT）、数据驾驶舱（连库查询、Pin 实时看板）、设计/画图工作台、
 写作/调研工位，或客服坐席。
 
@@ -36,28 +38,28 @@
 
 ## 界面截图
 
-| 项目看板 | 工作空间与 Agent |
+| 会话与 Agent | 会话总览 |
 |:---:|:---:|
-| ![看板](docs/images/board.png) | ![工作空间与 Agent 对话](docs/images/workspace.png) |
-| **每个项目一块看板** —— 问题在列间流转（待办 → 实现 → 审查 → 人工审查 → 完成），每个问题都能拉起自己的 Agent 工作空间。 | **工作空间** —— 独立 worktree + Agent 对话：工具时间线、计划、清单、token 用量与变更审阅。 |
+| ![会话与 Agent 对话](docs/images/workspace.png) | ![会话总览](docs/images/overview.png) |
+| **会话** —— 独立 worktree + Agent 对话：工具时间线、计划、目标条件、token 用量与变更审阅。 | **总览驾驶舱** —— 跨会话的活跃度、卡住检测与 token / 成本统计。 |
 
-| 工作空间总览 | 场景目录 |
-|:---:|:---:|
-| ![工作空间总览](docs/images/overview.png) | ![场景目录](docs/images/scenes.png) |
-| **总览驾驶舱** —— 跨工作空间的活跃度、卡住检测与 token / 成本统计。 | **场景目录** —— 27 个内置工作模式，覆盖开发、办公、数据、内容、营销、知识与运维。 |
+| 场景目录 |
+|:---:|
+| ![场景目录](docs/images/scenes.png) |
+| **场景目录** —— 27 个内置工作模式，覆盖开发、办公、数据、内容、营销、知识与运维。 |
 
 ## 核心功能
 
-- **并行工作空间 + git worktree 隔离** —— 每个工作空间是独立目录，为每个挂载仓库检出各自的 worktree；IDE 视图内置终端、文件树、git 面板、diff 查看器、产物与 AI 对话。并行干活互不打架。
-- **项目与看板管理** —— 问题、列、清单、评论、标签；**Epic** 支持统一 epic 分支与合并回主分支流程；执行计划与 **autohost 自动托管**（无人值守看门狗，持续驱动 Agent 直到达成问题的目标条件）。
+- **并行会话 + git worktree 隔离** —— 每个会话是独立目录，为每个挂载仓库检出各自的 worktree；IDE 视图内置终端、文件树、git 面板、diff 查看器、产物与 AI 对话。并行干活互不打架。
+- **项目、Bot 与统一会话** —— 会话归属项目与/或 Bot（`main` / `agent` / `terminal`）；Bot 任务支持父子会话、DAG 依赖、执行记录，以及 **autohost 自动托管**（无人值守看门狗，持续驱动 Agent 直到达成会话的目标条件）。
 - **七种 Agent 引擎** —— 内置 **niuniu-agent**（零依赖 Go、ACP 协议、流式思考、MCP 客户端、技能、子 Agent、原生记忆、自动压缩、自进化实验），另有 **Claude Code**、**Codex**、**Qwen Code**、**Cursor**、**Goose** 与 **omp**。
-- **任意模型，按工作空间绑定** —— 通过工作空间级的环境变量 Provider，把引擎指向任意 Anthropic / OpenAI 兼容端点（GLM、DeepSeek、Kimi、MiniMax、Ollama、自建网关），模型与思考档位可按工作空间选择。
-- **场景（27 个内置）** —— 一键把精选的 MCP 服务器、插件、技能、环境预设与工作约定投射进工作空间：开发（Go / TS+React / 通用）、办公（文档、邮件、写作、海报、架构图、媒体舱）、数据分析、知识库（法律 / 医疗 / 电商 / 自定义）、营销与 GEO、堡垒机运维、客服支持、文件批量处理。
+- **任意模型，按会话绑定** —— 通过会话级的环境变量 Provider，把引擎指向任意 Anthropic / OpenAI 兼容端点（GLM、DeepSeek、Kimi、MiniMax、Ollama、自建网关），模型与思考档位可按会话选择。
+- **场景（27 个内置）** —— 一键把精选的 MCP 服务器、插件、技能、环境预设与工作约定投射进会话：开发（Go / TS+React / 通用）、办公（文档、邮件、写作、海报、架构图、媒体舱）、数据分析、知识库（法律 / 医疗 / 电商 / 自定义）、营销与 GEO、堡垒机运维、客服支持、文件批量处理。
 - **办公与内容生成** —— 一句话直出 Word / Excel / PPT / PDF / Markdown，图表（draw.io / Excalidraw / 架构图）、海报与落地页，以及短视频流水线（素材分级、报价留痕、质量闸门），由可选的 video-gen MCP（TTS / 文生图 / 图生视频 / 合成）支撑。
 - **数据智能** —— 在严格的授权范围与读写权限模型下接入 SQL（MySQL/PostgreSQL/ClickHouse 等）、Redis、MongoDB、Elasticsearch 与 HTTP 数据源；由 Agent 写查询、渲染图表，并 Pin 成可反复重跑的实时数据看板。
 - **知识与记忆** —— 把本地文档（PDF / Office / 文本）灌入可检索的知识库；从会话中沉淀版本化的项目记忆（经验、坑、决策）；内置引擎还维护自己的分层记忆。
-- **定时任务与主动工作流** —— cron 定时的托管工作空间、IM 机器人渠道（飞书 / 钉钉 / 企业微信 / 微信 / Telegram）、待办收件箱，以及资讯雷达场景做过滤后的摘要推送。
-- **成本与 Token 统计** —— 按工作空间记账（输入 / 输出 / 缓存读 / 缓存写），token 消耗图表与卡住工作空间检测。
+- **定时任务与主动工作流** —— cron 定时的会话、IM 机器人渠道（飞书 / 钉钉 / 企业微信 / 微信 / Telegram）、Bot 自动化/工作流、待办收件箱，以及资讯雷达场景做过滤后的摘要推送。
+- **成本与 Token 统计** —— 按会话记账（输入 / 输出 / 缓存读 / 缓存写），token 消耗图表与卡住会话检测。
 - **多端原生客户端** —— Tauri v2 桌面端（Windows / macOS / Linux，内置服务端与 niuniu-agent 侧车）、React Native 移动端（Expo Router），以及浏览器 UI。
 
 ## 架构
@@ -116,7 +118,7 @@ make build-personal-v2-windows  # Windows .exe
 ### 运行时可选依赖（按需启用）
 
 - **Tesseract OCR** —— 为 `read_image` 启用文字提取（未安装时回退到模型视觉）
-- **Claude Code / Codex / Qwen Code / Cursor / Goose / omp CLI** —— 在工作空间内驱动的外部 Agent 引擎（内置 niuniu 引擎不需要它们）
+- **Claude Code / Codex / Qwen Code / Cursor / Goose / omp CLI** —— 在会话内驱动的外部 Agent 引擎（内置 niuniu 引擎不需要它们）
 
 ## 配置
 

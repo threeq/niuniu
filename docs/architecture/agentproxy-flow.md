@@ -49,7 +49,7 @@ BlockIndex 不受影响（清的对应 key 本就为空）。
    （防并发起第二个 loop）。
 0.5 每轮检查 s.stopRequested（Stop() 置位）→ true 则直接 return 终止 loop。
 
-1. Send()                                      ← workspace.status = running
+1. Send()                                      ← sessions.status = running
    • statusHook.OnAgentEvent("running")
    • 写 stdin 后经 waitForTurnComplete 阻塞等 turnDone（result 事件）
      —— select 三路：turnDone / ctx.Done / **不活动看门狗 ticker**
@@ -66,7 +66,7 @@ BlockIndex 不受影响（清的对应 key 本就为空）。
    │        ok=false → finalizeSendLoopTurn(error) → status=attention → return
    └─ no  → 继续
 
-3. dequeue（DB workspace_queue, FIFO）
+3. dequeue（DB session_queue, FIFO）
    • 有 next → continue 1
 
 4. autohostMaybeContinue                        ← 完成 LLM 判断（任务是否真的做完）
@@ -76,7 +76,7 @@ BlockIndex 不受影响（清的对应 key 本就为空）。
       "autohost: 队列空闲，自动续跑" ping。recover 提示同样 injected=true。）
    • ok=false → 继续
 
-5. finalizeSendLoopTurn(clean)                  ← workspace.status = needs_review
+5. finalizeSendLoopTurn(clean)                  ← sessions.status = needs_review
    • 若 hasPendingBgWork() 且非 autohostTerminalStop → return（保持 running，见 §3.2）
    • statusHook.OnAgentEvent("done") → DB needs_review
    • eventBus.Publish(EventAgentDone)
@@ -90,7 +90,7 @@ BlockIndex 不受影响（清的对应 key 本就为空）。
   running**。Send 与各 turn 完成处理器只动 turnDone / lastTurnResult，不再 per-turn
   翻 running。否则判官期间会出现 running=false 的空窗，此时发消息会被分发器当成
   「空闲」再起一个 SendLoop，两个 loop 抢同一会话 → 损坏到只能重启。
-- workspace.status（DB needs_review/attention，statusHook）只在 Send() 入口写一次
+- sessions.status（DB needs_review/attention，statusHook）只在 Send() 入口写一次
   `running`、finalize 写一次 `needs_review`/`attention`。SendLoop 内部即使跑 10 轮
   autohost 续跑也不反复刷数据库。
 - autohost 完成判断（`autohostMaybeContinue`）**永远在前**，
@@ -129,7 +129,7 @@ BlockIndex 不受影响（清的对应 key 本就为空）。
   Unix 在 spawn 时 `SysProcAttr{Setpgid:true}` 让主进程成组长、再 `kill(-pid)` 杀
   整组（见 `proc_tree_kill_{windows,other}.go`）。Stop 完整闭环：① `killPIDTree`
   杀树 + `s.cancel()` 释放 cmdCtx；② `stopRequested` 让 SendLoop 退出（不再续跑）；
-  ③ `statusHook("done")` 把 `workspace.status` 从 running 翻 `needs_review`、
+  ③ `statusHook("done")` 把 `sessions.status` 从 running 翻 `needs_review`、
   `agent_status=idle`、广播 `EventIdle`/`agent_done`；④ `alive=false` 使下次
   `ensureProcess` 重新拉起进程（`--resume` 保上下文）重进 SendLoop。
 
@@ -156,7 +156,7 @@ Bash 条目里有 `BashID`（Claude CLI 返回的 opaque shell handle，例如
 
 ### 3.2 后台任务 与 finalize 的耦合
 
-`finalizeSendLoopTurn` 的 clean 路径在两种情况下 `return`、不把 workspace 写成
+`finalizeSendLoopTurn` 的 clean 路径在两种情况下 `return`、不把 session 写成
 `needs_review`（保持 running）：
 
 1. **`autohostScheduledWait`** —— autohost 在 budget 耗尽且仍有后台任务时没有停机，
@@ -250,7 +250,7 @@ turn 的多事件、`agentMessages.harness_run_id` 关联当前 harness 运行�
 `autohostChainID` 把同一 SendLoop 内的连续续跑挂同一 chain；
 `autohostBudget` / `autohostErrorBudget` 控制无限循环上限。**没有
 `autohost_judge_events` 表、没有 LLM 抽样比例。** 完成条件不再由判官打分，而是把
-per-issue/workspace 的判停条件（`issue.goal_condition` →
+会话级判停条件（`sessions.goal_condition` / `contract_json` →
 `NIUNIU_AUTOHOST_GOAL_CONDITION`）**注入到 watchdog 的续跑/恢复 prompt**，让 agent
 自行判断是否达成、达成时主动输出 `[AUTOHOST_DONE]`。条件为空时就只靠 sentinel +
 budget。

@@ -54,7 +54,7 @@ export function ConnectionChatCard({ card, onConnected }: Props) {
   const poll = async () => {
     try {
       const next = await connectionsApi.state({
-        workspace_id: card.workspace_id,
+        session_id: card.session_id,
         project_id: card.project_id,
         provider: card.provider,
         alias: card.credential_alias,
@@ -92,7 +92,7 @@ export function ConnectionChatCard({ card, onConnected }: Props) {
     setError(null);
     try {
       const res = await connectionsApi.approve({
-        workspace_id: card.workspace_id,
+        session_id: card.session_id,
         project_id: card.project_id,
         provider: card.provider,
         alias: card.credential_alias,

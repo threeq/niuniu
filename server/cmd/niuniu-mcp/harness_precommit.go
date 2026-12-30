@@ -12,7 +12,7 @@ import (
 // agent should call this before running `git commit`; if blocked=true the
 // agent should refuse to commit and surface the failures to the user.
 //
-// Available whenever a workspace context is set — no harness-run-id required,
+// Available whenever a session context is set — no harness-run-id required,
 // since pre-commit gates run against ad-hoc commit attempts, not phase runs.
 func registerPreCommitTool(s *server.MCPServer, api *apiClient, wsid string) {
 	s.AddTool(

@@ -17,11 +17,11 @@ import (
 // LocalRunnerHandler serves the per-workspace local-runner contract defined by
 // the SPA in lib/local-runner-api.ts (Epic #526 子B):
 //
-//	GET    /api/workspaces/:id/local-runner        -> LocalRunnerStateDTO
-//	PUT    /api/workspaces/:id/local-runner        (config) -> LocalRunnerStateDTO
-//	DELETE /api/workspaces/:id/local-runner        (unbind)
-//	WS     /ws/workspaces/:id/local-runner/logs    -> LocalRunnerLog stream (SPA)
-//	WS     /ws/workspaces/:id/local-runner/runner  <- desktop reverse channel
+//	GET    /api/sessions/:id/local-runner        -> LocalRunnerStateDTO
+//	PUT    /api/sessions/:id/local-runner        (config) -> LocalRunnerStateDTO
+//	DELETE /api/sessions/:id/local-runner        (unbind)
+//	WS     /ws/sessions/:id/local-runner/logs    -> LocalRunnerLog stream (SPA)
+//	WS     /ws/sessions/:id/local-runner/runner  <- desktop reverse channel
 type LocalRunnerHandler struct {
 	svc   *service.LocalRunnerService
 	authz *service.Authz
@@ -82,7 +82,7 @@ func (h *LocalRunnerHandler) authzWorkspace(c *gin.Context) (int64, bool) {
 	return wsID, true
 }
 
-// Get — GET /api/workspaces/:id/local-runner
+// Get — GET /api/sessions/:id/local-runner
 func (h *LocalRunnerHandler) Get(c *gin.Context) {
 	wsID, ok := h.authzWorkspace(c)
 	if !ok {
@@ -96,7 +96,7 @@ func (h *LocalRunnerHandler) Get(c *gin.Context) {
 	c.JSON(http.StatusOK, localRunnerStateDTO{Status: string(status), Config: toConfigDTO(cfg)})
 }
 
-// Put — PUT /api/workspaces/:id/local-runner
+// Put — PUT /api/sessions/:id/local-runner
 func (h *LocalRunnerHandler) Put(c *gin.Context) {
 	wsID, ok := h.authzWorkspace(c)
 	if !ok {
@@ -130,7 +130,7 @@ func (h *LocalRunnerHandler) Put(c *gin.Context) {
 	c.JSON(http.StatusOK, localRunnerStateDTO{Status: string(status), Config: toConfigDTO(saved)})
 }
 
-// Delete — DELETE /api/workspaces/:id/local-runner
+// Delete — DELETE /api/sessions/:id/local-runner
 func (h *LocalRunnerHandler) Delete(c *gin.Context) {
 	wsID, ok := h.authzWorkspace(c)
 	if !ok {
@@ -148,7 +148,7 @@ const (
 	localRunnerPongWait  = 35 * time.Second
 )
 
-// LogsStream — WS /ws/workspaces/:id/local-runner/logs (SPA consumer, #494).
+// LogsStream — WS /ws/sessions/:id/local-runner/logs (SPA consumer, #494).
 // Replays the recent buffer then streams live log lines.
 func (h *LocalRunnerHandler) LogsStream(c *gin.Context) {
 	wsID, ok := h.authzWorkspace(c)
@@ -197,7 +197,7 @@ func (h *LocalRunnerHandler) LogsStream(c *gin.Context) {
 	}
 }
 
-// RunnerChannel — WS /ws/workspaces/:id/local-runner/runner (desktop registers
+// RunnerChannel — WS /ws/sessions/:id/local-runner/runner (desktop registers
 // its reverse channel, #468/#469). Presence is tracked for the lifetime of the
 // socket; disconnect withdraws the runner and degrades status (#476/#495).
 func (h *LocalRunnerHandler) RunnerChannel(c *gin.Context) {

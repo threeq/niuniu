@@ -108,7 +108,7 @@ func (s *Server) connectionCatalog(c *gin.Context) {
 func (s *Server) connectionState(c *gin.Context) {
 	uid := c.GetInt64("auth_user_id")
 	state, err := s.connectionSvc.State(c.Request.Context(), uid,
-		queryInt64(c, "workspace_id"), queryInt64(c, "project_id"),
+		queryInt64(c, "session_id"), queryInt64(c, "project_id"),
 		c.Query("provider"), c.Query("alias"))
 	if err != nil {
 		writeConnectionError(c, err)

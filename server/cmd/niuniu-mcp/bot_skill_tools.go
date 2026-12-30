@@ -1,6 +1,6 @@
 // bot_skill_tools.go exposes Bot Skill lifecycle management to the main
 // conversation: list/get/create/update/validate/test/enable/disable/versions/
-// rollback. All routes derive Bot/Owner from the MCP workspace token and run
+// rollback. All routes derive Bot/Owner from the MCP session token and run
 // the management policy gate.
 package main
 

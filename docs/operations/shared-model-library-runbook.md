@@ -45,7 +45,7 @@ model_usage_hourly → owner 硬上限 / 项目软上限
 | 表 | 作用 | 关键列 |
 |---|---|---|
 | `models` | owner 级共享模型名 | `owner_type/owner_id`、`name`、`display_name`、`enabled`、`source`(`builtin`/`refreshed`/`manual`) |
-| `model_usage_hourly` | 按小时归因的 token 用量 | `owner/project/workspace/agent_cli/model_name/provider_id/bucket_hour` |
+| `session_token_hourly` / `model_usage_hourly` | 按小时归因的 token 用量 | `owner/project/session/agent_cli/model_name/provider_id/bucket_hour` |
 | `model_budget_settings` | owner 硬上限 / 项目软上限 | `project_id=0` 为 owner 硬上限；`>0` 为项目软上限；`monthly_tokens=0` 为不限 |
 
 - 系统内置行：`owner_type='user'`, `owner_id=0`, `source='builtin'`，所有 owner 可见；owner 同名行覆盖显示名/启用状态。
@@ -72,7 +72,7 @@ model_usage_hourly → owner 硬上限 / 项目软上限
 | DELETE | `/api/models/:id` |
 | POST | `/api/models/refresh-preview` |
 | POST | `/api/models/import` |
-| GET | `/api/model-usage/summary?group_by=model\|provider\|project\|workspace\|cli&from=&to=` |
+| GET | `/api/model-usage/summary?group_by=model\|provider\|project\|session\|cli&from=&to=` |
 | GET / PUT | `/api/model-budget` |
 | PUT / DELETE | `/api/model-budget/projects/:id` |
 
@@ -168,7 +168,7 @@ curl -s -X POST "$BASE/api/models" -H 'Content-Type: application/json' \
 ### 3.1 记录
 
 - 在每个 turn 的结果事件旁，与既有 `provider_token_hourly` 并行写一行 `model_usage_hourly`；两个视角并存，预算只读 `model_usage_hourly`。
-- 归因维度：`owner`、`project`（workspace→issue→column→project 解析，失败记 0）、`workspace`、`agent_cli`、`model_name`、`provider_id`、小时桶。
+- 归因维度：`owner`、`project`（直读 `sessions.project_id`，失败记 0）、`session`、`agent_cli`、`model_name`、`provider_id`、小时桶。
 - `model_name`：优先本次 spawn 实际模型（`NIUNIU_MODEL` 覆盖），否则 provider 的 `codex_model`（Codex）或 `model`，仍为空记 `unknown`。
 - 某 turn 未回报 usage：仍记 `interaction_count`，token 记 0，`estimated=1`（UI 标注"用量不完整"）。
 - 写入 best-effort：失败只记日志，不影响 turn。
@@ -179,7 +179,7 @@ curl -s -X POST "$BASE/api/models" -H 'Content-Type: application/json' \
 # 本月总量
 curl -s "$BASE/api/model-usage/summary" | jq
 
-# 按 CLI / 模型 / provider / 项目 / workspace 分组
+# 按 CLI / 模型 / provider / 项目 / session 分组
 curl -s "$BASE/api/model-usage/summary?group_by=cli" | jq
 curl -s "$BASE/api/model-usage/summary?group_by=model" | jq
 
@@ -196,12 +196,12 @@ sqlite3 ~/.niuniu/niuniu.db "SELECT agent_cli, model_name, SUM(input_tokens+outp
 ```
 
 - `estimated=1` 的行代表该小时有 turn 没回报 usage，token 偏低是预期现象，不是统计 bug。
-- `project_id=0` 表示 workspace 没有关联 issue/项目，或解析失败；`provider_id=0` 表示使用 host 登录、无 provider 绑定。
+- `project_id=0` 表示 session 没有关联项目，或解析失败；`provider_id=0` 表示使用 host 登录、无 provider 绑定。
 
 ### 3.4 展示位置
 
 - **设置 → 模型 → 用量**：owner 总量，按项目 / 模型 / CLI / provider 的分布。
-- **Workspace 详情**：该 workspace 本月 token 与 owner 预算进度。
+- **Session 详情**：该 session 本月 token 与 owner 预算进度。
 - 不在 Mission control 新增面板（避免同一数据两个入口）。
 
 ---
@@ -216,7 +216,7 @@ sqlite3 ~/.niuniu/niuniu.db "SELECT agent_cli, model_name, SUM(input_tokens+outp
 
 ### 4.2 项目软上限
 
-- 只告警、不阻断；只对能解析到项目的 workspace 生效；`project_id=0` 的 workspace 只计 owner 硬上限。
+- 只告警、不阻断；只对能解析到项目的 session 生效；`project_id=0` 的 session 只计 owner 硬上限。
 - API：`PUT /api/model-budget/projects/:id`，body `{"monthly_tokens": N}`；`DELETE /api/model-budget/projects/:id` 删除。
 - 软上限允许设在当前用量以下（不返回 409）。
 
@@ -281,7 +281,7 @@ curl -s -X DELETE "$BASE/api/model-budget/projects/<project_id>"
 
 - 三张表都是 owner 作用域（`owner_type` ∈ `user` / `org`），团队版可直接使用，无需改表。
 - 系统内置模型（`owner_id=0`）对所有 owner 可见；org 可覆盖显示名/禁用。
-- 用量查询按 owner 隔离；org 成员只能看到自己有权访问的项目/workspace。
+- 用量查询按 owner 隔离；org 成员只能看到自己有权访问的项目/session。
 - 预算写操作走现有 Authz；org 级预算需要管理员权限。
 - **本期不做**：org 管理台、SSO/SCIM、跨实例共享预算、审计导出、按席位授权。企业版可在同一契约上实现治理层。
 
@@ -337,7 +337,7 @@ DROP TABLE IF EXISTS models;
 | 2 | 手输新模型可一键加入模型库 | provider 模型字段手输新名 → "加入模型库" → 重开下拉可见；E2E `TestE2E_ManualModelEntryJoinsLibrary` |
 | 3 | 刷新有预览、可勾选、可合并；不支持时明确提示 | provider 行"刷新模型" → 预览列表 → 勾选导入；不支持端点返回 422/手动输入提示；E2E `TestE2E_RefreshPreviewImportAndUnsupportedProvider` |
 | 4 | 模型可新增/编辑/禁用/删除；系统模型不可删 | 管理页行操作；删除系统行返回 400；E2E + API 契约测试 |
-| 5 | 用量可按 owner/项目/workspace/CLI/模型/provider 查看 | `GET /api/model-usage/summary?group_by=...`；E2E `TestE2E_ThreeCLIUsageAttribution` |
+| 5 | 用量可按 owner/项目/session/CLI/模型/provider 查看 | `GET /api/model-usage/summary?group_by=...`；E2E `TestE2E_ThreeCLIUsageAttribution` |
 | 6 | owner 超限拒绝新会话/turn 并通知；项目软上限只告警 | 设小额度 → 新会话报错 + 收到通知；项目软上限 → 继续执行 + 告警；E2E `TestE2E_OwnerBudgetBlocksNewSessionThenRecovers`、`TestE2E_ProjectSoftCapWarnsAndAllows` |
 | 7 | 无新代理/监听端口/虚拟 key；spawn 行为不变 | 回滚验证第 4 步的端口对比；E2E `TestE2E_NoNewProxyOrListeningPort`、`TestE2E_LibraryDoesNotAffectRuntimeEnv` |
 | 8 | 团队版 org owner 可直接使用同一套表；治理不在本期 | owner 作用域表结构 + 本节说明；设计 §14 |

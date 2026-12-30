@@ -33,7 +33,7 @@ const connectionResultCap = 16000
 func registerConnectionTools(s *server.MCPServer, api *apiClient) {
 	s.AddTool(
 		mcp.NewTool("propose_connection",
-			mcp.WithDescription("Connect an external HTTP service to this workspace in ONE step. "+
+			mcp.WithDescription("Connect an external HTTP service to this session in ONE step. "+
 				"Returns a connection card the user completes with two actions: (1) open the one-time credential link "+
 				"and paste the token, (2) click 允许并连接. The server then submits the credential, grants org usage "+
 				"(admins only), binds the project, publishes the provider and runs the read-only probe — in that "+
@@ -77,7 +77,7 @@ func registerConnectionTools(s *server.MCPServer, api *apiClient) {
 	s.AddTool(
 		mcp.NewTool("get_connection_state",
 			mcp.WithDescription("Check whether a proposed connection is ready: has the user submitted the token, "+
-				"is the provider published, is the workspace project bound. Use this after the user says they filled "+
+				"is the provider published, is the session project bound. Use this after the user says they filled "+
 				"the token or clicked 允许并连接. connected=true means the service is ready to call."),
 			mcp.WithString("provider", mcp.Description("Provider name from propose_connection."), mcp.Required()),
 			mcp.WithString("alias", mcp.Description("Credential alias from propose_connection."), mcp.Required()),

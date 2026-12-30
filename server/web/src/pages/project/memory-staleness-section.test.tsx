@@ -27,7 +27,7 @@ const queued: Memory = {
   owner_type: 'user',
   owner_id: 0,
   project_id: 1,
-  workspace_id: null,
+  session_id: null,
   mem_type: 'gotcha',
   title: 'obsolete anchor memory',
   content: 'old behavior',

@@ -97,7 +97,7 @@ beforeEach(() => {
     ),
     http.get('*/api/sessions/42/comments', () => HttpResponse.json([])),
     http.get('*/api/sessions/42/checkpoints', () =>
-      HttpResponse.json({ workspace_id: 42, checkpoints: [] }),
+      HttpResponse.json({ session_id: 42, checkpoints: [] }),
     ),
     http.get('*/api/sessions/42/worktrees/acme-main/commits', () =>
       HttpResponse.json([COMMIT]),
@@ -234,7 +234,7 @@ describe('ChangesPanel commit history view', () => {
     server.use(
       http.get('*/api/sessions/42/checkpoints', () =>
         HttpResponse.json({
-          workspace_id: 42,
+          session_id: 42,
           checkpoints: [
             {
               step: 1,

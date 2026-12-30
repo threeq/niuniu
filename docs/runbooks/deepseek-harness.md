@@ -91,7 +91,7 @@ dsh --profile acp --help
    - `group_name` / `group_position`：需要组内自动切换时填写
    - `enabled`
 2. 「设置 → 环境变量 → Accounts」为 provider 绑定 API Key。
-3. 在 workspace 上选择 `env_provider_id`（单 provider）或 `env_provider_group`（provider 组）。
+3. 在 session 上选择 `env_provider_id`（单 provider）或 `env_provider_group`（provider 组）。
 
 ### 4.2 协议映射
 
@@ -109,10 +109,10 @@ dsh --profile acp --help
 
 - 每个 provider 生成一个 `niuniu-p<id>` 条目，`apiKeyEnv` 固定为 `NIUNIU_DSH_KEY_P<id>`。
 - API Key 只通过子进程环境注入；不写入 YAML、日志、Prompt、Pack。
-- 每个 workspace 使用独立的 `DSH_HOME`：
+- 每个 session 使用独立的 `DSH_HOME`：
 
 ```text
-~/.niuniu/users/<owner>/dsh/<workspaceID>/
+~/.niuniu/users/<owner>/dsh/<sessionID>/
   home/                 # DSH_HOME
     profiles/acp/
     storages/
@@ -124,14 +124,14 @@ dsh --profile acp --help
 ```
 
 - `patch.yml` 由牛牛生成（provider、模型、fallback chain），不要手工修改；改 provider 绑定后牛牛会重启 DSH 后端并重建 chain。
-- 归档/删除 workspace 时，整个 DSH_HOME 会被清理。
+- 归档/删除 session 时，整个 DSH_HOME 会被清理。
 
 ### 4.4 校验绑定
 
-启动一次 dsh workspace 会话后检查：
+启动一次 dsh session 会话后检查：
 
 ```bash
-cat ~/.niuniu/users/<owner>/dsh/<workspaceID>/patch.yml
+cat ~/.niuniu/users/<owner>/dsh/<sessionID>/patch.yml
 ```
 
 - `providers` 中出现 `niuniu-p<id>`；
@@ -143,7 +143,7 @@ cat ~/.niuniu/users/<owner>/dsh/<workspaceID>/patch.yml
 
 ## 5. 首次会话
 
-1. 新建 workspace，引擎选择 **DeepSeek Harness (dsh)**（`cli_type=dsh`）。
+1. 新建 session，引擎选择 **DeepSeek Harness (dsh)**（`cli_type=dsh`）。
 2. 选择模型；模型必须来自已绑定 provider 的模型库。
 3. 打开会话，发送一条最小 prompt，例如：`请只回复 OK`。
 4. 预期过程：
@@ -182,7 +182,7 @@ DSH 的权限是「沙箱模式 + 审批策略」两个独立旋钮。`never` �
 
 ### 7.1 DSH 未安装
 
-现象：系统依赖页 dsh 行显示「未安装」；创建 dsh workspace 后会话启动失败。
+现象：系统依赖页 dsh 行显示「未安装」；创建 dsh session 后会话启动失败。
 
 处理：
 
@@ -216,14 +216,14 @@ npm install -g @deepseek-ai/dsh@0.2.2-rc.5
 - 主 provider 返回 429/额度错误时，`niuniu-dsh-bridge` 会在**同一 turn** 内切换到组内下一个可用 provider，上下文不丢。
 - 牛牛记录 cooldown，下一轮按策略切回。
 - 检查 `state/provider-events.jsonl` 中是否有 `fallback` / `cooldown` 事件。
-- 若所有 provider 都不可用：prompt 失败，workspace 转为 `attention`。检查 provider 的 Key、余额、`cooldown_until` 和组顺序。
+- 若所有 provider 都不可用：prompt 失败，session 转为 `attention`。检查 provider 的 Key、余额、`cooldown_until` 和组顺序。
 
 ### 7.5 MCP 启动失败
 
 - 交互模式：DSH 会降级为不带 MCP 的 `session/new`，并在会话中显示 banner；牛牛工具暂不可用。
 - autohost：直接失败，避免无人值守时静默失去工具。
 - 排查：
-  1. 查看 workspace 的 `.mcp.json` 是否生成；
+  1. 查看 session 的 `.mcp.json` 是否生成；
   2. 手动执行 `niuniu-mcp` 确认二进制可用；
   3. 检查场景是否提供了不支持的 SSE transport（DSH 不支持 SSE）；
   4. 修复后重新打开会话。
@@ -231,17 +231,17 @@ npm install -g @deepseek-ai/dsh@0.2.2-rc.5
 ### 7.6 Windows 沙箱（实验性）
 
 - Windows 上 DSH 的本地沙箱可能只部分执行，暂标记为「实验性」。
-- 首次在 Windows 验证时，请在**独立测试 workspace** 中依次验证：
+- 首次在 Windows 验证时，请在**独立测试 session** 中依次验证：
   - `plan`：写文件被拒绝；
   - `default`：写文件弹出审批卡；
   - `bypassPermissions`：仅在隔离目录内可用。
-- 若沙箱行为不符合预期，不要在生产 workspace 使用 `bypassPermissions`；优先在 WSL / Linux / macOS 上运行，或等待 DSH 修复后重新验收。
+- 若沙箱行为不符合预期，不要在生产 session 使用 `bypassPermissions`；优先在 WSL / Linux / macOS 上运行，或等待 DSH 修复后重新验收。
 
 ### 7.7 DSH 进程崩溃
 
 - 复用牛牛现有 DeadChecker / 重启逻辑；下一轮会重新 `Start`。
 - 查看会话日志与 `state/` 下的文件；确认 `dsh --version` 仍为固定版本。
-- 连续崩溃时先停用该 workspace 的 dsh 引擎，回退到其他引擎，避免影响看板任务。
+- 连续崩溃时先停用该 session 的 dsh 引擎，回退到其他引擎，避免影响同项目其他任务。
 
 ### 7.8 会话恢复失败
 
@@ -253,9 +253,9 @@ npm install -g @deepseek-ai/dsh@0.2.2-rc.5
 - provider 为空、provider ID 非法、base URL / model 缺失、fallback 引用了未知成员时，牛牛不会启动 DSH，并返回明确错误。
 - 按错误提示修复「设置 → 环境变量」中的 provider / 账号 / 组配置后重试。
 
-### 7.10 归档 / 删除 workspace
+### 7.10 归档 / 删除 session
 
-- 归档或删除 workspace 会删除对应 `~/.niuniu/users/<owner>/dsh/<workspaceID>/`。
+- 归档或删除 session 会删除对应 `~/.niuniu/users/<owner>/dsh/<sessionID>/`。
 - 如需保留排查现场，请先备份 `state/` 与 `patch.yml`（注意其中可能包含 provider 名称，但不含明文 Key）。
 
 ### 7.11 niuniu-dsh-bridge 缺失 / 用量 estimated
@@ -265,27 +265,27 @@ npm install -g @deepseek-ai/dsh@0.2.2-rc.5
 排查步骤：
 
 1. 确认 bridge 源存在：仓库根目录下应有 `dsh-bridge/src/index.ts`；也可以用 `NIUNIU_DSH_BRIDGE_SRC` 指向自定义目录。
-2. 确认 bridge 已装入当前 workspace 的 profile：
+2. 确认 bridge 已装入当前 session 的 profile：
 
    ```bash
-   ls ~/.niuniu/users/<owner>/dsh/<workspaceID>/bridge
-   ls ~/.niuniu/users/<owner>/dsh/<workspaceID>/home/profiles/acp
+   ls ~/.niuniu/users/<owner>/dsh/<sessionID>/bridge
+   ls ~/.niuniu/users/<owner>/dsh/<sessionID>/home/profiles/acp
    ```
 
    正常应看到 `niuniu-dsh-bridge`，并且 profile 的 `cordis.patch.yml` 中注册了该插件。
 3. 查看 bridge 输出：
 
    ```bash
-   cat ~/.niuniu/users/<owner>/dsh/<workspaceID>/state/usage.jsonl
-   cat ~/.niuniu/users/<owner>/dsh/<workspaceID>/state/provider-events.jsonl
+   cat ~/.niuniu/users/<owner>/dsh/<sessionID>/state/usage.jsonl
+   cat ~/.niuniu/users/<owner>/dsh/<sessionID>/state/provider-events.jsonl
    ```
 
    若没有文件或没有本轮记录，而会话仍成功，说明本次用量走了 estimated 路径。
-4. 重新生成 DSH_HOME：重启该 workspace 的 DSH 后端（例如切换 provider 绑定或停止后重开会话），让牛牛重新复制 bridge 并写入 profile。
+4. 重新生成 DSH_HOME：重启该 session 的 DSH 后端（例如切换 provider 绑定或停止后重开会话），让牛牛重新复制 bridge 并写入 profile。
 5. 若 bridge 已存在但加载失败：
    - 确认 `dsh --version` 仍为固定版本 `0.2.2-rc.5`，不要用 `latest` 绕过插件 API 差异；
    - 查看 DSH 启动日志中的插件加载错误；
-   - bridge 与当前 DSH 插件 API 不兼容时，回退到固定版本 DSH，或暂时把该 workspace 切回其他引擎。
+   - bridge 与当前 DSH 插件 API 不兼容时，回退到固定版本 DSH，或暂时把该 session 切回其他引擎。
 
 影响范围：
 
@@ -307,7 +307,7 @@ dsh --version                        # 包含 0.2.2-rc.5
 - [ ] 系统依赖页 dsh 行显示固定安装命令与 Node 要求。
 - [ ] 手动改成其他版本后，页面显示版本不符错误与升级命令。
 - [ ] Node 降到 22.18 后，页面显示 Node 版本不符错误。
-- [ ] 创建 dsh workspace 能完成首次会话并写入用量。
+- [ ] 创建 dsh session 能完成首次会话并写入用量。
 - [ ] provider 429 时同 turn 切换成功，cooldown 有记录。
 - [ ] 权限卡 allow/reject/超时行为符合 §6。
 - [ ] Windows 沙箱验证结论已记录；不满足时保持「实验性」标记。

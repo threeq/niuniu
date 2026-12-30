@@ -1,5 +1,11 @@
 # 任务来源补全：CI、邮件、Webhook 实施计划
 
+> **SUPERSEDED（已下线）** — 本文描述的 Intake Sources 实现计划 已在 Session 统一模型（Phase 1–5）中整体删除：
+> Issue / 看板 / 列 / Intake / 外部 Issue 同步 / Completion Profiles 域及对应表、API、MCP 工具均不再存在。
+> 本文仅作历史归档，**不可作为当前操作依据**；当前模型见
+> [`docs/architecture/session-model-unification.md`](../../../architecture/session-model-unification.md)。
+
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 把任务来源页的 CI、邮件、Webhook 三条渠道补成完整可用的 Source：可接入、可测试、可观测、可审计；三者统一进入 Intake 管线；个人版邮件走 IMAP 轮询，CI/Webhook 支持本机/局域网/隧道推送；团队版走公网入站。

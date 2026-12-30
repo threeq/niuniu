@@ -200,7 +200,7 @@ export function AssistantContent({
     const body: PinQueryBody = {
       name: block.title || i18n.t('data:untitledQuery'),
       chart_spec: block.chart,
-      workspace_id: Number(workspaceId) || undefined,
+      session_id: Number(workspaceId) || undefined,
     };
     if (block.source != null && block.statement) {
       body.source = block.source;

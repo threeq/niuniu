@@ -1,8 +1,8 @@
 # 质量闸门检查项明细（G0–G5）
 
-三道审的落点：**机器审** = 工具层校验 + skill 步骤（确定性，可脚本化）；**AI 审** = rubric + 看板 AI 预审（`ai_native_review`）与原生多模态视觉回看（模型不支持视觉时用 `read_image`）；**人审** = 审查列（`approve_review` / `request_changes`）+ issue checklist 逐项打勾。闸门**不可跳过**；承诺的是「闸门存在且不可跳过」，rubric 随项目复盘迭代。
+三道审的落点：**机器审** = 工具层校验 + skill 步骤（确定性，可脚本化）；**AI 审** = rubric 与 `read_image` 回看；**人审** = 会话审核（`needs_review` → 人工确认完成）+ 结构化 checklist 逐项打勾。闸门**不可跳过**；承诺的是「闸门存在且不可跳过」，rubric 随项目复盘迭代。
 
-统一通过条件：该闸门所有机器审项通过 + AI 审无「不合格」判定（阈值见各节）+ 人审确认（需要时）。不通过 = 产物标 `in-review` 并 `request_changes` 打回对应子 issue 重做（revision 递增）。
+统一通过条件：该闸门所有机器审项通过 + AI 审无「不合格」判定（阈值见各节）+ 人审确认（需要时）。不通过 = 产物标 `in-review` 并用 `bot_task_send_message(session_id, kind="instruction")` 打回对应任务会话重做（revision 递增）。
 
 ## G0 · 导演阐述（directorial-brief.md）
 
@@ -29,7 +29,7 @@
 ## G2 · 角色 / 场景图（characters.json / scenes.json + assets/）
 
 - 机器审：参考图存在、尺寸与画幅匹配、格式为 png/jpg；角色卡含 `appearance_prompt` + `reference_image`（+ 可选 `seed`），场景卡含环境 / 光线 / 氛围；两张卡都不内联进分镜（只被 id 引用）。
-- AI 审（优先原生多模态视觉回看；模型不支持视觉时用 `read_image`）：
+- AI 审（`read_image` 回看）：
   - 风格一致性：与画风包描述一致，组内（多角色 / 多场景）互相不串味；
   - 细节：五官 / 服装 / 关键道具无畸变（多指、融脸、文字乱码）；
   - **多角色同框测试**：把主要角色合成一图回看，验证形象可区分、比例合理。
@@ -61,7 +61,7 @@
 
 - 机器审（技术 QC，数字落 `qc/g5-final.json`）：音画同步、字幕时轴、电平、时长、画幅、AIGC 标识位（检查项与阈值见下）。
 - AI 审：整体观感——节奏是否拖沓 / 跳脱、转场是否自然、音乐情绪与基调是否匹配（对照 `directorial-brief.md`）。
-- 人审：**结构化 checklist 逐项全过**才可 `approve_review` 放行交付；未全过时清单未过项即修复清单（哪项不过改哪项），重验后再走本闸门。
+- 人审：**结构化 checklist 逐项全过**才可人工确认完成（`bot_task_report_result(status="done")` / UI 标记完成）放行交付；未全过时清单未过项即修复清单（哪项不过改哪项），重验后再走本闸门。
 
 **G5 checklist（与 SKILL §3 一致，逐项打勾）**：
 

@@ -1,6 +1,6 @@
 // bot_automation_tools.go exposes the Bot automation management tools to the
 // main conversation: CRUD, enable/disable, manual trigger and run inspection.
-// Every call hits the workspace-scoped server routes which derive Bot/Owner
+// Every call hits the session-scoped server routes which derive Bot/Owner
 // from the MCP token and run the management policy gate.
 package main
 
@@ -60,7 +60,7 @@ func registerBotAutomationTools(s *server.MCPServer, api *apiClient, wsid string
 	s.AddTool(
 		mcp.NewTool("bot_automation_create",
 			append([]mcp.ToolOption{
-				mcp.WithDescription("Create a Bot automation. Provide action_spec (required, e.g. {\"type\":\"create_task\",\"title\":\"...\",\"description\":\"...\"} or {\"type\":\"send_main_message\",\"message\":\"...\"}), plus schedule_spec (e.g. {\"type\":\"daily\",\"time\":\"09:00\"}) and/or trigger_spec (e.g. {\"type\":\"event\",\"events\":[\"issue.*\"]})."),
+				mcp.WithDescription("Create a Bot automation. Provide action_spec (required, e.g. {\"type\":\"create_task\",\"title\":\"...\",\"description\":\"...\"} or {\"type\":\"send_main_message\",\"message\":\"...\"}), plus schedule_spec (e.g. {\"type\":\"daily\",\"time\":\"09:00\"}) and/or trigger_spec (e.g. {\"type\":\"event\",\"events\":[\"session.created\",\"git.push\"]})."),
 				mcp.WithString("name", mcp.Description("Automation name"), mcp.Required()),
 				mcp.WithObject("schedule_spec", mcp.Description("Schedule spec object: {type: hourly|daily|weekdays|weekly|cron|rrule, ...}")),
 				mcp.WithObject("trigger_spec", mcp.Description("Trigger spec object: {type: event|webhook|manual|all, events?, categories?, project_id?, session_id?}")),

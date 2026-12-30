@@ -481,7 +481,7 @@ export interface BotTriggerSpec {
   events?: string[];
   categories?: string[];
   project_id?: number;
-  workspace_id?: number;
+  session_id?: number;
   [key: string]: unknown;
 }
 
@@ -1020,7 +1020,7 @@ export interface BotMemoryLayerInfo {
 }
 
 export interface BotMemoryContextInfo {
-  workspace_id: number | null;
+  session_id: number | null;
   workspace_name: string;
   workspace_path: string;
   is_main: boolean;
@@ -1043,7 +1043,6 @@ export interface BotMemoryProjectInfo {
 
 export interface BotMemoryRunInfo {
   id: number;
-  task_id: number | null;
   task_title: string;
   task_status: string;
   project_id: number;
@@ -1058,7 +1057,7 @@ export interface BotMemoryRunInfo {
   finished_at?: string | null;
   created_at: string;
   updated_at: string;
-  workspace_id?: number | null;
+  session_id?: number | null;
   counts: BotMemoryCounts;
 }
 
@@ -1066,7 +1065,7 @@ export interface BotMemoryWorkspaceInfo {
   id: number;
   name: string;
   is_main: boolean;
-  task_id?: number | null;
+  session_id?: number | null;
   task_title?: string;
   project_id?: number | null;
   path?: string;
@@ -1084,7 +1083,7 @@ export interface BotMemoryOverview {
 }
 
 export interface BotMemoryHubParams {
-  workspace_id?: number;
+  session_id?: number;
   project_id?: number;
   run_id?: number;
   q?: string;
@@ -1107,7 +1106,7 @@ export interface BotSessionHistoryEntry {
 }
 
 export interface BotSessionMemory {
-  workspace_id?: number;
+  session_id?: number;
   workspace_name?: string;
   workspace_path?: string;
   is_main: boolean;
@@ -1133,7 +1132,7 @@ export interface BotSessionMemory {
 export type BotSessionResetTarget = 'state' | 'impression' | 'history' | 'todos';
 
 export interface BotSessionResetResult {
-  workspace_id: number;
+  session_id: number;
   targets: string[];
   cleared: string[];
   audit_event_id?: number;
@@ -1196,7 +1195,7 @@ export interface BotLocalMemorySource {
 }
 
 export interface BotLocalMemory {
-  workspace_id?: number;
+  session_id?: number;
   workspace_name?: string;
   is_main: boolean;
   available: boolean;
@@ -1220,7 +1219,7 @@ export interface BotProjectMemoryContext {
   project_name: string;
   available: boolean;
   reason?: string;
-  workspace_id?: number;
+  session_id?: number;
   workspace_name?: string;
   is_main: boolean;
   storage_path?: string;
@@ -1307,7 +1306,7 @@ export interface BotGroupMessageDelivery {
   bot_name?: string;
   status: 'delivered' | 'skipped' | 'failed';
   reason?: string;
-  workspace_id?: number;
+  session_id?: number;
   error?: string;
   retry_count?: number;
   last_retry_at?: string;

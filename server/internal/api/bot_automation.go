@@ -335,7 +335,7 @@ func (h *BotHandler) PromoteAutomationDraft(c *gin.Context) {
 	c.JSON(status, toPromoteBotAutomationDraftResponse(res))
 }
 
-// MCPBotPromoteAutomationDraft POST /mcp/workspaces/:id/bot/assets/:assetId/promote-automation
+// MCPBotPromoteAutomationDraft POST /mcp/sessions/:id/bot/assets/:assetId/promote-automation
 // Conversation-facing entry: the Bot/Owner are derived from the authenticated
 // workspace, so the main chat can promote its own automation drafts.
 func (h *BotHandler) MCPBotPromoteAutomationDraft(c *gin.Context) {

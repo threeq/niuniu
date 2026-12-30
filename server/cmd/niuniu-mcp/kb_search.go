@@ -8,8 +8,8 @@ package main
 // the dedicated KB full-text index and returns pointers (rel_path + byte offset)
 // plus snippets, tagged with the source KB.
 //
-// Visibility is enforced server-side: a workspace only sees KBs its owner owns
-// AND that are bound to the workspace's project (kb_bindings). Unbound or
+// Visibility is enforced server-side: a session only sees KBs its owner owns
+// AND that are bound to the session's project (kb_bindings). Unbound or
 // cross-owner KBs are never returned — the tool cannot widen its own scope.
 
 import (
@@ -23,14 +23,14 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
-// registerKBTools wires kb_search + kb_list. Workspace-scoped: owner + project
-// are derived server-side from the workspace token, exactly like memory_* tools.
+// registerKBTools wires kb_search + kb_list. Session-scoped: owner + project
+// are derived server-side from the session token, exactly like memory_* tools.
 func registerKBTools(s *server.MCPServer, api *apiClient, wsid string) {
 	s.AddTool(
 		mcp.NewTool("kb_search",
-			mcp.WithDescription("Search the knowledge bases (KB) this workspace can see, using keyword full-text retrieval. "+
+			mcp.WithDescription("Search the knowledge bases (KB) this session can see, using keyword full-text retrieval. "+
 				"Returns ranked hits, each with the source KB name, the file's relative path + byte offset (read the file directly for full context), and a snippet. "+
-				"Only KBs owned by this workspace's owner AND bound to its project are visible. "+
+				"Only KBs owned by this session's owner AND bound to its project are visible. "+
 				"Call kb_list first to see which KBs are available."),
 			mcp.WithString("query", mcp.Description("Keyword query (CJK supported). Substring/term match, not semantic."), mcp.Required()),
 			mcp.WithNumber("limit", mcp.Description("Max hits to return across all visible KBs (default 10)")),
@@ -55,7 +55,7 @@ func registerKBTools(s *server.MCPServer, api *apiClient, wsid string) {
 
 	s.AddTool(
 		mcp.NewTool("kb_list",
-			mcp.WithDescription("List the knowledge bases (KB) this workspace can see (owned by its owner AND bound to its project). "+
+			mcp.WithDescription("List the knowledge bases (KB) this session can see (owned by its owner AND bound to its project). "+
 				"Each entry has id, name, description and source_kind. Use it to discover what kb_search will cover."),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

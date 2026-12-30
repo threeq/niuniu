@@ -49,13 +49,13 @@ beforeEach(() => {
   confirmMock.mockResolvedValue(true);
   server.use(
     http.get('*/api/sessions/42/checkpoints', () =>
-      HttpResponse.json({ workspace_id: 42, checkpoints }),
+      HttpResponse.json({ session_id: 42, checkpoints }),
     ),
     http.delete('*/api/sessions/42/checkpoints/:step', ({ params }) => {
       const step = Number(params.step);
       deletedSteps.push(step);
       checkpoints = checkpoints.filter((c) => c.step !== step);
-      return HttpResponse.json({ workspace_id: 42, step, deleted: true });
+      return HttpResponse.json({ session_id: 42, step, deleted: true });
     }),
   );
 });

@@ -73,7 +73,7 @@ func main() {
 	}
 
 	apiBase := flag.String("api-base", "", "niuniu API server URL (required)")
-	workspaceID := flag.Int64("workspace-id", 0, "workspace ID (enables workspace tools)")
+	workspaceID := flag.Int64("workspace-id", 0, "session ID (enables session tools)")
 	projectID := flag.Int64("project-id", 0, "project ID (enables project tools)")
 	// --inbox-dir is kept for backward compatibility with older launch scripts,
 	// but is no longer used — inbox storage is managed by the server process now
@@ -109,12 +109,12 @@ func main() {
 
 	// niuniu_permission_prompt forwards Claude CLI permission prompts to the
 	// niuniu server, which blocks until the user decides via chat UI. Always
-	// register — it is independent of project / workspace / harness flags.
+	// register — it is independent of project / session / harness flags.
 	registerPermissionPromptTool(s, api)
 
 	// niuniu_ask_user_question forwards multiple-choice user questions to the
 	// niuniu chat UI (substitute for Claude Code's built-in AskUserQuestion
-	// which requires a TTY). Always registered; only useful with a workspace
+	// which requires a TTY). Always registered; only useful with a session
 	// context but we let it be tried so 401 surfaces cleanly upstream.
 	registerAskUserTool(s, api)
 
@@ -150,18 +150,18 @@ func main() {
 	registerOperationFunctionTools(s, api)
 
 	// Data dashboards — pin_query / list_dashboards tunnel to /mcp/dashboards/*.
-	// pin_query records the current workspace (from the session token) as the
-	// pinned query's origin so the chart can link back to this workspace.
+	// pin_query records the current session (from the MCP token) as the
+	// pinned query's origin so the chart can link back to this session.
 	registerDashboardTools(s, api)
 
 	// Read-accel document fast path (#281) — read_document extracts text from
 	// PDF/Office files purely in Go (no external runtime), or just metadata with
 	// meta_only=true. Always registered: it operates on local file paths and
-	// needs no project/workspace context or API calls. On parse failure it emits
+	// needs no project/session context or API calls. On parse failure it emits
 	// a {fallback:"read",...} envelope steering the agent to the built-in Read.
 	registerDocumentTools(s, api)
 	// spill_read: lets the agent page back tool results that were replaced by a
-	// spill:// locator instead of re-running the tool. Workspace-scoped by the
+	// spill:// locator instead of re-running the tool. Session-scoped by the
 	// MCP bearer token server-side.
 	registerSpillTool(s, api)
 
@@ -182,14 +182,14 @@ func main() {
 
 	// create_managed_task (#391) — the conversational office assistant uses this
 	// to stand up a recurring scheduled task from a natural-language request. The
-	// server provisions the backing workspace + cron schedule from the MCP
-	// token's owner, so it needs no project/workspace flag — always registered.
+	// server provisions the backing session + cron schedule from the MCP
+	// token's owner, so it needs no project/session flag — always registered.
 	registerManagedTaskTool(s, api)
 
 	// Shared model library (design 2026-11-19 §11.2): ten owner-level tools over
 	// /api/models, /api/model-usage and /api/model-budget. They need no
-	// project/workspace flag; the project soft-cap tool defaults to this
-	// workspace's project when one is bound.
+	// project/session flag; the project soft-cap tool defaults to this
+	// session's project when one is bound.
 	modelPid := ""
 	if *projectID > 0 {
 		modelPid = strconv.FormatInt(*projectID, 10)
@@ -216,11 +216,11 @@ func main() {
 		// scene (e.g. the office assistant) hides them via disable_tool_groups.
 		if !disabledGroups[toolGroupMultiAgent] {
 			registerBlackboardTools(s, api, wsid, *agentName)
-			// Inbox tools also require a workspace ID — the server keys inbox
-			// storage by workspace and we send it in the request body.
+			// Inbox tools also require a session ID — the server keys inbox
+			// storage by session and we send it in the request body.
 			registerInboxTools(s, api, *workspaceID, *agentName)
-			// Cross-workspace agent messaging (same project): discover peers and
-			// message another workspace's agent directly.
+			// Cross-session agent messaging (same project): discover peers and
+			// message another session's agent directly.
 			registerWorkspaceMessageTools(s, api)
 		}
 		// harness group: pre-commit gate check (agent calls before `git commit`).
@@ -229,11 +229,11 @@ func main() {
 			registerPreCommitTool(s, api, wsid)
 		}
 		// White-box memory tools (generate/extract/search/consolidate).
-		// Owner is derived server-side from the workspace.
+		// Owner is derived server-side from the session.
 		registerMemoryTools(s, api, wsid)
 		// Bot four-scope memory tools (search/write/update/supersede/forget).
-		// Owner/Bot are derived server-side from the authenticated workspace;
-		// non-Bot workspaces are rejected by the server with a clear boundary error.
+		// Owner/Bot are derived server-side from the authenticated session;
+		// non-Bot sessions are rejected by the server with a clear boundary error.
 		registerBotMemoryTools(s, api, wsid)
 		// Bot operational-asset self-modification (policy-gated, versioned, audited).
 		registerBotAssetTools(s, api, wsid)
@@ -248,7 +248,7 @@ func main() {
 		// Aggregated Bot overview / project progress (one call instead of many).
 		registerBotOverviewTools(s, api, wsid)
 		// Bot management tools from the main conversation (server-side policy
-		// gate + owner/bot auth derived from the workspace token): automation
+		// gate + owner/bot auth derived from the session token): automation
 		// CRUD/trigger/runs, Skill lifecycle, Connector management/call and Bot
 		// memory management.
 		registerBotAutomationTools(s, api, wsid)
@@ -261,20 +261,20 @@ func main() {
 		registerKnowledgeTools(s, api, wsid, *agentName)
 		// First-class KB retrieval (kb_search / kb_list): keyword FTS over the
 		// owner-scoped Knowledge Base index, restricted to KBs bound to this
-		// workspace's project. Distinct from ingest_directory + memory_search.
+		// session's project. Distinct from ingest_directory + memory_search.
 		registerKBTools(s, api, wsid)
 		// local-runner group (Epic #526 子B): local_exec/local_read/local_sync.
 		// The server disables this group in the generated .mcp.json whenever the
-		// workspace has no online desktop runner, so the tools appear only when a
+		// session has no online desktop runner, so the tools appear only when a
 		// runner is live and the agent otherwise falls back to server execution.
 		if !disabledGroups[toolGroupLocalRun] {
 			registerLocalRunnerTools(s, api)
 		}
 	}
 
-	// Gate tools (gate_run / gate_results) are issue-bound / workspace-scoped —
-	// they do not depend on a harness run, so register unconditionally whenever
-	// a workspace is bound (unless the harness group is disabled for this scene).
+	// Gate tools (gate_run / gate_results) are session-scoped — they do not
+	// depend on a harness run, so register unconditionally whenever a session
+	// is bound (unless the harness group is disabled for this scene).
 	if *workspaceID > 0 && !disabledGroups[toolGroupHarness] {
 		wsid := strconv.FormatInt(*workspaceID, 10)
 		registerHarnessTools(s, api, wsid)
@@ -422,8 +422,7 @@ func (c *apiClient) patch(path string, payload any) ([]byte, error) {
 }
 
 // put sends a JSON-encoded PUT and returns the response body. Mirrors post —
-// the issue write routes (update / move / lifecycle / labels / checklist
-// update) are all PUT on the niuniu server.
+// write routes on the niuniu server use PUT.
 func (c *apiClient) put(path string, payload any) ([]byte, error) {
 	var buf bytes.Buffer
 	if payload != nil {
@@ -691,7 +690,7 @@ func registerInboxTools(s *server.MCPServer, api *apiClient, workspaceID int64, 
 // registerMemoryTools wires the three memory tools that close the memory loop:
 // generate (distill from session — pass source_path to record an extract from a
 // deliverable/diff instead), search (retrieve), and consolidate (idle dedup/tidy,
-// the "Dream" pass). All key off the workspace; the server derives owner +
+// the "Dream" pass). All key off the session; the server derives owner +
 // project from it.
 func registerWorkspaceMessageTools(s *server.MCPServer, api *apiClient) {
 	s.AddTool(
@@ -767,7 +766,7 @@ func registerWorkspaceMessageTools(s *server.MCPServer, api *apiClient) {
 
 func registerMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 	memTypeDesc := "Type: pattern, gotcha, decision, error_fix, note, or reference"
-	const boundaryNote = " Project memory (this tool) is separate from Bot memory: in a Bot workspace use bot_memory_* tools instead (Bot main chat has no project)."
+	const boundaryNote = " Project memory (this tool) is separate from Bot memory: in a Bot session use bot_memory_* tools instead (Bot main chat has no project)."
 
 	s.AddTool(
 		mcp.NewTool("memory_generate",
@@ -812,7 +811,7 @@ func registerMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 		mcp.NewTool("memory_search",
 			mcp.WithDescription("Search durable memories by keyword (title/content), optionally filtered by type. "+
 				"Returns the top matches (title matches rank first, then newest). The project memory file injected at session start is only a bounded index — use this tool to retrieve older/unlisted memories. "+
-				"Pass scope to search one unified scope across all memory systems: bot (Bot long-term memory, requires a Bot-owned workspace), project (Bot project notes + task-generated project memories, scope_id = project id; defaults to the workspace project), user, or run (scope_id = run id). Single source: source is bot_store, project_store or agent_native."+boundaryNote),
+				"Pass scope to search one unified scope across all memory systems: bot (Bot long-term memory, requires a Bot-owned session), project (Bot project notes + task-generated project memories, scope_id = project id; defaults to the session project), user, or run (scope_id = run id). Single source: source is bot_store, project_store or agent_native."+boundaryNote),
 			mcp.WithString("query", mcp.Description("Search keyword; empty returns the newest memories")),
 			mcp.WithString("mem_type", mcp.Description(memTypeDesc)),
 			mcp.WithNumber("limit", mcp.Description("Max memories to return (default 20, max 100)")),
@@ -931,12 +930,12 @@ func registerMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 	)
 }
 
-// --- Harness gate tools (issue-bound / workspace-scoped) ---
+// --- Harness gate tools (session-scoped) ---
 
 func registerHarnessTools(s *server.MCPServer, api *apiClient, wsid string) {
 	s.AddTool(
 		mcp.NewTool("gate_run",
-			mcp.WithDescription("Execute the workspace's engineering-standard gate checks now and return the verdict ({checks, blocking}). Results are persisted, so gate_results replays them afterwards."),
+			mcp.WithDescription("Execute this session's engineering-standard gate checks now and return the verdict ({checks, blocking}). Results are persisted, so gate_results replays them afterwards."),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			data, err := api.post("/mcp/sessions/"+wsid+"/harness/gate-check", nil)
@@ -947,7 +946,7 @@ func registerHarnessTools(s *server.MCPServer, api *apiClient, wsid string) {
 		},
 	)
 
-	// gate_results intentionally does NOT filter by run ID — returns latest workspace checks
+	// gate_results intentionally does NOT filter by run ID — returns latest session checks
 	s.AddTool(
 		mcp.NewTool("gate_results",
 			mcp.WithDescription("Get the latest gate check results"),
@@ -962,7 +961,7 @@ func registerHarnessTools(s *server.MCPServer, api *apiClient, wsid string) {
 	)
 }
 
-// --- Autohost 安全网: hidden-ref checkpoint tools (workspace-scoped) ---
+// --- Autohost 安全网: hidden-ref checkpoint tools (session-scoped) ---
 
 // registerCheckpointTools exposes the hidden-ref checkpoint system to the agent:
 // view the step-by-step timeline, inspect a step's diff, take a manual snapshot,
@@ -971,7 +970,7 @@ func registerHarnessTools(s *server.MCPServer, api *apiClient, wsid string) {
 func registerCheckpointTools(s *server.MCPServer, api *apiClient, wsid string) {
 	s.AddTool(
 		mcp.NewTool("checkpoint_timeline",
-			mcp.WithDescription("List this workspace's autohost checkpoints (refs/niuniu/<ws>/<issue>/<step>): a step-by-step snapshot timeline with kind (advance/gate_pass/autohost_final/manual), gate status, label and time. Use it to find a step to diff or revert to."),
+			mcp.WithDescription("List this session's autohost checkpoints (refs/niuniu/<session>/<step>): a step-by-step snapshot timeline with kind (advance/gate_pass/autohost_final/manual), gate status, label and time. Use it to find a step to diff or revert to."),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			data, err := api.get("/mcp/sessions/" + wsid + "/checkpoints")
@@ -1086,7 +1085,7 @@ func decodePermissionToolInput(args map[string]any) (map[string]any, bool) {
 func registerPermissionPromptTool(s *server.MCPServer, api *apiClient) {
 	s.AddTool(
 		mcp.NewTool("niuniu_permission_prompt",
-			mcp.WithDescription("Prompt the user (via niuniu chat UI) to approve or deny a tool invocation. Blocks until the user decides or until the workspace timeout (default 2h)."),
+			mcp.WithDescription("Prompt the user (via niuniu chat UI) to approve or deny a tool invocation. Blocks until the user decides or until the session timeout (default 2h)."),
 			mcp.WithString("tool_name",
 				mcp.Required(),
 				mcp.Description("Name of the tool whose invocation needs approval (e.g. 'Bash', 'Edit')."),
@@ -1155,7 +1154,7 @@ func registerPermissionPromptTool(s *server.MCPServer, api *apiClient) {
 func registerAskUserTool(s *server.MCPServer, api *apiClient) {
 	s.AddTool(
 		mcp.NewTool("niuniu_ask_user_question",
-			mcp.WithDescription("Ask the user one or more multiple-choice questions via the niuniu chat UI. Use this INSTEAD of AskUserQuestion — AskUserQuestion has no TTY in niuniu and will error out. Blocks until the user answers or the workspace timeout fires (default 2h)."),
+			mcp.WithDescription("Ask the user one or more multiple-choice questions via the niuniu chat UI. Use this INSTEAD of AskUserQuestion — AskUserQuestion has no TTY in niuniu and will error out. Blocks until the user answers or the session timeout fires (default 2h)."),
 			mcp.WithArray("questions",
 				mcp.Required(),
 				mcp.Description("Array of 1-4 question objects. Each: {question: string (the prompt), header: string (short legend ≤12 chars shown above the prompt — like a fieldset legend), multiSelect: bool, options: [{label: string (1-5 words, must be unique within the question; reserved label '__other__' is forbidden), description?: string (optional explanatory text), preview?: string (optional renderable preview — code snippet/mockup/comparison shown when the option is focused), recommended?: bool (mark the suggested default — UI highlights with a star)}]}. The UI always appends an implicit 'Other' choice with free-text input — do not add it yourself."),

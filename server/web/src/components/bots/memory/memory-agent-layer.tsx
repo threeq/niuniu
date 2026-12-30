@@ -55,7 +55,7 @@ export function BotMemoryAgentLayer({
   const deferredSearch = useDeferredValue(search);
   const [lifecycleFilter, setLifecycleFilter] = useState('all');
   const { data, isLoading, isError } = useBotAgentNativeMemory(botId, {
-    workspace_id: workspaceId,
+    session_id: workspaceId,
     q: deferredSearch.trim() || undefined,
   });
   const deleteEntry = useDeleteBotAgentNativeMemory(botId);
@@ -65,7 +65,7 @@ export function BotMemoryAgentLayer({
     if (!confirmEntry) return;
     try {
       await deleteEntry.mutateAsync({
-        workspace_id: workspaceId,
+        session_id: workspaceId,
         layer: confirmEntry.layer,
         id: confirmEntry.id,
         confirm: true,

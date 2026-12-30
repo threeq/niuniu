@@ -215,10 +215,10 @@ export function BotMemoryRunLayer({
               <p className="whitespace-pre-wrap text-destructive-text">{selectedRun.error}</p>
             </div>
           )}
-          {selectedRun.workspace_id && (
+          {selectedRun.session_id && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] text-muted-foreground">
-                {t('memoryCenter.runWorkspace')}: #{selectedRun.workspace_id}
+                {t('memoryCenter.runWorkspace')}: #{selectedRun.session_id}
               </span>
               {onOpenWorkspaceSession && (
                 <Button
@@ -226,7 +226,7 @@ export function BotMemoryRunLayer({
                   size="sm"
                   variant="outline"
                   className="h-7 gap-1 px-2 text-xs"
-                  onClick={() => onOpenWorkspaceSession(selectedRun.workspace_id!)}
+                  onClick={() => onOpenWorkspaceSession(selectedRun.session_id!)}
                 >
                   <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
                   {t('memoryCenter.runOpenSession')}

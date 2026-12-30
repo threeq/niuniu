@@ -733,7 +733,6 @@
     "routeIntentHint": "按消息意图自动续用或新建任务。",
     "routePinned": "钉死任务",
     "routePinnedHint": "钉死到某个任务：此聊天的每条消息都直接发给它。",
-    "routeNoIssues": "本项目暂无任务可钉。",
     "routeOk": "已更新路由方式。",
     "agentModeTitle": "员工模式",
     "agentModeCommand": "听命令",
@@ -748,12 +747,6 @@
     "renameLabel": "连接名称",
     "renameSave": "保存",
     "renameOk": "已重命名",
-    "intakeMode": {
-      "respond": "仅响应",
-      "auto": "自动化"
-    },
-    "intakeModeAutoHint": "群里未命中规则的消息、后台分析结果会进入任务建议；命中的在每日上限内直接执行。",
-    "intakeModeTitle": "应答方式",
     "addBotChannelHint": "渠道连接属于所有者、可被多个 Bot 共用；创建后在 Bot 详情的「连接 / IM」中审批会话并绑定 Bot。",
     "onboardingPlatform": "平台",
     "onboardingChannelName": "渠道名称",
@@ -762,7 +755,7 @@
   },
   "workspaceCleanup": {
     "title": "会话清理",
-    "description": "服务器每小时扫描一次。最后活跃时间超过过期时长的会话会被自动删除，并连同关联的 issue 一并删除；正在运行或存在未提交改动的会话会被保留。",
+    "description": "服务器每小时扫描一次。最后活跃时间超过过期时长的会话会被自动删除；正在运行或存在未提交改动的会话会被保留。",
     "expireDays": "过期时长（天）",
     "expireDaysHint": "设为 0 表示关闭自动清理。修改后在下一次每小时扫描时生效，无需重启。",
     "enabledHint": "超过 {{days}} 天未活跃的会话将被删除。",
@@ -988,7 +981,7 @@
         "permissionNote": "权限请求徽标始终只针对你正在驱动的 agent 出现，不受此设置影响。",
         "mine": {
           "title": "仅自己的会话（创建或被指派）",
-          "description": "只对你创建的或被指派给你的问题对应的会话弹框、响铃。其他会话状态在列表里照常更新，但不打扰你。"
+          "description": "只有你创建的会话才会弹出并播放提示音，其余会话仍在列表中静默刷新。"
         },
         "all": {
           "title": "全部会话",
@@ -1225,7 +1218,7 @@
     },
     "floors": {
       "title": "项目底线闸",
-      "subtitle": "会话标记完成时必须通过的命令（Epic 自动完成同样校验）。留空 = 不设闸。在 项目 → 设置 → 看板 中按项目配置。",
+      "subtitle": "会话标记完成时必须通过的命令。留空 = 不设闸。在项目设置的「底线命令」中按项目配置。",
       "noProjects": "暂无活跃项目",
       "summary": "{{total}} 个项目中有 {{active}} 个已配置底线闸",
       "notSet": "未配置底线闸 — 该项目当前没有任何强制校验",

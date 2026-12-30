@@ -753,7 +753,7 @@ type mcpBotAssetModifyRequest struct {
 	EvalCases   []service.BotAssetEvalCase `json:"eval_cases"`
 }
 
-// MCPBotAssetSelfModify POST /mcp/workspaces/:id/bot/assets/modify
+// MCPBotAssetSelfModify POST /mcp/sessions/:id/bot/assets/modify
 // Conversation-facing entry: the MCP bearer token authenticates the workspace,
 // and Bot/Owner are derived server-side from that workspace. The request body
 // cannot choose the Bot, Owner, target path or provenance source; source trust

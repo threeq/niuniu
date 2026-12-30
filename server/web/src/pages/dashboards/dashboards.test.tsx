@@ -113,7 +113,7 @@ describe('DashboardDetail back-to-workspace + enlarge', () => {
     });
   });
 
-  it('hides the back-to-workspace button when workspace_id is null and chart click does not navigate', async () => {
+  it('hides the back-to-workspace button when session_id is null and chart click does not navigate', async () => {
     vi.mocked(listPanels).mockResolvedValue([panel({ session_id: null })]);
     render(withQuery(<DashboardDetail dashboardId="1" />));
 
