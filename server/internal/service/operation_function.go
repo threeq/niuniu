@@ -898,7 +898,7 @@ func (s *OperationFunctionService) audit(ctx context.Context, row store.Integrat
 		ProviderID:     row.ProviderID,
 		FunctionName:   row.Name,
 		ProviderName:   row.ProviderName,
-		WorkspaceID:    in.WorkspaceID,
+		SessionID:      in.WorkspaceID,
 		Caller:         caller,
 		Status:         status,
 		ErrorCode:      code,

@@ -423,12 +423,12 @@ func (q *Queries) ListModelUsageByProvider(ctx context.Context, arg ListModelUsa
 }
 
 const listModelUsageByWorkspace = `-- name: ListModelUsageByWorkspace :many
-SELECT workspace_id,
+SELECT session_id,
        CAST(SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens) AS BIGINT) AS total_tokens,
        CAST(SUM(interaction_count) AS INTEGER) AS requests
 FROM model_usage_hourly
 WHERE owner_type = ? AND owner_id = ? AND bucket_hour >= ? AND bucket_hour < ?
-GROUP BY workspace_id ORDER BY total_tokens DESC
+GROUP BY session_id ORDER BY total_tokens DESC
 `
 
 type ListModelUsageByWorkspaceParams struct {
@@ -439,7 +439,7 @@ type ListModelUsageByWorkspaceParams struct {
 }
 
 type ListModelUsageByWorkspaceRow struct {
-	WorkspaceID int64 `json:"workspace_id"`
+	SessionID   int64 `json:"session_id"`
 	TotalTokens int64 `json:"total_tokens"`
 	Requests    int64 `json:"requests"`
 }
@@ -458,7 +458,7 @@ func (q *Queries) ListModelUsageByWorkspace(ctx context.Context, arg ListModelUs
 	items := []ListModelUsageByWorkspaceRow{}
 	for rows.Next() {
 		var i ListModelUsageByWorkspaceRow
-		if err := rows.Scan(&i.WorkspaceID, &i.TotalTokens, &i.Requests); err != nil {
+		if err := rows.Scan(&i.SessionID, &i.TotalTokens, &i.Requests); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -640,12 +640,12 @@ func (q *Queries) UpsertModelBudget(ctx context.Context, arg UpsertModelBudgetPa
 
 const upsertModelUsageHourly = `-- name: UpsertModelUsageHourly :exec
 INSERT INTO model_usage_hourly (
-    owner_type, owner_id, project_id, workspace_id, agent_cli,
+    owner_type, owner_id, project_id, session_id, agent_cli,
     model_name, provider_id, bucket_hour,
     input_tokens, output_tokens, cache_creation_tokens, cache_read_tokens,
     interaction_count, estimated
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(owner_type, owner_id, project_id, workspace_id, agent_cli, model_name, provider_id, bucket_hour)
+ON CONFLICT(owner_type, owner_id, project_id, session_id, agent_cli, model_name, provider_id, bucket_hour)
 DO UPDATE SET
     input_tokens = model_usage_hourly.input_tokens + excluded.input_tokens,
     output_tokens = model_usage_hourly.output_tokens + excluded.output_tokens,
@@ -659,7 +659,7 @@ type UpsertModelUsageHourlyParams struct {
 	OwnerType           string    `json:"owner_type"`
 	OwnerID             int64     `json:"owner_id"`
 	ProjectID           int64     `json:"project_id"`
-	WorkspaceID         int64     `json:"workspace_id"`
+	SessionID           int64     `json:"session_id"`
 	AgentCli            string    `json:"agent_cli"`
 	ModelName           string    `json:"model_name"`
 	ProviderID          int64     `json:"provider_id"`
@@ -677,7 +677,7 @@ func (q *Queries) UpsertModelUsageHourly(ctx context.Context, arg UpsertModelUsa
 		arg.OwnerType,
 		arg.OwnerID,
 		arg.ProjectID,
-		arg.WorkspaceID,
+		arg.SessionID,
 		arg.AgentCli,
 		arg.ModelName,
 		arg.ProviderID,

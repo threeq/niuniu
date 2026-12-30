@@ -25,7 +25,7 @@ import (
 )
 
 // pgSmokeSeed installs a minimum row graph required to exercise the smoke
-// tests: 1 user, 1 project + column + issue, 1 workspace, 1 org.
+// tests: 1 user, 1 project, 1 session workspace, 1 org.
 type pgSmokeSeed struct {
 	UserID      int64
 	OrgID       int64
@@ -55,20 +55,8 @@ func seedPGSmoke(t *testing.T, raw *sql.DB) pgSmokeSeed {
 		t.Fatalf("seed project: %v", err)
 	}
 	if err := raw.QueryRow(
-		`INSERT INTO columns (project_id, name, position) VALUES ($1, 'Backlog', 0) RETURNING id`,
-		s.ProjectID,
-	).Scan(&s.ColumnID); err != nil {
-		t.Fatalf("seed column: %v", err)
-	}
-	if err := raw.QueryRow(
-		`INSERT INTO issues (column_id, title) VALUES ($1, 'smoke') RETURNING id`,
-		s.ColumnID,
-	).Scan(&s.IssueID); err != nil {
-		t.Fatalf("seed issue: %v", err)
-	}
-	if err := raw.QueryRow(
-		`INSERT INTO workspaces (issue_id, path, status, owner_type, owner_id, created_by) VALUES ($1, '/tmp/smoke', 'created', 'user', $2, $2) RETURNING id`,
-		s.IssueID, s.UserID,
+		`INSERT INTO sessions (project_id, kind, title, path, status, owner_type, owner_id, created_by) VALUES ($1, 'agent', 'smoke', '/tmp/smoke', 'queued', 'user', $2, $2) RETURNING id`,
+		s.ProjectID, s.UserID,
 	).Scan(&s.WorkspaceID); err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}
@@ -107,8 +95,8 @@ func TestPGSmokeWorkspaces(t *testing.T) {
 
 	// Write-side
 	mustNoErr(t, "CreateWorkspace", func() error {
-		_, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-			IssueID:   sql.NullInt64{Int64: seed.IssueID, Valid: true},
+		_, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+			ProjectID: sql.NullInt64{Int64: seed.ProjectID, Valid: true},
 			Name:      "two",
 			Path:      "/tmp/smoke-2",
 			Status:    "created",
@@ -124,7 +112,8 @@ func TestPGSmokeWorkspaces(t *testing.T) {
 	// guard for the $88 bug fixed 2026-05-19; see pgplaceholder_test.go).
 	// Empty CliType normalizes to 'claude'; explicit 'codex' must round-trip.
 	mustNoErr(t, "CreateWorkspace CliType=codex", func() error {
-		ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
+		ws, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+			ProjectID: sql.NullInt64{Int64: seed.ProjectID, Valid: true},
 			Name:      "codex-ws",
 			Path:      "/tmp/smoke-codex",
 			Status:    "created",
@@ -142,7 +131,8 @@ func TestPGSmokeWorkspaces(t *testing.T) {
 		return nil
 	})
 	mustNoErr(t, "CreateWorkspace CliType='' defaults to claude", func() error {
-		ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
+		ws, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+			ProjectID: sql.NullInt64{Int64: seed.ProjectID, Valid: true},
 			Name:      "default-ws",
 			Path:      "/tmp/smoke-default",
 			Status:    "created",
@@ -290,13 +280,13 @@ func TestPGSmokePermission(t *testing.T) {
 	var reqID int64
 	mustNoErr(t, "InsertPermissionRequest", func() error {
 		id, err := q.InsertPermissionRequest(ctx, store.InsertPermissionRequestParams{
-			WorkspaceID: seed.WorkspaceID,
-			OwnerType:   "user",
-			OwnerID:     seed.UserID,
-			SessionID:   "s1",
-			ToolName:    "Bash",
-			ToolInput:   "{}",
-			ExpiresAt:   exp,
+			SessionID:      seed.WorkspaceID,
+			OwnerType:      "user",
+			OwnerID:        seed.UserID,
+			AgentSessionID: "s1",
+			ToolName:       "Bash",
+			ToolInput:      "{}",
+			ExpiresAt:      exp,
 		})
 		reqID = id
 		return err
@@ -320,8 +310,8 @@ func TestPGSmokePermission(t *testing.T) {
 	var reqID2 int64
 	{
 		id, err := q.InsertPermissionRequest(ctx, store.InsertPermissionRequestParams{
-			WorkspaceID: seed.WorkspaceID, OwnerType: "user", OwnerID: seed.UserID,
-			SessionID: "s2", ToolName: "Bash", ToolInput: "{}", ExpiresAt: exp,
+			SessionID: seed.WorkspaceID, OwnerType: "user", OwnerID: seed.UserID,
+			AgentSessionID: "s2", ToolName: "Bash", ToolInput: "{}", ExpiresAt: exp,
 		})
 		if err != nil {
 			t.Fatalf("seed req2: %v", err)
@@ -342,8 +332,8 @@ func TestPGSmokePermission(t *testing.T) {
 	var reqID3 int64
 	{
 		id, _ := q.InsertPermissionRequest(ctx, store.InsertPermissionRequestParams{
-			WorkspaceID: seed.WorkspaceID, OwnerType: "user", OwnerID: seed.UserID,
-			SessionID: "s3", ToolName: "Bash", ToolInput: "{}", ExpiresAt: exp,
+			SessionID: seed.WorkspaceID, OwnerType: "user", OwnerID: seed.UserID,
+			AgentSessionID: "s3", ToolName: "Bash", ToolInput: "{}", ExpiresAt: exp,
 		})
 		reqID3 = id
 	}
@@ -356,8 +346,8 @@ func TestPGSmokePermission(t *testing.T) {
 	var reqID4 int64
 	{
 		id, _ := q.InsertPermissionRequest(ctx, store.InsertPermissionRequestParams{
-			WorkspaceID: seed.WorkspaceID, OwnerType: "user", OwnerID: seed.UserID,
-			SessionID: "s4", ToolName: "Bash", ToolInput: "{}", ExpiresAt: exp,
+			SessionID: seed.WorkspaceID, OwnerType: "user", OwnerID: seed.UserID,
+			AgentSessionID: "s4", ToolName: "Bash", ToolInput: "{}", ExpiresAt: exp,
 		})
 		reqID4 = id
 	}
@@ -372,7 +362,7 @@ func TestPGSmokePermission(t *testing.T) {
 	mustNoErr(t, "CancelPendingPermissionRequestsByWorkspace", func() error {
 		_, err := q.CancelPendingPermissionRequestsByWorkspace(ctx, store.CancelPendingPermissionRequestsByWorkspaceParams{
 			DecisionSource: sql.NullString{String: "session_end", Valid: true},
-			WorkspaceID:    seed.WorkspaceID,
+			SessionID:      seed.WorkspaceID,
 		})
 		return err
 	})
@@ -384,7 +374,7 @@ func TestPGSmokePermission(t *testing.T) {
 	// Allowlist
 	mustNoErr(t, "InsertPermissionAllowlist", func() error {
 		return q.InsertPermissionAllowlist(ctx, store.InsertPermissionAllowlistParams{
-			WorkspaceID:  seed.WorkspaceID,
+			SessionID:    seed.WorkspaceID,
 			ToolName:     "Bash",
 			MatcherKind:  "exact",
 			MatcherValue: "ls",
@@ -394,7 +384,7 @@ func TestPGSmokePermission(t *testing.T) {
 	// re-insert same row exercises ON CONFLICT DO NOTHING rewrite
 	mustNoErr(t, "InsertPermissionAllowlist/idempotent", func() error {
 		return q.InsertPermissionAllowlist(ctx, store.InsertPermissionAllowlistParams{
-			WorkspaceID: seed.WorkspaceID, ToolName: "Bash", MatcherKind: "exact",
+			SessionID: seed.WorkspaceID, ToolName: "Bash", MatcherKind: "exact",
 			MatcherValue: "ls", CreatedBy: sql.NullInt64{Int64: seed.UserID, Valid: true},
 		})
 	})
@@ -404,13 +394,13 @@ func TestPGSmokePermission(t *testing.T) {
 	})
 	mustNoErr(t, "ListPermissionAllowlistByWorkspaceAndTool", func() error {
 		_, err := q.ListPermissionAllowlistByWorkspaceAndTool(ctx, store.ListPermissionAllowlistByWorkspaceAndToolParams{
-			WorkspaceID: seed.WorkspaceID, ToolName: "Bash",
+			SessionID: seed.WorkspaceID, ToolName: "Bash",
 		})
 		return err
 	})
 
 	var allowID int64
-	if err := raw.QueryRow(`SELECT id FROM agent_permission_allowlist WHERE workspace_id=$1 LIMIT 1`, seed.WorkspaceID).Scan(&allowID); err != nil {
+	if err := raw.QueryRow(`SELECT id FROM agent_permission_allowlist WHERE session_id=$1 LIMIT 1`, seed.WorkspaceID).Scan(&allowID); err != nil {
 		t.Fatalf("look up allowlist id: %v", err)
 	}
 	mustNoErr(t, "GetPermissionAllowlistEntryWorkspaceID", func() error {
@@ -423,68 +413,17 @@ func TestPGSmokePermission(t *testing.T) {
 	})
 	mustNoErr(t, "InsertPermissionRequestAllowed", func() error {
 		_, err := q.InsertPermissionRequestAllowed(ctx, store.InsertPermissionRequestAllowedParams{
-			WorkspaceID: seed.WorkspaceID,
-			OwnerType:   "user",
-			OwnerID:     seed.UserID,
-			SessionID:   "s5",
-			ToolName:    "Bash",
-			ToolInput:   "{}",
-			MatcherUsed: sql.NullString{String: "exact:ls", Valid: true},
-			ExpiresAt:   exp,
+			SessionID:      seed.WorkspaceID,
+			OwnerType:      "user",
+			OwnerID:        seed.UserID,
+			AgentSessionID: "s5",
+			ToolName:       "Bash",
+			ToolInput:      "{}",
+			MatcherUsed:    sql.NullString{String: "exact:ls", Valid: true},
+			ExpiresAt:      exp,
 		})
 		return err
 	})
-}
-
-func TestPGSmokeLabels(t *testing.T) {
-	raw, q := pgtest.SetupPGDB(t)
-	seed := seedPGSmoke(t, raw)
-	ctx := context.Background()
-
-	var lbl store.Label
-	mustNoErr(t, "CreateLabel", func() error {
-		l, err := q.CreateLabel(ctx, store.CreateLabelParams{
-			ProjectID:   seed.ProjectID,
-			Name:        "bug",
-			Color:       "#ff0000",
-			Description: "",
-			CreatedBy:   seed.UserID,
-		})
-		lbl = l
-		return err
-	})
-	mustNoErr(t, "GetLabel", func() error { _, err := q.GetLabel(ctx, lbl.ID); return err })
-	mustNoErr(t, "GetLabelByProjectAndName", func() error {
-		_, err := q.GetLabelByProjectAndName(ctx, store.GetLabelByProjectAndNameParams{
-			ProjectID: seed.ProjectID, Name: "bug",
-		})
-		return err
-	})
-	mustNoErr(t, "ListLabelsByProject", func() error {
-		_, err := q.ListLabelsByProject(ctx, seed.ProjectID)
-		return err
-	})
-	mustNoErr(t, "ListLabelsByProjectWithUsage", func() error {
-		_, err := q.ListLabelsByProjectWithUsage(ctx, seed.ProjectID)
-		return err
-	})
-	mustNoErr(t, "UpdateLabel", func() error {
-		_, err := q.UpdateLabel(ctx, store.UpdateLabelParams{
-			Name: "bug2", Color: "#00ff00", Description: "d", ID: lbl.ID,
-		})
-		return err
-	})
-	mustNoErr(t, "ListLabelsByIssue", func() error { _, err := q.ListLabelsByIssue(ctx, seed.IssueID); return err })
-	// Empty + non-empty IN slice exercises the /*SLICE:*/ rewrite path
-	mustNoErr(t, "ListLabelsByIssueIDs/empty", func() error {
-		_, err := q.ListLabelsByIssueIDs(ctx, nil)
-		return err
-	})
-	mustNoErr(t, "ListLabelsByIssueIDs/populated", func() error {
-		_, err := q.ListLabelsByIssueIDs(ctx, []int64{seed.IssueID})
-		return err
-	})
-	mustNoErr(t, "DeleteLabel", func() error { return q.DeleteLabel(ctx, lbl.ID) })
 }
 
 func TestPGSmokeExternalCredentials(t *testing.T) {
@@ -574,83 +513,6 @@ func TestPGSmokeProjectExternalSources(t *testing.T) {
 	})
 }
 
-func TestPGSmokeExternalIssues(t *testing.T) {
-	raw, q := pgtest.SetupPGDB(t)
-	seed := seedPGSmoke(t, raw)
-	ctx := context.Background()
-
-	mustNoErr(t, "InsertImportedIssue", func() error {
-		_, err := q.InsertImportedIssue(ctx, store.InsertImportedIssueParams{
-			ColumnID:       seed.ColumnID,
-			Title:          "imported smoke",
-			Description:    sql.NullString{String: "snap", Valid: true},
-			ExternalSource: sql.NullString{String: "github", Valid: true},
-			ExternalID:     sql.NullString{String: "acme/foo#42", Valid: true},
-			ExternalUrl:    sql.NullString{String: "https://github.com/acme/foo/issues/42", Valid: true},
-		})
-		// INSERT OR IGNORE may return ErrNoRows on conflict — that's PG-accepted SQL.
-		if err == sql.ErrNoRows {
-			return nil
-		}
-		return err
-	})
-	// Second call should hit the unique index → ErrNoRows; PG must still PARSE.
-	mustNoErr(t, "InsertImportedIssue/duplicate", func() error {
-		_, err := q.InsertImportedIssue(ctx, store.InsertImportedIssueParams{
-			ColumnID:       seed.ColumnID,
-			Title:          "imported smoke",
-			Description:    sql.NullString{String: "snap", Valid: true},
-			ExternalSource: sql.NullString{String: "github", Valid: true},
-			ExternalID:     sql.NullString{String: "acme/foo#42", Valid: true},
-			ExternalUrl:    sql.NullString{String: "", Valid: true},
-		})
-		if err == sql.ErrNoRows {
-			return nil
-		}
-		return err
-	})
-	mustNoErr(t, "FindIssueByExternalKey", func() error {
-		_, err := q.FindIssueByExternalKey(ctx, store.FindIssueByExternalKeyParams{
-			ProjectID:      seed.ProjectID,
-			ExternalSource: sql.NullString{String: "github", Valid: true},
-			ExternalID:     sql.NullString{String: "acme/foo#42", Valid: true},
-		})
-		return err
-	})
-	// Exercise the sqlc.slice IN-list expansion through the PG ?→$N rewriter.
-	mustNoErr(t, "BatchFindImportedExternalIDs/non-empty", func() error {
-		_, err := q.BatchFindImportedExternalIDs(ctx, store.BatchFindImportedExternalIDsParams{
-			ProjectID:      seed.ProjectID,
-			ExternalSource: sql.NullString{String: "github", Valid: true},
-			ExternalIds: []sql.NullString{
-				{String: "acme/foo#42", Valid: true},
-				{String: "acme/foo#99", Valid: true},
-			},
-		})
-		return err
-	})
-	// Empty slice path expands to `IN (NULL)` — separate PARSE.
-	mustNoErr(t, "BatchFindImportedExternalIDs/empty", func() error {
-		_, err := q.BatchFindImportedExternalIDs(ctx, store.BatchFindImportedExternalIDsParams{
-			ProjectID:      seed.ProjectID,
-			ExternalSource: sql.NullString{String: "github", Valid: true},
-			ExternalIds:    nil,
-		})
-		return err
-	})
-	mustNoErr(t, "RefreshIssueSnapshot", func() error {
-		_, err := q.RefreshIssueSnapshot(ctx, store.RefreshIssueSnapshotParams{
-			Title:       "refreshed",
-			Description: sql.NullString{String: "snap-v2", Valid: true},
-			ID:          seed.IssueID, // niuniu-only row → guard returns ErrNoRows
-		})
-		if err == sql.ErrNoRows {
-			return nil
-		}
-		return err
-	})
-}
-
 // --- server settings + issue goal_condition (generic KV round-trip) ---
 // Catches PG-only failures (42P18 untyped params, 42601 syntax).
 
@@ -686,11 +548,11 @@ func TestPGSmoke_IssueGoalCondition(t *testing.T) {
 	mustNoErr(t, "UpdateIssueGoalCondition", func() error {
 		return q.UpdateIssueGoalCondition(ctx, store.UpdateIssueGoalConditionParams{
 			GoalCondition: "all tests pass",
-			ID:            seed.IssueID,
+			ID:            seed.WorkspaceID,
 		})
 	})
 	mustNoErr(t, "GetIssueGoalCondition", func() error {
-		v, err := q.GetIssueGoalCondition(ctx, seed.IssueID)
+		v, err := q.GetIssueGoalCondition(ctx, seed.WorkspaceID)
 		if err != nil {
 			return err
 		}
@@ -875,7 +737,7 @@ func TestSceneAssetImportsSqlcSmoke(t *testing.T) {
 
 	mustNoErr(t, "CreateImport", func() error {
 		return q.CreateImport(ctx, store.CreateImportParams{
-			WorkspaceID: seed.WorkspaceID, SceneID: scene.ID,
+			SessionID: seed.WorkspaceID, SceneID: scene.ID,
 			AssetKind: "env_preset", AssetID: fakeAssetID,
 		})
 	})
@@ -889,14 +751,14 @@ func TestSceneAssetImportsSqlcSmoke(t *testing.T) {
 	})
 	mustNoErr(t, "GetImportByAsset", func() error {
 		_, err := q.GetImportByAsset(ctx, store.GetImportByAssetParams{
-			WorkspaceID: seed.WorkspaceID, SceneID: scene.ID,
+			SessionID: seed.WorkspaceID, SceneID: scene.ID,
 			AssetKind: "env_preset", AssetID: fakeAssetID,
 		})
 		return err
 	})
 	mustNoErr(t, "DeleteImportsForWorkspaceScene", func() error {
 		return q.DeleteImportsForWorkspaceScene(ctx, store.DeleteImportsForWorkspaceSceneParams{
-			WorkspaceID: seed.WorkspaceID, SceneID: scene.ID,
+			SessionID: seed.WorkspaceID, SceneID: scene.ID,
 		})
 	})
 }

@@ -623,7 +623,7 @@ func TestBotMemoryUpkeep_RunScopeExpiryCleanup(t *testing.T) {
 	})
 	require.NoError(t, err)
 	// Mark the first run terminal.
-	_, err = env.db.Exec(`UPDATE bot_runs SET status = 'done', finished_at = CURRENT_TIMESTAMP WHERE id = ?`, doneRun.ID)
+	_, err = env.db.Exec(`UPDATE session_runs SET status = 'done', finished_at = CURRENT_TIMESTAMP WHERE id = ?`, doneRun.ID)
 	require.NoError(t, err)
 
 	writeRun := func(runID int64, content string) store.BotMemory {

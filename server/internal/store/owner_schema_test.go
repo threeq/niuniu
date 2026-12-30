@@ -70,7 +70,7 @@ func TestOwnerColumnsOnTopLevelTables(t *testing.T) {
 	// Note: 'harnesses' and 'teams' were removed in Phase 7. 'harness_specs' is
 	// no longer owner-scoped (it is a single global library).
 	tables := []string{
-		"projects", "repositories", "workspaces",
+		"projects", "repositories", "sessions",
 		"env_presets", "quick_actions",
 		"agents",
 	}

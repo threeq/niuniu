@@ -84,8 +84,8 @@ func (h *AskUserHandler) ListByWorkspace(c *gin.Context) {
 		}
 		out = append(out, askUserRequestDTO{
 			ID:          r.ID,
-			WorkspaceID: r.WorkspaceID,
-			SessionID:   r.SessionID,
+			WorkspaceID: r.SessionID,
+			SessionID:   r.AgentSessionID,
 			Questions:   questions,
 			RequestedAt: r.RequestedAt.UnixMilli(),
 			ExpiresAt:   r.ExpiresAt.UnixMilli(),

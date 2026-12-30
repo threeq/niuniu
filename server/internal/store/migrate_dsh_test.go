@@ -26,7 +26,7 @@ func TestMigrateAllowDshCLIType(t *testing.T) {
 
 		// Post-niuniu schema: enums admit through 'niuniu', not yet 'dsh'.
 		_, err = db.Exec(`
-			CREATE TABLE workspaces (
+			CREATE TABLE sessions (
 				id             INTEGER PRIMARY KEY AUTOINCREMENT,
 				name           TEXT NOT NULL DEFAULT '',
 				path           TEXT NOT NULL,
@@ -35,14 +35,14 @@ func TestMigrateAllowDshCLIType(t *testing.T) {
 				created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 				updated_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 			);
-			CREATE INDEX idx_workspaces_cli_type ON workspaces(cli_type);
+			CREATE INDEX idx_sessions_cli_type ON sessions(cli_type);
 			CREATE TABLE projects (
 				id               INTEGER PRIMARY KEY AUTOINCREMENT,
 				name             TEXT NOT NULL,
 				default_cli_type TEXT NOT NULL DEFAULT 'claude' CHECK (default_cli_type IN ('claude','codex','qwen','omp','goose','cursor','niuniu'))
 			);
 			CREATE INDEX idx_projects_default_cli_type ON projects(default_cli_type);
-			INSERT INTO workspaces(id, name, path, cli_type) VALUES (1, 'ws', '/p', 'niuniu');
+			INSERT INTO sessions(id, name, path, cli_type) VALUES (1, 'ws', '/p', 'niuniu');
 			INSERT INTO projects(id, name) VALUES (1, 'proj');
 		`)
 		if err != nil {
@@ -50,7 +50,7 @@ func TestMigrateAllowDshCLIType(t *testing.T) {
 		}
 
 		// Precondition: the legacy CHECK rejects 'dsh' on both tables.
-		if _, err := db.Exec(`INSERT INTO workspaces(name, path, cli_type) VALUES ('d', '/d', 'dsh')`); err == nil {
+		if _, err := db.Exec(`INSERT INTO sessions(name, path, cli_type) VALUES ('d', '/d', 'dsh')`); err == nil {
 			t.Fatal("expected CHECK constraint to reject 'dsh' before migration")
 		}
 		if _, err := db.Exec(`UPDATE projects SET default_cli_type='dsh' WHERE id=1`); err == nil {
@@ -59,7 +59,7 @@ func TestMigrateAllowDshCLIType(t *testing.T) {
 
 		migrateAllowDshCLIType(db)
 
-		if _, err := db.Exec(`INSERT INTO workspaces(name, path, cli_type) VALUES ('d', '/d', 'dsh')`); err != nil {
+		if _, err := db.Exec(`INSERT INTO sessions(name, path, cli_type) VALUES ('d', '/d', 'dsh')`); err != nil {
 			t.Fatalf("dsh workspace insert should succeed after migration: %v", err)
 		}
 		if _, err := db.Exec(`INSERT INTO projects(name, default_cli_type) VALUES ('p', 'dsh')`); err != nil {
@@ -67,13 +67,13 @@ func TestMigrateAllowDshCLIType(t *testing.T) {
 		}
 
 		// The previously-added enum values must survive the rebuild.
-		if _, err := db.Exec(`INSERT INTO workspaces(name, path, cli_type) VALUES ('n2', '/n2', 'niuniu')`); err != nil {
+		if _, err := db.Exec(`INSERT INTO sessions(name, path, cli_type) VALUES ('n2', '/n2', 'niuniu')`); err != nil {
 			t.Fatalf("'niuniu' should still be admitted after the dsh widening: %v", err)
 		}
 
 		// Existing rows preserved.
 		var cliType string
-		if err := db.QueryRow(`SELECT cli_type FROM workspaces WHERE id=1`).Scan(&cliType); err != nil {
+		if err := db.QueryRow(`SELECT cli_type FROM sessions WHERE id=1`).Scan(&cliType); err != nil {
 			t.Fatal(err)
 		}
 		if cliType != "niuniu" {
@@ -81,7 +81,7 @@ func TestMigrateAllowDshCLIType(t *testing.T) {
 		}
 
 		// Indexes recreated.
-		for _, idx := range []string{"idx_workspaces_cli_type", "idx_projects_default_cli_type"} {
+		for _, idx := range []string{"idx_sessions_cli_type", "idx_projects_default_cli_type"} {
 			var n int
 			if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name=?`, idx).Scan(&n); err != nil {
 				t.Fatal(err)
@@ -93,7 +93,7 @@ func TestMigrateAllowDshCLIType(t *testing.T) {
 
 		// Marker set → a second run is a no-op.
 		migrateAllowDshCLIType(db)
-		if _, err := db.Exec(`INSERT INTO workspaces(name, path, cli_type) VALUES ('d2', '/d2', 'dsh')`); err != nil {
+		if _, err := db.Exec(`INSERT INTO sessions(name, path, cli_type) VALUES ('d2', '/d2', 'dsh')`); err != nil {
 			t.Fatalf("second run should be a no-op and still admit 'dsh': %v", err)
 		}
 	})
@@ -112,14 +112,18 @@ func TestMigrateAllowDshCLIType(t *testing.T) {
 		if _, err := db.Exec(legacy); err != nil {
 			t.Fatalf("apply legacy schema: %v", err)
 		}
-		if _, err := db.Exec(`INSERT INTO workspaces(name, path, cli_type) VALUES ('x', '/x', 'dsh')`); err == nil {
+		if _, err := db.Exec(`INSERT INTO projects (id, name, default_cli_type) VALUES (1, 'seed', 'claude')`); err != nil {
+			t.Fatal(err)
+		}
+		insertSession := `INSERT INTO sessions(title, path, cli_type, project_id, owner_type, owner_id) VALUES ('x', '/x', 'dsh', 1, 'user', 1)`
+		if _, err := db.Exec(insertSession); err == nil {
 			t.Fatal("expected legacy schema to reject 'dsh' before Migrate")
 		}
 
 		Migrate(db)
 
-		if _, err := db.Exec(`INSERT INTO workspaces(name, path, cli_type) VALUES ('x', '/x', 'dsh')`); err != nil {
-			t.Fatalf("Migrate should widen workspaces.cli_type for 'dsh': %v", err)
+		if _, err := db.Exec(insertSession); err != nil {
+			t.Fatalf("Migrate should widen sessions.cli_type for 'dsh': %v", err)
 		}
 		if _, err := db.Exec(`INSERT INTO projects(name, default_cli_type) VALUES ('p', 'dsh')`); err != nil {
 			t.Fatalf("Migrate should widen projects.default_cli_type for 'dsh': %v", err)

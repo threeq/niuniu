@@ -17,7 +17,7 @@ import (
 func setWorkspaceCliType(t *testing.T, db *sql.DB, wsID int64, cliType string) {
 	t.Helper()
 	_, err := db.ExecContext(context.Background(),
-		`UPDATE workspaces SET cli_type = ? WHERE id = ?`, cliType, wsID)
+		`UPDATE sessions SET cli_type = ? WHERE id = ?`, cliType, wsID)
 	require.NoError(t, err)
 }
 

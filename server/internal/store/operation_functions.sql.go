@@ -70,7 +70,7 @@ const createFunctionCallAudit = `-- name: CreateFunctionCallAudit :one
 
 INSERT INTO function_call_audit (
     owner_type, owner_id, user_id, function_id, provider_id, function_name,
-    provider_name, workspace_id, caller, status, error_code, error_message,
+    provider_name, session_id, caller, status, error_code, error_message,
     duration_ms, egress_calls, egress_ops, input_sha256, input_bytes,
     output_bytes, peak_memory_bytes, idempotency_key, replayed, observation,
     fence_backend, code_hash
@@ -84,7 +84,7 @@ INSERT INTO function_call_audit (
     ?19, ?20, ?21,
     ?22, ?23, ?24
 )
-RETURNING id, owner_type, owner_id, user_id, function_id, provider_id, function_name, provider_name, workspace_id, caller, status, error_code, error_message, duration_ms, egress_calls, egress_ops, input_sha256, input_bytes, output_bytes, peak_memory_bytes, idempotency_key, replayed, observation, fence_backend, code_hash, created_at
+RETURNING id, owner_type, owner_id, user_id, function_id, provider_id, function_name, provider_name, session_id, caller, status, error_code, error_message, duration_ms, egress_calls, egress_ops, input_sha256, input_bytes, output_bytes, peak_memory_bytes, idempotency_key, replayed, observation, fence_backend, code_hash, created_at
 `
 
 type CreateFunctionCallAuditParams struct {
@@ -95,7 +95,7 @@ type CreateFunctionCallAuditParams struct {
 	ProviderID      int64  `json:"provider_id"`
 	FunctionName    string `json:"function_name"`
 	ProviderName    string `json:"provider_name"`
-	WorkspaceID     int64  `json:"workspace_id"`
+	SessionID       int64  `json:"session_id"`
 	Caller          string `json:"caller"`
 	Status          string `json:"status"`
 	ErrorCode       string `json:"error_code"`
@@ -124,7 +124,7 @@ func (q *Queries) CreateFunctionCallAudit(ctx context.Context, arg CreateFunctio
 		arg.ProviderID,
 		arg.FunctionName,
 		arg.ProviderName,
-		arg.WorkspaceID,
+		arg.SessionID,
 		arg.Caller,
 		arg.Status,
 		arg.ErrorCode,
@@ -152,7 +152,7 @@ func (q *Queries) CreateFunctionCallAudit(ctx context.Context, arg CreateFunctio
 		&i.ProviderID,
 		&i.FunctionName,
 		&i.ProviderName,
-		&i.WorkspaceID,
+		&i.SessionID,
 		&i.Caller,
 		&i.Status,
 		&i.ErrorCode,
@@ -639,7 +639,7 @@ func (q *Queries) LatestIntegrationFunctionVersion(ctx context.Context, function
 }
 
 const listFunctionCallAudit = `-- name: ListFunctionCallAudit :many
-SELECT id, owner_type, owner_id, user_id, function_id, provider_id, function_name, provider_name, workspace_id, caller, status, error_code, error_message, duration_ms, egress_calls, egress_ops, input_sha256, input_bytes, output_bytes, peak_memory_bytes, idempotency_key, replayed, observation, fence_backend, code_hash, created_at FROM function_call_audit
+SELECT id, owner_type, owner_id, user_id, function_id, provider_id, function_name, provider_name, session_id, caller, status, error_code, error_message, duration_ms, egress_calls, egress_ops, input_sha256, input_bytes, output_bytes, peak_memory_bytes, idempotency_key, replayed, observation, fence_backend, code_hash, created_at FROM function_call_audit
 WHERE owner_type = ?1 AND owner_id = ?2
 ORDER BY created_at DESC, id DESC
 LIMIT ?3
@@ -669,7 +669,7 @@ func (q *Queries) ListFunctionCallAudit(ctx context.Context, arg ListFunctionCal
 			&i.ProviderID,
 			&i.FunctionName,
 			&i.ProviderName,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.Caller,
 			&i.Status,
 			&i.ErrorCode,
@@ -703,7 +703,7 @@ func (q *Queries) ListFunctionCallAudit(ctx context.Context, arg ListFunctionCal
 
 const listFunctionCallAuditByUser = `-- name: ListFunctionCallAuditByUser :many
 
-SELECT id, owner_type, owner_id, user_id, function_id, provider_id, function_name, provider_name, workspace_id, caller, status, error_code, error_message, duration_ms, egress_calls, egress_ops, input_sha256, input_bytes, output_bytes, peak_memory_bytes, idempotency_key, replayed, observation, fence_backend, code_hash, created_at FROM function_call_audit
+SELECT id, owner_type, owner_id, user_id, function_id, provider_id, function_name, provider_name, session_id, caller, status, error_code, error_message, duration_ms, egress_calls, egress_ops, input_sha256, input_bytes, output_bytes, peak_memory_bytes, idempotency_key, replayed, observation, fence_backend, code_hash, created_at FROM function_call_audit
 WHERE user_id = ?1
   AND (CAST(?2 AS BIGINT) = 0 OR provider_id = ?2)
   AND created_at >= COALESCE(?3, created_at)
@@ -751,7 +751,7 @@ func (q *Queries) ListFunctionCallAuditByUser(ctx context.Context, arg ListFunct
 			&i.ProviderID,
 			&i.FunctionName,
 			&i.ProviderName,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.Caller,
 			&i.Status,
 			&i.ErrorCode,
@@ -784,7 +784,7 @@ func (q *Queries) ListFunctionCallAuditByUser(ctx context.Context, arg ListFunct
 }
 
 const listFunctionCallAuditForFunction = `-- name: ListFunctionCallAuditForFunction :many
-SELECT id, owner_type, owner_id, user_id, function_id, provider_id, function_name, provider_name, workspace_id, caller, status, error_code, error_message, duration_ms, egress_calls, egress_ops, input_sha256, input_bytes, output_bytes, peak_memory_bytes, idempotency_key, replayed, observation, fence_backend, code_hash, created_at FROM function_call_audit
+SELECT id, owner_type, owner_id, user_id, function_id, provider_id, function_name, provider_name, session_id, caller, status, error_code, error_message, duration_ms, egress_calls, egress_ops, input_sha256, input_bytes, output_bytes, peak_memory_bytes, idempotency_key, replayed, observation, fence_backend, code_hash, created_at FROM function_call_audit
 WHERE function_id = ?1
 ORDER BY created_at DESC, id DESC
 LIMIT ?2
@@ -813,7 +813,7 @@ func (q *Queries) ListFunctionCallAuditForFunction(ctx context.Context, arg List
 			&i.ProviderID,
 			&i.FunctionName,
 			&i.ProviderName,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.Caller,
 			&i.Status,
 			&i.ErrorCode,
@@ -1010,7 +1010,7 @@ func (q *Queries) ListIntegrationFunctionsByProvider(ctx context.Context, provid
 }
 
 const listObservationFunctionCalls = `-- name: ListObservationFunctionCalls :many
-SELECT id, owner_type, owner_id, user_id, function_id, provider_id, function_name, provider_name, workspace_id, caller, status, error_code, error_message, duration_ms, egress_calls, egress_ops, input_sha256, input_bytes, output_bytes, peak_memory_bytes, idempotency_key, replayed, observation, fence_backend, code_hash, created_at FROM function_call_audit
+SELECT id, owner_type, owner_id, user_id, function_id, provider_id, function_name, provider_name, session_id, caller, status, error_code, error_message, duration_ms, egress_calls, egress_ops, input_sha256, input_bytes, output_bytes, peak_memory_bytes, idempotency_key, replayed, observation, fence_backend, code_hash, created_at FROM function_call_audit
 WHERE function_id = ?1 AND observation = 1
 ORDER BY created_at DESC, id DESC
 LIMIT ?2
@@ -1041,7 +1041,7 @@ func (q *Queries) ListObservationFunctionCalls(ctx context.Context, arg ListObse
 			&i.ProviderID,
 			&i.FunctionName,
 			&i.ProviderName,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.Caller,
 			&i.Status,
 			&i.ErrorCode,

@@ -27,13 +27,13 @@ func TestMigrateSavedQueriesSourceNullable_SQLiteRebuild(t *testing.T) {
 	// indexes the live DB carries.
 	_, err = db.Exec(`
 		CREATE TABLE data_sources (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT);
-		CREATE TABLE workspaces (id INTEGER PRIMARY KEY AUTOINCREMENT);
+		CREATE TABLE sessions (id INTEGER PRIMARY KEY AUTOINCREMENT);
 		CREATE TABLE saved_queries (
 			id           INTEGER PRIMARY KEY AUTOINCREMENT,
 			owner_type   TEXT NOT NULL DEFAULT 'user',
 			owner_id     INTEGER NOT NULL DEFAULT 0,
 			source_id    INTEGER NOT NULL REFERENCES data_sources(id) ON DELETE CASCADE,
-			workspace_id INTEGER,
+			session_id INTEGER,
 			name         TEXT NOT NULL,
 			operation    TEXT NOT NULL DEFAULT '{}',
 			chart_spec   TEXT NOT NULL DEFAULT '{}',

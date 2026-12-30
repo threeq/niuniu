@@ -465,7 +465,7 @@ func (s *Scheduler) recordRun(scheduleID, workspaceID int64, status, message str
 			nullActor = actorUserID
 		}
 		_, err := s.db.ExecContext(ctx, store.ConvertPlaceholders(
-			`INSERT INTO schedule_runs (schedule_id, workspace_id, status, message, actor_user_id)
+			`INSERT INTO session_schedule_runs (schedule_id, session_id, status, message, actor_user_id)
 			 VALUES (?, ?, ?, ?, ?)`),
 			scheduleID, workspaceID, status, message, nullActor)
 		if err != nil {
@@ -497,7 +497,7 @@ func (s *Scheduler) trigger(scheduleID, workspaceID int64) {
 	var triggeredBy int64
 	if s.db != nil {
 		_ = s.db.QueryRowContext(ctx,
-			`SELECT triggered_by FROM workspace_schedules WHERE id = ?`, scheduleID).Scan(&triggeredBy)
+			`SELECT triggered_by FROM session_schedules WHERE id = ?`, scheduleID).Scan(&triggeredBy)
 	}
 
 	// Check session status — if running, skip.
@@ -667,7 +667,7 @@ func (s *Scheduler) checkAndMaybeDisableSchedule(ctx context.Context, log *slog.
 	// Read triggered_by from the DB directly (not in the sqlc model yet).
 	var triggeredBy int64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT triggered_by FROM workspace_schedules WHERE id = ?`, scheduleID).Scan(&triggeredBy)
+		`SELECT triggered_by FROM session_schedules WHERE id = ?`, scheduleID).Scan(&triggeredBy)
 	if err != nil {
 		// Column may not exist on very old DBs (migration pending); skip check.
 		log.Debug("scheduler: triggered_by read failed; skipping membership check", "err", err)
@@ -682,7 +682,7 @@ func (s *Scheduler) checkAndMaybeDisableSchedule(ctx context.Context, log *slog.
 	var ownerType string
 	var ownerID int64
 	err = s.db.QueryRowContext(ctx,
-		`SELECT owner_type, owner_id FROM workspaces WHERE id = ?`, workspaceID).Scan(&ownerType, &ownerID)
+		`SELECT owner_type, owner_id FROM sessions WHERE id = ?`, workspaceID).Scan(&ownerType, &ownerID)
 	if err != nil {
 		log.Warn("scheduler: cannot load workspace owner for membership check", "err", err)
 		return false

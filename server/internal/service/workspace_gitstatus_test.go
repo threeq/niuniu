@@ -2,10 +2,13 @@ package service
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/niuniu-dev/niuniu/internal/config"
 	"github.com/niuniu-dev/niuniu/internal/store"
@@ -201,7 +204,12 @@ func TestSidebarGitStatus_ReportsPerWorkspaceCounts(t *testing.T) {
 		t.Fatalf("write untracked file: %v", err)
 	}
 
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
+	proj, err := q.CreateProject(context.Background(), store.CreateProjectParams{Name: fmt.Sprintf("lazy-git-%d", time.Now().UnixNano()), OwnerType: "user", OwnerID: 1})
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	ws, err := q.CreateSessionWorkspace(context.Background(), store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
 		Name:      "lazy-git-ws",
 		Path:      wsDir,
 		Status:    "created",
@@ -265,7 +273,12 @@ func TestSidebarGitStatus_IgnoresSyncMergeCommits(t *testing.T) {
 	mustGit(t, wtPath, "merge", "--no-ff", "-m", "sync main", "main")
 
 	ctx := context.Background()
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
+	proj, err := q.CreateProject(ctx, store.CreateProjectParams{Name: fmt.Sprintf("sync-merge-ws-%d", time.Now().UnixNano()), OwnerType: "user", OwnerID: 1})
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	ws, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
 		Name:      "sync-merge-ws",
 		Path:      wsDir,
 		Status:    "created",
@@ -354,7 +367,12 @@ func TestSidebarGitStatus_IgnoresCommitsAlreadyInBase(t *testing.T) {
 	mustGit(t, wtPath, "merge", "--no-ff", "-m", "sync main", "main")
 
 	ctx := context.Background()
-	ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
+	proj, err := q.CreateProject(ctx, store.CreateProjectParams{Name: fmt.Sprintf("contained-work-ws-%d", time.Now().UnixNano()), OwnerType: "user", OwnerID: 1})
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	ws, err := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
 		Name:      "contained-work-ws",
 		Path:      wsDir,
 		Status:    "created",

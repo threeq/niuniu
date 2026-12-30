@@ -53,7 +53,7 @@ func (bb *Blackboard) Write(key, entryType, producer, content, refPath string) {
 
 	if bb.q != nil {
 		bb.q.UpsertBlackboardEntry(context.Background(), store.UpsertBlackboardEntryParams{
-			WorkspaceID:   bb.workspaceID,
+			SessionID:     bb.workspaceID,
 			ProducerAgent: producer,
 			EntryType:     entryType,
 			EntryKey:      key,
@@ -103,7 +103,7 @@ func (bb *Blackboard) Delete(key string) {
 
 	if bb.q != nil {
 		bb.q.DeleteBlackboardEntry(context.Background(), store.DeleteBlackboardEntryParams{
-			WorkspaceID: bb.workspaceID,
+			SessionID:   bb.workspaceID,
 			EntryKey:    key,
 		})
 	}

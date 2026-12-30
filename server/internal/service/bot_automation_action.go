@@ -494,8 +494,8 @@ func (s *BotAutomationService) executeSendIMNotificationAction(
 		if bot.MainWorkspaceID.Valid {
 			originWSID = bot.MainWorkspaceID.Int64
 		}
-		if run.TaskID.Valid {
-			if task, terr := s.q.GetBotTask(ctx, run.TaskID.Int64); terr == nil && task.WorkspaceID.Valid {
+		if run.SessionID.Valid {
+			if task, terr := s.q.GetBotTask(ctx, run.SessionID.Int64); terr == nil && task.WorkspaceID.Valid {
 				originWSID = task.WorkspaceID.Int64
 			}
 		}
@@ -639,8 +639,8 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 	var sendErr error
 	if btnSender, ok := s.im.(botAutomationIMBindingButtonSender); ok && useBindingDelivery {
 		originWSID := mainWS.ID
-		if run.TaskID.Valid {
-			if task, terr := s.q.GetBotTask(ctx, run.TaskID.Int64); terr == nil && task.WorkspaceID.Valid {
+		if run.SessionID.Valid {
+			if task, terr := s.q.GetBotTask(ctx, run.SessionID.Int64); terr == nil && task.WorkspaceID.Valid {
 				originWSID = task.WorkspaceID.Int64
 			}
 		}

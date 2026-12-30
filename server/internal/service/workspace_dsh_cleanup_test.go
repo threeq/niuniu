@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/niuniu-dev/niuniu/internal/store"
 	"github.com/stretchr/testify/require"
 )
 
@@ -20,8 +21,11 @@ func TestWorkspaceDeleteCleansDSHHome(t *testing.T) {
 	svc, db := newWorkspaceServiceForTest(t)
 	db.SetMaxOpenConns(1)
 
+	proj, err := svc.q.CreateProject(ctx, store.CreateProjectParams{Name: "dsh-p", OwnerType: "user", OwnerID: 1})
+	require.NoError(t, err)
 	create := func(name string) int64 {
 		res, err := svc.Create(ctx, CreateWorkspaceInput{
+			ProjectID: &proj.ID,
 			Name:      name,
 			OwnerType: "user",
 			OwnerID:   1,
@@ -44,7 +48,7 @@ func TestWorkspaceDeleteCleansDSHHome(t *testing.T) {
 
 	// Archive keeps the DSH home: only the process/session stops.
 	require.NoError(t, svc.Archive(ctx, targetID))
-	_, err := os.Stat(targetHome)
+	_, err = os.Stat(targetHome)
 	require.NoError(t, err, "archive must not delete the DSH home")
 
 	// A real delete removes it (archived rows still go through performDelete).

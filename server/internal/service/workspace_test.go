@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/niuniu-dev/niuniu/internal/config"
 	"github.com/niuniu-dev/niuniu/internal/store"
@@ -225,11 +226,23 @@ func newWorkspaceServiceForTest(t *testing.T) (*WorkspaceService, *sql.DB) {
 	return svc, db
 }
 
+func createProjectForWorkspaceTest(t *testing.T, q *store.Queries, ownerType string, ownerID int64) int64 {
+	t.Helper()
+	p, err := q.CreateProject(context.Background(), store.CreateProjectParams{
+		Name: "ws-test-p-" + strconv.FormatInt(time.Now().UnixNano(), 10), OwnerType: ownerType, OwnerID: ownerID,
+	})
+	require.NoError(t, err)
+	return p.ID
+}
+
 func TestWorkspaceService_Create_StampsCreatedByFromCaller(t *testing.T) {
 	svc, db := newWorkspaceServiceForTest(t)
+	q := store.New(db)
+	pid := createProjectForWorkspaceTest(t, q, "user", 42)
 
 	uid := int64(42)
 	res, err := svc.Create(context.Background(), CreateWorkspaceInput{
+		ProjectID: &pid,
 		Name:      "ws1",
 		OwnerType: "user",
 		OwnerID:   42,
@@ -239,7 +252,7 @@ func TestWorkspaceService_Create_StampsCreatedByFromCaller(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got sql.NullInt64
-	if err := db.QueryRow(`SELECT created_by FROM workspaces WHERE id=?`, res.Workspace.ID).Scan(&got); err != nil {
+	if err := db.QueryRow(`SELECT created_by FROM sessions WHERE id=?`, res.Workspace.ID).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
 	if !got.Valid || got.Int64 != 42 {
@@ -249,8 +262,11 @@ func TestWorkspaceService_Create_StampsCreatedByFromCaller(t *testing.T) {
 
 func TestWorkspaceService_Create_FallsBackToOwnerForPersonalWhenCreatedByMissing(t *testing.T) {
 	svc, db := newWorkspaceServiceForTest(t)
+	q := store.New(db)
+	pid := createProjectForWorkspaceTest(t, q, "user", 77)
 
 	res, err := svc.Create(context.Background(), CreateWorkspaceInput{
+		ProjectID: &pid,
 		Name:      "ws-personal",
 		OwnerType: "user",
 		OwnerID:   77,
@@ -260,7 +276,7 @@ func TestWorkspaceService_Create_FallsBackToOwnerForPersonalWhenCreatedByMissing
 		t.Fatal(err)
 	}
 	var got sql.NullInt64
-	if err := db.QueryRow(`SELECT created_by FROM workspaces WHERE id=?`, res.Workspace.ID).Scan(&got); err != nil {
+	if err := db.QueryRow(`SELECT created_by FROM sessions WHERE id=?`, res.Workspace.ID).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
 	if !got.Valid || got.Int64 != 77 {
@@ -270,8 +286,11 @@ func TestWorkspaceService_Create_FallsBackToOwnerForPersonalWhenCreatedByMissing
 
 func TestWorkspaceService_Create_OrgWithoutCreatedByLeavesNull(t *testing.T) {
 	svc, db := newWorkspaceServiceForTest(t)
+	q := store.New(db)
+	pid := createProjectForWorkspaceTest(t, q, "org", 5)
 
 	res, err := svc.Create(context.Background(), CreateWorkspaceInput{
+		ProjectID: &pid,
 		Name:      "ws-org",
 		OwnerType: "org",
 		OwnerID:   5,
@@ -281,123 +300,11 @@ func TestWorkspaceService_Create_OrgWithoutCreatedByLeavesNull(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got sql.NullInt64
-	if err := db.QueryRow(`SELECT created_by FROM workspaces WHERE id=?`, res.Workspace.ID).Scan(&got); err != nil {
+	if err := db.QueryRow(`SELECT created_by FROM sessions WHERE id=?`, res.Workspace.ID).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
 	if got.Valid {
 		t.Errorf("org+nil: want NULL, got %v", got)
-	}
-}
-
-// seedIssueWithCreator creates a project/column and one issue with the given
-// created_by (0 = NULL) and optional parent, returning the issue id. Used by the
-// creator-chain tests below.
-func seedIssueWithCreator(t *testing.T, q *store.Queries, createdBy int64, parentID *int64) int64 {
-	t.Helper()
-	ctx := context.Background()
-	parentMark := int64(0)
-	if parentID != nil {
-		parentMark = *parentID
-	}
-	// Unique name per call: projects are UNIQUE on (owner_type, owner_id, name).
-	projName := "proj-creator-c" + strconv.FormatInt(createdBy, 10) + "-p" + strconv.FormatInt(parentMark, 10)
-	proj, err := q.CreateProject(ctx, store.CreateProjectParams{Name: projName, OwnerType: "org"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	col, err := q.CreateColumn(ctx, store.CreateColumnParams{ProjectID: proj.ID, Name: "todo", Position: 0})
-	if err != nil {
-		t.Fatal(err)
-	}
-	issue, err := q.CreateIssue(ctx, store.CreateIssueParams{
-		ColumnID:      col.ID,
-		Title:         "t",
-		Position:      0,
-		ParentIssueID: toNullInt64(parentID),
-		CreatedBy:     sql.NullInt64{Int64: createdBy, Valid: createdBy > 0},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return issue.ID
-}
-
-// Fallback 2 of the creator chain: an org-owned workspace with no explicit
-// caller inherits its bound issue's creator instead of showing "未指定".
-func TestWorkspaceService_Create_DerivesCreatorFromIssue(t *testing.T) {
-	svc, db := newWorkspaceServiceForTest(t)
-	q := store.New(db)
-
-	issueID := seedIssueWithCreator(t, q, 7, nil)
-	res, err := svc.Create(context.Background(), CreateWorkspaceInput{
-		Name:      "ws-derive-issue",
-		OwnerType: "org",
-		OwnerID:   5,
-		IssueID:   &issueID,
-		CreatedBy: nil, // async path: no logged-in caller
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got sql.NullInt64
-	if err := db.QueryRow(`SELECT created_by FROM workspaces WHERE id=?`, res.Workspace.ID).Scan(&got); err != nil {
-		t.Fatal(err)
-	}
-	if !got.Valid || got.Int64 != 7 {
-		t.Errorf("issue-creator fallback: want 7, got %v", got)
-	}
-}
-
-// Fallback 3: when the bound (child) issue has no recorded creator, the workspace
-// inherits the governing epic (parent issue) creator.
-func TestWorkspaceService_Create_DerivesCreatorFromEpicWhenIssueCreatorMissing(t *testing.T) {
-	svc, db := newWorkspaceServiceForTest(t)
-	q := store.New(db)
-
-	epicID := seedIssueWithCreator(t, q, 9, nil)
-	childID := seedIssueWithCreator(t, q, 0 /*NULL*/, &epicID)
-	res, err := svc.Create(context.Background(), CreateWorkspaceInput{
-		Name:      "ws-derive-epic",
-		OwnerType: "org",
-		OwnerID:   5,
-		IssueID:   &childID,
-		CreatedBy: nil,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got sql.NullInt64
-	if err := db.QueryRow(`SELECT created_by FROM workspaces WHERE id=?`, res.Workspace.ID).Scan(&got); err != nil {
-		t.Fatal(err)
-	}
-	if !got.Valid || got.Int64 != 9 {
-		t.Errorf("epic-creator fallback: want 9, got %v", got)
-	}
-}
-
-// Explicit caller (fallback 1) wins over the issue's creator.
-func TestWorkspaceService_Create_ExplicitCallerWinsOverIssueCreator(t *testing.T) {
-	svc, db := newWorkspaceServiceForTest(t)
-	q := store.New(db)
-
-	issueID := seedIssueWithCreator(t, q, 7, nil)
-	caller := int64(3)
-	res, err := svc.Create(context.Background(), CreateWorkspaceInput{
-		Name:      "ws-caller-wins",
-		OwnerType: "org",
-		OwnerID:   5,
-		IssueID:   &issueID,
-		CreatedBy: &caller,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got sql.NullInt64
-	if err := db.QueryRow(`SELECT created_by FROM workspaces WHERE id=?`, res.Workspace.ID).Scan(&got); err != nil {
-		t.Fatal(err)
-	}
-	if !got.Valid || got.Int64 != 3 {
-		t.Errorf("explicit caller precedence: want 3, got %v", got)
 	}
 }
 
@@ -407,9 +314,11 @@ func TestWorkspaceService_Create_ExplicitCallerWinsOverIssueCreator(t *testing.T
 // .mcp.json generation is non-fatal and tested separately in mcp_test.go;
 // this test focuses on the DB persistence contract.
 func TestWorkspaceService_Create_WithMCPServers(t *testing.T) {
-	svc, _ := newWorkspaceServiceForTest(t)
+	svc, db := newWorkspaceServiceForTest(t)
+	pid := createProjectForWorkspaceTest(t, store.New(db), "user", 1)
 
 	res, err := svc.Create(context.Background(), CreateWorkspaceInput{
+		ProjectID:  &pid,
 		Name:       "test-ws-with-mcp",
 		OwnerType:  "user",
 		OwnerID:    1,
@@ -433,9 +342,11 @@ func TestWorkspaceService_Create_WithMCPServers(t *testing.T) {
 }
 
 func TestWorkspaceService_Create_CodexWritesAgentsMD(t *testing.T) {
-	svc, _ := newWorkspaceServiceForTest(t)
+	svc, db := newWorkspaceServiceForTest(t)
+	pid := createProjectForWorkspaceTest(t, store.New(db), "user", 1)
 
 	res, err := svc.Create(context.Background(), CreateWorkspaceInput{
+		ProjectID: &pid,
 		Name:      "codex-ws",
 		OwnerType: "user",
 		OwnerID:   1,
@@ -467,6 +378,7 @@ func TestWorkspaceService_Create_CodexDoesNotAutoAttachSuperpowers(t *testing.T)
 	ctx := context.Background()
 	svc, db := newWorkspaceServiceForTest(t)
 	q := store.New(db)
+	pid := createProjectForWorkspaceTest(t, q, "user", 1)
 	// Seed a row with the historical codex-superpowers slug so we can prove
 	// even when it exists in the DB, Create does NOT attach it.
 	def := &SceneDefinition{Prompts: []PromptFragment{{ID: "x", Title: "x", Body: "x"}}}
@@ -490,6 +402,7 @@ func TestWorkspaceService_Create_CodexDoesNotAutoAttachSuperpowers(t *testing.T)
 	svc.SetSceneProjector(projector)
 
 	res, err := svc.Create(ctx, CreateWorkspaceInput{
+		ProjectID: &pid,
 		Name:      "codex-no-auto-scene-ws",
 		OwnerType: "user",
 		OwnerID:   1,
@@ -523,14 +436,6 @@ func TestWorkspaceService_GetWorkspaceEnvIncludesProjectDefaultSceneEnv(t *testi
 		OwnerID:   5,
 	})
 	require.NoError(t, err)
-	column, err := q.CreateColumn(ctx, store.CreateColumnParams{ProjectID: project.ID, Name: "todo", Position: 0})
-	require.NoError(t, err)
-	issue, err := q.CreateIssue(ctx, store.CreateIssueParams{
-		ColumnID: column.ID,
-		Title:    "issue",
-		Position: 0,
-	})
-	require.NoError(t, err)
 	scene, err := NewSceneService(db).Create(ctx, OwnerRef{Type: "user", ID: 1}, "shared-provider", "Shared Provider", "", nil, &SceneDefinition{
 		Assets: SceneAssets{EnvPresets: []EnvPresetAsset{{
 			Slug: "shared-provider-env",
@@ -550,10 +455,10 @@ func TestWorkspaceService_GetWorkspaceEnvIncludesProjectDefaultSceneEnv(t *testi
 
 	creator := int64(2)
 	res, err := svc.Create(ctx, CreateWorkspaceInput{
+		ProjectID: &project.ID,
 		Name:      "member-workspace",
 		OwnerType: "org",
 		OwnerID:   5,
-		IssueID:   &issue.ID,
 		CreatedBy: &creator,
 	})
 	require.NoError(t, err)
@@ -734,8 +639,10 @@ func TestWorkspaceService_Create_NoRepo(t *testing.T) {
 	ctx := context.Background()
 	svc, db := newWorkspaceServiceForTest(t)
 	q := store.New(db)
+	pid := createProjectForWorkspaceTest(t, q, "user", 1)
 
 	res, err := svc.Create(ctx, CreateWorkspaceInput{
+		ProjectID: &pid,
 		Name:      "office-task",
 		OwnerType: "user",
 		OwnerID:   1,
@@ -766,8 +673,10 @@ func TestWorkspaceService_Create_PersistsLanguage(t *testing.T) {
 	ctx := context.Background()
 	svc, db := newWorkspaceServiceForTest(t)
 	q := store.New(db)
+	pid := createProjectForWorkspaceTest(t, q, "user", 1)
 
 	res, err := svc.Create(ctx, CreateWorkspaceInput{
+		ProjectID: &pid,
 		Name:      "lang-task",
 		OwnerType: "user",
 		OwnerID:   1,

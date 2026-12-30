@@ -1030,7 +1030,7 @@ func (s *BotMemoryLayersService) readDbSessionSnapshots(ctx context.Context, wsI
 	}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT session_id, last_user_msg, last_context_tokens, snapshot_at, repo_states
-		 FROM session_state WHERE workspace_id = ? ORDER BY snapshot_at DESC LIMIT 20`, wsID)
+		 FROM session_agent_state WHERE session_id = ? ORDER BY snapshot_at DESC LIMIT 20`, wsID)
 	if err != nil {
 		return out
 	}
@@ -1800,7 +1800,7 @@ func (s *BotMemoryLayersService) resetSessionLayer(ctx context.Context, selected
 			res.RemovedFiles += removeFileCount(filepath.Join(stateDir, "session-state.json"))
 			if s.db != nil {
 				var n int64
-				_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_state WHERE workspace_id = ?`, w.ws.ID).Scan(&n)
+				_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM session_agent_state WHERE session_id = ?`, w.ws.ID).Scan(&n)
 				res.RemovedRows += n
 			}
 			if err := s.q.DeleteWorkspaceSessionStates(ctx, w.ws.ID); err == nil {
@@ -1823,13 +1823,13 @@ func (s *BotMemoryLayersService) resetSessionLayer(ctx context.Context, selected
 		}
 		if target == MemoryResetTargetAll || target == MemoryResetTargetMessages {
 			count, _ := s.q.CountAgentMessages(ctx, w.ws.ID)
-			if _, err := s.db.ExecContext(ctx, `DELETE FROM agent_messages WHERE workspace_id = ?`, w.ws.ID); err == nil {
+			if _, err := s.db.ExecContext(ctx, `DELETE FROM session_messages WHERE session_id = ?`, w.ws.ID); err == nil {
 				res.RemovedRows += count
 			}
 		}
 		if target == MemoryResetTargetAll || target == MemoryResetTargetTodos {
 			res.RemovedFiles += removeFileCount(filepath.Join(stateDir, "todos.json"))
-			if r, err := s.db.ExecContext(ctx, `DELETE FROM workspace_tasks WHERE workspace_id = ?`, w.ws.ID); err == nil {
+			if r, err := s.db.ExecContext(ctx, `DELETE FROM session_agent_tasks WHERE session_id = ?`, w.ws.ID); err == nil {
 				if n, aerr := r.RowsAffected(); aerr == nil {
 					res.RemovedRows += n
 				}

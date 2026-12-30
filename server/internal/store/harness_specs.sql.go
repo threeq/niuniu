@@ -14,21 +14,21 @@ import (
 
 const createHarnessCheck = `-- name: CreateHarnessCheck :one
 
-INSERT INTO harness_checks (workspace_id, run_id, spec_id, phase_name, status, message, details, duration_ms, cost_usd)
+INSERT INTO harness_checks (session_id, run_id, spec_id, phase_name, status, message, details, duration_ms, cost_usd)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, workspace_id, run_id, spec_id, phase_name, status, message, details, duration_ms, cost_usd, created_at
+RETURNING id, session_id, run_id, spec_id, phase_name, status, message, details, duration_ms, cost_usd, created_at
 `
 
 type CreateHarnessCheckParams struct {
-	WorkspaceID int64         `json:"workspace_id"`
-	RunID       sql.NullInt64 `json:"run_id"`
-	SpecID      int64         `json:"spec_id"`
-	PhaseName   string        `json:"phase_name"`
-	Status      string        `json:"status"`
-	Message     string        `json:"message"`
-	Details     string        `json:"details"`
-	DurationMs  int64         `json:"duration_ms"`
-	CostUsd     float64       `json:"cost_usd"`
+	SessionID  int64         `json:"session_id"`
+	RunID      sql.NullInt64 `json:"run_id"`
+	SpecID     int64         `json:"spec_id"`
+	PhaseName  string        `json:"phase_name"`
+	Status     string        `json:"status"`
+	Message    string        `json:"message"`
+	Details    string        `json:"details"`
+	DurationMs int64         `json:"duration_ms"`
+	CostUsd    float64       `json:"cost_usd"`
 }
 
 // GetProjectIDForWorkspace is defined in workspaces.sql; reuse it from there
@@ -36,7 +36,7 @@ type CreateHarnessCheckParams struct {
 // architecture: workspace <-> issue <-> project is 1:1).
 func (q *Queries) CreateHarnessCheck(ctx context.Context, arg CreateHarnessCheckParams) (HarnessCheck, error) {
 	row := q.db.QueryRowContext(ctx, createHarnessCheck,
-		arg.WorkspaceID,
+		arg.SessionID,
 		arg.RunID,
 		arg.SpecID,
 		arg.PhaseName,
@@ -49,7 +49,7 @@ func (q *Queries) CreateHarnessCheck(ctx context.Context, arg CreateHarnessCheck
 	var i HarnessCheck
 	err := row.Scan(
 		&i.ID,
-		&i.WorkspaceID,
+		&i.SessionID,
 		&i.RunID,
 		&i.SpecID,
 		&i.PhaseName,
@@ -303,7 +303,7 @@ func (q *Queries) ListGlobalHarnessSpecs(ctx context.Context) ([]HarnessSpec, er
 }
 
 const listHarnessChecksByRun = `-- name: ListHarnessChecksByRun :many
-SELECT hc.id, hc.workspace_id, hc.run_id, hc.spec_id, hc.phase_name, hc.status, hc.message, hc.details, hc.duration_ms, hc.cost_usd, hc.created_at, hs.category, hs.name AS spec_name, hs.severity
+SELECT hc.id, hc.session_id, hc.run_id, hc.spec_id, hc.phase_name, hc.status, hc.message, hc.details, hc.duration_ms, hc.cost_usd, hc.created_at, hs.category, hs.name AS spec_name, hs.severity
 FROM harness_checks hc
 JOIN harness_specs hs ON hc.spec_id = hs.id
 WHERE hc.run_id = ?
@@ -311,20 +311,20 @@ ORDER BY hc.created_at DESC
 `
 
 type ListHarnessChecksByRunRow struct {
-	ID          int64         `json:"id"`
-	WorkspaceID int64         `json:"workspace_id"`
-	RunID       sql.NullInt64 `json:"run_id"`
-	SpecID      int64         `json:"spec_id"`
-	PhaseName   string        `json:"phase_name"`
-	Status      string        `json:"status"`
-	Message     string        `json:"message"`
-	Details     string        `json:"details"`
-	DurationMs  int64         `json:"duration_ms"`
-	CostUsd     float64       `json:"cost_usd"`
-	CreatedAt   time.Time     `json:"created_at"`
-	Category    string        `json:"category"`
-	SpecName    string        `json:"spec_name"`
-	Severity    string        `json:"severity"`
+	ID         int64         `json:"id"`
+	SessionID  int64         `json:"session_id"`
+	RunID      sql.NullInt64 `json:"run_id"`
+	SpecID     int64         `json:"spec_id"`
+	PhaseName  string        `json:"phase_name"`
+	Status     string        `json:"status"`
+	Message    string        `json:"message"`
+	Details    string        `json:"details"`
+	DurationMs int64         `json:"duration_ms"`
+	CostUsd    float64       `json:"cost_usd"`
+	CreatedAt  time.Time     `json:"created_at"`
+	Category   string        `json:"category"`
+	SpecName   string        `json:"spec_name"`
+	Severity   string        `json:"severity"`
 }
 
 func (q *Queries) ListHarnessChecksByRun(ctx context.Context, runID sql.NullInt64) ([]ListHarnessChecksByRunRow, error) {
@@ -338,7 +338,7 @@ func (q *Queries) ListHarnessChecksByRun(ctx context.Context, runID sql.NullInt6
 		var i ListHarnessChecksByRunRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.RunID,
 			&i.SpecID,
 			&i.PhaseName,
@@ -366,32 +366,32 @@ func (q *Queries) ListHarnessChecksByRun(ctx context.Context, runID sql.NullInt6
 }
 
 const listHarnessChecksByWorkspace = `-- name: ListHarnessChecksByWorkspace :many
-SELECT hc.id, hc.workspace_id, hc.run_id, hc.spec_id, hc.phase_name, hc.status, hc.message, hc.details, hc.duration_ms, hc.cost_usd, hc.created_at, hs.category, hs.name AS spec_name, hs.severity
+SELECT hc.id, hc.session_id, hc.run_id, hc.spec_id, hc.phase_name, hc.status, hc.message, hc.details, hc.duration_ms, hc.cost_usd, hc.created_at, hs.category, hs.name AS spec_name, hs.severity
 FROM harness_checks hc
 JOIN harness_specs hs ON hc.spec_id = hs.id
-WHERE hc.workspace_id = ?
+WHERE hc.session_id = ?
 ORDER BY hc.created_at DESC
 `
 
 type ListHarnessChecksByWorkspaceRow struct {
-	ID          int64         `json:"id"`
-	WorkspaceID int64         `json:"workspace_id"`
-	RunID       sql.NullInt64 `json:"run_id"`
-	SpecID      int64         `json:"spec_id"`
-	PhaseName   string        `json:"phase_name"`
-	Status      string        `json:"status"`
-	Message     string        `json:"message"`
-	Details     string        `json:"details"`
-	DurationMs  int64         `json:"duration_ms"`
-	CostUsd     float64       `json:"cost_usd"`
-	CreatedAt   time.Time     `json:"created_at"`
-	Category    string        `json:"category"`
-	SpecName    string        `json:"spec_name"`
-	Severity    string        `json:"severity"`
+	ID         int64         `json:"id"`
+	SessionID  int64         `json:"session_id"`
+	RunID      sql.NullInt64 `json:"run_id"`
+	SpecID     int64         `json:"spec_id"`
+	PhaseName  string        `json:"phase_name"`
+	Status     string        `json:"status"`
+	Message    string        `json:"message"`
+	Details    string        `json:"details"`
+	DurationMs int64         `json:"duration_ms"`
+	CostUsd    float64       `json:"cost_usd"`
+	CreatedAt  time.Time     `json:"created_at"`
+	Category   string        `json:"category"`
+	SpecName   string        `json:"spec_name"`
+	Severity   string        `json:"severity"`
 }
 
-func (q *Queries) ListHarnessChecksByWorkspace(ctx context.Context, workspaceID int64) ([]ListHarnessChecksByWorkspaceRow, error) {
-	rows, err := q.db.QueryContext(ctx, listHarnessChecksByWorkspace, workspaceID)
+func (q *Queries) ListHarnessChecksByWorkspace(ctx context.Context, sessionID int64) ([]ListHarnessChecksByWorkspaceRow, error) {
+	rows, err := q.db.QueryContext(ctx, listHarnessChecksByWorkspace, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -401,7 +401,7 @@ func (q *Queries) ListHarnessChecksByWorkspace(ctx context.Context, workspaceID 
 		var i ListHarnessChecksByWorkspaceRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.RunID,
 			&i.SpecID,
 			&i.PhaseName,

@@ -141,14 +141,14 @@ WHERE id = sqlc.arg(id);
 -- name: CreateFunctionCallAudit :one
 INSERT INTO function_call_audit (
     owner_type, owner_id, user_id, function_id, provider_id, function_name,
-    provider_name, workspace_id, caller, status, error_code, error_message,
+    provider_name, session_id, caller, status, error_code, error_message,
     duration_ms, egress_calls, egress_ops, input_sha256, input_bytes,
     output_bytes, peak_memory_bytes, idempotency_key, replayed, observation,
     fence_backend, code_hash
 ) VALUES (
     sqlc.arg(owner_type), sqlc.arg(owner_id), sqlc.arg(user_id),
     sqlc.arg(function_id), sqlc.arg(provider_id), sqlc.arg(function_name),
-    sqlc.arg(provider_name), sqlc.arg(workspace_id), sqlc.arg(caller),
+    sqlc.arg(provider_name), sqlc.arg(session_id), sqlc.arg(caller),
     sqlc.arg(status), sqlc.arg(error_code), sqlc.arg(error_message),
     sqlc.arg(duration_ms), sqlc.arg(egress_calls), sqlc.arg(egress_ops),
     sqlc.arg(input_sha256), sqlc.arg(input_bytes), sqlc.arg(output_bytes),

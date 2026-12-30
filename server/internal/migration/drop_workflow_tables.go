@@ -106,12 +106,12 @@ func MigrateDropWorkflowTables(ctx context.Context, raw *sql.DB) error {
 // holds even when CASCADE is unavailable (SQLite). gate_jobs / workspace_agent_repos
 // are dropped first because they reference harness_runs / workspace_agents.
 var dropOrderWorkflow = []string{
-	"gate_jobs",                 // FK -> harness_runs
-	"workspace_agent_repos",     // FK -> workspace_agents
-	"harness_runs",              // FK -> project_templates
-	"project_template_columns",  // FK -> project_templates
-	"project_templates",         // referenced by issues.default_template_id (FK dropped below)
-	"workspace_agents",          // self-FK
+	"gate_jobs",                // FK -> harness_runs
+	"workspace_agent_repos",    // FK -> workspace_agents
+	"harness_runs",             // FK -> project_templates
+	"project_template_columns", // FK -> project_templates
+	"project_templates",        // referenced by issues.default_template_id (FK dropped below)
+	"workspace_agents",         // self-FK
 	"project_preset_imports",
 }
 
@@ -182,28 +182,25 @@ func migrateDropWorkflowTablesSQLite(ctx context.Context, raw *sql.DB) error {
 }
 
 func migrateDropWorkflowTablesPostgres(ctx context.Context, raw *sql.DB) error {
-	// 1. Drop the FK constraints on retained columns. Use DROP CONSTRAINT
-	//    IF EXISTS so partial-retry is safe. Constraint names match the ones
-	//    declared in schema_postgres.sql's deferred DO $$ block.
-	pgDropConstraints := []string{
-		`ALTER TABLE agent_messages DROP CONSTRAINT IF EXISTS fk_agent_messages_harness_run_id`,
-		`ALTER TABLE workspace_costs DROP CONSTRAINT IF EXISTS fk_workspace_costs_harness_run_id`,
-		`ALTER TABLE workspace_tasks DROP CONSTRAINT IF EXISTS fk_workspace_tasks_harness_run_id`,
-		`ALTER TABLE issues DROP CONSTRAINT IF EXISTS fk_issues_default_template_id`,
-		// blackboard_entries.harness_run_id and harness_checks.run_id FKs were
-		// declared inline in CREATE TABLE; PG auto-names them <table>_<col>_fkey.
-		`ALTER TABLE blackboard_entries DROP CONSTRAINT IF EXISTS blackboard_entries_harness_run_id_fkey`,
-		`ALTER TABLE harness_checks DROP CONSTRAINT IF EXISTS harness_checks_run_id_fkey`,
+	// 1. Drop the FK constraints on retained columns. Use ALTER TABLE IF EXISTS
+	//    + DROP CONSTRAINT IF EXISTS so partial-retry is safe and legacy tables
+	//    dropped by session unification are skipped without probing.
+	stmts := []string{
+		`ALTER TABLE IF EXISTS agent_messages DROP CONSTRAINT IF EXISTS fk_agent_messages_harness_run_id`,
+		`ALTER TABLE IF EXISTS session_messages DROP CONSTRAINT IF EXISTS fk_session_messages_harness_run_id`,
+		`ALTER TABLE IF EXISTS workspace_costs DROP CONSTRAINT IF EXISTS fk_workspace_costs_harness_run_id`,
+		`ALTER TABLE IF EXISTS session_costs DROP CONSTRAINT IF EXISTS fk_session_costs_harness_run_id`,
+		`ALTER TABLE IF EXISTS workspace_tasks DROP CONSTRAINT IF EXISTS fk_workspace_tasks_harness_run_id`,
+		`ALTER TABLE IF EXISTS session_agent_tasks DROP CONSTRAINT IF EXISTS fk_session_agent_tasks_harness_run_id`,
+		`ALTER TABLE IF EXISTS issues DROP CONSTRAINT IF EXISTS fk_issues_default_template_id`,
+		`ALTER TABLE IF EXISTS blackboard_entries DROP CONSTRAINT IF EXISTS blackboard_entries_harness_run_id_fkey`,
+		`ALTER TABLE IF EXISTS harness_checks DROP CONSTRAINT IF EXISTS harness_checks_run_id_fkey`,
+		`ALTER TABLE IF EXISTS issues DROP COLUMN IF EXISTS default_template_id`,
 	}
-	for _, stmt := range pgDropConstraints {
+	for _, stmt := range stmts {
 		if _, err := raw.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("pg drop constraint (%.50s): %w", stmt, err)
 		}
-	}
-
-	// 2. Drop issues.default_template_id column.
-	if _, err := raw.ExecContext(ctx, `ALTER TABLE issues DROP COLUMN IF EXISTS default_template_id`); err != nil {
-		return fmt.Errorf("pg drop issues.default_template_id: %w", err)
 	}
 
 	// 2b. Drop the dead workflow indexes. PG would auto-drop them with the

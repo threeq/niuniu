@@ -131,7 +131,7 @@ func TestRecordModelUsage_Dimensions(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Len(t, byWorkspace, 1)
-	require.EqualValues(t, s.workspaceID, byWorkspace[0].WorkspaceID)
+	require.EqualValues(t, s.workspaceID, byWorkspace[0].SessionID)
 
 	byProvider, err := s.q.ListModelUsageByProvider(ctx, store.ListModelUsageByProviderParams{
 		OwnerType: "user", OwnerID: 1, BucketHour: from, BucketHour_2: to,

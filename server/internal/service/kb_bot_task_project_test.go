@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	"github.com/niuniu-dev/niuniu/internal/kbindex"
@@ -25,32 +26,31 @@ func TestKBWorkspaceDatasetDirs_BotTaskProject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateProject: %v", err)
 	}
-	newWS := func(name string) store.Workspace {
+	var botID int64
+	if err := db.QueryRow(`INSERT INTO bots (owner_type, owner_id, name) VALUES ('user', 1, 'b') RETURNING id`).Scan(&botID); err != nil {
+		t.Fatalf("seed bot: %v", err)
+	}
+	newWS := func(name string, projectID, botIDVal *int64, kind string) store.Workspace {
 		t.Helper()
-		ws, err := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-			Name: name, Path: t.TempDir(), Status: "created",
+		params := store.CreateSessionWorkspaceParams{
+			Kind: kind, Name: name, Path: t.TempDir(), Status: "created",
 			OwnerType: owner.Type, OwnerID: owner.ID, CliType: "claude",
-		})
+		}
+		if projectID != nil {
+			params.ProjectID = sql.NullInt64{Int64: *projectID, Valid: true}
+		}
+		if botIDVal != nil {
+			params.BotID = sql.NullInt64{Int64: *botIDVal, Valid: true}
+		}
+		ws, err := q.CreateSessionWorkspace(ctx, params)
 		if err != nil {
-			t.Fatalf("CreateWorkspace(%s): %v", name, err)
+			t.Fatalf("CreateSessionWorkspace(%s): %v", name, err)
 		}
 		return ws
 	}
-	botTaskWS := newWS("bot-task")
-	plainWS := newWS("plain")
-	unboundWS := newWS("unbound")
-
-	if _, err := db.Exec(`INSERT INTO bots (owner_type, owner_id, name) VALUES ('user', 1, 'b')`); err != nil {
-		t.Fatalf("seed bot: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO bot_tasks (bot_id, owner_type, owner_id, project_id, workspace_id, task_type, title, status, source)
-		VALUES (1, 'user', 1, ?, ?, 'agent', 't', 'queued', 'user')`, proj.ID, botTaskWS.ID); err != nil {
-		t.Fatalf("seed bot task: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO bot_tasks (bot_id, owner_type, owner_id, project_id, workspace_id, task_type, title, status, source)
-		VALUES (1, 'user', 1, NULL, ?, 'terminal', 't2', 'queued', 'user')`, unboundWS.ID); err != nil {
-		t.Fatalf("seed unbound bot task: %v", err)
-	}
+	botTaskWS := newWS("bot-task", &proj.ID, &botID, "agent")
+	plainWS := newWS("plain", nil, &botID, "agent")
+	unboundWS := newWS("unbound", nil, &botID, "terminal")
 
 	src := t.TempDir()
 	writeKBFile(t, src, "guide.md", "bound knowledge base\n")

@@ -11,20 +11,20 @@ import (
 
 const createImport = `-- name: CreateImport :exec
 INSERT INTO scene_asset_imports
-  (workspace_id, scene_id, asset_kind, asset_id)
+  (session_id, scene_id, asset_kind, asset_id)
 VALUES (?, ?, ?, ?)
 `
 
 type CreateImportParams struct {
-	WorkspaceID int64  `json:"workspace_id"`
-	SceneID     int64  `json:"scene_id"`
-	AssetKind   string `json:"asset_kind"`
-	AssetID     int64  `json:"asset_id"`
+	SessionID int64  `json:"session_id"`
+	SceneID   int64  `json:"scene_id"`
+	AssetKind string `json:"asset_kind"`
+	AssetID   int64  `json:"asset_id"`
 }
 
 func (q *Queries) CreateImport(ctx context.Context, arg CreateImportParams) error {
 	_, err := q.db.ExecContext(ctx, createImport,
-		arg.WorkspaceID,
+		arg.SessionID,
 		arg.SceneID,
 		arg.AssetKind,
 		arg.AssetID,
@@ -34,35 +34,35 @@ func (q *Queries) CreateImport(ctx context.Context, arg CreateImportParams) erro
 
 const deleteImportsForWorkspaceScene = `-- name: DeleteImportsForWorkspaceScene :exec
 DELETE FROM scene_asset_imports
-WHERE workspace_id = ? AND scene_id = ?
+WHERE session_id = ? AND scene_id = ?
 `
 
 type DeleteImportsForWorkspaceSceneParams struct {
-	WorkspaceID int64 `json:"workspace_id"`
-	SceneID     int64 `json:"scene_id"`
+	SessionID int64 `json:"session_id"`
+	SceneID   int64 `json:"scene_id"`
 }
 
 func (q *Queries) DeleteImportsForWorkspaceScene(ctx context.Context, arg DeleteImportsForWorkspaceSceneParams) error {
-	_, err := q.db.ExecContext(ctx, deleteImportsForWorkspaceScene, arg.WorkspaceID, arg.SceneID)
+	_, err := q.db.ExecContext(ctx, deleteImportsForWorkspaceScene, arg.SessionID, arg.SceneID)
 	return err
 }
 
 const getImportByAsset = `-- name: GetImportByAsset :one
-SELECT id, workspace_id, scene_id, asset_kind, asset_id, imported_at FROM scene_asset_imports
-WHERE workspace_id = ? AND scene_id = ? AND asset_kind = ? AND asset_id = ?
+SELECT id, session_id, scene_id, asset_kind, asset_id, imported_at FROM scene_asset_imports
+WHERE session_id = ? AND scene_id = ? AND asset_kind = ? AND asset_id = ?
 LIMIT 1
 `
 
 type GetImportByAssetParams struct {
-	WorkspaceID int64  `json:"workspace_id"`
-	SceneID     int64  `json:"scene_id"`
-	AssetKind   string `json:"asset_kind"`
-	AssetID     int64  `json:"asset_id"`
+	SessionID int64  `json:"session_id"`
+	SceneID   int64  `json:"scene_id"`
+	AssetKind string `json:"asset_kind"`
+	AssetID   int64  `json:"asset_id"`
 }
 
 func (q *Queries) GetImportByAsset(ctx context.Context, arg GetImportByAssetParams) (SceneAssetImport, error) {
 	row := q.db.QueryRowContext(ctx, getImportByAsset,
-		arg.WorkspaceID,
+		arg.SessionID,
 		arg.SceneID,
 		arg.AssetKind,
 		arg.AssetID,
@@ -70,7 +70,7 @@ func (q *Queries) GetImportByAsset(ctx context.Context, arg GetImportByAssetPara
 	var i SceneAssetImport
 	err := row.Scan(
 		&i.ID,
-		&i.WorkspaceID,
+		&i.SessionID,
 		&i.SceneID,
 		&i.AssetKind,
 		&i.AssetID,
@@ -80,7 +80,7 @@ func (q *Queries) GetImportByAsset(ctx context.Context, arg GetImportByAssetPara
 }
 
 const listImportsForScene = `-- name: ListImportsForScene :many
-SELECT id, workspace_id, scene_id, asset_kind, asset_id, imported_at FROM scene_asset_imports
+SELECT id, session_id, scene_id, asset_kind, asset_id, imported_at FROM scene_asset_imports
 WHERE scene_id = ?
 ORDER BY imported_at ASC
 `
@@ -96,7 +96,7 @@ func (q *Queries) ListImportsForScene(ctx context.Context, sceneID int64) ([]Sce
 		var i SceneAssetImport
 		if err := rows.Scan(
 			&i.ID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.SceneID,
 			&i.AssetKind,
 			&i.AssetID,
@@ -116,13 +116,13 @@ func (q *Queries) ListImportsForScene(ctx context.Context, sceneID int64) ([]Sce
 }
 
 const listImportsForWorkspace = `-- name: ListImportsForWorkspace :many
-SELECT id, workspace_id, scene_id, asset_kind, asset_id, imported_at FROM scene_asset_imports
-WHERE workspace_id = ?
+SELECT id, session_id, scene_id, asset_kind, asset_id, imported_at FROM scene_asset_imports
+WHERE session_id = ?
 ORDER BY imported_at ASC
 `
 
-func (q *Queries) ListImportsForWorkspace(ctx context.Context, workspaceID int64) ([]SceneAssetImport, error) {
-	rows, err := q.db.QueryContext(ctx, listImportsForWorkspace, workspaceID)
+func (q *Queries) ListImportsForWorkspace(ctx context.Context, sessionID int64) ([]SceneAssetImport, error) {
+	rows, err := q.db.QueryContext(ctx, listImportsForWorkspace, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +132,7 @@ func (q *Queries) ListImportsForWorkspace(ctx context.Context, workspaceID int64
 		var i SceneAssetImport
 		if err := rows.Scan(
 			&i.ID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.SceneID,
 			&i.AssetKind,
 			&i.AssetID,

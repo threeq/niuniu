@@ -69,43 +69,6 @@ func (q *Queries) DeleteProject(ctx context.Context, id int64) error {
 	return err
 }
 
-const getIssueStatsByProject = `-- name: GetIssueStatsByProject :many
-SELECT c.project_id, c.name AS column_name, CAST(COUNT(i.id) AS INTEGER) AS issue_count
-FROM columns c
-LEFT JOIN issues i ON i.column_id = c.id
-GROUP BY c.project_id, c.id
-ORDER BY c.project_id, c.position
-`
-
-type GetIssueStatsByProjectRow struct {
-	ProjectID  int64  `json:"project_id"`
-	ColumnName string `json:"column_name"`
-	IssueCount int64  `json:"issue_count"`
-}
-
-func (q *Queries) GetIssueStatsByProject(ctx context.Context) ([]GetIssueStatsByProjectRow, error) {
-	rows, err := q.db.QueryContext(ctx, getIssueStatsByProject)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []GetIssueStatsByProjectRow{}
-	for rows.Next() {
-		var i GetIssueStatsByProjectRow
-		if err := rows.Scan(&i.ProjectID, &i.ColumnName, &i.IssueCount); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getProject = `-- name: GetProject :one
 SELECT id, name, description, status, owner_type, owner_id, color, memory_sweep_cron, default_cli_type, env_provider_id, env_provider_group, cleanup_enabled, cleanup_inactive_days, cleanup_statuses, floor_command, floor_timeout_sec, created_at, updated_at FROM projects WHERE id = ?
 `
@@ -176,12 +139,11 @@ func (q *Queries) GetProjectByOwnerAndName(ctx context.Context, arg GetProjectBy
 }
 
 const getWorkspaceStatsByProject = `-- name: GetWorkspaceStatsByProject :many
-SELECT c.project_id, w.status, CAST(COUNT(w.id) AS INTEGER) AS ws_count
-FROM workspaces w
-JOIN issues i ON w.issue_id = i.id
-JOIN columns c ON i.column_id = c.id
-GROUP BY c.project_id, w.status
-ORDER BY c.project_id, w.status
+SELECT CAST(COALESCE(s.project_id, 0) AS BIGINT) AS project_id, s.status, CAST(COUNT(s.id) AS INTEGER) AS ws_count
+FROM sessions s
+WHERE s.project_id IS NOT NULL
+GROUP BY s.project_id, s.status
+ORDER BY s.project_id, s.status
 `
 
 type GetWorkspaceStatsByProjectRow struct {

@@ -178,7 +178,7 @@ func TestBotAutomation_SendIMMessageUntrustedApprovalGate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, service.BotApprovalKindIMSend, req.Kind)
 	assert.Equal(t, "pending", req.Status)
-	assert.Equal(t, mainWS, req.WorkspaceID)
+	assert.Equal(t, mainWS, req.SessionID)
 
 	// Only the approval prompt card was sent to the notify binding; the
 	// externally triggered content was not delivered.

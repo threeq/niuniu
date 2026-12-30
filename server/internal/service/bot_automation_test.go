@@ -265,8 +265,8 @@ func TestBotAutomationService_ManualTriggerTaskListAndIdempotency(t *testing.T) 
 	assert.Equal(t, service.BotTaskSourceAutomation, res.Task.Source)
 	assert.Equal(t, "automation_run:"+autoItoa(res.Run.ID), res.Task.SourceRef)
 	assert.Equal(t, "Triage manual", res.Task.Title)
-	require.True(t, res.Run.TaskID.Valid)
-	assert.Equal(t, res.Task.ID, res.Run.TaskID.Int64)
+	require.True(t, res.Run.SessionID.Valid)
+	assert.Equal(t, res.Task.ID, res.Run.SessionID.Int64)
 
 	// Task appears in the Bot task list with its automation source reference.
 	tasks, err := e.svc.ListBotTasks(e.ctx, e.owner1, bot.ID, service.BotTaskListFilter{})
@@ -664,19 +664,6 @@ func TestBotAutomationService_BusDispatchAndRealIssueEvent(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, tasks, 1)
 	assert.Equal(t, service.BotTaskSourceAutomation, tasks[0].Source)
-
-	// Real KanbanService issue creation emits an issue.created event on the bus.
-	col, err := e.q.CreateColumn(e.ctx, store.CreateColumnParams{
-		ProjectID: e.p1.ID, Name: "Todo", Position: 0, LifecycleMapping: "created",
-	})
-	require.NoError(t, err)
-	kanban := service.NewKanbanService(e.db, e.q, service.NewIssueActivityService(e.q), e.bus, nil)
-	_, err = kanban.CreateIssue(e.ctx, col.ID, "Real issue", "", 0, 0, "", "", "", 0, nil, "", 0, nil, nil, e.owner1.ID)
-	require.NoError(t, err)
-	require.Eventually(t, func() bool {
-		tasks, err := e.svc.ListBotTasks(e.ctx, e.owner1, bot.ID, service.BotTaskListFilter{})
-		return err == nil && len(tasks) == 2
-	}, 3*time.Second, 20*time.Millisecond)
 }
 
 func autoItoa(v int64) string { return strconv.FormatInt(v, 10) }

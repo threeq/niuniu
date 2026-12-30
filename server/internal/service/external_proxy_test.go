@@ -115,10 +115,8 @@ func newProxyTestEnv(t *testing.T) *proxyTestEnv {
 	if err != nil {
 		t.Fatalf("CreateProject (org-owned): %v", err)
 	}
-	col := env.NewColumn(t, proj.ID, "todo", "todo")
-	issue := env.SeedExternalIssue(t, col.ID, "tapd", "ws-1")
-	ws, err := env.Queries().CreateWorkspace(ctx, store.CreateWorkspaceParams{
-		IssueID:   sql.NullInt64{Int64: issue.ID, Valid: true},
+	ws, err := env.Queries().CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
 		Name:      "ws-1",
 		Path:      "/tmp/ws-1",
 		Status:    "created",

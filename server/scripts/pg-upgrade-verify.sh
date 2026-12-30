@@ -170,10 +170,12 @@ pass "server startup migration completed against v0.8.11 database"
 
 # --------------------------------------------------------- schema assertions --
 MISSING_TABLES="$(psql_q "SELECT count(*) FROM unnest(ARRAY[
-  'bots','bot_projects','bot_tasks','bot_runs','bot_memories','bot_assets',
+  'bots','bot_projects','sessions','session_runs','session_events','session_dependencies',
+  'session_messages','session_worktrees','session_env','session_stats','session_agent_state',
+  'bot_memories','bot_assets',
   'bot_asset_versions','bot_audit_events','bot_automations','bot_automation_runs',
   'bot_automation_dead_letters','bot_workflow_runs','bot_workflow_steps',
-  'bot_workspace_provenance','bot_chat_bindings','bot_chat_requests',
+  'session_provenance','bot_chat_bindings','bot_chat_requests',
   'bot_observe_configs','bot_observe_messages','im_bot_channels',
   'im_bot_channel_capabilities','bot_connectors','bot_memory_versions',
   'bot_memory_upkeep_leases','bot_safety_controls','memory_events'
@@ -181,8 +183,8 @@ MISSING_TABLES="$(psql_q "SELECT count(*) FROM unnest(ARRAY[
 expect_eq "missing Bot/IM tables after upgrade" "$MISSING_TABLES" "0"
 
 MISSING_INDEXES="$(psql_q "SELECT count(*) FROM unnest(ARRAY[
-  'idx_bots_owner','idx_bot_projects_one_default','idx_bot_tasks_bot_activity',
-  'idx_bot_runs_bot_created','idx_bot_runs_trace','idx_bot_memories_scope',
+  'idx_bots_owner','idx_bot_projects_one_default','idx_sessions_bot_main',
+  'idx_sessions_owner_status','idx_session_runs_bot_created','idx_bot_memories_scope',
   'idx_bot_memories_active_scope','idx_bot_chat_bindings_bot',
   'idx_bot_chat_bindings_channel','idx_bot_chat_bindings_status',
   'idx_bot_chat_requests_owner','idx_bot_chat_requests_channel',
@@ -201,14 +203,12 @@ expect_count "append-only audit trigger present" \
    WHERE n.nspname = 'public'
      AND t.tgname = 'trg_bot_audit_events_append_only'
      AND NOT t.tgisinternal" "1"
-expect_count "deferred FK fk_bot_tasks_bot_run_id present" \
+expect_count "deferred FK fk_sessions_bot_id present" \
   "SELECT count(*) FROM pg_constraint con
    JOIN pg_namespace n ON n.oid = con.connamespace
-   WHERE n.nspname = 'public' AND con.conname = 'fk_bot_tasks_bot_run_id'" "1"
-expect_eq "bot_runs.project_id NOT NULL" \
-  "$(psql_q "SELECT is_nullable FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'bot_runs'
-               AND column_name = 'project_id'")" "NO"
+   WHERE n.nspname = 'public' AND con.conname = 'fk_sessions_bot_id'" "1"
+expect_eq "sessions bot_id/main constraints present" \
+  "$(psql_q "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'idx_sessions_bot_main' LIMIT 1")" "idx_sessions_bot_main"
 expect_count "retired ops_* tables dropped" \
   "SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'ops_%'" "0"
 
@@ -219,10 +219,12 @@ expect_count "legacy organization preserved" \
   "SELECT count(*) FROM organizations WHERE slug = 'legacy-org'" "1"
 expect_count "legacy projects preserved" \
   "SELECT count(*) FROM projects WHERE id IN (1,2)" "2"
-expect_count "legacy issue preserved" \
-  "SELECT count(*) FROM issues WHERE title = 'legacy-issue'" "1"
-expect_count "legacy workspace row preserved" \
-  "SELECT count(*) FROM workspaces WHERE id = 10 AND name = 'legacy-ws'" "1"
+expect_eq "legacy issues table dropped" \
+  "$(psql_q "SELECT to_regclass('public.issues') IS NULL")" "t"
+expect_eq "legacy workspaces table dropped" \
+  "$(psql_q "SELECT to_regclass('public.workspaces') IS NULL")" "t"
+expect_count "legacy workspace migrated into sessions" \
+  "SELECT count(*) FROM sessions WHERE id = 10 AND title = 'legacy-ws'" "1"
 expect_count "legacy im_bot_channels preserved" \
   "SELECT count(*) FROM im_bot_channels WHERE name = 'legacy-channel'" "1"
 expect_eq "legacy im_bot_chats table dropped" \
@@ -268,7 +270,7 @@ pass "second startup pass is a no-op (all table row counts unchanged)"
 (
   cd "$SERVER_DIR"
   NIUNIU_TEST_PG_DSN="$DSN" go test ./internal/store \
-    -run 'Bot|Pg|PG|First|Convergence|Observe' -count=1
+    -run 'Bot|Pg|PG|First|Convergence|Observe|SessionUnification' -count=1
 )
 pass "store Bot/PG tests passed against Docker PostgreSQL"
 

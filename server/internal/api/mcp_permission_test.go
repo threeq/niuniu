@@ -53,7 +53,7 @@ func mintMCPToken(t *testing.T, db *sql.DB, workspaceID int64) string {
 	hashStr := base64.RawURLEncoding.EncodeToString(hash[:])
 	q := store.New(db)
 	if err := q.CreateMCPSessionToken(context.Background(), store.CreateMCPSessionTokenParams{
-		WorkspaceID: workspaceID,
+		SessionID: workspaceID,
 		TokenHash:   hashStr,
 		ExpiresAt:   time.Now().Add(time.Hour),
 	}); err != nil {

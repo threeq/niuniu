@@ -46,15 +46,15 @@ func TestBotObservabilityStatsAggregation(t *testing.T) {
 
 	s1, e1 := now.Add(-5*time.Second), now.Add(-4*time.Second)
 	s2, e2 := now.Add(-10*time.Second), now.Add(-7*time.Second)
-	_, err = env.db.Exec(`UPDATE bot_runs SET status = 'done', cost_usd = ?, input_tokens = ?, output_tokens = ?,
+	_, err = env.db.Exec(`UPDATE session_runs SET status = 'done', cost_usd = ?, input_tokens = ?, output_tokens = ?,
 		cache_creation_tokens = ?, cache_read_tokens = ?, error = '', started_at = ?, finished_at = ? WHERE id = ?`,
 		0.10, 10, 5, 2, 1, s1, e1, run1.ID)
 	require.NoError(t, err)
-	_, err = env.db.Exec(`UPDATE bot_runs SET status = 'failed', cost_usd = ?, input_tokens = ?, output_tokens = ?,
+	_, err = env.db.Exec(`UPDATE session_runs SET status = 'failed', cost_usd = ?, input_tokens = ?, output_tokens = ?,
 		error = ?, started_at = ?, finished_at = ? WHERE id = ?`,
 		0.20, 20, 10, "timeout\nstack trace line", s2, e2, run2.ID)
 	require.NoError(t, err)
-	_, err = env.db.Exec(`UPDATE bot_runs SET status = 'cancelled', cost_usd = 0, input_tokens = ?, output_tokens = ?,
+	_, err = env.db.Exec(`UPDATE session_runs SET status = 'cancelled', cost_usd = 0, input_tokens = ?, output_tokens = ?,
 		error = '' WHERE id = ?`, 5, 2, run3.ID)
 	require.NoError(t, err)
 

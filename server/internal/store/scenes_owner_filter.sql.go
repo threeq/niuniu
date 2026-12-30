@@ -11,14 +11,14 @@ import (
 )
 
 const listAttachedSceneIDs = `-- name: ListAttachedSceneIDs :many
-SELECT scene_id FROM workspace_scene_layers
-WHERE workspace_id = ? AND is_base = 0
+SELECT scene_id FROM session_scene_layers
+WHERE session_id = ? AND is_base = 0
 `
 
 // Scene IDs already attached to a workspace (base layer has scene_id NULL
 // by invariant and is excluded here).
-func (q *Queries) ListAttachedSceneIDs(ctx context.Context, workspaceID int64) ([]sql.NullInt64, error) {
-	rows, err := q.db.QueryContext(ctx, listAttachedSceneIDs, workspaceID)
+func (q *Queries) ListAttachedSceneIDs(ctx context.Context, sessionID int64) ([]sql.NullInt64, error) {
+	rows, err := q.db.QueryContext(ctx, listAttachedSceneIDs, sessionID)
 	if err != nil {
 		return nil, err
 	}

@@ -59,7 +59,7 @@ func toProjectMemoryResponse(entry service.ProjectMemoryEntry) ProjectMemoryResp
 		OwnerID:       m.OwnerID,
 		ProjectID:     nullInt64Ptr(m.ProjectID),
 		ProjectName:   entry.ProjectName,
-		WorkspaceID:   nullInt64Ptr(m.WorkspaceID),
+		WorkspaceID:   nullInt64Ptr(m.SessionID),
 		MemType:       m.MemType,
 		Title:         m.Title,
 		Content:       m.Content,

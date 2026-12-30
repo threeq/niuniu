@@ -89,10 +89,10 @@ func seedPendingRequest(t *testing.T, db *sql.DB, wsID int64, toolName string) i
 	t.Helper()
 	q := store.New(db)
 	id, err := q.InsertPermissionRequest(context.Background(), store.InsertPermissionRequestParams{
-		WorkspaceID: wsID,
-		OwnerType:   "user",
-		OwnerID:     1,
-		SessionID:   "sess",
+		SessionID:      wsID,
+		OwnerType:      "user",
+		OwnerID:        1,
+		AgentSessionID: "sess",
 		ToolName:    toolName,
 		ToolInput:   `{"command":"echo hi"}`,
 		ExpiresAt:   time.Now().Add(time.Hour),

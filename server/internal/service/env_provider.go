@@ -225,7 +225,7 @@ func (s *EnvProviderService) boundWorkspaceIDs(ctx context.Context, providerID i
 	var ids []int64
 	if groupName != "" {
 		rows, err := s.db.QueryContext(ctx,
-			`SELECT id FROM workspaces WHERE env_provider_id = ? OR (env_provider_group <> '' AND env_provider_group = ?)`,
+			`SELECT id FROM sessions WHERE env_provider_id = ? OR (env_provider_group <> '' AND env_provider_group = ?)`,
 			providerID, groupName)
 		if err != nil {
 			slog.Warn("env provider delete: list bound workspaces failed", "provider_id", providerID, "error", err)
@@ -240,7 +240,7 @@ func (s *EnvProviderService) boundWorkspaceIDs(ctx context.Context, providerID i
 		}
 		return ids
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id FROM workspaces WHERE env_provider_id = ?`, providerID)
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM sessions WHERE env_provider_id = ?`, providerID)
 	if err != nil {
 		slog.Warn("env provider delete: list bound workspaces failed", "provider_id", providerID, "error", err)
 		return ids

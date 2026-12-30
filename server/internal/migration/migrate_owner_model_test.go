@@ -110,7 +110,7 @@ func TestMigrateOwnerModelMovesWorkspaceAndUpdatesRows(t *testing.T) {
 	}
 	legacyPath := filepath.Join(tmp, "workspaces", "42")
 	writeFile(t, filepath.Join(legacyPath, "README"), "legacy ws")
-	_, err = db.Exec(`INSERT INTO workspaces (id, name, path, status) VALUES (42, 'ws', ?, 'created')`, legacyPath)
+	_, err = db.Exec(`INSERT INTO sessions (id, title, path, status, kind, project_id, owner_type, owner_id) VALUES (42, 'ws', ?, 'queued', 'agent', 1, 'user', 0)`, legacyPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestMigrateOwnerModelMovesWorkspaceAndUpdatesRows(t *testing.T) {
 	var newPath string
 	var ownerType string
 	var ownerID int64
-	if err := db.QueryRow(`SELECT path, owner_type, owner_id FROM workspaces WHERE id = 42`).
+	if err := db.QueryRow(`SELECT path, owner_type, owner_id FROM sessions WHERE id = 42`).
 		Scan(&newPath, &ownerType, &ownerID); err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +343,7 @@ func TestMigrateOwnerModel_RecoversFromStaleShadow(t *testing.T) {
 	}
 	legacyPath := filepath.Join(tmp, "workspaces", "42")
 	writeFile(t, filepath.Join(legacyPath, "README"), "legacy ws")
-	if _, err := db.Exec(`INSERT INTO workspaces (id, name, path, status) VALUES (42, 'ws', ?, 'created')`, legacyPath); err != nil {
+	if _, err := db.Exec(`INSERT INTO sessions (id, title, path, status, kind, project_id, owner_type, owner_id) VALUES (42, 'ws', ?, 'queued', 'agent', 1, 'user', 0)`, legacyPath); err != nil {
 		t.Fatal(err)
 	}
 
@@ -358,7 +358,7 @@ func TestMigrateOwnerModel_RecoversFromStaleShadow(t *testing.T) {
 	}
 
 	var newPath string
-	if err := db.QueryRow(`SELECT path FROM workspaces WHERE id = 42`).Scan(&newPath); err != nil {
+	if err := db.QueryRow(`SELECT path FROM sessions WHERE id = 42`).Scan(&newPath); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFile(t, filepath.Join(newPath, "README")); got != "legacy ws" {

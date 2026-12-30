@@ -860,13 +860,13 @@ func (s *BotService) taskStartWithinLimits(ctx context.Context, owner OwnerRef, 
 	perBot, perOwner := s.taskConcurrencyLimits()
 	var runningBot, runningOwner int64
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM bot_tasks WHERE bot_id = ? AND status IN ('running','waiting_human')`,
+		`SELECT COUNT(*) FROM sessions WHERE bot_id = ? AND kind IN ('agent','terminal') AND status IN ('running','waiting_human')`,
 		bot.ID).Scan(&runningBot); err != nil {
 		slog.Warn("bot task dag: count bot running failed", "bot_id", bot.ID, "error", err)
 		return false
 	}
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM bot_tasks WHERE owner_type = ? AND owner_id = ? AND status IN ('running','waiting_human')`,
+		`SELECT COUNT(*) FROM sessions WHERE owner_type = ? AND owner_id = ? AND bot_id IS NOT NULL AND kind IN ('agent','terminal') AND status IN ('running','waiting_human')`,
 		owner.Type, owner.ID).Scan(&runningOwner); err != nil {
 		slog.Warn("bot task dag: count owner running failed", "error", err)
 		return false
@@ -892,9 +892,9 @@ func (s *BotService) ReconcileBotTaskDAG(ctx context.Context) (BotTaskDAGReconci
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DISTINCT t.owner_type, t.owner_id, t.bot_id
-		FROM bot_tasks t
+		FROM sessions t
 		JOIN bots b ON b.id = t.bot_id
-		WHERE t.task_type = ? AND t.status IN (?, ?) AND b.status = ?
+		WHERE t.kind = ? AND t.bot_id IS NOT NULL AND t.status IN (?, ?) AND b.status = ?
 		ORDER BY t.bot_id ASC`,
 		BotTaskTypeAgent, BotTaskStatusQueued, BotTaskStatusBlocked, BotStatusActive)
 	if err != nil {
@@ -1117,12 +1117,12 @@ func (s *BotService) reconcileBotTasks(
 	perBot, perOwner := s.taskConcurrencyLimits()
 	var runningBot, runningOwner int64
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM bot_tasks WHERE bot_id = ? AND status IN ('running','waiting_human')`,
+		`SELECT COUNT(*) FROM sessions WHERE bot_id = ? AND kind IN ('agent','terminal') AND status IN ('running','waiting_human')`,
 		bot.ID).Scan(&runningBot); err != nil {
 		return result, err
 	}
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM bot_tasks WHERE owner_type = ? AND owner_id = ? AND status IN ('running','waiting_human')`,
+		`SELECT COUNT(*) FROM sessions WHERE owner_type = ? AND owner_id = ? AND bot_id IS NOT NULL AND kind IN ('agent','terminal') AND status IN ('running','waiting_human')`,
 		owner.Type, owner.ID).Scan(&runningOwner); err != nil {
 		return result, err
 	}

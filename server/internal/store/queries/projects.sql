@@ -48,20 +48,12 @@ WHERE id = ?;
 -- name: DeleteProject :exec
 DELETE FROM projects WHERE id = ?;
 
--- name: GetIssueStatsByProject :many
-SELECT c.project_id, c.name AS column_name, CAST(COUNT(i.id) AS INTEGER) AS issue_count
-FROM columns c
-LEFT JOIN issues i ON i.column_id = c.id
-GROUP BY c.project_id, c.id
-ORDER BY c.project_id, c.position;
-
 -- name: GetWorkspaceStatsByProject :many
-SELECT c.project_id, w.status, CAST(COUNT(w.id) AS INTEGER) AS ws_count
-FROM workspaces w
-JOIN issues i ON w.issue_id = i.id
-JOIN columns c ON i.column_id = c.id
-GROUP BY c.project_id, w.status
-ORDER BY c.project_id, w.status;
+SELECT CAST(COALESCE(s.project_id, 0) AS BIGINT) AS project_id, s.status, CAST(COUNT(s.id) AS INTEGER) AS ws_count
+FROM sessions s
+WHERE s.project_id IS NOT NULL
+GROUP BY s.project_id, s.status
+ORDER BY s.project_id, s.status;
 
 -- name: UpdateProjectStatus :one
 UPDATE projects SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING *;

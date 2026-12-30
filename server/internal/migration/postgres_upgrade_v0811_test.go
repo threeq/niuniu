@@ -110,14 +110,20 @@ func TestPostgresUpgradeFromV0811(t *testing.T) {
 
 	// 1. Every Bot/IM convergence table exists after upgrade.
 	wantTables := []string{
-		"bots", "bot_projects", "bot_tasks", "bot_runs", "bot_memories",
-		"bot_assets", "bot_asset_versions", "bot_audit_events", "bot_automations",
-		"bot_automation_runs", "bot_automation_dead_letters", "bot_workflow_runs",
-		"bot_workflow_steps", "bot_workspace_provenance", "bot_chat_bindings",
+		"bots", "bot_projects", "sessions", "session_runs", "session_messages",
+		"session_events", "session_dependencies", "session_provenance",
+		"bot_memories", "bot_assets", "bot_asset_versions", "bot_audit_events",
+		"bot_automations", "bot_automation_runs", "bot_automation_dead_letters",
+		"bot_workflow_runs", "bot_workflow_steps", "bot_chat_bindings",
 		"bot_chat_requests", "bot_observe_configs", "bot_observe_messages",
 		"im_bot_channels", "im_bot_channel_capabilities", "bot_connectors",
 		"bot_memory_versions", "bot_memory_upkeep_leases", "bot_safety_controls",
 		"memory_events",
+	}
+	for _, dropped := range []string{"bot_tasks", "bot_runs", "bot_workspace_provenance", "workspaces", "issues"} {
+		if tableExists(t, db, dropped) {
+			t.Errorf("legacy table %s still present after upgrade", dropped)
+		}
 	}
 	for _, table := range wantTables {
 		if !tableExists(t, db, table) {
@@ -129,9 +135,10 @@ func TestPostgresUpgradeFromV0811(t *testing.T) {
 	wantIndexes := []string{
 		"idx_bots_owner",
 		"idx_bot_projects_one_default",
-		"idx_bot_tasks_bot_activity",
-		"idx_bot_runs_bot_created",
-		"idx_bot_runs_trace",
+		"idx_sessions_bot_main",
+		"idx_sessions_bot_activity",
+		"idx_session_runs_bot_created",
+		"idx_session_runs_trace",
 		"idx_bot_memories_scope",
 		"idx_bot_memories_active_scope",
 		"idx_bot_chat_bindings_bot",
@@ -153,27 +160,15 @@ func TestPostgresUpgradeFromV0811(t *testing.T) {
 	if !triggerExists(t, db, "trg_bot_audit_events_append_only") {
 		t.Error("trigger trg_bot_audit_events_append_only missing after upgrade")
 	}
-	if !constraintExists(t, db, "fk_bot_tasks_bot_run_id") {
-		t.Error("deferred FK constraint fk_bot_tasks_bot_run_id missing after upgrade")
-	}
 	for _, con := range []string{
-		"fk_workspaces_current_session_user_id",
-		"fk_workspaces_created_by",
-		"fk_issues_created_by",
-		"fk_issue_checklists_brief_id",
-		"fk_issues_completion_profile_id",
+		"fk_sessions_bot_id",
+		"fk_sessions_created_by",
+		"fk_sessions_current_session_user_id",
+		"fk_session_messages_author_user_id",
 	} {
 		if !constraintExists(t, db, con) {
 			t.Errorf("deferred FK constraint %s missing after upgrade", con)
 		}
-	}
-	var nullable string
-	if err := db.QueryRow(`SELECT is_nullable FROM information_schema.columns
-		WHERE table_schema = current_schema() AND table_name = 'bot_runs' AND column_name = 'project_id'`).Scan(&nullable); err != nil {
-		t.Fatalf("inspect bot_runs.project_id: %v", err)
-	}
-	if nullable != "NO" {
-		t.Errorf("bot_runs.project_id is_nullable = %s, want NO", nullable)
 	}
 
 	// 3. Retired Ops Bot tables are dropped; old data survives.
@@ -187,8 +182,7 @@ func TestPostgresUpgradeFromV0811(t *testing.T) {
 	assertScalar(t, db, `SELECT COUNT(*) FROM org_members`, 2, "legacy org members")
 	assertScalar(t, db, `SELECT COUNT(*) FROM projects WHERE id IN (1,2)`, 2, "legacy projects")
 	assertScalar(t, db, `SELECT COUNT(*) FROM project_members`, 1, "legacy project members")
-	assertScalar(t, db, `SELECT COUNT(*) FROM issues WHERE title = 'legacy-issue'`, 1, "legacy issue")
-	assertScalar(t, db, `SELECT COUNT(*) FROM workspaces WHERE id = 10 AND name = 'legacy-ws'`, 1, "legacy workspace")
+	assertScalar(t, db, `SELECT COUNT(*) FROM sessions WHERE id = 10 AND title = 'legacy-ws' AND project_id = 1`, 1, "migrated session workspace")
 	assertScalar(t, db, `SELECT COUNT(*) FROM im_bot_channels WHERE name = 'legacy-channel'`, 1, "legacy im_bot_channels")
 	for _, table := range []string{"im_bot_chats", "im_bot_threads", "im_bot_chat_messages"} {
 		if tableExists(t, db, table) {
@@ -241,13 +235,11 @@ func TestPostgresUpgradeFromV0811(t *testing.T) {
 
 	// 6. Constraints and audit trigger are enforced on the upgraded DB.
 	execOK(t, db, `INSERT INTO bots (id, owner_type, owner_id, name) VALUES (1000, 'user', 1, 'upgraded-bot')`)
-	execFail(t, db, "bot_runs.project_id NOT NULL", `INSERT INTO bot_runs (bot_id, project_id) VALUES (1000, NULL)`)
-	execFail(t, db, "bot_tasks task_type CHECK",
-		`INSERT INTO bot_tasks (bot_id, owner_type, owner_id, task_type, title, status, source)
-		 VALUES (1000, 'user', 1, 'bogus', 't', 'queued', 'user')`)
-	execOK(t, db, `INSERT INTO bot_tasks (id, bot_id, owner_type, owner_id, project_id, task_type, title, status, source)
-		VALUES (2000, 1000, 'user', 1, 1, 'terminal', 'task', 'queued', 'user')`)
-	execFail(t, db, "bot_tasks.bot_run_id deferred FK", `UPDATE bot_tasks SET bot_run_id = 999999 WHERE id = 2000`)
+	execFail(t, db, "sessions project/bot CHECK", `INSERT INTO sessions (kind, title, status) VALUES ('agent', 't', 'queued')`)
+	execFail(t, db, "sessions kind CHECK",
+		`INSERT INTO sessions (bot_id, project_id, kind, title, status) VALUES (1000, 1, 'bogus', 't', 'queued')`)
+	execOK(t, db, `INSERT INTO sessions (id, bot_id, project_id, kind, title, status, source)
+		VALUES (2000, 1000, 1, 'terminal', 'task', 'queued', 'user')`)
 	execOK(t, db, `INSERT INTO bot_audit_events (bot_id, owner_type, owner_id, event_type, actor, outcome)
 		VALUES (1000, 'user', 1, 'asset_update', 'bot', 'allowed')`)
 	execFail(t, db, "audit append-only UPDATE", `UPDATE bot_audit_events SET outcome = 'denied' WHERE bot_id = 1000`)

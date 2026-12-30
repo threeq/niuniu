@@ -357,7 +357,7 @@ func (s *HarnessService) RunForWorkspace(ctx context.Context, workspaceID int64,
 			continue
 		}
 		_, perr := s.q.CreateHarnessCheck(ctx, store.CreateHarnessCheckParams{
-			WorkspaceID: workspaceID,
+			SessionID:   workspaceID,
 			RunID:       sql.NullInt64{},
 			SpecID:      r.SpecID,
 			PhaseName:   triggerOn,

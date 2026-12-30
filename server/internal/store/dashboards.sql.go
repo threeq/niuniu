@@ -106,20 +106,20 @@ func (q *Queries) CreatePanel(ctx context.Context, arg CreatePanelParams) (int64
 
 const createSavedQuery = `-- name: CreateSavedQuery :one
 INSERT INTO saved_queries
-  (owner_type, owner_id, source_id, workspace_id, name, operation, chart_spec, snapshot)
+  (owner_type, owner_id, source_id, session_id, name, operation, chart_spec, snapshot)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
 type CreateSavedQueryParams struct {
-	OwnerType   string        `json:"owner_type"`
-	OwnerID     int64         `json:"owner_id"`
-	SourceID    sql.NullInt64 `json:"source_id"`
-	WorkspaceID sql.NullInt64 `json:"workspace_id"`
-	Name        string        `json:"name"`
-	Operation   string        `json:"operation"`
-	ChartSpec   string        `json:"chart_spec"`
-	Snapshot    string        `json:"snapshot"`
+	OwnerType string        `json:"owner_type"`
+	OwnerID   int64         `json:"owner_id"`
+	SourceID  sql.NullInt64 `json:"source_id"`
+	SessionID sql.NullInt64 `json:"session_id"`
+	Name      string        `json:"name"`
+	Operation string        `json:"operation"`
+	ChartSpec string        `json:"chart_spec"`
+	Snapshot  string        `json:"snapshot"`
 }
 
 func (q *Queries) CreateSavedQuery(ctx context.Context, arg CreateSavedQueryParams) (int64, error) {
@@ -127,7 +127,7 @@ func (q *Queries) CreateSavedQuery(ctx context.Context, arg CreateSavedQueryPara
 		arg.OwnerType,
 		arg.OwnerID,
 		arg.SourceID,
-		arg.WorkspaceID,
+		arg.SessionID,
 		arg.Name,
 		arg.Operation,
 		arg.ChartSpec,
@@ -210,7 +210,7 @@ func (q *Queries) GetPanel(ctx context.Context, id int64) (DashboardPanel, error
 
 const getPanelWithQuery = `-- name: GetPanelWithQuery :one
 SELECT p.id, p.dashboard_id, p.saved_query_id, p.title, p.viz_type, p.chart_spec, p.grid_x, p.grid_y, p.grid_w, p.grid_h, p.refresh_interval_sec, p.created_at,
-       sq.workspace_id AS sq_workspace_id,
+       sq.session_id AS sq_workspace_id,
        sq.source_id    AS sq_source_id,
        sq.operation    AS sq_operation,
        sq.snapshot     AS sq_snapshot,
@@ -274,7 +274,7 @@ func (q *Queries) GetPanelWithQuery(ctx context.Context, id int64) (GetPanelWith
 }
 
 const getSavedQuery = `-- name: GetSavedQuery :one
-SELECT id, owner_type, owner_id, source_id, workspace_id, name, operation, chart_spec, snapshot, created_at, updated_at FROM saved_queries WHERE id = ?
+SELECT id, owner_type, owner_id, source_id, session_id, name, operation, chart_spec, snapshot, created_at, updated_at FROM saved_queries WHERE id = ?
 `
 
 func (q *Queries) GetSavedQuery(ctx context.Context, id int64) (SavedQuery, error) {
@@ -285,7 +285,7 @@ func (q *Queries) GetSavedQuery(ctx context.Context, id int64) (SavedQuery, erro
 		&i.OwnerType,
 		&i.OwnerID,
 		&i.SourceID,
-		&i.WorkspaceID,
+		&i.SessionID,
 		&i.Name,
 		&i.Operation,
 		&i.ChartSpec,
@@ -395,20 +395,20 @@ func (q *Queries) ListPanelsByDashboard(ctx context.Context, dashboardID int64) 
 const listPanelsForWorkspace = `-- name: ListPanelsForWorkspace :many
 SELECT p.id, p.dashboard_id, p.saved_query_id, p.title, p.viz_type, p.chart_spec, p.grid_x, p.grid_y, p.grid_w, p.grid_h, p.refresh_interval_sec, p.created_at, d.name AS dashboard_name,
        sq.source_id    AS sq_source_id,
-       sq.workspace_id AS sq_workspace_id
+       sq.session_id AS sq_workspace_id
 FROM dashboard_panels p
 JOIN saved_queries sq ON sq.id = p.saved_query_id
 JOIN dashboards d ON d.id = p.dashboard_id
-WHERE sq.workspace_id = ?
+WHERE sq.session_id = ?
   AND ( (d.owner_type = 'user' AND d.owner_id = ?)
         OR (d.owner_type = 'org' AND d.owner_id IN (/*SLICE:org_ids*/?)) )
 ORDER BY p.created_at DESC
 `
 
 type ListPanelsForWorkspaceParams struct {
-	WorkspaceID sql.NullInt64 `json:"workspace_id"`
-	OwnerID     int64         `json:"owner_id"`
-	OrgIds      []int64       `json:"org_ids"`
+	SessionID sql.NullInt64 `json:"session_id"`
+	OwnerID   int64         `json:"owner_id"`
+	OrgIds    []int64       `json:"org_ids"`
 }
 
 type ListPanelsForWorkspaceRow struct {
@@ -429,13 +429,13 @@ type ListPanelsForWorkspaceRow struct {
 	SqWorkspaceID      sql.NullInt64 `json:"sq_workspace_id"`
 }
 
-// Panels pinned from a given workspace (saved_queries.workspace_id), across all
+// Panels pinned from a given workspace (saved_queries.session_id), across all
 // of the caller's accessible dashboards, with the owning dashboard's name for
 // context. Owner-filtered like ListDashboardsForOwners.
 func (q *Queries) ListPanelsForWorkspace(ctx context.Context, arg ListPanelsForWorkspaceParams) ([]ListPanelsForWorkspaceRow, error) {
 	query := listPanelsForWorkspace
 	var queryParams []interface{}
-	queryParams = append(queryParams, arg.WorkspaceID)
+	queryParams = append(queryParams, arg.SessionID)
 	queryParams = append(queryParams, arg.OwnerID)
 	if len(arg.OrgIds) > 0 {
 		for _, v := range arg.OrgIds {
@@ -485,7 +485,7 @@ func (q *Queries) ListPanelsForWorkspace(ctx context.Context, arg ListPanelsForW
 
 const listPanelsWithQueryByDashboard = `-- name: ListPanelsWithQueryByDashboard :many
 SELECT p.id, p.dashboard_id, p.saved_query_id, p.title, p.viz_type, p.chart_spec, p.grid_x, p.grid_y, p.grid_w, p.grid_h, p.refresh_interval_sec, p.created_at,
-       sq.workspace_id AS sq_workspace_id,
+       sq.session_id AS sq_workspace_id,
        sq.source_id    AS sq_source_id,
        sq.operation    AS sq_operation,
        sq.snapshot     AS sq_snapshot
@@ -555,7 +555,7 @@ func (q *Queries) ListPanelsWithQueryByDashboard(ctx context.Context, dashboardI
 }
 
 const listSavedQueriesForOwners = `-- name: ListSavedQueriesForOwners :many
-SELECT id, owner_type, owner_id, source_id, workspace_id, name, operation, chart_spec, snapshot, created_at, updated_at FROM saved_queries
+SELECT id, owner_type, owner_id, source_id, session_id, name, operation, chart_spec, snapshot, created_at, updated_at FROM saved_queries
 WHERE (owner_type = 'user' AND owner_id = ?)
    OR (owner_type = 'org'  AND owner_id IN (/*SLICE:org_ids*/?))
 ORDER BY created_at DESC
@@ -591,7 +591,7 @@ func (q *Queries) ListSavedQueriesForOwners(ctx context.Context, arg ListSavedQu
 			&i.OwnerType,
 			&i.OwnerID,
 			&i.SourceID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.Name,
 			&i.Operation,
 			&i.ChartSpec,

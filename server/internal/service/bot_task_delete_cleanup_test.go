@@ -13,19 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func (e *botTestEnv) newIssue(t *testing.T, projectID int64, title string) int64 {
-	t.Helper()
-	res, err := e.db.Exec(`INSERT INTO columns (project_id, name, position) VALUES (?, 'todo', 0)`, projectID)
-	require.NoError(t, err)
-	colID, err := res.LastInsertId()
-	require.NoError(t, err)
-	res, err = e.db.Exec(`INSERT INTO issues (column_id, title) VALUES (?, ?)`, colID, title)
-	require.NoError(t, err)
-	issueID, err := res.LastInsertId()
-	require.NoError(t, err)
-	return issueID
-}
-
 func latestTaskDeleteAuditDetails(t *testing.T, db *sql.DB, botID int64) (outcome, reason, details string) {
 	t.Helper()
 	require.NoError(t, db.QueryRow(`SELECT outcome, reason, details FROM bot_audit_events
@@ -34,15 +21,16 @@ func latestTaskDeleteAuditDetails(t *testing.T, db *sql.DB, botID int64) (outcom
 	return outcome, reason, details
 }
 
-func TestBotService_DeleteBotTask_ProtectsManualAndIssueSharedWorkspaces(t *testing.T) {
+func TestBotService_DeleteBotTask_ProtectsManualWorkspace(t *testing.T) {
 	e := newBotTestEnv(t)
 	bot := newStopTestBot(t, e, "protect-bot")
 
 	// 1. Manually linked workspace: never destroyed, only detached.
 	manualDir := filepath.Join(t.TempDir(), "manual-ws")
 	require.NoError(t, os.MkdirAll(manualDir, 0o755))
-	manualWS, err := e.q.CreateWorkspace(e.ctx, store.CreateWorkspaceParams{
-		Name: "user-owned", Path: manualDir, Status: "created",
+	manualWS, err := e.q.CreateSessionWorkspace(e.ctx, store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: e.p1.ID, Valid: true},
+		Name:      "user-owned", Path: manualDir, Status: "created",
 		OwnerType: e.owner1.Type, OwnerID: e.owner1.ID, CliType: "claude", Language: "en",
 	})
 	require.NoError(t, err)
@@ -62,52 +50,6 @@ func TestBotService_DeleteBotTask_ProtectsManualAndIssueSharedWorkspaces(t *test
 	assert.Equal(t, service.BotAuditOutcomeAllowed, outcome)
 	assert.Contains(t, details, `"workspace_cleanup":"skipped"`)
 	assert.Contains(t, details, `"workspace_cleanup_reason":"not_task_owned"`)
-
-	// 2. Reused issue-linked workspace: task reuses it and delete leaves it intact.
-	issueID := e.newIssue(t, e.p1.ID, "shared issue")
-	issueDir := filepath.Join(t.TempDir(), "issue-ws")
-	require.NoError(t, os.MkdirAll(issueDir, 0o755))
-	issueWS, err := e.q.CreateWorkspace(e.ctx, store.CreateWorkspaceParams{
-		IssueID: sql.NullInt64{Int64: issueID, Valid: true},
-		Name:    "issue-shared", Path: issueDir, Status: "created",
-		OwnerType: e.owner1.Type, OwnerID: e.owner1.ID, CliType: "claude", Language: "en",
-	})
-	require.NoError(t, err)
-	reusedTask, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
-		Owner: e.owner1, BotID: bot.ID, ProjectID: int64Ptr(e.p1.ID), IssueID: int64Ptr(issueID),
-		TaskType: service.BotTaskTypeAgent, Title: "复用 issue 任务", Source: service.BotTaskSourceBot,
-	})
-	require.NoError(t, err)
-	require.True(t, reusedTask.WorkspaceID.Valid)
-	assert.Equal(t, issueWS.ID, reusedTask.WorkspaceID.Int64)
-	assert.Equal(t, int64(0), reusedTask.WorkspaceOwned, "reused issue workspace is not task-owned")
-	require.NoError(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, reusedTask.ID))
-	_, err = e.q.GetWorkspace(e.ctx, issueWS.ID)
-	require.NoError(t, err)
-	assert.DirExists(t, issueDir, "issue-shared workspace directory must survive task delete")
-	_, _, details = latestTaskDeleteAuditDetails(t, e.db, bot.ID)
-	assert.Contains(t, details, `"workspace_cleanup":"skipped"`)
-	assert.Contains(t, details, `"workspace_cleanup_reason":"issue_shared"`)
-
-	// 3. Auto-created workspace for an issue also stays (issue-linked shared).
-	issue2 := e.newIssue(t, e.p1.ID, "auto issue")
-	autoIssueTask, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
-		Owner: e.owner1, BotID: bot.ID, ProjectID: int64Ptr(e.p1.ID), IssueID: int64Ptr(issue2),
-		TaskType: service.BotTaskTypeAgent, Title: "issue 自动任务", Source: service.BotTaskSourceBot,
-	})
-	require.NoError(t, err)
-	require.True(t, autoIssueTask.WorkspaceID.Valid)
-	autoIssueWS, err := e.q.GetWorkspace(e.ctx, autoIssueTask.WorkspaceID.Int64)
-	require.NoError(t, err)
-	require.True(t, autoIssueWS.IssueID.Valid)
-	require.DirExists(t, autoIssueWS.Path)
-	require.NoError(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, autoIssueTask.ID))
-	_, err = e.q.GetWorkspace(e.ctx, autoIssueWS.ID)
-	require.NoError(t, err)
-	assert.DirExists(t, autoIssueWS.Path, "issue-linked workspace must not be destroyed")
-	_, _, details = latestTaskDeleteAuditDetails(t, e.db, bot.ID)
-	assert.Contains(t, details, `"workspace_cleanup":"skipped"`)
-	assert.Contains(t, details, `"workspace_cleanup_reason":"issue_shared"`)
 
 	// Bot main workspace and its directory survive every delete above.
 	mainWS, err := e.q.GetWorkspace(e.ctx, bot.MainWorkspaceID.Int64)
@@ -167,7 +109,7 @@ func TestBotService_DeleteBotTask_WorkspaceCleanupFailureIsRetryable(t *testing.
 	ws, err := e.q.GetWorkspace(e.ctx, task.WorkspaceID.Int64)
 	require.NoError(t, err)
 
-	_, err = e.db.Exec(fmt.Sprintf(`CREATE TRIGGER block_task_ws_delete BEFORE DELETE ON workspaces
+	_, err = e.db.Exec(fmt.Sprintf(`CREATE TRIGGER block_task_ws_delete BEFORE DELETE ON sessions
 		WHEN OLD.id = %d BEGIN SELECT RAISE(ABORT, 'workspace delete blocked'); END`, ws.ID))
 	require.NoError(t, err)
 

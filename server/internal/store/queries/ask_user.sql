@@ -1,6 +1,6 @@
 -- name: InsertAskUserRequest :one
 INSERT INTO agent_ask_user_requests
-    (workspace_id, owner_type, owner_id, session_id, questions_json,
+    (session_id, owner_type, owner_id, agent_session_id, questions_json,
      kind, metadata_json, status, requested_at, expires_at)
 VALUES
     (?, ?, ?, ?, ?, ?, ?, 'pending', CURRENT_TIMESTAMP, ?)
@@ -11,7 +11,7 @@ SELECT * FROM agent_ask_user_requests WHERE id = ?;
 
 -- name: ListPendingAskUserRequestsByWorkspace :many
 SELECT * FROM agent_ask_user_requests
- WHERE workspace_id = ? AND status = 'pending'
+ WHERE session_id = ? AND status = 'pending'
  ORDER BY requested_at ASC;
 
 -- name: ListPendingAskUserRequests :many
@@ -47,7 +47,7 @@ UPDATE agent_ask_user_requests
    SET status = 'cancelled',
        decision_source = ?,
        decided_at = CURRENT_TIMESTAMP
- WHERE workspace_id = ? AND status = 'pending'
+ WHERE session_id = ? AND status = 'pending'
  RETURNING id, owner_type, owner_id;
 
 -- name: CancelAllPendingAskUserRequests :many
@@ -57,4 +57,4 @@ UPDATE agent_ask_user_requests
        decided_at = CURRENT_TIMESTAMP
  WHERE status = 'pending'
    AND kind NOT IN ('bot_automation_approval','bot_connector_approval','bot_tool_approval')
- RETURNING id, workspace_id;
+ RETURNING id, session_id;

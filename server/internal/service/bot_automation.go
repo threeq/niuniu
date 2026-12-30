@@ -1092,8 +1092,8 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 				retryTarget = &retry
 			} else {
 				res := BotAutomationTriggerResult{Run: existing, Deduplicated: true}
-				if existing.TaskID.Valid {
-					if task, terr := s.q.GetBotTask(ctx, existing.TaskID.Int64); terr == nil {
+				if existing.SessionID.Valid {
+					if task, terr := s.q.GetBotTask(ctx, existing.SessionID.Int64); terr == nil {
 						res.Task = &task
 					}
 				}
@@ -1247,8 +1247,8 @@ func (s *BotAutomationService) triggerBotAutomation(ctx context.Context, auto st
 		}
 		if dedup {
 			res := BotAutomationTriggerResult{Run: run, Deduplicated: true}
-			if run.TaskID.Valid {
-				if task, terr := s.q.GetBotTask(ctx, run.TaskID.Int64); terr == nil {
+			if run.SessionID.Valid {
+				if task, terr := s.q.GetBotTask(ctx, run.SessionID.Int64); terr == nil {
 					res.Task = &task
 				}
 			}
@@ -1395,7 +1395,7 @@ func (s *BotAutomationService) updateRunningAutomationRun(
 	return s.q.UpdateBotAutomationRun(ctx, store.UpdateBotAutomationRunParams{
 		Status:     BotAutomationRunRunning,
 		ProjectID:  projectID,
-		TaskID:     taskID,
+		SessionID:  taskID,
 		Error:      "",
 		Hint:       "",
 		CostUsd:    run.CostUsd,
@@ -1539,7 +1539,7 @@ func (s *BotAutomationService) finishAutomationRun(
 	updated, err := s.q.UpdateBotAutomationRun(ctx, store.UpdateBotAutomationRunParams{
 		Status:              status,
 		ProjectID:           projectID,
-		TaskID:              taskID,
+		SessionID:           taskID,
 		Error:               errMsg,
 		Hint:                hint,
 		CostUsd:             usage.CostUSD,
@@ -1820,7 +1820,7 @@ func (s *BotAutomationService) ListRuns(ctx context.Context, owner OwnerRef, bot
 		return nil, err
 	}
 	for i := range rows {
-		if rows[i].TaskID.Valid {
+		if rows[i].SessionID.Valid {
 			if settled, serr := s.settleRunUsage(ctx, rows[i]); serr == nil {
 				rows[i] = settled
 			} else {
@@ -1858,7 +1858,7 @@ func (s *BotAutomationService) GetRun(ctx context.Context, owner OwnerRef, botID
 	if run.AutomationID != automationID || run.BotID != botID {
 		return store.BotAutomationRun{}, ErrBotAutomationRunNotFound
 	}
-	if run.TaskID.Valid {
+	if run.SessionID.Valid {
 		if settled, serr := s.settleRunUsage(ctx, run); serr == nil {
 			run = settled
 		} else {
@@ -2179,14 +2179,14 @@ func (s *BotAutomationService) syncAutomationRunFromTaskEvent(ctx context.Contex
 	if jerr != nil {
 		detailsJSON = []byte(run.Details)
 	}
-	taskID := run.TaskID
+	taskID := run.SessionID
 	if !taskID.Valid {
 		taskID = sql.NullInt64{Int64: task.ID, Valid: true}
 	}
 	if _, uerr := s.q.UpdateBotAutomationRun(ctx, store.UpdateBotAutomationRunParams{
 		Status:     status,
 		ProjectID:  run.ProjectID,
-		TaskID:     taskID,
+		SessionID:  taskID,
 		Error:      errMsg,
 		Hint:       run.Hint,
 		CostUsd:    ev.CostUsd,

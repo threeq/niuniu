@@ -28,7 +28,7 @@ func execOrError(db *sql.DB, q string) {
 var topLevelOwnedTables = []string{
 	"projects",
 	"repositories",
-	"workspaces",
+	"sessions",
 	"env_presets",
 	"quick_actions",
 	// harness_specs is intentionally NOT here: it is a single GLOBAL library
@@ -59,17 +59,14 @@ func addOwnerModel(db *sql.DB, fk string) {
 		}
 	}
 
-	// Session identity on workspaces (spec §3.5)
-	addColumnIfNotExists(db, "workspaces", "current_session_user_id",
+	// Session identity on sessions (spec §3.5)
+	addColumnIfNotExists(db, "sessions", "current_session_user_id",
 		fk+" DEFAULT NULL REFERENCES users(id) ON DELETE SET NULL")
 
 	// Action attribution (spec §3.6)
-	addColumnIfNotExists(db, "workspace_schedules", "triggered_by",
-		fk+" DEFAULT NULL REFERENCES users(id) ON DELETE SET NULL")
-	addColumnIfNotExists(db, "schedule_runs", "actor_user_id",
-		fk+" DEFAULT NULL REFERENCES users(id) ON DELETE SET NULL")
-	addColumnIfNotExists(db, "agent_messages", "author_user_id",
-		fk+" DEFAULT NULL REFERENCES users(id) ON DELETE SET NULL")
+	addColumnIfNotExists(db, "session_schedules", "triggered_by", fk+" DEFAULT NULL")
+	addColumnIfNotExists(db, "session_schedule_runs", "actor_user_id", fk+" DEFAULT NULL")
+	addColumnIfNotExists(db, "session_messages", "author_user_id", fk+" DEFAULT NULL REFERENCES users(id) ON DELETE SET NULL")
 
 	// users.external_account_id (spec §3.9) — reserved for future
 	addColumnIfNotExists(db, "users", "external_account_id", "TEXT DEFAULT NULL")

@@ -16,7 +16,7 @@ import (
 func addBudgetUsage(t *testing.T, q *store.Queries, ownerID, projectID, tokens int64) {
 	t.Helper()
 	require.NoError(t, q.UpsertModelUsageHourly(context.Background(), store.UpsertModelUsageHourlyParams{
-		OwnerType: "user", OwnerID: ownerID, ProjectID: projectID, WorkspaceID: 3,
+		OwnerType: "user", OwnerID: ownerID, ProjectID: projectID, SessionID: 3,
 		AgentCli: "claude", ModelName: "glm-5.1", ProviderID: 4,
 		BucketHour: time.Now().UTC(), InputTokens: tokens, InteractionCount: 1,
 	}))

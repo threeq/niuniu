@@ -385,9 +385,9 @@ func (p *SceneProjector) ReprojectImapWorkspaces(ctx context.Context, owner Owne
 	// the PARSED projection structure rather than a substring LIKE on the JSON
 	// blob — so it stays correct if the marshaler's spacing/field order changes.
 	rows, err := p.db.QueryContext(ctx, `
-		SELECT w.id, sp.projected_definition FROM workspaces w
-		JOIN workspace_scene_projection sp ON sp.workspace_id = w.id
-		WHERE w.owner_type = ? AND w.owner_id = ? AND w.created_by = ? AND w.is_archived = 0`,
+		SELECT w.id, sp.projected_definition FROM sessions w
+		JOIN session_scene_projection sp ON sp.session_id = w.id
+		WHERE w.owner_type = ? AND w.owner_id = ? AND w.created_by = ? AND w.status <> 'archived' `,
 		owner.Type, owner.ID, userID)
 	if err != nil {
 		slog.Warn("reproject imap workspaces: query failed", "err", err)
@@ -406,9 +406,9 @@ func (p *SceneProjector) ReprojectImapWorkspaces(ctx context.Context, owner Owne
 // disabled. Best-effort: errors logged, not surfaced.
 func (p *SceneProjector) ReprojectImapWorkspacesForOwner(ctx context.Context, ownerType string, ownerID int64) {
 	rows, err := p.db.QueryContext(ctx, `
-		SELECT w.id, sp.projected_definition FROM workspaces w
-		JOIN workspace_scene_projection sp ON sp.workspace_id = w.id
-		WHERE w.owner_type = ? AND w.owner_id = ? AND w.is_archived = 0`, ownerType, ownerID)
+		SELECT w.id, sp.projected_definition FROM sessions w
+		JOIN session_scene_projection sp ON sp.session_id = w.id
+		WHERE w.owner_type = ? AND w.owner_id = ? AND w.status <> 'archived' `, ownerType, ownerID)
 	if err != nil {
 		slog.Warn("reproject imap workspaces (owner): query failed", "err", err)
 		return
@@ -479,7 +479,7 @@ func projectionReferencesIMAP(def string) bool {
 func (p *SceneProjector) workspaceAutohost(ctx context.Context, wsID int64) bool {
 	var mode string
 	err := p.db.QueryRowContext(ctx,
-		`SELECT value FROM workspace_env WHERE workspace_id = ? AND key = 'NIUNIU_PERMISSION_MODE'`, wsID).Scan(&mode)
+		`SELECT value FROM session_env WHERE session_id = ? AND key = 'NIUNIU_PERMISSION_MODE'`, wsID).Scan(&mode)
 	if err != nil {
 		return true
 	}

@@ -29,10 +29,12 @@ func TestListAgentMessagesAfter(t *testing.T) {
 	q := store.New(db)
 	ctx := context.Background()
 
-	// Workspace fixture — agent_messages.workspace_id has FK to workspaces(id).
+	// Session fixture — session_messages.session_id references sessions(id).
+	_, err := db.Exec(`INSERT INTO projects (id, name, owner_type, owner_id) VALUES (1, 'p', 'user', 1)`)
+	require.NoError(t, err)
 	res, err := db.Exec(
-		`INSERT INTO workspaces (name, path, status, agent_status) VALUES (?, ?, ?, ?)`,
-		"ws", t.TempDir(), "active", "idle",
+		`INSERT INTO sessions (title, path, status, agent_status, project_id, owner_type, owner_id) VALUES (?, ?, ?, ?, 1, 'user', 1)`,
+		"ws", t.TempDir(), "queued", "idle",
 	)
 	require.NoError(t, err)
 	wsID, err := res.LastInsertId()
@@ -52,7 +54,7 @@ func TestListAgentMessagesAfter(t *testing.T) {
 	}
 	for _, r := range rows {
 		_, err := db.Exec(
-			`INSERT INTO agent_messages (id, workspace_id, role, content, message_id, event_type, is_error, created_at)
+			`INSERT INTO session_messages (id, session_id, role, content, message_id, event_type, is_error, created_at)
 			 VALUES (?, ?, 'assistant', '', ?, 'text', 0, ?)`,
 			r.id, wsID, r.id, r.ts,
 		)

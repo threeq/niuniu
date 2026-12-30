@@ -68,7 +68,7 @@ func (s *BotAutomationService) saveAutomationRunWaiting(
 	details["approval_request_id"] = susp.ApprovalRequestID
 	details["approval_kind"] = susp.ApprovalKind
 
-	taskID := run.TaskID
+	taskID := run.SessionID
 	if actionResult.Task != nil {
 		taskID = sql.NullInt64{Int64: actionResult.Task.ID, Valid: true}
 		details["task_id"] = actionResult.Task.ID
@@ -93,7 +93,7 @@ func (s *BotAutomationService) saveAutomationRunWaiting(
 	}
 	waiting, err := s.q.UpdateBotAutomationRunWaiting(ctx, store.UpdateBotAutomationRunWaitingParams{
 		Status:            BotAutomationRunWaitingHuman,
-		TaskID:            taskID,
+		SessionID:         taskID,
 		ApprovalRequestID: sql.NullInt64{Int64: susp.ApprovalRequestID, Valid: susp.ApprovalRequestID > 0},
 		ResumeContext:     string(resumeRaw),
 		Details:           marshalAutomationDetails(details),
@@ -222,7 +222,7 @@ func (s *BotAutomationService) resumeSuspendedRun(ctx context.Context, run store
 		hint := "automation unavailable while resuming approval"
 		details := parseAutomationDetails(claimed.Details)
 		details["error"] = aerr.Error()
-		_, _ = s.finishAutomationRun(ctx, claimed, BotAutomationRunFailed, claimed.ProjectID, claimed.TaskID,
+		_, _ = s.finishAutomationRun(ctx, claimed, BotAutomationRunFailed, claimed.ProjectID, claimed.SessionID,
 			aerr.Error(), hint, BotAutomationUsage{}, fmt.Sprintf("automation_run:%d", claimed.ID), details)
 		return
 	}
@@ -325,7 +325,7 @@ func (s *BotAutomationService) resumeSuspendedRun(ctx context.Context, run store
 		return
 	}
 
-	taskID := claimed.TaskID
+	taskID := claimed.SessionID
 	if result.Task != nil {
 		taskID = sql.NullInt64{Int64: result.Task.ID, Valid: true}
 		merged["task_id"] = result.Task.ID
@@ -427,7 +427,7 @@ func (s *BotAutomationService) terminateSuspendedRun(
 	}
 	details["approval_decision"] = decision
 	details["hint"] = hint
-	finished, err := s.finishAutomationRun(ctx, run, BotAutomationRunBlocked, run.ProjectID, run.TaskID,
+	finished, err := s.finishAutomationRun(ctx, run, BotAutomationRunBlocked, run.ProjectID, run.SessionID,
 		"", hint, BotAutomationUsage{}, fmt.Sprintf("automation_run:%d", run.ID), details)
 	if err != nil {
 		slog.Warn("bot automation: terminate suspended run failed", "run_id", run.ID, "error", err)
@@ -452,7 +452,7 @@ func (s *BotAutomationService) finishSuspendedRunActionError(
 		details["hint"] = hint
 	}
 	details["error"] = execErr.Error()
-	finished, err := s.finishAutomationRun(ctx, run, status, run.ProjectID, run.TaskID,
+	finished, err := s.finishAutomationRun(ctx, run, status, run.ProjectID, run.SessionID,
 		execErr.Error(), hint, BotAutomationUsage{}, fmt.Sprintf("automation_run:%d", run.ID), details)
 	if err != nil {
 		slog.Warn("bot automation: finish resumed run error failed", "run_id", run.ID, "error", err)

@@ -308,7 +308,7 @@ func TestBotPolicyService_ConnectorAuthorizationApprovalAndDataEnvelope(t *testi
 	require.NoError(t, err)
 	assert.Equal(t, service.BotApprovalKindConnector, req.Kind)
 	assert.Equal(t, "pending", req.Status)
-	assert.Equal(t, bot.MainWorkspaceID.Int64, req.WorkspaceID)
+	assert.Equal(t, bot.MainWorkspaceID.Int64, req.SessionID)
 	assert.Contains(t, req.MetadataJson, `"connector"`) // metadata has target key
 	assert.NotContains(t, req.QuestionsJson, "title")   // input values are never on the card
 

@@ -11,43 +11,43 @@ import (
 )
 
 const clearBlackboardForWorkspace = `-- name: ClearBlackboardForWorkspace :exec
-DELETE FROM blackboard_entries WHERE workspace_id = ?
+DELETE FROM blackboard_entries WHERE session_id = ?
 `
 
-func (q *Queries) ClearBlackboardForWorkspace(ctx context.Context, workspaceID int64) error {
-	_, err := q.db.ExecContext(ctx, clearBlackboardForWorkspace, workspaceID)
+func (q *Queries) ClearBlackboardForWorkspace(ctx context.Context, sessionID int64) error {
+	_, err := q.db.ExecContext(ctx, clearBlackboardForWorkspace, sessionID)
 	return err
 }
 
 const deleteBlackboardEntry = `-- name: DeleteBlackboardEntry :exec
-DELETE FROM blackboard_entries WHERE workspace_id = ? AND entry_key = ?
+DELETE FROM blackboard_entries WHERE session_id = ? AND entry_key = ?
 `
 
 type DeleteBlackboardEntryParams struct {
-	WorkspaceID int64  `json:"workspace_id"`
-	EntryKey    string `json:"entry_key"`
+	SessionID int64  `json:"session_id"`
+	EntryKey  string `json:"entry_key"`
 }
 
 func (q *Queries) DeleteBlackboardEntry(ctx context.Context, arg DeleteBlackboardEntryParams) error {
-	_, err := q.db.ExecContext(ctx, deleteBlackboardEntry, arg.WorkspaceID, arg.EntryKey)
+	_, err := q.db.ExecContext(ctx, deleteBlackboardEntry, arg.SessionID, arg.EntryKey)
 	return err
 }
 
 const getBlackboardEntry = `-- name: GetBlackboardEntry :one
-SELECT id, workspace_id, producer_agent, entry_type, entry_key, content, metadata, ref_path, harness_run_id, created_at FROM blackboard_entries WHERE workspace_id = ? AND entry_key = ?
+SELECT id, session_id, producer_agent, entry_type, entry_key, content, metadata, ref_path, harness_run_id, created_at FROM blackboard_entries WHERE session_id = ? AND entry_key = ?
 `
 
 type GetBlackboardEntryParams struct {
-	WorkspaceID int64  `json:"workspace_id"`
-	EntryKey    string `json:"entry_key"`
+	SessionID int64  `json:"session_id"`
+	EntryKey  string `json:"entry_key"`
 }
 
 func (q *Queries) GetBlackboardEntry(ctx context.Context, arg GetBlackboardEntryParams) (BlackboardEntry, error) {
-	row := q.db.QueryRowContext(ctx, getBlackboardEntry, arg.WorkspaceID, arg.EntryKey)
+	row := q.db.QueryRowContext(ctx, getBlackboardEntry, arg.SessionID, arg.EntryKey)
 	var i BlackboardEntry
 	err := row.Scan(
 		&i.ID,
-		&i.WorkspaceID,
+		&i.SessionID,
 		&i.ProducerAgent,
 		&i.EntryType,
 		&i.EntryKey,
@@ -61,11 +61,11 @@ func (q *Queries) GetBlackboardEntry(ctx context.Context, arg GetBlackboardEntry
 }
 
 const listBlackboardEntries = `-- name: ListBlackboardEntries :many
-SELECT id, workspace_id, producer_agent, entry_type, entry_key, content, metadata, ref_path, harness_run_id, created_at FROM blackboard_entries WHERE workspace_id = ? ORDER BY created_at DESC
+SELECT id, session_id, producer_agent, entry_type, entry_key, content, metadata, ref_path, harness_run_id, created_at FROM blackboard_entries WHERE session_id = ? ORDER BY created_at DESC
 `
 
-func (q *Queries) ListBlackboardEntries(ctx context.Context, workspaceID int64) ([]BlackboardEntry, error) {
-	rows, err := q.db.QueryContext(ctx, listBlackboardEntries, workspaceID)
+func (q *Queries) ListBlackboardEntries(ctx context.Context, sessionID int64) ([]BlackboardEntry, error) {
+	rows, err := q.db.QueryContext(ctx, listBlackboardEntries, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func (q *Queries) ListBlackboardEntries(ctx context.Context, workspaceID int64) 
 		var i BlackboardEntry
 		if err := rows.Scan(
 			&i.ID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.ProducerAgent,
 			&i.EntryType,
 			&i.EntryKey,
@@ -99,16 +99,16 @@ func (q *Queries) ListBlackboardEntries(ctx context.Context, workspaceID int64) 
 }
 
 const listBlackboardEntriesByType = `-- name: ListBlackboardEntriesByType :many
-SELECT id, workspace_id, producer_agent, entry_type, entry_key, content, metadata, ref_path, harness_run_id, created_at FROM blackboard_entries WHERE workspace_id = ? AND entry_type = ? ORDER BY created_at DESC
+SELECT id, session_id, producer_agent, entry_type, entry_key, content, metadata, ref_path, harness_run_id, created_at FROM blackboard_entries WHERE session_id = ? AND entry_type = ? ORDER BY created_at DESC
 `
 
 type ListBlackboardEntriesByTypeParams struct {
-	WorkspaceID int64  `json:"workspace_id"`
-	EntryType   string `json:"entry_type"`
+	SessionID int64  `json:"session_id"`
+	EntryType string `json:"entry_type"`
 }
 
 func (q *Queries) ListBlackboardEntriesByType(ctx context.Context, arg ListBlackboardEntriesByTypeParams) ([]BlackboardEntry, error) {
-	rows, err := q.db.QueryContext(ctx, listBlackboardEntriesByType, arg.WorkspaceID, arg.EntryType)
+	rows, err := q.db.QueryContext(ctx, listBlackboardEntriesByType, arg.SessionID, arg.EntryType)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func (q *Queries) ListBlackboardEntriesByType(ctx context.Context, arg ListBlack
 		var i BlackboardEntry
 		if err := rows.Scan(
 			&i.ID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.ProducerAgent,
 			&i.EntryType,
 			&i.EntryKey,
@@ -142,15 +142,15 @@ func (q *Queries) ListBlackboardEntriesByType(ctx context.Context, arg ListBlack
 }
 
 const upsertBlackboardEntry = `-- name: UpsertBlackboardEntry :one
-INSERT INTO blackboard_entries (workspace_id, producer_agent, entry_type, entry_key, content, metadata, ref_path, harness_run_id)
+INSERT INTO blackboard_entries (session_id, producer_agent, entry_type, entry_key, content, metadata, ref_path, harness_run_id)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(workspace_id, entry_key) DO UPDATE SET
+ON CONFLICT(session_id, entry_key) DO UPDATE SET
   content = excluded.content, metadata = excluded.metadata, producer_agent = excluded.producer_agent
-RETURNING id, workspace_id, producer_agent, entry_type, entry_key, content, metadata, ref_path, harness_run_id, created_at
+RETURNING id, session_id, producer_agent, entry_type, entry_key, content, metadata, ref_path, harness_run_id, created_at
 `
 
 type UpsertBlackboardEntryParams struct {
-	WorkspaceID   int64          `json:"workspace_id"`
+	SessionID     int64          `json:"session_id"`
 	ProducerAgent string         `json:"producer_agent"`
 	EntryType     string         `json:"entry_type"`
 	EntryKey      string         `json:"entry_key"`
@@ -162,7 +162,7 @@ type UpsertBlackboardEntryParams struct {
 
 func (q *Queries) UpsertBlackboardEntry(ctx context.Context, arg UpsertBlackboardEntryParams) (BlackboardEntry, error) {
 	row := q.db.QueryRowContext(ctx, upsertBlackboardEntry,
-		arg.WorkspaceID,
+		arg.SessionID,
 		arg.ProducerAgent,
 		arg.EntryType,
 		arg.EntryKey,
@@ -174,7 +174,7 @@ func (q *Queries) UpsertBlackboardEntry(ctx context.Context, arg UpsertBlackboar
 	var i BlackboardEntry
 	err := row.Scan(
 		&i.ID,
-		&i.WorkspaceID,
+		&i.SessionID,
 		&i.ProducerAgent,
 		&i.EntryType,
 		&i.EntryKey,

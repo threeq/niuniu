@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 )
@@ -9,7 +10,16 @@ import (
 // seedWorkspaceForStats inserts a workspace with the given owner and returns its id.
 func seedWorkspaceForStats(t *testing.T, q *Queries, ownerType string, ownerID int64, name string) int64 {
 	t.Helper()
-	ws, err := q.CreateWorkspace(context.Background(), CreateWorkspaceParams{
+	// Session unification: a session needs project_id or bot_id. Seed a
+	// throwaway project for the owner, then create the session under it.
+	var projectID int64
+	if err := q.db.QueryRowContext(context.Background(),
+		`INSERT INTO projects (name, owner_type, owner_id) VALUES (?, ?, ?) RETURNING id`,
+		"p-"+name, ownerType, ownerID).Scan(&projectID); err != nil {
+		t.Fatalf("seed project: %v", err)
+	}
+	ws, err := q.CreateSessionWorkspace(context.Background(), CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: projectID, Valid: true},
 		Name:      name,
 		Path:      "/tmp/" + name,
 		Status:    "created",
@@ -17,7 +27,7 @@ func seedWorkspaceForStats(t *testing.T, q *Queries, ownerType string, ownerID i
 		OwnerID:   ownerID,
 	})
 	if err != nil {
-		t.Fatalf("CreateWorkspace: %v", err)
+		t.Fatalf("CreateSessionWorkspace: %v", err)
 	}
 	return ws.ID
 }

@@ -43,7 +43,7 @@ func (q *Queries) CredentialUsageGrantExistsForProject(ctx context.Context, arg 
 const credentialUsageGrantExistsForWorkspace = `-- name: CredentialUsageGrantExistsForWorkspace :one
 SELECT EXISTS(
     SELECT 1 FROM credential_usage_grants
-    WHERE credential_id = ? AND scope_type = 'workspace' AND scope_id = ?
+    WHERE credential_id = ? AND scope_type = 'session' AND scope_id = ?
 ) AS allowed
 `
 
@@ -65,11 +65,9 @@ SELECT EXISTS(
     SELECT 1 FROM credential_usage_grants g
     WHERE g.credential_id = ? AND (
         (g.scope_type = 'project' AND g.scope_id = ?)
-        OR (g.scope_type = 'workspace' AND g.scope_id IN (
-            SELECT w.id FROM workspaces w
-            JOIN issues i ON w.issue_id = i.id
-            JOIN columns c ON i.column_id = c.id
-            WHERE c.project_id = ?
+        OR (g.scope_type = 'session' AND g.scope_id IN (
+            SELECT s.id FROM sessions s
+            WHERE s.project_id = CAST(?3 AS BIGINT)
         ))
     )
 ) AS allowed

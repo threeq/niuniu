@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"testing"
 	"time"
@@ -16,10 +17,14 @@ func newLocalRunnerSvc(t *testing.T) (*LocalRunnerService, *store.Queries, int64
 	runnerReconnectGrace = 20 * time.Millisecond
 	rawDB := setupTestDB(t)
 	q := store.New(rawDB)
-	res, err := rawDB.Exec(`INSERT INTO workspaces (path, owner_type, owner_id) VALUES ('/tmp/ws', 'user', 1)`)
+	proj, err := q.CreateProject(context.Background(), store.CreateProjectParams{Name: "local-runner", OwnerType: "user", OwnerID: 1})
 	require.NoError(t, err)
-	wsID, err := res.LastInsertId()
+	ws, err := q.CreateSessionWorkspace(context.Background(), store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
+		Path:      "/tmp/ws", OwnerType: "user", OwnerID: 1, Status: "created",
+	})
 	require.NoError(t, err)
+	wsID := ws.ID
 	svc := NewLocalRunnerService(q, store.Wrap(rawDB), nil)
 	return svc, q, wsID
 }

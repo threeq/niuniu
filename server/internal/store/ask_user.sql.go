@@ -18,12 +18,12 @@ UPDATE agent_ask_user_requests
        decided_at = CURRENT_TIMESTAMP
  WHERE status = 'pending'
    AND kind NOT IN ('bot_automation_approval','bot_connector_approval','bot_tool_approval')
- RETURNING id, workspace_id
+ RETURNING id, session_id
 `
 
 type CancelAllPendingAskUserRequestsRow struct {
-	ID          int64 `json:"id"`
-	WorkspaceID int64 `json:"workspace_id"`
+	ID        int64 `json:"id"`
+	SessionID int64 `json:"session_id"`
 }
 
 func (q *Queries) CancelAllPendingAskUserRequests(ctx context.Context) ([]CancelAllPendingAskUserRequestsRow, error) {
@@ -35,7 +35,7 @@ func (q *Queries) CancelAllPendingAskUserRequests(ctx context.Context) ([]Cancel
 	items := []CancelAllPendingAskUserRequestsRow{}
 	for rows.Next() {
 		var i CancelAllPendingAskUserRequestsRow
-		if err := rows.Scan(&i.ID, &i.WorkspaceID); err != nil {
+		if err := rows.Scan(&i.ID, &i.SessionID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -54,13 +54,13 @@ UPDATE agent_ask_user_requests
    SET status = 'cancelled',
        decision_source = ?,
        decided_at = CURRENT_TIMESTAMP
- WHERE workspace_id = ? AND status = 'pending'
+ WHERE session_id = ? AND status = 'pending'
  RETURNING id, owner_type, owner_id
 `
 
 type CancelPendingAskUserRequestsByWorkspaceParams struct {
 	DecisionSource sql.NullString `json:"decision_source"`
-	WorkspaceID    int64          `json:"workspace_id"`
+	SessionID      int64          `json:"session_id"`
 }
 
 type CancelPendingAskUserRequestsByWorkspaceRow struct {
@@ -70,7 +70,7 @@ type CancelPendingAskUserRequestsByWorkspaceRow struct {
 }
 
 func (q *Queries) CancelPendingAskUserRequestsByWorkspace(ctx context.Context, arg CancelPendingAskUserRequestsByWorkspaceParams) ([]CancelPendingAskUserRequestsByWorkspaceRow, error) {
-	rows, err := q.db.QueryContext(ctx, cancelPendingAskUserRequestsByWorkspace, arg.DecisionSource, arg.WorkspaceID)
+	rows, err := q.db.QueryContext(ctx, cancelPendingAskUserRequestsByWorkspace, arg.DecisionSource, arg.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +93,7 @@ func (q *Queries) CancelPendingAskUserRequestsByWorkspace(ctx context.Context, a
 }
 
 const getAskUserRequest = `-- name: GetAskUserRequest :one
-SELECT id, workspace_id, owner_type, owner_id, session_id, questions_json, kind, metadata_json, status, decision_source, decided_by, answers_json, requested_at, decided_at, expires_at FROM agent_ask_user_requests WHERE id = ?
+SELECT id, session_id, owner_type, owner_id, agent_session_id, questions_json, kind, metadata_json, status, decision_source, decided_by, answers_json, requested_at, decided_at, expires_at FROM agent_ask_user_requests WHERE id = ?
 `
 
 func (q *Queries) GetAskUserRequest(ctx context.Context, id int64) (AgentAskUserRequest, error) {
@@ -101,10 +101,10 @@ func (q *Queries) GetAskUserRequest(ctx context.Context, id int64) (AgentAskUser
 	var i AgentAskUserRequest
 	err := row.Scan(
 		&i.ID,
-		&i.WorkspaceID,
+		&i.SessionID,
 		&i.OwnerType,
 		&i.OwnerID,
-		&i.SessionID,
+		&i.AgentSessionID,
 		&i.QuestionsJson,
 		&i.Kind,
 		&i.MetadataJson,
@@ -121,7 +121,7 @@ func (q *Queries) GetAskUserRequest(ctx context.Context, id int64) (AgentAskUser
 
 const insertAskUserRequest = `-- name: InsertAskUserRequest :one
 INSERT INTO agent_ask_user_requests
-    (workspace_id, owner_type, owner_id, session_id, questions_json,
+    (session_id, owner_type, owner_id, agent_session_id, questions_json,
      kind, metadata_json, status, requested_at, expires_at)
 VALUES
     (?, ?, ?, ?, ?, ?, ?, 'pending', CURRENT_TIMESTAMP, ?)
@@ -129,22 +129,22 @@ RETURNING id
 `
 
 type InsertAskUserRequestParams struct {
-	WorkspaceID   int64     `json:"workspace_id"`
-	OwnerType     string    `json:"owner_type"`
-	OwnerID       int64     `json:"owner_id"`
-	SessionID     string    `json:"session_id"`
-	QuestionsJson string    `json:"questions_json"`
-	Kind          string    `json:"kind"`
-	MetadataJson  string    `json:"metadata_json"`
-	ExpiresAt     time.Time `json:"expires_at"`
+	SessionID      int64     `json:"session_id"`
+	OwnerType      string    `json:"owner_type"`
+	OwnerID        int64     `json:"owner_id"`
+	AgentSessionID string    `json:"agent_session_id"`
+	QuestionsJson  string    `json:"questions_json"`
+	Kind           string    `json:"kind"`
+	MetadataJson   string    `json:"metadata_json"`
+	ExpiresAt      time.Time `json:"expires_at"`
 }
 
 func (q *Queries) InsertAskUserRequest(ctx context.Context, arg InsertAskUserRequestParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, insertAskUserRequest,
-		arg.WorkspaceID,
+		arg.SessionID,
 		arg.OwnerType,
 		arg.OwnerID,
-		arg.SessionID,
+		arg.AgentSessionID,
 		arg.QuestionsJson,
 		arg.Kind,
 		arg.MetadataJson,
@@ -156,7 +156,7 @@ func (q *Queries) InsertAskUserRequest(ctx context.Context, arg InsertAskUserReq
 }
 
 const listPendingAskUserRequests = `-- name: ListPendingAskUserRequests :many
-SELECT id, workspace_id, owner_type, owner_id, session_id, questions_json, kind, metadata_json, status, decision_source, decided_by, answers_json, requested_at, decided_at, expires_at FROM agent_ask_user_requests
+SELECT id, session_id, owner_type, owner_id, agent_session_id, questions_json, kind, metadata_json, status, decision_source, decided_by, answers_json, requested_at, decided_at, expires_at FROM agent_ask_user_requests
  WHERE status = 'pending'
  ORDER BY requested_at ASC
 `
@@ -172,10 +172,10 @@ func (q *Queries) ListPendingAskUserRequests(ctx context.Context) ([]AgentAskUse
 		var i AgentAskUserRequest
 		if err := rows.Scan(
 			&i.ID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.OwnerType,
 			&i.OwnerID,
-			&i.SessionID,
+			&i.AgentSessionID,
 			&i.QuestionsJson,
 			&i.Kind,
 			&i.MetadataJson,
@@ -201,13 +201,13 @@ func (q *Queries) ListPendingAskUserRequests(ctx context.Context) ([]AgentAskUse
 }
 
 const listPendingAskUserRequestsByWorkspace = `-- name: ListPendingAskUserRequestsByWorkspace :many
-SELECT id, workspace_id, owner_type, owner_id, session_id, questions_json, kind, metadata_json, status, decision_source, decided_by, answers_json, requested_at, decided_at, expires_at FROM agent_ask_user_requests
- WHERE workspace_id = ? AND status = 'pending'
+SELECT id, session_id, owner_type, owner_id, agent_session_id, questions_json, kind, metadata_json, status, decision_source, decided_by, answers_json, requested_at, decided_at, expires_at FROM agent_ask_user_requests
+ WHERE session_id = ? AND status = 'pending'
  ORDER BY requested_at ASC
 `
 
-func (q *Queries) ListPendingAskUserRequestsByWorkspace(ctx context.Context, workspaceID int64) ([]AgentAskUserRequest, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingAskUserRequestsByWorkspace, workspaceID)
+func (q *Queries) ListPendingAskUserRequestsByWorkspace(ctx context.Context, sessionID int64) ([]AgentAskUserRequest, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingAskUserRequestsByWorkspace, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -217,10 +217,10 @@ func (q *Queries) ListPendingAskUserRequestsByWorkspace(ctx context.Context, wor
 		var i AgentAskUserRequest
 		if err := rows.Scan(
 			&i.ID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.OwnerType,
 			&i.OwnerID,
-			&i.SessionID,
+			&i.AgentSessionID,
 			&i.QuestionsJson,
 			&i.Kind,
 			&i.MetadataJson,

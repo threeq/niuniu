@@ -398,10 +398,10 @@ func (s *IMBotService) handleBotBindingPermissionCallback(ctx context.Context, c
 	if err != nil {
 		return
 	}
-	if req.OwnerType != channel.OwnerType || req.OwnerID != channel.OwnerID || !s.botOwnsWorkspace(ctx, bot, req.WorkspaceID) {
+	if req.OwnerType != channel.OwnerType || req.OwnerID != channel.OwnerID || !s.botOwnsWorkspace(ctx, bot, req.SessionID) {
 		s.auditBotBinding(ctx, bot, BotAuditEventApprovalCallback, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
 			BotAuditOutcomeDenied, "permission request source mismatch", map[string]any{
-				"binding_id": binding.ID, "request_id": reqID, "workspace_id": req.WorkspaceID,
+				"binding_id": binding.ID, "request_id": reqID, "workspace_id": req.SessionID,
 			})
 		return
 	}
@@ -456,10 +456,10 @@ func (s *IMBotService) handleBotBindingAskUserCallback(ctx context.Context, chan
 	if err != nil {
 		return
 	}
-	if req.OwnerType != channel.OwnerType || req.OwnerID != channel.OwnerID || !s.botOwnsWorkspace(ctx, bot, req.WorkspaceID) {
+	if req.OwnerType != channel.OwnerType || req.OwnerID != channel.OwnerID || !s.botOwnsWorkspace(ctx, bot, req.SessionID) {
 		s.auditBotBinding(ctx, bot, BotAuditEventApprovalCallback, BotAssetActorExternal, "im", botBindingSourceRef(channel.ID, ev),
 			BotAuditOutcomeDenied, "approval request source mismatch", map[string]any{
-				"binding_id": binding.ID, "request_id": reqID, "workspace_id": req.WorkspaceID, "kind": req.Kind,
+				"binding_id": binding.ID, "request_id": reqID, "workspace_id": req.SessionID, "kind": req.Kind,
 			})
 		return
 	}
@@ -864,7 +864,7 @@ func (s *IMBotService) markDelegatedFeedbackKey(ctx context.Context, task store.
 		return
 	}
 	if _, err := s.db.ExecContext(ctx,
-		`UPDATE bot_tasks SET metadata = ? WHERE id = ?`, string(b), task.ID); err != nil {
+		`UPDATE sessions SET metadata = ? WHERE id = ? AND bot_id IS NOT NULL`, string(b), task.ID); err != nil {
 		slog.Warn("imbot: mark delegated feedback failed", "task", task.ID, "error", err)
 	}
 }

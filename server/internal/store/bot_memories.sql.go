@@ -746,17 +746,6 @@ func (q *Queries) SupersedeBotMemory(ctx context.Context, arg SupersedeBotMemory
 	return err
 }
 
-const touchBotMemoryLastUsed = `-- name: TouchBotMemoryLastUsed :exec
-UPDATE bot_memories
-SET last_used_at = CURRENT_TIMESTAMP
-WHERE id = ?
-`
-
-func (q *Queries) TouchBotMemoryLastUsed(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, touchBotMemoryLastUsed, id)
-	return err
-}
-
 const touchBotMemoriesLastUsed = `-- name: TouchBotMemoriesLastUsed :exec
 UPDATE bot_memories
 SET last_used_at = CURRENT_TIMESTAMP
@@ -777,6 +766,17 @@ func (q *Queries) TouchBotMemoriesLastUsed(ctx context.Context, ids []int64) err
 		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
 	}
 	_, err := q.db.ExecContext(ctx, query, queryParams...)
+	return err
+}
+
+const touchBotMemoryLastUsed = `-- name: TouchBotMemoryLastUsed :exec
+UPDATE bot_memories
+SET last_used_at = CURRENT_TIMESTAMP
+WHERE id = ?
+`
+
+func (q *Queries) TouchBotMemoryLastUsed(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, touchBotMemoryLastUsed, id)
 	return err
 }
 

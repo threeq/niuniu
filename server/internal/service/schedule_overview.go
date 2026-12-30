@@ -613,12 +613,10 @@ func (s *ScheduleOverviewService) loadWorkspaceMeta(ctx context.Context, owner O
 	var name, ownerType string
 	var ownerID int64
 	err := s.db.QueryRowContext(ctx, `
-		SELECT c.project_id, p.name, p.owner_type, p.owner_id
-		FROM workspaces w
-		JOIN issues i ON i.id = w.issue_id
-		JOIN columns c ON c.id = i.column_id
-		JOIN projects p ON p.id = c.project_id
-		WHERE w.id = ?`, ws.ID).Scan(&projectID, &name, &ownerType, &ownerID)
+		SELECT s.project_id, p.name, p.owner_type, p.owner_id
+		FROM sessions s
+		JOIN projects p ON p.id = s.project_id
+		WHERE s.id = ?`, ws.ID).Scan(&projectID, &name, &ownerType, &ownerID)
 	if err == nil {
 		meta.projectID = projectID
 		meta.projectName = name
@@ -627,7 +625,7 @@ func (s *ScheduleOverviewService) loadWorkspaceMeta(ctx context.Context, owner O
 		if ownerType == owner.Type && ownerID == owner.ID && name == ManagedTaskProjectName {
 			var worktrees int
 			if werr := s.db.QueryRowContext(ctx,
-				`SELECT COUNT(*) FROM worktrees WHERE workspace_id = ?`, ws.ID).Scan(&worktrees); werr == nil {
+				`SELECT COUNT(*) FROM session_worktrees WHERE session_id = ?`, ws.ID).Scan(&worktrees); werr == nil {
 				meta.hasWorktrees = worktrees > 0
 			}
 			meta.isManaged = !meta.hasWorktrees
@@ -673,9 +671,9 @@ func (s *ScheduleOverviewService) botIDsForWorkspace(ctx context.Context, owner 
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT b.id FROM bots b
 		WHERE b.owner_type = ? AND b.owner_id = ?
-		  AND (b.main_workspace_id = ? OR EXISTS (
-		    SELECT 1 FROM bot_tasks t WHERE t.bot_id = b.id AND t.workspace_id = ?
-		  ))`, owner.Type, owner.ID, workspaceID, workspaceID)
+		  AND EXISTS (
+		    SELECT 1 FROM sessions t WHERE t.bot_id = b.id AND t.id = ?
+		  )`, owner.Type, owner.ID, workspaceID, workspaceID)
 	if err != nil {
 		slog.Warn("schedule overview: list workspace bots failed", "workspace_id", workspaceID, "err", err)
 		return out
@@ -719,12 +717,10 @@ func (s *ScheduleOverviewService) workspaceIDsForProject(ctx context.Context, ow
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DISTINCT w.id
-		FROM workspaces w
-		JOIN issues i ON i.id = w.issue_id
-		JOIN columns c ON c.id = i.column_id
-		WHERE c.project_id = ?
+		FROM sessions w
+		WHERE w.project_id = ?
 		  AND w.owner_type = ? AND w.owner_id = ?
-		  AND w.is_archived = 0
+		  AND w.status <> 'archived' AND w.kind <> 'main'
 		ORDER BY w.id ASC`, projectID, owner.Type, owner.ID)
 	if err != nil {
 		slog.Warn("schedule overview: list project workspaces failed", "project_id", projectID, "err", err)
@@ -797,7 +793,7 @@ func (s *ScheduleOverviewService) workspaceScheduleItem(ctx context.Context, own
 		var status, message string
 		var createdAt time.Time
 		err := s.db.QueryRowContext(ctx, `
-			SELECT status, message, created_at FROM schedule_runs
+			SELECT status, message, created_at FROM session_schedule_runs
 			WHERE schedule_id = ?
 			ORDER BY created_at DESC, id DESC
 			LIMIT 1`, sched.ID).Scan(&status, &message, &createdAt)

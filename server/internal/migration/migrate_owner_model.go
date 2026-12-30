@@ -301,7 +301,7 @@ func MigrateOwnerModel(ctx context.Context, raw *sql.DB, cfg *config.Config, dat
 		return rows.Err()
 	}
 
-	if err := appendMoves(`SELECT id, path FROM workspaces`, "workspace"); err != nil {
+	if err := appendMoves(`SELECT id, path FROM sessions WHERE path != ''`, "workspace"); err != nil {
 		return err
 	}
 	if err := appendMoves(`SELECT id, path FROM repositories WHERE path != ''`, "repository"); err != nil {
@@ -352,7 +352,7 @@ func MigrateOwnerModel(ctx context.Context, raw *sql.DB, cfg *config.Config, dat
 	}
 
 	for _, m := range moves {
-		tbl := m.kind + "s" // workspaces → workspaces
+		tbl := "sessions"
 		if m.kind == "repository" {
 			tbl = "repositories"
 		}
@@ -441,7 +441,7 @@ func stampOwnerColumns(ctx context.Context, tx *store.Tx, target service.OwnerRe
 	// undeletable ("org still owns resources in harness_specs"). Leaving them at
 	// (user,0) keeps them global, which is the correct post-upgrade state.
 	tables := []string{
-		"projects", "repositories", "workspaces",
+		"projects", "repositories", "sessions",
 		"agents",
 	}
 	// Stamp harnesses / teams only if they still exist (pre-Phase-7 databases).

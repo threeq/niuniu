@@ -125,7 +125,7 @@ func TestBotMemoryLayersService_SnapshotAllLayers(t *testing.T) {
 	require.NoError(t, env.q.UpsertSessionState(env.ctx, store.UpsertSessionStateParams{
 		WorkspaceID: taskWS.ID, SessionID: "sess-1", RepoStates: "{}", LastUserMsg: "继续实现",
 	}))
-	_, err = env.db.Exec(`INSERT INTO agent_messages (id, workspace_id, role, content, message_id, event_type) VALUES (?,?,?,?,?,?)`,
+	_, err = env.db.Exec(`INSERT INTO session_messages (id, session_id, role, content, message_id, event_type) VALUES (?,?,?,?,?,?)`,
 		"msg-1", taskWS.ID, "user", "DB-MESSAGE-CONTENT", "m1", "text")
 	require.NoError(t, err)
 
@@ -295,7 +295,7 @@ func TestBotMemoryLayersService_ResetSessionAndNativeWithAudit(t *testing.T) {
 	require.NoError(t, env.q.UpsertSessionState(env.ctx, store.UpsertSessionStateParams{
 		WorkspaceID: ws.ID, SessionID: "s1", RepoStates: "{}", LastUserMsg: "hello",
 	}))
-	_, err = env.db.Exec(`INSERT INTO agent_messages (id, workspace_id, role, content, message_id, event_type) VALUES (?,?,?,?,?,?)`,
+	_, err = env.db.Exec(`INSERT INTO session_messages (id, session_id, role, content, message_id, event_type) VALUES (?,?,?,?,?,?)`,
 		"m-reset", ws.ID, "user", "hello", "m1", "text")
 	require.NoError(t, err)
 

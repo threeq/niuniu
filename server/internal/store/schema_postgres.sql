@@ -96,115 +96,33 @@ CREATE TABLE IF NOT EXISTS repositories (
 -- ============================================================
 -- Columns table
 -- ============================================================
-CREATE TABLE IF NOT EXISTS columns (
-    id                BIGSERIAL PRIMARY KEY,
-    project_id        BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    name              TEXT NOT NULL,
-    position          INTEGER NOT NULL DEFAULT 0,
-    lifecycle_mapping TEXT NOT NULL DEFAULT '',
-    reviewer_agent    TEXT,
-    phase_prompt      TEXT,
-    auto_advance      INTEGER NOT NULL DEFAULT 0
-);
+
 
 -- ============================================================
 -- Issues table
 -- ============================================================
-CREATE TABLE IF NOT EXISTS issues (
-    id                  BIGSERIAL PRIMARY KEY,
-    column_id           BIGINT NOT NULL REFERENCES columns(id) ON DELETE CASCADE,
-    title               TEXT NOT NULL,
-    description         TEXT DEFAULT '',
-    priority            INTEGER DEFAULT 0,
-    position            INTEGER NOT NULL DEFAULT 0,
-    lifecycle_status    TEXT NOT NULL DEFAULT 'created',
-    start_date          TEXT DEFAULT '',
-    due_date            TEXT DEFAULT '',
-    estimate_type       TEXT DEFAULT '',
-    estimate            REAL DEFAULT 0,
-    actual_time         REAL DEFAULT 0,
-    external_source     TEXT DEFAULT '',
-    external_id         TEXT DEFAULT '',
-    external_url        TEXT DEFAULT '',
-    external_snapshot_at TIMESTAMP DEFAULT NULL,
-    external_comments_snapshot    TEXT DEFAULT '',
-    external_comments_snapshot_at TIMESTAMP DEFAULT NULL,
-    goal_condition      TEXT NOT NULL DEFAULT '',
-    parent_issue_id     BIGINT REFERENCES issues(id) ON DELETE SET NULL,
-    issue_type          TEXT NOT NULL DEFAULT 'task' CHECK (issue_type IN ('task','epic')),
-    exec_wave           INTEGER NOT NULL DEFAULT 0,
-    exec_status         TEXT NOT NULL DEFAULT 'idle' CHECK (exec_status IN ('idle','running','done','failed','paused','reviewing','gate_checking','gate_blocked','waiting_input','abandoned')),
-    exec_status_reason  TEXT,
-    -- completion_profile_id: issue-level auto-completion profile. NULL inherits
-    -- the project default (completion_settings). Added to existing DBs by
-    -- migrate.go (addColumnIfNotExists); FK to completion_profiles is added in
-    -- the deferred block at the end of this file.
-    completion_profile_id BIGINT DEFAULT NULL,
-    created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    created_by          BIGINT DEFAULT NULL -- FK to users added in deferred block below
-);
+
 
 -- ============================================================
 -- Issue execution timeline (AI-native board stage 7, spec section 23.7):
 -- first-class append-only log of an issue's execution trajectory.
 -- ============================================================
-CREATE TABLE IF NOT EXISTS issue_exec_events (
-    id           BIGSERIAL PRIMARY KEY,
-    issue_id     BIGINT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-    workspace_id BIGINT,
-    kind         TEXT NOT NULL CHECK (kind IN ('advance','gate','ask_user','terminal','cost','intervention','intake')),
-    summary      TEXT NOT NULL,
-    detail_json  TEXT,
-    cost_usd     DOUBLE PRECISION NOT NULL DEFAULT 0,
-    created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX IF NOT EXISTS idx_issue_exec_events_issue ON issue_exec_events(issue_id, created_at);
+
 
 -- ============================================================
 -- Issue checklists table
 -- ============================================================
-CREATE TABLE IF NOT EXISTS issue_checklists (
-    id           BIGSERIAL PRIMARY KEY,
-    issue_id     BIGINT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-    title        TEXT NOT NULL,
-    is_completed INTEGER NOT NULL DEFAULT 0,
-    position     INTEGER NOT NULL DEFAULT 0,
-    -- kind separates manual/agent execution items ('task', the default and the
-    -- pre-existing behavior) from Brief-materialized acceptance items
-    -- ('acceptance'). Added to existing DBs by migrate.go without a CHECK; the
-    -- FK to task_briefs is added in the deferred block at the end of this file.
-    kind         TEXT NOT NULL DEFAULT 'task',
-    brief_id     BIGINT DEFAULT NULL,
-    created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+
 
 -- ============================================================
 -- Issue comments table
 -- ============================================================
-CREATE TABLE IF NOT EXISTS issue_comments (
-    id         BIGSERIAL PRIMARY KEY,
-    issue_id   BIGINT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-    author     TEXT NOT NULL DEFAULT '',
-    content    TEXT NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+
 
 -- ============================================================
 -- Issue activities table
 -- ============================================================
-CREATE TABLE IF NOT EXISTS issue_activities (
-    id         BIGSERIAL PRIMARY KEY,
-    issue_id   BIGINT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-    action     TEXT NOT NULL,
-    field      TEXT DEFAULT '',
-    old_value  TEXT DEFAULT '',
-    new_value  TEXT DEFAULT '',
-    author     TEXT DEFAULT '',
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+
 
 -- ============================================================
 -- Harness specs table (engineering standard definitions)
@@ -252,85 +170,90 @@ CREATE INDEX IF NOT EXISTS idx_harness_specs_category ON harness_specs(category)
 -- ============================================================
 -- Column gate specs (column-based Harness model: column 出口 gate spec 关联)
 -- ============================================================
-CREATE TABLE IF NOT EXISTS column_gate_specs (
-    column_id     BIGINT NOT NULL REFERENCES columns(id) ON DELETE CASCADE,
-    spec_id       BIGINT NOT NULL REFERENCES harness_specs(id) ON DELETE CASCADE,
-    position      INTEGER NOT NULL DEFAULT 0,
-    applicability TEXT NOT NULL DEFAULT 'if_routed' CHECK (applicability IN ('if_routed','always')),
-    PRIMARY KEY (column_id, spec_id)
-);
-CREATE INDEX IF NOT EXISTS idx_column_gate_specs_column ON column_gate_specs(column_id);
+
 
 -- Routing livelock counters (AI-native board, stage 5; spec
 -- 2026-06-05-ai-native-board-execution-design.md §23.2): per (issue, column)
 -- visit count. total routing steps for an issue = SUM(visit_count); a single
 -- column's re-entry count = its visit_count. Written by advance_issue via raw
 -- SQL (not modelled in sqlc, matching the stage-1a/4 migrate-only convention).
-CREATE TABLE IF NOT EXISTS issue_route_visits (
-    issue_id    BIGINT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-    column_id   BIGINT NOT NULL REFERENCES columns(id) ON DELETE CASCADE,
-    visit_count INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (issue_id, column_id)
-);
+
 
 -- ============================================================
 -- Workspaces table
 -- ============================================================
-CREATE TABLE IF NOT EXISTS workspaces (
-    id             BIGSERIAL PRIMARY KEY,
-    issue_id       BIGINT REFERENCES issues(id) ON DELETE SET NULL,
-    name           TEXT NOT NULL DEFAULT '',
-    path           TEXT NOT NULL,
-    status         TEXT NOT NULL DEFAULT 'created',
-    agent_pid      INTEGER DEFAULT NULL,
-    agent_status   TEXT DEFAULT 'idle',
-    session_id     TEXT DEFAULT NULL,
-    session_status TEXT DEFAULT 'idle',
+CREATE TABLE IF NOT EXISTS sessions (
+    id                       BIGSERIAL PRIMARY KEY,
     owner_type               TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
     owner_id                 BIGINT NOT NULL DEFAULT 0,
-    current_session_user_id  BIGINT DEFAULT NULL, -- FK to users added after users table exists
-    created_by               BIGINT DEFAULT NULL, -- FK to users added after users table exists
-    created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    is_temporary   INTEGER NOT NULL DEFAULT 0,
-    is_archived    INTEGER NOT NULL DEFAULT 0,
-    archived_at    TIMESTAMP DEFAULT NULL,
-    mcp_servers JSONB NOT NULL DEFAULT '[]'::jsonb,
-    cli_type TEXT NOT NULL DEFAULT 'claude' CHECK (cli_type IN ('claude','codex','qwen','omp','goose','cursor','niuniu','dsh')),
-    codex_sandbox_mode TEXT NOT NULL DEFAULT 'danger-full-access'
-        CHECK (codex_sandbox_mode IN ('read-only','workspace-write','danger-full-access')),
-    codex_approval_policy TEXT NOT NULL DEFAULT 'never'
-        CHECK (codex_approval_policy IN ('untrusted','on-failure','on-request','never')),
-    -- is_studio marks workspaces created via the "from local directory" studio
-    -- flow (issue #232): they get a preset git Bash allowlist and a delivery
-    -- hint in the IDE. 1 = studio, 0 = regular dev workspace.
-    is_studio      INTEGER NOT NULL DEFAULT 0,
-    strict_mcp_config INTEGER NOT NULL DEFAULT 0,
-    -- language is the creating user's UI language code (e.g. 'zh-CN'); it seeds
-    -- the "User Language" directive in generated CLAUDE.md/AGENTS.md and is
-    -- inherited by epic-derived child workspaces. '' = unknown (generic directive).
-    language TEXT NOT NULL DEFAULT '',
-    env_provider_id BIGINT DEFAULT NULL REFERENCES env_providers(id) ON DELETE SET NULL,
-    env_provider_group TEXT NOT NULL DEFAULT '', -- bind to a provider GROUP instead of one provider
-    -- provider NAME the workspace's agent process actually spawned with,
-    -- recorded at each spawn from sceneenv.ActiveProvider ('' = none). NOT
-    -- cleared on unbind: it describes the running process until the next
-    -- spawn. See docs/superpowers/specs/2026-09-21-provider-group-reresolve-design.md.
-    active_env_provider_name TEXT NOT NULL DEFAULT ''
+    kind                     TEXT NOT NULL DEFAULT 'agent' CHECK (kind IN ('main','agent','terminal')),
+    project_id               BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
+    bot_id                   BIGINT DEFAULT NULL,
+    parent_session_id        BIGINT DEFAULT NULL REFERENCES sessions(id) ON DELETE SET NULL,
+    title                    TEXT NOT NULL DEFAULT '',
+    goal_condition           TEXT NOT NULL DEFAULT '',
+    contract_json            TEXT NOT NULL DEFAULT '',
+    status                   TEXT NOT NULL DEFAULT 'queued'
+                             CHECK (status IN ('queued','running','needs_review','waiting_human',
+                                               'attention','blocked','done','failed','cancelled','archived')),
+    status_reason            TEXT NOT NULL DEFAULT '',
+    source                   TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user','bot','automation','im')),
+    source_ref               TEXT NOT NULL DEFAULT '',
+    auto_start               INTEGER NOT NULL DEFAULT 0 CHECK (auto_start IN (0,1)),
+    workspace_owned          INTEGER NOT NULL DEFAULT 0 CHECK (workspace_owned IN (0,1)),
+    path                     TEXT NOT NULL DEFAULT '',
+    is_temporary             INTEGER NOT NULL DEFAULT 0,
+    is_studio                INTEGER NOT NULL DEFAULT 0,
+    cli_type                 TEXT NOT NULL DEFAULT 'claude'
+                             CHECK (cli_type IN ('claude','codex','qwen','omp','goose','cursor','niuniu','dsh')),
+    codex_sandbox_mode       TEXT NOT NULL DEFAULT 'danger-full-access'
+                             CHECK (codex_sandbox_mode IN ('read-only','workspace-write','danger-full-access')),
+    codex_approval_policy    TEXT NOT NULL DEFAULT 'never'
+                             CHECK (codex_approval_policy IN ('untrusted','on-failure','on-request','never')),
+    mcp_servers              TEXT NOT NULL DEFAULT '[]',
+    strict_mcp_config        INTEGER NOT NULL DEFAULT 0,
+    language                 TEXT NOT NULL DEFAULT '',
+    env_provider_id          BIGINT DEFAULT NULL REFERENCES env_providers(id) ON DELETE SET NULL,
+    env_provider_group       TEXT NOT NULL DEFAULT '',
+    active_env_provider_name TEXT NOT NULL DEFAULT '',
+    created_by               BIGINT DEFAULT NULL,
+    current_session_user_id  BIGINT DEFAULT NULL,
+    agent_pid                BIGINT DEFAULT NULL,
+    agent_status             TEXT DEFAULT 'idle',
+    agent_session_id         TEXT DEFAULT NULL,
+    agent_runtime_status     TEXT DEFAULT 'idle',
+    metadata                 TEXT NOT NULL DEFAULT '{}',
+    last_activity_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    archived_at              TIMESTAMP DEFAULT NULL,
+    created_at               TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at               TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (project_id IS NOT NULL OR bot_id IS NOT NULL),
+    CHECK (kind <> 'main' OR (bot_id IS NOT NULL AND project_id IS NULL))
 );
+-- Q2: deleting a project removes non-Bot sessions; Bot sessions survive (project_id -> NULL via FK).
+CREATE OR REPLACE FUNCTION niuniu_delete_project_non_bot_sessions() RETURNS trigger AS $$
+BEGIN
+    DELETE FROM sessions WHERE project_id = OLD.id AND bot_id IS NULL;
+    RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS trg_projects_delete_non_bot_sessions ON projects;
+CREATE TRIGGER trg_projects_delete_non_bot_sessions
+BEFORE DELETE ON projects
+FOR EACH ROW EXECUTE FUNCTION niuniu_delete_project_non_bot_sessions();
 
 -- ============================================================
 -- Worktrees table (links repos to workspaces with git worktree paths)
 -- ============================================================
-CREATE TABLE IF NOT EXISTS worktrees (
+CREATE TABLE IF NOT EXISTS session_worktrees (
     id                BIGSERIAL PRIMARY KEY,
-    workspace_id      BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id      BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     repository_id     BIGINT NOT NULL REFERENCES repositories(id),
     worktree_path     TEXT NOT NULL UNIQUE,
     branch            TEXT NOT NULL,
     base_branch       TEXT NOT NULL DEFAULT '',
     created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(workspace_id, repository_id)
+    UNIQUE(session_id, repository_id)
 );
 
 -- ============================================================
@@ -339,8 +262,8 @@ CREATE TABLE IF NOT EXISTS worktrees (
 -- inherited via the workspace FK). One row per workspace; presence/online is
 -- in-memory only (the reverse-channel connection), never persisted.
 -- ============================================================
-CREATE TABLE IF NOT EXISTS workspace_local_runner (
-    workspace_id         BIGINT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS session_local_runner (
+    session_id         BIGINT PRIMARY KEY REFERENCES sessions (id) ON DELETE CASCADE,
     local_dir            TEXT NOT NULL DEFAULT '',
     prompt_snippet       TEXT NOT NULL DEFAULT '',
     allowed_commands     TEXT NOT NULL DEFAULT '[]',
@@ -354,9 +277,9 @@ CREATE TABLE IF NOT EXISTS workspace_local_runner (
 -- ============================================================
 -- See schema.sql for why side/commit_sha/blob_sha/context_lines (the anchor) and
 -- resolved (the review verdict, orthogonal to the sent_to_agent outbox flag) exist.
-CREATE TABLE IF NOT EXISTS comments (
+CREATE TABLE IF NOT EXISTS session_comments (
     id            BIGSERIAL PRIMARY KEY,
-    workspace_id  BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id  BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     repo          TEXT NOT NULL DEFAULT '',
     file_path     TEXT NOT NULL,
     line_number   INTEGER,
@@ -375,31 +298,21 @@ CREATE TABLE IF NOT EXISTS comments (
 -- ============================================================
 -- Workspace environment variables table
 -- ============================================================
-CREATE TABLE IF NOT EXISTS workspace_env (
+CREATE TABLE IF NOT EXISTS session_env (
     id           BIGSERIAL PRIMARY KEY,
-    workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     key          TEXT NOT NULL,
     value        TEXT NOT NULL DEFAULT '',
     created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(workspace_id, key)
+    UNIQUE(session_id, key)
 );
 
 -- ============================================================
 -- Indexes
 -- ============================================================
-CREATE INDEX IF NOT EXISTS idx_columns_project_position ON columns(project_id, position);
-CREATE INDEX IF NOT EXISTS idx_issues_column_position ON issues(column_id, position);
 -- idx_issues_exec_status lives in migrate.go (exec_status is a migration-added column).
 -- Workspace-by-issue lookup (1:1 reverse; used by GetWorkspaceByIssue)
-CREATE INDEX IF NOT EXISTS idx_workspaces_issue ON workspaces(issue_id);
-CREATE INDEX IF NOT EXISTS idx_issue_checklists_issue ON issue_checklists(issue_id, position);
-CREATE INDEX IF NOT EXISTS idx_issue_comments_issue ON issue_comments(issue_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_issue_activities_issue ON issue_activities(issue_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_worktrees_workspace ON worktrees(workspace_id);
-CREATE INDEX IF NOT EXISTS idx_worktrees_repository ON worktrees(repository_id);
-CREATE INDEX IF NOT EXISTS idx_comments_workspace ON comments(workspace_id);
-CREATE INDEX IF NOT EXISTS idx_workspace_env_workspace ON workspace_env(workspace_id);
 -- Note: idx_workspaces_created_by is created by migrate.go after
 -- addColumnIfNotExists adds the column. Declaring it here would fail on
 -- upgraded prod DBs where CREATE TABLE IF NOT EXISTS no-ops and
@@ -408,48 +321,44 @@ CREATE INDEX IF NOT EXISTS idx_workspace_env_workspace ON workspace_env(workspac
 -- ============================================================
 -- Agent messages history (AI CLI chat history)
 -- ============================================================
-CREATE TABLE IF NOT EXISTS agent_messages (
-    id                 TEXT PRIMARY KEY,
-    workspace_id       BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    role               TEXT NOT NULL,            -- 'user' | 'assistant' | 'system'
-    content            TEXT NOT NULL DEFAULT '', -- text content
-    message_id         TEXT NOT NULL,            -- groups events within one turn
-    event_type         TEXT NOT NULL DEFAULT 'text', -- text|tool_use|tool_result|thinking|system_info|done|error
-    tool_name          TEXT DEFAULT '',          -- tool name (tool_use/tool_result events)
-    tool_input         TEXT DEFAULT '',          -- tool input summary (tool_use events)
-    tool_use_id        TEXT DEFAULT '',          -- links tool_use to tool_result
-    is_error           INTEGER NOT NULL DEFAULT 0, -- 1 if tool_result is an error
-    cost_usd           REAL DEFAULT 0,          -- total cost (done events)
-    num_turns          INTEGER DEFAULT 0,       -- total turns (done events)
-    duration_ms        INTEGER DEFAULT 0,       -- total duration ms (done events)
-    input_tokens       INTEGER DEFAULT 0,       -- input tokens (done events)
-    output_tokens      INTEGER DEFAULT 0,       -- output tokens (done events)
-    harness_run_id     BIGINT, -- legacy column; harness_runs table dropped, no FK
-    attachments        TEXT DEFAULT NULL,            -- JSON array of attachment metadata
-    workspace_agent_id BIGINT,
-    created_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE IF NOT EXISTS session_messages (
+    id              TEXT PRIMARY KEY,
+    session_id      BIGINT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    role            TEXT NOT NULL,            -- 'user' | 'assistant' | 'system'
+    content         TEXT NOT NULL DEFAULT '', -- text content
+    message_id      TEXT NOT NULL,            -- groups events within one turn
+    event_type      TEXT NOT NULL DEFAULT 'text', -- text|tool_use|tool_result|thinking|system_info|done|error
+    tool_name       TEXT DEFAULT '',          -- tool name (tool_use/tool_result events)
+    tool_input      TEXT DEFAULT '',          -- tool input summary (tool_use events)
+    tool_use_id     TEXT DEFAULT '',          -- links tool_use to tool_result
+    is_error        INTEGER NOT NULL DEFAULT 0, -- 1 if tool_result is an error
+    cost_usd        DOUBLE PRECISION DEFAULT 0,          -- total cost (done events)
+    num_turns       INTEGER DEFAULT 0,       -- total turns (done events)
+    duration_ms     INTEGER DEFAULT 0,       -- total duration ms (done events)
+    input_tokens    INTEGER DEFAULT 0,       -- input tokens (done events)
+    output_tokens   INTEGER DEFAULT 0,       -- output tokens (done events)
+    attachments     TEXT DEFAULT NULL,       -- JSON array of attachment metadata
+    author_user_id  BIGINT DEFAULT NULL,
+    agent_id        BIGINT DEFAULT NULL,
+    created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_agent_messages_ws
-    ON agent_messages(workspace_id, created_at);
 
 -- ============================================================
 -- Workspace cost records — permanent, never deleted by /clear
 -- ============================================================
-CREATE TABLE IF NOT EXISTS workspace_costs (
-    id             BIGSERIAL PRIMARY KEY,
-    workspace_id   BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    session_id     TEXT DEFAULT '',          -- claude session id
-    message_id     TEXT DEFAULT '',          -- correlates with agent_messages
-    cost_usd       REAL NOT NULL DEFAULT 0,  -- cost for this interaction
-    num_turns      INTEGER NOT NULL DEFAULT 0,
-    duration_ms    INTEGER NOT NULL DEFAULT 0,
-    harness_run_id BIGINT, -- legacy column; harness_runs table dropped, no FK
-    created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE IF NOT EXISTS session_costs (
+    id               BIGSERIAL PRIMARY KEY,
+    session_id       BIGINT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    agent_session_id TEXT DEFAULT '',          -- CLI agent session id (legacy session_id)
+    message_id       TEXT DEFAULT '',          -- correlates with session_messages
+    cost_usd         DOUBLE PRECISION NOT NULL DEFAULT 0,
+    num_turns        INTEGER NOT NULL DEFAULT 0,
+    duration_ms      INTEGER NOT NULL DEFAULT 0,
+    harness_run_id   BIGINT,
+    created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_workspace_costs_ws
-    ON workspace_costs(workspace_id, created_at);
 
 -- ============================================================
 -- Per-workspace lifetime stats (token by type + message counts).
@@ -458,8 +367,8 @@ CREATE INDEX IF NOT EXISTS idx_workspace_costs_ws
 -- table (excluded from topLevelOwnedTables, like
 -- external_provider_credentials).
 -- ============================================================
-CREATE TABLE IF NOT EXISTS workspace_stats (
-    workspace_id          BIGINT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS session_stats (
+    session_id          BIGINT PRIMARY KEY REFERENCES sessions (id) ON DELETE CASCADE,
     owner_type            TEXT    NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
     owner_id              BIGINT  NOT NULL DEFAULT 0,
     user_message_count    INTEGER NOT NULL DEFAULT 0,
@@ -476,14 +385,13 @@ CREATE TABLE IF NOT EXISTS workspace_stats (
     last_activity_at      TIMESTAMP,
     updated_at            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS idx_workspace_stats_owner ON workspace_stats (owner_type, owner_id);
 
 -- ============================================================
 -- Hourly token history (workspace grain, one year retention).
 -- owner-grain reporting derives via JOIN workspaces + SUM.
 -- ============================================================
-CREATE TABLE IF NOT EXISTS workspace_token_hourly (
-    workspace_id          BIGINT  NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS session_token_hourly (
+    session_id          BIGINT  NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     bucket_hour           TIMESTAMP NOT NULL,
     -- BIGINT: an hour bucket can sum past int4 on heavy workspaces, and the
     -- owner-grain JOIN+SUM across many workspaces certainly can.
@@ -492,9 +400,8 @@ CREATE TABLE IF NOT EXISTS workspace_token_hourly (
     cache_creation_tokens BIGINT  NOT NULL DEFAULT 0,
     cache_read_tokens     BIGINT  NOT NULL DEFAULT 0,
     interaction_count     INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (workspace_id, bucket_hour)
+    PRIMARY KEY (session_id, bucket_hour)
 );
-CREATE INDEX IF NOT EXISTS idx_workspace_token_hourly_time ON workspace_token_hourly (bucket_hour);
 
 -- ============================================================
 -- Hourly token history at SUBSCRIPTION-PLATFORM (env_providers) grain,
@@ -549,7 +456,7 @@ CREATE TABLE IF NOT EXISTS provider_rate_limit_events (
     provider_id     BIGINT NOT NULL REFERENCES env_providers(id) ON DELETE CASCADE,
     -- The workspace whose turn hit the limit. SET NULL so deleting a
     -- workspace keeps the platform-level history intact.
-    workspace_id    BIGINT REFERENCES workspaces(id) ON DELETE SET NULL,
+    session_id    BIGINT REFERENCES sessions (id) ON DELETE SET NULL,
     owner_type      TEXT    NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
     owner_id        BIGINT  NOT NULL DEFAULT 0,
     triggered_at    TIMESTAMP NOT NULL,
@@ -571,20 +478,17 @@ CREATE INDEX IF NOT EXISTS idx_provider_rate_limit_events_open ON provider_rate_
 -- changes (manual edits, git pull, sibling-process commits) and inject
 -- a system note into the conversation. One row per (workspace, session).
 -- ============================================================
-CREATE TABLE IF NOT EXISTS session_state (
-    id            BIGSERIAL PRIMARY KEY,
-    workspace_id  BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-    session_id    TEXT NOT NULL,
-    repo_states   TEXT NOT NULL DEFAULT '{}',  -- JSON: {worktree_path: {commit_sha, dirty_hash, dirty_files}}
-    last_user_msg TEXT NOT NULL DEFAULT '',    -- summary for resume banner
-    -- See schema.sql session_state.last_context_tokens for meaning.
-    last_context_tokens INTEGER NOT NULL DEFAULT 0,
-    snapshot_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(workspace_id, session_id)
+CREATE TABLE IF NOT EXISTS session_agent_state (
+    id                   BIGSERIAL PRIMARY KEY,
+    session_id           BIGINT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    agent_session_id     TEXT NOT NULL,
+    repo_states          TEXT NOT NULL DEFAULT '{}',
+    last_user_msg        TEXT NOT NULL DEFAULT '',
+    last_context_tokens  INTEGER NOT NULL DEFAULT 0,
+    snapshot_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(session_id, agent_session_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_session_state_ws
-    ON session_state(workspace_id);
 
 -- ============================================================
 -- Agents table (file-based agent metadata)
@@ -624,9 +528,9 @@ CREATE TABLE IF NOT EXISTS community_agents (
 -- ============================================================
 -- Workspace tasks table (agent task tracking)
 -- ============================================================
-CREATE TABLE IF NOT EXISTS workspace_tasks (
+CREATE TABLE IF NOT EXISTS session_agent_tasks (
     id             BIGSERIAL PRIMARY KEY,
-    workspace_id   BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id   BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     agent_task_id  TEXT    NOT NULL,
     subject        TEXT    NOT NULL,
     description    TEXT    NOT NULL DEFAULT '',
@@ -641,11 +545,9 @@ CREATE TABLE IF NOT EXISTS workspace_tasks (
     completed_at   TIMESTAMP,
     created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(workspace_id, agent_task_id)
+    UNIQUE(session_id, agent_task_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_workspace_tasks_ws_batch
-    ON workspace_tasks(workspace_id, batch_id);
 
 -- ============================================================
 -- Pinned chat messages (workspace-scoped; owner inherited via workspace)
@@ -654,18 +556,16 @@ CREATE INDEX IF NOT EXISTS idx_workspace_tasks_ws_batch
 -- (DOM id = msg-<message_id>); preview is captured at pin time so the panel
 -- can render even when the message is not currently loaded (pagination).
 -- ============================================================
-CREATE TABLE IF NOT EXISTS pinned_messages (
+CREATE TABLE IF NOT EXISTS session_pinned_messages (
     id           BIGSERIAL PRIMARY KEY,
-    workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     message_id   TEXT    NOT NULL,
     role         TEXT    NOT NULL DEFAULT '',
     preview      TEXT    NOT NULL DEFAULT '',
     created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(workspace_id, message_id)
+    UNIQUE(session_id, message_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_pinned_messages_ws
-    ON pinned_messages(workspace_id, created_at);
 
 -- ============================================================
 -- Quick actions table (global, shared across all workspaces)
@@ -689,9 +589,9 @@ CREATE INDEX IF NOT EXISTS idx_quick_actions_position ON quick_actions(position)
 -- ============================================================
 -- Workspace queue (persistent message queue for agent conversations)
 -- ============================================================
-CREATE TABLE IF NOT EXISTS workspace_queue (
+CREATE TABLE IF NOT EXISTS session_queue (
     id           BIGSERIAL PRIMARY KEY,
-    workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     content      TEXT NOT NULL,
     position     REAL NOT NULL DEFAULT 0,
     source       TEXT NOT NULL DEFAULT 'user',
@@ -699,15 +599,13 @@ CREATE TABLE IF NOT EXISTS workspace_queue (
     created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS idx_workspace_queue_ws_pos
-    ON workspace_queue(workspace_id, position);
 
 -- ============================================================
 -- Workspace schedules (cron and one-time scheduled tasks)
 -- ============================================================
-CREATE TABLE IF NOT EXISTS workspace_schedules (
+CREATE TABLE IF NOT EXISTS session_schedules (
     id            BIGSERIAL PRIMARY KEY,
-    workspace_id  BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id  BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     name          TEXT NOT NULL DEFAULT '',
     default_message TEXT NOT NULL DEFAULT '',
     schedule_type TEXT NOT NULL CHECK (schedule_type IN ('cron', 'once')),
@@ -717,27 +615,23 @@ CREATE TABLE IF NOT EXISTS workspace_schedules (
     fired_at      TIMESTAMP,
     last_run_at   TIMESTAMP,
     action_kind   TEXT NOT NULL DEFAULT 'agent_message',
+    triggered_by    BIGINT DEFAULT NULL,
     created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS idx_workspace_schedules_ws
-    ON workspace_schedules(workspace_id);
 
 -- ============================================================
 -- Schedule runs table (execution log for schedules)
 -- ============================================================
-CREATE TABLE IF NOT EXISTS schedule_runs (
+CREATE TABLE IF NOT EXISTS session_schedule_runs (
     id           BIGSERIAL PRIMARY KEY,
-    schedule_id  BIGINT NOT NULL REFERENCES workspace_schedules(id) ON DELETE CASCADE,
-    workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    schedule_id  BIGINT NOT NULL REFERENCES session_schedules(id) ON DELETE CASCADE,
+    session_id BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     status       TEXT NOT NULL CHECK (status IN ('triggered', 'skipped', 'failed')),
+    actor_user_id   BIGINT DEFAULT NULL,
     message      TEXT NOT NULL DEFAULT '',
     created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS idx_schedule_runs_schedule_time
-    ON schedule_runs(schedule_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_schedule_runs_workspace
-    ON schedule_runs(workspace_id, created_at DESC);
 
 -- ============================================================
 -- Env Presets table (environment variable configuration groups)
@@ -808,7 +702,7 @@ CREATE INDEX IF NOT EXISTS idx_capability_backends_module ON capability_backends
 -- ============================================================
 CREATE TABLE IF NOT EXISTS harness_checks (
     id            BIGSERIAL PRIMARY KEY,
-    workspace_id  BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id  BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     run_id        BIGINT,  -- legacy column; harness_runs table dropped, no FK
     spec_id       BIGINT NOT NULL REFERENCES harness_specs(id) ON DELETE CASCADE,
     phase_name    TEXT NOT NULL DEFAULT '',
@@ -820,8 +714,6 @@ CREATE TABLE IF NOT EXISTS harness_checks (
     created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_harness_checks_workspace ON harness_checks(workspace_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_harness_checks_run ON harness_checks(run_id);
 
 -- ============================================================
 -- Users table (auth)
@@ -946,7 +838,7 @@ CREATE INDEX IF NOT EXISTS idx_mfa_trust_user ON mfa_trusted_devices(user_id);
 -- ============================================================
 CREATE TABLE IF NOT EXISTS blackboard_entries (
     id              BIGSERIAL PRIMARY KEY,
-    workspace_id    BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id    BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     producer_agent  TEXT NOT NULL,
     entry_type      TEXT NOT NULL,
     entry_key       TEXT NOT NULL,
@@ -957,8 +849,6 @@ CREATE TABLE IF NOT EXISTS blackboard_entries (
     created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_blackboard_workspace ON blackboard_entries(workspace_id);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_blackboard_ws_key ON blackboard_entries(workspace_id, entry_key);
 
 -- NOTE: project_learnings was unified into `memories` (#256); the physical table
 -- is dropped by migrate.go dropProjectLearningsTable on existing DBs and is never
@@ -974,7 +864,7 @@ CREATE TABLE IF NOT EXISTS memories (
     owner_type   TEXT   NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
     owner_id     BIGINT NOT NULL DEFAULT 0,
     project_id   BIGINT REFERENCES projects(id) ON DELETE CASCADE,
-    workspace_id BIGINT REFERENCES workspaces(id) ON DELETE SET NULL,
+    session_id BIGINT REFERENCES sessions (id) ON DELETE SET NULL,
     mem_type     TEXT   NOT NULL DEFAULT 'note' CHECK (mem_type IN ('pattern','gotcha','decision','error_fix','note','reference')),
     title        TEXT   NOT NULL,
     content      TEXT   NOT NULL DEFAULT '',
@@ -996,7 +886,6 @@ CREATE TABLE IF NOT EXISTS memories (
 );
 CREATE INDEX IF NOT EXISTS idx_memories_owner ON memories(owner_type, owner_id);
 CREATE INDEX IF NOT EXISTS idx_memories_project ON memories(project_id);
-CREATE INDEX IF NOT EXISTS idx_memories_workspace ON memories(workspace_id);
 
 CREATE TABLE IF NOT EXISTS memory_versions (
     id          BIGSERIAL PRIMARY KEY,
@@ -1042,41 +931,6 @@ CREATE TABLE IF NOT EXISTS memory_events (
 CREATE INDEX IF NOT EXISTS idx_memory_events_owner ON memory_events(owner_type, owner_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_memory_events_type ON memory_events(owner_type, owner_id, event_type, created_at DESC);
 
--- ============================================================
--- Deferred foreign keys (forward references resolved after all tables exist)
--- ============================================================
-DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
-                   WHERE con.conname = 'fk_workspaces_current_session_user_id'
-                     AND n.nspname = ANY(current_schemas(false))) THEN
-        ALTER TABLE workspaces ADD CONSTRAINT fk_workspaces_current_session_user_id FOREIGN KEY (current_session_user_id) REFERENCES users(id) ON DELETE SET NULL;
-    END IF;
-    -- created_by may not exist yet on freshly-upgraded prod DBs (it's added by
-    -- migrate.go's addColumnIfNotExists, which runs AFTER schema execution).
-    -- Guard the ALTER on column existence so first-deploy schema runs cleanly;
-    -- migrate.go also adds the constraint redundantly to close the window.
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
-                   WHERE con.conname = 'fk_workspaces_created_by'
-                     AND n.nspname = ANY(current_schemas(false)))
-       AND EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'workspaces' AND column_name = 'created_by') THEN
-        ALTER TABLE workspaces ADD CONSTRAINT fk_workspaces_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
-    END IF;
-    -- issues.created_by records the issue's creator, used as a fallback when
-    -- deriving a workspace's creator (工作空间创建人确定顺序). Same column-existence
-    -- guard as workspaces above; migrate.go adds the constraint redundantly.
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
-                   WHERE con.conname = 'fk_issues_created_by'
-                     AND n.nspname = ANY(current_schemas(false)))
-       AND EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'issues' AND column_name = 'created_by') THEN
-        ALTER TABLE issues ADD CONSTRAINT fk_issues_created_by FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
-    END IF;
-    -- NOTE: harness_run_id columns on agent_messages / workspace_costs /
-    -- workspace_tasks (and blackboard_entries) are retained as plain BIGINT with
-    -- NO foreign key — the harness_runs table was dropped. Likewise the legacy
-    -- issues.default_template_id FK was removed when project_templates was dropped.
-END $$;
 
 -- ============================================================
 -- Organizations (multi-tenant)
@@ -1172,13 +1026,11 @@ CREATE INDEX IF NOT EXISTS idx_iar_pending_expires
 
 CREATE TABLE IF NOT EXISTS mcp_session_tokens (
     id           BIGSERIAL PRIMARY KEY,
-    workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     token_hash   TEXT   NOT NULL UNIQUE,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     expires_at   TIMESTAMPTZ NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_mcp_session_workspace
-    ON mcp_session_tokens(workspace_id);
 
 -- ============================================================
 -- Project ↔ Repository association (many-to-many).
@@ -1195,10 +1047,10 @@ CREATE INDEX IF NOT EXISTS idx_project_repositories_repo ON project_repositories
 -- ----- Agent permission prompts (chat-inline tool authorization) -----
 CREATE TABLE IF NOT EXISTS agent_permission_requests (
     id              BIGSERIAL PRIMARY KEY,
-    workspace_id    BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id    BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
     owner_id        BIGINT NOT NULL DEFAULT 0,
-    session_id      TEXT NOT NULL,
+    agent_session_id      TEXT NOT NULL,
     tool_name       TEXT NOT NULL,
     tool_input      TEXT NOT NULL,
     status          TEXT NOT NULL CHECK (status IN ('pending','allowed','denied','timeout','cancelled')),
@@ -1210,33 +1062,28 @@ CREATE TABLE IF NOT EXISTS agent_permission_requests (
     decided_at      TIMESTAMP,
     expires_at      TIMESTAMP NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_apr_workspace_status ON agent_permission_requests(workspace_id, status);
 CREATE INDEX IF NOT EXISTS idx_apr_owner ON agent_permission_requests(owner_type, owner_id);
 CREATE INDEX IF NOT EXISTS idx_apr_expires ON agent_permission_requests(expires_at) WHERE status='pending';
 
 CREATE TABLE IF NOT EXISTS agent_permission_allowlist (
     id              BIGSERIAL PRIMARY KEY,
-    workspace_id    BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id    BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     tool_name       TEXT NOT NULL,
     matcher_kind    TEXT NOT NULL CHECK (matcher_kind IN ('any','exact','prefix','glob','domain')),
     matcher_value   TEXT NOT NULL DEFAULT '',
     created_by      BIGINT REFERENCES users(id) ON DELETE SET NULL,
     created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uq_apa_ws_tool_kind_value
-    ON agent_permission_allowlist(workspace_id, tool_name, matcher_kind, matcher_value);
-CREATE INDEX IF NOT EXISTS idx_apa_workspace_tool ON agent_permission_allowlist(workspace_id, tool_name);
 
 -- Per-user workspace pins (overview page). Keyed by (user, workspace);
 -- pinned_at drives the pinned-section ordering (most-recent first). Not an
 -- ownable top-level resource -- scoped directly to the acting user.
-CREATE TABLE IF NOT EXISTS workspace_pins (
+CREATE TABLE IF NOT EXISTS session_pins (
     id              BIGSERIAL PRIMARY KEY,
     user_id         BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    workspace_id    BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id    BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     pinned_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uq_workspace_pins_user_ws ON workspace_pins(user_id, workspace_id);
 
 -- Agent ask-user requests (niuniu_ask_user_question MCP tool). Parallels
 -- agent_permission_requests: the MCP tool blocks until a row in this table
@@ -1244,10 +1091,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_workspace_pins_user_ws ON workspace_pins(us
 -- input; answers_json holds the user's selections per question.
 CREATE TABLE IF NOT EXISTS agent_ask_user_requests (
     id              BIGSERIAL PRIMARY KEY,
-    workspace_id    BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id    BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
     owner_id        BIGINT NOT NULL DEFAULT 0,
-    session_id      TEXT NOT NULL,
+    agent_session_id      TEXT NOT NULL,
     questions_json  TEXT NOT NULL,
     -- kind classifies the request (ordinary agent questions use the default).
     -- Retrofitted onto existing DBs by addColumnIfNotExists.
@@ -1261,39 +1108,17 @@ CREATE TABLE IF NOT EXISTS agent_ask_user_requests (
     decided_at      TIMESTAMP,
     expires_at      TIMESTAMP NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_aaur_workspace_status ON agent_ask_user_requests(workspace_id, status);
 CREATE INDEX IF NOT EXISTS idx_aaur_owner ON agent_ask_user_requests(owner_type, owner_id);
 CREATE INDEX IF NOT EXISTS idx_aaur_expires ON agent_ask_user_requests(expires_at) WHERE status='pending';
 
 -- ============================================================
 -- Labels (project-level shared dictionary) — added 2026-05-01
 -- ============================================================
-CREATE TABLE IF NOT EXISTS labels (
-    id           BIGSERIAL PRIMARY KEY,
-    project_id   BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    name         TEXT NOT NULL,
-    color        TEXT NOT NULL,
-    description  TEXT NOT NULL DEFAULT '',
-    created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    created_by   BIGINT NOT NULL REFERENCES users(id),
-    UNIQUE(project_id, name)
-);
-CREATE INDEX IF NOT EXISTS idx_labels_project ON labels(project_id);
 
-CREATE TABLE IF NOT EXISTS issue_labels (
-    issue_id  BIGINT NOT NULL REFERENCES issues(id)  ON DELETE CASCADE,
-    label_id  BIGINT NOT NULL REFERENCES labels(id)  ON DELETE CASCADE,
-    PRIMARY KEY (issue_id, label_id)
-);
-CREATE INDEX IF NOT EXISTS idx_issue_labels_label ON issue_labels(label_id);
 
-CREATE TABLE IF NOT EXISTS issue_assignees (
-    issue_id    BIGINT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-    user_id     BIGINT NOT NULL REFERENCES users(id)  ON DELETE CASCADE,
-    assigned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (issue_id, user_id)
-);
-CREATE INDEX IF NOT EXISTS idx_issue_assignees_user ON issue_assignees(user_id);
+
+
+
 
 -- External provider credentials (per-user, AES-GCM encrypted)
 -- ============================================================
@@ -1367,65 +1192,26 @@ CREATE TABLE IF NOT EXISTS project_external_sources (
 -- Email source IMAP poll cursor (one row per binding + mailbox).
 -- Spec: docs/superpowers/specs/2026-11-06-intake-ci-email-webhook-design.md §9
 -- ============================================================
-CREATE TABLE IF NOT EXISTS email_source_poll_state (
-    id            BIGSERIAL PRIMARY KEY,
-    project_id    BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    binding_id    BIGINT NOT NULL REFERENCES project_external_sources(id) ON DELETE CASCADE,
-    mailbox       TEXT NOT NULL DEFAULT 'INBOX',
-    uid_validity  BIGINT NOT NULL DEFAULT 0,
-    last_uid      BIGINT NOT NULL DEFAULT 0,
-    backoff_until TIMESTAMPTZ,
-    last_error    TEXT NOT NULL DEFAULT '',
-    updated_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(binding_id, mailbox)
-);
+
 
 -- ============================================================
 -- External user identity mapping (cross-provider user normalization)
 -- See docs/superpowers/plans/2026-05-15-l4-mcp-intent-tools.md
 -- ============================================================
-CREATE TABLE IF NOT EXISTS external_user_identities (
-    id            BIGSERIAL PRIMARY KEY,
-    user_id       BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    provider      TEXT NOT NULL,
-    external_user TEXT NOT NULL,
-    display_name  TEXT NOT NULL DEFAULT '',
-    avatar_url    TEXT NOT NULL DEFAULT '',
-    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(user_id, provider, external_user)
-);
-CREATE INDEX IF NOT EXISTS idx_external_user_identities_provider_user
-    ON external_user_identities(provider, external_user);
+
 
 -- ============================================================
 -- External write permissions (per-user, per-provider toggle)
 -- Default: disabled. Each provider must be explicitly enabled.
 -- ============================================================
-CREATE TABLE IF NOT EXISTS external_write_prefs (
-    id          BIGSERIAL PRIMARY KEY,
-    user_id     BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    provider    TEXT NOT NULL,
-    enabled     INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0,1)),
-    created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(user_id, provider)
-);
+
 
 -- ============================================================
 -- Orchestration cost guardrails (spec 2026-06-06 section 16, phase 6)
 -- Overflow queue for start_workspace when an owner is at its concurrent
 -- active-workspace cap. Secondary indexes live in migrate.go per repo convention.
 -- ============================================================
-CREATE TABLE IF NOT EXISTS workspace_start_queue (
-    id          BIGSERIAL PRIMARY KEY,
-    owner_type  TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
-    owner_id    BIGINT NOT NULL DEFAULT 0,
-    issue_id    BIGINT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-    status      TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','started','canceled')),
-    enqueued_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    started_at  TIMESTAMP DEFAULT NULL
-);
+
 
 -- ============================================================
 -- Server-wide K/V settings (admin-only writes)
@@ -1483,9 +1269,9 @@ CREATE INDEX IF NOT EXISTS idx_scenes_owner ON scenes(owner_type, owner_id);
 CREATE INDEX IF NOT EXISTS idx_scenes_source ON scenes(source);
 
 -- workspace_scene_layers: ordered scene layers per workspace (incl. implicit base layer)
-CREATE TABLE IF NOT EXISTS workspace_scene_layers (
+CREATE TABLE IF NOT EXISTS session_scene_layers (
     id              BIGSERIAL PRIMARY KEY,
-    workspace_id    BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id    BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     scene_id        BIGINT REFERENCES scenes(id) ON DELETE RESTRICT,
     position        INTEGER NOT NULL,
     is_base         INTEGER NOT NULL DEFAULT 0,
@@ -1494,13 +1280,10 @@ CREATE TABLE IF NOT EXISTS workspace_scene_layers (
     updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CHECK ((is_base = 1 AND scene_id IS NULL) OR (is_base = 0 AND scene_id IS NOT NULL))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS idx_ws_scene_layers_pos ON workspace_scene_layers(workspace_id, position);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_ws_scene_layers_base ON workspace_scene_layers(workspace_id) WHERE is_base = 1;
-CREATE INDEX IF NOT EXISTS idx_ws_scene_layers_scene ON workspace_scene_layers(scene_id);
 
 -- workspace_scene_projection: cached merged definition per workspace
-CREATE TABLE IF NOT EXISTS workspace_scene_projection (
-    workspace_id         BIGINT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS session_scene_projection (
+    session_id         BIGINT PRIMARY KEY REFERENCES sessions (id) ON DELETE CASCADE,
     digest               TEXT NOT NULL DEFAULT '',
     -- TEXT (not JSONB) for cross-dialect text-arg compatibility; see scenes.tags.
     projected_definition TEXT NOT NULL DEFAULT '{}',
@@ -1515,13 +1298,12 @@ CREATE TABLE IF NOT EXISTS workspace_scene_projection (
 -- scene_asset_imports: tracks niuniu assets imported per scene per workspace
 CREATE TABLE IF NOT EXISTS scene_asset_imports (
     id           BIGSERIAL PRIMARY KEY,
-    workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     scene_id     BIGINT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
     asset_kind   TEXT NOT NULL CHECK (asset_kind IN ('env_preset','project_template','quick_action','harness_spec','agent')),
     asset_id     BIGINT NOT NULL,
     imported_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS idx_scene_asset_imports_ws ON scene_asset_imports(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_scene_asset_imports_scene ON scene_asset_imports(scene_id);
 CREATE INDEX IF NOT EXISTS idx_scene_asset_imports_asset ON scene_asset_imports(asset_kind, asset_id);
 
@@ -1814,7 +1596,7 @@ CREATE TABLE IF NOT EXISTS saved_queries (
     owner_type   TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
     owner_id     BIGINT NOT NULL DEFAULT 0,
     source_id    BIGINT REFERENCES data_sources(id) ON DELETE CASCADE,
-    workspace_id BIGINT REFERENCES workspaces(id) ON DELETE SET NULL,
+    session_id BIGINT REFERENCES sessions (id) ON DELETE SET NULL,
     name         TEXT NOT NULL,
     operation    TEXT NOT NULL DEFAULT '{}',
     chart_spec   TEXT NOT NULL DEFAULT '{}',
@@ -1905,16 +1687,14 @@ CREATE INDEX IF NOT EXISTS idx_kb_bindings_target ON kb_bindings(target_type, ta
 -- workspace file tree) and replaces project-level implicit inheritance for
 -- workspace agent visibility. Owner is inherited via workspaces /
 -- knowledge_bases -> no owner columns.
-CREATE TABLE IF NOT EXISTS workspace_kbs (
+CREATE TABLE IF NOT EXISTS session_kbs (
     id           BIGSERIAL PRIMARY KEY,
-    workspace_id BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     kb_id        BIGINT NOT NULL REFERENCES knowledge_bases(id) ON DELETE CASCADE,
     dataset_path TEXT NOT NULL DEFAULT '',
     created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(workspace_id, kb_id)
+    UNIQUE(session_id, kb_id)
 );
-CREATE INDEX IF NOT EXISTS idx_workspace_kbs_workspace ON workspace_kbs(workspace_id);
-CREATE INDEX IF NOT EXISTS idx_workspace_kbs_kb ON workspace_kbs(kb_id);
 
 -- ============================================================
 -- IM Bot remote channels (Epic #555). im_bot_channels is owner-level: a bot is
@@ -2083,7 +1863,7 @@ CREATE TABLE IF NOT EXISTS function_call_audit (
     provider_id       BIGINT NOT NULL,
     function_name     TEXT NOT NULL DEFAULT '',
     provider_name     TEXT NOT NULL DEFAULT '',
-    workspace_id      BIGINT NOT NULL DEFAULT 0,
+    session_id      BIGINT NOT NULL DEFAULT 0,
     caller            TEXT NOT NULL DEFAULT '',
     status            TEXT NOT NULL,
     error_code        TEXT NOT NULL DEFAULT '',
@@ -2127,7 +1907,7 @@ CREATE TABLE IF NOT EXISTS function_idempotency (
 CREATE TABLE IF NOT EXISTS credential_usage_grants (
     id            BIGSERIAL PRIMARY KEY,
     credential_id BIGINT NOT NULL REFERENCES external_provider_credentials(id) ON DELETE CASCADE,
-    scope_type    TEXT NOT NULL CHECK (scope_type IN ('project','workspace')),
+    scope_type    TEXT NOT NULL CHECK (scope_type IN ('project','session')),
     scope_id      BIGINT NOT NULL,
     granted_by    BIGINT NOT NULL DEFAULT 0,
     created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -2144,9 +1924,9 @@ CREATE INDEX IF NOT EXISTS idx_credential_usage_grants_scope ON credential_usage
 -- bcrypt hash. expires_at is mandatory (a share must always expire);
 -- revoked_at marks an early manual revoke.
 -- ============================================================
-CREATE TABLE IF NOT EXISTS workspace_shares (
+CREATE TABLE IF NOT EXISTS session_shares (
     id             BIGSERIAL PRIMARY KEY,
-    workspace_id   BIGINT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    session_id   BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     token_hash     TEXT NOT NULL UNIQUE,
     password_hash  TEXT NOT NULL,
     expires_at     TIMESTAMP NOT NULL,
@@ -2159,7 +1939,6 @@ CREATE TABLE IF NOT EXISTS workspace_shares (
     allow_chat     INTEGER NOT NULL DEFAULT 0,
     created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS idx_workspace_shares_workspace ON workspace_shares(workspace_id);
 
 -- ============================================================
 -- Task intake (任务来源) + auto-completion (自动完成).
@@ -2171,127 +1950,40 @@ CREATE INDEX IF NOT EXISTS idx_workspace_shares_workspace ON workspace_shares(wo
 -- Per project + source intake configuration. mode is off | observe | auto;
 -- observe records dry-run decisions without creating issues. UNIQUE makes the
 -- settings row addressable by (project_id, source_kind) for upserts.
-CREATE TABLE IF NOT EXISTS intake_settings (
-    id              BIGSERIAL PRIMARY KEY,
-    project_id      BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    source_kind     TEXT NOT NULL,
-    enabled         INTEGER NOT NULL DEFAULT 1,
-    mode            TEXT NOT NULL DEFAULT 'observe',
-    daily_cap       INTEGER NOT NULL DEFAULT 4,
-    allow_list_json TEXT NOT NULL DEFAULT '[]',
-    bot_list_json   TEXT NOT NULL DEFAULT '[]',
-    updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(project_id, source_kind)
-);
+
 
 -- Project-level intake pause. A missing row means not paused. While paused the
 -- pipeline forces every source to mode off: explicit requests keep working
 -- (mode off still runs them) but inferred/observe work stops immediately and
 -- resuming needs no re-calibration.
-CREATE TABLE IF NOT EXISTS intake_project_state (
-    project_id BIGINT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
-    paused     INTEGER NOT NULL DEFAULT 0,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+
 
 -- Ordered intake rules evaluated per source; higher priority wins.
-CREATE TABLE IF NOT EXISTS intake_rules (
-    id              BIGSERIAL PRIMARY KEY,
-    project_id      BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    source_kind     TEXT NOT NULL,
-    name            TEXT NOT NULL,
-    instruction     TEXT NOT NULL,
-    conditions_json TEXT NOT NULL DEFAULT '{}',
-    priority        INTEGER NOT NULL DEFAULT 0,
-    enabled         INTEGER NOT NULL DEFAULT 1,
-    created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+
 
 -- Append-only snapshot of settings+rules per change, so an intake decision can
 -- be traced to the exact policy it was made under.
-CREATE TABLE IF NOT EXISTS intake_policy_versions (
-    id            BIGSERIAL PRIMARY KEY,
-    project_id    BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    source_kind   TEXT NOT NULL,
-    version       INTEGER NOT NULL,
-    snapshot_json TEXT NOT NULL DEFAULT '{}',
-    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(project_id, source_kind, version)
-);
+
 
 -- Inbound event log. The natural key (source_kind, source_ref, event_ext_id)
 -- makes redelivery idempotent: a repeated event inserts no new row.
-CREATE TABLE IF NOT EXISTS intake_events (
-    id            BIGSERIAL PRIMARY KEY,
-    project_id    BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    source_kind   TEXT NOT NULL,
-    source_ref    TEXT NOT NULL,
-    event_ext_id  TEXT NOT NULL,
-    event_kind    TEXT NOT NULL,
-    actor_ext_id  TEXT NOT NULL DEFAULT '',
-    actor_name    TEXT NOT NULL DEFAULT '',
-    thread_ext_id TEXT NOT NULL DEFAULT '',
-    payload_json  TEXT NOT NULL DEFAULT '{}',
-    received_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(source_kind, source_ref, event_ext_id)
-);
-CREATE INDEX IF NOT EXISTS idx_intake_events_project ON intake_events(project_id, received_at);
+
 
 -- Decision taken for an event. executed=0 is a dry-run record (observe mode);
 -- strength is explicit | inferred | denied, decision is accept | resume |
 -- ignore | unavailable (plain TEXT so new values need no migration).
-CREATE TABLE IF NOT EXISTS intake_decisions (
-    id                    BIGSERIAL PRIMARY KEY,
-    event_id              BIGINT NOT NULL REFERENCES intake_events(id) ON DELETE CASCADE,
-    project_id            BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    mode_at_decision      TEXT NOT NULL,
-    strength              TEXT NOT NULL,
-    decision              TEXT NOT NULL,
-    executed              INTEGER NOT NULL DEFAULT 0,
-    reason_code           TEXT NOT NULL DEFAULT '',
-    reason_text           TEXT NOT NULL DEFAULT '',
-    matched_rule_ids_json TEXT NOT NULL DEFAULT '[]',
-    policy_version        INTEGER NOT NULL DEFAULT 0,
-    issue_id              BIGINT,
-    workspace_id          BIGINT,
-    -- Conversation the decision came from, so a later automatic execution can
-    -- consume that conversation's pending suggestions exactly once.
-    conversation_ext_id TEXT NOT NULL DEFAULT '',
-    consumed_at     TIMESTAMP DEFAULT NULL,
-    would_do_json         TEXT NOT NULL DEFAULT '{}',
-    created_at            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX IF NOT EXISTS idx_intake_decisions_pending ON intake_decisions(project_id, executed, decision);
+
 
 -- Daily inferred-intake reservations: one row per (project, source, local day).
 -- Reservation is a single atomic INSERT ... ON CONFLICT DO UPDATE ... WHERE
 -- used < cap, so concurrent inferred events cannot all pass a check-then-act
 -- window and overshoot daily_cap.
-CREATE TABLE IF NOT EXISTS intake_daily_usage (
-    id          BIGSERIAL PRIMARY KEY,
-    project_id  BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    source_kind TEXT NOT NULL,
-    day         TEXT NOT NULL,
-    used        INTEGER NOT NULL DEFAULT 0,
-    UNIQUE(project_id, source_kind, day)
-);
+
 
 -- GitHub Source polling cursors (Epic #755 / design §6.10). One row per
 -- (project, repo, event stream): the since/ETag cursor plus failure backoff.
 -- Timestamps are RFC3339 text for SQLite/PostgreSQL parity.
-CREATE TABLE IF NOT EXISTS github_source_poll_state (
-    id             BIGSERIAL PRIMARY KEY,
-    project_id     BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    repo           TEXT NOT NULL,
-    stream         TEXT NOT NULL,
-    since_ts       TEXT,
-    etag           TEXT NOT NULL DEFAULT '',
-    failure_count  INTEGER NOT NULL DEFAULT 0,
-    backoff_until  TEXT,
-    last_polled_at TEXT,
-    last_error     TEXT NOT NULL DEFAULT '',
-    UNIQUE(project_id, repo, stream)
-);
+
 
 -- GitHub thread bindings (Epic #755 / design §6.10). One row per
 -- (project, repo, PR/issue number): the upstream thread -> task mapping, so a
@@ -2299,113 +1991,25 @@ CREATE TABLE IF NOT EXISTS github_source_poll_state (
 -- state='ended' after the PR closes/merges; the thread stops being a work
 -- target and further events are ignored. last_event_* is the per-thread read
 -- position (the repo-wide poll cursor lives in github_source_poll_state).
-CREATE TABLE IF NOT EXISTS github_thread_bindings (
-    id            BIGSERIAL PRIMARY KEY,
-    project_id    BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    repo          TEXT NOT NULL,
-    thread_ext_id TEXT NOT NULL,
-    issue_id      BIGINT NOT NULL DEFAULT 0,
-    workspace_id  BIGINT NOT NULL DEFAULT 0,
-    state         TEXT NOT NULL DEFAULT 'open',
-    ended_reason  TEXT NOT NULL DEFAULT '',
-    last_event_id TEXT NOT NULL DEFAULT '',
-    last_event_at TEXT,
-    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(project_id, repo, thread_ext_id)
-);
+
 
 -- Outbound result delivery: one row per (workspace, finished turn). The UNIQUE
 -- key makes a duplicated bus event or a retry a no-op instead of a second
 -- comment. status: pending | sent | failed | blocked (blocked = a guard refused
 -- the write; nothing was sent). error carries the guard reason or API error.
-CREATE TABLE IF NOT EXISTS github_reply_deliveries (
-    id            BIGSERIAL PRIMARY KEY,
-    project_id    BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    repo          TEXT NOT NULL,
-    thread_ext_id TEXT NOT NULL,
-    issue_id      BIGINT NOT NULL DEFAULT 0,
-    workspace_id  BIGINT NOT NULL DEFAULT 0,
-    event_key     TEXT NOT NULL,
-    status        TEXT NOT NULL DEFAULT 'pending',
-    comment_id    BIGINT NOT NULL DEFAULT 0,
-    comment_url   TEXT NOT NULL DEFAULT '',
-    error         TEXT NOT NULL DEFAULT '',
-    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(workspace_id, event_key)
-);
-CREATE INDEX IF NOT EXISTS idx_github_reply_deliveries_issue ON github_reply_deliveries(issue_id, created_at);
+
 
 -- Task Brief: append-only 1:N versions per issue; current version = MAX(version).
 -- Provenance links back to the intake decision that created the brief.
-CREATE TABLE IF NOT EXISTS task_briefs (
-    id                 BIGSERIAL PRIMARY KEY,
-    issue_id           BIGINT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-    version            INTEGER NOT NULL,
-    goal               TEXT NOT NULL DEFAULT '',
-    acceptance_json    TEXT NOT NULL DEFAULT '[]',
-    scope_in_json      TEXT NOT NULL DEFAULT '[]',
-    scope_out_json     TEXT NOT NULL DEFAULT '[]',
-    delivery_json      TEXT NOT NULL DEFAULT '{}',
-    provenance_json    TEXT NOT NULL DEFAULT '{}',
-    intake_decision_id BIGINT,
-    policy_version     INTEGER NOT NULL DEFAULT 0,
-    created_by         BIGINT,
-    created_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(issue_id, version)
-);
-CREATE INDEX IF NOT EXISTS idx_task_briefs_issue ON task_briefs(issue_id, version);
+
 
 -- Project-level auto-completion defaults (one row per project).
-CREATE TABLE IF NOT EXISTS completion_settings (
-    project_id       BIGINT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
-    autohost_enabled INTEGER NOT NULL DEFAULT 1,
-    max_rounds       INTEGER NOT NULL DEFAULT 20,
-    token_budget     INTEGER NOT NULL DEFAULT 0,
-    stop_on_decision INTEGER NOT NULL DEFAULT 1,
-    require_review   INTEGER NOT NULL DEFAULT 0,
-    updated_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+
 
 -- Named auto-completion profiles; an issue may point at one via
 -- issues.completion_profile_id and otherwise inherits the project default.
-CREATE TABLE IF NOT EXISTS completion_profiles (
-    id               BIGSERIAL PRIMARY KEY,
-    project_id       BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    name             TEXT NOT NULL,
-    autohost_enabled INTEGER NOT NULL DEFAULT 1,
-    max_rounds       INTEGER NOT NULL DEFAULT 20,
-    token_budget     INTEGER NOT NULL DEFAULT 0,
-    stop_on_decision INTEGER NOT NULL DEFAULT 1,
-    require_review   INTEGER NOT NULL DEFAULT 0,
-    created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(project_id, name)
-);
 
--- Deferred FKs for columns declared before their parent table existed.
--- Guarded on column existence because on upgraded DBs these columns are added
--- by migrate.go, which runs AFTER schema execution; migrate.go adds the same
--- constraints inline for that path.
-DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
-                   WHERE con.conname = 'fk_issue_checklists_brief_id'
-                     AND n.nspname = ANY(current_schemas(false)))
-       AND EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'issue_checklists' AND column_name = 'brief_id') THEN
-        ALTER TABLE issue_checklists ADD CONSTRAINT fk_issue_checklists_brief_id
-            FOREIGN KEY (brief_id) REFERENCES task_briefs(id) ON DELETE SET NULL;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
-                   WHERE con.conname = 'fk_issues_completion_profile_id'
-                     AND n.nspname = ANY(current_schemas(false)))
-       AND EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'issues' AND column_name = 'completion_profile_id') THEN
-        ALTER TABLE issues ADD CONSTRAINT fk_issues_completion_profile_id
-            FOREIGN KEY (completion_profile_id) REFERENCES completion_profiles(id) ON DELETE SET NULL;
-    END IF;
-END $$;
+
 
 -- ============================================================
 -- Shared model library + usage budget
@@ -2435,7 +2039,7 @@ CREATE TABLE IF NOT EXISTS model_usage_hourly (
     owner_type            TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
     owner_id              BIGINT NOT NULL DEFAULT 0,
     project_id            BIGINT NOT NULL DEFAULT 0,
-    workspace_id          BIGINT NOT NULL DEFAULT 0,
+    session_id          BIGINT NOT NULL DEFAULT 0,
     agent_cli             TEXT NOT NULL DEFAULT '',
     model_name            TEXT NOT NULL DEFAULT '',
     provider_id           BIGINT NOT NULL DEFAULT 0,
@@ -2446,7 +2050,7 @@ CREATE TABLE IF NOT EXISTS model_usage_hourly (
     cache_read_tokens     BIGINT NOT NULL DEFAULT 0,
     interaction_count     BIGINT NOT NULL DEFAULT 0,
     estimated             INTEGER NOT NULL DEFAULT 0,
-    UNIQUE(owner_type, owner_id, project_id, workspace_id, agent_cli, model_name, provider_id, bucket_hour)
+    UNIQUE(owner_type, owner_id, project_id, session_id, agent_cli, model_name, provider_id, bucket_hour)
 );
 CREATE INDEX IF NOT EXISTS idx_model_usage_owner_time
     ON model_usage_hourly(owner_type, owner_id, bucket_hour);
@@ -2478,7 +2082,6 @@ CREATE TABLE IF NOT EXISTS bots (
     description        TEXT NOT NULL DEFAULT '',
     avatar             TEXT NOT NULL DEFAULT '',
     default_project_id BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
-    main_workspace_id  BIGINT UNIQUE REFERENCES workspaces(id) ON DELETE SET NULL,
     status             TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','archived')),
     settings           TEXT NOT NULL DEFAULT '{}',
     created_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -2497,43 +2100,18 @@ CREATE TABLE IF NOT EXISTS bot_projects (
 CREATE INDEX IF NOT EXISTS idx_bot_projects_project ON bot_projects(project_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_projects_one_default ON bot_projects(bot_id) WHERE is_default = 1;
 
-CREATE TABLE IF NOT EXISTS bot_tasks (
-    id               BIGSERIAL PRIMARY KEY,
-    bot_id           BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
-    owner_type       TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
-    owner_id         BIGINT NOT NULL DEFAULT 0,
-    project_id       BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
-    issue_id         BIGINT DEFAULT NULL REFERENCES issues(id) ON DELETE SET NULL,
-    workspace_id     BIGINT UNIQUE REFERENCES workspaces(id) ON DELETE SET NULL,
-    workspace_owned  INTEGER NOT NULL DEFAULT 0,
-    task_type        TEXT NOT NULL DEFAULT 'agent' CHECK (task_type IN ('agent','terminal')),
-    title            TEXT NOT NULL DEFAULT '',
-    status           TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','waiting_human','blocked','done','failed','cancelled','archived')),
-    source           TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user','bot','automation','im')),
-    source_ref       TEXT NOT NULL DEFAULT '',
-    created_by       BIGINT DEFAULT NULL,
-    bot_run_id       BIGINT DEFAULT NULL,
-    last_activity_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    archived_at      TIMESTAMPTZ DEFAULT NULL,
-    auto_start       INTEGER NOT NULL DEFAULT 0 CHECK (auto_start IN (0,1)),
-    parent_task_id   BIGINT DEFAULT NULL REFERENCES bot_tasks(id) ON DELETE SET NULL,
-    metadata         TEXT NOT NULL DEFAULT '{}',
-    created_at       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX IF NOT EXISTS idx_bot_tasks_bot_activity ON bot_tasks(bot_id, last_activity_at DESC);
-CREATE INDEX IF NOT EXISTS idx_bot_tasks_project_activity ON bot_tasks(project_id, last_activity_at DESC);
 
-CREATE TABLE IF NOT EXISTS bot_runs (
+
+CREATE TABLE IF NOT EXISTS session_runs (
     id                    BIGSERIAL PRIMARY KEY,
-    bot_id                BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
-    task_id               BIGINT DEFAULT NULL REFERENCES bot_tasks(id) ON DELETE SET NULL,
-    project_id            BIGINT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    bot_id                BIGINT DEFAULT NULL REFERENCES bots(id) ON DELETE SET NULL,
+    session_id            BIGINT DEFAULT NULL REFERENCES sessions(id) ON DELETE SET NULL,
+    project_id            BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
     trigger_type          TEXT NOT NULL DEFAULT 'manual' CHECK (trigger_type IN ('manual','message','bot','automation','im','webhook')),
     trigger_ref           TEXT NOT NULL DEFAULT '',
     status                TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','running','waiting_human','done','failed','cancelled')),
-    started_at            TIMESTAMPTZ DEFAULT NULL,
-    finished_at           TIMESTAMPTZ DEFAULT NULL,
+    started_at            TIMESTAMP DEFAULT NULL,
+    finished_at           TIMESTAMP DEFAULT NULL,
     input_summary         TEXT NOT NULL DEFAULT '',
     output_summary        TEXT NOT NULL DEFAULT '',
     error                 TEXT NOT NULL DEFAULT '',
@@ -2544,24 +2122,20 @@ CREATE TABLE IF NOT EXISTS bot_runs (
     cache_read_tokens     BIGINT NOT NULL DEFAULT 0,
     asset_version_digest  TEXT NOT NULL DEFAULT '',
     trace_id              TEXT NOT NULL DEFAULT '',
-    created_at            TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at            TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS idx_bot_runs_bot_created ON bot_runs(bot_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_bot_runs_task ON bot_runs(task_id);
-CREATE INDEX IF NOT EXISTS idx_bot_runs_project_created ON bot_runs(project_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_bot_runs_trace ON bot_runs(trace_id);
 
 -- Bot task message channel (task #52). Mirrors the SQLite DDL in schema.sql.
-CREATE TABLE IF NOT EXISTS bot_task_messages (
+CREATE TABLE IF NOT EXISTS session_events (
     id                BIGSERIAL PRIMARY KEY,
-    bot_id            BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    bot_id            BIGINT DEFAULT NULL REFERENCES bots(id) ON DELETE SET NULL,
     owner_type        TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
     owner_id          BIGINT NOT NULL DEFAULT 0,
-    task_id           BIGINT NOT NULL REFERENCES bot_tasks(id) ON DELETE CASCADE,
-    task_run_id       BIGINT DEFAULT NULL REFERENCES bot_runs(id) ON DELETE SET NULL,
+    session_id        BIGINT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    run_id            BIGINT DEFAULT NULL REFERENCES session_runs(id) ON DELETE SET NULL,
     kind              TEXT NOT NULL CHECK (kind IN ('instruction','progress','question','answer','result','status')),
-    sender_role       TEXT NOT NULL CHECK (sender_role IN ('main','task','system')),
+    sender_role       TEXT NOT NULL CHECK (sender_role IN ('parent','session','system')),
     content           TEXT NOT NULL DEFAULT '',
     payload           TEXT NOT NULL DEFAULT '{}',
     message_id        TEXT DEFAULT NULL,
@@ -2572,41 +2146,53 @@ CREATE TABLE IF NOT EXISTS bot_task_messages (
     read_at           TIMESTAMP DEFAULT NULL,
     created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS idx_bot_task_messages_task ON bot_task_messages(task_id, id);
-CREATE INDEX IF NOT EXISTS idx_bot_task_messages_bot_task_created ON bot_task_messages(bot_id, task_id, created_at);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_task_messages_idempotency ON bot_task_messages(task_id, idempotency_key) WHERE idempotency_key <> '';
 
 -- Bot task DAG dependencies (task #54): task_id depends on depends_on_task_id.
 -- on_failure controls downstream handling when the upstream terminates with
 -- failed/cancelled: block (default) marks dependents blocked; continue lets
 -- dependents proceed. Self-dependency is rejected; cycles are rejected by the
 -- service layer. Dependencies cascade-delete with either task.
-CREATE TABLE IF NOT EXISTS bot_task_dependencies (
-    id                 BIGSERIAL PRIMARY KEY,
-    bot_id             BIGINT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
-    owner_type         TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
-    owner_id           BIGINT NOT NULL DEFAULT 0,
-    task_id            BIGINT NOT NULL REFERENCES bot_tasks(id) ON DELETE CASCADE,
-    depends_on_task_id BIGINT NOT NULL REFERENCES bot_tasks(id) ON DELETE CASCADE,
-    on_failure         TEXT NOT NULL DEFAULT 'block' CHECK (on_failure IN ('block','continue')),
-    created_by         TEXT NOT NULL DEFAULT '',
-    created_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(task_id, depends_on_task_id),
-    CHECK (task_id <> depends_on_task_id)
+CREATE TABLE IF NOT EXISTS session_dependencies (
+    id                     BIGSERIAL PRIMARY KEY,
+    bot_id                 BIGINT DEFAULT NULL REFERENCES bots(id) ON DELETE CASCADE,
+    owner_type             TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id               BIGINT NOT NULL DEFAULT 0,
+    session_id             BIGINT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    depends_on_session_id  BIGINT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    on_failure             TEXT NOT NULL DEFAULT 'block' CHECK (on_failure IN ('block','continue')),
+    created_by             TEXT NOT NULL DEFAULT '',
+    created_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(session_id, depends_on_session_id),
+    CHECK (session_id <> depends_on_session_id)
 );
-CREATE INDEX IF NOT EXISTS idx_bot_task_dependencies_bot ON bot_task_dependencies(bot_id);
-CREATE INDEX IF NOT EXISTS idx_bot_task_dependencies_depends_on ON bot_task_dependencies(depends_on_task_id);
 
--- Deferred FK: bot_tasks.bot_run_id references bot_runs, which is created
--- after bot_tasks to avoid a forward reference.
+-- Deferred FKs for tables whose parents are defined later in this file
+-- (sessions.bot_id -> bots, sessions.created_by/current_session_user_id and
+-- session_messages.author_user_id -> users).
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
-                   WHERE con.conname = 'fk_bot_tasks_bot_run_id'
-                     AND n.nspname = ANY(current_schemas(false)))
-       AND EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'bot_tasks' AND column_name = 'bot_run_id') THEN
-        ALTER TABLE bot_tasks ADD CONSTRAINT fk_bot_tasks_bot_run_id
-            FOREIGN KEY (bot_run_id) REFERENCES bot_runs(id) ON DELETE SET NULL;
+                   WHERE con.conname = 'fk_sessions_bot_id'
+                     AND n.nspname = ANY(current_schemas(false))) THEN
+        ALTER TABLE sessions ADD CONSTRAINT fk_sessions_bot_id
+            FOREIGN KEY (bot_id) REFERENCES bots(id) ON DELETE SET NULL;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
+                   WHERE con.conname = 'fk_sessions_created_by'
+                     AND n.nspname = ANY(current_schemas(false))) THEN
+        ALTER TABLE sessions ADD CONSTRAINT fk_sessions_created_by
+            FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
+                   WHERE con.conname = 'fk_sessions_current_session_user_id'
+                     AND n.nspname = ANY(current_schemas(false))) THEN
+        ALTER TABLE sessions ADD CONSTRAINT fk_sessions_current_session_user_id
+            FOREIGN KEY (current_session_user_id) REFERENCES users(id) ON DELETE SET NULL;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
+                   WHERE con.conname = 'fk_session_messages_author_user_id'
+                     AND n.nspname = ANY(current_schemas(false))) THEN
+        ALTER TABLE session_messages ADD CONSTRAINT fk_session_messages_author_user_id
+            FOREIGN KEY (author_user_id) REFERENCES users(id) ON DELETE SET NULL;
     END IF;
 END $$;
 
@@ -2641,7 +2227,7 @@ CREATE TABLE IF NOT EXISTS bot_automation_runs (
     owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
     owner_id        BIGINT NOT NULL DEFAULT 0,
     project_id      BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
-    task_id         BIGINT DEFAULT NULL REFERENCES bot_tasks(id) ON DELETE SET NULL,
+    session_id         BIGINT DEFAULT NULL REFERENCES sessions (id) ON DELETE SET NULL,
     trigger_type    TEXT NOT NULL DEFAULT 'manual' CHECK (trigger_type IN ('manual','schedule','event','webhook')),
     trigger_ref     TEXT NOT NULL DEFAULT '',
     idempotency_key TEXT NOT NULL DEFAULT '',
@@ -2678,7 +2264,7 @@ CREATE TABLE IF NOT EXISTS bot_workflow_runs (
     owner_type        TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
     owner_id          BIGINT NOT NULL DEFAULT 0,
     project_id        BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
-    task_id           BIGINT DEFAULT NULL REFERENCES bot_tasks(id) ON DELETE SET NULL,
+    session_id           BIGINT DEFAULT NULL REFERENCES sessions (id) ON DELETE SET NULL,
     workflow_key      TEXT NOT NULL DEFAULT '',
     trigger_type      TEXT NOT NULL DEFAULT 'manual',
     trigger_ref       TEXT NOT NULL DEFAULT '',
@@ -3034,8 +2620,8 @@ CREATE INDEX IF NOT EXISTS idx_bot_safety_controls_owner ON bot_safety_controls(
 
 -- Server-observed trigger provenance for a workspace. Mirrors the SQLite DDL
 -- in schema.sql; written by inbound delivery paths and never by agent fields.
-CREATE TABLE IF NOT EXISTS bot_workspace_provenance (
-    workspace_id BIGINT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS session_provenance (
+    session_id BIGINT PRIMARY KEY REFERENCES sessions (id) ON DELETE CASCADE,
     source_type  TEXT NOT NULL DEFAULT '',
     source_ref   TEXT NOT NULL DEFAULT '',
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -3138,3 +2724,51 @@ CREATE TABLE IF NOT EXISTS bot_group_audit_events (
 );
 CREATE INDEX IF NOT EXISTS idx_bot_group_audit_events_owner ON bot_group_audit_events(owner_type, owner_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_bot_group_audit_events_group ON bot_group_audit_events(group_id, created_at DESC);
+
+
+-- session-unification indexes for renamed session_* tables
+CREATE INDEX IF NOT EXISTS idx_session_worktrees_session ON session_worktrees(session_id);
+CREATE INDEX IF NOT EXISTS idx_session_worktrees_repository ON session_worktrees(repository_id);
+CREATE INDEX IF NOT EXISTS idx_session_comments_session ON session_comments(session_id);
+CREATE INDEX IF NOT EXISTS idx_session_env_session ON session_env(session_id);
+CREATE INDEX IF NOT EXISTS idx_session_stats_owner ON session_stats (owner_type, owner_id);
+CREATE INDEX IF NOT EXISTS idx_session_token_hourly_time ON session_token_hourly (bucket_hour);
+CREATE INDEX IF NOT EXISTS idx_session_agent_tasks_session_batch ON session_agent_tasks(session_id, batch_id);
+CREATE INDEX IF NOT EXISTS idx_session_pinned_messages_session ON session_pinned_messages(session_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_session_queue_session_pos ON session_queue(session_id, position);
+CREATE INDEX IF NOT EXISTS idx_session_schedules_session ON session_schedules(session_id);
+CREATE INDEX IF NOT EXISTS idx_session_schedule_runs_schedule_time ON session_schedule_runs(schedule_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_session_schedule_runs_session ON session_schedule_runs(session_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_session_pins_user_session ON session_pins(user_id, session_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_session_scene_layers_pos ON session_scene_layers(session_id, position);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_session_scene_layers_base ON session_scene_layers(session_id) WHERE is_base = 1;
+CREATE INDEX IF NOT EXISTS idx_session_scene_layers_scene ON session_scene_layers(scene_id);
+CREATE INDEX IF NOT EXISTS idx_session_kbs_session ON session_kbs(session_id);
+CREATE INDEX IF NOT EXISTS idx_session_kbs_kb ON session_kbs(kb_id);
+CREATE INDEX IF NOT EXISTS idx_session_shares_session ON session_shares(session_id);
+
+-- Unified sessions table indexes (docs/architecture/session-model-unification.md §2.3)
+CREATE INDEX IF NOT EXISTS idx_sessions_owner ON sessions(owner_type, owner_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_owner_status ON sessions(owner_type, owner_id, status);
+CREATE INDEX IF NOT EXISTS idx_sessions_project_activity ON sessions(project_id, last_activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_bot_activity ON sessions(bot_id, last_activity_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_session_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_source ON sessions(source, source_ref);
+CREATE INDEX IF NOT EXISTS idx_sessions_created_by ON sessions(created_by);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_bot_main ON sessions(bot_id) WHERE kind = 'main';
+
+-- session_messages / session_costs / session_agent_state indexes
+CREATE INDEX IF NOT EXISTS idx_session_messages_session ON session_messages(session_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_session_costs_session ON session_costs(session_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_session_agent_state_session ON session_agent_state(session_id);
+
+-- session_runs / session_events / session_dependencies indexes
+CREATE INDEX IF NOT EXISTS idx_session_runs_bot_created ON session_runs(bot_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_session_runs_session ON session_runs(session_id);
+CREATE INDEX IF NOT EXISTS idx_session_runs_project_created ON session_runs(project_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_session_runs_trace ON session_runs(trace_id);
+CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_id, id);
+CREATE INDEX IF NOT EXISTS idx_session_events_bot_session_created ON session_events(bot_id, session_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_session_events_idempotency ON session_events(session_id, idempotency_key) WHERE idempotency_key <> '';
+CREATE INDEX IF NOT EXISTS idx_session_dependencies_bot ON session_dependencies(bot_id);
+CREATE INDEX IF NOT EXISTS idx_session_dependencies_depends_on ON session_dependencies(depends_on_session_id);

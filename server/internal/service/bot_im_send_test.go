@@ -319,9 +319,9 @@ func TestBotIMSend_UntrustedApprovalGateAndForgedSource(t *testing.T) {
 
 	// Server-observed IM provenance taints the workspace.
 	_, err := e.db.ExecContext(e.ctx,
-		`INSERT INTO bot_workspace_provenance (workspace_id, source_type, source_ref, updated_at)
+		`INSERT INTO session_provenance (session_id, source_type, source_ref, updated_at)
 		 VALUES (?, 'external_im', 'im:1:evt', CURRENT_TIMESTAMP)
-		 ON CONFLICT(workspace_id) DO UPDATE SET source_type='external_im', source_ref='im:1:evt'`, mainWS)
+		 ON CONFLICT(session_id) DO UPDATE SET source_type='external_im', source_ref='im:1:evt'`, mainWS)
 	require.NoError(t, err)
 
 	// Unknown/invalid reported source is rejected; a forged trusted source is

@@ -367,10 +367,10 @@ func TestModelHandler_UsageSummary(t *testing.T) {
 	now := time.Now().UTC()
 
 	for _, row := range []store.UpsertModelUsageHourlyParams{
-		{OwnerType: "user", OwnerID: f.userA, ProjectID: 2, WorkspaceID: 3,
+		{OwnerType: "user", OwnerID: f.userA, ProjectID: 2, SessionID: 3,
 			AgentCli: "claude", ModelName: "glm-5.1", ProviderID: 4,
 			BucketHour: now, InputTokens: 100, OutputTokens: 50, InteractionCount: 2},
-		{OwnerType: "user", OwnerID: f.userA, ProjectID: 2, WorkspaceID: 5,
+		{OwnerType: "user", OwnerID: f.userA, ProjectID: 2, SessionID: 5,
 			AgentCli: "codex", ModelName: "brand-new", ProviderID: 4,
 			BucketHour: now, InputTokens: 25, InteractionCount: 1},
 	} {
@@ -419,7 +419,7 @@ func TestModelHandler_UsageSummaryMarksEstimated(t *testing.T) {
 	now := time.Now().UTC()
 
 	require.NoError(t, f.q.UpsertModelUsageHourly(ctx, store.UpsertModelUsageHourlyParams{
-		OwnerType: "user", OwnerID: f.userA, ProjectID: 2, WorkspaceID: 3,
+		OwnerType: "user", OwnerID: f.userA, ProjectID: 2, SessionID: 3,
 		AgentCli: "dsh", ModelName: "glm-5.1", ProviderID: 4,
 		BucketHour: now, InteractionCount: 1, Estimated: 1,
 	}))
@@ -463,7 +463,7 @@ func TestModelHandler_Budget(t *testing.T) {
 
 	// 900 tokens already used: a cap of 800 would be exceeded immediately -> 409.
 	require.NoError(t, f.q.UpsertModelUsageHourly(ctx, store.UpsertModelUsageHourlyParams{
-		OwnerType: "user", OwnerID: f.userA, ProjectID: project.ID, WorkspaceID: 1,
+		OwnerType: "user", OwnerID: f.userA, ProjectID: project.ID, SessionID: 1,
 		AgentCli: "claude", ModelName: "glm-5.1", ProviderID: 1,
 		BucketHour: now.Add(-time.Hour), InputTokens: 900, InteractionCount: 1,
 	}))

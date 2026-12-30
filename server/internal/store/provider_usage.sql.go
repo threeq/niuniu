@@ -13,14 +13,14 @@ import (
 
 const createProviderRateLimitEvent = `-- name: CreateProviderRateLimitEvent :one
 INSERT INTO provider_rate_limit_events (
-    provider_id, workspace_id, owner_type, owner_id, triggered_at, reset_at, detail
+    provider_id, session_id, owner_type, owner_id, triggered_at, reset_at, detail
 ) VALUES (?, ?, ?, ?, ?, ?, ?)
-RETURNING id, provider_id, workspace_id, owner_type, owner_id, triggered_at, reset_at, resumed_at, cleared_manually, detail, created_at
+RETURNING id, provider_id, session_id, owner_type, owner_id, triggered_at, reset_at, resumed_at, cleared_manually, detail, created_at
 `
 
 type CreateProviderRateLimitEventParams struct {
 	ProviderID  int64         `json:"provider_id"`
-	WorkspaceID sql.NullInt64 `json:"workspace_id"`
+	SessionID   sql.NullInt64 `json:"session_id"`
 	OwnerType   string        `json:"owner_type"`
 	OwnerID     int64         `json:"owner_id"`
 	TriggeredAt time.Time     `json:"triggered_at"`
@@ -33,7 +33,7 @@ type CreateProviderRateLimitEventParams struct {
 func (q *Queries) CreateProviderRateLimitEvent(ctx context.Context, arg CreateProviderRateLimitEventParams) (ProviderRateLimitEvent, error) {
 	row := q.db.QueryRowContext(ctx, createProviderRateLimitEvent,
 		arg.ProviderID,
-		arg.WorkspaceID,
+		arg.SessionID,
 		arg.OwnerType,
 		arg.OwnerID,
 		arg.TriggeredAt,
@@ -44,7 +44,7 @@ func (q *Queries) CreateProviderRateLimitEvent(ctx context.Context, arg CreatePr
 	err := row.Scan(
 		&i.ID,
 		&i.ProviderID,
-		&i.WorkspaceID,
+		&i.SessionID,
 		&i.OwnerType,
 		&i.OwnerID,
 		&i.TriggeredAt,
@@ -79,7 +79,7 @@ func (q *Queries) ExtendProviderRateLimitEvent(ctx context.Context, arg ExtendPr
 }
 
 const getOpenProviderRateLimitEvent = `-- name: GetOpenProviderRateLimitEvent :one
-SELECT id, provider_id, workspace_id, owner_type, owner_id, triggered_at, reset_at, resumed_at, cleared_manually, detail, created_at FROM provider_rate_limit_events
+SELECT id, provider_id, session_id, owner_type, owner_id, triggered_at, reset_at, resumed_at, cleared_manually, detail, created_at FROM provider_rate_limit_events
 WHERE provider_id = ? AND resumed_at IS NULL
 ORDER BY triggered_at DESC
 LIMIT 1
@@ -94,7 +94,7 @@ func (q *Queries) GetOpenProviderRateLimitEvent(ctx context.Context, providerID 
 	err := row.Scan(
 		&i.ID,
 		&i.ProviderID,
-		&i.WorkspaceID,
+		&i.SessionID,
 		&i.OwnerType,
 		&i.OwnerID,
 		&i.TriggeredAt,
@@ -113,7 +113,7 @@ SELECT
     e.provider_id,
     p.name     AS provider_name,
     p.platform AS provider_platform,
-    e.workspace_id,
+    e.session_id,
     e.triggered_at,
     e.reset_at,
     e.resumed_at,
@@ -140,7 +140,7 @@ type ListOwnerProviderRateLimitEventsRow struct {
 	ProviderID       int64         `json:"provider_id"`
 	ProviderName     string        `json:"provider_name"`
 	ProviderPlatform string        `json:"provider_platform"`
-	WorkspaceID      sql.NullInt64 `json:"workspace_id"`
+	SessionID        sql.NullInt64 `json:"session_id"`
 	TriggeredAt      time.Time     `json:"triggered_at"`
 	ResetAt          time.Time     `json:"reset_at"`
 	ResumedAt        sql.NullTime  `json:"resumed_at"`
@@ -169,7 +169,7 @@ func (q *Queries) ListOwnerProviderRateLimitEvents(ctx context.Context, arg List
 			&i.ProviderID,
 			&i.ProviderName,
 			&i.ProviderPlatform,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.TriggeredAt,
 			&i.ResetAt,
 			&i.ResumedAt,

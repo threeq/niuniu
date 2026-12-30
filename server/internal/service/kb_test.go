@@ -273,8 +273,15 @@ func TestKBReingestIdempotentAndRebuild(t *testing.T) {
 func newWorkspaceTest(t *testing.T, svc *KBService, owner OwnerRef) (int64, string) {
 	t.Helper()
 	wsPath := t.TempDir()
-	ws, err := svc.q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
-		Name:      "ws-test", Path: wsPath, Status: "active",
+	p, err := svc.q.CreateProject(context.Background(), store.CreateProjectParams{
+		Name: "kb-test", OwnerType: owner.Type, OwnerID: owner.ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateProject: %v", err)
+	}
+	ws, err := svc.q.CreateSessionWorkspace(context.Background(), store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: p.ID, Valid: true},
+		Name:      "ws-test", Path: wsPath, Status: "created",
 		OwnerType: owner.Type, OwnerID: owner.ID, CliType: "claude",
 	})
 	if err != nil {
@@ -405,34 +412,26 @@ func TestKBWorkspaceDatasetDirsDisabledNoFallback(t *testing.T) {
 	owner := OwnerRef{Type: "user", ID: 1}
 	ctx := context.Background()
 
-	// Project + column + two issues → two workspaces linked to the SAME project
-	// so the project fallback has a real candidate KB.
+	// Two workspaces linked to the SAME project so the project fallback has a
+	// real candidate KB.
 	proj, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "proj", OwnerType: "user", OwnerID: 1})
 	if err != nil {
 		t.Fatalf("CreateProject: %v", err)
 	}
-	col, err := q.CreateColumn(ctx, store.CreateColumnParams{ProjectID: proj.ID, Name: "待办", Position: 0})
-	if err != nil {
-		t.Fatalf("CreateColumn: %v", err)
-	}
-	newWS := func(name string, pos int64) int64 {
+	newWS := func(name string) int64 {
 		t.Helper()
-		issue, ierr := q.CreateIssue(ctx, store.CreateIssueParams{ColumnID: col.ID, Title: name, Position: pos})
-		if ierr != nil {
-			t.Fatalf("CreateIssue: %v", ierr)
-		}
-		ws, werr := q.CreateWorkspace(ctx, store.CreateWorkspaceParams{
-			Name: name, Path: t.TempDir(), Status: "active",
+		ws, werr := q.CreateSessionWorkspace(ctx, store.CreateSessionWorkspaceParams{
+			ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
+			Name:      name, Path: t.TempDir(), Status: "created",
 			OwnerType: "user", OwnerID: 1, CliType: "claude",
-			IssueID: sql.NullInt64{Int64: issue.ID, Valid: true},
 		})
 		if werr != nil {
-			t.Fatalf("CreateWorkspace: %v", werr)
+			t.Fatalf("CreateSessionWorkspace: %v", werr)
 		}
 		return ws.ID
 	}
-	wsA := newWS("ws-a", 0)
-	wsB := newWS("ws-b", 1)
+	wsA := newWS("ws-a")
+	wsB := newWS("ws-b")
 
 	// A project-bound, enabled KB — the fallback candidate.
 	pbSrc := t.TempDir()

@@ -343,18 +343,19 @@ func (q *Queries) GetOnboardingTokenByID(ctx context.Context, id int64) (ImBotOn
 }
 
 const getProjectContextByWorkspace = `-- name: GetProjectContextByWorkspace :one
-SELECT w.id AS workspace_id, w.issue_id AS issue_id, i.title AS issue_title, c.project_id AS project_id
-FROM workspaces w
-JOIN issues i ON i.id = w.issue_id
-JOIN columns c ON c.id = i.column_id
-WHERE w.id = ?
+SELECT s.id AS workspace_id,
+       COALESCE(s.project_id, 0) AS issue_id,
+       s.title AS issue_title,
+       COALESCE(s.project_id, 0) AS project_id
+FROM sessions s
+WHERE s.id = ?
 `
 
 type GetProjectContextByWorkspaceRow struct {
-	WorkspaceID int64         `json:"workspace_id"`
-	IssueID     sql.NullInt64 `json:"issue_id"`
-	IssueTitle  string        `json:"issue_title"`
-	ProjectID   int64         `json:"project_id"`
+	WorkspaceID int64  `json:"workspace_id"`
+	IssueID     int64  `json:"issue_id"`
+	IssueTitle  string `json:"issue_title"`
+	ProjectID   int64  `json:"project_id"`
 }
 
 func (q *Queries) GetProjectContextByWorkspace(ctx context.Context, id int64) (GetProjectContextByWorkspaceRow, error) {

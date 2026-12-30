@@ -23,12 +23,13 @@ func TestGetLatestBatchTaskStatsForWorkspaces(t *testing.T) {
 		}
 	}
 
-	// Parent workspaces (ids 1,2,3 via AUTOINCREMENT insert order).
+	// Parent sessions (ids 1,2,3 via AUTOINCREMENT insert order).
+	exec("INSERT INTO projects (id, name, owner_type, owner_id) VALUES (1, 'p', 'user', 1)")
 	for i := 0; i < 3; i++ {
-		exec("INSERT INTO workspaces (path) VALUES (?)", "/tmp/ws")
+		exec("INSERT INTO sessions (path, project_id, owner_type, owner_id) VALUES (?, 1, 'user', 1)", "/tmp/ws")
 	}
 
-	ins := `INSERT INTO workspace_tasks (workspace_id, agent_task_id, subject, active_form, status, batch_id, created_at) VALUES (?,?,?,?,?,?,?)`
+	ins := `INSERT INTO session_agent_tasks (session_id, agent_task_id, subject, active_form, status, batch_id, created_at) VALUES (?,?,?,?,?,?,?)`
 	// ws1: older batch b1 (ignored) then latest batch b2 with
 	// 3 non-deleted tasks (1 completed, 1 in_progress, 1 pending) + 1 deleted.
 	exec(ins, 1, "t0", "s0", "af0", "completed", "b1", "2026-01-01 00:00:00")

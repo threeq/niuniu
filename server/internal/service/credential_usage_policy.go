@@ -65,6 +65,15 @@ type CredentialUsageGrant struct {
 }
 
 // CredentialUsagePolicyService owns org-credential usage grants.
+// grantScopeDBType maps the API scope name to the credential_usage_grants
+// scope_type value. Session unification renamed workspace grants to 'session'.
+func grantScopeDBType(scopeType string) string {
+	if scopeType == GrantScopeWorkspace {
+		return "session"
+	}
+	return scopeType
+}
+
 type CredentialUsagePolicyService struct {
 	q     *store.Queries
 	db    *store.DB
@@ -164,7 +173,7 @@ func (s *CredentialUsagePolicyService) Grant(ctx context.Context, callerUserID, 
 	}
 	if err := s.q.GrantCredentialUsage(ctx, store.GrantCredentialUsageParams{
 		CredentialID: credentialID,
-		ScopeType:    scopeType,
+		ScopeType:    grantScopeDBType(scopeType),
 		ScopeID:      scopeID,
 		GrantedBy:    callerUserID,
 	}); err != nil {
@@ -188,7 +197,7 @@ func (s *CredentialUsagePolicyService) Revoke(ctx context.Context, callerUserID,
 	}
 	if _, err := s.q.RevokeCredentialUsage(ctx, store.RevokeCredentialUsageParams{
 		CredentialID: credentialID,
-		ScopeType:    scopeType,
+		ScopeType:    grantScopeDBType(scopeType),
 		ScopeID:      scopeID,
 	}); err != nil {
 		return err

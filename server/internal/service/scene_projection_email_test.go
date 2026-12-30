@@ -439,7 +439,7 @@ func TestApplyEmailIntegration_AutohostForcesReadOnly(t *testing.T) {
 	bindProjectImap(t, db, projectID, "work", bindImapCred(t, cred, "work", "imap.work.com"))
 	grantImapWrite(t, db, 1) // write-permission ON ...
 	// ... but the workspace is unattended (autohost).
-	_, err := db.Exec(`UPDATE workspace_env SET value = 'autohost' WHERE workspace_id = ? AND key = 'NIUNIU_PERMISSION_MODE'`, ws.ID)
+	_, err := db.Exec(`UPDATE workspace_env SET value = 'autohost' WHERE session_id = ? AND key = 'NIUNIU_PERMISSION_MODE'`, ws.ID)
 	require.NoError(t, err)
 
 	projector := NewSceneProjector(db, dataDir, &MCPConfigGenerator{}, nil, nil, cred)

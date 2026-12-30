@@ -128,7 +128,7 @@ func toBotAutomationRunResponse(r store.BotAutomationRun) BotAutomationRunRespon
 		OwnerType:           r.OwnerType,
 		OwnerID:             r.OwnerID,
 		ProjectID:           nullableInt64(r.ProjectID),
-		TaskID:              nullableInt64(r.TaskID),
+		TaskID:              nullableInt64(r.SessionID),
 		TriggerType:         r.TriggerType,
 		TriggerRef:          r.TriggerRef,
 		IdempotencyKey:      r.IdempotencyKey,

@@ -44,7 +44,7 @@ type ListBotWorkflowRunsParams struct {
 }
 
 const botWorkflowRunColumns = `id, automation_id, automation_run_id, bot_id, owner_type, owner_id,
-	project_id, task_id, workflow_key, trigger_type, trigger_ref, idempotency_key,
+	project_id, session_id, workflow_key, trigger_type, trigger_ref, idempotency_key,
 	status, current_step_id, wake_at, resume_token, input, outputs, spec, state,
 	error, hint, cost_usd, started_at, finished_at, created_at, updated_at`
 
@@ -81,7 +81,7 @@ func scanBotWorkflowStep(row rowScanner) (BotWorkflowStep, error) {
 
 func (q *Queries) CreateBotWorkflowRun(ctx context.Context, arg CreateBotWorkflowRunParams) (BotWorkflowRun, error) {
 	const query = `INSERT INTO bot_workflow_runs (
-		automation_id, automation_run_id, bot_id, owner_type, owner_id, project_id, task_id,
+		automation_id, automation_run_id, bot_id, owner_type, owner_id, project_id, session_id,
 		workflow_key, trigger_type, trigger_ref, idempotency_key, status, current_step_id,
 		wake_at, resume_token, input, outputs, spec, state, error, hint, cost_usd, started_at, finished_at
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -177,7 +177,7 @@ func (q *Queries) ListDueBotWorkflowRuns(ctx context.Context, now time.Time) ([]
 func (q *Queries) UpdateBotWorkflowRun(ctx context.Context, arg BotWorkflowRun) (BotWorkflowRun, error) {
 	const query = `UPDATE bot_workflow_runs SET
 		automation_id = ?, automation_run_id = ?, bot_id = ?, owner_type = ?, owner_id = ?,
-		project_id = ?, task_id = ?, workflow_key = ?, trigger_type = ?, trigger_ref = ?,
+		project_id = ?, session_id = ?, workflow_key = ?, trigger_type = ?, trigger_ref = ?,
 		idempotency_key = ?, status = ?, current_step_id = ?, wake_at = ?, resume_token = ?,
 		input = ?, outputs = ?, spec = ?, state = ?, error = ?, hint = ?, cost_usd = ?,
 		started_at = ?, finished_at = ?, updated_at = CURRENT_TIMESTAMP

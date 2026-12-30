@@ -186,7 +186,7 @@ func TestWorkspaceShare_ListSweepsExpired(t *testing.T) {
 
 	// 过期行被物理删除：直接查表确认行数
 	var n int
-	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM workspace_shares`).Scan(&n); err != nil {
+	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM session_shares`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {
@@ -211,7 +211,7 @@ func TestWorkspaceShare_ResolveExpiredDeletes(t *testing.T) {
 		t.Fatalf("expired token err = %v, want ErrShareUnavailable", err)
 	}
 	var n int
-	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM workspace_shares WHERE id = ?`, info.Share.ID).Scan(&n); err != nil {
+	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM session_shares WHERE id = ?`, info.Share.ID).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 0 {
@@ -266,9 +266,20 @@ func TestWorkspaceShare_AllowChatToggle(t *testing.T) {
 // newShareTestWorkspace 建一个最小可用的 user-owned 工作空间行。
 func newShareTestWorkspace(t *testing.T, env *niutest.IsolationEnv, name string) int64 {
 	t.Helper()
+	pr, err := env.DB.Exec(
+		`INSERT INTO projects (name, owner_type, owner_id) VALUES (?, 'user', ?)`,
+		name+"-proj", env.UserA,
+	)
+	if err != nil {
+		t.Fatalf("insert project: %v", err)
+	}
+	projID, err := pr.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
 	r, err := env.DB.Exec(
-		`INSERT INTO workspaces (name, path, owner_type, owner_id, created_by) VALUES (?, ?, 'user', ?, ?)`,
-		name, "/tmp/"+name, env.UserA, env.UserA,
+		`INSERT INTO sessions (project_id, title, path, owner_type, owner_id, created_by, kind, status) VALUES (?, ?, ?, 'user', ?, ?, 'agent', 'queued')`,
+		projID, name, "/tmp/"+name, env.UserA, env.UserA,
 	)
 	if err != nil {
 		t.Fatalf("insert workspace: %v", err)

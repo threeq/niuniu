@@ -65,8 +65,13 @@ func newBotTestEnv(t *testing.T) *botTestEnv {
 
 func (e *botTestEnv) newWorkspace(t *testing.T, owner service.OwnerRef, name string) store.Workspace {
 	t.Helper()
-	w, err := e.q.CreateWorkspace(e.ctx, store.CreateWorkspaceParams{
-		Name: name, Path: "/tmp/" + name, Status: "created",
+	projectID := e.p1.ID
+	if owner != e.owner1 {
+		projectID = e.other.ID
+	}
+	w, err := e.q.CreateSessionWorkspace(e.ctx, store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: projectID, Valid: true},
+		Name:      name, Path: "/tmp/" + name, Status: "created",
 		OwnerType: owner.Type, OwnerID: owner.ID, CliType: "claude", Language: "en",
 	})
 	require.NoError(t, err)
@@ -316,12 +321,12 @@ func TestBotService_RunsRequireResolvedProject(t *testing.T) {
 	assert.ElementsMatch(t, []int64{e.p1.ID}, clar.Resolution.CandidateProjectIDs)
 
 	var count int
-	require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM bot_runs WHERE bot_id = ?`, plain.ID).Scan(&count))
+	require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM session_runs WHERE bot_id = ?`, plain.ID).Scan(&count))
 	assert.Equal(t, 0, count)
 
-	// DB-level NOT NULL constraint on bot_runs.project_id.
-	_, err = e.db.Exec(`INSERT INTO bot_runs (bot_id, project_id) VALUES (?, NULL)`, plain.ID)
-	assert.Error(t, err, "bot_runs.project_id must reject NULL")
+	// Session unification: session_runs.project_id is nullable (main runs have no project).
+	_, err = e.db.Exec(`INSERT INTO session_runs (bot_id, session_id, project_id, trigger_type, status) VALUES (?, NULL, NULL, 'manual', 'queued')`, plain.ID)
+	assert.NoError(t, err, "session_runs.project_id allows NULL")
 
 	// Explicit project creates an executable run.
 	run, err := e.svc.CreateBotRun(e.ctx, service.CreateBotRunInput{
@@ -477,7 +482,7 @@ func TestBotService_TasksAndWorkspaceBoundaries(t *testing.T) {
 	var clar *service.ProjectClarificationError
 	require.True(t, errors.As(err, &clar))
 	var taskCount int
-	require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM bot_tasks WHERE bot_id = ?`, plain.ID).Scan(&taskCount))
+	require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE bot_id = ? AND kind IN ('agent','terminal')`, plain.ID).Scan(&taskCount))
 	assert.Equal(t, 0, taskCount)
 
 	// Terminal task may exist without a project (bot sandbox).

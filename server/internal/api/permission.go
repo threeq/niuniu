@@ -94,8 +94,8 @@ func (h *PermissionHandler) ListByWorkspace(c *gin.Context) {
 		}
 		out = append(out, permissionRequestDTO{
 			ID:          r.ID,
-			WorkspaceID: r.WorkspaceID,
-			SessionID:   r.SessionID,
+			WorkspaceID: r.SessionID,
+			SessionID:   r.AgentSessionID,
 			ToolName:    r.ToolName,
 			ToolInput:   input,
 			RequestedAt: r.RequestedAt.UnixMilli(),
@@ -191,7 +191,7 @@ func (h *PermissionHandler) ListAllowlist(c *gin.Context) {
 	for _, r := range rows {
 		dto := permissionAllowlistDTO{
 			ID:           r.ID,
-			WorkspaceID:  r.WorkspaceID,
+			WorkspaceID:  r.SessionID,
 			ToolName:     r.ToolName,
 			MatcherKind:  r.MatcherKind,
 			MatcherValue: r.MatcherValue,

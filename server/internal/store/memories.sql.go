@@ -28,21 +28,21 @@ func (q *Queries) CountMemoriesForOwner(ctx context.Context, arg CountMemoriesFo
 }
 
 const createMemory = `-- name: CreateMemory :one
-INSERT INTO memories (owner_type, owner_id, project_id, workspace_id, mem_type, title, content, source, source_path, version)
+INSERT INTO memories (owner_type, owner_id, project_id, session_id, mem_type, title, content, source, source_path, version)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-RETURNING id, owner_type, owner_id, project_id, workspace_id, mem_type, title, content, source, source_path, version, reinforce_count, last_reinforced_at, superseded_by, pending_review, stale_reason, deleted_at, created_at, updated_at
+RETURNING id, owner_type, owner_id, project_id, session_id, mem_type, title, content, source, source_path, version, reinforce_count, last_reinforced_at, superseded_by, pending_review, stale_reason, deleted_at, created_at, updated_at
 `
 
 type CreateMemoryParams struct {
-	OwnerType   string        `json:"owner_type"`
-	OwnerID     int64         `json:"owner_id"`
-	ProjectID   sql.NullInt64 `json:"project_id"`
-	WorkspaceID sql.NullInt64 `json:"workspace_id"`
-	MemType     string        `json:"mem_type"`
-	Title       string        `json:"title"`
-	Content     string        `json:"content"`
-	Source      string        `json:"source"`
-	SourcePath  string        `json:"source_path"`
+	OwnerType  string        `json:"owner_type"`
+	OwnerID    int64         `json:"owner_id"`
+	ProjectID  sql.NullInt64 `json:"project_id"`
+	SessionID  sql.NullInt64 `json:"session_id"`
+	MemType    string        `json:"mem_type"`
+	Title      string        `json:"title"`
+	Content    string        `json:"content"`
+	Source     string        `json:"source"`
+	SourcePath string        `json:"source_path"`
 }
 
 func (q *Queries) CreateMemory(ctx context.Context, arg CreateMemoryParams) (Memory, error) {
@@ -50,7 +50,7 @@ func (q *Queries) CreateMemory(ctx context.Context, arg CreateMemoryParams) (Mem
 		arg.OwnerType,
 		arg.OwnerID,
 		arg.ProjectID,
-		arg.WorkspaceID,
+		arg.SessionID,
 		arg.MemType,
 		arg.Title,
 		arg.Content,
@@ -63,7 +63,7 @@ func (q *Queries) CreateMemory(ctx context.Context, arg CreateMemoryParams) (Mem
 		&i.OwnerType,
 		&i.OwnerID,
 		&i.ProjectID,
-		&i.WorkspaceID,
+		&i.SessionID,
 		&i.MemType,
 		&i.Title,
 		&i.Content,
@@ -153,7 +153,7 @@ func (q *Queries) FlagStaleMemory(ctx context.Context, arg FlagStaleMemoryParams
 }
 
 const getMemory = `-- name: GetMemory :one
-SELECT id, owner_type, owner_id, project_id, workspace_id, mem_type, title, content, source, source_path, version, reinforce_count, last_reinforced_at, superseded_by, pending_review, stale_reason, deleted_at, created_at, updated_at FROM memories WHERE id = ?
+SELECT id, owner_type, owner_id, project_id, session_id, mem_type, title, content, source, source_path, version, reinforce_count, last_reinforced_at, superseded_by, pending_review, stale_reason, deleted_at, created_at, updated_at FROM memories WHERE id = ?
 `
 
 func (q *Queries) GetMemory(ctx context.Context, id int64) (Memory, error) {
@@ -164,7 +164,7 @@ func (q *Queries) GetMemory(ctx context.Context, id int64) (Memory, error) {
 		&i.OwnerType,
 		&i.OwnerID,
 		&i.ProjectID,
-		&i.WorkspaceID,
+		&i.SessionID,
 		&i.MemType,
 		&i.Title,
 		&i.Content,
@@ -260,7 +260,7 @@ func (q *Queries) InsertMemoryVersion(ctx context.Context, arg InsertMemoryVersi
 }
 
 const listDeletedMemoriesForOwner = `-- name: ListDeletedMemoriesForOwner :many
-SELECT id, owner_type, owner_id, project_id, workspace_id, mem_type, title, content, source, source_path, version, reinforce_count, last_reinforced_at, superseded_by, pending_review, stale_reason, deleted_at, created_at, updated_at FROM memories
+SELECT id, owner_type, owner_id, project_id, session_id, mem_type, title, content, source, source_path, version, reinforce_count, last_reinforced_at, superseded_by, pending_review, stale_reason, deleted_at, created_at, updated_at FROM memories
 WHERE owner_type = ? AND owner_id = ? AND deleted_at IS NOT NULL
 ORDER BY updated_at DESC
 `
@@ -284,7 +284,7 @@ func (q *Queries) ListDeletedMemoriesForOwner(ctx context.Context, arg ListDelet
 			&i.OwnerType,
 			&i.OwnerID,
 			&i.ProjectID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.MemType,
 			&i.Title,
 			&i.Content,
@@ -314,7 +314,7 @@ func (q *Queries) ListDeletedMemoriesForOwner(ctx context.Context, arg ListDelet
 }
 
 const listMemoriesForOwner = `-- name: ListMemoriesForOwner :many
-SELECT id, owner_type, owner_id, project_id, workspace_id, mem_type, title, content, source, source_path, version, reinforce_count, last_reinforced_at, superseded_by, pending_review, stale_reason, deleted_at, created_at, updated_at FROM memories
+SELECT id, owner_type, owner_id, project_id, session_id, mem_type, title, content, source, source_path, version, reinforce_count, last_reinforced_at, superseded_by, pending_review, stale_reason, deleted_at, created_at, updated_at FROM memories
 WHERE owner_type = ? AND owner_id = ? AND deleted_at IS NULL
 ORDER BY updated_at DESC
 `
@@ -338,7 +338,7 @@ func (q *Queries) ListMemoriesForOwner(ctx context.Context, arg ListMemoriesForO
 			&i.OwnerType,
 			&i.OwnerID,
 			&i.ProjectID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.MemType,
 			&i.Title,
 			&i.Content,
@@ -368,7 +368,7 @@ func (q *Queries) ListMemoriesForOwner(ctx context.Context, arg ListMemoriesForO
 }
 
 const listMemoriesForProject = `-- name: ListMemoriesForProject :many
-SELECT id, owner_type, owner_id, project_id, workspace_id, mem_type, title, content, source, source_path, version, reinforce_count, last_reinforced_at, superseded_by, pending_review, stale_reason, deleted_at, created_at, updated_at FROM memories
+SELECT id, owner_type, owner_id, project_id, session_id, mem_type, title, content, source, source_path, version, reinforce_count, last_reinforced_at, superseded_by, pending_review, stale_reason, deleted_at, created_at, updated_at FROM memories
 WHERE project_id = ? AND deleted_at IS NULL
 ORDER BY updated_at DESC
 `
@@ -387,7 +387,7 @@ func (q *Queries) ListMemoriesForProject(ctx context.Context, projectID sql.Null
 			&i.OwnerType,
 			&i.OwnerID,
 			&i.ProjectID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.MemType,
 			&i.Title,
 			&i.Content,
@@ -498,7 +498,7 @@ func (q *Queries) ListMemoryVersions(ctx context.Context, memoryID int64) ([]Mem
 }
 
 const listPendingReviewForProject = `-- name: ListPendingReviewForProject :many
-SELECT id, owner_type, owner_id, project_id, workspace_id, mem_type, title, content, source, source_path, version, reinforce_count, last_reinforced_at, superseded_by, pending_review, stale_reason, deleted_at, created_at, updated_at FROM memories
+SELECT id, owner_type, owner_id, project_id, session_id, mem_type, title, content, source, source_path, version, reinforce_count, last_reinforced_at, superseded_by, pending_review, stale_reason, deleted_at, created_at, updated_at FROM memories
 WHERE project_id = ? AND pending_review = 1
 ORDER BY updated_at DESC
 `
@@ -519,7 +519,7 @@ func (q *Queries) ListPendingReviewForProject(ctx context.Context, projectID sql
 			&i.OwnerType,
 			&i.OwnerID,
 			&i.ProjectID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.MemType,
 			&i.Title,
 			&i.Content,
@@ -614,7 +614,7 @@ const updateMemoryContent = `-- name: UpdateMemoryContent :one
 UPDATE memories
 SET mem_type = ?, title = ?, content = ?, source = ?, source_path = ?, version = ?, updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
-RETURNING id, owner_type, owner_id, project_id, workspace_id, mem_type, title, content, source, source_path, version, reinforce_count, last_reinforced_at, superseded_by, pending_review, stale_reason, deleted_at, created_at, updated_at
+RETURNING id, owner_type, owner_id, project_id, session_id, mem_type, title, content, source, source_path, version, reinforce_count, last_reinforced_at, superseded_by, pending_review, stale_reason, deleted_at, created_at, updated_at
 `
 
 type UpdateMemoryContentParams struct {
@@ -643,7 +643,7 @@ func (q *Queries) UpdateMemoryContent(ctx context.Context, arg UpdateMemoryConte
 		&i.OwnerType,
 		&i.OwnerID,
 		&i.ProjectID,
-		&i.WorkspaceID,
+		&i.SessionID,
 		&i.MemType,
 		&i.Title,
 		&i.Content,

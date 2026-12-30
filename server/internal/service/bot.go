@@ -391,23 +391,13 @@ func botPathWithin(path, root string) bool {
 }
 
 func (s *BotService) validateWorkspaceProject(ctx context.Context, projectID int64, ws store.Workspace) error {
-	if ws.IssueID.Valid {
-		var issueProjectID int64
-		err := s.db.QueryRowContext(ctx, `
-			SELECT c.project_id
-			FROM issues i
-			JOIN columns c ON c.id = i.column_id
-			WHERE i.id = ?`, ws.IssueID.Int64).Scan(&issueProjectID)
-		if err == nil && issueProjectID != projectID {
-			return ErrBotWorkspaceProjectMismatch
-		}
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
+	if ws.IssueID.Valid && ws.IssueID.Int64 != projectID {
+		// Staging maps legacy Workspace.IssueID to sessions.project_id.
+		return ErrBotWorkspaceProjectMismatch
 	}
 	var totalWorktrees int
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM worktrees WHERE workspace_id = ?`, ws.ID).Scan(&totalWorktrees); err != nil {
+		`SELECT COUNT(*) FROM session_worktrees WHERE session_id = ?`, ws.ID).Scan(&totalWorktrees); err != nil {
 		return err
 	}
 	if totalWorktrees == 0 {
@@ -416,9 +406,9 @@ func (s *BotService) validateWorkspaceProject(ctx context.Context, projectID int
 	var matching int
 	if err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(*)
-		FROM worktrees w
+		FROM session_worktrees w
 		JOIN project_repositories pr ON pr.repository_id = w.repository_id
-		WHERE w.workspace_id = ? AND pr.project_id = ?`, ws.ID, projectID).Scan(&matching); err != nil {
+		WHERE w.session_id = ? AND pr.project_id = ?`, ws.ID, projectID).Scan(&matching); err != nil {
 		return err
 	}
 	if matching == 0 {
@@ -482,9 +472,12 @@ func (s *BotService) createTaskWorkspace(
 	if _, ok := ValidCliTypes[cliType]; !ok {
 		cliType = "claude"
 	}
+	botIDVal := bot.ID
 	result, err := s.workspaces.Create(ctx, CreateWorkspaceInput{
 		IssueID:        issuePtr,
 		ProjectID:      projectPtr,
+		BotID:          &botIDVal,
+		Kind:           taskType,
 		Name:           strings.TrimSpace(in.Title),
 		Repos:          repos,
 		OwnerType:      in.Owner.Type,
@@ -749,7 +742,7 @@ func (s *BotService) getIssueProjectIDForOwner(ctx context.Context, owner OwnerR
 func (s *BotService) ensureMainWorkspaceFree(ctx context.Context, workspaceID, excludeBotID int64) error {
 	var id int64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id FROM bots WHERE main_workspace_id = ? AND id != ? LIMIT 1`,
+		`SELECT s.bot_id FROM sessions s WHERE s.id = ? AND s.kind = 'main' AND s.bot_id IS NOT NULL AND s.bot_id != ? LIMIT 1`,
 		workspaceID, excludeBotID).Scan(&id)
 	if err == nil {
 		return ErrBotMainWorkspaceUsed
@@ -763,7 +756,7 @@ func (s *BotService) ensureMainWorkspaceFree(ctx context.Context, workspaceID, e
 func (s *BotService) ensureWorkspaceNotMain(ctx context.Context, workspaceID int64) error {
 	var id int64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id FROM bots WHERE main_workspace_id = ? LIMIT 1`, workspaceID).Scan(&id)
+		`SELECT s.bot_id FROM sessions s WHERE s.id = ? AND s.kind = 'main' AND s.bot_id IS NOT NULL LIMIT 1`, workspaceID).Scan(&id)
 	if err == nil {
 		return ErrBotMainWorkspaceUsed
 	}
@@ -882,19 +875,6 @@ func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bo
 		}
 	}
 
-	mainWS, err := s.provisionMainWorkspace(ctx, in.Owner, name, settings, in.CreatedBy, in.Language)
-	if err != nil {
-		return store.Bot{}, err
-	}
-	cleanupMainWS := true
-	defer func() {
-		if cleanupMainWS && s.workspaces != nil {
-			if delErr := s.workspaces.performDelete(ctx, mainWS); delErr != nil {
-				slog.Warn("bot create: cleanup main workspace failed", "workspace_id", mainWS.ID, "error", delErr)
-			}
-		}
-	}()
-
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return store.Bot{}, err
@@ -909,7 +889,7 @@ func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bo
 		Description:      in.Description,
 		Avatar:           in.Avatar,
 		DefaultProjectID: defaultProject,
-		MainWorkspaceID:  sql.NullInt64{Int64: mainWS.ID, Valid: true},
+		MainWorkspaceID:  sql.NullInt64{},
 		Status:           status,
 		Settings:         settings,
 	})
@@ -949,7 +929,25 @@ func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bo
 	if err := tx.Commit(); err != nil {
 		return store.Bot{}, err
 	}
-	cleanupMainWS = false
+	// Session unification: main session requires bot_id, so provision after the
+	// Bot row exists, then link it as the Bot's main session.
+	mainWS, err := s.provisionMainWorkspace(ctx, in.Owner, bot.ID, name, settings, in.CreatedBy, in.Language)
+	if err != nil {
+		_ = s.q.DeleteBot(ctx, bot.ID)
+		return store.Bot{}, err
+	}
+	updated, err := s.q.UpdateBotMainWorkspace(ctx, store.UpdateBotMainWorkspaceParams{
+		MainWorkspaceID: sql.NullInt64{Int64: mainWS.ID, Valid: true},
+		ID:              bot.ID,
+	})
+	if err != nil {
+		if s.workspaces != nil {
+			_ = s.workspaces.performDelete(ctx, mainWS)
+		}
+		_ = s.q.DeleteBot(ctx, bot.ID)
+		return store.Bot{}, err
+	}
+	bot = updated
 	s.refreshBotContext(ctx, bot)
 	return bot, nil
 }
@@ -1154,16 +1152,16 @@ func (s *BotService) DeleteBot(ctx context.Context, owner OwnerRef, id int64) er
 	// Delete task/run rows explicitly as well as relying on FK cascade: older
 	// SQLite databases may have foreign_keys disabled, and the Bot task rows
 	// are part of the Bot lifecycle the owner expects removed with it.
-	if _, derr := s.db.ExecContext(ctx, `DELETE FROM bot_task_messages WHERE bot_id = ?`, id); derr != nil {
+	if _, derr := s.db.ExecContext(ctx, `DELETE FROM session_events WHERE bot_id = ?`, id); derr != nil {
 		return derr
 	}
-	if _, derr := s.db.ExecContext(ctx, `DELETE FROM bot_task_dependencies WHERE bot_id = ?`, id); derr != nil {
+	if _, derr := s.db.ExecContext(ctx, `DELETE FROM session_dependencies WHERE bot_id = ?`, id); derr != nil {
 		return derr
 	}
-	if _, derr := s.db.ExecContext(ctx, `DELETE FROM bot_runs WHERE bot_id = ?`, id); derr != nil {
+	if _, derr := s.db.ExecContext(ctx, `DELETE FROM session_runs WHERE bot_id = ?`, id); derr != nil {
 		return derr
 	}
-	if _, derr := s.db.ExecContext(ctx, `DELETE FROM bot_tasks WHERE bot_id = ?`, id); derr != nil {
+	if _, derr := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE bot_id = ?`, id); derr != nil {
 		return derr
 	}
 	// Explicitly remove discussion-group memberships and detach group message
@@ -2175,7 +2173,7 @@ func (s *BotService) DeleteBotTask(ctx context.Context, owner OwnerRef, botID, t
 		return err
 	}
 	// Clear real parent links explicitly for DBs without FK enforcement.
-	if _, err := s.db.ExecContext(ctx, `UPDATE bot_tasks SET parent_task_id = NULL WHERE parent_task_id = ?`, taskID); err != nil {
+	if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET parent_session_id = NULL WHERE parent_session_id = ?`, taskID); err != nil {
 		return err
 	}
 	// Mirror the schema FK ON DELETE CASCADE explicitly so task messages are

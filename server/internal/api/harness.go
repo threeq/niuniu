@@ -425,7 +425,7 @@ func (h *HarnessHandler) PreCommitCheck(c *gin.Context) {
 			continue
 		}
 		_, perr := h.Q.CreateHarnessCheck(c.Request.Context(), store.CreateHarnessCheckParams{
-			WorkspaceID: workspaceID,
+			SessionID:   workspaceID,
 			RunID:       sql.NullInt64{},
 			SpecID:      r.SpecID,
 			PhaseName:   "pre_commit",

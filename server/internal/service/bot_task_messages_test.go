@@ -502,7 +502,7 @@ func TestBotTaskMessages_PersistenceAndDeleteCleanup(t *testing.T) {
 	// Deleting the task removes its messages.
 	require.NoError(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, task.ID))
 	var count int
-	require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM bot_task_messages WHERE task_id = ?`, task.ID).Scan(&count))
+	require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM session_events WHERE session_id = ?`, task.ID).Scan(&count))
 	assert.Equal(t, 0, count)
 
 	// Deleting the bot removes messages across its tasks.
@@ -514,7 +514,7 @@ func TestBotTaskMessages_PersistenceAndDeleteCleanup(t *testing.T) {
 	_, err = e.svc.PostTaskProgress(e.ctx, task2.WorkspaceID.Int64, service.BotTaskProgressInput{Text: "msg before bot delete"})
 	require.NoError(t, err)
 	require.NoError(t, e.svc.DeleteBot(e.ctx, e.owner1, bot.ID))
-	require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM bot_task_messages WHERE bot_id = ?`, bot.ID).Scan(&count))
+	require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM session_events WHERE bot_id = ?`, bot.ID).Scan(&count))
 	assert.Equal(t, 0, count)
 }
 

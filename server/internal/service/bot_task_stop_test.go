@@ -218,13 +218,10 @@ func TestBotService_StopBotTask_IsolatesTasksAndRejectsUnauthorized(t *testing.T
 	_, err = e.svc.StopBotTask(e.ctx, e.owner1, bot.ID, 999999)
 	assert.ErrorIs(t, err, service.ErrBotTaskNotFound)
 
-	// A task bound to the Bot main conversation must never be stopped/deleted.
-	task3 := mkTask("task-3")
-	_, err = e.db.Exec(`UPDATE bot_tasks SET workspace_id = ? WHERE id = ?`, bot.MainWorkspaceID.Int64, task3.ID)
-	require.NoError(t, err)
-	_, err = e.svc.StopBotTask(e.ctx, e.owner1, bot.ID, task3.ID)
-	assert.ErrorIs(t, err, service.ErrBotMainWorkspaceUsed)
-	assert.ErrorIs(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, task3.ID), service.ErrBotMainWorkspaceUsed)
+	// The Bot main conversation session is never addressable as a task.
+	_, err = e.svc.StopBotTask(e.ctx, e.owner1, bot.ID, bot.MainWorkspaceID.Int64)
+	assert.ErrorIs(t, err, service.ErrBotTaskNotFound)
+	assert.ErrorIs(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, bot.MainWorkspaceID.Int64), service.ErrBotTaskNotFound)
 }
 
 func TestBotService_DeleteBotTask_StopsRunningAndCleansTaskWorkspace(t *testing.T) {
@@ -265,8 +262,8 @@ func TestBotService_DeleteBotTask_StopsRunningAndCleansTaskWorkspace(t *testing.
 	// Run history is retained, cancelled, with task_id SET NULL.
 	var taskID sql.NullInt64
 	var status, errText string
-	require.NoError(t, e.db.QueryRow(`SELECT task_id, status, error FROM bot_runs WHERE id = ?`, run.ID).Scan(&taskID, &status, &errText))
-	assert.False(t, taskID.Valid, "bot_runs.task_id must be SET NULL on task delete")
+	require.NoError(t, e.db.QueryRow(`SELECT session_id, status, error FROM session_runs WHERE id = ?`, run.ID).Scan(&taskID, &status, &errText))
+	assert.False(t, taskID.Valid, "session_runs.task_id must be SET NULL on task delete")
 	assert.Equal(t, service.BotRunStatusCancelled, status)
 	assert.Contains(t, errText, "stopped")
 
@@ -289,9 +286,9 @@ func TestBotService_DeleteBotTask_StopsRunningAndCleansTaskWorkspace(t *testing.
 	_, err = e.q.GetBotTaskByWorkspace(e.ctx, sql.NullInt64{Int64: wsID, Valid: true})
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 	var runCount int
-	require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM bot_runs WHERE bot_id = ?`, bot.ID).Scan(&runCount))
+	require.NoError(t, e.db.QueryRow(`SELECT COUNT(*) FROM session_runs WHERE bot_id = ?`, bot.ID).Scan(&runCount))
 	assert.Equal(t, 1, runCount)
-	require.NoError(t, e.db.QueryRow(`SELECT status FROM bot_runs WHERE id = ?`, run.ID).Scan(&status))
+	require.NoError(t, e.db.QueryRow(`SELECT status FROM session_runs WHERE id = ?`, run.ID).Scan(&status))
 	assert.Equal(t, service.BotRunStatusCancelled, status)
 
 	// Deleting an already-deleted task is not found (idempotent surface).
@@ -313,7 +310,7 @@ func TestBotService_DeleteBotTask_StopsRunningAndCleansTaskWorkspace(t *testing.
 	})
 	require.NoError(t, e.svc.DeleteBotTask(e.ctx, e.owner1, bot.ID, doneTask.ID))
 	assert.Len(t, stopper.snapshot(), 1, "completed task delete must not stop session")
-	require.NoError(t, e.db.QueryRow(`SELECT task_id, status FROM bot_runs WHERE id = ?`, doneRun.ID).Scan(&taskID, &status))
+	require.NoError(t, e.db.QueryRow(`SELECT session_id, status FROM session_runs WHERE id = ?`, doneRun.ID).Scan(&taskID, &status))
 	assert.False(t, taskID.Valid)
 	assert.Equal(t, service.BotRunStatusDone, status)
 	_, err = e.q.GetWorkspace(e.ctx, doneWS.ID)

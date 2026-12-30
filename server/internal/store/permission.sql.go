@@ -17,12 +17,12 @@ UPDATE agent_permission_requests
        decision_source = 'session_end',
        decided_at = CURRENT_TIMESTAMP
  WHERE status = 'pending'
- RETURNING id, workspace_id
+ RETURNING id, session_id
 `
 
 type CancelAllPendingPermissionRequestsRow struct {
-	ID          int64 `json:"id"`
-	WorkspaceID int64 `json:"workspace_id"`
+	ID        int64 `json:"id"`
+	SessionID int64 `json:"session_id"`
 }
 
 func (q *Queries) CancelAllPendingPermissionRequests(ctx context.Context) ([]CancelAllPendingPermissionRequestsRow, error) {
@@ -34,7 +34,7 @@ func (q *Queries) CancelAllPendingPermissionRequests(ctx context.Context) ([]Can
 	items := []CancelAllPendingPermissionRequestsRow{}
 	for rows.Next() {
 		var i CancelAllPendingPermissionRequestsRow
-		if err := rows.Scan(&i.ID, &i.WorkspaceID); err != nil {
+		if err := rows.Scan(&i.ID, &i.SessionID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -53,13 +53,13 @@ UPDATE agent_permission_requests
    SET status = 'cancelled',
        decision_source = ?,
        decided_at = CURRENT_TIMESTAMP
- WHERE workspace_id = ? AND status = 'pending'
+ WHERE session_id = ? AND status = 'pending'
  RETURNING id, owner_type, owner_id
 `
 
 type CancelPendingPermissionRequestsByWorkspaceParams struct {
 	DecisionSource sql.NullString `json:"decision_source"`
-	WorkspaceID    int64          `json:"workspace_id"`
+	SessionID      int64          `json:"session_id"`
 }
 
 type CancelPendingPermissionRequestsByWorkspaceRow struct {
@@ -69,7 +69,7 @@ type CancelPendingPermissionRequestsByWorkspaceRow struct {
 }
 
 func (q *Queries) CancelPendingPermissionRequestsByWorkspace(ctx context.Context, arg CancelPendingPermissionRequestsByWorkspaceParams) ([]CancelPendingPermissionRequestsByWorkspaceRow, error) {
-	rows, err := q.db.QueryContext(ctx, cancelPendingPermissionRequestsByWorkspace, arg.DecisionSource, arg.WorkspaceID)
+	rows, err := q.db.QueryContext(ctx, cancelPendingPermissionRequestsByWorkspace, arg.DecisionSource, arg.SessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -104,18 +104,18 @@ func (q *Queries) DeletePermissionAllowlist(ctx context.Context, id int64) (int6
 }
 
 const getPermissionAllowlistEntryWorkspaceID = `-- name: GetPermissionAllowlistEntryWorkspaceID :one
-SELECT workspace_id FROM agent_permission_allowlist WHERE id = ?
+SELECT session_id FROM agent_permission_allowlist WHERE id = ?
 `
 
 func (q *Queries) GetPermissionAllowlistEntryWorkspaceID(ctx context.Context, id int64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, getPermissionAllowlistEntryWorkspaceID, id)
-	var workspace_id int64
-	err := row.Scan(&workspace_id)
-	return workspace_id, err
+	var session_id int64
+	err := row.Scan(&session_id)
+	return session_id, err
 }
 
 const getPermissionRequest = `-- name: GetPermissionRequest :one
-SELECT id, workspace_id, owner_type, owner_id, session_id, tool_name, tool_input, status, decision_source, decided_by, deny_message, matcher_used, requested_at, decided_at, expires_at FROM agent_permission_requests WHERE id = ?
+SELECT id, session_id, owner_type, owner_id, agent_session_id, tool_name, tool_input, status, decision_source, decided_by, deny_message, matcher_used, requested_at, decided_at, expires_at FROM agent_permission_requests WHERE id = ?
 `
 
 func (q *Queries) GetPermissionRequest(ctx context.Context, id int64) (AgentPermissionRequest, error) {
@@ -123,10 +123,10 @@ func (q *Queries) GetPermissionRequest(ctx context.Context, id int64) (AgentPerm
 	var i AgentPermissionRequest
 	err := row.Scan(
 		&i.ID,
-		&i.WorkspaceID,
+		&i.SessionID,
 		&i.OwnerType,
 		&i.OwnerID,
-		&i.SessionID,
+		&i.AgentSessionID,
 		&i.ToolName,
 		&i.ToolInput,
 		&i.Status,
@@ -143,13 +143,13 @@ func (q *Queries) GetPermissionRequest(ctx context.Context, id int64) (AgentPerm
 
 const insertPermissionAllowlist = `-- name: InsertPermissionAllowlist :exec
 INSERT INTO agent_permission_allowlist
-    (workspace_id, tool_name, matcher_kind, matcher_value, created_by)
+    (session_id, tool_name, matcher_kind, matcher_value, created_by)
 VALUES (?, ?, ?, ?, ?)
-ON CONFLICT (workspace_id, tool_name, matcher_kind, matcher_value) DO NOTHING
+ON CONFLICT (session_id, tool_name, matcher_kind, matcher_value) DO NOTHING
 `
 
 type InsertPermissionAllowlistParams struct {
-	WorkspaceID  int64         `json:"workspace_id"`
+	SessionID    int64         `json:"session_id"`
 	ToolName     string        `json:"tool_name"`
 	MatcherKind  string        `json:"matcher_kind"`
 	MatcherValue string        `json:"matcher_value"`
@@ -158,7 +158,7 @@ type InsertPermissionAllowlistParams struct {
 
 func (q *Queries) InsertPermissionAllowlist(ctx context.Context, arg InsertPermissionAllowlistParams) error {
 	_, err := q.db.ExecContext(ctx, insertPermissionAllowlist,
-		arg.WorkspaceID,
+		arg.SessionID,
 		arg.ToolName,
 		arg.MatcherKind,
 		arg.MatcherValue,
@@ -169,28 +169,28 @@ func (q *Queries) InsertPermissionAllowlist(ctx context.Context, arg InsertPermi
 
 const insertPermissionRequest = `-- name: InsertPermissionRequest :one
 INSERT INTO agent_permission_requests
-    (workspace_id, owner_type, owner_id, session_id, tool_name, tool_input, status, requested_at, expires_at)
+    (session_id, owner_type, owner_id, agent_session_id, tool_name, tool_input, status, requested_at, expires_at)
 VALUES
     (?, ?, ?, ?, ?, ?, 'pending', CURRENT_TIMESTAMP, ?)
 RETURNING id
 `
 
 type InsertPermissionRequestParams struct {
-	WorkspaceID int64     `json:"workspace_id"`
-	OwnerType   string    `json:"owner_type"`
-	OwnerID     int64     `json:"owner_id"`
-	SessionID   string    `json:"session_id"`
-	ToolName    string    `json:"tool_name"`
-	ToolInput   string    `json:"tool_input"`
-	ExpiresAt   time.Time `json:"expires_at"`
+	SessionID      int64     `json:"session_id"`
+	OwnerType      string    `json:"owner_type"`
+	OwnerID        int64     `json:"owner_id"`
+	AgentSessionID string    `json:"agent_session_id"`
+	ToolName       string    `json:"tool_name"`
+	ToolInput      string    `json:"tool_input"`
+	ExpiresAt      time.Time `json:"expires_at"`
 }
 
 func (q *Queries) InsertPermissionRequest(ctx context.Context, arg InsertPermissionRequestParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, insertPermissionRequest,
-		arg.WorkspaceID,
+		arg.SessionID,
 		arg.OwnerType,
 		arg.OwnerID,
-		arg.SessionID,
+		arg.AgentSessionID,
 		arg.ToolName,
 		arg.ToolInput,
 		arg.ExpiresAt,
@@ -202,31 +202,31 @@ func (q *Queries) InsertPermissionRequest(ctx context.Context, arg InsertPermiss
 
 const insertPermissionRequestAllowed = `-- name: InsertPermissionRequestAllowed :one
 INSERT INTO agent_permission_requests
-    (workspace_id, owner_type, owner_id, session_id, tool_name, tool_input, status, decision_source, matcher_used, requested_at, decided_at, expires_at)
+    (session_id, owner_type, owner_id, agent_session_id, tool_name, tool_input, status, decision_source, matcher_used, requested_at, decided_at, expires_at)
 VALUES
     (?, ?, ?, ?, ?, ?, 'allowed', 'allowlist', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)
 RETURNING id
 `
 
 type InsertPermissionRequestAllowedParams struct {
-	WorkspaceID int64          `json:"workspace_id"`
-	OwnerType   string         `json:"owner_type"`
-	OwnerID     int64          `json:"owner_id"`
-	SessionID   string         `json:"session_id"`
-	ToolName    string         `json:"tool_name"`
-	ToolInput   string         `json:"tool_input"`
-	MatcherUsed sql.NullString `json:"matcher_used"`
-	ExpiresAt   time.Time      `json:"expires_at"`
+	SessionID      int64          `json:"session_id"`
+	OwnerType      string         `json:"owner_type"`
+	OwnerID        int64          `json:"owner_id"`
+	AgentSessionID string         `json:"agent_session_id"`
+	ToolName       string         `json:"tool_name"`
+	ToolInput      string         `json:"tool_input"`
+	MatcherUsed    sql.NullString `json:"matcher_used"`
+	ExpiresAt      time.Time      `json:"expires_at"`
 }
 
 // Single-write path used by allowlist hits - atomically inserts a row in
 // the terminal 'allowed' state. Avoids the two-write race in recordAllowlistHit.
 func (q *Queries) InsertPermissionRequestAllowed(ctx context.Context, arg InsertPermissionRequestAllowedParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, insertPermissionRequestAllowed,
-		arg.WorkspaceID,
+		arg.SessionID,
 		arg.OwnerType,
 		arg.OwnerID,
-		arg.SessionID,
+		arg.AgentSessionID,
 		arg.ToolName,
 		arg.ToolInput,
 		arg.MatcherUsed,
@@ -238,13 +238,13 @@ func (q *Queries) InsertPermissionRequestAllowed(ctx context.Context, arg Insert
 }
 
 const listPendingPermissionRequestsByWorkspace = `-- name: ListPendingPermissionRequestsByWorkspace :many
-SELECT id, workspace_id, owner_type, owner_id, session_id, tool_name, tool_input, status, decision_source, decided_by, deny_message, matcher_used, requested_at, decided_at, expires_at FROM agent_permission_requests
- WHERE workspace_id = ? AND status = 'pending'
+SELECT id, session_id, owner_type, owner_id, agent_session_id, tool_name, tool_input, status, decision_source, decided_by, deny_message, matcher_used, requested_at, decided_at, expires_at FROM agent_permission_requests
+ WHERE session_id = ? AND status = 'pending'
  ORDER BY requested_at ASC
 `
 
-func (q *Queries) ListPendingPermissionRequestsByWorkspace(ctx context.Context, workspaceID int64) ([]AgentPermissionRequest, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingPermissionRequestsByWorkspace, workspaceID)
+func (q *Queries) ListPendingPermissionRequestsByWorkspace(ctx context.Context, sessionID int64) ([]AgentPermissionRequest, error) {
+	rows, err := q.db.QueryContext(ctx, listPendingPermissionRequestsByWorkspace, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -254,10 +254,10 @@ func (q *Queries) ListPendingPermissionRequestsByWorkspace(ctx context.Context, 
 		var i AgentPermissionRequest
 		if err := rows.Scan(
 			&i.ID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.OwnerType,
 			&i.OwnerID,
-			&i.SessionID,
+			&i.AgentSessionID,
 			&i.ToolName,
 			&i.ToolInput,
 			&i.Status,
@@ -283,13 +283,13 @@ func (q *Queries) ListPendingPermissionRequestsByWorkspace(ctx context.Context, 
 }
 
 const listPermissionAllowlistByWorkspace = `-- name: ListPermissionAllowlistByWorkspace :many
-SELECT id, workspace_id, tool_name, matcher_kind, matcher_value, created_by, created_at FROM agent_permission_allowlist
- WHERE workspace_id = ?
+SELECT id, session_id, tool_name, matcher_kind, matcher_value, created_by, created_at FROM agent_permission_allowlist
+ WHERE session_id = ?
  ORDER BY tool_name ASC, created_at DESC
 `
 
-func (q *Queries) ListPermissionAllowlistByWorkspace(ctx context.Context, workspaceID int64) ([]AgentPermissionAllowlist, error) {
-	rows, err := q.db.QueryContext(ctx, listPermissionAllowlistByWorkspace, workspaceID)
+func (q *Queries) ListPermissionAllowlistByWorkspace(ctx context.Context, sessionID int64) ([]AgentPermissionAllowlist, error) {
+	rows, err := q.db.QueryContext(ctx, listPermissionAllowlistByWorkspace, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +299,7 @@ func (q *Queries) ListPermissionAllowlistByWorkspace(ctx context.Context, worksp
 		var i AgentPermissionAllowlist
 		if err := rows.Scan(
 			&i.ID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.ToolName,
 			&i.MatcherKind,
 			&i.MatcherValue,
@@ -320,17 +320,17 @@ func (q *Queries) ListPermissionAllowlistByWorkspace(ctx context.Context, worksp
 }
 
 const listPermissionAllowlistByWorkspaceAndTool = `-- name: ListPermissionAllowlistByWorkspaceAndTool :many
-SELECT id, workspace_id, tool_name, matcher_kind, matcher_value, created_by, created_at FROM agent_permission_allowlist
- WHERE workspace_id = ? AND tool_name = ?
+SELECT id, session_id, tool_name, matcher_kind, matcher_value, created_by, created_at FROM agent_permission_allowlist
+ WHERE session_id = ? AND tool_name = ?
 `
 
 type ListPermissionAllowlistByWorkspaceAndToolParams struct {
-	WorkspaceID int64  `json:"workspace_id"`
-	ToolName    string `json:"tool_name"`
+	SessionID int64  `json:"session_id"`
+	ToolName  string `json:"tool_name"`
 }
 
 func (q *Queries) ListPermissionAllowlistByWorkspaceAndTool(ctx context.Context, arg ListPermissionAllowlistByWorkspaceAndToolParams) ([]AgentPermissionAllowlist, error) {
-	rows, err := q.db.QueryContext(ctx, listPermissionAllowlistByWorkspaceAndTool, arg.WorkspaceID, arg.ToolName)
+	rows, err := q.db.QueryContext(ctx, listPermissionAllowlistByWorkspaceAndTool, arg.SessionID, arg.ToolName)
 	if err != nil {
 		return nil, err
 	}
@@ -340,7 +340,7 @@ func (q *Queries) ListPermissionAllowlistByWorkspaceAndTool(ctx context.Context,
 		var i AgentPermissionAllowlist
 		if err := rows.Scan(
 			&i.ID,
-			&i.WorkspaceID,
+			&i.SessionID,
 			&i.ToolName,
 			&i.MatcherKind,
 			&i.MatcherValue,

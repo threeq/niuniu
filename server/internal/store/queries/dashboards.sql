@@ -1,6 +1,6 @@
 -- name: CreateSavedQuery :one
 INSERT INTO saved_queries
-  (owner_type, owner_id, source_id, workspace_id, name, operation, chart_spec, snapshot)
+  (owner_type, owner_id, source_id, session_id, name, operation, chart_spec, snapshot)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
@@ -64,16 +64,16 @@ DELETE FROM dashboard_panels WHERE id = ?;
 UPDATE dashboard_panels SET dashboard_id = ? WHERE id = ?;
 
 -- name: ListPanelsForWorkspace :many
--- Panels pinned from a given workspace (saved_queries.workspace_id), across all
+-- Panels pinned from a given workspace (saved_queries.session_id), across all
 -- of the caller's accessible dashboards, with the owning dashboard's name for
 -- context. Owner-filtered like ListDashboardsForOwners.
 SELECT p.*, d.name AS dashboard_name,
        sq.source_id    AS sq_source_id,
-       sq.workspace_id AS sq_workspace_id
+       sq.session_id AS sq_workspace_id
 FROM dashboard_panels p
 JOIN saved_queries sq ON sq.id = p.saved_query_id
 JOIN dashboards d ON d.id = p.dashboard_id
-WHERE sq.workspace_id = ?
+WHERE sq.session_id = ?
   AND ( (d.owner_type = 'user' AND d.owner_id = ?)
         OR (d.owner_type = 'org' AND d.owner_id IN (sqlc.slice('org_ids'))) )
 ORDER BY p.created_at DESC;
@@ -85,7 +85,7 @@ ORDER BY p.created_at DESC;
 -- and sq_owner_type/sq_owner_id (so audit/confirm attribute to the saved
 -- query's real owner, not the calling user).
 SELECT p.*,
-       sq.workspace_id AS sq_workspace_id,
+       sq.session_id AS sq_workspace_id,
        sq.source_id    AS sq_source_id,
        sq.operation    AS sq_operation,
        sq.snapshot     AS sq_snapshot,
@@ -97,7 +97,7 @@ WHERE p.id = ?;
 
 -- name: ListPanelsWithQueryByDashboard :many
 SELECT p.*,
-       sq.workspace_id AS sq_workspace_id,
+       sq.session_id AS sq_workspace_id,
        sq.source_id    AS sq_source_id,
        sq.operation    AS sq_operation,
        sq.snapshot     AS sq_snapshot

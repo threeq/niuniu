@@ -975,7 +975,7 @@ func toHarnessCheckResponse(c store.ListHarnessChecksByWorkspaceRow) HarnessChec
 	}
 	return HarnessCheckResponse{
 		ID:          c.ID,
-		WorkspaceID: c.WorkspaceID,
+		WorkspaceID: c.SessionID,
 		RunID:       runID,
 		SpecID:      c.SpecID,
 		PhaseName:   c.PhaseName,

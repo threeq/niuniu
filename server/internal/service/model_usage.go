@@ -86,7 +86,7 @@ func (s *ModelUsageService) Summary(ctx context.Context, owner OwnerRef, from, t
 		out.ByWorkspace = make([]ModelUsageRow, 0, len(byWorkspace))
 		for _, r := range byWorkspace {
 			out.ByWorkspace = append(out.ByWorkspace, ModelUsageRow{
-				Key: fmt.Sprint(r.WorkspaceID), TotalTokens: r.TotalTokens, Requests: r.Requests,
+				Key: fmt.Sprint(r.SessionID), TotalTokens: r.TotalTokens, Requests: r.Requests,
 			})
 		}
 	case "model":

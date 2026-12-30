@@ -35,7 +35,12 @@ func openPermissionTestDB(t *testing.T) *sql.DB {
 func mustWorkspace(t *testing.T, db *sql.DB) int64 {
 	t.Helper()
 	q := store.New(db)
-	ws, err := q.CreateWorkspace(context.Background(), store.CreateWorkspaceParams{
+	var projectID int64
+	if err := db.QueryRow(`INSERT INTO projects (name, owner_type, owner_id) VALUES ('ws-proj', 'user', 1) RETURNING id`).Scan(&projectID); err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	ws, err := q.CreateSessionWorkspace(context.Background(), store.CreateSessionWorkspaceParams{
+		ProjectID: sql.NullInt64{Int64: projectID, Valid: true},
 		Name: "ws", Path: "/tmp/ws", Status: "created",
 		OwnerType: "user", OwnerID: 1,
 	})
@@ -90,7 +95,7 @@ func TestPermissionService_AllowlistHit(t *testing.T) {
 
 	// Pre-insert allowlist entry: prefix "npm test"
 	_, err := db.ExecContext(context.Background(),
-		`INSERT INTO agent_permission_allowlist (workspace_id, tool_name, matcher_kind, matcher_value, created_by)
+		`INSERT INTO agent_permission_allowlist (session_id, tool_name, matcher_kind, matcher_value, created_by)
 		 VALUES (?, ?, 'prefix', 'npm test', 1)`,
 		wsID, "Bash",
 	)
@@ -110,7 +115,7 @@ func TestPermissionService_AllowlistHit(t *testing.T) {
 	// Persisted as allowed via allowlist
 	var status, source, matcher string
 	row := db.QueryRowContext(context.Background(),
-		`SELECT status, decision_source, COALESCE(matcher_used,'') FROM agent_permission_requests WHERE workspace_id=? ORDER BY id DESC LIMIT 1`, wsID)
+		`SELECT status, decision_source, COALESCE(matcher_used,'') FROM agent_permission_requests WHERE session_id=? ORDER BY id DESC LIMIT 1`, wsID)
 	if err := row.Scan(&status, &source, &matcher); err != nil {
 		t.Fatalf("scan: %v", err)
 	}
@@ -221,7 +226,7 @@ func TestPermissionService_OnStartup_CancelsPending(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		_, err := rawDB.ExecContext(context.Background(),
 			`INSERT INTO agent_permission_requests
-             (workspace_id, owner_type, owner_id, session_id, tool_name, tool_input, status, expires_at)
+             (session_id, owner_type, owner_id, agent_session_id, tool_name, tool_input, status, expires_at)
              VALUES (?, 'user', 1, 's', 'Bash', '{}', 'pending', ?)`,
 			wsID, time.Now().Add(time.Hour),
 		)

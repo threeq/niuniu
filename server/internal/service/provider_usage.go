@@ -194,8 +194,8 @@ func (s *ProviderUsageService) Episodes(ctx context.Context, ownerType string, o
 			ClearedManually:  r.ClearedManually != 0,
 			Detail:           r.Detail,
 		}
-		if r.WorkspaceID.Valid {
-			id := r.WorkspaceID.Int64
+		if r.SessionID.Valid {
+			id := r.SessionID.Int64
 			e.WorkspaceID = &id
 		}
 		if r.ResumedAt.Valid {

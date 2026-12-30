@@ -15,7 +15,7 @@ import (
 // constant set of indexed batch queries with NO per-workspace query, NO git,
 // and NO filesystem work — so its cost grows ~linearly with data, not
 // quadratically with N. It seeds 1000 workspaces (each linked to an issue) plus
-// several agent_messages each (to exercise the message aggregate) and asserts
+// several session_messages each (to exercise the message aggregate) and asserts
 // the enrich path returns all rows quickly.
 //
 // This does NOT cover the git badges: those are computed by the separate
