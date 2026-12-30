@@ -269,7 +269,7 @@ func (s *HarnessService) UpdateSpec(ctx context.Context, id int64, input UpdateS
 	})
 }
 
-// CurrentSeverity returns a spec's current severity ('' if the spec is missing).
+// CurrentSeverity returns a spec's current severity (” if the spec is missing).
 // Used to detect a floor severity downgrade before applying an update (spec §18).
 func (s *HarnessService) CurrentSeverity(ctx context.Context, id int64) (string, error) {
 	spec, err := s.q.GetHarnessSpec(ctx, id)
@@ -279,15 +279,11 @@ func (s *HarnessService) CurrentSeverity(ctx context.Context, id int64) (string,
 	return spec.Severity, nil
 }
 
-// IsSpecBoundAsFloor reports whether the spec is bound as a project floor
-// (applicability='always') on any column, so its severity cannot be silently
-// downgraded by a non-admin (spec §18 floor-config write permission).
+// IsSpecBoundAsFloor reports whether the spec is bound as a project floor.
+// Column-level gate bindings were removed with the Issue domain (session
+// unification Phase 3), so no spec is bound as a floor anymore.
 func (s *HarnessService) IsSpecBoundAsFloor(ctx context.Context, id int64) (bool, error) {
-	n, err := s.q.CountSpecFloorBindings(ctx, id)
-	if err != nil {
-		return false, err
-	}
-	return n > 0, nil
+	return false, nil
 }
 
 // Validation sentinels — public so the API layer can use errors.Is rather than
@@ -357,15 +353,15 @@ func (s *HarnessService) RunForWorkspace(ctx context.Context, workspaceID int64,
 			continue
 		}
 		_, perr := s.q.CreateHarnessCheck(ctx, store.CreateHarnessCheckParams{
-			SessionID:   workspaceID,
-			RunID:       sql.NullInt64{},
-			SpecID:      r.SpecID,
-			PhaseName:   triggerOn,
-			Status:      r.Status,
-			Message:     r.Message,
-			Details:     r.Details,
-			DurationMs:  r.DurationMs,
-			CostUsd:     r.CostUSD,
+			SessionID:  workspaceID,
+			RunID:      sql.NullInt64{},
+			SpecID:     r.SpecID,
+			PhaseName:  triggerOn,
+			Status:     r.Status,
+			Message:    r.Message,
+			Details:    r.Details,
+			DurationMs: r.DurationMs,
+			CostUsd:    r.CostUSD,
 		})
 		if perr != nil {
 			// Persistence is best-effort; surface via log, not error.
@@ -433,7 +429,7 @@ func storeSpecsToHarness(rows []store.HarnessSpec) []harness.Spec {
 	specs := make([]harness.Spec, len(rows))
 	for i, r := range rows {
 		specs[i] = harness.Spec{
-			ID:               r.ID,
+			ID: r.ID,
 			// Scope/ProjectID are legacy domain fields; harness_specs is global.
 			Scope:            "global",
 			Category:         r.Category,

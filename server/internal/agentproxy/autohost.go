@@ -10,7 +10,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/niuniu-dev/niuniu/internal/completion"
 	"github.com/niuniu-dev/niuniu/internal/sceneenv"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
@@ -142,7 +141,7 @@ var autohostContinuationMarkers = []string{
 func (s *WorkspaceSession) readPermissionMode(ctx context.Context) string {
 	rows, err := s.q.GetSessionEnv(ctx, store.GetSessionEnvParams{
 		SessionID: s.workspaceID,
-		Key:         "NIUNIU_PERMISSION_MODE",
+		Key:       "NIUNIU_PERMISSION_MODE",
 	})
 	if err != nil || len(rows) == 0 {
 		return ""
@@ -242,13 +241,13 @@ func (s *WorkspaceSession) augmentAutohostPrompt(ctx context.Context, base strin
 // an issue-bound session a resolution error is returned to the caller, which
 // MUST fail closed (stop the watchdog) rather than silently degrade to the
 // permissive env defaults — a DB hiccup must never let a task be declared done.
-func (s *WorkspaceSession) autohostEffectivePolicy(ctx context.Context) (completion.EffectivePolicy, bool, error) {
+func (s *WorkspaceSession) autohostEffectivePolicy(ctx context.Context) (EffectiveAutohostPolicy, bool, error) {
 	if s.q == nil {
-		return completion.EffectivePolicy{}, false, nil
+		return EffectiveAutohostPolicy{}, false, nil
 	}
-	policy, err := completion.NewResolver(s.q).ResolveSessionID(ctx, s.workspaceID)
+	policy, err := resolveAutohostPolicyFromSessionID(ctx, s.q, s.workspaceID)
 	if err != nil {
-		return completion.EffectivePolicy{}, false, err
+		return EffectiveAutohostPolicy{}, false, err
 	}
 	return policy, true, nil
 }
@@ -291,7 +290,7 @@ func (s *WorkspaceSession) readAutohostStringEnv(ctx context.Context, key, def s
 	if s.q != nil {
 		rows, err := s.q.GetSessionEnv(ctx, store.GetSessionEnvParams{
 			SessionID: s.workspaceID,
-			Key:         key,
+			Key:       key,
 		})
 		if err == nil && len(rows) > 0 {
 			if v := strings.TrimSpace(rows[0].Value); v != "" {
@@ -312,7 +311,7 @@ func (s *WorkspaceSession) readAutohostIntEnv(ctx context.Context, key string, d
 	if s.q != nil {
 		rows, err := s.q.GetSessionEnv(ctx, store.GetSessionEnvParams{
 			SessionID: s.workspaceID,
-			Key:         key,
+			Key:       key,
 		})
 		if err == nil && len(rows) > 0 {
 			if n, err := strconv.Atoi(strings.TrimSpace(rows[0].Value)); err == nil && n >= 0 {

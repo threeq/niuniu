@@ -1,6 +1,6 @@
 // bot_overview_tools.go exposes compact, aggregated Bot queries so the main
 // conversation answers status/progress questions in one MCP call instead of
-// fanning out across projects, columns, issues, tasks, runs and automations.
+// fanning out across projects, sessions, tasks, runs and automations.
 package main
 
 import (
@@ -16,10 +16,10 @@ func registerBotOverviewTools(s *server.MCPServer, api *apiClient, wsid string) 
 	s.AddTool(
 		mcp.NewTool("bot_overview",
 			mcp.WithDescription("One-call snapshot of this Bot: profile/settings, all linked projects with development progress "+
-				"(column counts, open/completed issues, active and recent issues, workspace counts), task summary + recent tasks, "+
+				"(session counts by status/kind, open/completed sessions, active and recent sessions), task summary + recent tasks, "+
 				"run summary + recent runs, automation summary and kill-switch state. "+
 				"Use this FIRST for any 'how is the Bot / project doing / current progress / what's pending' question; "+
-				"it replaces many separate project/issue/task/run queries."),
+				"it replaces many separate project/session/task/run queries."),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			data, err := api.get("/mcp/sessions/" + wsid + "/bot/overview")
@@ -32,12 +32,12 @@ func registerBotOverviewTools(s *server.MCPServer, api *apiClient, wsid string) 
 
 	s.AddTool(
 		mcp.NewTool("bot_project_progress",
-			mcp.WithDescription("Detailed development progress for one Bot-linked project: issues per board column, counts by lifecycle/exec status/type, "+
-				"workspace counts, active (not completed) issues and recently updated issues. Use after bot_overview only when deeper detail for a single project is needed."),
+			mcp.WithDescription("Detailed progress for one Bot-linked project: session counts by status/kind, "+
+				"active (not done) sessions and recently updated sessions. Use after bot_overview only when deeper detail for a single project is needed."),
 			mcp.WithNumber("project_id", mcp.Description("Project id (from bot_overview/bot_project_list)")),
 			mcp.WithString("project_name", mcp.Description("Project name (resolved among the Bot's linked projects); used when project_id is omitted")),
-			mcp.WithNumber("active_limit", mcp.Description("Max active issues to return (default 20, max 100)")),
-			mcp.WithNumber("recent_limit", mcp.Description("Max recently updated issues to return (default 10, max 50)")),
+			mcp.WithNumber("active_limit", mcp.Description("Max active sessions to return (default 20, max 100)")),
+			mcp.WithNumber("recent_limit", mcp.Description("Max recently updated sessions to return (default 10, max 50)")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()

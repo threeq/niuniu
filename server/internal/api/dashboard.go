@@ -67,7 +67,7 @@ type saveQueryBody struct {
 	// SourceID is optional: omit it (0) to save a static (source-less) chart
 	// snapshot; provide it to save a re-runnable read-only query.
 	SourceID    int64          `json:"source_id"`
-	WorkspaceID int64          `json:"workspace_id"`
+	WorkspaceID int64          `json:"session_id"`
 	Name        string         `json:"name" binding:"required"`
 	Operation   map[string]any `json:"operation"`
 	ChartSpec   map[string]any `json:"chart_spec"`
@@ -250,7 +250,7 @@ type pinBody struct {
 	// SourceID is optional: omit it (0) to pin a self-contained static chart
 	// (snapshot); provide it to pin a re-runnable read-only query.
 	SourceID    int64          `json:"source_id"`
-	WorkspaceID int64          `json:"workspace_id"`
+	WorkspaceID int64          `json:"session_id"`
 	DashboardID int64          `json:"dashboard_id"`
 	Name        string         `json:"name" binding:"required"`
 	Operation   map[string]any `json:"operation"`

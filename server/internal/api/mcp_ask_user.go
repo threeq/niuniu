@@ -91,4 +91,3 @@ func (h *MCPAskUserHandler) Prompt(c *gin.Context) {
 	out, _ := json.Marshal(resp)
 	c.Data(http.StatusOK, "application/json", out)
 }
-

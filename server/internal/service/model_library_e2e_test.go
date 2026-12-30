@@ -70,8 +70,8 @@ func newModelLibraryE2EFixture(t *testing.T) *e2eFixture {
 func (f *e2eFixture) newWorkspace(t *testing.T, cliType string, providerID int64) store.Session {
 	t.Helper()
 	ws, err := f.q.CreateSession(f.ctx, store.CreateSessionParams{
-				Title:    "ws-" + cliType, Path: t.TempDir(), Status: "running",
-		OwnerType: "user", OwnerID: 1, CliType: cliType, ProjectID: sql.NullInt64{Int64: f.projID, Valid: true}, })
+		Title: "ws-" + cliType, Path: t.TempDir(), Status: "running",
+		OwnerType: "user", OwnerID: 1, CliType: cliType, ProjectID: sql.NullInt64{Int64: f.projID, Valid: true}})
 	require.NoError(t, err)
 	if providerID > 0 {
 		require.NoError(t, f.q.SetSessionEnvProvider(f.ctx, store.SetSessionEnvProviderParams{

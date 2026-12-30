@@ -295,5 +295,4 @@ func TestIMConvergence_AllowlistPendingAndOwnerIsolation(t *testing.T) {
 	})
 	assert.ErrorIs(t, err, service.ErrBotOwnerMismatch)
 
-
 }

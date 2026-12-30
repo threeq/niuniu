@@ -171,9 +171,8 @@ type HarnessStatusData struct {
 // Emitted when a workspace transitions to 'completed'; the Epic execution
 // engine consumes it to mark the linked child issue done and advance waves.
 type WorkspaceCompletedEvent struct {
-	WorkspaceID int64 `json:"workspace_id"`
-	IssueID     int64 `json:"issue_id"`
-	Success     bool  `json:"success"`
+	SessionID int64 `json:"session_id"`
+	Success   bool  `json:"success"`
 }
 
 // KanbanUpdateEvent payload for kanban board state changes.

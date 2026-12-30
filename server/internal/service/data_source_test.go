@@ -78,9 +78,9 @@ func newWorkspaceInProject(t *testing.T, env *niutest.IsolationEnv, uid int64, n
 	proj := env.NewProject(t, uid, name+"-proj")
 	ws, err := env.Queries().CreateSession(ctx, store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
-		Title:      name,
+		Title:     name,
 		Path:      "/tmp/" + name,
-		Status: "queued",
+		Status:    "queued",
 		OwnerType: "user",
 		OwnerID:   uid,
 		CreatedBy: sql.NullInt64{Int64: uid, Valid: true},
@@ -357,7 +357,7 @@ func TestCreateForWorkspaceNoProject(t *testing.T) {
 	ws, err := env.Queries().CreateSession(ctx, store.CreateSessionParams{
 		Title: "loose", Path: "/tmp/loose", Status: "queued",
 		OwnerType: "user", OwnerID: uid,
-		CreatedBy: sql.NullInt64{Int64: uid, Valid: true}, CliType: "claude", BotID: sql.NullInt64{Int64: botID, Valid: true}, })
+		CreatedBy: sql.NullInt64{Int64: uid, Valid: true}, CliType: "claude", BotID: sql.NullInt64{Int64: botID, Valid: true}})
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}

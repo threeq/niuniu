@@ -47,12 +47,12 @@ func TestSendCommentToAgentRoutesThroughProxy(t *testing.T) {
 	ctx := context.Background()
 
 	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
-		Title:      "ws",
+		Title:     "ws",
 		Path:      "/tmp/ws-path",
-		Status: "queued",
+		Status:    "queued",
 		OwnerType: "user",
 		OwnerID:   1,
-		CliType:   "claude", ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+		CliType:   "claude", ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestGetDiff(t *testing.T) {
 
 	mkWorkspace := func(ownerID int64) int64 {
 		ws, err := q.CreateSession(ctx, store.CreateSessionParams{
-			Title: "ws", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: ownerID, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+			Title: "ws", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: ownerID, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -326,7 +326,7 @@ func TestGetRepoDiff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ws, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "ws", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+		ws, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "ws", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -360,7 +360,7 @@ func TestGetRepoDiff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ws, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "ws", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+		ws, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "ws", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -406,7 +406,7 @@ func TestDiffPathsAgreeOnStructure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolvedWS, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "resolved", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+	resolvedWS, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "resolved", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +416,7 @@ func TestDiffPathsAgreeOnStructure(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Owner 2 has no registered repo for its worktree, so its group is unresolved.
-	orphanWS, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "orphan", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 2, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+	orphanWS, err := q.CreateSession(ctx, store.CreateSessionParams{Title: "orphan", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 2, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}

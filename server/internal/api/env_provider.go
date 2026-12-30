@@ -389,7 +389,6 @@ func (h *EnvProviderHandler) Env(c *gin.Context) {
 	c.JSON(http.StatusOK, env)
 }
 
-
 // --- Response types and converters ---
 
 type EnvProviderResponse struct {
@@ -416,10 +415,10 @@ type EnvProviderResponse struct {
 	Enabled bool `json:"enabled"`
 	// CooldownUntil is the parsed 429 reset time while the provider is
 	// rate-limited, or "" when healthy. RFC3339.
-	CooldownUntil string `json:"cooldown_until"`
-	Owner         OwnerDTO          `json:"owner"`
-	CreatedAt     string            `json:"created_at"`
-	UpdatedAt     string            `json:"updated_at"`
+	CooldownUntil string   `json:"cooldown_until"`
+	Owner         OwnerDTO `json:"owner"`
+	CreatedAt     string   `json:"created_at"`
+	UpdatedAt     string   `json:"updated_at"`
 }
 
 func toEnvProviderResponse(p store.EnvProvider) EnvProviderResponse {

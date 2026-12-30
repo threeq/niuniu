@@ -1,8 +1,8 @@
 package service
 
 import (
-	"database/sql"
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -32,7 +32,7 @@ func reviewWorkspaceWithRepo(t *testing.T, svc *ReviewService, q *store.Queries,
 		t.Fatal(err)
 	}
 	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
-		Title: "ws", Path: dir, Status: "queued", OwnerType: "user", OwnerID: 1, CliType: "claude", ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+		Title: "ws", Path: dir, Status: "queued", OwnerType: "user", OwnerID: 1, CliType: "claude", ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +455,7 @@ func TestListCommentsWithAnchors_UnresolvableRepoIsOutdated(t *testing.T) {
 	ctx := context.Background()
 
 	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
-		Title: "ws", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 1, CliType: "claude", ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+		Title: "ws", Path: t.TempDir(), Status: "queued", OwnerType: "user", OwnerID: 1, CliType: "claude", ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -62,7 +62,7 @@ func TestBotE2E_Phase1Acceptance(t *testing.T) {
 	var mainOpen api.BotMainOpenResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &mainOpen))
 	assert.Equal(t, mainID, mainOpen.MainSessionID)
-	assert.Nil(t, mainOpen.Workspace.IssueID)
+	assert.Nil(t, mainOpen.Workspace.ProjectID)
 	// Existing conversation APIs open the main workspace directly.
 	w = botReq(t, h, http.MethodGet, "/api/sessions/"+itoa(mainID)+"/messages?limit=10", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())

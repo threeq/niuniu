@@ -2,22 +2,22 @@
 // lifecycle on the server side.  Safe for multi-user niuniu-server
 // deployments: every piece of state is scoped per niuniu user.
 //
-// Per-scope isolation
+// # Per-scope isolation
 //
 // Every externally-visible method takes a `scope string` that identifies the
 // caller.  A scope is an opaque ID chosen by the HTTP layer (typically the
 // niuniu auth user_id formatted as "%d"; "default" when auth is disabled).
 //
 // For each scope we keep an independent:
-//   • credstore entry in the OS keychain  (relay-account:<scope>)
-//   • long-term identity keypair          (relay-identity:<scope>)
-//   • trusted-mobiles SQLite row subset   (scope column)
-//   • running relayclient.Tunnel goroutine
-//   • single-ceremony pairing slot
+//   - credstore entry in the OS keychain  (relay-account:<scope>)
+//   - long-term identity keypair          (relay-identity:<scope>)
+//   - trusted-mobiles SQLite row subset   (scope column)
+//   - running relayclient.Tunnel goroutine
+//   - single-ceremony pairing slot
 //
 // One user's Login/Logout/pair action does not touch another user's state.
 //
-// Active-scope persistence
+// # Active-scope persistence
 //
 // We don't enumerate keychain entries; instead we keep a tiny JSON file at
 // ~/.niuniu/relay/scopes.json listing scopes that currently have credentials.

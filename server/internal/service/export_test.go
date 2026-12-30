@@ -27,4 +27,3 @@ func (s *ExternalProxyService) SetClientForTest(c *http.Client) {
 func (s *IntegrationHealthService) SetClientForTest(c *http.Client) {
 	s.client = c
 }
-

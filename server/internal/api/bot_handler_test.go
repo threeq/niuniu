@@ -515,7 +515,7 @@ func TestBotHandler_MainConversationBoundaryAPI(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &opened))
 	assert.Equal(t, mainID, opened.MainSessionID)
 	assert.Equal(t, itoa(mainID), opened.Workspace.ID)
-	assert.Nil(t, opened.Workspace.IssueID)
+	assert.Nil(t, opened.Workspace.ProjectID)
 
 	// Main workspace cannot be used for project operations or deletion.
 	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(mainID)+"/repositories",

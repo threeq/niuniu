@@ -525,7 +525,7 @@ func (h *BotHandler) RetrieveMemories(c *gin.Context) {
 
 type assembleBotContextRequest struct {
 	Surface           string                   `json:"surface"`
-	TaskID            *int64                   `json:"task_id"`
+	SessionID         *int64                   `json:"session_id"`
 	ProjectID         *int64                   `json:"project_id"`
 	RunID             *int64                   `json:"run_id"`
 	OwnerInteraction  bool                     `json:"owner_interaction"`
@@ -539,7 +539,6 @@ type assembleBotContextRequest struct {
 	BudgetTokens      int                      `json:"budget_tokens"`
 	MaxMemories       int                      `json:"max_memories"`
 	ExtraScopes       []service.MemoryScopeRef `json:"extra_scopes"`
-	WorkspaceID       *int64                   `json:"workspace_id"`
 	IncludeNative     bool                     `json:"include_native"`
 }
 
@@ -566,7 +565,7 @@ func (h *BotHandler) AssembleContext(c *gin.Context) {
 		Owner:             owner,
 		BotID:             botID,
 		Surface:           req.Surface,
-		TaskID:            req.TaskID,
+		TaskID:            req.SessionID,
 		ProjectID:         req.ProjectID,
 		RunID:             req.RunID,
 		OwnerInteraction:  req.OwnerInteraction,
@@ -580,7 +579,7 @@ func (h *BotHandler) AssembleContext(c *gin.Context) {
 		BudgetTokens:      req.BudgetTokens,
 		MaxMemories:       req.MaxMemories,
 		ExtraScopes:       req.ExtraScopes,
-		WorkspaceID:       req.WorkspaceID,
+		WorkspaceID:       req.SessionID,
 		IncludeNative:     req.IncludeNative,
 	})
 	if err != nil {
@@ -837,7 +836,7 @@ type unifiedSearchRequest struct {
 	Scopes        []service.MemoryScopeRef `json:"scopes"`
 	Query         string                   `json:"query"`
 	Limit         int                      `json:"limit"`
-	WorkspaceID   *int64                   `json:"workspace_id"`
+	WorkspaceID   *int64                   `json:"session_id"`
 	NativeDir     string                   `json:"native_dir"`
 	IncludeNative bool                     `json:"include_native"`
 }
@@ -966,7 +965,7 @@ func (h *BotHandler) DemoteMemory(c *gin.Context) {
 
 type syncNativeMemoryRequest struct {
 	ProjectID   int64  `json:"project_id"`
-	WorkspaceID *int64 `json:"workspace_id"`
+	WorkspaceID *int64 `json:"session_id"`
 	NativeDir   string `json:"native_dir"`
 }
 

@@ -1,8 +1,8 @@
 package service
 
 import (
-	"database/sql"
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,11 +22,11 @@ func makeWorktreeWorkspace(t *testing.T, q *store.Queries) (workspaceID int64, w
 		t.Fatalf("mkdir worktree: %v", err)
 	}
 	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
-		Title:      "canvas-ws",
+		Title:     "canvas-ws",
 		Path:      wsDir,
-		Status: "queued",
+		Status:    "queued",
 		OwnerType: "user",
-		OwnerID:   1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+		OwnerID:   1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}

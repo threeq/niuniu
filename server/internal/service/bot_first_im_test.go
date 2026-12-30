@@ -326,7 +326,6 @@ func TestBotOnboardingToken_OwnerBotScope(t *testing.T) {
 	assert.ErrorIs(t, err, service.ErrOnboardingTokenInvalid)
 }
 
-
 func TestIMBotChannel_EnableDisableAndMultiSameType(t *testing.T) {
 	e := newBotBindingTestEnv(t)
 	ctx := context.Background()

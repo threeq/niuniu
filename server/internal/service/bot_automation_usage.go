@@ -255,7 +255,7 @@ func (s *BotAutomationService) usageForTask(ctx context.Context, taskID int64) (
 
 func (s *BotAutomationService) usageForBotRuns(ctx context.Context, task store.Session) (BotAutomationUsage, error) {
 	runs, err := s.q.ListSessionRunsByBotAndSession(ctx, store.ListSessionRunsByBotAndSessionParams{
-		BotID:  nullInt64Value(task.BotID),
+		BotID:     nullInt64Value(task.BotID),
 		SessionID: task.ID,
 	})
 	if err != nil {
@@ -400,7 +400,7 @@ func (s *BotAutomationService) syncUsageForEvent(ctx context.Context, ev event.O
 	if wsID == 0 && ev.Content != "" && ev.Type == event.EventWorkspaceCompleted {
 		var payload event.WorkspaceCompletedEvent
 		if json.Unmarshal([]byte(ev.Content), &payload) == nil {
-			wsID = payload.WorkspaceID
+			wsID = payload.SessionID
 		}
 	}
 	if wsID <= 0 {

@@ -14,13 +14,11 @@ package service
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-	"unicode"
 
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
@@ -106,7 +104,6 @@ func (m *SceneMatcher) collectFeatures(ctx context.Context, wsID int64) (*Worksp
 		OwnerType:        ws.OwnerType,
 		OwnerID:          ws.OwnerID,
 		BoundCredentials: map[string]bool{},
-		LabelTerms:       map[string]int{},
 	}
 	owner := OwnerRef{Type: ws.OwnerType, ID: ws.OwnerID}
 
@@ -145,92 +142,9 @@ func (m *SceneMatcher) collectFeatures(ctx context.Context, wsID int64) (*Worksp
 		feats.OrgMemberCount = len(members)
 	}
 
-	// 4. Kanban label/title term frequency over recent issues. The path is
-	//    ws.ProjectID → Issue.ColumnID → Column.ProjectID → ListIssuesByProject.
-	if ws.ProjectID.Valid {
-		issue, err := m.q.GetIssue(ctx, ws.ProjectID.Int64)
-		if err == nil {
-			col, err := m.q.GetColumn(ctx, issue.ColumnID)
-			if err == nil {
-				collectKanbanTerms(ctx, m.q, col.ProjectID, feats.LabelTerms)
-			}
-		}
-	}
-
 	// 5. Workspaces don't bind project_templates directly (architecture
 	//    review confirmed no template_id column). Leave TemplateSlug = "".
 	return feats, nil
-}
-
-// collectKanbanTerms tokenizes recent issue titles + labels into a frequency
-// map. "Recent" = whatever ListIssuesByProject returns (no time filter in
-// M1 — pageable later via dedicated query).
-func collectKanbanTerms(ctx context.Context, q *store.Queries, projectID int64, out map[string]int) {
-	issues, err := q.ListIssuesByProject(ctx, projectID)
-	if err != nil {
-		return
-	}
-	for _, row := range issues {
-		tokenizeInto(row.Title, out)
-		// row may carry a flattened label list as a comma-joined string in
-		// some sqlc shapes; check both fields defensively.
-		if labels := safeIssueLabels(row); labels != "" {
-			tokenizeInto(labels, out)
-		}
-	}
-}
-
-// safeIssueLabels returns a comma-joined labels field if the row exposes one,
-// else "". Wrapped to keep this matcher resilient to sqlc shape drift.
-func safeIssueLabels(row any) string {
-	b, _ := json.Marshal(row)
-	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
-		return ""
-	}
-	for _, key := range []string{"labels", "label_names", "Labels"} {
-		if v, ok := m[key]; ok {
-			switch t := v.(type) {
-			case string:
-				return t
-			case []any:
-				parts := make([]string, 0, len(t))
-				for _, x := range t {
-					if s, ok := x.(string); ok {
-						parts = append(parts, s)
-					}
-				}
-				return strings.Join(parts, ",")
-			}
-		}
-	}
-	return ""
-}
-
-// tokenizeInto splits on whitespace + punctuation, lowercases, and bumps
-// the count for each term of length ≥ 2.
-func tokenizeInto(s string, out map[string]int) {
-	if s == "" {
-		return
-	}
-	splitter := func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.IsPunct(r) || unicode.IsSymbol(r)
-	}
-	for _, raw := range strings.FieldsFunc(s, splitter) {
-		t := strings.ToLower(raw)
-		if utf8RuneCount(t) < 2 {
-			continue
-		}
-		out[t]++
-	}
-}
-
-func utf8RuneCount(s string) int {
-	n := 0
-	for range s {
-		n++
-	}
-	return n
 }
 
 // scanLanguageExtensions walks repo path, counts files by language. Reuses

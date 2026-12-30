@@ -24,31 +24,6 @@ func TestProject(id int64, name, desc string) store.Project {
 	}
 }
 
-// TestColumn returns a test column
-func TestColumn(id, projectID int64, name string, position int32) store.Column {
-	return store.Column{
-		ID:        id,
-		ProjectID: projectID,
-		Name:      name,
-		Position:  int64(position),
-	}
-}
-
-// TestIssue returns a test issue
-func TestIssue(id, columnID int64, title, desc string, priority int, position int32) store.Issue {
-	now := time.Now()
-	return store.Issue{
-		ID:          id,
-		ColumnID:    columnID,
-		Title:       title,
-		Description: sql.NullString{String: desc, Valid: desc != ""},
-		Priority:    toNullInt64(priority),
-		Position:    int64(position),
-		CreatedAt:   now,
-		UpdatedAt:   now,
-	}
-}
-
 // TestRepository returns a test repository
 func TestRepository(id int64, name, path, remote, branch string) store.Repository {
 	now := time.Now()

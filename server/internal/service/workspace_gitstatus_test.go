@@ -89,11 +89,11 @@ func makeBrokenWorktreeWorkspace(t *testing.T, q *store.Queries, name string) (w
 	}
 
 	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
-		Title:      name,
+		Title:     name,
 		Path:      wsDir,
-		Status: "queued",
+		Status:    "queued",
 		OwnerType: "user",
-		OwnerID:   1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+		OwnerID:   1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
@@ -160,11 +160,11 @@ func TestGetWorktreeGitStatus_MissingPathStillErrors(t *testing.T) {
 	// Workspace whose path exists but has NO .worktrees subdir.
 	wsDir := t.TempDir()
 	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
-		Title:      "no-worktree",
+		Title:     "no-worktree",
 		Path:      wsDir,
-		Status: "queued",
+		Status:    "queued",
 		OwnerType: "user",
-		OwnerID:   1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+		OwnerID:   1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
@@ -208,9 +208,9 @@ func TestSidebarGitStatus_ReportsPerWorkspaceCounts(t *testing.T) {
 	}
 	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
-		Title:      "lazy-git-ws",
+		Title:     "lazy-git-ws",
 		Path:      wsDir,
-		Status: "queued",
+		Status:    "queued",
 		OwnerType: "user",
 		OwnerID:   1,
 	})
@@ -277,9 +277,9 @@ func TestSidebarGitStatus_IgnoresSyncMergeCommits(t *testing.T) {
 	}
 	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
-		Title:      "sync-merge-ws",
+		Title:     "sync-merge-ws",
 		Path:      wsDir,
-		Status: "queued",
+		Status:    "queued",
 		OwnerType: "user",
 		OwnerID:   1,
 	})
@@ -296,7 +296,7 @@ func TestSidebarGitStatus_IgnoresSyncMergeCommits(t *testing.T) {
 		t.Fatalf("CreateRepository: %v", err)
 	}
 	if _, err := q.CreateSessionWorktree(ctx, store.CreateSessionWorktreeParams{
-		SessionID:  ws.ID,
+		SessionID:    ws.ID,
 		RepositoryID: repo.ID,
 		WorktreePath: wtPath,
 		Branch:       "feat",
@@ -371,9 +371,9 @@ func TestSidebarGitStatus_IgnoresCommitsAlreadyInBase(t *testing.T) {
 	}
 	ws, err := q.CreateSession(ctx, store.CreateSessionParams{
 		ProjectID: sql.NullInt64{Int64: proj.ID, Valid: true},
-		Title:      "contained-work-ws",
+		Title:     "contained-work-ws",
 		Path:      wsDir,
-		Status: "queued",
+		Status:    "queued",
 		OwnerType: "user",
 		OwnerID:   1,
 	})
@@ -390,7 +390,7 @@ func TestSidebarGitStatus_IgnoresCommitsAlreadyInBase(t *testing.T) {
 		t.Fatalf("CreateRepository: %v", err)
 	}
 	if _, err := q.CreateSessionWorktree(ctx, store.CreateSessionWorktreeParams{
-		SessionID:  ws.ID,
+		SessionID:    ws.ID,
 		RepositoryID: repo.ID,
 		WorktreePath: wtPath,
 		Branch:       "feat",
@@ -440,11 +440,11 @@ func TestGetWorktreeGitStatus_HealthyWorktreeUnchanged(t *testing.T) {
 	mustGit(t, parentRepo, "worktree", "add", "-b", "feat", wtPath)
 
 	ws, err := q.CreateSession(context.Background(), store.CreateSessionParams{
-		Title:      "healthy-ws",
+		Title:     "healthy-ws",
 		Path:      wsDir,
-		Status: "queued",
+		Status:    "queued",
 		OwnerType: "user",
-		OwnerID:   1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}, })
+		OwnerID:   1, ProjectID: sql.NullInt64{Int64: 1, Valid: true}})
 	if err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}

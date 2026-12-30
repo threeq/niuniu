@@ -865,3 +865,10 @@ func (s *IMBotService) isRecentBotOutbound(channelID int64, chatExtID, threadExt
 	}
 	return false
 }
+
+func triggerTime(ev imbot.InboundEvent) time.Time {
+	if !ev.SentAt.IsZero() {
+		return ev.SentAt
+	}
+	return time.Now()
+}

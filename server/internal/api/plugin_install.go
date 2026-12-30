@@ -19,11 +19,11 @@ import (
 // (global vs workspace-bound-account ConfigDir) and authz gate, so they live
 // on a single handler struct.
 type PluginInstallHandler struct {
-	pluginInst    *service.PluginInstaller
-	marketplace   *service.MarketplaceManager
-	authz         *service.Authz
-	q             *store.Queries
-	authEnabled   bool
+	pluginInst  *service.PluginInstaller
+	marketplace *service.MarketplaceManager
+	authz       *service.Authz
+	q           *store.Queries
+	authEnabled bool
 }
 
 // NewPluginInstallHandler wires the dependencies. marketplace / claudeAccount
@@ -37,11 +37,11 @@ func NewPluginInstallHandler(
 	authEnabled bool,
 ) *PluginInstallHandler {
 	return &PluginInstallHandler{
-		pluginInst:    pluginInst,
-		marketplace:   marketplace,
-		authz:         authz,
-		q:             q,
-		authEnabled:   authEnabled,
+		pluginInst:  pluginInst,
+		marketplace: marketplace,
+		authz:       authz,
+		q:           q,
+		authEnabled: authEnabled,
 	}
 }
 
@@ -57,7 +57,7 @@ type pluginInstallRequest struct {
 	Scope       string `json:"scope" binding:"required"`
 	Source      string `json:"source" binding:"required"`
 	Ref         string `json:"ref"`
-	WorkspaceID int64  `json:"workspace_id"`
+	WorkspaceID int64  `json:"session_id"`
 }
 
 type pluginInstallResponse struct {
@@ -108,7 +108,7 @@ func (h *PluginInstallHandler) Install(c *gin.Context) {
 type addMarketplaceRequest struct {
 	Scope       string `json:"scope" binding:"required"`
 	Source      string `json:"source" binding:"required"`
-	WorkspaceID int64  `json:"workspace_id"`
+	WorkspaceID int64  `json:"session_id"`
 }
 
 type addMarketplaceResponse struct {
@@ -153,7 +153,7 @@ func (h *PluginInstallHandler) AddMarketplace(c *gin.Context) {
 type pluginUninstallRequest struct {
 	Scope       string `json:"scope" binding:"required"`
 	Source      string `json:"source" binding:"required"`
-	WorkspaceID int64  `json:"workspace_id"`
+	WorkspaceID int64  `json:"session_id"`
 }
 
 // Uninstall removes a previously-installed plugin from the resolved
@@ -188,7 +188,7 @@ func (h *PluginInstallHandler) Uninstall(c *gin.Context) {
 type checkInstalledRequest struct {
 	Scope       string   `json:"scope" binding:"required"`
 	Sources     []string `json:"sources" binding:"required"`
-	WorkspaceID int64    `json:"workspace_id"`
+	WorkspaceID int64    `json:"session_id"`
 }
 
 // CheckInstalled returns the subset of `sources` already installed under the
@@ -239,7 +239,7 @@ func (h *PluginInstallHandler) resolveScope(c *gin.Context, scope string, wsID i
 		return "", "claude", true
 	}
 	if wsID == 0 {
-		BadRequest(c, "workspace_id required when scope='workspace'")
+		BadRequest(c, "session_id required when scope='workspace'")
 		return "", "", false
 	}
 	userID := c.GetInt64("auth_user_id")

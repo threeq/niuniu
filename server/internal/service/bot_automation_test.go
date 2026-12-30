@@ -444,7 +444,7 @@ func TestBotAutomationService_EventTriggersFiltersAndCategories(t *testing.T) {
 		`{"type":"event","events":["workspace.completed"]}`, agentTaskAction, nil)
 	e.autos.HandleEvent(e.ctx, event.OutputEvent{
 		Type:        event.EventWorkspaceCompleted,
-		Content:     `{"workspace_id":` + autoItoa(ws.ID) + `,"issue_id":0,"success":true}`,
+		Content:     `{"session_id":` + autoItoa(ws.ID) + `,"issue_id":0,"success":true}`,
 		Ts:          1700000000000,
 		WorkspaceId: ws.ID,
 	})

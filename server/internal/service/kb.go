@@ -528,7 +528,6 @@ func (s *KBService) ownerIndex(owner OwnerRef) (kbindex.KBIndex, error) {
 	return s.idx.Get(owner.KBIndexPath(s.dataDir))
 }
 
-
 // trimToValidUTF8 drops trailing bytes until s is valid UTF-8. Cutting a corpus
 // at a fixed byte offset lands mid-rune for any multi-byte character — routine
 // for the Chinese corpora these KBs are built from — and an invalid tail would

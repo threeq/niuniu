@@ -18,12 +18,12 @@ import (
 
 // ScheduleHandler provides HTTP handlers for schedule CRUD.
 type ScheduleHandler struct {
-	q            *store.Queries
-	db           *sql.DB // raw DB for fields not in sqlc model (triggered_by)
-	onChanged    func(scheduleID int64, deleted bool)
-	triggerNow   func(ctx context.Context, scheduleID int64) error
+	q          *store.Queries
+	db         *sql.DB // raw DB for fields not in sqlc model (triggered_by)
+	onChanged  func(scheduleID int64, deleted bool)
+	triggerNow func(ctx context.Context, scheduleID int64) error
 	sessionSvc *service.SessionService
-	Authz        *service.Authz
+	Authz      *service.Authz
 }
 
 // NewScheduleHandler creates a new ScheduleHandler.
@@ -77,7 +77,7 @@ type ToggleScheduleRequest struct {
 
 type ScheduleResponse struct {
 	ID             int64      `json:"id"`
-	WorkspaceID    int64      `json:"workspace_id"`
+	WorkspaceID    int64      `json:"session_id"`
 	Name           string     `json:"name"`
 	DefaultMessage string     `json:"default_message"`
 	ScheduleType   string     `json:"schedule_type"`
@@ -123,7 +123,7 @@ func computeNextRunAt(scheduleType, cronExpr string, runAt, firedAt *time.Time, 
 type ScheduleRunResponse struct {
 	ID          int64     `json:"id"`
 	ScheduleID  int64     `json:"schedule_id"`
-	WorkspaceID int64     `json:"workspace_id"`
+	WorkspaceID int64     `json:"session_id"`
 	Status      string    `json:"status"`
 	Message     string    `json:"message"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -206,7 +206,7 @@ func (h *ScheduleHandler) List(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
-		BadRequest(c, "invalid workspace_id")
+		BadRequest(c, "invalid session_id")
 		return
 	}
 	if userID > 0 && h.Authz != nil {
@@ -269,7 +269,7 @@ func (h *ScheduleHandler) Create(c *gin.Context) {
 	}
 
 	schedule, err := h.q.CreateSessionSchedule(c.Request.Context(), store.CreateSessionScheduleParams{
-		SessionID:    wsID,
+		SessionID:      wsID,
 		Name:           req.Name,
 		DefaultMessage: req.DefaultMessage,
 		ScheduleType:   req.ScheduleType,

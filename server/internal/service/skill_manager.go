@@ -165,7 +165,7 @@ type SkillInfo struct {
 // endpoints: one skill, one or more targets.
 type SkillTargetRequest struct {
 	Name        string        `json:"name" binding:"required"`
-	WorkspaceID int64         `json:"workspace_id"` // required for workspace-scope targets
+	WorkspaceID int64         `json:"session_id"` // required for workspace-scope targets
 	Targets     []SkillTarget `json:"targets" binding:"required,min=1"`
 }
 

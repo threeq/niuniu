@@ -76,7 +76,6 @@ var (
 	ErrBotInvalidWorkspace  = errors.New("invalid workspace")
 	ErrBotWorkspaceInUse    = errors.New("workspace is already linked to another task")
 	ErrBotMainWorkspaceUsed = errors.New("workspace is not available for tasks")
-	ErrBotInvalidIssue      = errors.New("invalid issue")
 	ErrBotIssueMismatch     = errors.New("issue does not belong to the task project")
 	ErrBotInvalidTaskType   = errors.New("invalid task type")
 	ErrBotTaskTitleRequired = errors.New("task title is required")
@@ -434,7 +433,6 @@ func (s *BotService) createTaskWorkspace(
 	in CreateBotTaskInput,
 	bot store.Bot,
 	projectID sql.NullInt64,
-	issueID sql.NullInt64,
 	taskType string,
 ) (store.Session, error) {
 	if s.workspaces == nil {
@@ -444,11 +442,6 @@ func (s *BotService) createTaskWorkspace(
 	if projectID.Valid {
 		pid := projectID.Int64
 		projectPtr = &pid
-	}
-	var issuePtr *int64
-	if issueID.Valid {
-		iid := issueID.Int64
-		issuePtr = &iid
 	}
 	var repos []RepoBranch
 	if projectPtr != nil {
@@ -474,7 +467,6 @@ func (s *BotService) createTaskWorkspace(
 	}
 	botIDVal := bot.ID
 	result, err := s.workspaces.Create(ctx, CreateSessionInput{
-		IssueID:        issuePtr,
 		ProjectID:      projectPtr,
 		BotID:          &botIDVal,
 		Kind:           taskType,
@@ -716,27 +708,6 @@ func (s *BotService) getWorkspaceForOwner(ctx context.Context, owner OwnerRef, w
 		return store.Session{}, ErrBotOwnerMismatch
 	}
 	return w, nil
-}
-
-func (s *BotService) getIssueProjectIDForOwner(ctx context.Context, owner OwnerRef, issueID int64) (int64, error) {
-	var ownerType string
-	var ownerID, projectID int64
-	err := s.db.QueryRowContext(ctx, `
-		SELECT p.owner_type, p.owner_id, p.id
-		FROM issues i
-		JOIN columns c ON c.id = i.column_id
-		JOIN projects p ON p.id = c.project_id
-		WHERE i.id = ?`, issueID).Scan(&ownerType, &ownerID, &projectID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrBotInvalidIssue
-	}
-	if err != nil {
-		return 0, err
-	}
-	if ownerType != owner.Type || ownerID != owner.ID {
-		return 0, ErrBotOwnerMismatch
-	}
-	return projectID, nil
 }
 
 func (s *BotService) ensureMainWorkspaceFree(ctx context.Context, workspaceID, excludeBotID int64) error {
@@ -1396,7 +1367,6 @@ type CreateBotTaskInput struct {
 	BotID                 int64
 	ProjectID             *int64
 	BoundDefaultProjectID *int64
-	IssueID               *int64
 	WorkspaceID           *int64
 	TaskType              string
 	Title                 string
@@ -1559,11 +1529,6 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		return store.Session{}, err
 	}
 
-	var issueID sql.NullInt64
-	if in.IssueID != nil {
-		return store.Session{}, ErrBotInvalidIssue
-	}
-
 	var createdBy sql.NullInt64
 	if in.CreatedBy != nil {
 		createdBy = sql.NullInt64{Int64: *in.CreatedBy, Valid: true}
@@ -1601,7 +1566,7 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		}
 		workspaceID = sql.NullInt64{Int64: *in.WorkspaceID, Valid: true}
 	} else if s.workspaces != nil {
-		ws, reused, err := s.prepareTaskWorkspace(ctx, in, bot, projectID, issueID, taskType)
+		ws, reused, err := s.prepareTaskWorkspace(ctx, in, bot, projectID, taskType)
 		if err != nil {
 			return store.Session{}, err
 		}
@@ -1743,34 +1708,9 @@ func (s *BotService) prepareTaskWorkspace(
 	in CreateBotTaskInput,
 	bot store.Bot,
 	projectID sql.NullInt64,
-	issueID sql.NullInt64,
 	taskType string,
 ) (store.Session, bool, error) {
-	if issueID.Valid && s.workspaces != nil {
-		existing, err := s.workspaces.GetWorkspacesByIssue(ctx, issueID.Int64)
-		if err != nil {
-			return store.Session{}, false, err
-		}
-		for _, ws := range existing {
-			if ws.OwnerType != in.Owner.Type || ws.OwnerID != in.Owner.ID {
-				continue
-			}
-			if bot.MainSessionID.Valid && bot.MainSessionID.Int64 == ws.ID {
-				continue
-			}
-			if err := s.ensureWorkspaceNotMain(ctx, ws.ID); err != nil {
-				continue
-			}
-			if _, err := s.q.GetSession(ctx, ws.ID); err == nil {
-				continue
-			}
-			if err := s.validateTaskWorkspace(ctx, in.Owner, ws, projectID); err != nil {
-				continue
-			}
-			return ws, true, nil
-		}
-	}
-	ws, err := s.createTaskWorkspace(ctx, in, bot, projectID, issueID, taskType)
+	ws, err := s.createTaskWorkspace(ctx, in, bot, projectID, taskType)
 	if err != nil {
 		return store.Session{}, false, err
 	}
@@ -1908,7 +1848,6 @@ func (s *BotService) GetBotTask(ctx context.Context, owner OwnerRef, botID, task
 type UpdateBotTaskInput struct {
 	Title     *string
 	ProjectID *int64
-	IssueID   *int64
 	Status    *string
 	Metadata  *string
 	AutoStart *bool

@@ -56,27 +56,27 @@ const (
 )
 
 var (
-	ErrBotMemoryResetConfirmRequired = errors.New("memory reset requires explicit confirmation")
-	ErrBotMemoryResetInvalidLayer    = errors.New("invalid memory reset layer")
-	ErrBotMemoryResetInvalidTarget   = errors.New("invalid memory reset target")
+	ErrBotMemoryResetConfirmRequired  = errors.New("memory reset requires explicit confirmation")
+	ErrBotMemoryResetInvalidLayer     = errors.New("invalid memory reset layer")
+	ErrBotMemoryResetInvalidTarget    = errors.New("invalid memory reset target")
 	ErrBotMemoryResetInvalidWorkspace = errors.New("invalid workspace for this bot")
 )
 
 // MemoryLayerSummary is the per-layer boundary metadata and count summary shown
 // at the top of the unified panel.
 type MemoryLayerSummary struct {
-	Key         string         `json:"key"`
-	Scope       string         `json:"scope"`
-	Count       int            `json:"count"`
-	ActiveCount int            `json:"active_count"`
+	Key          string         `json:"key"`
+	Scope        string         `json:"scope"`
+	Count        int            `json:"count"`
+	ActiveCount  int            `json:"active_count"`
 	StatusCounts map[string]int `json:"status_counts"`
-	UpdatedAt   *time.Time     `json:"updated_at,omitempty"`
-	Ownership   string         `json:"ownership"`
-	Writer      string         `json:"writer"`
-	LoadTiming  string         `json:"load_timing"`
-	Injected    bool           `json:"injected"`
-	Editable    bool           `json:"editable"`
-	Clearable   bool           `json:"clearable"`
+	UpdatedAt    *time.Time     `json:"updated_at,omitempty"`
+	Ownership    string         `json:"ownership"`
+	Writer       string         `json:"writer"`
+	LoadTiming   string         `json:"load_timing"`
+	Injected     bool           `json:"injected"`
+	Editable     bool           `json:"editable"`
+	Clearable    bool           `json:"clearable"`
 }
 
 // ProjectMemoryEntry pairs a unified project memory row with its status and
@@ -90,7 +90,7 @@ type ProjectMemoryEntry struct {
 // LearningsFile describes the generated .learnings.generated.md file in a
 // workspace root.
 type LearningsFile struct {
-	WorkspaceID   int64      `json:"workspace_id"`
+	WorkspaceID   int64      `json:"session_id"`
 	WorkspaceName string     `json:"workspace_name"`
 	WorkspacePath string     `json:"workspace_path"`
 	ProjectID     int64      `json:"project_id,omitempty"`
@@ -117,31 +117,31 @@ type WorkspaceTaskStep struct {
 }
 
 type RunMemoryContext struct {
-	RunID         int64                `json:"run_id"`
-	Status        string               `json:"status"`
-	TriggerType   string               `json:"trigger_type"`
-	TriggerRef    string               `json:"trigger_ref"`
-	TaskID        *int64               `json:"task_id,omitempty"`
-	TaskTitle     string               `json:"task_title,omitempty"`
-	TaskStatus    string               `json:"task_status,omitempty"`
-	ProjectID     int64                `json:"project_id"`
-	ProjectName   string               `json:"project_name,omitempty"`
-	WorkspaceID   *int64               `json:"workspace_id,omitempty"`
-	WorkspaceName string               `json:"workspace_name,omitempty"`
-	InputSummary  string               `json:"input_summary"`
-	OutputSummary string               `json:"output_summary"`
-	Error         string               `json:"error"`
-	CostUsd       float64              `json:"cost_usd"`
-	InputTokens   int64                `json:"input_tokens"`
-	OutputTokens  int64                `json:"output_tokens"`
-	StartedAt     *time.Time           `json:"started_at,omitempty"`
-	FinishedAt    *time.Time           `json:"finished_at,omitempty"`
-	CreatedAt     time.Time            `json:"created_at"`
-	UpdatedAt     time.Time            `json:"updated_at"`
-	TraceID       string               `json:"trace_id,omitempty"`
-	MemoryIDs     []int64              `json:"memory_ids"`
-	Todos         []TodoStep           `json:"todos"`
-	Steps         []WorkspaceTaskStep  `json:"steps"`
+	RunID         int64               `json:"run_id"`
+	Status        string              `json:"status"`
+	TriggerType   string              `json:"trigger_type"`
+	TriggerRef    string              `json:"trigger_ref"`
+	TaskID        *int64              `json:"-"`
+	TaskTitle     string              `json:"task_title,omitempty"`
+	TaskStatus    string              `json:"task_status,omitempty"`
+	ProjectID     int64               `json:"project_id"`
+	ProjectName   string              `json:"project_name,omitempty"`
+	WorkspaceID   *int64              `json:"session_id,omitempty"`
+	WorkspaceName string              `json:"workspace_name,omitempty"`
+	InputSummary  string              `json:"input_summary"`
+	OutputSummary string              `json:"output_summary"`
+	Error         string              `json:"error"`
+	CostUsd       float64             `json:"cost_usd"`
+	InputTokens   int64               `json:"input_tokens"`
+	OutputTokens  int64               `json:"output_tokens"`
+	StartedAt     *time.Time          `json:"started_at,omitempty"`
+	FinishedAt    *time.Time          `json:"finished_at,omitempty"`
+	CreatedAt     time.Time           `json:"created_at"`
+	UpdatedAt     time.Time           `json:"updated_at"`
+	TraceID       string              `json:"trace_id,omitempty"`
+	MemoryIDs     []int64             `json:"memory_ids"`
+	Todos         []TodoStep          `json:"todos"`
+	Steps         []WorkspaceTaskStep `json:"steps"`
 }
 
 type DbSessionSnapshot struct {
@@ -200,26 +200,26 @@ type ImpressionFile struct {
 }
 
 type SessionMemoryContext struct {
-	WorkspaceID   int64              `json:"workspace_id"`
-	WorkspaceName string             `json:"workspace_name"`
-	WorkspacePath string             `json:"workspace_path"`
-	IsMain        bool               `json:"is_main"`
-	ProjectID     *int64             `json:"project_id,omitempty"`
-	CliType       string             `json:"cli_type"`
-	SessionID     string             `json:"session_id,omitempty"`
-	AgentStatus   string             `json:"agent_status,omitempty"`
-	SessionStatus string             `json:"session_status,omitempty"`
-	StateDir      string             `json:"state_dir"`
-	SessionState  CompactStateFile   `json:"session_state"`
-	DbSnapshots   []DbSessionSnapshot `json:"db_snapshots"`
-	History       []HistoryEntry     `json:"history"`
-	HistoryTotal  int                `json:"history_total"`
-	Snapshots     []SessionSnapshot  `json:"snapshots"`
-	SnapshotsTotal int               `json:"snapshots_total"`
-	Messages      []SessionMessage   `json:"messages"`
-	MessagesTotal int                `json:"messages_total"`
-	Impression    ImpressionFile     `json:"impression"`
-	Todos         []TodoStep         `json:"todos"`
+	WorkspaceID    int64               `json:"session_id"`
+	WorkspaceName  string              `json:"workspace_name"`
+	WorkspacePath  string              `json:"workspace_path"`
+	IsMain         bool                `json:"is_main"`
+	ProjectID      *int64              `json:"project_id,omitempty"`
+	CliType        string              `json:"cli_type"`
+	SessionID      string              `json:"agent_session_id,omitempty"`
+	AgentStatus    string              `json:"agent_status,omitempty"`
+	SessionStatus  string              `json:"session_status,omitempty"`
+	StateDir       string              `json:"state_dir"`
+	SessionState   CompactStateFile    `json:"session_state"`
+	DbSnapshots    []DbSessionSnapshot `json:"db_snapshots"`
+	History        []HistoryEntry      `json:"history"`
+	HistoryTotal   int                 `json:"history_total"`
+	Snapshots      []SessionSnapshot   `json:"snapshots"`
+	SnapshotsTotal int                 `json:"snapshots_total"`
+	Messages       []SessionMessage    `json:"messages"`
+	MessagesTotal  int                 `json:"messages_total"`
+	Impression     ImpressionFile      `json:"impression"`
+	Todos          []TodoStep          `json:"todos"`
 }
 
 type NativeMemoryEntry struct {
@@ -247,7 +247,7 @@ type NativeMemoryLayer struct {
 }
 
 type NativeProjectLayer struct {
-	WorkspaceID   int64               `json:"workspace_id"`
+	WorkspaceID   int64               `json:"session_id"`
 	WorkspaceName string              `json:"workspace_name"`
 	WorkspacePath string              `json:"workspace_path"`
 	Dir           string              `json:"dir"`
@@ -259,7 +259,7 @@ type NativeProjectLayer struct {
 }
 
 type AgentNativeContext struct {
-	UserLayer     NativeMemoryLayer   `json:"user_layer"`
+	UserLayer     NativeMemoryLayer    `json:"user_layer"`
 	ProjectLayers []NativeProjectLayer `json:"project_layers"`
 }
 
@@ -275,7 +275,7 @@ type OtherEngineEntry struct {
 
 type OtherEngineMemory struct {
 	Engine        string             `json:"engine"`
-	WorkspaceID   int64              `json:"workspace_id"`
+	WorkspaceID   int64              `json:"session_id"`
 	WorkspaceName string             `json:"workspace_name"`
 	WorkspacePath string             `json:"workspace_path"`
 	Path          string             `json:"path"`
@@ -317,7 +317,7 @@ type ResetBotMemoryLayerInput struct {
 type ResetBotMemoryLayerResult struct {
 	Layer          string  `json:"layer"`
 	Target         string  `json:"target"`
-	WorkspaceIDs   []int64 `json:"workspace_ids"`
+	WorkspaceIDs   []int64 `json:"session_ids"`
 	RemovedFiles   int     `json:"removed_files"`
 	RemovedRows    int64   `json:"removed_rows"`
 	RemovedEntries int     `json:"removed_entries"`
@@ -325,10 +325,10 @@ type ResetBotMemoryLayerResult struct {
 }
 
 type BotMemoryLayersService struct {
-	q         *store.Queries
-	db        *store.DB
-	memories  *BotMemoryService
-	now       func() time.Time
+	q        *store.Queries
+	db       *store.DB
+	memories *BotMemoryService
+	now      func() time.Time
 }
 
 func NewBotMemoryLayersService(q *store.Queries, rawDB *sql.DB, memories *BotMemoryService) *BotMemoryLayersService {
@@ -754,7 +754,7 @@ func (s *BotMemoryLayersService) readWorkspaceTaskSteps(ctx context.Context, wsI
 	}
 	rows, err := s.q.ListSessionTasksByBatch(ctx, store.ListSessionTasksByBatchParams{
 		SessionID: wsID,
-		BatchID:     batchID,
+		BatchID:   batchID,
 	})
 	if err != nil {
 		return out
@@ -974,7 +974,7 @@ func readSessionSnapshots(stateDir, query string) ([]SessionSnapshot, int) {
 			continue
 		}
 		var snap struct {
-			ID       string `json:"id"`
+			ID       string    `json:"id"`
 			SavedAt  time.Time `json:"saved_at"`
 			Messages []struct {
 				Role   string `json:"role"`
@@ -1052,7 +1052,7 @@ func (s *BotMemoryLayersService) readSessionMessages(ctx context.Context, wsID i
 	total := int(total64)
 	rows, err := s.q.ListSessionMessagesLatest(ctx, store.ListSessionMessagesLatestParams{
 		SessionID: wsID,
-		Limit:       int64(memoryLayerMaxMessages),
+		Limit:     int64(memoryLayerMaxMessages),
 	})
 	if err != nil {
 		return []SessionMessage{}, total
@@ -1807,7 +1807,7 @@ func (s *BotMemoryLayersService) resetSessionLayer(ctx context.Context, selected
 				_ = s.q.UpdateSessionAgentRuntime(ctx, store.UpdateSessionAgentRuntimeParams{
 					AgentSessionID:     sql.NullString{},
 					AgentRuntimeStatus: sql.NullString{String: "idle", Valid: true},
-					ID:            w.ws.ID,
+					ID:                 w.ws.ID,
 				})
 			}
 		}

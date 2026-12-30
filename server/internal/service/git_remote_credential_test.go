@@ -1,7 +1,6 @@
 package service
 
 import (
-	"runtime"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -10,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -108,12 +108,12 @@ func TestGitRemoteCredential_Create_RejectsHostWithInjection(t *testing.T) {
 	// Only embedded control / shell-injecting chars — trailing whitespace
 	// is intentionally allowed (TrimSpace normalizes it).
 	cases := []string{
-		"git hub.com",         // space mid-host
-		"git\thub.com",        // tab mid-host
-		"git\nhub.com",        // newline mid-host (would inject extra ssh_config lines)
-		`host"injection`,      // quote — would break Host directive parsing
-		`host\backslash`,      // backslash — same
-		"#commenthost",        // would be treated as a comment in ssh_config
+		"git hub.com",    // space mid-host
+		"git\thub.com",   // tab mid-host
+		"git\nhub.com",   // newline mid-host (would inject extra ssh_config lines)
+		`host"injection`, // quote — would break Host directive parsing
+		`host\backslash`, // backslash — same
+		"#commenthost",   // would be treated as a comment in ssh_config
 	}
 	for _, h := range cases {
 		_, err := svc.Create(context.Background(), CreateGitRemoteCredentialInput{

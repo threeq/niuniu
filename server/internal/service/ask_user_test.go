@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -121,50 +120,6 @@ func TestAskUserService_RequestAndDecide(t *testing.T) {
 	}
 	if !answersJSON.Valid || answersJSON.String == "" {
 		t.Errorf("answers_json should be persisted, got %v", answersJSON)
-	}
-}
-
-// TestAskUserService_ProjectsWaitingInputThenRestores verifies the spec §19
-// waiting-user-input projection: the linked issue is flipped to 'waiting_input'
-// while the question is open and back to 'running' once it is answered.
-func TestAskUserService_ProjectsWaitingInputThenRestores(t *testing.T) {
-	rawDB := openAskUserTestDB(t)
-	bus := event.NewBus()
-	svc := NewAskUserService(rawDB, bus, nil, time.Hour)
-	wsID := mustWorkspace(t, rawDB)
-
-	var mu sync.Mutex
-	var got []string
-	svc.SetIssueExecProjector(func(_ context.Context, ws int64, status, _ string) {
-		if ws == wsID {
-			mu.Lock()
-			got = append(got, status)
-			mu.Unlock()
-		}
-	})
-
-	out := make(chan struct{}, 1)
-	go func() {
-		_, _ = svc.Request(context.Background(), wsID, "user", 1, "sess", sampleQuestions())
-		out <- struct{}{}
-	}()
-
-	data := awaitAskUserRequest(t, bus)
-	if err := svc.Decide(context.Background(), data.RequestID, AskUserDecision{
-		Answers: []AskUserAnswer{{Question: "Pick a color", Labels: []string{"red"}}}, UserID: 7,
-	}); err != nil {
-		t.Fatalf("Decide: %v", err)
-	}
-	select {
-	case <-out:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Request did not unblock")
-	}
-
-	mu.Lock()
-	defer mu.Unlock()
-	if len(got) < 2 || got[0] != "waiting_input" || got[len(got)-1] != "running" {
-		t.Errorf("projection sequence = %v, want first=waiting_input last=running", got)
 	}
 }
 

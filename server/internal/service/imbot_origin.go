@@ -71,8 +71,8 @@ type BotIMOrigin struct {
 	// main conversation is the sole IM speaker for delegated tasks: its result
 	// is fed back into the main conversation instead of being pushed to the
 	// IM origin directly.
-	Delegated       bool  `json:"delegated,omitempty"`
-	MainSessionID int64 `json:"main_workspace_id,omitempty"`
+	Delegated     bool  `json:"delegated,omitempty"`
+	MainSessionID int64 `json:"main_session_id,omitempty"`
 }
 
 // HasTarget reports whether the origin names a usable chat/channel.
@@ -304,7 +304,7 @@ type compactIMOrigin struct {
 	EventID           string `json:"e,omitempty"`
 	SourceRef         string `json:"f,omitempty"`
 	Delegated         bool   `json:"d,omitempty"`
-	MainSessionID   int64  `json:"w,omitempty"`
+	MainSessionID     int64  `json:"w,omitempty"`
 }
 
 func compactIMOrigins(origins []BotIMOrigin) []compactIMOrigin {

@@ -7,56 +7,6 @@ import (
 	"github.com/spf13/viper"
 )
 
-// newOrchTestViper mirrors the orchestration defaults + env binding wired into
-// Load(), so the tests exercise the same key names and mapstructure tags without
-// touching the global viper / the user's real ~/.niuniu/config.yaml.
-func newOrchTestViper() *viper.Viper {
-	v := viper.New()
-	v.SetEnvPrefix("NIUNIU")
-	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	v.AutomaticEnv()
-	v.SetDefault("orchestration.max_batch_issues", 20)
-	v.SetDefault("orchestration.max_concurrent_workspaces", 5)
-	v.SetDefault("orchestration.chain_cost_budget_usd", 10.0)
-	v.SetDefault("orchestration.chain_cost_warn_ratio", 0.8)
-	return v
-}
-
-func TestOrchestrationDefaults(t *testing.T) {
-	var cfg Config
-	if err := newOrchTestViper().Unmarshal(&cfg); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	o := cfg.Orchestration
-	if o.MaxBatchIssues != 20 {
-		t.Errorf("MaxBatchIssues=%d, want 20", o.MaxBatchIssues)
-	}
-	if o.MaxConcurrentWorkspaces != 5 {
-		t.Errorf("MaxConcurrentWorkspaces=%d, want 5", o.MaxConcurrentWorkspaces)
-	}
-	if o.ChainCostBudgetUSD != 10.0 {
-		t.Errorf("ChainCostBudgetUSD=%v, want 10.0", o.ChainCostBudgetUSD)
-	}
-	if o.ChainCostWarnRatio != 0.8 {
-		t.Errorf("ChainCostWarnRatio=%v, want 0.8", o.ChainCostWarnRatio)
-	}
-}
-
-func TestOrchestrationEnvOverride(t *testing.T) {
-	t.Setenv("NIUNIU_ORCHESTRATION_MAX_CONCURRENT_WORKSPACES", "2")
-	t.Setenv("NIUNIU_ORCHESTRATION_CHAIN_COST_BUDGET_USD", "3.5")
-	var cfg Config
-	if err := newOrchTestViper().Unmarshal(&cfg); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if cfg.Orchestration.MaxConcurrentWorkspaces != 2 {
-		t.Errorf("MaxConcurrentWorkspaces=%d, want 2 (env override)", cfg.Orchestration.MaxConcurrentWorkspaces)
-	}
-	if cfg.Orchestration.ChainCostBudgetUSD != 3.5 {
-		t.Errorf("ChainCostBudgetUSD=%v, want 3.5 (env override)", cfg.Orchestration.ChainCostBudgetUSD)
-	}
-}
-
 func TestTelemetry_DefaultEnabled(t *testing.T) {
 	v := viper.New()
 	v.SetDefault("telemetry.enabled", true)

@@ -13,9 +13,7 @@ import (
 
 // BotOverview is a compact, one-call snapshot of a Bot and its linked projects.
 // It exists so the main conversation can answer "what is this Bot / how is
-// project X progressing / what are my tasks doing" with a single MCP call
-// instead of enumerating projects, columns, issues, tasks, runs and automations
-// through many separate tools.
+// project X progressing / what are my sessions doing" with a single MCP call.
 type BotOverview struct {
 	Bot         BotOverviewProfile     `json:"bot"`
 	Projects    []BotProjectProgress   `json:"projects"`
@@ -34,55 +32,43 @@ type BotOverviewProfile struct {
 	EnvProviderID    int64  `json:"env_provider_id,omitempty"`
 	EnvProviderGroup string `json:"env_provider_group,omitempty"`
 	DefaultProjectID *int64 `json:"default_project_id,omitempty"`
-	MainSessionID    *int64 `json:"main_workspace_id,omitempty"`
+	MainSessionID    *int64 `json:"main_session_id,omitempty"`
 }
 
-type BotProjectColumn struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	Count int    `json:"count"`
-	Open  int    `json:"open"`
-}
-
-type BotIssueBrief struct {
+type BotSessionBrief struct {
 	ID              int64     `json:"id"`
 	Title           string    `json:"title"`
-	ColumnID        int64     `json:"column_id"`
-	ColumnName      string    `json:"column_name,omitempty"`
-	IssueType       string    `json:"issue_type"`
-	LifecycleStatus string    `json:"lifecycle_status"`
-	ExecStatus      string    `json:"exec_status"`
-	Priority        int64     `json:"priority,omitempty"`
+	Kind            string    `json:"kind"`
+	Status          string    `json:"status"`
+	StatusReason    string    `json:"status_reason,omitempty"`
+	GoalCondition   string    `json:"goal_condition,omitempty"`
+	ParentSessionID *int64    `json:"parent_session_id,omitempty"`
 	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 type BotProjectProgress struct {
-	ProjectID          int64              `json:"project_id"`
-	ProjectName        string             `json:"project_name"`
-	ProjectStatus      string             `json:"project_status"`
-	IsDefault          bool               `json:"is_default"`
-	Role               string             `json:"role"`
-	TotalIssues        int                `json:"total_issues"`
-	OpenIssues         int                `json:"open_issues"`
-	CompletedIssues    int                `json:"completed_issues"`
-	Columns            []BotProjectColumn `json:"columns"`
-	IssuesByLifecycle  map[string]int     `json:"issues_by_lifecycle"`
-	IssuesByExecStatus map[string]int     `json:"issues_by_exec_status"`
-	IssuesByType       map[string]int     `json:"issues_by_type"`
-	WorkspacesByStatus map[string]int     `json:"workspaces_by_status"`
-	ActiveIssues       []BotIssueBrief    `json:"active_issues"`
-	RecentIssues       []BotIssueBrief    `json:"recent_issues"`
+	ProjectID         int64             `json:"project_id"`
+	ProjectName       string            `json:"project_name"`
+	ProjectStatus     string            `json:"project_status"`
+	IsDefault         bool              `json:"is_default"`
+	Role              string            `json:"role"`
+	TotalSessions     int               `json:"total_sessions"`
+	OpenSessions      int               `json:"open_sessions"`
+	CompletedSessions int               `json:"completed_sessions"`
+	SessionsByStatus  map[string]int    `json:"sessions_by_status"`
+	SessionsByKind    map[string]int    `json:"sessions_by_kind"`
+	ActiveSessions    []BotSessionBrief `json:"active_sessions"`
+	RecentSessions    []BotSessionBrief `json:"recent_sessions"`
 }
 
 type BotOverviewTask struct {
-	ID             int64     `json:"id"`
-	Title          string    `json:"title"`
-	TaskType       string    `json:"task_type"`
-	Status         string    `json:"status"`
-	ProjectID      *int64    `json:"project_id,omitempty"`
-	IssueID        *int64    `json:"issue_id,omitempty"`
-	WorkspaceID    *int64    `json:"workspace_id,omitempty"`
-	LastActivityAt time.Time `json:"last_activity_at"`
+	ID              int64     `json:"id"`
+	Title           string    `json:"title"`
+	TaskType        string    `json:"task_type"`
+	Status          string    `json:"status"`
+	ProjectID       *int64    `json:"project_id,omitempty"`
+	ParentSessionID *int64    `json:"parent_session_id,omitempty"`
+	LastActivityAt  time.Time `json:"last_activity_at"`
 }
 
 type BotOverviewTasks struct {
@@ -95,7 +81,7 @@ type BotOverviewTasks struct {
 
 type BotOverviewRun struct {
 	ID          int64      `json:"id"`
-	TaskID      *int64     `json:"task_id,omitempty"`
+	SessionID   *int64     `json:"session_id,omitempty"`
 	ProjectID   int64      `json:"project_id"`
 	Status      string     `json:"status"`
 	TriggerType string     `json:"trigger_type"`
@@ -166,17 +152,9 @@ func (s *BotService) GetBotOverview(ctx context.Context, owner OwnerRef, botID i
 	if err != nil {
 		return BotOverview{}, err
 	}
-	wsStats, _ := s.q.GetWorkspaceStatsByProject(ctx)
-	wsByProject := map[int64]map[string]int{}
-	for _, row := range wsStats {
-		if wsByProject[row.ProjectID] == nil {
-			wsByProject[row.ProjectID] = map[string]int{}
-		}
-		wsByProject[row.ProjectID][row.Status] = int(row.WsCount)
-	}
 	out.Projects = make([]BotProjectProgress, 0, len(links))
 	for _, link := range links {
-		progress, perr := s.buildBotProjectProgress(ctx, link, wsByProject[link.ProjectID], 5, 3)
+		progress, perr := s.buildBotProjectProgress(ctx, link, 5, 3)
 		if perr != nil {
 			return BotOverview{}, perr
 		}
@@ -247,20 +225,12 @@ func (s *BotService) GetBotProjectProgress(ctx context.Context, owner OwnerRef, 
 	if recentLimit > 50 {
 		recentLimit = 50
 	}
-	wsRows, _ := s.q.GetWorkspaceStatsByProject(ctx)
-	wsByStatus := map[string]int{}
-	for _, row := range wsRows {
-		if row.ProjectID == projectID {
-			wsByStatus[row.Status] = int(row.WsCount)
-		}
-	}
-	return s.buildBotProjectProgress(ctx, *link, wsByStatus, activeLimit, recentLimit)
+	return s.buildBotProjectProgress(ctx, *link, activeLimit, recentLimit)
 }
 
 func (s *BotService) buildBotProjectProgress(
 	ctx context.Context,
 	link store.ListBotProjectsRow,
-	workspacesByStatus map[string]int,
 	activeLimit, recentLimit int,
 ) (BotProjectProgress, error) {
 	sessions, err := s.q.ListSessionsByProject(ctx, link.ProjectID)
@@ -268,54 +238,42 @@ func (s *BotService) buildBotProjectProgress(
 		return BotProjectProgress{}, err
 	}
 	progress := BotProjectProgress{
-		ProjectID:          link.ProjectID,
-		ProjectName:        link.ProjectName,
-		ProjectStatus:      link.ProjectStatus,
-		IsDefault:          link.IsDefault == 1,
-		Role:               link.Role,
-		Columns:            []BotProjectColumn{},
-		IssuesByLifecycle:  map[string]int{},
-		IssuesByExecStatus: map[string]int{},
-		IssuesByType:       map[string]int{},
-		WorkspacesByStatus: workspacesByStatus,
-		ActiveIssues:       []BotIssueBrief{},
-		RecentIssues:       []BotIssueBrief{},
+		ProjectID:        link.ProjectID,
+		ProjectName:      link.ProjectName,
+		ProjectStatus:    link.ProjectStatus,
+		IsDefault:        link.IsDefault == 1,
+		Role:             link.Role,
+		SessionsByStatus: map[string]int{},
+		SessionsByKind:   map[string]int{},
+		ActiveSessions:   []BotSessionBrief{},
+		RecentSessions:   []BotSessionBrief{},
 	}
-	if progress.WorkspacesByStatus == nil {
-		progress.WorkspacesByStatus = map[string]int{}
-	}
-	briefs := make([]BotIssueBrief, 0, len(sessions))
+	briefs := make([]BotSessionBrief, 0, len(sessions))
 	for _, sess := range sessions {
-		progress.TotalIssues++
-		progress.IssuesByType[sess.Kind]++
-		lifecycle := sess.Status
+		progress.TotalSessions++
+		progress.SessionsByKind[sess.Kind]++
+		progress.SessionsByStatus[sess.Status]++
 		switch sess.Status {
 		case SessionStatusDone:
-			lifecycle = "completed"
-			progress.CompletedIssues++
-		case SessionStatusQueued:
-			lifecycle = "created"
-			progress.OpenIssues++
+			progress.CompletedSessions++
+		case SessionStatusArchived, SessionStatusCancelled:
+			// not counted as open
 		default:
-			progress.OpenIssues++
+			progress.OpenSessions++
 		}
-		progress.IssuesByLifecycle[lifecycle]++
-		execStatus := sess.Status
-		if sess.AgentStatus.Valid && sess.AgentStatus.String != "" {
-			execStatus = sess.AgentStatus.String
-		}
-		progress.IssuesByExecStatus[execStatus]++
-		briefs = append(briefs, BotIssueBrief{
+		briefs = append(briefs, BotSessionBrief{
 			ID:              sess.ID,
 			Title:           sess.Title,
-			IssueType:       sess.Kind,
-			LifecycleStatus: lifecycle,
-			ExecStatus:      execStatus,
+			Kind:            sess.Kind,
+			Status:          sess.Status,
+			StatusReason:    sess.StatusReason,
+			GoalCondition:   sess.GoalCondition,
+			ParentSessionID: overviewNullInt64(sess.ParentSessionID),
 			UpdatedAt:       sess.UpdatedAt,
 		})
 	}
 
-	sortedByUpdated := append([]BotIssueBrief(nil), briefs...)
+	sortedByUpdated := append([]BotSessionBrief(nil), briefs...)
 	sort.SliceStable(sortedByUpdated, func(i, j int) bool {
 		if !sortedByUpdated[i].UpdatedAt.Equal(sortedByUpdated[j].UpdatedAt) {
 			return sortedByUpdated[i].UpdatedAt.After(sortedByUpdated[j].UpdatedAt)
@@ -323,19 +281,19 @@ func (s *BotService) buildBotProjectProgress(
 		return sortedByUpdated[i].ID > sortedByUpdated[j].ID
 	})
 	for _, b := range sortedByUpdated {
-		if b.LifecycleStatus == "completed" || b.LifecycleStatus == "archived" || b.LifecycleStatus == "cancelled" {
+		if b.Status == SessionStatusDone || b.Status == SessionStatusArchived || b.Status == SessionStatusCancelled {
 			continue
 		}
-		if len(progress.ActiveIssues) >= activeLimit {
+		if len(progress.ActiveSessions) >= activeLimit {
 			break
 		}
-		progress.ActiveIssues = append(progress.ActiveIssues, b)
+		progress.ActiveSessions = append(progress.ActiveSessions, b)
 	}
 	for _, b := range sortedByUpdated {
-		if len(progress.RecentIssues) >= recentLimit {
+		if len(progress.RecentSessions) >= recentLimit {
 			break
 		}
-		progress.RecentIssues = append(progress.RecentIssues, b)
+		progress.RecentSessions = append(progress.RecentSessions, b)
 	}
 	return progress, nil
 }
@@ -355,14 +313,13 @@ func buildBotTasksOverview(tasks []store.Session, recentLimit int) BotOverviewTa
 		}
 		if len(out.Recent) < recentLimit {
 			out.Recent = append(out.Recent, BotOverviewTask{
-				ID:             task.ID,
-				Title:          task.Title,
-				TaskType:       task.Kind,
-				Status:         task.Status,
-				ProjectID:      overviewNullInt64(task.ProjectID),
-				IssueID:        overviewNullInt64(task.ProjectID),
-				WorkspaceID:    overviewNullInt64(sql.NullInt64{Int64: task.ID, Valid: task.ID > 0}),
-				LastActivityAt: task.LastActivityAt,
+				ID:              task.ID,
+				Title:           task.Title,
+				TaskType:        task.Kind,
+				Status:          task.Status,
+				ProjectID:       overviewNullInt64(task.ProjectID),
+				ParentSessionID: overviewNullInt64(task.ParentSessionID),
+				LastActivityAt:  task.LastActivityAt,
 			})
 		}
 	}
@@ -383,7 +340,7 @@ func buildBotRunsOverview(runs []store.SessionRun, recentLimit int) BotOverviewR
 		if len(out.Recent) < recentLimit {
 			out.Recent = append(out.Recent, BotOverviewRun{
 				ID:          run.ID,
-				TaskID:      overviewNullInt64(run.SessionID),
+				SessionID:   overviewNullInt64(run.SessionID),
 				ProjectID:   nullInt64Value(run.ProjectID),
 				Status:      run.Status,
 				TriggerType: run.TriggerType,

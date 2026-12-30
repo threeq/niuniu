@@ -19,7 +19,7 @@ import (
 // a project is the user's authorization act. That is the same boundary the
 // draft pipeline enforces with ErrAgentCannotAuthorize.
 type connectionStartBody struct {
-	WorkspaceID int64  `json:"workspace_id"`
+	WorkspaceID int64  `json:"session_id"`
 	ProjectID   int64  `json:"project_id"`
 	Service     string `json:"service"`
 	AuthMode    string `json:"auth_mode"`
@@ -32,7 +32,7 @@ type connectionStartBody struct {
 }
 
 type connectionApproveBody struct {
-	WorkspaceID int64  `json:"workspace_id"`
+	WorkspaceID int64  `json:"session_id"`
 	ProjectID   int64  `json:"project_id"`
 	Provider    string `json:"provider"`
 	Alias       string `json:"alias"`

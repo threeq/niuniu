@@ -142,7 +142,7 @@ func TestBotAutomationAction_SendMainMessage(t *testing.T) {
 	assert.Equal(t, bot.MainSessionID.Int64, call.WorkspaceID)
 	assert.NotEmpty(t, call.WorkDir)
 	assert.Contains(t, call.Content, "汇总 Main summary: issue.created 登录失败")
-	assert.Contains(t, res.Run.Details, `"main_workspace_id":`)
+	assert.Contains(t, res.Run.Details, `"main_session_id":`)
 	assert.Contains(t, res.Run.Details, `"message_preview":`)
 
 	// Main conversation delivery failure is recorded as a failed run.
@@ -208,7 +208,7 @@ func TestBotAutomationAction_SendIMApprovalCard(t *testing.T) {
 	reqID = int64(details["approval_request_id"].(float64))
 	assert.Equal(t, "askuser:"+autoItoa(reqID)+":0", d.im.calls[0].Buttons[0].Value)
 	assert.Equal(t, "askuser:"+autoItoa(reqID)+":1", d.im.calls[0].Buttons[1].Value)
-	assert.Equal(t, bot.MainSessionID.Int64, int64(details["main_workspace_id"].(float64)))
+	assert.Equal(t, bot.MainSessionID.Int64, int64(details["main_session_id"].(float64)))
 
 	req, err := e.q.GetAskUserRequest(e.ctx, reqID)
 	require.NoError(t, err)

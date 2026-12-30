@@ -38,12 +38,10 @@ func TestProjectHandler_Create_BuiltinBlueprint_AuthEnabled(t *testing.T) {
 
 	ctx := context.Background()
 	q := store.New(db)
-	activitySvc := service.NewIssueActivityService(q)
-	kanban := service.NewKanbanService(db, q, activitySvc, nil, nil)
 	bpSvc := service.NewProjectBlueprintService(db, q)
 	authz := service.NewAuthz(q, db)
 	projSvc := service.NewProjectService(q, db, nil, authz)
-	h := NewProjectHandler(projSvc, kanban, bpSvc, authz)
+	h := NewProjectHandler(projSvc, bpSvc, authz)
 
 	// Builtins are seeded on boot in production; do it explicitly here.
 	if err := bpSvc.SeedBuiltins(ctx); err != nil {

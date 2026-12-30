@@ -34,7 +34,7 @@ const (
 
 // ClaudeAutoMemorySyncResult summarizes one import pass.
 type ClaudeAutoMemorySyncResult struct {
-	WorkspaceID int64    `json:"workspace_id"`
+	WorkspaceID int64    `json:"session_id"`
 	MemoryDirs  []string `json:"memory_dirs,omitempty"`
 	Scanned     int      `json:"scanned"`
 	Created     int      `json:"created"`

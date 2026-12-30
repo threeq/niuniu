@@ -65,7 +65,7 @@ func TestBotE2E_FullChain(t *testing.T) {
 	var mainOpen api.BotMainOpenResponse
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &mainOpen))
 	assert.Equal(t, mainID, mainOpen.MainSessionID)
-	assert.Nil(t, mainOpen.Workspace.IssueID)
+	assert.Nil(t, mainOpen.Workspace.ProjectID)
 	w = botReq(t, h, http.MethodGet, "/api/sessions", "")
 	require.Equal(t, http.StatusOK, w.Code)
 	var workspaces []api.WorkspaceResponse
@@ -224,7 +224,7 @@ func TestBotE2E_FullChain(t *testing.T) {
 	assert.NotContains(t, mainCtx.Prompt, "本次构建失败原因")
 
 	w = botReq(t, h, http.MethodPost, base+"/context/assemble",
-		`{"surface":"task","task_id":`+itoa(agentTask.ID)+`,"budget_tokens":1200}`)
+		`{"surface":"task","session_id":`+itoa(agentTask.ID)+`,"budget_tokens":1200}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var taskCtx service.AssembledBotContext
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &taskCtx))

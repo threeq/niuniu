@@ -55,7 +55,7 @@ func (s *BotGroupService) ownerSenderLabel(ctx context.Context, userID int64) st
 	if userID <= 0 {
 		return "Owner"
 	}
-	if u, err := s.q.GetUserBasic(ctx, userID); err == nil {
+	if u, err := s.q.GetUserByID(ctx, userID); err == nil {
 		name := strings.TrimSpace(u.DisplayName)
 		if name == "" {
 			name = strings.TrimSpace(u.Username)

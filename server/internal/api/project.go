@@ -18,14 +18,13 @@ import (
 
 type ProjectHandler struct {
 	svc          *service.ProjectService
-	kanbanSvc    *service.KanbanService
 	blueprintSvc *service.ProjectBlueprintService
 	Authz        *service.Authz
 	DB           *sql.DB // used for batch owner-name lookup on list endpoints
 }
 
-func NewProjectHandler(svc *service.ProjectService, kanbanSvc *service.KanbanService, blueprintSvc *service.ProjectBlueprintService, authz *service.Authz) *ProjectHandler {
-	return &ProjectHandler{svc: svc, kanbanSvc: kanbanSvc, blueprintSvc: blueprintSvc, Authz: authz}
+func NewProjectHandler(svc *service.ProjectService, blueprintSvc *service.ProjectBlueprintService, authz *service.Authz) *ProjectHandler {
+	return &ProjectHandler{svc: svc, blueprintSvc: blueprintSvc, Authz: authz}
 }
 
 type CreateProjectRequest struct {
@@ -238,7 +237,7 @@ func (h *ProjectHandler) Create(c *gin.Context) {
 	var req struct {
 		Name           string  `json:"name" binding:"required"`
 		Description    string  `json:"description"`
-		Color          *string `json:"color"` // optional; nil/"" → no color
+		Color          *string `json:"color"`            // optional; nil/"" → no color
 		DefaultCliType string  `json:"default_cli_type"` // optional; "" → 'claude'
 		BlueprintID    *int64  `json:"blueprint_id,omitempty"`
 		Owner          *struct {
@@ -322,16 +321,26 @@ func (h *ProjectHandler) Create(c *gin.Context) {
 				return
 			}
 		}
-		project, err = h.kanbanSvc.CreateProjectWithColumns(c.Request.Context(), req.Name, req.Description, owner.Type, owner.ID, bp.Columns)
+		project, err = h.svc.Create(c.Request.Context(), service.CreateProjectParams{
+			Name:           req.Name,
+			Description:    req.Description,
+			OwnerType:      owner.Type,
+			OwnerID:        owner.ID,
+			DefaultCliType: req.DefaultCliType,
+		})
 		if err == nil {
 			if scErr := h.blueprintSvc.AttachScenesToProject(c.Request.Context(), project.ID, owner, bp.Scenes); scErr != nil {
 				slog.Warn("CreateProject: AttachScenesToProject failed", "id", project.ID, "blueprint", bp.ID, "error", scErr)
-				// Non-fatal: the project + columns exist; scenes are recoverable
-				// via the project default-scenes management UI.
 			}
 		}
 	} else {
-		project, err = h.kanbanSvc.CreateProjectWithDefaults(c.Request.Context(), req.Name, req.Description, owner.Type, owner.ID)
+		project, err = h.svc.Create(c.Request.Context(), service.CreateProjectParams{
+			Name:           req.Name,
+			Description:    req.Description,
+			OwnerType:      owner.Type,
+			OwnerID:        owner.ID,
+			DefaultCliType: req.DefaultCliType,
+		})
 	}
 	if err != nil {
 		if errors.Is(err, service.ErrProjectNameExists) {
@@ -737,29 +746,4 @@ func (h *ProjectHandler) UpdateRepository(c *gin.Context) {
 	}
 	slog.Warn("UpdateRepository: binding not found after update", "project_id", id, "repository_id", repoID)
 	InternalError(c, errors.New("binding not found after update"))
-}
-
-// ListAssignableUsers returns the users who may be assigned to issues in the
-// project. Resolves to the single owner for user-owned projects and to the
-// full org-member list (with role) for org-owned projects. Used by the issue
-// detail UI to populate the assignee dropdown.
-func (h *ProjectHandler) ListAssignableUsers(c *gin.Context) {
-	userID := c.GetInt64("auth_user_id")
-	projectID, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	if err != nil {
-		BadRequest(c, "invalid project ID")
-		return
-	}
-	if userID > 0 && h.Authz != nil {
-		if _, err := h.Authz.CanAccessProject(c.Request.Context(), userID, projectID); err != nil {
-			writeAuthzError(c, err)
-			return
-		}
-	}
-	users, err := h.kanbanSvc.ListAssignableUsersForProject(c.Request.Context(), projectID)
-	if err != nil {
-		InternalError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": users})
 }

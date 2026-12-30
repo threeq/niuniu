@@ -567,8 +567,6 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
 	case errors.Is(err, service.ErrBotInvalidProject):
 		RespondError(c, http.StatusBadRequest, "INVALID_PROJECT", err.Error())
-	case errors.Is(err, service.ErrBotInvalidIssue):
-		RespondError(c, http.StatusBadRequest, "INVALID_ISSUE", err.Error())
 	case errors.Is(err, service.ErrBotInvalidWorkspace):
 		RespondError(c, http.StatusBadRequest, "INVALID_WORKSPACE", err.Error())
 	case errors.Is(err, service.ErrBotWorkspaceInUse):
@@ -891,7 +889,7 @@ func (h *BotHandler) Update(c *gin.Context) {
 		}
 	}
 	if present, val, clear, err := parseOptionalNullableInt64(req.MainSessionID); err != nil {
-		BadRequest(c, "invalid main_workspace_id")
+		BadRequest(c, "invalid main_session_id")
 		return
 	} else if present {
 		if clear {

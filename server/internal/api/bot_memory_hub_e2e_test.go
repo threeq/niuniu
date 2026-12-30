@@ -253,7 +253,7 @@ func TestBotMemoryHubE2E_LayersSessionAgentLocalProject(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
 	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(ob.ID)+"/memory/overview?owner=org:99", "")
 	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(ob.ID)+"/memory/session?owner=org:99&workspace_id="+itoa(mainWS.ID), "")
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(ob.ID)+"/memory/session?owner=org:99&session_id="+itoa(mainWS.ID), "")
 	assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 
 	// Write a new bot memory and verify the overview reflects it immediately.

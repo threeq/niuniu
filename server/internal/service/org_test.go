@@ -443,6 +443,7 @@ func TestOrgServiceCreate_ExplicitSlugCollisionReturnsConflict(t *testing.T) {
 	assert.True(t, errors.Is(err, ErrSlugConflict),
 		"expected ErrSlugConflict for explicit slug collision, got %v", err)
 }
+
 // File-local helpers for TestOrgService_RemoveMember_ClearsIssueAssignees.
 // Named with the orgRM prefix so they don't collide with package-shared
 // fixtures and are easy to grep in isolation.

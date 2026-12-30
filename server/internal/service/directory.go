@@ -199,4 +199,3 @@ func (s *DirectoryService) GetSystemInfo() *SystemInfo {
 
 	return info
 }
-

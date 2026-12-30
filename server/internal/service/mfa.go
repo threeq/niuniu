@@ -12,10 +12,10 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/pquerna/otp"
-	"github.com/pquerna/otp/totp"
 	"github.com/niuniu-dev/niuniu/internal/integration/crypto"
 	"github.com/niuniu-dev/niuniu/internal/store"
+	"github.com/pquerna/otp"
+	"github.com/pquerna/otp/totp"
 )
 
 // MFAService manages TOTP multi-factor authentication: provisioning, validation,

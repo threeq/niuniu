@@ -347,4 +347,3 @@ func TestExternalSource_AddProviderMismatch(t *testing.T) {
 		t.Fatalf("expected ErrCredentialProviderMismatch, got %v", err)
 	}
 }
-

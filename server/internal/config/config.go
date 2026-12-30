@@ -58,8 +58,6 @@ type Config struct {
 	Editor            EditorConfig            `mapstructure:"editor"`
 	Upgrade           UpgradeConfig           `mapstructure:"upgrade"`
 	ImageOptimization ImageOptimizationConfig `mapstructure:"image_optimization"`
-	Orchestration     OrchestrationConfig     `mapstructure:"orchestration"`
-	Intake            IntakeConfig            `mapstructure:"intake"`
 	Telemetry         TelemetryConfig         `mapstructure:"telemetry"`
 	DataDir           string                  // computed at load time, not from config file (~/.niuniu)
 }
@@ -74,30 +72,6 @@ type Config struct {
 // via Save.
 type TelemetryConfig struct {
 	Enabled bool `mapstructure:"enabled"`
-}
-
-// OrchestrationConfig holds the cost guardrails that bound the AI-native board
-// orchestrator (spec 2026-06-05 section 16, phase 6). They MUST be in place
-// before the orchestrator fan-out lands. A value <= 0 disables that particular
-// guardrail. See docs/superpowers/specs/2026-06-06-orchestration-cost-guardrails-design.md.
-//
-// The default MaxConcurrentWorkspaces (5) intentionally tracks the CLAUDE.md
-// "SQLite single-writer; switch to Postgres above ~3 concurrent agents" rule:
-// run more concurrent orchestration workspaces than that and you should move
-// storage.driver to postgres.
-type OrchestrationConfig struct {
-	// MaxBatchIssues caps how many issues one batch_create_issues call may create.
-	MaxBatchIssues int `mapstructure:"max_batch_issues"`
-	// MaxConcurrentWorkspaces caps concurrently-active workspaces per owner
-	// (non-archived and status<>'completed'); over the cap, start_workspace
-	// queues instead of rejects.
-	MaxConcurrentWorkspaces int `mapstructure:"max_concurrent_workspaces"`
-	// ChainCostBudgetUSD caps the cumulative cost of one orchestration tree
-	// (an epic plus its child workspaces).
-	ChainCostBudgetUSD float64 `mapstructure:"chain_cost_budget_usd"`
-	// ChainCostWarnRatio is the fraction of the budget at which start_workspace
-	// still admits but flags the orchestrator to ask_user before fanning out more.
-	ChainCostWarnRatio float64 `mapstructure:"chain_cost_warn_ratio"`
 }
 
 type ImageOptimizationConfig struct {
@@ -131,23 +105,6 @@ type IntegrationHealthConfig struct {
 	// gated by its own probe_interval_seconds, so this only controls how often
 	// the due-check runs. Empty disables scheduling (manual probes still work).
 	SweepCron string `mapstructure:"sweep_cron"`
-}
-
-// IntakeConfig configures task intake (Epic #755).
-type IntakeConfig struct {
-	// GitHubPollCron drives GitHub repository polling (design §6.10). Each
-	// enabled repo is polled every tick with its own since/ETag cursor; an empty
-	// expression disables scheduling (manual RunOnce still works).
-	//
-	// Env override: NIUNIU_INTAKE_GITHUB_POLL_CRON.
-	GitHubPollCron string `mapstructure:"github_poll_cron"`
-	// EmailPollCron drives IMAP mailbox polling (design §6.2). Each imap
-	// binding is checked every tick against its own UIDVALIDITY/UID cursor and
-	// backoff; an empty expression disables scheduling (manual PollNow still
-	// works).
-	//
-	// Env override: NIUNIU_INTAKE_EMAIL_POLL_CRON.
-	EmailPollCron string `mapstructure:"email_poll_cron"`
 }
 
 type EditorConfig struct {
@@ -481,9 +438,6 @@ func Load() (*Config, error) {
 	// Defaults
 	viper.SetDefault("server.port", 3000)
 	viper.SetDefault("server.host", "127.0.0.1")
-	// Rollback switch for the agent_mode → intake_mode semantics migration.
-	// Defaulted so viper knows the key and picks up NIUNIU_INTAKE_LEGACY_CHAT_MODE
-	// through Unmarshal.
 	viper.SetDefault("storage.driver", "sqlite")
 	viper.SetDefault("storage.postgres.dsn", "")
 	viper.SetDefault("storage.sqlite.path", filepath.Join(niuniuDir, "niuniu.db"))
@@ -520,12 +474,6 @@ func Load() (*Config, error) {
 	viper.SetDefault("integration_health.enabled", true)
 	viper.SetDefault("integration_health.failure_threshold", 3)
 	viper.SetDefault("integration_health.sweep_cron", "0 * * * *")
-	// GitHub Source polling (Epic #755 / design §6.10): personal edition polls
-	// outbound, so no public webhook is needed.
-	viper.SetDefault("intake.github_poll_cron", "*/1 * * * *")
-	// IMAP email polling (design §6.2): once a minute, per-binding backoff is
-	// handled by the poller so the expression only controls check frequency.
-	viper.SetDefault("intake.email_poll_cron", "*/1 * * * *")
 	viper.SetDefault("editor.vscode_mode", "local")
 	viper.SetDefault("editor.vscode_remote_url", "")
 	viper.SetDefault("image_optimization.enabled", true)
@@ -535,10 +483,6 @@ func Load() (*Config, error) {
 	viper.SetDefault("image_optimization.target_max_bytes", 81920)
 	viper.SetDefault("image_optimization.min_quality", 40)
 	viper.SetDefault("image_optimization.min_long_edge_px", 512)
-	viper.SetDefault("orchestration.max_batch_issues", 20)
-	viper.SetDefault("orchestration.max_concurrent_workspaces", 5)
-	viper.SetDefault("orchestration.chain_cost_budget_usd", 10.0)
-	viper.SetDefault("orchestration.chain_cost_warn_ratio", 0.8)
 	// Anonymous personal-edition telemetry defaults ON (opt-out). Only takes
 	// effect on Auth.Enabled=false instances; see TelemetryConfig.
 	viper.SetDefault("telemetry.enabled", true)

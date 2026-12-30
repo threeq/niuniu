@@ -24,7 +24,6 @@ import (
 // project-parameterized routing core (service.DispatchService), which the
 // IM-bot inbound pipeline and AI onboarding also reuse.
 type ManagedTaskHandler struct {
-	Kanban    *service.KanbanService
 	Workspace *service.SessionService
 	Project   *service.ProjectService
 	Authz     *service.Authz
@@ -57,7 +56,6 @@ func (h *ManagedTaskHandler) SetScheduleChanged(fn func(scheduleID int64, delete
 }
 
 func NewManagedTaskHandler(
-	kanban *service.KanbanService,
 	workspace *service.SessionService,
 	project *service.ProjectService,
 	authz *service.Authz,
@@ -65,15 +63,12 @@ func NewManagedTaskHandler(
 	blueprint *service.ProjectBlueprintService,
 ) *ManagedTaskHandler {
 	return &ManagedTaskHandler{
-		Kanban:    kanban,
 		Workspace: workspace,
 		Project:   project,
 		Authz:     authz,
 		Q:         q,
 		Blueprint: blueprint,
-		// Managed-task provisioning always creates a fresh task (no
-		// continue-vs-new classification), so the LLM classifier is unused here.
-		dispatch: service.NewDispatchService(kanban, workspace, q, nil),
+		dispatch:  service.NewDispatchService(workspace, q),
 	}
 }
 
@@ -187,8 +182,13 @@ func (h *ManagedTaskHandler) resolveProject(ctx context.Context, userID int64, o
 	} else if found {
 		return projectID, nil
 	}
-	project, err := h.Kanban.CreateProjectWithDefaults(ctx,
-		managedTaskProjectName, "定时任务自动创建的看板", owner.Type, owner.ID)
+	project, err := h.Project.Create(ctx, service.CreateProjectParams{
+		Name:           managedTaskProjectName,
+		Description:    "定时任务自动创建的项目",
+		OwnerType:      owner.Type,
+		OwnerID:        owner.ID,
+		DefaultCliType: "claude",
+	})
 	if err != nil {
 		if errors.Is(err, service.ErrProjectNameExists) && h.Q != nil {
 			existing, gerr := h.Q.GetProjectByOwnerAndName(ctx, store.GetProjectByOwnerAndNameParams{

@@ -1,6 +1,6 @@
 // Package api: ProjectBlueprintHandler — REST endpoints for project blueprints
-// (UI: "项目模板" / project template). A blueprint snapshots a project's kanban
-// columns + default scenes and can be applied when creating a new project.
+// (UI: "项目模板" / project template). A blueprint snapshots a project's default
+// scenes and can be applied when creating a new project.
 //
 // Routes:
 //
@@ -42,7 +42,6 @@ type ProjectBlueprintSummary struct {
 	Source      string   `json:"source"` // 'user' | 'builtin'
 	Slug        string   `json:"slug"`
 	IsBuiltin   bool     `json:"is_builtin"`
-	ColumnCount int      `json:"column_count"`
 	SceneCount  int      `json:"scene_count"`
 	CreatedAt   string   `json:"created_at"`
 }
@@ -56,7 +55,6 @@ func toBlueprintSummary(bp service.ProjectBlueprint) ProjectBlueprintSummary {
 		Source:      bp.Source,
 		Slug:        bp.Slug,
 		IsBuiltin:   bp.Source == "builtin",
-		ColumnCount: len(bp.Columns),
 		SceneCount:  len(bp.Scenes),
 		CreatedAt:   bp.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 	}
@@ -251,17 +249,6 @@ func (h *ProjectBlueprintHandler) Delete(c *gin.Context) {
 
 // ── full detail + CRUD (settings → 项目模板 manager) ─────────────────────────
 
-// BlueprintColumnDTO is one column in a template's detail / create / update
-// payload. Position is output-only (server reindexes by array order on write).
-type BlueprintColumnDTO struct {
-	Name          string `json:"name"`
-	Position      int64  `json:"position"`
-	OpPrimitive   string `json:"op_primitive"`
-	OpInstruction string `json:"op_instruction"`
-	WhenToUse     string `json:"when_to_use"`
-	Lifecycle     string `json:"lifecycle_mapping"`
-}
-
 // BlueprintSceneDTO is one scene reference in a template's detail payload.
 type BlueprintSceneDTO struct {
 	Slug        string `json:"slug"`
@@ -269,22 +256,10 @@ type BlueprintSceneDTO struct {
 	Source      string `json:"source"`
 }
 
-// ProjectBlueprintDetail is the full template payload (summary + columns + scenes).
+// ProjectBlueprintDetail is the full template payload (summary + scenes).
 type ProjectBlueprintDetail struct {
 	ProjectBlueprintSummary
-	Columns []BlueprintColumnDTO `json:"columns"`
-	Scenes  []BlueprintSceneDTO  `json:"scenes"`
-}
-
-func toColumnDTOs(seeds []service.ColumnSeed) []BlueprintColumnDTO {
-	out := make([]BlueprintColumnDTO, 0, len(seeds))
-	for _, s := range seeds {
-		out = append(out, BlueprintColumnDTO{
-			Name: s.Name, Position: s.Position, OpPrimitive: s.OpPrimitive,
-			OpInstruction: s.Instruction, WhenToUse: s.WhenToUse, Lifecycle: s.Lifecycle,
-		})
-	}
-	return out
+	Scenes []BlueprintSceneDTO `json:"scenes"`
 }
 
 func toBlueprintDetail(bp service.ProjectBlueprint) ProjectBlueprintDetail {
@@ -294,33 +269,9 @@ func toBlueprintDetail(bp service.ProjectBlueprint) ProjectBlueprintDetail {
 	}
 	return ProjectBlueprintDetail{
 		ProjectBlueprintSummary: toBlueprintSummary(bp),
-		Columns:                 toColumnDTOs(bp.Columns),
 		Scenes:                  scenes,
 	}
 }
-
-// seedsFromColumnInputs maps request columns to ColumnSeed, defaulting an empty
-// op_primitive to 'none' and validating the value.
-func seedsFromColumnInputs(cols []BlueprintColumnDTO) ([]service.ColumnSeed, error) {
-	out := make([]service.ColumnSeed, 0, len(cols))
-	for i, c := range cols {
-		prim := c.OpPrimitive
-		if prim == "" {
-			prim = "none"
-		}
-		if prim != "none" && prim != "instruct" && prim != "complete" {
-			return nil, errBadPrimitive
-		}
-		name := c.Name
-		out = append(out, service.ColumnSeed{
-			Name: name, Position: int64(i), Lifecycle: c.Lifecycle,
-			OpPrimitive: prim, Instruction: c.OpInstruction, WhenToUse: c.WhenToUse,
-		})
-	}
-	return out, nil
-}
-
-var errBadPrimitive = errors.New("op_primitive must be one of none/instruct/complete")
 
 // readAccess verifies the caller may read a (possibly builtin) blueprint.
 func (h *ProjectBlueprintHandler) readAccess(c *gin.Context, userID int64, bp service.ProjectBlueprint) bool {
@@ -358,11 +309,10 @@ func (h *ProjectBlueprintHandler) GetDetail(c *gin.Context) {
 }
 
 type createBlueprintRequest struct {
-	Name        string               `json:"name" binding:"required"`
-	Description string               `json:"description"`
-	Owner       *ownerBody           `json:"owner,omitempty"`
-	Columns     []BlueprintColumnDTO `json:"columns"`
-	Scenes      []BlueprintSceneDTO  `json:"scenes"`
+	Name        string              `json:"name" binding:"required"`
+	Description string              `json:"description"`
+	Owner       *ownerBody          `json:"owner,omitempty"`
+	Scenes      []BlueprintSceneDTO `json:"scenes"`
 }
 
 // scenesFromDTOs maps request scene refs to service scenes, dropping empty slugs.
@@ -410,12 +360,7 @@ func (h *ProjectBlueprintHandler) Create(c *gin.Context) {
 	if !ok {
 		return
 	}
-	seeds, err := seedsFromColumnInputs(req.Columns)
-	if err != nil {
-		BadRequest(c, err.Error())
-		return
-	}
-	bp, err := h.svc.Create(c.Request.Context(), owner, req.Name, req.Description, seeds, scenesFromDTOs(req.Scenes))
+	bp, err := h.svc.Create(c.Request.Context(), owner, req.Name, req.Description, scenesFromDTOs(req.Scenes))
 	if err != nil {
 		h.writeServiceErr(c, err)
 		return
@@ -424,9 +369,8 @@ func (h *ProjectBlueprintHandler) Create(c *gin.Context) {
 }
 
 type updateBlueprintRequest struct {
-	Name        string               `json:"name" binding:"required"`
-	Description string               `json:"description"`
-	Columns     []BlueprintColumnDTO `json:"columns"`
+	Name        string `json:"name" binding:"required"`
+	Description string `json:"description"`
 	// Scenes is a pointer so an absent field keeps existing scenes, while an
 	// explicit (possibly empty) array replaces them. The editor always sends it.
 	Scenes *[]BlueprintSceneDTO `json:"scenes"`
@@ -460,17 +404,12 @@ func (h *ProjectBlueprintHandler) Update(c *gin.Context) {
 		BadRequest(c, err.Error())
 		return
 	}
-	seeds, err := seedsFromColumnInputs(req.Columns)
-	if err != nil {
-		BadRequest(c, err.Error())
-		return
-	}
 	var sceneList []service.BlueprintScene
 	replaceScenes := req.Scenes != nil
 	if req.Scenes != nil {
 		sceneList = scenesFromDTOs(*req.Scenes)
 	}
-	updated, err := h.svc.Update(c.Request.Context(), id, req.Name, req.Description, seeds, sceneList, replaceScenes)
+	updated, err := h.svc.Update(c.Request.Context(), id, req.Name, req.Description, sceneList, replaceScenes)
 	if err != nil {
 		h.writeServiceErr(c, err)
 		return

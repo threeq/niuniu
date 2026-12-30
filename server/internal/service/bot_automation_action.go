@@ -440,10 +440,10 @@ func (s *BotAutomationService) executeSendMainMessageAction(
 		return botAutomationActionResult{}, err
 	}
 	details := map[string]any{
-		"main_workspace_id": wsID,
-		"queued":            queued,
-		"message_bytes":     len(message),
-		"message_preview":   truncateAutomationText(message, 2000),
+		"main_session_id": wsID,
+		"queued":          queued,
+		"message_bytes":   len(message),
+		"message_preview": truncateAutomationText(message, 2000),
 	}
 	for k, v := range templateDetailFields(tmplAsset) {
 		details[k] = v
@@ -628,7 +628,7 @@ func (s *BotAutomationService) executeSendIMApprovalAction(
 	details := map[string]any{
 		"approval_request_id": reqID,
 		"approval_kind":       botAutomationApprovalKindIM,
-		"main_workspace_id":   mainWS.ID,
+		"main_session_id":     mainWS.ID,
 		"target":              botAutomationIMTargetKey(spec),
 		"message_bytes":       len(message),
 	}
@@ -729,12 +729,12 @@ func (s *BotAutomationService) executeCallSOPAction(
 		return botAutomationActionResult{}, err
 	}
 	details := map[string]any{
-		"sop_key":           sop.Key,
-		"sop_asset_id":      sop.ID,
-		"sop_version":       sop.CurrentVersion,
-		"main_workspace_id": wsID,
-		"queued":            queued,
-		"message_bytes":     len(rendered),
+		"sop_key":         sop.Key,
+		"sop_asset_id":    sop.ID,
+		"sop_version":     sop.CurrentVersion,
+		"main_session_id": wsID,
+		"queued":          queued,
+		"message_bytes":   len(rendered),
 	}
 	if queueID > 0 {
 		details["queue_id"] = queueID

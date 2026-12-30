@@ -142,30 +142,6 @@ func (a *Authz) CanAccessRepository(ctx context.Context, userID, repoID int64) (
 	return owner, nil
 }
 
-// CanAccessIssue verifies userID may access issueID by resolving the issue's
-// project owner via: issues → columns → projects.
-func (a *Authz) CanAccessIssue(ctx context.Context, userID, issueID int64) (OwnerRef, error) {
-	var t string
-	var id int64
-	err := a.db.QueryRowContext(ctx, `
-		SELECT p.owner_type, p.owner_id
-		FROM issues i
-		JOIN columns c ON c.id = i.column_id
-		JOIN projects p ON p.id = c.project_id
-		WHERE i.id = ?`, issueID).Scan(&t, &id)
-	if err == sql.ErrNoRows {
-		return OwnerRef{}, ErrNotFound
-	}
-	if err != nil {
-		return OwnerRef{}, err
-	}
-	owner := OwnerRef{Type: t, ID: id}
-	if err := a.checkAccess(ctx, userID, owner); err != nil {
-		return OwnerRef{}, err
-	}
-	return owner, nil
-}
-
 // CanAccessQuickAction verifies userID may access the quick_action with the given id.
 func (a *Authz) CanAccessQuickAction(ctx context.Context, userID, id int64) (OwnerRef, error) {
 	owner, err := a.loadOwner(ctx, ownerTableQuickActions, id)

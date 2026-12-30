@@ -45,8 +45,6 @@ func TestProjectBlueprintHTTPFlow(t *testing.T) {
 	var saved api.ProjectBlueprintSummary
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &saved))
 	assert.Equal(t, "five-lane", saved.Name)
-	// Blueprints are scenes-only under the unified Session model.
-	assert.Equal(t, 0, saved.ColumnCount)
 
 	// 3. List templates: builtins (seeded on boot) + the saved one.
 	listOf := func() []api.ProjectBlueprintSummary {
@@ -141,11 +139,6 @@ func TestProjectBlueprintCRUDHTTP(t *testing.T) {
 	w := doJSON("POST", "/api/project-blueprints", map[string]any{
 		"name":        "manual-flow",
 		"description": "made in settings",
-		"columns": []map[string]any{
-			{"name": "待办", "op_primitive": "none"},
-			{"name": "做", "op_primitive": "instruct", "op_instruction": "go", "when_to_use": "now"},
-			{"name": "好", "op_primitive": "complete"},
-		},
 		"scenes": []map[string]any{
 			{"slug": "go-dev", "display_name": "Go", "source": "builtin"},
 		},
@@ -153,7 +146,6 @@ func TestProjectBlueprintCRUDHTTP(t *testing.T) {
 	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
 	var created api.ProjectBlueprintDetail
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
-	require.Len(t, created.Columns, 3)
 	require.Len(t, created.Scenes, 1)
 	assert.Equal(t, "go-dev", created.Scenes[0].Slug)
 	assert.Equal(t, "manual-flow", created.Name)
@@ -164,23 +156,17 @@ func TestProjectBlueprintCRUDHTTP(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	var detail api.ProjectBlueprintDetail
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &detail))
-	assert.Equal(t, "instruct", detail.Columns[1].OpPrimitive)
-	assert.Equal(t, "go", detail.Columns[1].OpInstruction)
+	require.Len(t, detail.Scenes, 1)
 
-	// Update (rename + drop to 2 columns + remove the scene via empty array).
+	// Update (rename + remove the scene via empty array).
 	w = doJSON("PUT", "/api/project-blueprints/"+itoa(created.ID), map[string]any{
-		"name": "manual-flow-2",
-		"columns": []map[string]any{
-			{"name": "待办", "op_primitive": "none"},
-			{"name": "完成", "op_primitive": "complete"},
-		},
+		"name":   "manual-flow-2",
 		"scenes": []map[string]any{},
 	})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var updated api.ProjectBlueprintDetail
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &updated))
 	assert.Equal(t, "manual-flow-2", updated.Name)
-	require.Len(t, updated.Columns, 2)
 	assert.Len(t, updated.Scenes, 0, "empty scenes array removes scenes")
 
 	// Duplicate.
@@ -189,7 +175,7 @@ func TestProjectBlueprintCRUDHTTP(t *testing.T) {
 	var dup api.ProjectBlueprintDetail
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &dup))
 	assert.NotEqual(t, created.ID, dup.ID)
-	require.Len(t, dup.Columns, 2)
+	assert.Equal(t, "manual-copy", dup.Name)
 
 	// Delete the user template — OK.
 	w = doJSON("DELETE", "/api/project-blueprints/"+itoa(created.ID), nil)
