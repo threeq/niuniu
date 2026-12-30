@@ -256,6 +256,33 @@ func (h *BotGroupHandler) groupMemberCount(c *gin.Context, g store.BotGroup) int
 	return n
 }
 
+// ListForBot handles GET /api/bots/:id/groups: the owner-scoped discussion
+// groups the Bot belongs to, shaped like GET /api/bot-groups.
+func (h *BotHandler) ListForBot(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, false)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if h.Groups == nil {
+		InternalError(c, errors.New("bot group service not configured"))
+		return
+	}
+	rows, err := h.Groups.ListBotGroupsForBot(c.Request.Context(), owner, botID)
+	if err != nil {
+		writeBotGroupError(c, err)
+		return
+	}
+	resp := make([]BotGroupResponse, 0, len(rows))
+	for _, row := range rows {
+		resp = append(resp, toBotGroupResponse(row.Group, row.MemberCount))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
 func (h *BotGroupHandler) List(c *gin.Context) {
 	var groups []store.BotGroup
 	var err error

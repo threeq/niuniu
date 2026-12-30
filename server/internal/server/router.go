@@ -836,6 +836,7 @@ func (s *Server) setupRoutes() {
 		bots.PATCH("/:id", s.botHandler.Update)
 		bots.DELETE("/:id", s.botHandler.Delete)
 		bots.GET("/:id/projects", s.botHandler.ListProjects)
+		bots.GET("/:id/groups", s.botHandler.ListForBot)
 		bots.POST("/:id/projects", s.botHandler.AddProject)
 		bots.DELETE("/:id/projects/:projectId", s.botHandler.RemoveProject)
 		bots.POST("/:id/projects/:projectId/default", s.botHandler.SetDefaultProject)

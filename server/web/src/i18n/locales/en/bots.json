@@ -33,7 +33,9 @@
       "yesterday": "Yesterday",
       "days": "{{count}}d ago",
       "months": "{{count}}mo ago"
-    }
+    },
+    "showMoreTasks": "Show more ({{count}} left)",
+    "showFewerTasks": "Show fewer tasks"
   },
   "status": {
     "bot": {

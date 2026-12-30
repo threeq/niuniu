@@ -153,7 +153,9 @@ describe('BotSidebarSection', () => {
     window.localStorage.clear();
     useAuthStore.setState({ user: null });
     useOrgStore.setState({ myOrgs: [] });
-    routerMock.pathname = '/workspaces';
+    // Active bot 1 is expanded by default so existing task-list assertions
+    // exercise the expanded group.
+    routerMock.pathname = '/bots/1';
     dataMock.bots = [
       makeBot(1, '运营助手'),
       makeBot(2, '客服 Bot'),
@@ -408,7 +410,13 @@ describe('BotSidebarSection', () => {
     expect(mainLink.className).not.toContain('bg-brand-soft');
 
     const taskLink = within(bot1).getByRole('link', { name: /newest-agent/ });
-    expect(taskLink.className).toContain('bg-accent');
+    expect(taskLink.className).toContain('bg-brand-soft');
+    expect(taskLink.className).toContain('text-brand');
+    expect(taskLink).toHaveAttribute('aria-current', 'page');
+    expect(within(bot1).getByTestId('bot-task-accent-13')).toBeInTheDocument();
+    const inactiveTaskLink = within(bot1).getByRole('link', { name: /older-agent/ });
+    expect(inactiveTaskLink.className).not.toContain('bg-brand-soft');
+    expect(inactiveTaskLink).not.toHaveAttribute('aria-current');
     unmount();
 
     routerMock.pathname = '/bots/1';
@@ -427,6 +435,62 @@ describe('BotSidebarSection', () => {
     expect(within(bot1).getByRole('link', { name: /主对话/ })).toBeInTheDocument();
     fireEvent.click(within(bot1).getByRole('button', { name: '收起 Bot' }));
     expect(within(bot1).queryByRole('link', { name: /主对话/ })).not.toBeInTheDocument();
+  });
+
+  it('expands only the active bot by default and never auto-expands the first bot', async () => {
+    routerMock.pathname = '/workspaces';
+    const BotSidebarSection = await importSection();
+    const { unmount } = renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+    expect(within(bot1).queryByRole('link', { name: /主对话/ })).not.toBeInTheDocument();
+    expect(within(bot1).queryByRole('link', { name: /newest-agent/ })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('bot-item-2')).queryByRole('link', { name: /主对话/ })).not.toBeInTheDocument();
+
+    // Manual toggle still expands the first bot.
+    fireEvent.click(within(bot1).getByRole('button', { name: '展开 Bot' }));
+    expect(within(bot1).getByRole('link', { name: /主对话/ })).toBeInTheDocument();
+    expect(within(bot1).getByRole('link', { name: /newest-agent/ })).toBeInTheDocument();
+    unmount();
+
+    // Opening the second bot expands only that bot; the first stays collapsed.
+    routerMock.pathname = '/bots/2';
+    renderSection(<BotSidebarSection />);
+    const collapsedBot1 = screen.getByTestId('bot-item-1');
+    const bot2 = screen.getByTestId('bot-item-2');
+    expect(within(collapsedBot1).queryByRole('link', { name: /主对话/ })).not.toBeInTheDocument();
+    expect(within(bot2).getByRole('link', { name: /主对话/ })).toBeInTheDocument();
+  });
+
+  it('caps the visible task list with a show-more toggle and keeps the active task visible', async () => {
+    dataMock.tasksByBot['1'] = Array.from({ length: 8 }, (_, i) =>
+      makeTask(100 + i, `task-${100 + i}`, {
+        status: 'done',
+        last_activity_at: `2026-12-${String(10 + i).padStart(2, '0')}T00:00:00Z`,
+      }),
+    );
+    const BotSidebarSection = await importSection();
+    const { unmount } = renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+
+    // 5 most recent tasks visible, 3 hidden.
+    expect(within(bot1).getByRole('link', { name: /task-107/ })).toBeInTheDocument();
+    expect(within(bot1).getByRole('link', { name: /task-103/ })).toBeInTheDocument();
+    expect(within(bot1).queryByRole('link', { name: /task-102/ })).not.toBeInTheDocument();
+    const toggle = within(bot1).getByRole('button', { name: '显示更多（剩余 3 个）' });
+    fireEvent.click(toggle);
+    expect(within(bot1).getByRole('link', { name: /task-100/ })).toBeInTheDocument();
+    fireEvent.click(within(bot1).getByRole('button', { name: '收起任务' }));
+    expect(within(bot1).queryByRole('link', { name: /task-100/ })).not.toBeInTheDocument();
+    unmount();
+
+    // The opened task stays visible even when it is outside the top 5.
+    routerMock.pathname = '/bots/1/tasks/100';
+    renderSection(<BotSidebarSection />);
+    const activeBot = screen.getByTestId('bot-item-1');
+    const activeTaskLink = within(activeBot).getByRole('link', { name: /task-100/ });
+    expect(activeTaskLink).toHaveAttribute('aria-current', 'page');
+    expect(activeTaskLink.className).toContain('bg-brand-soft');
+    expect(within(activeBot).getByRole('button', { name: '显示更多（剩余 2 个）' })).toBeInTheDocument();
   });
 
   it('persists the selected type/status/archived filters per Bot', async () => {

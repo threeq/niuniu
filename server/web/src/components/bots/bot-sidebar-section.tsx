@@ -60,6 +60,8 @@ interface BotTaskFilterState {
   searchQuery: string;
 }
 
+const BOT_SIDEBAR_TASK_LIMIT = 5;
+
 function botTaskFilterStorageKey(botId: number): string {
   return `niuniu.botSidebarTaskFilters.v1:${botId}`;
 }
@@ -161,13 +163,17 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
   const isBotExpanded = (botId: number) => {
     const key = String(botId);
     if (key in botExpansion) return botExpansion[key];
-    return true;
+    // Search active → keep matching bots expanded so matches stay visible.
+    if (query) return true;
+    // Default: only the active bot's group is expanded, matching the project
+    // sidebar's smart default (the first bot is not auto-expanded on first open).
+    return activeBotId === key;
   };
 
   const toggleBot = (botId: number) => {
     setBotExpansion((prev) => {
       const key = String(botId);
-      const current = key in prev ? prev[key] : true;
+      const current = key in prev ? prev[key] : query ? true : activeBotId === key;
       return { ...prev, [key]: !current };
     });
   };
@@ -422,6 +428,7 @@ function BotSidebarItem({
   );
   const [includeArchived, setIncludeArchived] = useState(initialFilters.includeArchived);
   const [searchQuery, setSearchQuery] = useState(initialFilters.searchQuery);
+  const [showAllTasks, setShowAllTasks] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
@@ -443,6 +450,23 @@ function BotSidebarItem({
 
   const isBotActive = activeBotId === String(bot.id);
   const isMainActive = currentPathname === `/bots/${bot.id}`;
+  const activeTaskId = useMemo(() => {
+    const match = currentPathname.match(new RegExp(`^/bots/${bot.id}/tasks/(\\d+)`));
+    return match ? match[1] : null;
+  }, [currentPathname, bot.id]);
+  const limitTasks =
+    !showAllTasks && !query && !localQuery && filteredTasks.length > BOT_SIDEBAR_TASK_LIMIT;
+  const visibleTasks = useMemo(() => {
+    if (!limitTasks) return filteredTasks;
+    const head = filteredTasks.slice(0, BOT_SIDEBAR_TASK_LIMIT);
+    if (activeTaskId && !head.some((task) => String(task.id) === activeTaskId)) {
+      const activeTask = filteredTasks.find((task) => String(task.id) === activeTaskId);
+      if (activeTask) return [...head, activeTask];
+    }
+    return head;
+  }, [filteredTasks, limitTasks, activeTaskId]);
+  const hiddenTaskCount = filteredTasks.length - visibleTasks.length;
+  const canCollapseTasks = !query && !localQuery && filteredTasks.length > BOT_SIDEBAR_TASK_LIMIT;
   const totalTasks = (tasks ?? []).filter((task) => task.status !== 'archived').length;
   const activeTaskCount = (tasks ?? []).filter(
     (task) =>
@@ -611,6 +635,7 @@ function BotSidebarItem({
           <Link
             to="/bots/$id"
             params={{ id: String(bot.id) }}
+            aria-current={isMainActive ? 'page' : undefined}
             className={cn(
               'flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors',
               isMainActive
@@ -732,18 +757,30 @@ function BotSidebarItem({
           {filteredTasks.length === 0 ? (
             <p className="px-2 py-1 text-[11px] text-muted-foreground">{t('sidebar.noTasks')}</p>
           ) : (
-            filteredTasks.map((task) => {
-              const taskActive = currentPathname === `/bots/${bot.id}/tasks/${task.id}`;
+            visibleTasks.map((task) => {
+              const taskActive = currentPathname === `/bots/${bot.id}/tasks/${task.id}` || activeTaskId === String(task.id);
               return (
                 <Link
                   key={task.id}
                   to="/bots/$id/tasks/$taskId"
                   params={{ id: String(bot.id), taskId: String(task.id) }}
+                  aria-current={taskActive ? 'page' : undefined}
+                  data-active={taskActive ? 'true' : undefined}
+                  data-testid={`bot-task-row-${task.id}`}
                   className={cn(
-                    'flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:bg-accent',
-                    taskActive && 'bg-accent',
+                    'relative flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors',
+                    taskActive
+                      ? 'bg-brand-soft font-medium text-brand hover:bg-brand-soft'
+                      : 'hover:bg-accent',
                   )}
                 >
+                  {taskActive && (
+                    <span
+                      className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-brand"
+                      aria-hidden="true"
+                      data-testid={`bot-task-accent-${task.id}`}
+                    />
+                  )}
                   <BotTaskStatusIcon status={task.status} />
                   {task.task_type === 'terminal' && (
                     <span
@@ -755,7 +792,12 @@ function BotSidebarItem({
                       <Terminal className="h-3 w-3" aria-hidden="true" />
                     </span>
                   )}
-                  <span className="min-w-0 flex-1 truncate text-xs text-foreground">
+                  <span
+                    className={cn(
+                      'min-w-0 flex-1 truncate text-xs',
+                      taskActive ? 'text-brand' : 'text-foreground',
+                    )}
+                  >
                     {task.title}
                   </span>
                   <BotTaskChangesIndicator count={task.changes_count} />
@@ -765,6 +807,18 @@ function BotSidebarItem({
                 </Link>
               );
             })
+          )}
+          {canCollapseTasks && (
+            <button
+              type="button"
+              onClick={() => setShowAllTasks((v) => !v)}
+              aria-expanded={showAllTasks}
+              className="flex items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              {showAllTasks
+                ? t('sidebar.showFewerTasks')
+                : t('sidebar.showMoreTasks', { count: hiddenTaskCount })}
+            </button>
           )}
         </div>
       )}

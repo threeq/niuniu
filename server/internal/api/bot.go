@@ -53,6 +53,8 @@ type BotHandler struct {
 	Safety        *service.BotSafetyService
 	// IM backs proactive Bot IM sending (MCP tool + REST API).
 	IM *service.IMBotService
+	// Groups lists the discussion groups a Bot belongs to (owner-scoped).
+	Groups *service.BotGroupService
 	// Proxy is optional; when wired, ResetMain also tears down the live
 	// agentproxy session for the main workspace before clearing the DB state.
 	Proxy *agentproxy.AgentProxy
