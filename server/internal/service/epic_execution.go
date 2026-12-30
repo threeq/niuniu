@@ -1544,6 +1544,9 @@ func (s *EpicExecutionService) Start() {
 						return
 					}
 				case event.EventAgentDone:
+					if ev.SystemTurn {
+						continue
+					}
 					if ev.WorkspaceId != 0 {
 						select {
 						case work <- epicJob{kind: jobAgentDone, workspaceID: ev.WorkspaceId}:

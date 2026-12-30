@@ -129,6 +129,12 @@ func (d *IMBotDispatcher) handleBotWorkspaceEvent(ctx context.Context, ev event.
 	if d.svc == nil || d.svc.bots == nil {
 		return false
 	}
+	// Server-synthesized turns (autohost / bot-context-update) are not user
+	// replies: never consume a pending IM origin, emit an IM message, or
+	// finalize a Bot task on their outcome.
+	if ev.SystemTurn {
+		return true
+	}
 	// A finished agent turn clears any "processing" marker placed on the inbound
 	// message that triggered it (both main and task workspaces).
 	if ev.Type == event.EventAgentDone || ev.Type == event.EventAgentFailed {

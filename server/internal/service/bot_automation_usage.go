@@ -411,6 +411,9 @@ func (s *BotAutomationService) syncUsageForEvent(ctx context.Context, ev event.O
 	default:
 		return
 	}
+	if ev.SystemTurn {
+		return
+	}
 	task, err := s.q.GetBotTaskByWorkspace(ctx, sql.NullInt64{Int64: wsID, Valid: true})
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {

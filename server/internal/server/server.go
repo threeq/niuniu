@@ -570,6 +570,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 			if ev.Type != event.EventAgentDone && ev.Type != event.EventAgentFailed {
 				continue
 			}
+			if ev.SystemTurn {
+				continue
+			}
 			if ev.WorkspaceId <= 0 {
 				continue
 			}

@@ -2039,12 +2039,18 @@ func (s *BotAutomationService) automationEventMeta(ev event.OutputEvent) *event.
 			SourceRef:   fmt.Sprintf("schedule_trigger:%d:%d", ev.WorkspaceId, ev.Ts),
 		}
 	case event.EventAgentDone:
+		if ev.SystemTurn {
+			return nil
+		}
 		return &event.AutomationEventData{
 			Kind:        event.EventWorkspaceAgentDone,
 			WorkspaceID: ev.WorkspaceId,
 			SourceRef:   fmt.Sprintf("agent_done:%d:%d", ev.WorkspaceId, ev.Ts),
 		}
 	case event.EventAgentFailed:
+		if ev.SystemTurn {
+			return nil
+		}
 		return &event.AutomationEventData{
 			Kind:        event.EventWorkspaceAgentFailed,
 			WorkspaceID: ev.WorkspaceId,
@@ -2099,6 +2105,9 @@ func (s *BotAutomationService) resolveEventRouting(ctx context.Context, meta *ev
 // into its automation run.
 func (s *BotAutomationService) syncAutomationRunFromTaskEvent(ctx context.Context, ev event.OutputEvent) {
 	if ev.Type != event.EventAgentDone && ev.Type != event.EventAgentFailed {
+		return
+	}
+	if ev.SystemTurn {
 		return
 	}
 	if ev.WorkspaceId <= 0 || s.q == nil {
