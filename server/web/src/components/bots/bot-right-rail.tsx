@@ -304,6 +304,9 @@ export function BotRightRail({ bot, isMain = false, currentTask, className, embe
                     className="flex items-center gap-1.5 rounded-md px-1 py-1 text-left text-xs hover:bg-accent"
                   >
                     <BotTaskTypeBadge type={task.task_type} />
+                    <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
+                      #{task.id}
+                    </span>
                     <span className="min-w-0 flex-1 truncate text-foreground">{task.title}</span>
                     <BotTaskChangesBadge count={task.changes_count} />
                     <BotTaskStatusBadge status={task.status} />
@@ -357,6 +360,9 @@ export function BotRightRail({ bot, isMain = false, currentTask, className, embe
                 >
                   <span className="flex items-center gap-1.5">
                     <BotTaskTypeBadge type={task.task_type} />
+                    <span className="shrink-0 text-xs font-medium tabular-nums text-muted-foreground">
+                      #{task.id}
+                    </span>
                     <span className="min-w-0 flex-1 truncate text-sm text-foreground">
                       {task.title}
                     </span>

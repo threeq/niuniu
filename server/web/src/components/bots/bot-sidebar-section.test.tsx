@@ -238,6 +238,26 @@ describe('BotSidebarSection', () => {
     expect(olderIdx).toBeGreaterThan(newestIdx);
   });
 
+  it('shows the task id next to the title with the full title in the hover hint', async () => {
+    routerMock.pathname = '/bots/1/tasks/13';
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+
+    const activeRow = within(bot1).getByTestId('bot-task-row-13');
+    expect(within(activeRow).getByTestId('bot-task-id-13')).toHaveTextContent('#13');
+    expect(within(activeRow).getByTestId('bot-task-id-13').className).toContain('shrink-0');
+    expect(activeRow).toHaveTextContent('newest-agent');
+    expect(activeRow).toHaveAttribute('title', '#13 newest-agent');
+    expect(activeRow).toHaveAttribute('aria-current', 'page');
+
+    const otherRow = within(bot1).getByTestId('bot-task-row-12');
+    expect(within(otherRow).getByTestId('bot-task-id-12')).toHaveTextContent('#12');
+    expect(otherRow).toHaveTextContent('recent-terminal');
+    expect(otherRow).toHaveAttribute('title', '#12 recent-terminal');
+    expect(otherRow).toHaveAttribute('href', '/bots/1/tasks/12');
+  });
+
   it('shows concise bot row subtitle and status dot', async () => {
     dataMock.bots = [
       makeBot(1, '运营助手', { description: '负责日常运营的任务助理' }),

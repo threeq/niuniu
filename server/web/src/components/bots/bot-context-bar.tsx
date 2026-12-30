@@ -229,6 +229,9 @@ export function BotContextBar({ bot, isMain = false, task }: BotContextBarProps)
           <>
             <span className="flex min-w-0 items-center gap-1.5">
               <BotTaskTypeBadge type={task.task_type} />
+              <span className="shrink-0 text-[11px] font-medium tabular-nums text-muted-foreground">
+                #{task.id}
+              </span>
               <span className="min-w-0 truncate text-xs font-medium text-foreground">
                 {task.title}
               </span>
