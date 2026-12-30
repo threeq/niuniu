@@ -1,9 +1,55 @@
+import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import { toast } from 'sonner';
 import i18n from '@/i18n';
 import type { Bot, BotGroup, BotGroupMember, BotGroupMessage } from '@/types/bot';
+import { useAuthStore } from '@/stores/auth-store';
+import { useOrgStore } from '@/stores/org-store';
+
+const routerMock = vi.hoisted(() => ({
+  navigate: vi.fn(),
+}));
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    children,
+    to,
+    params,
+    className,
+    title,
+    ...rest
+  }: {
+    children: React.ReactNode;
+    to?: string;
+    params?: Record<string, string | number>;
+    className?: string;
+    title?: string;
+  } & React.AnchorHTMLAttributes<HTMLAnchorElement>) => {
+    const href =
+      to && params
+        ? Object.entries(params).reduce((acc, [k, v]) => acc.replace(`$${k}`, String(v)), to)
+        : to ?? '#';
+    return (
+      <a href={href} className={className} title={title} {...rest}>
+        {children}
+      </a>
+    );
+  },
+  useNavigate: () => routerMock.navigate,
+  useRouterState: () => ({ location: { pathname: '/bot-groups/1' } }),
+}));
+
+vi.mock('@/pages/workspaces/workspace-sidebar', () => ({
+  WorkspaceSidebar: () => <div data-testid="workspace-sidebar" />,
+}));
+vi.mock('@/pages/workspaces/collapsed-sidebar-rail', () => ({
+  CollapsedSidebarRail: () => <div data-testid="collapsed-sidebar-rail" />,
+}));
+vi.mock('@/hooks/use-media-query', () => ({
+  useIsMobile: () => false,
+}));
 
 const state = vi.hoisted(() => ({
   groups: [] as BotGroup[],
@@ -128,18 +174,21 @@ function makeMessage(overrides: Partial<BotGroupMessage> = {}): BotGroupMessage 
   };
 }
 
-async function renderSettings() {
-  const { BotGroupsSettings } = await import('./bot-groups-settings');
+async function renderPage(groupId = '1') {
+  const { BotGroupChatPage } = await import('./bot-group-chat-page');
   return render(
     <I18nextProvider i18n={i18n}>
-      <BotGroupsSettings />
+      <BotGroupChatPage groupId={groupId} />
     </I18nextProvider>,
   );
 }
 
-describe('BotGroupsSettings', () => {
+describe('BotGroupChatPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useAuthStore.setState({ user: null });
+    useOrgStore.setState({ myOrgs: [] });
+    routerMock.navigate.mockResolvedValue(undefined);
     state.groups = [makeGroup()];
     state.bots = [
       makeBot({ id: 1, name: '运营助手' }),
@@ -190,10 +239,12 @@ describe('BotGroupsSettings', () => {
     });
   });
 
-  it('lists groups, members and read-only messages, and only offers same-owner active bots', async () => {
-    await renderSettings();
-    expect(screen.getByTestId('group-item-1')).toHaveTextContent('运营协作组');
-    expect(screen.getByTestId('group-detail')).toHaveTextContent('日常运营协作');
+  it('shows the group header, members and read-only messages, and only offers same-owner active bots', async () => {
+    await renderPage();
+    const header = screen.getByTestId('group-chat-header');
+    expect(header).toHaveTextContent('运营协作组');
+    expect(header).toHaveTextContent('日常运营协作');
+    expect(header).toHaveTextContent('1 个成员');
     expect(screen.getByTestId('group-member-1')).toHaveTextContent('运营助手');
     expect(screen.getByTestId('group-message-100')).toHaveTextContent('大家好，同步一下进度');
     expect(screen.getByTestId('group-message-100')).toHaveTextContent('组内广播');
@@ -207,7 +258,7 @@ describe('BotGroupsSettings', () => {
   });
 
   it('adds and removes members', async () => {
-    await renderSettings();
+    await renderPage();
     const select = screen.getByLabelText('选择同 Owner 的 Bot');
     fireEvent.change(select, { target: { value: '2' } });
     fireEvent.click(screen.getByTestId('add-member-button'));
@@ -217,52 +268,40 @@ describe('BotGroupsSettings', () => {
     await waitFor(() => expect(state.removeMember).toHaveBeenCalledWith(1));
   });
 
-  it('creates a group through the dialog', async () => {
-    await renderSettings();
-    fireEvent.click(screen.getByTestId('create-group-button'));
-    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '新讨论组' } });
-    fireEvent.change(screen.getByLabelText('描述'), { target: { value: '协作说明' } });
-    fireEvent.click(screen.getByTestId('save-group-button'));
-    await waitFor(() =>
-      expect(state.create).toHaveBeenCalledWith({
-        name: '新讨论组',
-        description: '协作说明',
-        owner: undefined,
-      }),
-    );
+  it('toggles the members section from the header', async () => {
+    await renderPage();
+    expect(screen.getByTestId('group-members')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('toggle-members-button'));
+    expect(screen.queryByTestId('group-members')).not.toBeInTheDocument();
   });
 
-  it('edits and deletes the selected group', async () => {
-    await renderSettings();
-    fireEvent.click(screen.getByRole('button', { name: /编辑/ }));
+  it('edits and deletes the group', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByTestId('edit-group-button'));
     fireEvent.change(screen.getByLabelText('名称'), { target: { value: '已更新组' } });
     fireEvent.click(screen.getByTestId('save-group-button'));
     await waitFor(() =>
       expect(state.update).toHaveBeenCalledWith({ name: '已更新组', description: '日常运营协作' }),
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /删除/ }));
+    fireEvent.click(screen.getByTestId('delete-group-button'));
     fireEvent.click(screen.getByRole('button', { name: '确认删除' }));
     await waitFor(() =>
       expect(state.remove).toHaveBeenCalledWith({ groupId: 1, owner: 'user:0' }),
     );
+    await waitFor(() =>
+      expect(routerMock.navigate).toHaveBeenCalledWith({ to: '/workspaces' }),
+    );
   });
 
-  it('shows empty and error states', async () => {
+  it('shows a not-found state for unknown/deleted groups', async () => {
     state.groups = [];
-    const { unmount } = await renderSettings();
-    expect(screen.getByText('还没有 Bot 讨论组')).toBeInTheDocument();
-    unmount();
-
-    state.groupsError = new Error('boom');
-    await renderSettings();
-    expect(screen.getByText(/加载讨论组失败/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '重试' }));
-    expect(state.refetch).toHaveBeenCalled();
+    await renderPage();
+    expect(screen.getByText('讨论组不存在或已被删除。')).toBeInTheDocument();
   });
 
   it('sends a broadcast message without waking a bot and refreshes messages', async () => {
-    await renderSettings();
+    await renderPage();
     const input = screen.getByTestId('group-message-input');
     const sendButton = screen.getByTestId('send-group-message-button');
     expect(sendButton).toBeDisabled();
@@ -280,7 +319,7 @@ describe('BotGroupsSettings', () => {
     state.members = {
       '1': [makeMember(), makeMember({ id: 12, bot_id: 2, bot_name: '客服助手' })],
     };
-    await renderSettings();
+    await renderPage();
     const targetSelect = screen.getByLabelText('发送目标') as HTMLSelectElement;
     const optionNames = Array.from(targetSelect.options).map((o) => o.textContent);
     expect(optionNames).toContain('仅记录（不唤醒 Bot）');
@@ -297,9 +336,25 @@ describe('BotGroupsSettings', () => {
     expect(state.refetchMessages).toHaveBeenCalled();
   });
 
+  it('selects a target bot via quick @ mention', async () => {
+    state.members = {
+      '1': [makeMember(), makeMember({ id: 12, bot_id: 2, bot_name: '客服助手' })],
+    };
+    await renderPage();
+    fireEvent.click(screen.getByTestId('quick-mention-2'));
+    const targetSelect = screen.getByLabelText('发送目标') as HTMLSelectElement;
+    expect(targetSelect).toHaveValue('2');
+
+    fireEvent.change(screen.getByTestId('group-message-input'), { target: { value: '请处理' } });
+    fireEvent.click(screen.getByTestId('send-group-message-button'));
+    await waitFor(() =>
+      expect(state.sendMessage).toHaveBeenCalledWith({ content: '请处理', to_bot_id: 2 }),
+    );
+  });
+
   it('keeps the composer when sending fails', async () => {
     state.sendMessage.mockRejectedValueOnce(new Error('network'));
-    await renderSettings();
+    await renderPage();
     const input = screen.getByTestId('group-message-input');
     fireEvent.change(input, { target: { value: '会失败的消息' } });
     fireEvent.click(screen.getByTestId('send-group-message-button'));
@@ -332,7 +387,7 @@ describe('BotGroupsSettings', () => {
         }),
       ],
     };
-    await renderSettings();
+    await renderPage();
     expect(screen.queryByTestId('group-message-delivery-failed-100')).not.toBeInTheDocument();
     const failedBox = screen.getByTestId('group-message-delivery-failed-103');
     expect(failedBox).toHaveTextContent('投递失败');
@@ -361,7 +416,7 @@ describe('BotGroupsSettings', () => {
       ],
     };
     state.retryDelivery.mockRejectedValueOnce(new Error('target bot is paused'));
-    await renderSettings();
+    await renderPage();
     const failedBox = screen.getByTestId('group-message-delivery-failed-103');
     expect(failedBox).toHaveTextContent('目标 Bot 已暂停');
 
@@ -394,7 +449,7 @@ describe('BotGroupsSettings', () => {
       deliveries: [{ bot_id: 2, bot_name: '客服助手', status: 'failed', reason: 'delivery_failed', retry_count: 1 }],
       retried: [{ bot_id: 2, bot_name: '客服助手', status: 'failed', reason: 'delivery_failed', retry_count: 1 }],
     });
-    await renderSettings();
+    await renderPage();
     fireEvent.click(screen.getByTestId('retry-delivery-103'));
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith('重试投递失败：投递失败'),

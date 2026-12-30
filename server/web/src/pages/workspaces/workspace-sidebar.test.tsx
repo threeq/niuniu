@@ -47,20 +47,28 @@ vi.mock('@tanstack/react-router', () => ({
   },
 }));
 
-vi.mock('@/lib/hooks/use-bots', () => ({
-  useBots: () => ({ data: [], isLoading: false }),
-  useBotTasks: () => ({ data: [], isLoading: false }),
-  useBotProjects: () => ({ data: [] }),
-  useCreateBot: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useUpdateBot: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useDeleteBot: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useAddBotProject: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useRemoveBotProject: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useSetBotDefaultProject: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useCreateBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useUpdateBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useDeleteBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
-}));
+vi.mock('@/lib/hooks/use-bots', () => {
+  const m = () => ({ mutateAsync: vi.fn(), isPending: false });
+  return {
+    useBots: () => ({ data: [], isLoading: false }),
+    useBotTasks: () => ({ data: [], isLoading: false }),
+    useBotProjects: () => ({ data: [] }),
+    useBotGroups: () => ({ data: [], isLoading: false, isError: false, error: null, refetch: vi.fn() }),
+    useBotGroupMembership: () => ({ groupIdsByBot: new Map(), botIdsByGroup: new Map(), isLoading: false }),
+    useCreateBotGroup: m,
+    useUpdateBotGroup: m,
+    useDeleteBotGroup: m,
+    useCreateBot: m,
+    useUpdateBot: m,
+    useDeleteBot: m,
+    useAddBotProject: m,
+    useRemoveBotProject: m,
+    useSetBotDefaultProject: m,
+    useCreateBotTask: m,
+    useUpdateBotTask: m,
+    useDeleteBotTask: m,
+  };
+});
 
 // useWorkspaces mock — drives the sidebar content. The MOCK_WORKSPACES list
 // is rebuilt on every render so optimistic patches via setQueryData survive

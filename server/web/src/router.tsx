@@ -5,6 +5,7 @@ import { RootLayout } from './components/layout/root-layout';
 import { useAuthStore } from './stores/auth-store';
 import { isAuthEnabled } from './lib/edition';
 import { shouldDivertToSystemDeps } from './lib/system-deps-gate';
+import { isLegacyBotGroupsTab } from './lib/settings-tab-redirect';
 
 // --- Eager pages -----------------------------------------------------------
 // Kept in the initial bundle because they are the above-the-fold entry points
@@ -66,6 +67,10 @@ const IntakeReviewPage = lazyNamed(
 );
 const BotMainPage = lazyNamed(() => import('./pages/bots/bot-main-page'), 'BotMainPage');
 const BotTaskPage = lazyNamed(() => import('./pages/bots/bot-task-page'), 'BotTaskPage');
+const BotGroupChatPage = lazyNamed(
+  () => import('./pages/bots/bot-group-chat-page'),
+  'BotGroupChatPage',
+);
 
 function requireAuth() {
   return async () => {
@@ -235,6 +240,25 @@ const botTaskRoute = createRoute({
   },
 });
 
+// Bot discussion groups live on the conversation pages now (sidebar entry +
+// standalone group chat page). Bare /bot-groups falls back to conversations.
+const botGroupsIndexRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/bot-groups',
+  beforeLoad: () => {
+    throw redirect({ to: '/workspaces' });
+  },
+});
+
+const botGroupChatRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/bot-groups/$groupId',
+  component: () => {
+    const { groupId } = botGroupChatRoute.useParams();
+    return <BotGroupChatPage groupId={groupId} />;
+  },
+});
+
 const projectIndexRoute = createRoute({
   getParentRoute: () => projectsLayoutRoute,
   path: '/',
@@ -299,6 +323,8 @@ const settingsRoute = createRoute({
     tab: typeof search.tab === 'string' ? search.tab : undefined,
   }),
   beforeLoad: ({ search }) => {
+    // Bot discussion groups moved out of Settings onto the conversation page.
+    if (isLegacyBotGroupsTab(search.tab)) throw redirect({ to: '/workspaces' });
     const target = search.tab ? promotedSettingsTabs[search.tab] : undefined;
     if (target) throw redirect({ to: '/settings', search: { tab: target } });
   },
@@ -459,6 +485,8 @@ const routeTree = rootRoute.addChildren([
     workspaceDetailRoute,
     botMainRoute,
     botTaskRoute,
+    botGroupsIndexRoute,
+    botGroupChatRoute,
     projectsLayoutRoute.addChildren([
       projectIndexRoute,
       projectDetailRoute,

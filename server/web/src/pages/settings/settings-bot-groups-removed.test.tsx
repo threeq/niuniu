@@ -1,0 +1,81 @@
+import React from 'react';
+import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { I18nextProvider } from 'react-i18next';
+import i18n from '@/i18n';
+import { isLegacyBotGroupsTab } from '@/lib/settings-tab-redirect';
+
+const routerMock = vi.hoisted(() => ({
+  search: {} as { tab?: string },
+  navigate: vi.fn(),
+}));
+
+vi.mock('@tanstack/react-router', () => ({
+  useSearch: () => routerMock.search,
+  useNavigate: () => routerMock.navigate,
+  Link: ({ children, ...rest }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a {...rest}>{children}</a>
+  ),
+}));
+
+const stub = (name: string) => () => <div data-testid={`stub-${name}`} />;
+
+vi.mock('./about-settings', () => ({ AboutSettings: stub('about') }));
+vi.mock('./capability-settings', () => ({ CapabilitySettings: stub('capability') }));
+vi.mock('./env-settings', () => ({ EnvSettings: stub('env') }));
+vi.mock('./model-settings', () => ({ ModelSettings: stub('model') }));
+vi.mock('./provider-usage-settings', () => ({ ProviderUsageSettings: stub('provider-usage') }));
+vi.mock('./general-settings', () => ({ GeneralSettings: stub('general') }));
+vi.mock('./git-credentials-settings', () => ({ GitCredentialsSettings: stub('git-credentials') }));
+vi.mock('./git-identity-settings', () => ({ GitIdentitySettings: stub('git-identity') }));
+vi.mock('./harness-settings', () => ({ HarnessSettings: stub('harness') }));
+vi.mock('./license-settings', () => ({ LicenseSettings: stub('license') }));
+vi.mock('./mobile-access', () => ({ MobileAccessSettings: stub('mobile-access') }));
+vi.mock('./skill-settings', () => ({ SkillSettings: stub('skill') }));
+vi.mock('./agent-settings', () => ({ AgentSettings: stub('agent') }));
+vi.mock('@/pages/scenes/scene-list-page', () => ({ SceneListPage: stub('scenes') }));
+vi.mock('./system-deps-settings', () => ({ SystemDepsSettings: stub('system-deps') }));
+vi.mock('./users-settings', () => ({ UsersSettings: stub('users') }));
+vi.mock('./integrations', () => ({ IntegrationsPage: stub('integrations') }));
+vi.mock('./orchestration-settings', () => ({ OrchestrationSettings: stub('orchestration') }));
+vi.mock('./workspace-cleanup-settings', () => ({ WorkspaceCleanupSettings: stub('workspace-cleanup') }));
+vi.mock('./share-settings', () => ({ ShareSettings: stub('share') }));
+vi.mock('./project-blueprints-settings', () => ({ ProjectBlueprintsSettings: stub('blueprints') }));
+vi.mock('./imbot-settings', () => ({ ImBotSettings: stub('imbot') }));
+vi.mock('./bots-settings', () => ({ BotsSettings: stub('bots') }));
+vi.mock('./security/security-tab', () => ({ SecurityTab: stub('security') }));
+
+async function renderSettingsPage() {
+  const { SettingsPage } = await import('./index');
+  return render(
+    <I18nextProvider i18n={i18n}>
+      <SettingsPage />
+    </I18nextProvider>,
+  );
+}
+
+describe('Settings page Bot discussion groups migration', () => {
+  beforeEach(() => {
+    routerMock.search = {};
+    vi.clearAllMocks();
+  });
+
+  it('no longer exposes a Bot discussion groups tab in the settings nav', async () => {
+    await renderSettingsPage();
+    expect(screen.queryByRole('button', { name: /Bot 讨论组/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Bot discussion groups/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Bot' })).toBeInTheDocument();
+  });
+
+  it('does not land on a removed tab for the legacy ?tab=bot-groups query', async () => {
+    routerMock.search = { tab: 'bot-groups' };
+    await renderSettingsPage();
+    expect(screen.getByTestId('stub-general')).toBeInTheDocument();
+  });
+
+  it('flags the legacy ?tab=bot-groups value for redirect to the conversation page', () => {
+    expect(isLegacyBotGroupsTab('bot-groups')).toBe(true);
+    expect(isLegacyBotGroupsTab('bots')).toBe(false);
+    expect(isLegacyBotGroupsTab(undefined)).toBe(false);
+  });
+});

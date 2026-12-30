@@ -12,6 +12,7 @@ import {
   GitBranch,
   ListTodo,
   MessageSquare,
+  MessagesSquare,
   Plug,
   RefreshCw,
   ShieldAlert,
@@ -65,10 +66,12 @@ import { BotSecurityPanel } from './bot-security-panel';
 import { CreateBotTaskDialog } from './create-bot-task-dialog';
 import { BotTaskMessagesPanel } from './bot-task-messages-panel';
 import { BotTaskDagPanel } from './bot-task-dag-panel';
+import { BotGroupsManager } from './bot-groups-manager';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 type RailPanel =
   | 'overview'
+  | 'groups'
   | 'tasks'
   | 'messages'
   | 'dependencies'
@@ -131,6 +134,7 @@ export function BotRightRail({ bot, isMain = false, currentTask, className, embe
     labelKey: string;
   }> = [
     { id: 'overview', icon: BotIcon, labelKey: 'rail.overview' },
+    { id: 'groups', icon: MessagesSquare, labelKey: 'rail.groups' },
     { id: 'tasks', icon: ListTodo, labelKey: 'rail.tasks' },
     ...(currentTask
       ? [
@@ -424,6 +428,21 @@ export function BotRightRail({ bot, isMain = false, currentTask, className, embe
                 </div>
               ))
             )}
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet
+        open={panel === 'groups'}
+        onOpenChange={(open) => setPanel(open ? 'groups' : null)}
+      >
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>{t('groups.title')}</SheetTitle>
+            <SheetDescription>{t('groups.description')}</SheetDescription>
+          </SheetHeader>
+          <div className="mt-4">
+            <BotGroupsManager bot={bot} />
           </div>
         </SheetContent>
       </Sheet>

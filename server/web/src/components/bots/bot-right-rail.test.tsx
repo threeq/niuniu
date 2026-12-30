@@ -24,6 +24,10 @@ const noopMutation = () => ({ mutateAsync: vi.fn(), isPending: false });
 
 vi.mock('@/lib/hooks/use-bots', () => ({
   useBotProjects: () => ({ data: railData.projects }),
+  useBotGroups: () => ({ data: [], isLoading: false, isError: false, error: null, refetch: vi.fn() }),
+  useBotGroupsForBot: () => ({ data: [], isLoading: false, isError: false, error: null, refetch: vi.fn() }),
+  useAddBotGroupMember: () => noopMutation(),
+  useRemoveBotGroupMember: () => noopMutation(),
   useBotTasks: () => ({ data: railData.tasks }),
   useBotRuns: () => ({ data: railData.runs }),
   useResetBotMain: () => noopMutation(),

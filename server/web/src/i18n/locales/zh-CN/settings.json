@@ -420,8 +420,7 @@
     "workspaceCleanup": "会话清理",
     "scenes": "场景",
     "agents": "Agent 管理",
-    "bots": "Bot",
-    "botGroups": "Bot 讨论组"
+    "bots": "Bot"
   },
   "models": {
     "title": "模型库与预算",

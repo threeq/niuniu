@@ -262,7 +262,8 @@
     "stats": "Statistics",
     "evaluation": "Evaluation",
     "security": "Security audit",
-    "groupBot": "Bot"
+    "groupBot": "Bot",
+    "groups": "Discussion groups"
   },
   "overview": {
     "title": "Bot overview",
@@ -1366,7 +1367,7 @@
     "updateSuccess": "Group updated",
     "deleteSuccess": "Group deleted",
     "memberAdded": "Member added",
-        "memberRemoved": "Member removed",
+    "memberRemoved": "Member removed",
     "send": "Send",
     "messageInputLabel": "Send message",
     "messagePlaceholder": "Write a message to the group...",
@@ -1390,7 +1391,26 @@
       "deliverer_unavailable": "Delivery channel unavailable",
       "workspace_path_missing": "Target workspace path is missing"
     },
-    "actionFailed": "Action failed: {{detail}}"
+    "actionFailed": "Action failed: {{detail}}",
+    "sidebarTitle": "Discussion groups",
+    "menuItem": "Discussion groups",
+    "botGroupsDialogTitle": "{{name}} · discussion groups",
+    "botGroupsDialogDesc": "Manage the discussion groups this Bot belongs to.",
+    "botGroupsEmpty": "This Bot has not joined any discussion group yet.",
+    "joinOtherGroup": "Join another group",
+    "noJoinableGroups": "No same-owner discussion groups available to join.",
+    "joinGroup": "Join",
+    "leaveGroup": "Leave",
+    "joinedGroup": "Joined discussion group",
+    "leftGroup": "Left discussion group",
+    "filterByGroup": "Filter by discussion group",
+    "filterAllGroups": "All discussion groups",
+    "filterActiveLabel": "Group:",
+    "clearGroupFilter": "Clear group filter",
+    "backToConversations": "Back to conversations",
+    "groupNotFound": "Discussion group not found or has been deleted.",
+    "mentionBot": "Send to {{name}}",
+    "quickMentionLabel": "@ mention:"
   },
   "messages": {
     "loading": "Loading messages...",
