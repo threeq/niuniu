@@ -51,8 +51,8 @@ var defaultTextExts = map[string]bool{
 	".log": true, ".json": true, ".yaml": true, ".yml": true,
 }
 
-// registerKnowledgeTools wires the ingest_directory tool. Workspace-scoped:
-// owner is derived server-side from the workspace token, exactly like the
+// registerKnowledgeTools wires the ingest_directory tool. Session-scoped:
+// owner is derived server-side from the session token, exactly like the
 // memory_* and blackboard_* tools it builds on.
 func registerKnowledgeTools(s *server.MCPServer, api *apiClient, wsid, agentName string) {
 	s.AddTool(

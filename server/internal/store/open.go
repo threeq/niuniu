@@ -65,20 +65,6 @@ func execMigration(db *sql.DB, query string, args ...any) (sql.Result, error) {
 	return db.Exec(query, args...)
 }
 
-// addLifecycleStatusColumn adds the lifecycle_status column to the issues table
-// if it doesn't already exist. Safe to call on every startup.
-func addLifecycleStatusColumn(db *sql.DB) error {
-	exists, err := columnExists(db, "issues", "lifecycle_status")
-	if err != nil {
-		return err
-	}
-	if exists {
-		return nil
-	}
-	_, err = db.Exec("ALTER TABLE issues ADD COLUMN lifecycle_status TEXT NOT NULL DEFAULT 'created'")
-	return err
-}
-
 // migrateAgentMessages adds missing columns to agent_messages.
 func migrateAgentMessages(db *sql.DB) error {
 	cols := []struct {
@@ -99,33 +85,6 @@ func migrateAgentMessages(db *sql.DB) error {
 	}
 	for _, c := range cols {
 		exists, err := columnExists(db, "agent_messages", c.name)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			if _, err := db.Exec(c.ddl); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// migrateIssueFields adds missing columns to the issues table.
-func migrateIssueFields(db *sql.DB) error {
-	cols := []struct {
-		name string
-		ddl  string
-	}{
-		{"assignee", "ALTER TABLE issues ADD COLUMN assignee TEXT DEFAULT ''"},
-		{"start_date", "ALTER TABLE issues ADD COLUMN start_date TEXT DEFAULT ''"},
-		{"due_date", "ALTER TABLE issues ADD COLUMN due_date TEXT DEFAULT ''"},
-		{"estimate_type", "ALTER TABLE issues ADD COLUMN estimate_type TEXT DEFAULT ''"},
-		{"estimate", "ALTER TABLE issues ADD COLUMN estimate REAL DEFAULT 0"},
-		{"actual_time", "ALTER TABLE issues ADD COLUMN actual_time REAL DEFAULT 0"},
-	}
-	for _, c := range cols {
-		exists, err := columnExists(db, "issues", c.name)
 		if err != nil {
 			return err
 		}
@@ -171,20 +130,6 @@ func migrateWorktrees(db *sql.DB) error {
 			WHERE base_branch = ''`
 	}
 	_, err = db.Exec(backfillSQL)
-	return err
-}
-
-// addColumnLifecycleMapping adds the lifecycle_mapping column to the columns table
-// if it doesn't already exist.
-func addColumnLifecycleMapping(db *sql.DB) error {
-	exists, err := columnExists(db, "columns", "lifecycle_mapping")
-	if err != nil {
-		return err
-	}
-	if exists {
-		return nil
-	}
-	_, err = db.Exec("ALTER TABLE columns ADD COLUMN lifecycle_mapping TEXT NOT NULL DEFAULT ''")
 	return err
 }
 
@@ -313,37 +258,6 @@ func migrateProjectsColor(db *sql.DB) error {
 	}
 	_, err = db.Exec("ALTER TABLE projects ADD COLUMN color TEXT DEFAULT NULL")
 	return err
-}
-
-// addIssueExternalColumns adds the 5 external_* columns to the issues table for
-// the external issue tracker integration (GitHub Issues / TAPD). Idempotent via
-// columnExists. external_source = ” marks a pure niuniu issue (default for
-// existing rows); only rows with external_source != ” participate in writeback.
-func addIssueExternalColumns(db *sql.DB) error {
-	cols := []struct {
-		name string
-		ddl  string
-	}{
-		{"external_source", `ALTER TABLE issues ADD COLUMN external_source TEXT DEFAULT ''`},
-		{"external_id", `ALTER TABLE issues ADD COLUMN external_id TEXT DEFAULT ''`},
-		{"external_url", `ALTER TABLE issues ADD COLUMN external_url TEXT DEFAULT ''`},
-		{"external_snapshot_at", `ALTER TABLE issues ADD COLUMN external_snapshot_at TIMESTAMP DEFAULT NULL`},
-		{"external_comments_snapshot", `ALTER TABLE issues ADD COLUMN external_comments_snapshot TEXT DEFAULT ''`},
-		{"external_comments_snapshot_at", `ALTER TABLE issues ADD COLUMN external_comments_snapshot_at TIMESTAMP DEFAULT NULL`},
-	}
-	for _, c := range cols {
-		exists, err := columnExists(db, "issues", c.name)
-		if err != nil {
-			return err
-		}
-		if exists {
-			continue
-		}
-		if _, err := db.Exec(c.ddl); err != nil {
-			return fmt.Errorf("add %s to issues: %w", c.name, err)
-		}
-	}
-	return nil
 }
 
 func Open(cfg *config.Config) (*sql.DB, error) {

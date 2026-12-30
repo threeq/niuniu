@@ -57,8 +57,6 @@
     "remove": "移除",
     "removeDone": "已移除产物「{{name}}」",
     "removeFailed": "移除产物失败",
-    "sendToKanban": "发送到看板",
-    "sentToKanban": "已将「{{name}}」发送到看板",
     "emptySlide": "第 {{n}} 页暂无文本",
     "gotoSlide": "跳转到第 {{n}} 页",
     "prevSlide": "上一页",
@@ -85,10 +83,9 @@
   "sidebar": {
     "title": "会话",
     "newWorkspace": "新建会话",
-    "openKanban": "打开项目看板",
     "archivedList": "归档列表",
     "overview": "总览",
-    "kanbanOverview": "看板总览",
+    "kanbanOverview": "会话总览",
     "archived": "已归档",
     "searchPlaceholder": "搜索会话或内容…",
     "filterAll": "全部",
@@ -124,7 +121,7 @@
       "undoStale": "撤销失败：会话已不在已完成状态",
       "error": "操作失败",
       "runningError": "运行中的会话需要先停止 agent",
-      "partialSuccess": "已完成，但 issue 状态同步失败"
+      "partialSuccess": "已标记完成（存在警告）"
     },
     "scope": {
       "mine": "我的",
@@ -143,8 +140,7 @@
       "lastMessageLabel": "最近对话活动",
       "createdAtLabel": "创建时间",
       "durationLabel": "持续时长（最后活跃 − 创建时间）",
-      "epicMarker": "史诗",
-      "subIssueMarker": "子任务"
+      "epicMarker": "史诗"
     },
     "tree": {
       "collapse": "收起子任务",
@@ -171,12 +167,6 @@
       "popover": {
         "mine": "只看我创建的",
         "all": "看组织内全部"
-      }
-    },
-    "empty": {
-      "mine": {
-        "title": "你还没有创建会话",
-        "cta": "前往会话总览"
       }
     }
   },
@@ -340,36 +330,8 @@
     "newWorkspace": {
       "title": "新建会话",
       "description": "选择一个项目，描述要做的事；仓库、场景和 CLI 会沿用项目默认值。",
-      "mode": {
-        "label": "创建方式",
-        "standard": "关联 Issue / 仓库",
-        "fromDirectory": "从本地目录新建",
-        "standardHint": "关联已有仓库与 Issue 创建开发会话。",
-        "fromDirectoryHint": "选一个本地目录即可建舱：非 git 目录自动初始化（含 .gitignore 与 Git LFS），已是仓库则直接绑定。"
-      },
-      "fromDir": {
-        "pathLabel": "本地目录",
-        "pathHint": "选择要建舱的本地文件夹。草稿在工作舱迭代，点「交付」才写回原目录。",
-        "missingDir": "请先选择一个本地目录",
-        "lfsMissing": "未检测到 git-lfs，大文件未启用 LFS 跟踪（仓库可能膨胀）。可在系统依赖中安装 git-lfs 后重试。",
-        "identityMissing": "尚未配置 git 用户名/邮箱，无法自动初始化仓库。请先在设置中配置 git 身份后重试。"
-      },
-      "repoSource": {
-        "existing": "已有仓库",
-        "directory": "本地目录",
-        "directoryHint": "选一个本地目录加入：非 git 目录会自动初始化，已注册目录直接复用。",
-        "adding": "添加中...",
-        "nameExists": "已存在同名仓库，请重命名目录或改用「已有仓库」。",
-        "notGitRepo": "该目录不是有效的 git 仓库。",
-        "addFailed": "添加仓库失败，请重试。"
-      },
       "name": "会话名称",
       "namePlaceholder": "输入会话名称",
-      "linkIssue": "关联问题",
-      "selectIssue": "选择问题（可选）",
-      "searchIssue": "搜索问题...",
-      "noAvailableIssue": "没有可用的问题",
-      "issueHint": "可选：仅显示未完成且未关联会话的问题",
       "project": "项目",
       "selectProject": "选择项目",
       "noProject": "暂无可用项目",
@@ -380,31 +342,14 @@
       "newProjectNameRequired": "请填写新项目名称",
       "newProjectHint": "提交后将自动创建项目并绑定所选仓库，会话会继承这些仓库",
       "createProjectFailed": "创建项目失败，请稍后重试",
-      "nameAndNewIssue": "会话名称 / 新问题标题",
-      "nameRequiredForNewIssue": "请填写名称（将作为新问题的标题）",
       "inheritTitle": "将继承项目默认配置",
       "inheritNoRepos": "该项目未绑定仓库，将创建无仓库会话",
       "inheritRepos": "仓库 {{count}} 个：{{names}}",
-      "noRepo": {
-        "label": "无仓库（办公 / 纯目录任务）",
-        "hint": "创建一个不含 git worktree 的普通目录，适合非代码类任务。"
-      },
-      "addRepo": "添加仓库",
-      "selectRepo": "选择仓库...",
-      "allReposAdded": "所有仓库已添加",
-      "selectedRepos": "已选仓库 ({{count}})",
-      "missingBranch": "请为仓库「{{name}}」选择一个分支",
       "partialSuccess": "会话已创建，但部分仓库未能建立 worktree：\n\n{{lines}}",
       "createFailed": "创建会话失败",
       "submitting": "创建中...",
       "submit": "创建",
-      "claudeAccount": "Claude 账号",
-      "claudeAccountDefault": "（默认账号）",
-      "codexAccount": "Codex 账号",
-      "codexAccountDefault": "使用主机全局 ~/.codex/",
-      "unassignedProject": "未分配项目",
       "loadingDefaults": "正在加载默认仓库...",
-      "loadDefaultsFailed": "获取默认仓库失败，请手动选择",
       "cliType": {
         "label": "Agent CLI",
         "claude": "Claude Code",
@@ -659,17 +604,6 @@
       "delete": "删除",
       "save": "保存",
       "cancel": "取消"
-    },
-    "issue": {
-      "noIssue": "未关联问题",
-      "loading": "加载中...",
-      "notFound": "未找到问题",
-      "confirmDelete": "确定要删除这个问题吗？",
-      "copyIdTitle": "点击复制 ID",
-      "copyTitleTitle": "点击复制标题",
-      "editTitleTitle": "编辑标题",
-      "run": "运行",
-      "runTitle": "将该问题的标题+描述组合成 markdown 写入对话输入框"
     },
     "claudeSettings": {
       "trigger": "Claude",
@@ -1131,7 +1065,7 @@
   "autohost": {
     "fallbackCondition": {
       "title": "完成条件兜底（可选）",
-      "hint": "仅在 workspace 绑定的 issue 未设置完成条件时生效。建议优先在 Issue 详情设置，使条件随任务而变。",
+      "hint": "仅在本会话未设置目标条件时生效。建议优先在会话「目标」面板设置，使条件随任务而变。",
       "placeholder": "示例：所有单元测试通过",
       "charCount": "字符数：{{n}} / {{max}}"
     }
@@ -1258,8 +1192,6 @@
       "approved": "已批准"
     },
     "dispatch": "送回重生成",
-    "dispatched": "已路由到 issue：{{title}}",
-    "dispatchPending": "issue 处于阻塞状态，修改意见仍为待送回",
     "dispatchFailed": "送回失败",
     "note": {
       "title": "备注",

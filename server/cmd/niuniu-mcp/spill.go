@@ -131,7 +131,7 @@ func formatSpillChunk(c spillChunkResponse) string {
 }
 
 // registerSpillTool wires spill_read. Scoping comes from the MCP bearer token
-// (server-side), so no workspace id is exposed as a tool argument.
+// (server-side), so no session id is exposed as a tool argument.
 func registerSpillTool(s *server.MCPServer, api *apiClient) {
 	s.AddTool(
 		mcp.NewTool("spill_read",

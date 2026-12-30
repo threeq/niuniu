@@ -39,8 +39,8 @@ func registerDraftTools(s *server.MCPServer, api *apiClient) {
 				"system-rendered confirmation card describing exactly what would be granted. NOTHING is connected "+
 				"and NOTHING is enabled by this call. The user reviews the card and confirms + publishes it "+
 				"THEMSELVES — an inline approval card appears in this conversation (it can also be published "+
-				"from Settings → Integrations); when the draft was created from a workspace, the publish "+
-				"automatically binds the provider to that workspace's project. Do not tell the user the "+
+				"from Settings → Integrations); when the draft was created from a session, the publish "+
+				"automatically binds the provider to that session's project. Do not tell the user the "+
 				"integration is ready; tell them a draft is waiting for their confirmation, and relay `card` "+
 				"faithfully (it is built by the server from structured fields, so do not paraphrase its "+
 				"operations, scope, or risks). If the publish probe needs credentials, send the "+

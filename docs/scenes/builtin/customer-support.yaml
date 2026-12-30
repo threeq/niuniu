@@ -19,7 +19,7 @@ assets:
       prompt: "请按客服分诊规范阅读用户工单：1) 提取核心诉求；2) 标注紧急度；3) 给出回复草稿；4) 若需升级，标明升级理由与对应团队。"
     - slug: kb-search
       label: 检索知识库
-      prompt: "先调用 kb_list 列出本工作空间可见的知识库；再用 kb_search 按用户问题的关键词检索，给出命中片段并按 kb_name + rel_path 标注来源；必要时直接读取对应文件获取完整上下文，最后据此回复用户。"
+      prompt: "先调用 kb_list 列出本会话可见的知识库；再用 kb_search 按用户问题的关键词检索，给出命中片段并按 kb_name + rel_path 标注来源；必要时直接读取对应文件获取完整上下文，最后据此回复用户。"
   project_templates: []
   harness_specs: []
   agents: []
@@ -64,7 +64,4 @@ match:
       weight: 30
     - signal: workspace.has_repo_count
       args: { max: 0 }
-      weight: 20
-    - signal: kanban.label_term_frequency
-      args: { terms: ["客服", "support", "ticket"] }
       weight: 20

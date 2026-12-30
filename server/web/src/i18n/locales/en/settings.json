@@ -733,7 +733,6 @@
     "routeIntentHint": "Reuse or create a task automatically based on message intent.",
     "routePinned": "Pinned task",
     "routePinnedHint": "Pin to one task: every message in this chat goes straight to it.",
-    "routeNoIssues": "No task available to pin in this project.",
     "routeOk": "Routing mode updated.",
     "agentModeTitle": "Employee mode",
     "agentModeCommand": "On command",
@@ -748,12 +747,6 @@
     "renameLabel": "Connection name",
     "renameSave": "Save",
     "renameOk": "Renamed",
-    "intakeMode": {
-      "respond": "Respond only",
-      "auto": "Automatic"
-    },
-    "intakeModeAutoHint": "Unmatched group messages and background findings go to the review queue; matched ones run within the daily cap.",
-    "intakeModeTitle": "Response mode",
     "addBotChannelHint": "Channel connections belong to the Owner and can be shared by multiple Bots. After creating one, approve chats and bind Bots in each Bot detail → Connections / IM.",
     "onboardingPlatform": "Platform",
     "onboardingChannelName": "Connection name",
@@ -762,7 +755,7 @@
   },
   "workspaceCleanup": {
     "title": "Session cleanup",
-    "description": "The server sweeps sessions once an hour. A session whose last activity is older than the expiry window is deleted together with its linked issue. Running sessions and sessions with uncommitted changes are always kept.",
+    "description": "The server sweeps sessions once an hour. A session whose last activity is older than the expiry window is deleted. Running sessions and sessions with uncommitted changes are always kept.",
     "expireDays": "Expiry window (days)",
     "expireDaysHint": "0 disables automatic cleanup. Changes apply on the next hourly sweep — no restart needed.",
     "enabledHint": "Sessions idle for more than {{days}} days will be deleted.",
@@ -988,7 +981,7 @@
         "permissionNote": "Permission-request badges always show only for the agent you're driving and are unaffected by this setting.",
         "mine": {
           "title": "Mine only (creator or assignee)",
-          "description": "Only sessions you created or where you're assigned on the linked issue will pop up and play a sound. Others still refresh silently in the list."
+          "description": "Only sessions you created will pop up and play a sound. Others still refresh silently in the list."
         },
         "all": {
           "title": "All sessions",
@@ -1225,7 +1218,7 @@
     },
     "floors": {
       "title": "Project Floor Gates",
-      "subtitle": "Command that must pass when a session is marked done (epic auto-completion is checked too). Empty = no gate. Configured per Project under Project → Settings → Kanban.",
+      "subtitle": "Command that must pass when a session is marked done. Empty = no gate. Configured per project in Project → Settings.",
       "noProjects": "No active projects",
       "summary": "{{active}} of {{total}} projects have a floor gate configured",
       "notSet": "No floor gate — nothing is enforced for this project",

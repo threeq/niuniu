@@ -23,16 +23,16 @@ assets:
   quick_actions:
     - slug: draw-architecture
       label: 画架构图(出图)
-      prompt: "用 fireworks-tech-graph 技能画一张技术图：1) 先确认图类型（架构/数据流/流程/时序/UML/网络拓扑等）与要画的系统/组件、层次、关键连线；2) 按该图型的布局规则生成 SVG，校验 XML 合法后用 cairosvg 导出 PNG（缺 cairosvg 时保留 SVG 即可，SVG 是合法交付物）；3) 产物落到当前工作空间目录，文件名语义化；4) 若可读图，用 read_image 回看检查箭头不穿框、标签不重叠再交付。原创绘制，不临摹具体作品。"
+      prompt: "用 fireworks-tech-graph 技能画一张技术图：1) 先确认图类型（架构/数据流/流程/时序/UML/网络拓扑等）与要画的系统/组件、层次、关键连线；2) 按该图型的布局规则生成 SVG，校验 XML 合法后用 cairosvg 导出 PNG（缺 cairosvg 时保留 SVG 即可，SVG 是合法交付物）；3) 产物落到当前会话目录，文件名语义化；4) 若可读图，用 read_image 回看检查箭头不穿框、标签不重叠再交付。原创绘制，不临摹具体作品。"
     - slug: draw-editable-drawio
       label: 出可编辑 drawio
-      prompt: "用 drawio-skill 生成**可再编辑**的 .drawio 文件（不是只读图）：1) 明确图类型与节点/连线/分组；2) 产出 draw.io XML（.drawio），需要导出时再导出 PNG/SVG/PDF；3) 落到当前工作空间目录，文件名语义化。强调 .drawio 是可用 draw.io 打开继续编辑的源文件——交付时同时说明它可二次编辑。不在工作空间里嵌入编辑器，只产出文件。"
+      prompt: "用 drawio-skill 生成**可再编辑**的 .drawio 文件（不是只读图）：1) 明确图类型与节点/连线/分组；2) 产出 draw.io XML（.drawio），需要导出时再导出 PNG/SVG/PDF；3) 落到当前会话目录，文件名语义化。强调 .drawio 是可用 draw.io 打开继续编辑的源文件——交付时同时说明它可二次编辑。不在会话里嵌入编辑器，只产出文件。"
     - slug: draw-editable-excalidraw
       label: 出可编辑 excalidraw
-      prompt: "用 excalidraw-skill 生成**可再编辑**的 .excalidraw 文件（手绘风）：1) 明确图类型与元素；2) 产出 .excalidraw JSON，需要时导出 PNG/SVG；3) 落到当前工作空间目录，文件名语义化。强调 .excalidraw 是可在 excalidraw.com / 插件里打开继续编辑的源文件——交付时说明其可二次编辑。不嵌入编辑器，只产出文件。"
+      prompt: "用 excalidraw-skill 生成**可再编辑**的 .excalidraw 文件（手绘风）：1) 明确图类型与元素；2) 产出 .excalidraw JSON，需要时导出 PNG/SVG；3) 落到当前会话目录，文件名语义化。强调 .excalidraw 是可在 excalidraw.com / 插件里打开继续编辑的源文件——交付时说明其可二次编辑。不嵌入编辑器，只产出文件。"
     - slug: map-repo-architecture
       label: 按代码梳理架构图
-      prompt: "用 archify 技能，从本工作空间**已绑定仓库的真实代码**生成架构图（需要仓库；无仓库时改用 draw-architecture）：1) 先定位 archify 目录（本工作空间下当前 CLI 的 skills 目录，如 `.claude/skills/archify/`；若该 skill 是全局启用的则在 agent 全局 skills 目录），把 `<archify>/bin/archify.mjs` 记为 ARCHIFY，跑 `node $ARCHIFY doctor`，不通过就明确告知并降级到 fireworks-tech-graph；2) 用 `git -C <repo> rev-parse HEAD` 记下当前 commit，作为本图的锚点；3) 实际读代码（入口、模块边界、依赖方向、外部依赖），**不要凭目录名猜**；4) 按 archify 的 JSON IR 写 architecture 类型的图，每个节点尽量挂 SRC 证据（文件路径 + 行区间 + 该 commit），没读到证据的节点如实标注为推断；5) `validate` 通过后再 `deliver` 到工作空间目录，文件名带 commit 短哈希；6) 交付时说明这是「该 commit 时刻的架构」，并列出未取证的节点。产物是自包含 HTML（约 700KB），登记到 .niuniu/artifacts.json，**不要提交进仓库**。"
+      prompt: "用 archify 技能，从本会话**已绑定仓库的真实代码**生成架构图（需要仓库；无仓库时改用 draw-architecture）：1) 先定位 archify 目录（本会话下当前 CLI 的 skills 目录，如 `.claude/skills/archify/`；若该 skill 是全局启用的则在 agent 全局 skills 目录），把 `<archify>/bin/archify.mjs` 记为 ARCHIFY，跑 `node $ARCHIFY doctor`，不通过就明确告知并降级到 fireworks-tech-graph；2) 用 `git -C <repo> rev-parse HEAD` 记下当前 commit，作为本图的锚点；3) 实际读代码（入口、模块边界、依赖方向、外部依赖），**不要凭目录名猜**；4) 按 archify 的 JSON IR 写 architecture 类型的图，每个节点尽量挂 SRC 证据（文件路径 + 行区间 + 该 commit），没读到证据的节点如实标注为推断；5) `validate` 通过后再 `deliver` 到会话目录，文件名带 commit 短哈希；6) 交付时说明这是「该 commit 时刻的架构」，并列出未取证的节点。产物是自包含 HTML（约 700KB），登记到 .niuniu/artifacts.json，**不要提交进仓库**。"
     - slug: architecture-delta
       label: 架构变更对比(Delta)
       prompt: "用 archify 的 Architecture Delta 对比两个版本的架构（需要仓库）：1) 先与我确认 base 与 head 两个 ref（默认 base=主干、head=当前分支 HEAD）；2) 分别在两个 ref 上按代码产出并 validate 通过的 architecture JSON（各自记录 commit）；3) 跑 `node <archify>/bin/archify.mjs compare architecture <base>.json <head>.json` 生成 delta 产物；4) 用**新增/删除/变更/移动/改道**这五类事实汇报差异，并给出机器回执（baseComposition / headComposition 是否 pass）。纪律：Delta 只陈述作者标注的拓扑差异，**不推断影响面、不判断风险、不给合并结论**——要评估影响请另行读代码论证。产物登记到 .niuniu/artifacts.json，不提交进仓库。"
@@ -46,7 +46,7 @@ prompts:
     body: |
       本场景已投射四个画图技能。**先看有没有仓库**，再按「要不要可二次编辑」选技能：
 
-      - **archify** —— 仅在工作空间**绑定了仓库**时使用：读真实代码产出交互式自包含
+      - **archify** —— 仅在会话**绑定了仓库**时使用：读真实代码产出交互式自包含
         HTML 架构图，节点可挂 **SRC 证据**（文件 + 行区间 + commit），并支持
         **Architecture Delta**（两个 commit 的架构差异 + 机器回执）。适合「这个仓库现在
         是什么架构」「这次改动动了哪些边界」。依赖 **Node.js ≥18**（零运行时依赖）；
@@ -66,7 +66,7 @@ prompts:
          源文件」。同一需求别同时几个都画，避免冗余。
       2. **明确结构**：确认图类型、节点/组件、层次分组、关键连线与方向，再动手。
          走 archify 时这一步是**读代码**，不是问用户；读不到的部分如实标注为推断。
-      3. **产出**：调用对应 skill 生成，**一律落到当前工作空间目录**，文件名语义化；
+      3. **产出**：调用对应 skill 生成，**一律落到当前会话目录**，文件名语义化；
          可编辑文件（.drawio/.excalidraw）与导出图（.png/.svg）分清楚，交付时说明哪个能改。
       4. **回看**：若运行时可读图，用 `read_image` 回看导出图，检查箭头不穿框体、
          标签不重叠、文字不截断；有问题就改 SVG/源文件再导出。SVG/源文件是事实来源。
@@ -74,15 +74,15 @@ prompts:
 
       有仓库时的额外纪律：
       - **只读代码，不改代码**。除非用户明确要求，别为了出图去动仓库里的文件。
-      - 图产物（HTML/PNG/SVG/JSON）属于工作空间产物，**默认不提交进仓库**；archify 单张
+      - 图产物（HTML/PNG/SVG/JSON）属于会话产物，**默认不提交进仓库**；archify 单张
         HTML 约 700KB、Delta 约 2MB，提交进去会污染仓库体积。
       - 架构图必须锚定 commit：交付时说清「这是哪个 commit 的架构」，否则图会随代码悄悄过期。
       - Architecture Delta 只陈述作者标注的拓扑差异，**不推断影响面、不给风险或合并结论**。
 
-      通用纪律：原创绘制，不临摹在世或知名作者的具体作品；不在工作空间里内嵌任何编辑器，
+      通用纪律：原创绘制，不临摹在世或知名作者的具体作品；不在会话里内嵌任何编辑器，
       只产出文件；信息以用户提供或代码实读为准，缺失就标占位并索取，不编造。
 
-      产物预览限制：工作空间的 HTML 预览是 `sandbox="allow-scripts"` 的 iframe——脚本能跑，
+      产物预览限制：会话的 HTML 预览是 `sandbox="allow-scripts"` 的 iframe——脚本能跑，
       archify 的搜索/聚焦/主题切换在产品内可用；但**没有 allow-downloads / allow-same-origin**，
       查看器内的「导出」按钮和复制到剪贴板不会生效。要给用户 PNG/SVG 时，用 CLI 直接导出成
       文件，别让用户去查看器里点导出。
@@ -99,7 +99,7 @@ prompts:
       - 按代码出的架构图，要用平实话说明它对应「代码的哪个版本」，以及哪些部分是读代码
         确认的、哪些是推断的——这是可信度信息，不能因为「面向非技术用户」就略过。
 
-      交付物登记：把要给用户看的最终图/可编辑文件登记到工作空间根目录的
+      交付物登记：把要给用户看的最终图/可编辑文件登记到会话根目录的
       `.niuniu/artifacts.json`（无则新建），格式：
       {"artifacts":[{"path":"相对路径","title":"用户可读名称"}]}。只登记面向用户的最终
       产物（成品图与可编辑源文件），不登记中间 SVG/脚本/临时文件；新增或更新时同步维护，
@@ -128,11 +128,5 @@ match:
     - signal: workspace.has_repo_count
       args: { min: 1 }
       weight: 6
-    - signal: kanban.label_term_frequency
-      args: { terms: ["画图", "画个", "出图", "架构图", "流程图", "时序图", "拓扑图", "可视化", "diagram", "draw", "drawio", "excalidraw", "flowchart", "architecture", "visualize", "uml"] }
-      weight: 18
     # Code-anchored architecture work. Deliberately disjoint from the list above
     # (no "架构图"/"architecture") so a plain drawing board is not double-counted.
-    - signal: kanban.label_term_frequency
-      args: { terms: ["代码架构", "架构梳理", "架构演进", "架构评审", "模块依赖", "依赖图", "调用链", "系统梳理", "archify", "codebase", "code map", "call graph", "dependency graph", "module map"] }
-      weight: 20

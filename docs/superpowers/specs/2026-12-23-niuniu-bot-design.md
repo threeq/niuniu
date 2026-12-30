@@ -1,5 +1,12 @@
 # 牛牛 Bot 设计：常驻 AI 同事、主对话与任务
 
+> **注意（2026-12-31，Phase 6）**：Bot 功能仍有效，但存储与 API 已统一到 Session 模型——
+> `bot_tasks` / `bot_runs` / `bot_task_messages` / `bot_task_dependencies` / `main_workspace_id`
+> 等已迁移为 `sessions` / `session_runs` / `session_events` / `session_dependencies`，路由为 `/api/sessions/*`
+> 与 `/mcp/sessions/:id/*`。本文中旧的表名/路由名仅作历史设计记录；当前规范见
+> [`docs/architecture/session-model-unification.md`](../../../architecture/session-model-unification.md)
+> 与 [`docs/operations/bot-runbook.md`](../../../operations/bot-runbook.md)。
+
 日期：2026-12-23 ｜ 状态：已实现（Phase 0–5）
 
 参考：Orca Bots、现有 Workspace / AgentProxy / Terminal / Scheduler / Event / Integration / Memory / IM Bot 底座。

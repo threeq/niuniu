@@ -1,5 +1,10 @@
 # 运营闭环通用能力 + 微信公众号首个落地 · 端到端示例
 
+> **历史示例（旧 Issue/看板模型）** — 文中 `batch_create_issues` / `start_workspace` / `advance_issue` 等 MCP 工具与
+> Issue/看板域已在 Session 统一模型中整体删除；当前场景定义已改为 Session / `bot_task_*` 语义。
+> 本文仅保留作场景设计参考；当前规范见 [`../architecture/session-model-unification.md`](../architecture/session-model-unification.md)
+> 与 `docs/scenes/builtin/*.yaml`。
+
 > 子任务D（Epic #625「牛牛 → Team OS」营销/运营 scene 系列，用户 2026-07-23 定调升级）。
 > **首要交付物 = 平台无关的通用「运营闭环」能力**（所有运营场景可复用）；微信公众号 =
 > 验证它的**首个平台落地实例**。全程复用牛牛现有原语（scene + blueprint + kanban 列 +

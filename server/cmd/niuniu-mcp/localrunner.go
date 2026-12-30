@@ -10,18 +10,18 @@ import (
 // registerLocalRunnerTools wires the engine-agnostic local-runner tool set
 // (Epic #526 子B). These tunnel to /mcp/local-runner/* on the niuniu server,
 // which dispatches over the reverse channel to the bound desktop runner and
-// streams stdout/stderr back to the workspace log view.
+// streams stdout/stderr back to the session log view.
 //
 // The whole group is registered only when the local-runner tool group is
 // enabled for this session (the server hides it via --disable-tool-groups
-// whenever the workspace has no online runner), so "prefer local, else server"
+// whenever the session has no online runner), so "prefer local, else server"
 // falls out of the tools' mere presence — there is no server-side fallback
-// inside local_exec. Workspace is resolved server-side from the session token,
-// so no workspace id travels in the request.
+// inside local_exec. Session is resolved server-side from the session token,
+// so no session id travels in the request.
 func registerLocalRunnerTools(s *server.MCPServer, api *apiClient) {
 	s.AddTool(
 		mcp.NewTool("local_exec",
-			mcp.WithDescription("Run a build/pack/test command on THIS workspace's local runner (the user's machine), inside the bound directory, using the local toolchain. Prefer this over server-side execution for build/pack/test. Streams stdout/stderr to the local execution log and returns the exit code. Errors if the local runner is offline — fall back to normal server-side execution."),
+			mcp.WithDescription("Run a build/pack/test command on THIS session's local runner (the user's machine), inside the bound directory, using the local toolchain. Prefer this over server-side execution for build/pack/test. Streams stdout/stderr to the local execution log and returns the exit code. Errors if the local runner is offline — fall back to normal server-side execution."),
 			mcp.WithString("command", mcp.Description("The shell command to run in the bound local directory"), mcp.Required()),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

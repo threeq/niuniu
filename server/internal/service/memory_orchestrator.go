@@ -27,7 +27,7 @@ import (
 // per-project schedule defaults OFF (empty cron).
 
 // MemoryMaintIssueTitle is the title of the auto-created maintenance session.
-const MemoryMaintIssueTitle = "项目看板记忆库整理"
+const MemoryMaintIssueTitle = "项目记忆库整理"
 
 // memoryMaintPrompt is the goal/kickoff handed to the maintenance agent.
 const memoryMaintPrompt = `你是本项目的记忆库维护代理。请整理本看板项目的记忆库，使其与项目当前代码保持一致。

@@ -3,7 +3,7 @@ display_name: 医疗知识库
 description: 接入你自己的「医疗知识库 MCP」（诊疗指南/药品说明/科室制度/健康科普等），助手经 MCP 检索你的私有医疗知识来辅助查询与整理——数据在你的 MCP 后面，牛牛只做编排调用、不碰数据本身。填入你的 KB MCP 端点与凭据即可用。
 tags: [knowledge-base, kb-mcp, medical, 医疗, healthcare, retrieval]
 
-# 用户自配知识库 MCP —— inline HTTP 配置，投射时原样写入工作空间 .mcp.json。
+# 用户自配知识库 MCP —— inline HTTP 配置，投射时原样写入会话 .mcp.json。
 # url 为占位端点，请在「知识库 MCP 配置」向导或场景编辑里替换成你自己的 KB MCP 端点。
 # 鉴权走 Authorization 头，${cred:kb-api.token} 由牛牛在投射时从 credstore 解密注入。
 mcp:
@@ -67,6 +67,3 @@ match:
     - signal: workspace.has_repo_count
       args: { max: 0 }
       weight: 15
-    - signal: kanban.label_term_frequency
-      args: { terms: ["医疗", "诊疗", "药品", "指南", "科室", "medical", "clinical", "healthcare"] }
-      weight: 20

@@ -16,8 +16,8 @@ export interface Dashboard {
 }
 
 /**
- * One panel on a dashboard. `workspace_id` is the origin workspace the query
- * was pinned from (nullable) and drives the click-to-workspace navigation on
+ * One panel on a dashboard. `session_id` is the origin session the query
+ * was pinned from (nullable) and drives the click-to-session navigation on
  * the detail page.
  */
 export interface DashboardPanel {
@@ -64,7 +64,7 @@ export interface PinQueryBody {
    * time — and surfaces as the panel's "data time".
    */
   snapshot?: { result?: ResultSet; queried_at?: string }
-  workspace_id?: number
+  session_id?: number
   dashboard_id?: number
 }
 

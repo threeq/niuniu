@@ -138,3 +138,23 @@ ALL CHECKS PASSED
 2. **`NIUNIU_STORAGE_POSTGRES_DSN` 环境变量未生效**：`config-postgres.example.yaml` 声明了该覆盖，但 `storage.postgres.dsn` 既无默认值也未 `BindEnv`，viper `Unmarshal` 读不到它（导致仅用环境变量启动服务器时回退到空 DSN）。已在 `Load()` 中显式绑定并补 `TestLoad_PostgresEnvOverrides`。
 3. **PG schema 的延迟外键 DO 块未按 schema 作用域判断**：`schema_postgres.sql` 中 `pg_constraint` 探测未限定 namespace，列存在性检查硬编码 `table_schema = 'public'`。当目标库的 `public` 已有同名约束（例如对已升级库运行 `NIUNIU_TEST_PG_DSN` 测试、或部署在非 `public` schema）时，隔离 schema 内的外键会被错误跳过，`TestBotSchemas_PostgresConstraints` 的 deferred FK 断言因此失败。已改为 `current_schemas(false)` 作用域，并在升级测试中断言 6 个延迟外键（含 `fk_bot_tasks_bot_run_id`）。
 4. **同类 catalog 探测（硬编码 `public`/未限定 namespace）**：`store/migrate.go` 的 `fk_*_created_by` 与 `project_learnings` 探测、`store/migrate_alias.go` 的旧 UNIQUE/别名约束探测、`migration/drop_legacy_phase7.go`、`migration/migrate_owner_model.go`、`migration/migrate_drop_harness_spec_owner.go` 统一改为 `current_schemas(false)`，保证在非 `public` schema 与测试 schema 隔离下行为一致。
+
+## Session 统一模型升级验证（Phase 6，2026-12-31）
+
+Session 统一迁移（`workspaces` + `bot_tasks` → `sessions` / `session_*`，并删除 Issue/Intake 域表）
+另有独立的一键验证脚本：
+
+```bash
+server/scripts/pg-session-upgrade-verify.sh
+```
+
+脚本在 Docker 临时 PostgreSQL 16 容器（默认 `127.0.0.1:55433`）上施加
+`internal/store/testdata/schema_postgres_session_unification_legacy.sql` 旧 schema 与
+workspaces / bot_tasks / issue 种子数据，运行 `TestSessionUnificationPostgresUpgrade`（含两次
+`MigrateSessionUnification` 幂等校验与 `TestBotSchemas_PostgresConstraints`），最后执行
+`make schema-diff`。通过标准为末尾输出 `ALL CHECKS PASSED`。
+
+2026-12-31 Phase 6 实跑结果：`ALL CHECKS PASSED`（`sessions=5 orphan_tasks=1
+orphan_workspaces_dropped=1 status_conflicts=0 backfilled_bot_projects=1
+broken_dependencies_dropped=0`，schema-diff 无漂移）。`server/scripts/pg-upgrade-verify.sh`
+（v0.8.11 → 当前 main 含 Session 统一迁移）同期复跑同样 `ALL CHECKS PASSED`。

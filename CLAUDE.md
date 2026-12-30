@@ -13,9 +13,11 @@ Guidance for AI coding agents (Claude Code) working in this repository.
 
 Niuniu is a local-first workstation for driving many parallel AI agent
 (Claude Code / Codex / Qwen Code) sessions across projects and repositories. A
-user creates **projects** (kanban boards of issues), attaches **repositories**,
-then spins up **workspaces** — isolated dirs each holding one `git worktree` per
-attached repo — and runs an agent inside each workspace. Workspaces also become
+user creates **projects**, attaches **repositories**, then creates **sessions**
+(`kind = main | agent | terminal`) — isolated dirs each holding one `git
+worktree` per attached repo (or a no-repo directory) — and runs an agent inside
+each session. Bots use the same Session model: each Bot has one hidden `kind=main`
+conversation session plus `agent`/`terminal` task sessions. Sessions also become
 office studios, data cockpits, design benches, etc. via **scenes**. Everything
 persists to a local SQLite database (or PostgreSQL) and streams to clients over
 WebSocket/SSE. No data leaves your machine unless you connect an external source.
@@ -96,10 +98,10 @@ routes in `internal/server/router.go`. One file per domain in `service/` and
 
 React 19 + TypeScript + Vite, **TanStack Router/Query**, **Zustand**,
 **shadcn/ui**, **Tailwind 4**, **xterm.js**, **react-resizable-panels**,
-**@dnd-kit**. Routes in `router.tsx`; pages in `pages/`; components in
-`components/` (`ui/`, `dialogs/`, `issue/`, `shared/`, `layout/`). Zustand stores
-in `stores/` (identity/config, workspace-IDE, agent/streams). Lib: `api.ts`,
-`ws.ts`. Types in `types/*.ts`.
+**@dnd-kit**. Routes in `router.tsx`; pages in `pages/` (sessions, bots, projects,
+settings, …); components in `components/` (`ui/`, `dialogs/`, `bots/`,
+`projects/`, `layout/`, …). Zustand stores in `stores/` (identity/config,
+session-IDE, agent/streams). Lib: `api.ts`, `ws.ts`. Types in `types/*.ts`.
 
 ## Frontend design system — MANDATORY
 
@@ -140,20 +142,29 @@ Dual-driver (SQLite default / PostgreSQL) behind a query-rewriting wrapper.
 
 ## Key cross-cutting patterns
 
-- **Workspace ↔ issue ↔ project / workspace ↔ schedule are 1:1.** Reverse-lookup
-  via `workspace.issue_id → issue.column_id → column.project_id`. Multi-issue and
-  global-scheduler are intentionally not supported.
-- **Workspace isolation**: each workspace = its own dir with one git worktree per
-  attached repo.
+- **Unified Session model** (see `docs/architecture/session-model-unification.md`):
+  `Project`, `Bot`, `Session`, `BotGroup` are the only target entities; the old
+  `workspaces` / `bot_tasks` split was merged into `sessions` (`kind = main | agent |
+  terminal`) and the Issue/Kanban/Intake/Completion domain was removed (no
+  compatibility routes or old IDs). `sessions.project_id` and `sessions.bot_id` are
+  direct columns (at least one non-null); `kind=main` is unique per Bot and
+  `project_id` NULL. When both `project_id` and `bot_id` are set, the Bot must be
+  bound to the project via `bot_projects` (hard ACL). `sessions.status` is the
+  10-value canonical state machine. Message/event/run layers are
+  `session_messages`, `session_events`, `session_runs`, `session_dependencies`.
+  REST/MCP names are `/api/sessions/*` and `/mcp/sessions/:id/*` with `session_id`.
+- **Session isolation**: each session = its own dir with one git worktree per
+  attached repo; `no_repo` means `session_worktrees` has zero rows.
 - **Two agent integration paths**: PTY-based (`terminal/` + `service/agent.go`)
   and proxy-based (`agentproxy/`, structured chat + costs + SSE).
 - **Auth** is feature-flagged via `cfg.Auth.Enabled` (off in personal edition).
-- **Scene-based MCP/plugin projection**: each workspace resolves a "scene"
+- **Scene-based MCP/plugin projection**: each session resolves a "scene"
   (curated MCP servers + plugins), projected by writing `.mcp.json` + a `~/.claude`
   overlay. Plugin install is explicit user-click only.
 - **Autohost**: unattended watchdog that keeps an agent working until a goal
-  condition is met; completion signaled by the `[AUTOHOST_DONE]` sentinel.
-- **Single-account Claude / Codex**: the host's `~/.claude` / `~/.codex` login is used as-is (no per-workspace account switching). Subscription-platform API keys are managed via env Providers/Accounts (Settings → Environment Variables) and bound per-workspace.
+  condition is met (`sessions.goal_condition` / `contract_json`); completion
+  signaled by the `[AUTOHOST_DONE]` sentinel.
+- **Single-account Claude / Codex**: the host's `~/.claude` / `~/.codex` login is used as-is (no per-session account switching). Subscription-platform API keys are managed via env Providers/Accounts (Settings → Environment Variables) and bound per-session.
 
 ## Personal edition specifics
 
@@ -174,8 +185,13 @@ The UI label was renamed; data/code layers were intentionally NOT renamed
 
 | UI string | DB / Go / REST / TS |
 |-----------|---------------------|
-| 工作流 / Workflow | `project_templates`, `template_id`, `ProjectTemplate`, `/api/project-templates/*` |
 | 项目模板 / Project template | `project_blueprints`, `ProjectBlueprint`, `/api/project-blueprints` |
+
+The Session unification is intentionally **not** backwards-compatible: old
+`workspace` / `task` API names and IDs are gone. A few retained identifiers are
+historical and must stay: `sessions.workspace_owned`, `OwnerRef.WorkspacePath`, and
+the `bot_task_*` MCP tool names (their params/results are Session-shaped with
+`session_id` / `parent_session_id`).
 
 ## Git workflow — branch & push discipline (mandatory)
 
@@ -196,13 +212,15 @@ or the remote.
 - **Prefer dev branches.** Routine wrap-up keeps changes on the current
   worktree's dev branch. Syncing main's latest goes main → worktree dev branch
   ("merge main latest into the current worktree"), never the reverse into main.
-- The kanban "完成" column requires "merged to the target branch" — here the
-  **target branch defaults to the current dev branch**. Landing an issue on
-  `main` needs additional explicit confirmation.
+- A task is "done" once it is merged to the target branch — here the **target
+  branch defaults to the current dev branch**. Landing on `main` needs additional
+  explicit confirmation.
 
-## Kanban discipline (mandatory)
+## Task board discipline (mandatory)
 
-Hard rule — do not bypass. Keeps the board a faithful record of real work.
+Hard rule — do not bypass. Keeps the task board a faithful record of real work.
+(This is the bot-platform task board; the Niuniu product itself has no Kanban/Issue
+domain after the Session unification.)
 
 - **When the current task is done, only adjust the CURRENT issue's status**
   (e.g. `advance_issue` to 完成). Do **not** create a new issue for the work

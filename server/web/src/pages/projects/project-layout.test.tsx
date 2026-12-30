@@ -48,10 +48,6 @@ const projects = [
     description: 'Alpha desc',
     status: 'active',
     owner: { type: 'user', id: 1 },
-    issue_stats: [
-      { column_name: 'Todo', count: 2 },
-      { column_name: 'Done', count: 3 },
-    ],
     ws_stats: [{ status: 'running', count: 4 }],
   },
 ];

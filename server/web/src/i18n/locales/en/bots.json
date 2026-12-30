@@ -103,7 +103,7 @@
       "support": {
         "label": "Support bot",
         "description": "Handles support questions and service follow-ups.",
-        "soul": "You are a support-focused AI colleague. Answer customer questions accurately and patiently. Create a task with context when the issue cannot be resolved directly."
+        "soul": "You are a support-focused AI colleague. Answer customer questions accurately and patiently. Create a task with context when the request cannot be resolved directly."
       }
     },
     "projects": "Linked projects",
@@ -199,7 +199,7 @@
     "archive": "Archive",
     "deleteTask": "Delete task",
     "deleteTaskConfirmTitle": "Delete this task?",
-    "deleteTaskConfirmDesc": "The task record will be removed and its task-exclusive workspace (worktrees, branches and directory on disk) will be cleaned up to free disk space. The Bot main conversation and issue-shared workspaces are preserved. This cannot be undone.",
+    "deleteTaskConfirmDesc": "The task record will be removed and its task-exclusive session directory (worktrees, branches and files on disk) will be cleaned up to free disk space. The Bot main session and shared project sessions are preserved. This cannot be undone.",
     "deleteTaskConfirmAction": "Delete",
     "deleteTaskSuccess": "Task deleted",
     "taskUpdated": "Task updated",
@@ -213,8 +213,6 @@
   "task": {
     "notFound": "Task not found",
     "loading": "Loading task…",
-    "noWorkspace": "No workspace assigned yet",
-    "noWorkspaceHint": "Waiting for a workspace to be created or the task to be reopened.",
     "terminalTitle": "Terminal task",
     "description": "Task description",
     "noDescription": "No description",
@@ -224,8 +222,8 @@
     "project": "Linked project",
     "noProject": "No linked project",
     "createdAt": "Created at",
-    "workspace": "Workspace",
-    "workspaceId": "Workspace ID",
+    "workspace": "Session",
+    "workspaceId": "Session ID",
     "reconnect": "Reconnect",
     "restart": "Restart terminal",
     "restartSuccess": "Terminal restarted",
@@ -732,7 +730,7 @@
       "integration": "Integration"
     },
     "eventKinds": "Specific events (comma separated)",
-    "eventKindsPlaceholder": "issue.created, git.push",
+    "eventKindsPlaceholder": "workspace.created, git.push",
     "actionSection": "Action",
     "actionType": "Action type",
     "action": {
@@ -762,7 +760,7 @@
     "connectorPlaceholder": "github",
     "connectorHint": "Must be allowed in the bot's allowed_connectors.",
     "operation": "Operation",
-    "operationPlaceholder": "listIssues",
+    "operationPlaceholder": "listTasks",
     "inputJson": "Input JSON (optional)",
     "inputJsonPlaceholder": "{\"date\":\"2026-12-24\"}",
     "assetKind": "Asset kind",
@@ -958,7 +956,7 @@
     "key": "Key",
     "targetRef": "Target reference",
     "operations": "Allowed operations",
-    "operationsPlaceholder": "Allowed operations (comma separated, e.g. listIssues, GET /repos/*)",
+    "operationsPlaceholder": "Allowed operations (comma separated, e.g. listTasks, GET /repos/*)",
     "noOperations": "No operations granted",
     "credentialRef": "Credential reference",
     "credentialRefPlaceholder": "Credential reference (e.g. vault:secret/github)",

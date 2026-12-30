@@ -11,7 +11,7 @@ import (
 )
 
 // KBHandler serves the knowledge-base MCP surface (kb_search / kb_list) consumed
-// by niuniu-mcp over /mcp/workspaces/:id/kb/*. Like the memory MCP routes it is
+// by niuniu-mcp over /mcp/sessions/:id/kb/*. Like the memory MCP routes it is
 // keyed by workspace id: owner + project are derived server-side from the
 // workspace, so an agent can only reach KBs its workspace's owner owns AND that
 // are bound to the workspace's project (tenant isolation + binding visibility).

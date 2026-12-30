@@ -3,7 +3,7 @@ display_name: 法律知识库
 description: 接入你自己的「法律知识库 MCP」（合同模板/法规条文/内部合规制度/判例要点等），助手经 MCP 检索你的私有法律知识来辅助起草与审阅——数据在你的 MCP 后面，牛牛只做编排调用、不碰数据本身。填入你的 KB MCP 端点与凭据即可用。
 tags: [knowledge-base, kb-mcp, legal, 法律, compliance, retrieval]
 
-# 用户自配知识库 MCP —— inline HTTP 配置，投射时原样写入工作空间 .mcp.json。
+# 用户自配知识库 MCP —— inline HTTP 配置，投射时原样写入会话 .mcp.json。
 # url 为占位端点，请在「知识库 MCP 配置」向导或场景编辑里替换成你自己的 KB MCP 端点。
 # 鉴权走 Authorization 头，${cred:kb-api.token} 由牛牛在投射时从 credstore 解密注入。
 mcp:
@@ -67,6 +67,3 @@ match:
     - signal: workspace.has_repo_count
       args: { max: 0 }
       weight: 15
-    - signal: kanban.label_term_frequency
-      args: { terms: ["法律", "合同", "法规", "合规", "条款", "legal", "contract", "compliance"] }
-      weight: 20

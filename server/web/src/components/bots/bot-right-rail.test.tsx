@@ -56,7 +56,7 @@ vi.mock('@/lib/hooks/use-bots', () => ({
         { key: 'other', available: true, read_only: true, controllable: false, counts: { active: 0, expired: 0, deleted: 0, superseded: 0, total: 0 } },
       ],
       context: {
-        workspace_id: 100,
+        session_id: 100,
         workspace_name: '主对话',
         workspace_path: '~/.niuniu/sessions/100',
         is_main: true,

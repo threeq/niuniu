@@ -4,7 +4,7 @@
 // and the upstream error code/body reach the conversation unchanged.
 //
 // The model library is owner-scoped rather than project-scoped, so these tools
-// are registered for every workspace. The optional owner_type/owner_id pair
+// are registered for every session. The optional owner_type/owner_id pair
 // mirrors the API's owner override: omit it for the caller's personal owner, or
 // pass an org owner (team edition) when the caller has access.
 //
@@ -260,8 +260,8 @@ func registerModelTools(s *server.MCPServer, api *apiClient, pid string) {
 	s.AddTool(
 		mcp.NewTool("model_budget_set_project",
 			mcp.WithDescription("Set a project's advisory soft token cap. Soft caps only warn, so they may sit below "+
-				"current usage and never answer 409. project_id defaults to the workspace's project."),
-			mcp.WithNumber("project_id", mcp.Description("Project ID; defaults to this workspace's project")),
+				"current usage and never answer 409. project_id defaults to the session's project."),
+			mcp.WithNumber("project_id", mcp.Description("Project ID; defaults to this session's project")),
 			mcp.WithNumber("monthly_tokens", mcp.Description("Monthly token soft cap; 0 = unlimited"), mcp.Required()),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -356,7 +356,7 @@ func requireStringList(args map[string]any, key string) ([]string, *mcp.CallTool
 }
 
 // modelProjectID resolves the soft-cap target: an explicit project_id wins,
-// otherwise the workspace's project (pid) is used.
+// otherwise the session's project (pid) is used.
 func modelProjectID(args map[string]any, pid string) (int64, *mcp.CallToolResult) {
 	if v, ok := args["project_id"].(float64); ok && v > 0 {
 		if v != float64(int64(v)) {
@@ -367,5 +367,5 @@ func modelProjectID(args map[string]any, pid string) (int64, *mcp.CallToolResult
 	if id, err := strconv.ParseInt(strings.TrimSpace(pid), 10, 64); err == nil && id > 0 {
 		return id, nil
 	}
-	return 0, mcp.NewToolResultError("project_id is required (this workspace is not bound to a project)")
+	return 0, mcp.NewToolResultError("project_id is required (this session is not bound to a project)")
 }

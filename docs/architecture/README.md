@@ -9,8 +9,8 @@ the design.
 |------|-----------|
 | `agentproxy-flow.md` | Claude / Codex 两种 CLI backend、Send loop 时序、bg-task tracker + 进程树探针、SSE OutputEvent、与 autohost 的接口 |
 | `personal-edition.md` | `niuniu-desktop` Wails app, `--embedded` server mode, desktop bundle, probe |
-| `workspace-model.md` | Workspace ↔ issue ↔ project / workspace ↔ schedule 关系约束；harness 与 scheduler 的解析路径（将被 `session-model-unification.md` 取代） |
-| `session-model-unification.md` | Session 统一模型（= Workspace = Task）：依赖清点、状态机、权限、一次性迁移与阶段拆分（Phase 0 设计定稿） |
+| `workspace-model.md` | **已取代（Superseded）** — 旧 Workspace/Issue 模型说明；仅保留指向 `session-model-unification.md` 的迁移提示 |
+| `session-model-unification.md` | Session 统一模型（= Workspace = Task）：依赖清点、状态机、权限、一次性迁移与阶段拆分（Phase 0–6 已实现） |
 
 ## What belongs here
 
@@ -43,7 +43,7 @@ split:
 | Subsystem | Location |
 |-----------|----------|
 | Personal-edition (Wails + embedded server) | `architecture/personal-edition.md` |
-| Workspace ↔ issue ↔ project / schedule relations | `architecture/workspace-model.md` |
+| Session 统一模型（Project / Bot / Session / BotGroup） | `architecture/session-model-unification.md`（`architecture/workspace-model.md` 已 superseded） |
 | Agentproxy（Claude/Codex backends、Send loop、bg-tasks、SSE） | `architecture/agentproxy-flow.md` |
 | Multi-tenant owner model | inline in `CLAUDE.md` → "Multi-tenant model" |
 | Harness (typed Spec, pre_commit/on_schedule, ai_judge) | `CLAUDE.md` cross-cutting + `docs/superpowers/specs/2026-05-*-harness-*.md` |

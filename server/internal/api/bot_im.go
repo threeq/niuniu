@@ -323,7 +323,7 @@ func (h *BotHandler) SendIMMessage(c *gin.Context) {
 	writeBotIMSendResponse(c, res, err)
 }
 
-// MCPBotSendIMMessage POST /mcp/workspaces/:id/bot/im/messages
+// MCPBotSendIMMessage POST /mcp/sessions/:id/bot/im/messages
 // Bot and Owner are derived server-side from the authenticated MCP workspace
 // token; source_type is advisory only and can never downgrade server-derived
 // untrusted provenance.
@@ -349,7 +349,7 @@ func (h *BotHandler) MCPBotSendIMMessage(c *gin.Context) {
 	writeBotIMSendResponse(c, res, err)
 }
 
-// MCPBotListIMBindings GET /mcp/workspaces/:id/bot/im/bindings
+// MCPBotListIMBindings GET /mcp/sessions/:id/bot/im/bindings
 // Lists this Bot's chat bindings so the agent can pick a binding_id target.
 func (h *BotHandler) MCPBotListIMBindings(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")

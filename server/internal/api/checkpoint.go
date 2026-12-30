@@ -53,7 +53,7 @@ type RevertRequest struct {
 // /mcp twin relies on MCP token auth upstream (userID is 0, so authz is skipped).
 
 // TimelineForWorkspace returns the checkpoint timeline for the workspace.
-// GET /api|/mcp /workspaces/:id/checkpoints
+// GET /api|/mcp /sessions/:id/checkpoints
 func (h *CheckpointHandler) TimelineForWorkspace(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -68,7 +68,7 @@ func (h *CheckpointHandler) TimelineForWorkspace(c *gin.Context) {
 }
 
 // DiffForWorkspace returns a single checkpoint's diff, validating it belongs to the
-// workspace. GET /api|/mcp /workspaces/:id/checkpoints/:cid/diff
+// workspace. GET /api|/mcp /sessions/:id/checkpoints/:cid/diff
 func (h *CheckpointHandler) DiffForWorkspace(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -83,7 +83,7 @@ func (h *CheckpointHandler) DiffForWorkspace(c *gin.Context) {
 }
 
 // RevertForWorkspace rewinds the workspace to a checkpoint step.
-// POST /api|/mcp /workspaces/:id/checkpoints/revert  body: {"step":N}
+// POST /api|/mcp /sessions/:id/checkpoints/revert  body: {"step":N}
 func (h *CheckpointHandler) RevertForWorkspace(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -98,7 +98,7 @@ func (h *CheckpointHandler) RevertForWorkspace(c *gin.Context) {
 }
 
 // DeleteForWorkspace removes a checkpoint step from the workspace timeline.
-// DELETE /api /workspaces/:id/checkpoints/:step
+// DELETE /api /sessions/:id/checkpoints/:step
 func (h *CheckpointHandler) DeleteForWorkspace(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -122,7 +122,7 @@ func (h *CheckpointHandler) DeleteForWorkspace(c *gin.Context) {
 }
 
 // CreateForWorkspace takes a manual checkpoint of the workspace's worktree(s).
-// POST /mcp/workspaces/:id/checkpoints  body: {"label":"..."}
+// POST /mcp/sessions/:id/checkpoints  body: {"label":"..."}
 func (h *CheckpointHandler) CreateForWorkspace(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)

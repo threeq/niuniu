@@ -554,7 +554,7 @@ export function useBotSessionMemory(
 export function useResetBotSessionMemory(botId: number | string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { workspace_id?: number; targets: BotSessionResetTarget[]; confirm: boolean }) =>
+    mutationFn: (input: { session_id?: number; targets: BotSessionResetTarget[]; confirm: boolean }) =>
       botMemoryApi.resetSession(botId, input),
     onSuccess: () => invalidateBotMemoryQueries(qc, botId),
   });
@@ -575,7 +575,7 @@ export function useBotAgentNativeMemory(
 export function useDeleteBotAgentNativeMemory(botId: number | string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { workspace_id?: number; layer: 'user' | 'project'; id: string; confirm: boolean }) =>
+    mutationFn: (input: { session_id?: number; layer: 'user' | 'project'; id: string; confirm: boolean }) =>
       botMemoryApi.deleteAgentNative(botId, input),
     onSuccess: () => invalidateBotMemoryQueries(qc, botId),
   });
@@ -587,7 +587,7 @@ export function useBotLocalMemory(
 ) {
   return useQuery({
     queryKey: ['bot-memory-local', String(botId ?? ''), workspaceId ?? 'default'],
-    queryFn: () => botMemoryApi.local(botId!, workspaceId !== undefined ? { workspace_id: workspaceId } : undefined),
+    queryFn: () => botMemoryApi.local(botId!, workspaceId !== undefined ? { session_id: workspaceId } : undefined),
     enabled: botId !== undefined && botId !== '',
     retry: 1,
   });
@@ -600,7 +600,7 @@ export function useBotProjectMemoryContext(
 ) {
   return useQuery({
     queryKey: ['bot-memory-project', String(botId ?? ''), projectId ?? 'default', workspaceId ?? 'default'],
-    queryFn: () => botMemoryApi.projectContext(botId!, { project_id: projectId, workspace_id: workspaceId }),
+    queryFn: () => botMemoryApi.projectContext(botId!, { project_id: projectId, session_id: workspaceId }),
     enabled: botId !== undefined && botId !== '',
     retry: 1,
   });

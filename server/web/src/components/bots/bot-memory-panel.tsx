@@ -108,7 +108,7 @@ export function BotMemoryPanel({ botId }: { botId: number | string }) {
   const [expanded, setExpanded] = useState<Record<BotMemoryLayerKey, boolean>>(defaultExpanded);
 
   const overviewParams = useMemo(
-    () => (selectedWorkspaceId !== undefined ? { workspace_id: selectedWorkspaceId } : undefined),
+    () => (selectedWorkspaceId !== undefined ? { session_id: selectedWorkspaceId } : undefined),
     [selectedWorkspaceId],
   );
   const { data: overview, isLoading, isError, refetch, isFetching } = useBotMemoryOverview(
@@ -171,8 +171,8 @@ export function BotMemoryPanel({ botId }: { botId: number | string }) {
   const selectedWorkspaceValue =
     selectedWorkspaceId !== undefined
       ? String(selectedWorkspaceId)
-      : overview.context.workspace_id !== null
-        ? String(overview.context.workspace_id)
+      : overview.context.session_id !== null
+        ? String(overview.context.session_id)
         : '';
 
   return (

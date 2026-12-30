@@ -98,7 +98,7 @@ func (h *ScheduleOverviewHandler) BotOverview(c *gin.Context) {
 	c.JSON(http.StatusOK, overview)
 }
 
-// WorkspaceOverview GET /api/workspaces/:id/schedules/overview
+// WorkspaceOverview GET /api/sessions/:id/schedules/overview
 func (h *ScheduleOverviewHandler) WorkspaceOverview(c *gin.Context) {
 	if h.Svc == nil {
 		InternalError(c, errors.New("schedule overview service unavailable"))

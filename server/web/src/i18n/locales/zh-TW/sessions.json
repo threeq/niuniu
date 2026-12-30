@@ -57,8 +57,6 @@
     "remove": "移除",
     "removeDone": "已移除產物「{{name}}」",
     "removeFailed": "移除產物失敗",
-    "sendToKanban": "傳送到看板",
-    "sentToKanban": "已將「{{name}}」傳送到看板",
     "emptySlide": "第 {{n}} 頁暫無文字",
     "gotoSlide": "跳轉到第 {{n}} 頁",
     "prevSlide": "上一頁",
@@ -85,10 +83,9 @@
   "sidebar": {
     "title": "會話",
     "newWorkspace": "新建會話",
-    "openKanban": "開啟專案看板",
     "archivedList": "歸檔列表",
     "overview": "總覽",
-    "kanbanOverview": "看板總覽",
+    "kanbanOverview": "會話總覽",
     "archived": "已歸檔",
     "searchPlaceholder": "搜尋會話或內容…",
     "filterAll": "全部",
@@ -124,7 +121,7 @@
       "undoStale": "撤銷失敗：會話已不在已完成狀態",
       "error": "操作失敗",
       "runningError": "執行中的會話需要先停止 agent",
-      "partialSuccess": "已完成，但 issue 狀態同步失敗"
+      "partialSuccess": "已標記完成（存在警告）"
     },
     "scope": {
       "mine": "我的",
@@ -143,8 +140,7 @@
       "lastMessageLabel": "最近對話活動",
       "createdAtLabel": "建立時間",
       "durationLabel": "持續時長（最後活躍 − 建立時間）",
-      "epicMarker": "史詩",
-      "subIssueMarker": "子任務"
+      "epicMarker": "史詩"
     },
     "tree": {
       "collapse": "收起子任務",
@@ -171,12 +167,6 @@
       "popover": {
         "mine": "只看我建立的",
         "all": "看組織內全部"
-      }
-    },
-    "empty": {
-      "mine": {
-        "title": "你還沒有建立會話",
-        "cta": "前往會話總覽"
       }
     }
   },
@@ -340,36 +330,8 @@
     "newWorkspace": {
       "title": "新建會話",
       "description": "選擇一個專案，描述要做的事；倉庫、場景和 CLI 會沿用專案預設值。",
-      "mode": {
-        "label": "建立方式",
-        "standard": "關聯 Issue / 倉庫",
-        "fromDirectory": "從本地目錄新建",
-        "standardHint": "關聯已有倉庫與 Issue 建立開發會話。",
-        "fromDirectoryHint": "選一個本地目錄即可建艙：非 git 目錄自動初始化（含 .gitignore 與 Git LFS），已是倉庫則直接繫結。"
-      },
-      "fromDir": {
-        "pathLabel": "本地目錄",
-        "pathHint": "選擇要建艙的本地資料夾。草稿在工作艙迭代，點「交付」才寫回原目錄。",
-        "missingDir": "請先選擇一個本地目錄",
-        "lfsMissing": "未檢測到 git-lfs，大檔案未啟用 LFS 跟蹤（倉庫可能膨脹）。可在系統依賴中安裝 git-lfs 後重試。",
-        "identityMissing": "尚未配置 git 使用者名稱/郵箱，無法自動初始化倉庫。請先在設定中配置 git 身份後重試。"
-      },
-      "repoSource": {
-        "existing": "已有倉庫",
-        "directory": "本地目錄",
-        "directoryHint": "選一個本地目錄加入：非 git 目錄會自動初始化，已註冊目錄直接複用。",
-        "adding": "新增中...",
-        "nameExists": "已存在同名倉庫，請重新命名目錄或改用「已有倉庫」。",
-        "notGitRepo": "該目錄不是有效的 git 倉庫。",
-        "addFailed": "新增倉庫失敗，請重試。"
-      },
       "name": "會話名稱",
       "namePlaceholder": "輸入會話名稱",
-      "linkIssue": "關聯問題",
-      "selectIssue": "選擇問題（可選）",
-      "searchIssue": "搜尋問題...",
-      "noAvailableIssue": "沒有可用的問題",
-      "issueHint": "可選：僅顯示未完成且未關聯會話的問題",
       "project": "專案",
       "selectProject": "選擇專案",
       "noProject": "暫無可用專案",
@@ -380,31 +342,14 @@
       "newProjectNameRequired": "請填寫新專案名稱",
       "newProjectHint": "提交後將自動建立專案並繫結所選倉庫，會話會繼承這些倉庫",
       "createProjectFailed": "建立專案失敗，請稍後重試",
-      "nameAndNewIssue": "會話名稱 / 新問題標題",
-      "nameRequiredForNewIssue": "請填寫名稱（將作為新問題的標題）",
       "inheritTitle": "將繼承專案預設配置",
       "inheritNoRepos": "該專案未繫結倉庫，將建立無倉庫會話",
       "inheritRepos": "倉庫 {{count}} 個：{{names}}",
-      "noRepo": {
-        "label": "無倉庫（辦公 / 純目錄任務）",
-        "hint": "建立一個不含 git worktree 的普通目錄，適合非程式碼類任務。"
-      },
-      "addRepo": "新增倉庫",
-      "selectRepo": "選擇倉庫...",
-      "allReposAdded": "所有倉庫已新增",
-      "selectedRepos": "已選倉庫 ({{count}})",
-      "missingBranch": "請為倉庫「{{name}}」選擇一個分支",
       "partialSuccess": "會話已建立，但部分倉庫未能建立 worktree：\n\n{{lines}}",
       "createFailed": "建立會話失敗",
       "submitting": "建立中...",
       "submit": "建立",
-      "claudeAccount": "Claude 賬號",
-      "claudeAccountDefault": "（預設賬號）",
-      "codexAccount": "Codex 賬號",
-      "codexAccountDefault": "使用主機全域性 ~/.codex/",
-      "unassignedProject": "未分配專案",
       "loadingDefaults": "正在載入預設倉庫...",
-      "loadDefaultsFailed": "獲取預設倉庫失敗，請手動選擇",
       "cliType": {
         "label": "Agent CLI",
         "claude": "Claude Code",
@@ -659,17 +604,6 @@
       "delete": "刪除",
       "save": "儲存",
       "cancel": "取消"
-    },
-    "issue": {
-      "noIssue": "未關聯問題",
-      "loading": "載入中...",
-      "notFound": "未找到問題",
-      "confirmDelete": "確定要刪除這個問題嗎？",
-      "copyIdTitle": "點選複製 ID",
-      "copyTitleTitle": "點選複製標題",
-      "editTitleTitle": "編輯標題",
-      "run": "執行",
-      "runTitle": "將該問題的標題+描述組合成 markdown 寫入對話輸入框"
     },
     "claudeSettings": {
       "trigger": "Claude",
@@ -1131,7 +1065,7 @@
   "autohost": {
     "fallbackCondition": {
       "title": "完成條件兜底（可選）",
-      "hint": "僅在 workspace 繫結的 issue 未設定完成條件時生效。建議優先在 Issue 詳情設定，使條件隨任務而變。",
+      "hint": "僅在本會話未設定目標條件時生效。建議優先在會話「目標」面板設定，使條件隨任務而變。",
       "placeholder": "示例：所有單元測試透過",
       "charCount": "字元數：{{n}} / {{max}}"
     }
@@ -1258,8 +1192,6 @@
       "approved": "已批准"
     },
     "dispatch": "送回重生成",
-    "dispatched": "已路由到 issue：{{title}}",
-    "dispatchPending": "issue 處於阻塞狀態，修改意見仍為待送回",
     "dispatchFailed": "送回失敗",
     "note": {
       "title": "備註",

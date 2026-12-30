@@ -32,16 +32,16 @@ type GitStatusResponse struct {
 
 // GetStatus returns the git status for a repository.
 // @Summary      Get git status
-// @Description  Get the git status for a repository in a workspace
+// @Description  Get the git status for a repository in a session
 // @Tags         Git
 // @Accept       json
 // @Produce      json
-// @Param        id        path      string  true  "Workspace ID"
+// @Param        id        path      string  true  "Session ID"
 // @Param        repo_id   path      string  true  "Repository ID"
 // @Success      200  {object}  GitStatusResponse
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/repositories/{repo_id}/git/status [get]
+// @Router       /sessions/{id}/repositories/{repo_id}/git/status [get]
 func (h *GitOpsHandler) GetStatus(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -97,12 +97,12 @@ func (h *GitOpsHandler) GetStatus(c *gin.Context) {
 
 // GetRepoStatus returns the git status for a repository.
 // @Summary      Get repository git status
-// @Description  Get the git status for a repository. Uses workspace worktree if workspace_id is provided, otherwise uses the repository's original path.
+// @Description  Get the git status for a repository. Uses session worktree if session_id is provided, otherwise uses the repository's original path.
 // @Tags         Git
 // @Accept       json
 // @Produce      json
 // @Param        id           path  int  true  "Repository ID"
-// @Param        workspace_id query int  false "Workspace ID (optional, for worktree path)"
+// @Param        session_id query int  false "Session ID (optional, for worktree path)"
 // @Success      200  {object}  GitStatusResponse
 // @Failure      400  {object}  Error
 // @Failure      404  {object}  Error
@@ -171,17 +171,17 @@ func (h *GitOpsHandler) GetRepoStatus(c *gin.Context) {
 
 // GetLog returns the commit history for a repository.
 // @Summary      Get commit history
-// @Description  Get the commit history for a repository in a workspace
+// @Description  Get the commit history for a repository in a session
 // @Tags         Git
 // @Accept       json
 // @Produce      json
-// @Param        id        path      string  true  "Workspace ID"
+// @Param        id        path      string  true  "Session ID"
 // @Param        repo_id   path      string  true  "Repository ID"
 // @Param        limit     query     int     false "Limit number of commits (default: 10)"
 // @Success      200  {object}  interface{}
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/repositories/{repo_id}/git/log [get]
+// @Router       /sessions/{id}/repositories/{repo_id}/git/log [get]
 func (h *GitOpsHandler) GetLog(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -222,14 +222,14 @@ type CommitRequest struct {
 // @Tags         Git
 // @Accept       json
 // @Produce      json
-// @Param        id        path      string          true  "Workspace ID"
+// @Param        id        path      string          true  "Session ID"
 // @Param        repo_id   path      string          true  "Repository ID"
 // @Param        request   body      CommitRequest   true  "Commit details"
 // @Success      204
 // @Failure      400  {object}  Error
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/repositories/{repo_id}/git/commit [post]
+// @Router       /sessions/{id}/repositories/{repo_id}/git/commit [post]
 func (h *GitOpsHandler) Commit(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -262,12 +262,12 @@ func (h *GitOpsHandler) Commit(c *gin.Context) {
 // @Tags         Git
 // @Accept       json
 // @Produce      json
-// @Param        id        path      string  true  "Workspace ID"
+// @Param        id        path      string  true  "Session ID"
 // @Param        repo_id   path      string  true  "Repository ID"
 // @Success      204
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/repositories/{repo_id}/git/pull [post]
+// @Router       /sessions/{id}/repositories/{repo_id}/git/pull [post]
 func (h *GitOpsHandler) Pull(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -294,12 +294,12 @@ func (h *GitOpsHandler) Pull(c *gin.Context) {
 // @Tags         Git
 // @Accept       json
 // @Produce      json
-// @Param        id        path      string  true  "Workspace ID"
+// @Param        id        path      string  true  "Session ID"
 // @Param        repo_id   path      string  true  "Repository ID"
 // @Success      204
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/repositories/{repo_id}/git/push [post]
+// @Router       /sessions/{id}/repositories/{repo_id}/git/push [post]
 func (h *GitOpsHandler) Push(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -326,12 +326,12 @@ func (h *GitOpsHandler) Push(c *gin.Context) {
 // @Tags         Git
 // @Accept       json
 // @Produce      json
-// @Param        id        path      string  true  "Workspace ID"
+// @Param        id        path      string  true  "Session ID"
 // @Param        repo_id   path      string  true  "Repository ID"
 // @Success      204
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/repositories/{repo_id}/git/fetch [post]
+// @Router       /sessions/{id}/repositories/{repo_id}/git/fetch [post]
 func (h *GitOpsHandler) Fetch(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -363,13 +363,13 @@ type BranchesResponse struct {
 // @Tags         Git
 // @Accept       json
 // @Produce      json
-// @Param        id        path      string  true  "Workspace ID"
+// @Param        id        path      string  true  "Session ID"
 // @Param        repo_id   path      string  true  "Repository ID"
 // @Param        path      query     string  true  "File path"
 // @Success      200  {object}  FileContentResponse
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/repositories/{repo_id}/files [get]
+// @Router       /sessions/{id}/repositories/{repo_id}/files [get]
 func (h *GitOpsHandler) GetFileContent(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -413,13 +413,13 @@ type FileContentResponse struct {
 // @Tags         Git
 // @Accept       json
 // @Produce      json
-// @Param        id        path      string  true  "Workspace ID"
+// @Param        id        path      string  true  "Session ID"
 // @Param        repo_id   path      string  true  "Repository ID"
 // @Param        path      path      string  true  "File path (supports nested paths)"
 // @Success      200  {object}  git.FileDiff
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/repositories/{repo_id}/diff/{path} [get]
+// @Router       /sessions/{id}/repositories/{repo_id}/diff/{path} [get]
 func (h *GitOpsHandler) GetFileDiff(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -449,12 +449,12 @@ func (h *GitOpsHandler) GetFileDiff(c *gin.Context) {
 // @Tags         Git
 // @Accept       json
 // @Produce      json
-// @Param        id        path      string  true  "Workspace ID"
+// @Param        id        path      string  true  "Session ID"
 // @Param        repo_id   path      string  true  "Repository ID"
 // @Success      200  {object}  BranchesResponse
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/repositories/{repo_id}/git/branches [get]
+// @Router       /sessions/{id}/repositories/{repo_id}/git/branches [get]
 func (h *GitOpsHandler) GetBranches(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {

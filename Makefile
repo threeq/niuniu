@@ -387,7 +387,7 @@ sqlc-lint:
 # API documentation generation
 docs:
 	@echo "Generating API documentation..."
-	@cd server && D:/go/bin/swag init --output ../docs --parseDependency --parseInternal --parseDepth 1
+	@cd server && go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g cmd/niuniu/main.go --output ../docs --parseDependency --parseInternal --parseDepth 1
 
 # Sync docs/scenes/builtin/*.yaml → server/internal/service/builtin_scenes/.
 # The server binary embeds the latter via //go:embed; the source-of-truth

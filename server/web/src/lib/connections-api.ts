@@ -27,7 +27,7 @@ export const connectionsApi = {
       .then(r => r.data),
 
   start: (body: {
-    workspace_id?: number;
+    session_id?: number;
     project_id?: number;
     service: string;
     name?: string;
@@ -37,7 +37,7 @@ export const connectionsApi = {
     api.post<{ data: ConnectionStartResult }>('/me/connections/start', body).then(r => r.data),
 
   state: (q: {
-    workspace_id?: number;
+    session_id?: number;
     project_id?: number;
     provider: string;
     alias: string;
@@ -45,7 +45,7 @@ export const connectionsApi = {
     api
       .get<{ data: ConnectionState }>('/me/connections/state', {
         params: {
-          workspace_id: q.workspace_id,
+          session_id: q.session_id,
           project_id: q.project_id,
           provider: q.provider,
           alias: q.alias,
@@ -54,7 +54,7 @@ export const connectionsApi = {
       .then(r => r.data),
 
   approve: (body: {
-    workspace_id?: number;
+    session_id?: number;
     project_id?: number;
     provider: string;
     alias: string;

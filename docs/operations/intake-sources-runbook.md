@@ -1,5 +1,11 @@
 # Intake Sources（CI / 邮件 / Webhook）：接入与运维 Runbook
 
+> **SUPERSEDED（已下线）** — 本文描述的 Intake Sources（CI / 邮件 / Webhook）接入与运维 已在 Session 统一模型（Phase 1–5）中整体删除：
+> Issue / 看板 / 列 / Intake / 外部 Issue 同步 / Completion Profiles 域及对应表、API、MCP 工具均不再存在。
+> 本文仅作历史归档，**不可作为当前操作依据**；当前模型见
+> [`docs/architecture/session-model-unification.md`](../architecture/session-model-unification.md)。
+
+
 > 适用版本：Epic #823 合入后的 `niuniu` 服务端（个人版 / 团队版共用同一套代码）
 > 设计文档：[`docs/superpowers/specs/2026-11-06-intake-ci-email-webhook-design.md`](../superpowers/specs/2026-11-06-intake-ci-email-webhook-design.md)
 > 状态：2026-11-07 编写，对应设计 §13 与 issue #1026 验收项。

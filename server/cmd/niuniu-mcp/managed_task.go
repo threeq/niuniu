@@ -11,8 +11,8 @@ import (
 // conversational office assistant uses to stand up a recurring "managed task"
 // from a natural-language request. The agent itself translates the user's
 // wording into a cron expression and the per-run instruction, so the user never
-// fills in a technical field. The server provisions the backing issue + no-repo
-// workspace + bound cron schedule in one shot (POST /mcp/managed-tasks).
+// fills in a technical field. The server provisions a backing no-repo Session
+// + bound cron schedule in one shot (POST /mcp/managed-tasks).
 func registerManagedTaskTool(s *server.MCPServer, api *apiClient) {
 	s.AddTool(
 		mcp.NewTool("create_managed_task",
@@ -20,7 +20,7 @@ func registerManagedTaskTool(s *server.MCPServer, api *apiClient) {
 				"Use this whenever the user wants something done automatically on a schedule (每天/每周/每月/到点 自动做某事), "+
 				"e.g. 「每周一早上9点整理下载文件夹」「每月1号生成上月开支表」. You translate the timing into a standard "+
 				"5-field cron expression yourself — never ask the user for cron/technical fields. The server provisions a "+
-				"dedicated managed workspace + binds the cron schedule; at each tick the task runs to completion on its own "+
+				"dedicated session + binds the cron schedule; at each tick the task runs to completion on its own "+
 				"and fires an in-app + OS notification. Returns the created schedule_id / session_id. "+
 				"The task is then visible (and pausable/deletable) on the 定时任务 (/schedules) page."),
 			mcp.WithString("description", mcp.Description(

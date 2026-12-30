@@ -3,13 +3,13 @@
 //
 // Routes (wired in server/internal/server/router.go):
 //
-//	GET    /api/workspaces/:id/scene-layers              List layers
-//	POST   /api/workspaces/:id/scene-layers              Attach scene
-//	PATCH  /api/workspaces/:id/scene-layers/:layerID     Move layer position
-//	DELETE /api/workspaces/:id/scene-layers/:layerID     Detach layer
-//	GET    /api/workspaces/:id/scene-projection          Current projection
-//	POST   /api/workspaces/:id/scene-projection/recompute  Force recompute
-//	GET    /api/workspaces/:id/scene-recommendations     Ranked scenes
+//	GET    /api/sessions/:id/scene-layers              List layers
+//	POST   /api/sessions/:id/scene-layers              Attach scene
+//	PATCH  /api/sessions/:id/scene-layers/:layerID     Move layer position
+//	DELETE /api/sessions/:id/scene-layers/:layerID     Detach layer
+//	GET    /api/sessions/:id/scene-projection          Current projection
+//	POST   /api/sessions/:id/scene-projection/recompute  Force recompute
+//	GET    /api/sessions/:id/scene-recommendations     Ranked scenes
 package api
 
 import (

@@ -61,10 +61,10 @@ chroot / 容器 / 命名空间级文件系统 jail。
    启动桌面应用的同一 OS 用户身份运行；文件系统权限 = 该用户的权限。agent 进程
    理论上可 `cd` 到该用户可达的任意路径——工作空间目录只是**起始 cwd**，不是 jail。
 2. **软边界（工作空间约定）**：每工作空间一个 owner 维度目录
-   （`OwnerRef.WorkspacePath` → `~/.niuniu/users/<id>/workspaces/<wsID>/`），agent 起始
+   （`OwnerRef.WorkspacePath` → `~/.niuniu/users/<id>/workspaces/<sessionID>/`），agent 起始
    cwd 指向它。办公（无仓库）场景的 `office-doc` 提示显式要求"一律落到当前工作空间
    目录…不要写到工作空间之外"。这是**提示约定**，非强制。
-3. **可选的 CLI 沙箱（仅 Codex）**：`workspaces.codex_sandbox_mode ∈
+3. **可选的 CLI 沙箱（仅 Codex）**：`sessions.codex_sandbox_mode ∈
    {read-only, workspace-write, danger-full-access}` + `codex_approval_policy`。
    `workspace-write` 让 Codex CLI 把写入限制在工作目录树内；`danger-full-access`
    则下发 `--dangerously-bypass-approvals-and-sandbox` 关掉这层。Claude CLI 侧无对应
@@ -88,13 +88,13 @@ MVP 仅覆盖 **LAN / VPN 直连**（桌面端能直接 HTTP/WS 到远端 server
 ### 组件与数据流
 
 - **反向通道（desktop `internal/localrunner/client.go`）**：对
-  `/ws/workspaces/:id/local-runner/runner` 维护一条长连，断线指数退避重连
+  `/ws/sessions/:id/local-runner/runner` 维护一条长连，断线指数退避重连
   （1s→30s），15s 心跳。帧类型：`log`（stdout/stderr/system 行）、`exit`（退出码）、
   `response`（按 id 路由的请求结果）、`pong`。
 - **服务端在场登记 + 日志枢纽（server `service/local_runner.go`）**：`online` map
   记录当前在线的 runner；状态机 `unbound → connecting → active → error`
   （曾在线后掉线为 error）。日志走 500 行环形缓冲 + 一对多 fan-out 给 SPA 的
-  执行日志面板（`/ws/workspaces/:id/local-runner/logs`）。在场/在线是**纯内存**，
+  执行日志面板（`/ws/sessions/:id/local-runner/logs`）。在场/在线是**纯内存**，
   从不落库。
 - **安全网关（desktop `internal/localrunner/gateway.go`）**：**默认拒绝**。命令授权
   = 精确白名单命中，或（仅当命令是无 shell 操作符的简单程序名时）程序名白名单
@@ -109,7 +109,7 @@ MVP 仅覆盖 **LAN / VPN 直连**（桌面端能直接 HTTP/WS 到远端 server
   `git checkout <当前分支>` + `git apply --3way` 远端未提交 diff，**保留**未跟踪/
   被忽略的构建产物（node_modules、target…）。best-effort：非 git 仓库或 diff 不
   干净只记日志、不阻断执行（安全边界是网关，不是 sync）。远端 diff 由
-  `GET /api/workspaces/:id/diff` 提供（`remotestate.go` 复用同一鉴权）。
+  `GET /api/sessions/:id/diff` 提供（`remotestate.go` 复用同一鉴权）。
 - **种子仓库 clone（`seeder.go`，#478）**：runner 启动时若绑定目录**为空**，从
   workspace 已登记仓库的 git remote（diff 载荷新增的 `clone_url` 字段 = 仓库
   `git_remote`）用**本机 git 凭证**（credential helper / SSH key，不耗 niuniu token）

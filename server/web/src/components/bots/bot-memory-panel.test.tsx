@@ -183,7 +183,7 @@ function makeOverview(): BotMemoryOverview {
       { key: 'other', available: true, read_only: true, controllable: false, counts: { ...zero, active: 2, total: 2 }, storage_paths: ['~/.claude/projects/x/memory'] },
     ],
     context: {
-      workspace_id: 100,
+      session_id: 100,
       workspace_name: '主对话',
       workspace_path: '~/.niuniu/users/1/sessions/100',
       is_main: true,
@@ -202,7 +202,6 @@ function makeOverview(): BotMemoryOverview {
     runs: [
       {
         id: 11,
-        task_id: 21,
         task_title: '任务一',
         task_status: 'running',
         project_id: 3,
@@ -215,20 +214,20 @@ function makeOverview(): BotMemoryOverview {
         error: '',
         created_at: '2026-12-26T00:00:00Z',
         updated_at: '2026-12-26T00:00:00Z',
-        workspace_id: 200,
+        session_id: 200,
         counts: { ...zero, active: 1, total: 1 },
       },
     ],
     workspaces: [
       { id: 100, name: '主对话', is_main: true },
-      { id: 200, name: '任务工作区', is_main: false, task_title: '任务一', task_id: 21 },
+      { id: 200, name: '任务工作区', is_main: false, task_title: '任务一', session_id: 21 },
     ],
   };
 }
 
 function makeSession(): BotSessionMemory {
   return {
-    workspace_id: 100,
+    session_id: 100,
     workspace_name: '主对话',
     workspace_path: '~/.niuniu/users/1/sessions/100',
     is_main: true,
@@ -311,7 +310,7 @@ function makeAgent(): BotAgentNativeMemory {
 
 function makeLocal(): BotLocalMemory {
   return {
-    workspace_id: 100,
+    session_id: 100,
     workspace_name: '主对话',
     is_main: true,
     available: true,
@@ -351,7 +350,7 @@ function makeProjectContext(): BotProjectMemoryContext {
     project_id: 3,
     project_name: '项目 A',
     available: true,
-    workspace_id: 100,
+    session_id: 100,
     workspace_name: '主对话',
     is_main: true,
     storage_path: '~/.niuniu/users/1/sessions/100/.learnings.generated.md',
@@ -372,7 +371,7 @@ function makeProjectMemory(overrides: Partial<Memory>): Memory {
     owner_type: 'user',
     owner_id: 0,
     project_id: 3,
-    workspace_id: null,
+    session_id: null,
     mem_type: 'decision',
     title: '历史决策',
     content: '内容',
@@ -441,7 +440,7 @@ describe('BotMemoryPanel layered memory center', () => {
       diff: '+ v1 status=expired', before_snapshot: [], after_snapshot: [],
     });
     state.resetSession.mockReset().mockResolvedValue({
-      workspace_id: 100, targets: ['state', 'impression', 'history', 'todos'], cleared: ['session-state.json'], audit_event_id: 99,
+      session_id: 100, targets: ['state', 'impression', 'history', 'todos'], cleared: ['session-state.json'], audit_event_id: 99,
     });
     state.deleteAgent.mockReset().mockResolvedValue({ deleted: true, layer: 'user', id: 'pref', audit_event_id: 88 });
     state.projectList.mockReset();
@@ -618,7 +617,7 @@ describe('BotMemoryPanel layered memory center', () => {
     fireEvent.click(within(layer).getByRole('button', { name: '查看该 workspace 会话记忆' }));
     await waitFor(() => expect(state.sessionParams).toContain(200));
     await waitFor(() =>
-      expect(state.overviewParams.some((p) => (p as { workspace_id?: number } | undefined)?.workspace_id === 200)).toBe(true),
+      expect(state.overviewParams.some((p) => (p as { session_id?: number } | undefined)?.session_id === 200)).toBe(true),
     );
   });
 
@@ -637,7 +636,7 @@ describe('BotMemoryPanel layered memory center', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认清理' }));
     await waitFor(() =>
       expect(state.resetSession).toHaveBeenCalledWith({
-        workspace_id: undefined,
+        session_id: undefined,
         targets: ['state', 'impression', 'history', 'todos'],
         confirm: true,
       }),
@@ -664,7 +663,7 @@ describe('BotMemoryPanel layered memory center', () => {
     fireEvent.click(screen.getAllByRole('button', { name: '删除该记忆' }).at(-1)!);
     await waitFor(() =>
       expect(state.deleteAgent).toHaveBeenCalledWith({
-        workspace_id: undefined,
+        session_id: undefined,
         layer: 'user',
         id: 'pref',
         confirm: true,

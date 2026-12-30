@@ -38,12 +38,9 @@ required_credentials: []
 disable_tool_groups: [harness]
 
 # 开启隐私敏感的浏览器历史工具组（read_browser_history，路子 A：本地直接读历史库）。
-# 该组默认关闭，仅此场景显式启用 —— 未挂本场景的工作空间不会出现该工具。
+# 该组默认关闭，仅此场景显式启用 —— 未挂本场景的会话不会出现该工具。
 enable_tool_groups: [browser-history]
 
 match:
   base_weight: 0
   rules:
-    - signal: kanban.label_term_frequency
-      args: { terms: ["资讯", "雷达", "radar", "digest", "订阅", "情报", "news", "推送", "盯"] }
-      weight: 18

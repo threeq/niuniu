@@ -59,20 +59,14 @@
     "confirmSuffix": " 吗？",
     "openQuote": "「",
     "closeQuote": "」",
-    "warning": "此操作不可撤销。项目下的所有看板列、问题、执行计划及关联数据都将被永久删除。",
+    "warning": "此操作不可撤销。项目下的所有会话、项目数据及关联记录都将被永久删除。",
     "hint": "如果只是暂时不需要，建议使用「隐藏项目」功能。",
     "cancel": "取消",
     "deleteForever": "永久删除",
     "deleting": "删除中..."
   },
   "tabs": {
-    "detail": {
-      "defaultTemplate": {
-        "label": "默认工作流",
-        "clear": "（无 / 跟随项目默认）",
-        "hint": "为此问题指定启动 Run 时使用的默认工作流"
-      }
-    },
+    "detail": {},
     "learnings": {
       "title": "Learnings",
       "add": "添加",
@@ -156,10 +150,10 @@
       "projectName": "项目名称",
       "projectDescription": "项目描述",
       "defaultAgent": "默认 Agent",
-      "defaultAgentHint": "在本项目下新建工作区时预选；issue 自动创建工作区时直接采用。",
+      "defaultAgentHint": "在本项目下新建会话时预选；自动化创建的会话直接采用。",
       "defaultProvider": "默认 Provider",
       "defaultProviderNone": "不绑定（会话自行选择）",
-      "defaultProviderHint": "在本项目下通过 issue 创建工作区时自动继承该绑定（Provider 或分组），后续可修改。选「分组」则自动使用该组内当前可用的最优 Provider。",
+      "defaultProviderHint": "在本项目下新建会话时自动继承该绑定（Provider 或分组），后续可修改。选「分组」则自动使用该组内当前可用的最优 Provider。",
       "defaultProviderGroups": "分组（自动选用组内可用最优）",
       "defaultProviderGroupLabel": "分组：{{group}}",
       "defaultProviderSingles": "单个 Provider",
@@ -170,7 +164,7 @@
       "saving": "保存中...",
       "saveFailed": "保存失败",
       "linkedRepos": "关联仓库",
-      "linkedReposHint": "创建问题时这些仓库会被默认选中。仅可关联与项目同 owner 的仓库。每次更改即时生效。",
+      "linkedReposHint": "创建会话时这些仓库会被默认选中。仅可关联与项目同 owner 的仓库。每次更改即时生效。",
       "noLinkedRepos": "暂无关联仓库",
       "addRepoFailed": "添加仓库失败: {{message}}",
       "addRepo": "添加",
@@ -179,7 +173,7 @@
       "dangerZone": "危险操作",
       "hideProjectDesc": "隐藏后项目从侧栏消失，可通过侧栏右上角\"显示已隐藏\"切换查看并恢复",
       "showProjectDesc": "项目当前已隐藏，从侧栏不可见",
-      "deleteProjectDesc": "删除后项目及其所有问题、栏目永久消失，无法恢复",
+      "deleteProjectDesc": "删除后项目及其所有会话永久消失，无法恢复",
       "sections": {
         "basic": "基本信息",
         "repos": "仓库",
@@ -242,7 +236,7 @@
       },
       "floor": {
         "title": "底线（完成前必须通过的命令）",
-        "description": "一条 shell 命令，在 issue 移入「完成」前必须成功（退出码 0）。留空表示不设底线，完成不做校验。这是 AI 自动托管链路里唯一非 LLM 的客观校验。",
+        "description": "一条 shell 命令，在会话被标记完成前必须成功（退出码 0）。留空表示不设底线，完成不做校验。这是 AI 自动托管链路里唯一非 LLM 的客观校验。",
         "command": "命令",
         "commandPlaceholder": "例如：make test",
         "commandHint": "在每个 repo 工作树中执行。失败会阻止完成；自动托管会让 AI 先自行修复。",
@@ -278,7 +272,7 @@
         "defaultSet": "已设为默认模板",
         "defaultFailed": "设置默认模板失败：{{message}}",
         "manageTitle": "项目模板管理",
-        "manageHint": "管理可复用的项目模板（看板列 + 场景）。内置模板随系统提供、不可删除，可复制后自定义。",
+        "manageHint": "管理可复用的项目模板（场景）。内置模板随系统提供、不可删除，可复制后自定义。",
         "add": "新建模板",
         "view": "详情",
         "edit": "编辑",
@@ -294,14 +288,7 @@
         "editor": {
           "titleCreate": "新建项目模板",
           "titleEdit": "编辑项目模板",
-          "description": "配置模板名称与看板列。场景不在此编辑——通过项目页「另存为模板」可一并保存场景。",
-          "columns": "看板列",
-          "addColumn": "添加列",
-          "columnNamePlaceholder": "列名称",
-          "moveUp": "上移",
-          "moveDown": "下移",
-          "removeColumn": "删除此列",
-          "scenesNote": "提示：场景通过项目页「另存为模板」一并保存；编辑模板时原有场景会保留。",
+          "description": "配置模板名称。场景不在此编辑——通过项目页「另存为模板」可一并保存场景。",
           "saved": "模板已保存",
           "saveFailed": "保存模板失败：{{message}}",
           "loadFailed": "加载模板失败：{{message}}",
@@ -340,24 +327,6 @@
           "builtin": "内置",
           "user": "自建",
           "registry": "市场"
-        }
-      },
-      "specs": {
-        "title": "Gate 规范",
-        "description": "为每个看板列配置出口 gate 规范。规范按顺序执行，所有 error 级规范通过后 issue 才可推进。",
-        "columnLabel": "{{name}}",
-        "noSpecs": "未配置规范",
-        "addSpec": "添加规范",
-        "applicability": {
-          "ifRouted": "路由时",
-          "always": "底线"
-        },
-        "specPicker": {
-          "title": "管理 {{column}} 的 Gate 规范",
-          "search": "搜索规范...",
-          "noMatch": "无匹配规范",
-          "save": "保存",
-          "cancel": "取消"
         }
       }
     }
@@ -413,7 +382,6 @@
     "removeChatConfirm": "移除聊天「{{name}}」？",
     "removeChat": "移除聊天",
     "bindProject": "意图路由",
-    "bindWorkspace": "钉死任务",
     "pendingTitle": "有 {{count}} 个聊天待配对",
     "approve": "批准",
     "approveOk": "聊天已批准。",
@@ -440,25 +408,11 @@
     "copyFailed": "复制失败。",
     "bindModeTitle": "路由方式",
     "bindProjectHint": "按消息意图自动续用或新建任务。",
-    "bindWorkspaceHint": "钉死到某个任务：此聊天的每条消息都直接发给它。",
-    "bindNoIssues": "本项目暂无任务可钉。",
     "agentModeTitle": "员工模式",
     "agentModeCommand": "听命令",
     "agentModeCommandHint": "只在被 @ 提到、私聊或使用命令时才行动。",
     "agentModeObserve": "旁听模式",
     "agentModeObserveHint": "记录群里的讨论并定期分析，必要时提醒；发现的任务会进入任务建议，需你确认后才开始。",
-    "intakeModeTitle": "应答方式",
-    "intakeMode": {
-      "inherit": "继承项目",
-      "off": "关闭",
-      "observe": "观察",
-      "auto": "自动化",
-      "inheritEffective": "继承项目（{{mode}}）",
-      "respond": "仅响应"
-    },
-    "intakeModeOverridden": "已覆盖项目默认",
-    "intakeModeObserveHint": "消息会被记录为任务建议，不会自动行动。",
-    "intakePendingLink": "查看任务建议 {{count}}",
     "wechat": {
       "scanHint": "请使用微信「扫一扫」扫描下方二维码以连接机器人。",
       "starting": "正在获取二维码…",
@@ -502,9 +456,7 @@
       "webhookUrlHint": "将此 URL 填入平台的回调 / 服务器 URL 配置，并完成 URL 验证。",
       "channelIdLabel": "渠道 ID（channel_id）",
       "channelIdHint": "回到对话把这个数字告诉助手，即可继续连通性测试。"
-    },
-    "intakeModeProjectHint": "接活模式：默认继承项目设置（项目设置 → 任务来源），可在此为单个会话覆盖。",
-    "intakeModeAutoHint": "群里未命中规则的消息、后台分析结果会进入任务建议；命中的在每日上限内直接执行。"
+    }
   },
   "credentialOnboarding": {
     "pageTitle": "凭据录入",
@@ -519,21 +471,6 @@
     "hideSecret": "隐藏"
   },
   "settings": {
-    "labels": {
-      "title": "标签管理",
-      "create": "新建标签",
-      "empty": "暂无标签",
-      "confirmDelete": "该标签将从 {{count}} 个问题上移除，确认删除？",
-      "placeholder": {
-        "name": "标签名",
-        "description": "描述（可选）"
-      },
-      "col": {
-        "label": "标签",
-        "description": "描述",
-        "usage": "使用次数"
-      }
-    },
     "color": {
       "label": "项目颜色",
       "clear": "不设颜色",

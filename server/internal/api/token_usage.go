@@ -45,7 +45,7 @@ func parseUsageRange(c *gin.Context) (from, to time.Time, err error) {
 	return from, to, nil
 }
 
-// WorkspaceUsage handles GET /api/workspaces/:id/token-usage.
+// WorkspaceUsage handles GET /api/sessions/:id/token-usage.
 func (h *TokenUsageHandler) WorkspaceUsage(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)

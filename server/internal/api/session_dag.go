@@ -66,7 +66,7 @@ func (h *BotHandler) updateTaskDependencies(ctx *gin.Context, owner service.Owne
 	})
 }
 
-// UpdateTaskDependencies POST /api/bots/:id/tasks/:taskId/dependencies
+// UpdateTaskDependencies POST /api/bots/:id/sessions/:sessionId/dependencies
 func (h *BotHandler) UpdateTaskDependencies(c *gin.Context) {
 	owner, _, ok := h.resolveOwner(c, true)
 	if !ok {
@@ -83,7 +83,7 @@ func (h *BotHandler) UpdateTaskDependencies(c *gin.Context) {
 	h.updateTaskDependencies(c, owner, botID, taskID)
 }
 
-// MCPBotUpdateTaskDependencies POST /mcp/workspaces/:id/bot/tasks/:taskId/dependencies
+// MCPBotUpdateTaskDependencies POST /mcp/sessions/:id/bot/tasks/:taskId/dependencies
 func (h *BotHandler) MCPBotUpdateTaskDependencies(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -122,7 +122,7 @@ func (h *BotHandler) retryTask(ctx *gin.Context, owner service.OwnerRef, botID, 
 	ctx.JSON(http.StatusOK, resp)
 }
 
-// RetryTask POST /api/bots/:id/tasks/:taskId/retry
+// RetryTask POST /api/bots/:id/sessions/:sessionId/retry
 func (h *BotHandler) RetryTask(c *gin.Context) {
 	owner, _, ok := h.resolveOwner(c, true)
 	if !ok {
@@ -139,7 +139,7 @@ func (h *BotHandler) RetryTask(c *gin.Context) {
 	h.retryTask(c, owner, botID, taskID)
 }
 
-// MCPBotRetryTask POST /mcp/workspaces/:id/bot/tasks/:taskId/retry
+// MCPBotRetryTask POST /mcp/sessions/:id/bot/tasks/:taskId/retry
 func (h *BotHandler) MCPBotRetryTask(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -173,7 +173,7 @@ func (h *BotHandler) cancelTaskSubtree(ctx *gin.Context, owner service.OwnerRef,
 	ctx.JSON(http.StatusOK, res)
 }
 
-// CancelTaskSubtree POST /api/bots/:id/tasks/:taskId/cancel-subtree
+// CancelTaskSubtree POST /api/bots/:id/sessions/:sessionId/cancel-subtree
 func (h *BotHandler) CancelTaskSubtree(c *gin.Context) {
 	owner, _, ok := h.resolveOwner(c, true)
 	if !ok {
@@ -190,7 +190,7 @@ func (h *BotHandler) CancelTaskSubtree(c *gin.Context) {
 	h.cancelTaskSubtree(c, owner, botID, taskID)
 }
 
-// MCPBotCancelTaskSubtree POST /mcp/workspaces/:id/bot/tasks/:taskId/cancel-subtree
+// MCPBotCancelTaskSubtree POST /mcp/sessions/:id/bot/tasks/:taskId/cancel-subtree
 func (h *BotHandler) MCPBotCancelTaskSubtree(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -254,7 +254,7 @@ func (h *BotHandler) GetTaskPlan(c *gin.Context) {
 	h.taskPlanStatus(c, owner, botID, focus)
 }
 
-// MCPBotTaskPlanStatus GET /mcp/workspaces/:id/bot/task-plan?session_id=
+// MCPBotTaskPlanStatus GET /mcp/sessions/:id/bot/task-plan?session_id=
 func (h *BotHandler) MCPBotTaskPlanStatus(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {

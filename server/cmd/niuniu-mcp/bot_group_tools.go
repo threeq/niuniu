@@ -1,6 +1,6 @@
 // bot_group_tools.go registers the Bot<->Bot discussion group MCP tools
 // (task #53). Bot and Owner identity are derived server-side from the
-// authenticated workspace token; group management stays on the owner REST/UI.
+// authenticated session token; group management stays on the owner REST/UI.
 package main
 
 import (

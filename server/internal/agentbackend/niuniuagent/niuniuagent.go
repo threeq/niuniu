@@ -229,7 +229,7 @@ func (b *Backend) createSession(ctx context.Context) error {
 }
 
 // SessionID exposes the ACP session id so the host can persist it for display
-// and GET /api/workspaces/:id/session.
+// and GET /api/sessions/:id/session.
 //
 // Resume note: niuniu-agent advertises agentCapabilities.loadSession=false and
 // has no session/load or session/resume RPC. Cross-process continuity is built

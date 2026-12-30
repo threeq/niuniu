@@ -1,6 +1,6 @@
 slug: office-doc
 display_name: 办公文档
-description: 文档/表格/演示/PDF 一站式生成 — 投射 docx/xlsx/pptx/pdf 技能，一句话需求直出 Office 文件，适合无仓库的办公工作空间
+description: 文档/表格/演示/PDF 一站式生成 — 投射 docx/xlsx/pptx/pdf 技能，一句话需求直出 Office 文件，适合无仓库的办公会话
 tags: [office, documents, docx, xlsx, pptx, pdf]
 
 mcp: []
@@ -14,16 +14,16 @@ assets:
   quick_actions:
     - slug: gen-docx
       label: 生成 Word 文档
-      prompt: "用 docx 技能生成一份 Word 文档(.docx)：1) 先用一句话确认文档类型(报告/合同/通知/简历等)、读者与篇幅；2) 列出小节大纲并确认结构；3) 生成带标题层级、目录(如需)、表格与页码的 .docx，落到当前工作空间目录；4) 生成后用 read_document（meta_only 看结构、再抽查正文）自检文件能正常打开、结构与要求一致。"
+      prompt: "用 docx 技能生成一份 Word 文档(.docx)：1) 先用一句话确认文档类型(报告/合同/通知/简历等)、读者与篇幅；2) 列出小节大纲并确认结构；3) 生成带标题层级、目录(如需)、表格与页码的 .docx，落到当前会话目录；4) 生成后用 read_document（meta_only 看结构、再抽查正文）自检文件能正常打开、结构与要求一致。"
     - slug: gen-xlsx
       label: 生成 Excel 表格
-      prompt: "用 xlsx 技能生成一份 Excel 表格(.xlsx)：1) 明确表格用途与字段；2) 写入数据并设置表头、数字格式、必要的公式与条件格式；3) 如有汇总需求，加分类汇总或数据透视；4) 落到当前工作空间目录，并用 read_document 抽查关键单元格/公式结果正确。"
+      prompt: "用 xlsx 技能生成一份 Excel 表格(.xlsx)：1) 明确表格用途与字段；2) 写入数据并设置表头、数字格式、必要的公式与条件格式；3) 如有汇总需求，加分类汇总或数据透视；4) 落到当前会话目录，并用 read_document 抽查关键单元格/公式结果正确。"
     - slug: gen-pptx
       label: 生成 PPT 演示
-      prompt: "用 pptx 技能生成一份演示文稿(.pptx)：1) 先确认主题、受众与页数预期；2) 给出每页标题+要点的提纲并确认；3) 生成结构清晰、每页一个核心观点、含必要图表/讲者备注的 .pptx，落到当前工作空间目录；4) 用 read_document（meta_only）核对页数，再用 read_document 抽查文字无错漏。"
+      prompt: "用 pptx 技能生成一份演示文稿(.pptx)：1) 先确认主题、受众与页数预期；2) 给出每页标题+要点的提纲并确认；3) 生成结构清晰、每页一个核心观点、含必要图表/讲者备注的 .pptx，落到当前会话目录；4) 用 read_document（meta_only）核对页数，再用 read_document 抽查文字无错漏。"
     - slug: extract-doc
       label: 提取并重排文档
-      prompt: "读取当前工作空间内的 PDF / Word / Excel / PPT 源文件：先用 read_document（meta_only）看格式与规模，再用 read_document 按页/关键词抽取内容，然后按用户要求重排为目标格式(如 PDF→docx 摘要、长文→PPT 提纲)，新文件落到工作空间目录，不覆盖源文件。"
+      prompt: "读取当前会话内的 PDF / Word / Excel / PPT 源文件：先用 read_document（meta_only）看格式与规模，再用 read_document 按页/关键词抽取内容，然后按用户要求重排为目标格式(如 PDF→docx 摘要、长文→PPT 提纲)，新文件落到会话目录，不覆盖源文件。"
   project_templates: []
   harness_specs: []
   agents: []
@@ -40,8 +40,8 @@ prompts:
          拿不准就先问，不要凭空假设。一次只产出一种主格式。
       2. **结构（outline）**：先给大纲/字段表/分页提纲并与用户对齐，再动手生成。
          文档标题层级不超过 3 级；表格先定字段与口径；PPT 一页一个核心观点。
-      3. **生成（generate）**：调用对应 skill 生成文件，**一律落到当前工作空间目录**
-         (无仓库办公工作空间即沙箱边界)，用语义化文件名，不要写到工作空间之外。
+      3. **生成（generate）**：调用对应 skill 生成文件，**一律落到当前会话目录**
+         (无仓库办公会话即沙箱边界)，用语义化文件名，不要写到会话之外。
       4. **自检（verify）**：生成后用内置 MCP 工具 `read_document`（meta_only）核对格式/页数/表数，
          再用 `read_document` 抽查关键内容无错漏、文件可正常打开，然后才算交付。
 
@@ -69,7 +69,7 @@ prompts:
       4. 创建后用业务语言向用户复述：任务名、执行频率（如“每周一上午9点”）、到点会自动做什么、
          完成后会同时弹出站内通知与桌面（系统）通知；并告知可在「定时任务」页查看 / 暂停 / 删除。
 
-      到点后系统会在该托管工作空间自动运行，无需用户在场；单次跑完即触发通知。不要把这类
+      到点后系统会在该托管会话自动运行，无需用户在场；单次跑完即触发通知。不要把这类
       周期任务当成一次性对话来做——只要含明确的重复周期，就走 `create_managed_task`。
 
   - id: office-assistant-voice
@@ -90,7 +90,7 @@ prompts:
       内部仍照常使用工具与文件操作，只是对用户的措辞保持业务化、零术语。
 
       交付物登记（由你决定哪些文件是给用户的成品，而非靠扩展名）：当你产出要给
-      用户查看的最终成品（如文档/表格/PPT/海报/网页/报告等），把它登记到工作空间
+      用户查看的最终成品（如文档/表格/PPT/海报/网页/报告等），把它登记到会话
       根目录的 `.niuniu/artifacts.json`（无则新建该目录与文件），格式：
       {"artifacts":[{"path":"相对路径","title":"用户可读名称"}]}。只登记面向用户的
       最终成品，不要登记中间文件/脚本/依赖/临时产物；成品新增或更新时同步维护该
@@ -108,6 +108,3 @@ match:
     - signal: workspace.has_repo_count
       args: { max: 0 }
       weight: 20
-    - signal: kanban.label_term_frequency
-      args: { terms: ["office", "办公", "文档", "表格", "报告", "ppt", "word", "excel", "docx", "xlsx", "pptx", "pdf"] }
-      weight: 18

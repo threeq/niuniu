@@ -221,9 +221,9 @@ func (h *ProjectHandler) Get(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// Create creates a new project with default columns
+// Create creates a new project
 // @Summary      Create a project
-// @Description  Create a new project with default columns using the kanban service
+// @Description  Create a new project
 // @Tags         Projects
 // @Accept       json
 // @Produce      json
@@ -429,7 +429,7 @@ type UpdateDefaultCliTypeRequest struct {
 }
 
 // UpdateDefaultCliType sets the project's default agent CLI (pre-selected at
-// workspace creation; used verbatim for issue-auto-created workspaces).
+// session creation; used verbatim for automation-created sessions).
 // @Summary      Update project default agent
 // @Tags         Projects
 // @Accept       json
@@ -471,7 +471,7 @@ func (h *ProjectHandler) UpdateDefaultCliType(c *gin.Context) {
 }
 
 // UpdateEnvProvider sets the project's default subscription-platform provider.
-// New workspaces created from issues under this project inherit it.
+// New sessions created under this project inherit it.
 func (h *ProjectHandler) UpdateEnvProvider(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)

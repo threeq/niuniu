@@ -421,7 +421,6 @@ export function WorkspaceSharePage({ token }: WorkspaceSharePageProps) {
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-warm-border px-4 py-3">
         <div className="min-w-0">
           <div className="truncate text-sm font-medium text-warm-text">{meta?.name}</div>
-          {meta?.issueTitle && <div className="truncate text-xs text-warm-text-muted">{meta.issueTitle}</div>}
         </div>
         <span className="flex shrink-0 items-center gap-1 text-xs text-warm-text-muted">
           <Eye className="size-3.5" aria-hidden="true" />

@@ -53,7 +53,7 @@ type askUserDecideBody struct {
 	Answers []askUserAnswerBody `json:"answers"`
 }
 
-// ListByWorkspace handles GET /api/workspaces/:id/ask-user-requests
+// ListByWorkspace handles GET /api/sessions/:id/ask-user-requests
 // and returns pending requests for the workspace.
 func (h *AskUserHandler) ListByWorkspace(c *gin.Context) {
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)

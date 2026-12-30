@@ -63,7 +63,7 @@ type decideBody struct {
 	DenyMessage string         `json:"deny_message,omitempty"`
 }
 
-// ListByWorkspace handles GET /api/workspaces/:id/permission-requests
+// ListByWorkspace handles GET /api/sessions/:id/permission-requests
 // and returns pending requests for the workspace.
 func (h *PermissionHandler) ListByWorkspace(c *gin.Context) {
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -165,7 +165,7 @@ func (h *PermissionHandler) Decide(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
-// ListAllowlist handles GET /api/workspaces/:id/permission-allowlist
+// ListAllowlist handles GET /api/sessions/:id/permission-allowlist
 // — returns all allowlist entries for the workspace.
 func (h *PermissionHandler) ListAllowlist(c *gin.Context) {
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)

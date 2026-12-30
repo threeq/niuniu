@@ -24,7 +24,7 @@ import (
 
 // @title           Niuniu API
 // @version         1.0.0
-// @description     Niuniu is a full-stack application for managing multi-project, multi-task parallel development with Claude Code integration.
+// @description     Niuniu is a full-stack application for managing parallel AI agent sessions across projects and repositories (unified Session model: Project / Bot / Session).
 // @termsOfService  http://swagger.io/terms/
 
 // @contact.name   Niuniu

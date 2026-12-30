@@ -33,8 +33,8 @@ const (
 // `0x1f` (US — Unit Separator) is a non-printable ASCII byte that cannot
 // appear inside any of the encoded fields (UUIDs, HTTP method names,
 // URL-escaped paths). Including method+path binds the ciphertext to its
-// route so a frame stolen for `GET /api/workspaces` cannot be re-played
-// against `POST /api/workspaces/123/delete`.
+// route so a frame stolen for `GET /api/sessions` cannot be re-played
+// against `POST /api/sessions/123/delete`.
 func pairKeyAAD(mobileID, method, path string, response bool) []byte {
 	label := pairKeyAADReqLabel
 	if response {

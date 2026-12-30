@@ -49,12 +49,12 @@ export const integrationDraftApi = {
   // caller would lose the very information it needs to fix the cause.
   publish: (
     id: number,
-    opts: { owner?: DraftOwnerScope; workspace_id?: number; source_key?: string } = {},
+    opts: { owner?: DraftOwnerScope; session_id?: number; source_key?: string } = {},
   ): Promise<DraftPublishResult> =>
     api
       .post<{ data: DraftPublishResult }>(`/me/integration-drafts/${id}/publish`, {
         ...(opts.owner ?? {}),
-        ...(opts.workspace_id ? { workspace_id: opts.workspace_id } : {}),
+        ...(opts.session_id ? { session_id: opts.session_id } : {}),
         ...(opts.source_key ? { source_key: opts.source_key } : {}),
       })
       .then(r => r.data)

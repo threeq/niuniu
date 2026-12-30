@@ -26,7 +26,6 @@ export interface Project extends BaseEntity {
   default_cli_type?: CliType;  // 项目默认 agent，新建工作区时预选
   env_provider_id?: number | null;  // 默认 Provider，工作空间继承
   env_provider_group?: string;      // 默认分组绑定，工作空间继承（与 env_provider_id 互斥）
-  issue_stats?: { column_name: string; count: number }[];
   ws_stats?: { status: string; count: number }[];
   owner?: import('./org').OwnerRef;
   project_default_branch?: string;
@@ -744,7 +743,7 @@ export interface WorktreeWithWorkspace {
   branch: string;
   is_current: boolean;
   has_changes: boolean;
-  workspace_id?: string;
+  session_id?: string;
   workspace_path?: string;
 }
 
@@ -756,14 +755,14 @@ export interface BranchInfo {
 // Worktree types
 export interface Worktree {
   id: number;
-  workspace_id: number;
+  session_id: number;
   repository_id: number;
   worktree_path: string;
   branch: string;
 }
 
 export interface CreateWorktreeInput {
-  workspace_id: number;
+  session_id: number;
   repository_id: number;
   branch: string;
 }
@@ -968,7 +967,7 @@ export interface CreateSessionCommentInput {
 
 export interface QueueItem {
   id: number
-  workspace_id: number
+  session_id: number
   content: string
   position: number
   source: 'user' | 'retry'
@@ -1186,7 +1185,7 @@ interface GitStatusFile {
 
 // Task Analysis
 export interface StartAnalysisResponse {
-  workspace_id: number
+  session_id: number
 }
 
 // Project learnings
@@ -1197,7 +1196,7 @@ export interface Learning {
   title: string
   content: string
   source: 'manual' | 'mcp' | 'extract'
-  workspace_id: number | null
+  session_id: number | null
   workspace_name: string | null
   created_at: string
   updated_at: string
@@ -1224,7 +1223,7 @@ export interface Memory {
   owner_type: 'user' | 'org'
   owner_id: number
   project_id: number | null
-  workspace_id: number | null
+  session_id: number | null
   mem_type: MemoryType
   title: string
   content: string
@@ -1615,7 +1614,7 @@ export interface Scene {
 
 export interface SceneLayer {
   id: number;
-  workspace_id: number;
+  session_id: number;
   scene_id: number | null;
   position: number;
   is_base: boolean;
@@ -1839,7 +1838,6 @@ export interface WorkspaceShareMeta {
   unlocked: boolean
   allowChat: boolean
   name?: string
-  issueTitle?: string
 }
 
 /** 公开分享聊天消息（只含 user/assistant 文本行）。 */

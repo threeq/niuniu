@@ -195,7 +195,7 @@ func (b *Backend) captureSession(sid string) {
 }
 
 // SessionID exposes the omp session id so the host can persist it for display
-// and GET /api/workspaces/:id/session.
+// and GET /api/sessions/:id/session.
 //
 // Resume note: omp's `--mode rpc` v1 protocol has no session/resume or
 // session/load handshake and niuniu does not persist omp's session file path,

@@ -92,7 +92,6 @@ export interface ImBotPendingChat {
   bind_mode?: ImBotBindMode;
   agent_mode?: ImBotAgentMode;
   intake_mode?: ImBotIntakeMode;
-  pinned_issue_id?: number | null;
   // Bot-first chat request fields (new contract). Legacy payloads omit them.
   bot_id?: number | null;
   external_chat_id?: string;

@@ -342,34 +342,6 @@ func (q *Queries) GetOnboardingTokenByID(ctx context.Context, id int64) (ImBotOn
 	return i, err
 }
 
-const getProjectContextByWorkspace = `-- name: GetProjectContextByWorkspace :one
-SELECT s.id AS workspace_id,
-       COALESCE(s.project_id, 0) AS issue_id,
-       s.title AS issue_title,
-       COALESCE(s.project_id, 0) AS project_id
-FROM sessions s
-WHERE s.id = ?
-`
-
-type GetProjectContextByWorkspaceRow struct {
-	WorkspaceID int64  `json:"workspace_id"`
-	IssueID     int64  `json:"issue_id"`
-	IssueTitle  string `json:"issue_title"`
-	ProjectID   int64  `json:"project_id"`
-}
-
-func (q *Queries) GetProjectContextByWorkspace(ctx context.Context, id int64) (GetProjectContextByWorkspaceRow, error) {
-	row := q.db.QueryRowContext(ctx, getProjectContextByWorkspace, id)
-	var i GetProjectContextByWorkspaceRow
-	err := row.Scan(
-		&i.WorkspaceID,
-		&i.IssueID,
-		&i.IssueTitle,
-		&i.ProjectID,
-	)
-	return i, err
-}
-
 const listActiveStreamChannels = `-- name: ListActiveStreamChannels :many
 SELECT id, owner_type, owner_id, owner_actor_id, credential_fingerprint, channel_type, name, connection_mode, credential_enc, webhook_secret, status, created_at, updated_at FROM im_bot_channels WHERE status = 'active' AND connection_mode = 'stream' ORDER BY id
 `

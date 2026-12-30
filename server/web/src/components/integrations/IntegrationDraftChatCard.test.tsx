@@ -84,7 +84,7 @@ it('confirms and publishes from the chat with the draft owner + workspace', asyn
   await waitFor(() => expect(mocked.publish).toHaveBeenCalledTimes(1));
   expect(mocked.publish.mock.calls[0][1]).toMatchObject({
     owner: { owner_type: 'org', owner_id: 4 },
-    workspace_id: 146,
+    session_id: 146,
   });
 
   expect(await screen.findByText(/source key: tapd/i)).toBeInTheDocument();

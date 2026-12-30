@@ -19,7 +19,7 @@ import (
 //   - "org:<slug>"  — match resources owned by the org with that slug;
 //     the slug is resolved to an id via GetOrganizationBySlug.
 //
-// The list endpoints (/api/projects, /api/workspaces, /api/repositories)
+// The list endpoints (/api/projects, /api/sessions, /api/repositories)
 // were silently ignoring this until the org detail "资源" tab made the bug
 // visible — every org card showed the caller's full accessible set instead
 // of just that org's rows.

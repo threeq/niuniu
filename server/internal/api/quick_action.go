@@ -94,7 +94,7 @@ func toSceneQuickActionResponses(qas []service.SceneQuickAction) []SceneQuickAct
 // ListForWorkspace returns quick actions for a workspace: the caller's
 // personal/org actions plus the scene-provided group parsed live from the
 // workspace's scene projection (never persisted). Backs GET
-// /api/workspaces/:id/quick-actions.
+// /api/sessions/:id/quick-actions.
 func (h *QuickActionHandler) ListForWorkspace(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)

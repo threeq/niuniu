@@ -65,14 +65,6 @@ INSERT OR IGNORE INTO im_bot_inbox (channel_id, event_ext_id) VALUES (?, ?);
 -- name: GetIMBotInboxEvent :one
 SELECT * FROM im_bot_inbox WHERE channel_id = ? AND event_ext_id = ?;
 
--- name: GetProjectContextByWorkspace :one
-SELECT s.id AS workspace_id,
-       COALESCE(s.project_id, 0) AS issue_id,
-       s.title AS issue_title,
-       COALESCE(s.project_id, 0) AS project_id
-FROM sessions s
-WHERE s.id = ?;
-
 -- name: CreateOnboardingToken :one
 INSERT INTO im_bot_onboarding_tokens (
     token_hash, project_id, platform, channel_name, connection_mode,

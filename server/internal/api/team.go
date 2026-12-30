@@ -24,7 +24,7 @@ type TeamHandler struct {
 	Authz        *service.Authz
 }
 
-// GET /api/workspaces/:id/team/blackboard
+// GET /api/sessions/:id/team/blackboard
 // Supports query params: ?key=<key> for single entry, ?type=<type> for filtering.
 func (h *TeamHandler) ListBlackboard(c *gin.Context) {
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -65,7 +65,7 @@ func (h *TeamHandler) ListBlackboard(c *gin.Context) {
 	c.JSON(http.StatusOK, entries)
 }
 
-// POST /api/workspaces/:id/team/blackboard
+// POST /api/sessions/:id/team/blackboard
 func (h *TeamHandler) WriteBlackboard(c *gin.Context) {
 	wsID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {

@@ -68,7 +68,7 @@ func (h *PinnedMessageHandler) authorizeWorkspace(c *gin.Context) (int64, bool) 
 	return wsID, true
 }
 
-// List handles GET /api/workspaces/:id/pinned-messages
+// List handles GET /api/sessions/:id/pinned-messages
 func (h *PinnedMessageHandler) List(c *gin.Context) {
 	wsID, ok := h.authorizeWorkspace(c)
 	if !ok {
@@ -92,7 +92,7 @@ type createPinBody struct {
 	Preview   string `json:"preview"`
 }
 
-// Create handles POST /api/workspaces/:id/pinned-messages
+// Create handles POST /api/sessions/:id/pinned-messages
 func (h *PinnedMessageHandler) Create(c *gin.Context) {
 	wsID, ok := h.authorizeWorkspace(c)
 	if !ok {
@@ -120,7 +120,7 @@ func (h *PinnedMessageHandler) Create(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"pin": toPinnedMessageDTO(row)})
 }
 
-// Delete handles DELETE /api/workspaces/:id/pinned-messages/:pinId
+// Delete handles DELETE /api/sessions/:id/pinned-messages/:pinId
 func (h *PinnedMessageHandler) Delete(c *gin.Context) {
 	wsID, ok := h.authorizeWorkspace(c)
 	if !ok {

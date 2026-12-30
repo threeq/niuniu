@@ -1,802 +1,1590 @@
-openapi: 3.0.3
+openapi: 3.0.0
 info:
+  description: "Niuniu is a full-stack application for managing parallel AI agent
+    sessions across projects and repositories (unified Session model: Project /
+    Bot / Session)."
   title: Niuniu API
-  description: |
-    Niuniu is a full-stack application for managing multi-project, multi-task parallel development with Claude Code integration.
-
-    **Features:**
-    - Project management with Kanban boards
-    - Workspace isolation with git worktrees
-    - Agent integration via PTY and WebSocket
-    - Code review flow with diff and comments
-    - Git operations (status, log, commit, push, pull)
-
-    **Authentication:** None (local-only tool)
-
-    **Base URL:** `http://localhost:3000/api`
-  version: 1.0.0
+  termsOfService: http://swagger.io/terms/
   contact:
     name: Niuniu
+    url: https://github.com/niuniu-dev/niuniu
   license:
     name: MIT
-
-servers:
-  - url: http://localhost:3000/api
-    description: Development server
-  - url: http://localhost:3000/api
-    description: Production server
-
-tags:
-  - name: Config
-    description: Server configuration
-  - name: Projects
-    description: Project management
-  - name: Columns
-    description: Kanban column management
-  - name: Issues
-    description: Kanban issue management
-  - name: Workspaces
-    description: Workspace management
-  - name: Repositories
-    description: Repository management
-  - name: Agent
-    description: Claude Code agent operations
-  - name: Review
-    description: Code review with diff and comments
-  - name: Git
-    description: Git operations
-
+    url: https://opensource.org/licenses/MIT
+  version: 1.0.0
 paths:
-  /config:
+  /app-update/latest:
     get:
-      tags: [Config]
-      summary: Get server configuration
-      description: Returns the current server configuration including ports, storage, workspace, and agent settings
-      operationId: getConfig
+      tags:
+        - system
+      summary: Latest desktop release (proxied from the official changelog)
       responses:
-        '200':
-          description: Server configuration
+        "200":
+          description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Config'
-
+                $ref: "#/components/schemas/releasecheck.Release"
+  "/comments/{id}/resolved":
+    patch:
+      description: Set a comment's review verdict. Independent of send-to-agent, which
+        only records delivery — an injected comment stays unresolved until a
+        reviewer judges it.
+      tags:
+        - Review
+      summary: Resolve or reopen a comment
+      parameters:
+        - description: Comment ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/internal_api.ResolveCommentRequest"
+        description: Verdict
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.CommentResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/comments/{id}/send-to-agent":
+    post:
+      description: Send a comment to the agent as feedback
+      tags:
+        - Review
+      summary: Send comment to agent
+      parameters:
+        - description: Comment ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  /directories:
+    get:
+      description: Get subdirectories for a given path
+      tags:
+        - Directories
+      summary: List directories
+      parameters:
+        - description: Absolute path to list
+          name: path
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.DirectoryListResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
   /projects:
     get:
-      tags: [Projects]
-      summary: List all projects
-      operationId: listProjects
+      description: Get all projects
+      tags:
+        - Projects
+      summary: List projects
+      parameters:
+        - description: Comma-separated statuses (active,hidden)
+          name: status
+          in: query
+          schema:
+            type: string
+            default: active
       responses:
-        '200':
-          description: List of projects
+        "200":
+          description: OK
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/ProjectResponse'
+                  $ref: "#/components/schemas/internal_api.ProjectResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
     post:
-      tags: [Projects]
-      summary: Create a new project
-      operationId: createProject
+      description: Create a new project
+      tags:
+        - Projects
+      summary: Create a project
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CreateProjectRequest'
-            example:
-              name: My Project
-              description: A sample project
+              $ref: "#/components/schemas/internal_api.CreateProjectRequest"
+        description: Project details
+        required: true
       responses:
-        '201':
-          description: Project created
+        "201":
+          description: Created
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProjectResponse'
-        '400':
-          description: Bad request
+                $ref: "#/components/schemas/internal_api.ProjectResponse"
+        "400":
+          description: Bad Request
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-
-  /projects/{id}:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/projects/{id}":
     get:
-      tags: [Projects]
-      summary: Get a project by ID
-      operationId: getProject
+      description: Get a project by ID
+      tags:
+        - Projects
+      summary: Get a project
       parameters:
-        - $ref: '#/components/parameters/ProjectId'
+        - description: Project ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
-        '200':
-          description: Project details
+        "200":
+          description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProjectResponse'
-        '404':
-          description: Project not found
+                $ref: "#/components/schemas/internal_api.ProjectResponse"
+        "404":
+          description: Not Found
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error:
-                  code: PROJECT_NOT_FOUND
-                  message: Project not found
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
     put:
-      tags: [Projects]
+      description: Update project details
+      tags:
+        - Projects
       summary: Update a project
-      operationId: updateProject
       parameters:
-        - $ref: '#/components/parameters/ProjectId'
+        - description: Project ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UpdateProjectRequest'
-            example:
-              name: Updated Project Name
-              description: Updated description
+              $ref: "#/components/schemas/internal_api.UpdateProjectRequest"
+        description: Updated project details
+        required: true
       responses:
-        '200':
-          description: Project updated
+        "200":
+          description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ProjectResponse'
-        '404':
-          description: Project not found
+                $ref: "#/components/schemas/internal_api.ProjectResponse"
+        "400":
+          description: Bad Request
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: "#/components/schemas/internal_api.Error"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
     delete:
-      tags: [Projects]
+      description: Delete a project and all associated data
+      tags:
+        - Projects
       summary: Delete a project
-      operationId: deleteProject
       parameters:
-        - $ref: '#/components/parameters/ProjectId'
+        - description: Project ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
-        '204':
-          description: Project deleted
-        '404':
-          description: Project not found
+        "204":
+          description: No Content
+        "500":
+          description: Internal Server Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-
-  /projects/{id}/columns:
-    get:
-      tags: [Columns]
-      summary: List columns for a project
-      operationId: listColumns
-      parameters:
-        - $ref: '#/components/parameters/ProjectId'
-      responses:
-        '200':
-          description: List of columns
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/Column'
-    post:
-      tags: [Columns]
-      summary: Create a new column
-      operationId: createColumn
-      parameters:
-        - $ref: '#/components/parameters/ProjectId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateColumnRequest'
-            example:
-              name: In Review
-              position: 3
-      responses:
-        '201':
-          description: Column created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Column'
-
-  /columns/{id}:
-    get:
-      tags: [Columns]
-      summary: Get a column by ID
-      operationId: getColumn
-      parameters:
-        - $ref: '#/components/parameters/ColumnId'
-      responses:
-        '200':
-          description: Column details
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Column'
+                $ref: "#/components/schemas/internal_api.Error"
+  "/projects/{id}/color":
     put:
-      tags: [Columns]
-      summary: Update a column
-      operationId: updateColumn
+      description: Set or clear the project's color token (UI sidebar).
+      tags:
+        - Projects
+      summary: Update project color
       parameters:
-        - $ref: '#/components/parameters/ColumnId'
+        - description: Project ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UpdateColumnRequest'
-            example:
-              name: Updated Column Name
+              $ref: "#/components/schemas/internal_api.UpdateColorRequest"
+        description: Color (null to clear)
+        required: true
       responses:
-        '200':
-          description: Column updated
+        "200":
+          description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Column'
-        '404':
-          description: Column not found
+                $ref: "#/components/schemas/internal_api.ProjectResponse"
+        "400":
+          description: Bad Request
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error:
-                  code: COLUMN_NOT_FOUND
-                  message: Column not found
-    delete:
-      tags: [Columns]
-      summary: Delete a column
-      operationId: deleteColumn
-      parameters:
-        - $ref: '#/components/parameters/ColumnId'
-      responses:
-        '204':
-          description: Column deleted
-
-  /columns/{id}/position:
+                $ref: "#/components/schemas/internal_api.Error"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/projects/{id}/default-cli-type":
     put:
-      tags: [Columns]
-      summary: Update column position
-      description: Updates the column's position by swapping with the column at the target position
-      operationId: updateColumnPosition
+      tags:
+        - Projects
+      summary: Update project default agent
       parameters:
-        - $ref: '#/components/parameters/ColumnId'
+        - description: Project ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UpdateColumnPositionRequest'
-            example:
-              position: 2
-      responses:
-        '204':
-          description: Position updated
-        '404':
-          description: Column not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-
-  /columns/{id}/issues:
-    get:
-      tags: [Issues]
-      summary: List issues in a column
-      operationId: listIssues
-      parameters:
-        - $ref: '#/components/parameters/ColumnId'
-      responses:
-        '200':
-          description: List of issues
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/IssueResponse'
-    post:
-      tags: [Issues]
-      summary: Create a new issue
-      operationId: createIssue
-      parameters:
-        - $ref: '#/components/parameters/ColumnId'
-      requestBody:
+              $ref: "#/components/schemas/internal_api.UpdateDefaultCliTypeRequest"
+        description: Default cli_type
         required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateIssueRequest'
-            example:
-              title: Implement feature X
-              description: Detailed description of the feature
-              priority: 1
-              labels: '["feature", "high-priority"]'
-              position: 0
       responses:
-        '201':
-          description: Issue created
+        "200":
+          description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IssueResponse'
-
-  /issues/{id}:
-    get:
-      tags: [Issues]
-      summary: Get an issue by ID
-      operationId: getIssue
-      parameters:
-        - $ref: '#/components/parameters/IssueId'
-      responses:
-        '200':
-          description: Issue details
+                $ref: "#/components/schemas/internal_api.ProjectResponse"
+        "400":
+          description: Bad Request
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IssueResponse'
-    put:
-      tags: [Issues]
-      summary: Update an issue
-      operationId: updateIssue
-      parameters:
-        - $ref: '#/components/parameters/IssueId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateIssueRequest'
-            example:
-              title: Updated issue title
-              description: Updated description
-              priority: 2
-              labels: '["bug"]'
-      responses:
-        '200':
-          description: Issue updated
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/IssueResponse'
-        '404':
-          description: Issue not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error:
-                  code: ISSUE_NOT_FOUND
-                  message: Issue not found
-    delete:
-      tags: [Issues]
-      summary: Delete an issue
-      operationId: deleteIssue
-      parameters:
-        - $ref: '#/components/parameters/IssueId'
-      responses:
-        '204':
-          description: Issue deleted
-
-  /issues/{id}/move:
-    put:
-      tags: [Issues]
-      summary: Move an issue to a different column
-      operationId: moveIssue
-      parameters:
-        - $ref: '#/components/parameters/IssueId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/MoveIssueRequest'
-            example:
-              column_id: 123e4567-e89b-12d3-a456-426614174000
-              position: 0
-      responses:
-        '204':
-          description: Issue moved
-
-  /issues/{id}/workspace:
-    post:
-      tags: [Workspaces]
-      summary: Create a workspace for an issue
-      description: Creates a workspace with git worktrees for the specified repositories
-      operationId: createWorkspaceForIssue
-      parameters:
-        - $ref: '#/components/parameters/IssueId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateWorkspaceRequest'
-            example:
-              repository_ids:
-                - 123e4567-e89b-12d3-a456-426614174000
-                - 123e4567-e89b-12d3-a456-426614174001
-              branch_prefix: feature/issue-123
-      responses:
-        '201':
-          description: Workspace created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WorkspaceResponse'
-
-  /workspaces:
-    get:
-      tags: [Workspaces]
-      summary: List all workspaces
-      operationId: listWorkspaces
-      responses:
-        '200':
-          description: List of workspaces
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/WorkspaceResponse'
-    post:
-      tags: [Workspaces]
-      summary: Create a new workspace
-      description: Creates a workspace with git worktrees for the specified repositories
-      operationId: createWorkspace
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateWorkspaceRequest'
-            example:
-              issue_id: 123e4567-e89b-12d3-a456-426614174000
-              repository_ids:
-                - 123e4567-e89b-12d3-a456-426614174001
-                - 123e4567-e89b-12d3-a456-426614174002
-              branch_prefix: feature/new-feature
-      responses:
-        '201':
-          description: Workspace created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WorkspaceResponse'
-
-  /workspaces/{id}:
-    get:
-      tags: [Workspaces]
-      summary: Get a workspace by ID
-      operationId: getWorkspace
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-      responses:
-        '200':
-          description: Workspace details
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/WorkspaceResponse'
-        '404':
-          description: Workspace not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error:
-                  code: WORKSPACE_NOT_FOUND
-                  message: Workspace not found
-    delete:
-      tags: [Workspaces]
-      summary: Delete a workspace
-      description: Removes all worktrees, deletes the workspace directory and database record
-      operationId: deleteWorkspace
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-      responses:
-        '204':
-          description: Workspace deleted
-        '404':
-          description: Workspace not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-
-  /workspaces/{id}/tree:
-    get:
-      tags: [Workspaces]
-      summary: Get workspace file tree
-      description: Returns a recursive tree structure of all files in the workspace (excludes hidden files)
-      operationId: getWorkspaceTree
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-      responses:
-        '200':
-          description: File tree
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TreeNode'
-        '404':
-          description: Workspace not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-
-  /workspaces/{id}/repositories:
-    get:
-      tags: [Workspaces]
-      summary: List repositories in a workspace
-      operationId: listWorkspaceRepositories
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-      responses:
-        '200':
-          description: List of workspace repositories with details
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/WorkspaceRepoDetailResponse'
-    post:
-      tags: [Workspaces]
-      summary: Add a repository to a workspace
-      description: Creates a new git worktree for the repository in the workspace
-      operationId: addWorkspaceRepository
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AddWorkspaceRepositoryRequest'
-            example:
-              repository_id: 123e4567-e89b-12d3-a456-426614174000
-              branch_prefix: feature/addition
-      responses:
-        '204':
-          description: Repository added
-
-  /workspaces/{id}/repositories/{repo_id}:
-    delete:
-      tags: [Workspaces]
-      summary: Remove a repository from a workspace
-      description: Removes the git worktree and database record
-      operationId: removeWorkspaceRepository
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-        - $ref: '#/components/parameters/RepositoryId'
-      responses:
-        '204':
-          description: Repository removed
-        '404':
-          description: Workspace repository not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error:
-                  code: WORKSPACE_REPOSITORY_NOT_FOUND
-                  message: Workspace repository not found
-
+                $ref: "#/components/schemas/internal_api.Error"
   /repositories:
-    get:
-      tags: [Repositories]
-      summary: List all repositories
-      operationId: listRepositories
+    post:
+      description: >-
+        Create a new repository. Provide either `path` (local directory) or
+        `remote_url` (git remote).
+
+        When `remote_url` is set, the repository is cloned into ~/git-repos/<name> first,
+
+        then the cloned path is registered. Supports https://, http://, git://, ssh://,
+
+        ftp://, ftps://, file://, and SCP-style git@ URLs.
+
+        When `path` is provided and `auto_init` is true, the directory is created and git-init'd if needed.
+      tags:
+        - Repositories
+      summary: Create a repository
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/internal_api.CreateRepositoryRequest"
+        description: Repository details; provide path OR remote_url
+        required: true
       responses:
-        '200':
-          description: List of repositories
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.RepositoryResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "409":
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}":
+    get:
+      description: Get a repository by ID
+      tags:
+        - Repositories
+      summary: Get a repository
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.RepositoryResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+    put:
+      description: Update repository details
+      tags:
+        - Repositories
+      summary: Update a repository
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/internal_api.UpdateRepositoryRequest"
+        description: Updated repository details
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.RepositoryResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+    delete:
+      description: Delete a repository. If delete_directory is true, also removes the
+        directory from disk.
+      tags:
+        - Repositories
+      summary: Delete a repository
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Also delete the repository directory from disk
+          name: delete_directory
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "204":
+          description: No Content
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/branch-tree":
+    get:
+      description: Get local and remote branches organized hierarchically
+      tags:
+        - Repositories
+      summary: Get branch tree
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.Branc\
+                  hTree"
+        "404":
+          description: Not Found
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/branches":
+    get:
+      description: Get all branches for a repository by its ID
+      tags:
+        - Repositories
+      summary: Get repository branches
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+    post:
+      description: Create a new branch in the repository
+      tags:
+        - Repositories
+      summary: Create branch
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+        description: Branch name
+        required: true
+      responses:
+        "201":
+          description: Created
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+    delete:
+      description: Delete a branch from the repository. Branch name passed as query
+        param to support slashes.
+      tags:
+        - Repositories
+      summary: Delete branch
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Branch name
+          name: name
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/branches/checkout":
+    put:
+      description: Switch to a different branch. Branch name passed as query param to
+        support slashes.
+      tags:
+        - Repositories
+      summary: Checkout branch
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Branch name
+          name: name
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: Bad Request
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/branches/checkout-remote":
+    put:
+      description: Fetch a remote-tracking branch and make a local branch of the same
+        name current (created with tracking when absent). Branch name passed as
+        query param to support slashes.
+      tags:
+        - Repositories
+      summary: Checkout a remote branch locally
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Remote branch name, e.g. origin/feat/x
+          name: name
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+        "400":
+          description: Bad Request
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/commit":
+    post:
+      tags:
+        - Repositories
+      summary: Commit all changes
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+        description: Commit message
+        required: true
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: Bad Request
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/commits":
+    get:
+      description: Get commit history with pagination
+      tags:
+        - Repositories
+      summary: List repository commits
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Page number (default 1)
+          name: page
+          in: query
+          schema:
+            type: integer
+        - description: Items per page (default 20)
+          name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/RepositoryResponse'
-    post:
-      tags: [Repositories]
-      summary: Register a new repository
-      description: Registers a git repository. Auto-detects git remote and default branch.
-      operationId: createRepository
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateRepositoryRequest'
-            example:
-              path: /path/to/git/repo
-              name: my-repo
-      responses:
-        '201':
-          description: Repository registered
+                  $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_git.LogEntry"
+        "404":
+          description: Not Found
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RepositoryResponse'
-        '400':
-          description: Invalid git repository path
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error:
-                  code: BAD_REQUEST
-                  message: Not a valid git repository
-
-  /repositories/{id}:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/commits/{hash}":
     get:
-      tags: [Repositories]
-      summary: Get a repository by ID
-      operationId: getRepository
+      description: Get detail info for a single commit including files changed
+      tags:
+        - Repositories
+      summary: Get commit detail
       parameters:
-        - $ref: '#/components/parameters/RepositoryId'
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Commit hash
+          name: hash
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
-        '200':
-          description: Repository details
+        "200":
+          description: OK
           content:
-            application/json:
+            "*/*":
               schema:
-                $ref: '#/components/schemas/RepositoryResponse'
-        '404':
-          description: Repository not found
+                $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_git.CommitDet\
+                  ail"
+        "404":
+          description: Not Found
           content:
-            application/json:
+            "*/*":
               schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error:
-                  code: REPOSITORY_NOT_FOUND
-                  message: Repository not found
-    put:
-      tags: [Repositories]
-      summary: Update a repository
-      operationId: updateRepository
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/commits/{hash}/diff":
+    get:
+      description: Get the structured line-level diff for a single commit
+      tags:
+        - Repositories
+      summary: Get commit diff
       parameters:
-        - $ref: '#/components/parameters/RepositoryId'
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Commit hash
+          name: hash
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            "*/*":
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_git.FileDiff"
+        "404":
+          description: Not Found
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/discard":
+    post:
+      tags:
+        - Repositories
+      summary: Discard all changes
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "500":
+          description: Internal Server Error
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/discard-file":
+    post:
+      tags:
+        - Repositories
+      summary: Discard file changes
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: Bad Request
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/files":
+    get:
+      description: Get file tree at a given path in the repository
+      tags:
+        - Repositories
+      summary: List repository files
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Directory path
+          name: path
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_git.FileEntry"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/files/content":
+    get:
+      description: Get the content of a file at the given path
+      tags:
+        - Repositories
+      summary: Get file content
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: File path
+          name: path
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/files/history":
+    get:
+      tags:
+        - Repositories
+      summary: Get a file's commit history
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: File path
+          name: path
+          in: query
+          required: true
+          schema:
+            type: string
+        - description: Max commits (default 50, max 200)
+          name: limit
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_git.FileLogEn\
+                    try"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/files/history/{hash}/diff":
+    get:
+      tags:
+        - Repositories
+      summary: Get the diff a commit introduced to one file
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Commit hash
+          name: hash
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: File path as of that commit
+          name: path
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_git.FileDiff"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/git/status":
+    get:
+      description: Get the git status for a repository. Uses session worktree if
+        session_id is provided, otherwise uses the repository's original path.
+      tags:
+        - Git
+      summary: Get repository git status
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - description: Session ID (optional, for worktree path)
+          name: session_id
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.GitStatusResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/graph":
+    get:
+      description: Get commit graph data for branch visualization
+      tags:
+        - Repositories
+      summary: Get branch graph
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Max commits; 0 or absent means ALL commits (graph computes the full
+            DAG; the client virtualizes rendering)
+          name: limit
+          in: query
+          schema:
+            type: integer
+        - description: Include all branches (default true)
+          name: all
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_git.GraphComm\
+                    it"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/pull":
+    post:
+      tags:
+        - Repositories
+      summary: Pull repository
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "500":
+          description: Internal Server Error
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/push":
+    post:
+      tags:
+        - Repositories
+      summary: Push repository
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        "500":
+          description: Internal Server Error
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/search":
+    get:
+      tags:
+        - Repositories
+      summary: Search a repository by filename and content
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Search query
+          name: q
+          in: query
+          required: true
+          schema:
+            type: string
+        - description: Case-sensitive content match
+          name: case
+          in: query
+          schema:
+            type: boolean
+        - description: Whole-word content match
+          name: word
+          in: query
+          schema:
+            type: boolean
+        - description: Treat q as a regular expression
+          name: regex
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.RepoSearchResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/stats":
+    get:
+      description: Get statistics for a repository
+      tags:
+        - Repositories
+      summary: Get repository stats
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.Repos\
+                  itoryStats"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/worktrees":
+    get:
+      description: Get all worktrees for a repository
+      tags:
+        - Repositories
+      summary: List worktrees
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_git.WorktreeI\
+                    nfo"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+    post:
+      description: Create a new worktree for the repository
+      tags:
+        - Repositories
+      summary: Create worktree
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UpdateRepositoryRequest'
-            example:
-              name: updated-repo-name
-              path: /new/path/to/repo
-              git_remote: git@github.com:user/repo.git
-              default_branch: main
+              type: object
+              additionalProperties: true
+        description: Worktree details
+        required: true
       responses:
-        '200':
-          description: Repository updated
+        "201":
+          description: Created
+        "400":
+          description: Bad Request
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RepositoryResponse'
-        '404':
-          description: Repository not found
+                $ref: "#/components/schemas/internal_api.Error"
+        "404":
+          description: Not Found
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/repositories/{id}/worktrees/{worktree_id}":
     delete:
-      tags: [Repositories]
-      summary: Delete a repository
-      operationId: deleteRepository
+      description: Remove a worktree by its database ID
+      tags:
+        - Repositories
+      summary: Remove worktree
       parameters:
-        - $ref: '#/components/parameters/RepositoryId'
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Worktree ID
+          name: worktree_id
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
-        '204':
-          description: Repository deleted
-
-  /workspaces/{id}/agent/start:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  /sessions:
+    get:
+      description: Get all sessions
+      tags:
+        - Sessions
+      summary: List sessions
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/internal_api.WorkspaceResponse"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
     post:
-      tags: [Agent]
-      summary: Start the Claude Code agent
-      description: Starts a PTY process (Claude Code agent) in the workspace directory
-      operationId: startAgent
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
+      description: Create a new session with repositories
+      tags:
+        - Sessions
+      summary: Create a session
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StartAgentRequest'
-            example:
-              prompt: Help me implement this feature
-      responses:
-        '204':
-          description: Agent started
-        '404':
-          description: Workspace not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '500':
-          description: Agent already running or start failed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-
-  /workspaces/{id}/agent/stop:
-    post:
-      tags: [Agent]
-      summary: Stop the Claude Code agent
-      description: Kills the PTY process and updates agent status to idle
-      operationId: stopAgent
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-      responses:
-        '204':
-          description: Agent stopped
-
-  /workspaces/{id}/agent/send:
-    post:
-      tags: [Agent]
-      summary: Send input to the agent
-      description: Writes input text to the PTY stdin of the running agent
-      operationId: sendToAgent
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-      requestBody:
+              $ref: "#/components/schemas/internal_api.CreateWorkspaceRequest"
+        description: Session details
         required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/sendToAgentRequest'
-            example:
-              input: /help
       responses:
-        '204':
-          description: Input sent
-
-  /workspaces/{id}/agent/status:
-    get:
-      tags: [Agent]
-      summary: Get agent status
-      operationId: getAgentStatus
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-      responses:
-        '200':
-          description: Agent status
+        "201":
+          description: Created
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AgentStatusResponse'
-
-  /workspaces/{id}/diff:
-    get:
-      tags: [Review]
-      summary: Get git diff for all repositories in workspace
-      description: Returns a map of repository name to file diffs
-      operationId: getWorkspaceDiff
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
+                $ref: "#/components/schemas/internal_api.CreateWorkspaceResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  /sessions/batch-delete:
+    post:
+      description: "Mark sessions 'deleting' and clean them up in the background.
+        Idempotent: ids already deleting are skipped."
+      tags:
+        - Sessions
+      summary: Batch delete sessions (async)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/internal_api.batchDeleteWorkspacesRequest"
+        description: session ids + force
+        required: true
       responses:
-        '200':
-          description: Git diffs grouped by repository
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.Batch\
+                  DeleteResult"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  /sessions/from-directory:
+    post:
+      tags:
+        - Sessions
+      summary: Create a session from a local directory
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/internal_api.CreateFromDirectoryRequest"
+        description: Directory + owner
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.CreateWorkspaceResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  /sessions/overview:
+    get:
+      description: Aggregated cost / activity / stuck-detection across sessions
+        accessible to the caller.
+      tags:
+        - Sessions
+      summary: Cross-session overview
+      parameters:
+        - description: owner filter (user:<id> or org:<slug>)
+          name: owner
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.Works\
+                  paceOverview"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  /sessions/overview/creators:
+    get:
+      description: Distinct creators of sessions inside the requested owner scope.
+      tags:
+        - Sessions
+      summary: Overview creator list
+      parameters:
+        - description: owner filter (user:<id> or org:<slug>)
+          name: owner
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.overviewCreatorsResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  /sessions/pins:
+    get:
+      tags:
+        - Sessions
+      summary: List pinned sessions
+      responses:
+        "200":
+          description: OK
           content:
             application/json:
               schema:
@@ -804,1024 +1592,2666 @@ paths:
                 additionalProperties:
                   type: array
                   items:
-                    $ref: '#/components/schemas/FileDiff'
-        '404':
-          description: Workspace not found
+                    type: integer
+                    format: int64
+  /sessions/search:
+    get:
+      description: Session IDs whose user-sent chat messages contain the keyword.
+      tags:
+        - Sessions
+      summary: Search sessions by conversation content
+      parameters:
+        - description: search keyword
+          name: q
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-
-  /workspaces/{id}/repositories/{repo_id}/diff:
+                type: object
+                additionalProperties:
+                  type: array
+                  items:
+                    type: integer
+                    format: int64
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  /sessions/sidebar-git:
     get:
-      tags: [Review]
-      summary: Get git diff for a specific repository
-      operationId: getRepoDiff
+      description: |-
+        Per-session git change/ahead counts for the caller's accessible
+        sessions. The sidebar list (GET /sessions) returns instantly
+        without git; the SPA calls this afterwards and merges the badges.
+      tags:
+        - Sessions
+      summary: Sidebar git status (lazy)
       parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-        - $ref: '#/components/parameters/RepositoryId'
+        - description: me | all | <user id>
+          name: created_by
+          in: query
+          schema:
+            type: string
       responses:
-        '200':
-          description: File diffs
+        "200":
+          description: OK
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/FileDiff'
-        '404':
-          description: Workspace repository not found
+                  $ref: "#/components/schemas/internal_api.WorkspaceGitStatusDTO"
+        "500":
+          description: Internal Server Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error:
-                  code: WORKSPACE_REPOSITORY_NOT_FOUND
-                  message: Workspace repository not found
-
-  /workspaces/{id}/comments:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}":
     get:
-      tags: [Review]
-      summary: List review comments for a workspace
-      operationId: listComments
+      description: Get a session by ID
+      tags:
+        - Sessions
+      summary: Get a session
       parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
-        '200':
-          description: List of comments
+        "200":
+          description: OK
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/CommentResponse'
+                $ref: "#/components/schemas/internal_api.WorkspaceResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+    delete:
+      description: Delete a session and all its worktrees. Use ?force=true to skip
+        change checks.
+      tags:
+        - Sessions
+      summary: Delete a session
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Force delete without change check
+          name: force
+          in: query
+          schema:
+            type: boolean
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "409":
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/agent/send":
     post:
-      tags: [Review]
-      summary: Create a review comment
-      operationId: createComment
+      description: Send input to a running agent
+      tags:
+        - Agents
+      summary: Send input to an agent
       parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CreateCommentRequest'
-            example:
-              file_path: internal/service/workspace.go
-              line_number: 42
-              content: Consider extracting this into a separate function
+              $ref: "#/components/schemas/internal_api.SendInputRequest"
+        description: Input to send
+        required: true
       responses:
-        '201':
-          description: Comment created
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CommentResponse'
-
-  /comments/{id}/send-to-agent:
+                $ref: "#/components/schemas/internal_api.Error"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/agent/start":
     post:
-      tags: [Review]
-      summary: Send comment to agent
-      description: Formats the comment as an instruction and sends it to the agent's PTY stdin
-      operationId: sendCommentToAgent
+      description: Start an agent for a session with optional prompt
+      tags:
+        - Agents
+      summary: Start an agent
       parameters:
-        - $ref: '#/components/parameters/CommentId'
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/internal_api.StartAgentRequest"
+        description: Agent start request
       responses:
-        '204':
-          description: Comment sent to agent
-        '400':
-          description: Send failed (agent not running or comment not found)
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-              example:
-                error:
-                  code: SEND_FAILED
-                  message: Failed to send comment to agent
-
-  /workspaces/{id}/repositories/{repo_id}/git/status:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/agent/status":
     get:
-      tags: [Git]
-      summary: Get git status
-      operationId: getGitStatus
+      description: Get the current status of an agent
+      tags:
+        - Agents
+      summary: Get agent status
       parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-        - $ref: '#/components/parameters/RepositoryId'
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
-        '200':
-          description: Git status
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/agent/stop":
+    post:
+      description: Stop an agent for a session
+      tags:
+        - Agents
+      summary: Stop an agent
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/comments":
+    get:
+      description: Get all comments for a session
+      tags:
+        - Review
+      summary: List comments
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/FileStatus'
-        '404':
-          description: Workspace repository not found
+                  $ref: "#/components/schemas/internal_api.CommentResponse"
+        "500":
+          description: Internal Server Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-
-  /workspaces/{id}/repositories/{repo_id}/git/log:
-    get:
-      tags: [Git]
-      summary: Get git log
-      operationId: getGitLog
+                $ref: "#/components/schemas/internal_api.Error"
+    post:
+      description: Create a new comment for a session
+      tags:
+        - Review
+      summary: Create a comment
       parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-        - $ref: '#/components/parameters/RepositoryId'
-        - name: limit
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/internal_api.CreateCommentRequest"
+        description: Comment details
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.CommentResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/diff":
+    get:
+      description: Get aggregated diff for all repositories in a session
+      tags:
+        - Review
+      summary: Get session diff
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.RepoD\
+                    iff"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/env":
+    get:
+      description: Get all environment variables for a session
+      tags:
+        - Sessions
+      summary: Get session env vars
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+    put:
+      description: Replace all environment variables for a session
+      tags:
+        - Sessions
+      summary: Set session env vars
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/internal_api.SetEnvRequest"
+        description: Environment variables
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/pin":
+    put:
+      tags:
+        - Sessions
+      summary: Pin a session
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "403":
+          description: Forbidden
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+    delete:
+      tags:
+        - Sessions
+      summary: Unpin a session
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "403":
+          description: Forbidden
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/repositories":
+    get:
+      description: Get all repositories bound to a session
+      tags:
+        - Sessions
+      summary: List session repositories
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {}
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+    post:
+      description: Add a repository to a session by creating a git worktree
+      tags:
+        - Sessions
+      summary: Add repository to session
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/internal_api.AddRepositoryRequest"
+        description: Repository details
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: {}
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/repositories/{repo_id}/diff":
+    get:
+      description: Get diff for a specific repository in a session
+      tags:
+        - Review
+      summary: Get repository diff
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Repository ID
+          name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {}
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/repositories/{repo_id}/diff/{path}":
+    get:
+      description: Get the git diff for a specific file
+      tags:
+        - Git
+      summary: Get file diff
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Repository ID
+          name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: File path (supports nested paths)
+          name: path
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_git.FileDiff"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/repositories/{repo_id}/files":
+    get:
+      description: Get the content of a file from the repository HEAD
+      tags:
+        - Git
+      summary: Get file content
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Repository ID
+          name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: File path
+          name: path
           in: query
-          description: Maximum number of commits to return
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.FileContentResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/repositories/{repo_id}/git/branches":
+    get:
+      description: Get all branches and the current branch for a repository
+      tags:
+        - Git
+      summary: Get branches
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Repository ID
+          name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.BranchesResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/repositories/{repo_id}/git/commit":
+    post:
+      description: Create a commit with all current changes
+      tags:
+        - Git
+      summary: Create a commit
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Repository ID
+          name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/internal_api.CommitRequest"
+        description: Commit details
+        required: true
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/repositories/{repo_id}/git/fetch":
+    post:
+      description: Fetch remote branches without merging
+      tags:
+        - Git
+      summary: Fetch branches
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Repository ID
+          name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/repositories/{repo_id}/git/log":
+    get:
+      description: Get the commit history for a repository in a session
+      tags:
+        - Git
+      summary: Get commit history
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Repository ID
+          name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: "Limit number of commits (default: 10)"
+          name: limit
+          in: query
           schema:
             type: integer
-            default: 10
-            minimum: 1
       responses:
-        '200':
-          description: Git log
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {}
+        "404":
+          description: Not Found
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/LogEntry'
-        '404':
-          description: Workspace repository not found
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-
-  /workspaces/{id}/repositories/{repo_id}/git/commit:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/repositories/{repo_id}/git/pull":
     post:
-      tags: [Git]
-      summary: Create a git commit
-      description: Runs `git add -A` then `git commit -m {message}`
-      operationId: gitCommit
+      description: Fetch and merge changes from remote
+      tags:
+        - Git
+      summary: Pull changes
       parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-        - $ref: '#/components/parameters/RepositoryId'
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Repository ID
+          name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/repositories/{repo_id}/git/push":
+    post:
+      description: Push local changes to remote
+      tags:
+        - Git
+      summary: Push changes
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Repository ID
+          name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/repositories/{repo_id}/git/status":
+    get:
+      description: Get the git status for a repository in a session
+      tags:
+        - Git
+      summary: Get git status
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - description: Repository ID
+          name: repo_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.GitStatusResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  "/sessions/{id}/tree":
+    get:
+      description: Get the directory tree structure of a session
+      tags:
+        - Sessions
+      summary: Get session directory tree
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {}
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+  /system-deps:
+    get:
+      description: Returns install status and version for node/python3/git/claude
+      tags:
+        - SystemDeps
+      summary: Probe system dependencies
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.Syste\
+                  mDepsInfo"
+  /system-deps/git-identity:
+    post:
+      tags:
+        - SystemDeps
+      summary: Set git global user.name / user.email
       requestBody:
-        required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/GitCommitRequest'
-            example:
-              message: feat: add new feature
+              $ref: "#/components/schemas/internal_api.setGitIdentityReq"
+        description: name + email
+        required: true
       responses:
-        '204':
-          description: Commit created
-
-  /workspaces/{id}/repositories/{repo_id}/git/pull:
+        "200":
+          description: OK
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.ErrorResponse"
+  /system-deps/install:
     post:
-      tags: [Git]
-      summary: Pull from remote
-      operationId: gitPull
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-        - $ref: '#/components/parameters/RepositoryId'
+      tags:
+        - SystemDeps
+      summary: Start an install job
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/internal_api.installReq"
+        description: tool name
+        required: true
       responses:
-        '204':
-          description: Pull completed
-
-  /workspaces/{id}/repositories/{repo_id}/git/push:
-    post:
-      tags: [Git]
-      summary: Push to remote
-      operationId: gitPush
-      parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-        - $ref: '#/components/parameters/RepositoryId'
-      responses:
-        '204':
-          description: Push completed
-
-  /workspaces/{id}/repositories/{repo_id}/git/branches:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.installResp"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.ErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.ErrorResponse"
+        "409":
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.ErrorResponse"
+  /system-deps/install/stream:
     get:
-      tags: [Git]
-      summary: List git branches
-      operationId: getGitBranches
+      tags:
+        - SystemDeps
+      summary: SSE log stream for install job
       parameters:
-        - $ref: '#/components/parameters/WorkspaceId'
-        - $ref: '#/components/parameters/RepositoryId'
-      responses:
-        '200':
-          description: Branch list
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/BranchesResponse'
-        '404':
-          description: Workspace repository not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-
-components:
-  parameters:
-    ProjectId:
-      name: id
-      in: path
-      required: true
-      description: Project UUID
-      schema:
-        type: string
-        format: uuid
-        example: 123e4567-e89b-12d3-a456-426614174000
-    ColumnId:
-      name: id
-      in: path
-      required: true
-      description: Column UUID
-      schema:
-        type: string
-        format: uuid
-        example: 123e4567-e89b-12d3-a456-426614174100
-    IssueId:
-      name: id
-      in: path
-      required: true
-      description: Issue UUID
-      schema:
-        type: string
-        format: uuid
-        example: 123e4567-e89b-12d3-a456-426614174200
-    WorkspaceId:
-      name: id
-      in: path
-      required: true
-      description: Workspace UUID
-      schema:
-        type: string
-        format: uuid
-        example: 123e4567-e89b-12d3-a456-426614174300
-    RepositoryId:
-      name: repo_id
-      in: path
-      required: true
-      description: Repository UUID
-      schema:
-        type: string
-        format: uuid
-        example: 123e4567-e89b-12d3-a456-426614174400
-    CommentId:
-      name: id
-      in: path
-      required: true
-      description: Comment UUID
-      schema:
-        type: string
-        format: uuid
-        example: 123e4567-e89b-12d3-a456-426614174500
-
-  schemas:
-    Error:
-      type: object
-      description: Standard error response
-      properties:
-        error:
-          type: object
-          properties:
-            code:
-              type: string
-              description: Error code (e.g., BAD_REQUEST, PROJECT_NOT_FOUND)
-              example: PROJECT_NOT_FOUND
-            message:
-              type: string
-              description: Human-readable error message
-              example: Project not found
-            details:
-              type: object
-              description: Additional error details (optional)
-              nullable: true
-          required:
-            - code
-            - message
-      required:
-        - error
-
-    Config:
-      type: object
-      properties:
-        server:
-          type: object
-          properties:
-            port:
-              type: integer
-              example: 3000
-            host:
-              type: string
-              example: 127.0.0.1
-        storage:
-          type: object
-          properties:
-            driver:
-              type: string
-              example: sqlite
-            sqlite_path:
-              type: string
-              example: /path/to/database.db
-        workspace:
-          type: object
-          properties:
-            base_dir:
-              type: string
-              example: /path/to/workspaces
-        agent:
-          type: object
-          properties:
-            default:
-              type: string
-              example: claude
-            command:
-              type: string
-              example: claude
-            args:
-              type: array
-              items:
-                type: string
-              example: []
-
-    ProjectResponse:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174000
-        name:
-          type: string
-          example: My Project
-        description:
-          type: string
-          nullable: true
-          example: A sample project
-        created_at:
-          type: string
-          format: date-time
-          example: 2026-03-17T12:00:00Z
-        updated_at:
-          type: string
-          format: date-time
-          example: 2026-03-17T12:00:00Z
-      required:
-        - id
-        - name
-        - created_at
-        - updated_at
-
-    CreateProjectRequest:
-      type: object
-      properties:
-        name:
-          type: string
-          example: My Project
-        description:
-          type: string
-          example: A sample project
-      required:
-        - name
-
-    UpdateProjectRequest:
-      type: object
-      properties:
-        name:
-          type: string
-          example: Updated Project Name
-        description:
-          type: string
-          example: Updated description
-      required:
-        - name
-
-    Column:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174100
-        project_id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174000
-        name:
-          type: string
-          example: In Progress
-        position:
-          type: integer
-          format: int64
-          example: 1
-      required:
-        - id
-        - project_id
-        - name
-        - position
-
-    CreateColumnRequest:
-      type: object
-      properties:
-        name:
-          type: string
-          example: In Review
-        position:
-          type: integer
-          format: int64
-          example: 2
-      required:
-        - name
-
-    UpdateColumnRequest:
-      type: object
-      properties:
-        name:
-          type: string
-          example: Updated Column Name
-      required:
-        - name
-
-    UpdateColumnPositionRequest:
-      type: object
-      properties:
-        position:
-          type: integer
-          format: int64
-          example: 2
-      required:
-        - position
-
-    IssueResponse:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174200
-        column_id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174100
-        title:
-          type: string
-          example: Implement feature X
-        description:
-          type: string
-          nullable: true
-          example: Detailed description of the feature
-        priority:
-          type: integer
-          format: int64
-          example: 1
-        labels:
-          type: string
-          description: JSON string of array
-          example: '["feature", "high-priority"]'
-        position:
-          type: integer
-          format: int64
-          example: 0
-        created_at:
-          type: string
-          format: date-time
-          example: 2026-03-17T12:00:00Z
-        updated_at:
-          type: string
-          format: date-time
-          example: 2026-03-17T12:00:00Z
-      required:
-        - id
-        - column_id
-        - title
-        - priority
-        - labels
-        - position
-        - created_at
-        - updated_at
-
-    CreateIssueRequest:
-      type: object
-      properties:
-        title:
-          type: string
-          example: Implement feature X
-        description:
-          type: string
-          example: Detailed description
-        priority:
-          type: integer
-          format: int64
-          example: 1
-        labels:
-          type: string
-          description: JSON string of array
-          example: '["feature"]'
-        position:
-          type: integer
-          format: int64
-          example: 0
-      required:
-        - title
-
-    UpdateIssueRequest:
-      type: object
-      properties:
-        title:
-          type: string
-          example: Updated issue title
-        description:
-          type: string
-          example: Updated description
-        priority:
-          type: integer
-          format: int64
-          example: 2
-        labels:
-          type: string
-          description: JSON string of array
-          example: '["bug"]'
-      required:
-        - title
-
-    MoveIssueRequest:
-      type: object
-      properties:
-        column_id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174100
-        position:
-          type: integer
-          format: int64
-          example: 0
-      required:
-        - column_id
-        - position
-
-    WorkspaceResponse:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174300
-        issue_id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174200
-        path:
-          type: string
-          example: /path/to/workspace
-        status:
-          type: string
-          enum: [created, running, stopped]
-          example: created
-        agent_pid:
-          type: integer
-          format: int64
-          nullable: true
-          example: 12345
-        agent_status:
-          type: string
-          enum: [idle, running]
-          example: idle
-        created_at:
-          type: string
-          format: date-time
-          example: 2026-03-17T12:00:00Z
-        updated_at:
-          type: string
-          format: date-time
-          example: 2026-03-17T12:00:00Z
-      required:
-        - id
-        - issue_id
-        - path
-        - status
-        - agent_status
-        - created_at
-        - updated_at
-
-    CreateWorkspaceRequest:
-      type: object
-      properties:
-        issue_id:
-          type: string
-          format: uuid
-          description: Required for POST /workspaces, overridden by path param for POST /issues/:id/workspace
-          example: 123e4567-e89b-12d3-a456-426614174200
-        repository_ids:
-          type: array
-          items:
+        - description: job id
+          name: id
+          in: query
+          required: true
+          schema:
             type: string
-            format: uuid
-          example:
-            - 123e4567-e89b-12d3-a456-426614174400
-            - 123e4567-e89b-12d3-a456-426614174401
-        branch_prefix:
-          type: string
-          example: feature/new-feature
-      required:
-        - repository_ids
-        - branch_prefix
-
-    AddWorkspaceRepositoryRequest:
+      responses: {}
+  /system-info:
+    get:
+      description: Get server operating system and available disk drives (Windows only)
+      tags:
+        - Directories
+      summary: Get system info
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.SystemInfoResponse"
+  "/ws/repositories/{id}/terminal":
+    get:
+      description: Open a WebSocket terminal session in the repository directory
+      tags:
+        - Repositories
+      summary: Repository terminal
+      parameters:
+        - description: Repository ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses: {}
+  "/ws/sessions/{id}/terminal":
+    get:
+      description: Establish a WebSocket connection to the agent's terminal
+      tags:
+        - Agents
+      summary: Agent terminal WebSocket
+      parameters:
+        - description: Session ID
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "101":
+          description: Switching Protocols
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/internal_api.Error"
+servers:
+  - url: http://localhost:3000/api
+components:
+  schemas:
+    github_com_niuniu-dev_niuniu_internal_git.CommitDetail:
       type: object
       properties:
-        repository_id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174400
-        branch_prefix:
-          type: string
-          example: feature/addition
-      required:
-        - repository_id
-        - branch_prefix
-
-    TreeNode:
-      type: object
-      description: Recursive file tree node
-      properties:
-        name:
-          type: string
-          example: main.go
-        path:
-          type: string
-          example: /path/to/workspace/main.go
-        is_dir:
-          type: boolean
-          example: false
-        children:
-          type: array
-          description: Present only when is_dir is true
-          items:
-            $ref: '#/components/schemas/TreeNode'
-      required:
-        - name
-        - path
-        - is_dir
-
-    RepositoryResponse:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174400
-        name:
-          type: string
-          example: my-repo
-        path:
-          type: string
-          example: /path/to/git/repo
-        git_remote:
-          type: string
-          nullable: true
-          example: git@github.com:user/repo.git
-        default_branch:
-          type: string
-          nullable: true
-          example: main
-        created_at:
-          type: string
-          format: date-time
-          example: 2026-03-17T12:00:00Z
-        updated_at:
-          type: string
-          format: date-time
-          example: 2026-03-17T12:00:00Z
-      required:
-        - id
-        - name
-        - path
-        - created_at
-        - updated_at
-
-    CreateRepositoryRequest:
-      type: object
-      properties:
-        path:
-          type: string
-          description: Must be a valid git repository path
-          example: /path/to/git/repo
-        name:
-          type: string
-          description: Auto-detected from path basename if empty
-          example: my-repo
-      required:
-        - path
-
-    UpdateRepositoryRequest:
-      type: object
-      properties:
-        name:
-          type: string
-          example: updated-repo-name
-        path:
-          type: string
-          example: /new/path/to/repo
-        git_remote:
-          type: string
-          example: git@github.com:user/repo.git
-        default_branch:
-          type: string
-          example: main
-      required:
-        - name
-        - path
-
-    WorkspaceRepoDetailResponse:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174500
-        workspace_id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174300
-        repository_id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174400
-        worktree_path:
-          type: string
-          example: /path/to/workspace/my-repo
-        branch:
-          type: string
-          example: feature/new-feature-my-repo
-        created_at:
-          type: string
-          format: date-time
-          example: 2026-03-17T12:00:00Z
-        repository:
-          $ref: '#/components/schemas/RepositoryResponse'
-      required:
-        - id
-        - workspace_id
-        - repository_id
-        - worktree_path
-        - branch
-        - created_at
-        - repository
-
-    StartAgentRequest:
-      type: object
-      properties:
-        prompt:
-          type: string
-          description: Optional initial prompt to send to the agent
-          example: Help me implement this feature
-
-    sendToAgentRequest:
-      type: object
-      properties:
-        input:
-          type: string
-          example: /help
-      required:
-        - input
-
-    AgentStatusResponse:
-      type: object
-      properties:
-        status:
-          type: string
-          enum: [idle, running]
-          example: idle
-      required:
-        - status
-
-    CommentResponse:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174600
-        workspace_id:
-          type: string
-          format: uuid
-          example: 123e4567-e89b-12d3-a456-426614174300
-        file_path:
-          type: string
-          example: internal/service/workspace.go
-        line_number:
-          type: integer
-          format: int64
-          nullable: true
-          example: 42
-        content:
-          type: string
-          example: Consider extracting this into a separate function
-        sent_to_agent:
-          type: boolean
-          nullable: true
-          example: false
-        created_at:
-          type: string
-          format: date-time
-          example: 2026-03-17T12:00:00Z
-      required:
-        - id
-        - workspace_id
-        - file_path
-        - content
-        - created_at
-
-    CreateCommentRequest:
-      type: object
-      properties:
-        file_path:
-          type: string
-          example: internal/service/workspace.go
-        line_number:
-          type: integer
-          format: int64
-          nullable: true
-          example: 42
-        content:
-          type: string
-          example: Consider extracting this into a separate function
-      required:
-        - file_path
-        - content
-
-    FileStatus:
-      type: object
-      description: Git porcelain status
-      properties:
-        path:
-          type: string
-          example: main.go
-        status:
-          type: string
-          description: Git porcelain status code
-          example: M
-      required:
-        - path
-        - status
-
-    LogEntry:
-      type: object
-      description: Git commit log entry
-      properties:
-        hash:
-          type: string
-          example: abc123def456
         author:
           type: string
-          example: John Doe
+        author_email:
+          type: string
         date:
           type: string
-          example: 2026-03-17T12:00:00Z
+        files_changed:
+          type: array
+          items:
+            $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_git.FileChang\
+              e"
+        hash:
+          type: string
         message:
           type: string
-          example: feat: add new feature
-      required:
-        - hash
-        - author
-        - date
-        - message
-
-    DiffLine:
-      type: object
-      description: >-
-        One line inside a hunk. Line numbers are resolved server-side, so clients
-        render without running counters.
-      properties:
-        type:
+        short_hash:
           type: string
-          enum: [context, add, delete]
-          example: add
-        content:
-          type: string
-          description: The line text, without its diff prefix character.
-          example: "  return nil"
-        old_line:
-          type: integer
-          description: 1-based old-file line number; omitted for added lines.
-          example: 12
-        new_line:
-          type: integer
-          description: 1-based new-file line number; omitted for deleted lines.
-          example: 14
-        no_newline:
-          type: boolean
-          description: 'The line is followed by git''s "\ No newline at end of file".'
-      required:
-        - type
-        - content
-
-    DiffHunk:
+    github_com_niuniu-dev_niuniu_internal_git.DiffHunk:
       type: object
-      description: Git diff hunk, decomposed into lines
       properties:
-        old_start:
-          type: integer
-          example: 1
-        old_count:
-          type: integer
-          example: 5
-        new_start:
-          type: integer
-          example: 1
-        new_count:
-          type: integer
-          example: 7
         header:
+          description: >-
+            Header is the optional section heading git appends after the closing
+            "@@"
+
+            (usually the enclosing function), with surrounding spaces trimmed.
           type: string
-          description: Section heading git appends after the closing "@@".
-          example: func main()
         lines:
           type: array
           items:
-            $ref: '#/components/schemas/DiffLine'
-      required:
-        - old_start
-        - old_count
-        - new_start
-        - new_count
-        - lines
-
-    FileDiff:
+            $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_git.DiffLine"
+        new_count:
+          type: integer
+        new_start:
+          type: integer
+        old_count:
+          type: integer
+        old_start:
+          type: integer
+    github_com_niuniu-dev_niuniu_internal_git.DiffLine:
       type: object
-      description: >-
-        Git file diff. The server is the only diff parser: clients render from
-        `hunks` and never re-parse a patch. `raw_patch` is therefore omitted by
-        the diff endpoints and present only where a consumer must replay the
-        patch verbatim (the local-runner sync, GET /workspaces/{id}/diff?patch=1).
+      properties:
+        content:
+          type: string
+        new_line:
+          type: integer
+        no_newline:
+          description: NoNewline marks a line followed by git's "\ No newline at end of
+            file".
+          type: boolean
+        old_line:
+          description: >-
+            OldLine/NewLine are 1-based line numbers, 0 when the line does not
+            exist
+
+            on that side (adds have no OldLine, deletes have no NewLine).
+          type: integer
+        type:
+          description: context|add|delete
+          type: string
+    github_com_niuniu-dev_niuniu_internal_git.FileChange:
+      type: object
       properties:
         path:
           type: string
-          example: main.go
-        old_path:
-          type: string
-          description: Pre-change path; present only for renames and copies.
-          example: old_main.go
         status:
           type: string
-          enum: [added, modified, deleted, renamed, copied]
-          example: modified
+    github_com_niuniu-dev_niuniu_internal_git.FileDiff:
+      type: object
+      properties:
         additions:
           type: integer
-          example: 7
         deletions:
           type: integer
-          example: 2
-        is_binary:
-          type: boolean
-          description: >-
-            True only when git reported an actual binary blob. Zero hunks alone
-            does NOT mean binary — mode-only changes, pure renames and empty
-            files also produce none.
-        old_mode:
-          type: string
-          example: "100644"
-        new_mode:
-          type: string
-          example: "100755"
         hunks:
           type: array
           items:
-            $ref: '#/components/schemas/DiffHunk'
+            $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_git.DiffHunk"
+        is_binary:
+          description: >-
+            IsBinary is true only when git reported the file as an actual binary
+            blob
+
+            ("Binary files ... differ" / "GIT binary patch"). A diff with zero hunks is
+
+            NOT necessarily binary — mode-only changes (chmod +x), pure renames and
+
+            empty files also produce no hunks. Clients must gate the "can't preview"
+
+            message on this flag, never on len(Hunks) == 0.
+          type: boolean
+        new_mode:
+          type: string
+        old_mode:
+          description: >-
+            OldMode/NewMode carry the file mode pair when the diff reports one,
+            so a
+
+            content-less mode change can be described instead of shown as binary.
+          type: string
+        old_path:
+          description: >-
+            OldPath is the pre-change path, set only for renames and copies
+            (where it
+
+            differs from Path). Empty otherwise.
+          type: string
+        path:
+          type: string
         raw_patch:
           type: string
-          description: Unified diff text; empty unless the caller opted in via ?patch=1.
-          example: diff --git a/main.go b/main.go...
-      required:
-        - path
-        - status
-        - hunks
-
-    GitCommitRequest:
+        status:
+          description: added|modified|deleted|renamed|copied
+          type: string
+    github_com_niuniu-dev_niuniu_internal_git.FileEntry:
       type: object
       properties:
+        mode:
+          type: string
+        name:
+          type: string
+        path:
+          type: string
+        size:
+          type: integer
+        type:
+          description: '"file" or "dir"'
+          type: string
+    github_com_niuniu-dev_niuniu_internal_git.FileLogEntry:
+      type: object
+      properties:
+        author:
+          type: string
+        date:
+          type: string
+        hash:
+          type: string
         message:
           type: string
-          example: feat: add new feature
-      required:
-        - message
+        path_at_commit:
+          type: string
+    github_com_niuniu-dev_niuniu_internal_git.GraphCommit:
+      type: object
+      properties:
+        author:
+          type: string
+        date:
+          type: string
+        hash:
+          type: string
+        is_current:
+          type: boolean
+        message:
+          type: string
+        parents:
+          type: array
+          items:
+            type: string
+        refs:
+          type: array
+          items:
+            type: string
+        short_hash:
+          type: string
+    github_com_niuniu-dev_niuniu_internal_git.LogEntry:
+      type: object
+      properties:
+        author:
+          type: string
+        date:
+          type: string
+        hash:
+          type: string
+        message:
+          type: string
+    github_com_niuniu-dev_niuniu_internal_git.WorktreeInfo:
+      type: object
+      properties:
+        branch:
+          type: string
+        has_changes:
+          type: boolean
+        is_current:
+          type: boolean
+        path:
+          type: string
+    github_com_niuniu-dev_niuniu_internal_service.BatchDeleteResult:
+      type: object
+      properties:
+        accepted:
+          type: array
+          items:
+            type: integer
+        skipped:
+          type: array
+          items:
+            $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.Batch\
+              SkippedItem"
+    github_com_niuniu-dev_niuniu_internal_service.BatchSkippedItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        reason:
+          description: not_found | has_changes | already_deleting | error
+          type: string
+    github_com_niuniu-dev_niuniu_internal_service.BranchTree:
+      type: object
+      properties:
+        current_branch:
+          type: string
+        local_branches:
+          type: array
+          items:
+            type: string
+        remote_branches:
+          type: array
+          items:
+            type: string
+    github_com_niuniu-dev_niuniu_internal_service.CommentAnchor:
+      type: object
+      properties:
+        context:
+          $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.Comme\
+            ntContext"
+        current:
+          description: >-
+            Current is what the anchored line looks like NOW, when that differs
+            from the
 
-    BranchesResponse:
+            snapshot in Context. Judging "did this actually get fixed?" needs both sides:
+
+            Context is what the reviewer commented on, Current is what replaced it. Nil
+
+            when the line is unchanged (Context already shows it) or when the anchor is
+
+            outdated (there is no current line to show).
+          allOf:
+            - $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.Comme\
+                ntContext"
+        current_blob_sha:
+          description: >-
+            CurrentBlobSha is the file's blob hash right now; "" when the file
+            is gone
+
+            or unreadable. Callers re-pin a relocated comment to it.
+          type: string
+        effective_line:
+          type: integer
+        original_line:
+          type: integer
+        side:
+          type: string
+        status:
+          type: string
+    github_com_niuniu-dev_niuniu_internal_service.CommentContext:
+      type: object
+      properties:
+        after:
+          type: array
+          items:
+            type: string
+        before:
+          type: array
+          items:
+            type: string
+        line:
+          type: string
+    github_com_niuniu-dev_niuniu_internal_service.CreatorBrief:
+      type: object
+      properties:
+        display_name:
+          type: string
+        id:
+          type: integer
+        username:
+          type: string
+    github_com_niuniu-dev_niuniu_internal_service.GitIdentity:
+      type: object
+      properties:
+        configured:
+          type: boolean
+        email:
+          type: string
+        name:
+          type: string
+    github_com_niuniu-dev_niuniu_internal_service.RepoDiff:
+      type: object
+      properties:
+        base_branch:
+          type: string
+        clone_url:
+          description: >-
+            CloneURL is the registered repository's git remote, or "" when the
+            repo
+
+            has no remote (or is unresolved). The desktop local-runner reads it to
+
+            seed-clone an empty bound directory (#478); the SPA ignores it.
+          type: string
+        current_branch:
+          description: >-
+            CurrentBranch is the worktree's own checked-out branch (HEAD).
+            Sourced
+
+            from the worktree row directly so it is present even for stale/orphan
+
+            associations (the sidebar's repo JOIN would drop those).
+          type: string
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_git.FileDiff"
+        name:
+          type: string
+        repository_id:
+          type: integer
+        worktree_path:
+          type: string
+    github_com_niuniu-dev_niuniu_internal_service.RepositoryStats:
+      type: object
+      properties:
+        last_commit_date:
+          type: string
+        total_branches:
+          type: integer
+        total_commits:
+          type: integer
+        total_contributors:
+          type: integer
+    github_com_niuniu-dev_niuniu_internal_service.SystemDepsInfo:
+      type: object
+      properties:
+        browser_cli_login:
+          description: >-
+            BrowserCLILogin is true when the server can host an interactive
+            agent-CLI
+
+            login inside a browser terminal (GET /ws/cli-login/:tool/terminal). This is
+
+            how team-edition users log in: the server runs in a container where the
+
+            native-terminal launch used by personal mode is impossible, so the CLI runs
+
+            server-side in a PTY and the browser is the terminal (#677). Decorated by
+
+            SystemDepsHandler. Admin-only — the SPA also gates the button on role.
+          type: boolean
+        can_install:
+          type: boolean
+        package_manager:
+          type: string
+        personal_mode:
+          description: >-
+            PersonalMode is true when niuniu-server runs in personal/embedded
+            mode
+
+            (cfg.Auth.Enabled=false). Host-shell ops (open terminal, open path) are
+
+            only meaningful in this mode. Decorated by SystemDepsHandler.
+          type: boolean
+        platform:
+          type: string
+        tools:
+          type: array
+          items:
+            $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.ToolS\
+              tatus"
+    github_com_niuniu-dev_niuniu_internal_service.ToolExtras:
+      type: object
+      properties:
+        git_identity:
+          $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.GitId\
+            entity"
+    github_com_niuniu-dev_niuniu_internal_service.ToolStatus:
+      type: object
+      properties:
+        extras:
+          $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.ToolE\
+            xtras"
+        found:
+          type: boolean
+        install_hint:
+          description: >-
+            InstallHint is a copy-pasteable install/upgrade command for tools
+            whose
+
+            version must be pinned (currently dsh). Empty for tools the page installs
+
+            through the normal one-click flow.
+          type: string
+        installable:
+          description: >-
+            Installable mirrors whether Install would actually run a
+            package-manager
+
+            command for this tool right now (vs. fall back to a redirect URL). It
+
+            captures per-tool nuance the page-level CanInstall cannot:
+              - "claude" depends on npm (which ships with node), NOT the OS PM, so
+                claude is installable on a LTSC Windows box that has node but no
+                winget — even though CanInstall is false.
+              - "node"/"python3"/"git" need an OS PM (winget/brew/apt-get).
+              - Always false in team edition.
+            The SPA gates per-tool install buttons on this; CanInstall stays the
+
+            page-level "system PM available" signal used by the top-of-page message.
+          type: boolean
+        logged_in:
+          description: >-
+            LoggedIn reports whether this CLI already has credentials on the
+            server.
+
+            Only meaningful for the agent CLIs that have a login flow (claude, codex);
+
+            nil for every other tool so the SPA can distinguish "not applicable" from
+
+            "applicable but not logged in". Best-effort: on macOS Claude keeps its
+
+            token in the Keychain, so a false here can still mean logged-in (see
+
+            claudehome.CredsExistInConfigDir).
+          type: boolean
+        name:
+          type: string
+        node_requirement:
+          description: |-
+            NodeRequirement is the Node.js range a tool needs. dsh requires
+            `^22.19 || >=24` (design §11.3); empty for every other row.
+          type: string
+        path:
+          type: string
+        pinned_version:
+          description: |-
+            PinnedVersion is the exact version niuniu expects for a pinned tool.
+            Empty when the tool has no pinned-version requirement.
+          type: string
+        platform_note:
+          description: >-
+            PlatformNote is a per-tool caveat for the current platform. dsh sets
+            it
+
+            on Windows: the local sandbox is experimental until the platform
+
+            validation in design §11.3/§13.3 passes.
+          type: string
+        version:
+          type: string
+        version_error:
+          description: >-
+            VersionError is a human-readable explanation when VersionOK is
+            false:
+
+            the reported dsh version is not the pinned one, `dsh --version` could not
+
+            be parsed, or Node.js does not satisfy NodeRequirement.
+          type: string
+        version_ok:
+          description: >-
+            VersionOK reports whether the found version satisfies PinnedVersion
+
+            (and, for dsh, whether Node satisfies NodeRequirement). nil when the tool
+
+            has no pinned-version requirement, so the SPA can tell "not applicable"
+
+            apart from "checked and mismatched".
+          type: boolean
+    github_com_niuniu-dev_niuniu_internal_service.WorkspaceOverview:
+      type: object
+      properties:
+        summary:
+          $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.Works\
+            paceOverviewSummary"
+        workspaces:
+          type: array
+          items:
+            $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.Works\
+              paceOverviewItem"
+    github_com_niuniu-dev_niuniu_internal_service.WorkspaceOverviewItem:
+      type: object
+      properties:
+        ahead_count:
+          description: aggregate commits ahead of base across worktrees
+          type: integer
+        ai_message_count:
+          type: integer
+        cache_creation_tokens:
+          type: integer
+        cache_read_tokens:
+          type: integer
+        changes_count:
+          description: aggregate uncommitted changes across worktrees
+          type: integer
+        created_by:
+          description: creator user ID, nil if NULL
+          type: integer
+        input_tokens:
+          type: integer
+        is_archived:
+          type: boolean
+        is_stuck:
+          description: running but no activity for >2h
+          type: boolean
+        last_activity_at:
+          type: string
+        message_count:
+          type: integer
+        name:
+          type: string
+        output_tokens:
+          type: integer
+        owner_id:
+          type: integer
+        owner_type:
+          type: string
+        project_name:
+          type: string
+        session_id:
+          type: integer
+        session_status:
+          type: string
+        status:
+          type: string
+        updated_at:
+          type: string
+        user_message_count:
+          description: >-
+            Token usage by type (lifetime, from workspace_stats). Cost in $ is
+            no
+
+            longer surfaced (we record tokens, not money).
+          type: integer
+    github_com_niuniu-dev_niuniu_internal_service.WorkspaceOverviewSummary:
+      type: object
+      properties:
+        active_count:
+          description: status running/needs_review/attention
+          type: integer
+        ai_message_count:
+          type: integer
+        cache_creation_tokens:
+          type: integer
+        cache_read_tokens:
+          type: integer
+        input_tokens:
+          type: integer
+        output_tokens:
+          type: integer
+        stuck_count:
+          type: integer
+        total_count:
+          type: integer
+        user_message_count:
+          description: Aggregate token usage + message counts across the (filtered) set.
+          type: integer
+    internal_api.AddRepositoryRequest:
+      type: object
+      required:
+        - repository_id
+      properties:
+        branch:
+          type: string
+        repository_id:
+          type: string
+    internal_api.BgTaskAggregateDTO:
+      type: object
+      properties:
+        agent_busy:
+          type: boolean
+        bash_count:
+          type: integer
+        cron_count:
+          type: integer
+        highlight:
+          $ref: "#/components/schemas/internal_api.BgTaskHighlight"
+        subagent_count:
+          type: integer
+        wakeup_count:
+          type: integer
+    internal_api.BgTaskHighlight:
+      type: object
+      properties:
+        kind:
+          description: '"bash" | "subagent" | "wakeup"'
+          type: string
+        scheduled_for:
+          description: RFC3339, set for wakeup
+          type: string
+        started_at:
+          description: RFC3339, set for bash/subagent
+          type: string
+        title:
+          type: string
+    internal_api.BranchesResponse:
       type: object
       properties:
         branches:
           type: array
           items:
             type: string
-          example: [main, feature/new-feature, develop]
         current_branch:
           type: string
-          example: feature/new-feature
+    internal_api.CommentResponse:
+      type: object
+      properties:
+        anchor:
+          description: >-
+            Anchor is the position re-derived against CURRENT content, present
+            on the
+
+            list endpoint. Read anchor.status before trusting line_number: "outdated"
+
+            means the comment's target is gone and the line must not be rendered as if
+
+            it still pointed at the reviewed code.
+          allOf:
+            - $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.Comme\
+                ntAnchor"
+        blob_sha:
+          type: string
+        commit_sha:
+          description: >-
+            CommitSha/BlobSha pin the version the reviewer read; ContextLines is
+            the
+
+            JSON snapshot of the surrounding source used to relocate the anchor.
+          type: string
+        content:
+          type: string
+          example: This is a great comment!
+        context_lines:
+          type: string
+        created_at:
+          type: string
+          example: 2026-03-17T12:00:00Z
+        file_path:
+          type: string
+          example: /path/to/file.go
+        id:
+          type: integer
+        line_number:
+          type: integer
+          example: 42
+        repo:
+          type: string
+          example: niuniu
+        resolved:
+          description: Resolved is the REVIEW verdict, independent of SentToAgent
+            (delivery).
+          type: boolean
+          example: false
+        resolved_at:
+          type: string
+        resolved_by:
+          type: string
+        sent_to_agent:
+          type: boolean
+          example: true
+        session_id:
+          type: integer
+        side:
+          description: >-
+            Side is "old" (a line the diff deletes) or "new" — old-side
+            anchoring is
+
+            what makes deleted lines commentable.
+          type: string
+          example: new
+    internal_api.CommitRequest:
+      type: object
       required:
-        - branches
-        - current_branch
+        - message
+      properties:
+        message:
+          type: string
+    internal_api.ContentSearchResponse:
+      type: object
+      properties:
+        engine:
+          type: string
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/internal_api.contentFileResult"
+        totalMatches:
+          description: TotalMatches counts match lines actually returned (post-truncation).
+          type: integer
+        truncated:
+          description: >-
+            Truncated is true when results were cut short for ANY reason.
+            Clients must
+
+            show this — a silently truncated list reads as "that's all there is".
+          type: boolean
+        truncatedReason:
+          type: string
+    internal_api.CreateCommentRequest:
+      type: object
+      required:
+        - content
+        - file_path
+      properties:
+        content:
+          type: string
+        context_lines:
+          description: >-
+            ContextLines is an optional caller-supplied anchor snapshot (JSON).
+            The old
+
+            side of a diff isn't in the working tree, so only the client that rendered
+
+            the diff can snapshot it; new-side comments omit it and the server snapshots.
+          type: string
+        file_path:
+          type: string
+        line_number:
+          type: integer
+        repo:
+          type: string
+        side:
+          description: >-
+            Side is "old" (a line the diff DELETES) or "new" (default). Old-side
+            is how
+
+            a reviewer says "you shouldn't have deleted this" — impossible to express
+
+            while comments could only anchor to new-side line numbers.
+          type: string
+    internal_api.CreateFromDirectoryRequest:
+      type: object
+      required:
+        - dir
+      properties:
+        cli_type:
+          description: CliType picks the agent CLI ("claude" default / "codex").
+          type: string
+        dir:
+          description: >-
+            Dir is the local directory the user picked. Already a git repo =>
+            bound
+
+            in place; otherwise auto-init'd (with default .gitignore + Git LFS, #233).
+          type: string
+        name:
+          type: string
+        owner:
+          $ref: "#/components/schemas/internal_api.CreateWorkspaceOwnerRequest"
+        project_id:
+          type: integer
+        workflow_template_id:
+          description: >-
+            WorkflowTemplateID optionally pre-selects a workflow
+            (project_templates).
+
+            Reserved for the create wizard (#236); not yet consumed server-side.
+          type: integer
+    internal_api.CreateProjectRequest:
+      type: object
+      required:
+        - name
+      properties:
+        description:
+          type: string
+        name:
+          type: string
+    internal_api.CreateRepositoryRequest:
+      type: object
+      properties:
+        auto_init:
+          description: Pointer to distinguish between unset and false
+          type: boolean
+        name:
+          type: string
+        path:
+          type: string
+        remote_url:
+          type: string
+    internal_api.CreateWorkspaceErrorEntry:
+      type: object
+      properties:
+        error:
+          type: string
+        repository_id:
+          type: string
+    internal_api.CreateWorkspaceOwnerRequest:
+      type: object
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+    internal_api.CreateWorkspaceRequest:
+      type: object
+      properties:
+        auto_start:
+          type: boolean
+        bot_id:
+          type: integer
+        cli_type:
+          description: |-
+            CliType picks the agent CLI for the session. "claude" (default) or
+            "codex". Empty string normalizes to "claude" in the SQL layer.
+            Immutable after create: PATCH /api/sessions/:id rejects this field.
+          type: string
+        contract:
+          type: array
+          items:
+            type: integer
+        goal_condition:
+          type: string
+        is_temporary:
+          type: boolean
+        kind:
+          description: Canonical Session fields.
+          type: string
+        mcp_servers:
+          description: workspace-scoped MCP server names
+          type: array
+          items:
+            type: string
+        metadata:
+          type: array
+          items:
+            type: integer
+        name:
+          type: string
+        no_repo:
+          description: >-
+            NoRepo creates a plain owner-isolated directory with no git
+            worktrees
+
+            (office / non-code tasks). When true, Repos must be empty; when false,
+
+            at least one repo is required. See docs/architecture/session-model.md.
+          type: boolean
+        owner:
+          $ref: "#/components/schemas/internal_api.CreateWorkspaceOwnerRequest"
+        parent_session_id:
+          type: integer
+        project_id:
+          description: >-
+            ProjectID lets the SPA create a project-scoped session. When set,
+            used to
+
+            prefill any project-default scenes (see SessionService.Create scene-layer
+
+            prefill).
+          type: integer
+        repos:
+          type: array
+          items:
+            $ref: "#/components/schemas/internal_api.RepoBranchRequest"
+        source:
+          type: string
+        source_ref:
+          type: string
+        title:
+          type: string
+    internal_api.CreateWorkspaceResponse:
+      type: object
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/internal_api.CreateWorkspaceErrorEntry"
+        id:
+          type: string
+        is_studio:
+          description: >-
+            IsStudio marks a studio workspace (#232) so the SPA can show the
+            delivery
+
+            hint (#238). Omitted (false) for regular workspaces.
+          type: boolean
+        path:
+          type: string
+        repositories:
+          type: array
+          items:
+            $ref: "#/components/schemas/internal_api.CreateWorkspaceSuccessRepo"
+        repository_id:
+          description: >-
+            RepositoryID is set by the studio from-directory flow (#232) so the
+            client
+
+            can reference the auto-created/bound repo. Omitted by other create paths.
+          type: string
+        status:
+          type: string
+        warnings:
+          type: array
+          items:
+            type: string
+    internal_api.CreateWorkspaceSuccessRepo:
+      type: object
+      properties:
+        branch:
+          type: string
+        id:
+          type: string
+        repository_id:
+          type: string
+        worktree_path:
+          type: string
+    internal_api.DirectoryEntry:
+      type: object
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+    internal_api.DirectoryListResponse:
+      type: object
+      properties:
+        directories:
+          type: array
+          items:
+            $ref: "#/components/schemas/internal_api.DirectoryEntry"
+        parent:
+          type: string
+        path:
+          type: string
+    internal_api.Error:
+      type: object
+      properties:
+        error:
+          $ref: "#/components/schemas/internal_api.ErrorDetail"
+    internal_api.ErrorDetail:
+      type: object
+      properties:
+        code:
+          type: string
+          example: PROJECT_NOT_FOUND
+        details: {}
+        message:
+          type: string
+          example: Project not found
+    internal_api.ErrorResponse:
+      type: object
+      properties:
+        error:
+          $ref: "#/components/schemas/internal_api.ErrorDetail"
+    internal_api.FileContentResponse:
+      type: object
+      properties:
+        content:
+          type: string
+        path:
+          type: string
+        size:
+          type: integer
+    internal_api.GitStatusResponse:
+      type: object
+      properties:
+        added:
+          type: array
+          items:
+            type: string
+        deleted:
+          type: array
+          items:
+            type: string
+        modified:
+          type: array
+          items:
+            type: string
+        untracked:
+          type: array
+          items:
+            type: string
+    internal_api.OwnerDTO:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        slug:
+          type: string
+        type:
+          type: string
+    internal_api.ProjectRepositoryBinding:
+      type: object
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+        project_default_branch:
+          type: string
+        repo_default_branch:
+          type: string
+        repository_id:
+          type: integer
+    internal_api.ProjectResponse:
+      type: object
+      properties:
+        color:
+          type: string
+          example: emerald
+        created_at:
+          type: string
+          example: 2026-03-17T12:00:00Z
+        default_cli_type:
+          type: string
+          example: claude
+        description:
+          type: string
+          example: A sample project
+        env_provider_group:
+          description: EnvProviderGroup is the provider-group default binding ('' = none).
+          type: string
+        env_provider_id:
+          type: integer
+        id:
+          type: integer
+        name:
+          type: string
+          example: My Project
+        owner:
+          $ref: "#/components/schemas/internal_api.OwnerDTO"
+        repositories:
+          type: array
+          items:
+            $ref: "#/components/schemas/internal_api.ProjectRepositoryBinding"
+        status:
+          type: string
+          example: active
+        updated_at:
+          type: string
+          example: 2026-03-17T12:00:00Z
+        ws_stats:
+          type: array
+          items:
+            $ref: "#/components/schemas/internal_api.WsStatusStat"
+    internal_api.RepoBranchRequest:
+      type: object
+      required:
+        - branch
+        - repo_id
+      properties:
+        branch:
+          description: >-
+            Branch is the base branch the new worktree forks from. Required so
+            the
+
+            server never silently falls back to a guessed default (e.g. "main") that
+
+            may not exist in the repo — that fallback used to leave the session
+
+            shell in place with no worktree on disk and the failure swallowed.
+          type: string
+        repo_id:
+          description: int64
+          type: integer
+    internal_api.RepoSearchResponse:
+      type: object
+      properties:
+        content:
+          $ref: "#/components/schemas/internal_api.ContentSearchResponse"
+        contentError:
+          type: string
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/internal_api.repoFileHit"
+        filesTruncated:
+          type: boolean
+        query:
+          type: string
+    internal_api.RepositoryResponse:
+      type: object
+      properties:
+        created_at:
+          type: string
+          example: 2026-03-17T12:00:00Z
+        default_branch:
+          type: string
+          example: main
+        git_remote:
+          type: string
+          example: https://github.com/niuniu-dev/niuniu.git
+        id:
+          type: integer
+        name:
+          type: string
+          example: My Repository
+        owner:
+          $ref: "#/components/schemas/internal_api.OwnerDTO"
+        path:
+          type: string
+          example: /path/to/repo
+        total_branches:
+          type: integer
+          example: 3
+        updated_at:
+          type: string
+          example: 2026-03-17T12:00:00Z
+        warnings:
+          description: >-
+            Warnings carries non-fatal notices from create (e.g.
+            WARN_GIT_LFS_MISSING
+
+            when auto-init could not enable Git LFS). Omitted when empty.
+          type: array
+          items:
+            type: string
+    internal_api.ResolveCommentRequest:
+      type: object
+      required:
+        - resolved
+      properties:
+        by:
+          type: string
+        resolved:
+          description: >-
+            Resolved is the review verdict. Pointer so an omitted field is
+            rejected
+
+            rather than silently read as false (un-resolving a comment by accident).
+          type: boolean
+    internal_api.SendInputRequest:
+      type: object
+      required:
+        - input
+      properties:
+        input:
+          type: string
+    internal_api.SessionRuntimeDTO:
+      type: object
+      properties:
+        agent_session_id:
+          type: string
+        agent_status:
+          type: string
+        runtime_status:
+          type: string
+    internal_api.SetEnvRequest:
+      type: object
+      properties:
+        env:
+          type: object
+          additionalProperties:
+            type: string
+    internal_api.StartAgentRequest:
+      type: object
+      properties:
+        prompt:
+          type: string
+    internal_api.SystemInfoResponse:
+      type: object
+      properties:
+        data_dir:
+          description: >-
+            DataDir is the niuniu data dir (~/.niuniu), Unix-style. The SPA uses
+            it to
+
+            disable selecting this dir or any descendant and to surface an inline
+
+            error before submit. The backend enforces the same rule in ValidatePath.
+          type: string
+        disk_drives:
+          description: Windows drive letters, empty on Linux
+          type: array
+          items:
+            type: string
+        home_dir:
+          description: >-
+            HomeDir is the directory picker's only default location — the picker
+            must
+
+            never open in (or allow selecting) the ~/.niuniu data dir.
+          type: string
+        os:
+          description: '"windows" or "linux"'
+          type: string
+    internal_api.TaskStatsDTO:
+      type: object
+      properties:
+        completed:
+          type: integer
+        current_task:
+          type: string
+        total:
+          type: integer
+    internal_api.UpdateColorRequest:
+      type: object
+      properties:
+        color:
+          type: string
+    internal_api.UpdateDefaultCliTypeRequest:
+      type: object
+      required:
+        - default_cli_type
+      properties:
+        default_cli_type:
+          type: string
+    internal_api.UpdateProjectRequest:
+      type: object
+      required:
+        - name
+      properties:
+        description:
+          type: string
+        name:
+          type: string
+    internal_api.UpdateRepositoryRequest:
+      type: object
+      required:
+        - name
+        - path
+      properties:
+        default_branch:
+          type: string
+        git_remote:
+          type: string
+        name:
+          type: string
+        path:
+          type: string
+    internal_api.WorkspaceGitStatusDTO:
+      type: object
+      properties:
+        ahead_count:
+          type: integer
+        changes_count:
+          type: integer
+        session_id:
+          type: string
+        worktrees:
+          type: array
+          items:
+            $ref: "#/components/schemas/internal_api.WorktreeGitStatusDTO"
+    internal_api.WorkspaceResponse:
+      type: object
+      properties:
+        active_env_provider_name:
+          description: |-
+            ActiveEnvProviderName is the provider NAME this workspace's agent
+            process actually spawned with ('' = none recorded yet). Read-only:
+            maintained server-side at each spawn.
+          type: string
+        agent_pid:
+          type: integer
+          example: 12345
+        agent_status:
+          type: string
+          example: idle
+        ahead_count:
+          type: integer
+        archived_at:
+          type: string
+        auto_start:
+          type: integer
+        bg_tasks:
+          $ref: "#/components/schemas/internal_api.BgTaskAggregateDTO"
+        bot_id:
+          description: >-
+            Bot task linkage, present only for workspaces owned by a bot task.
+            The
+
+            Bot-side task and project-side workspace reference the same workspace row.
+          type: integer
+        bot_task_id:
+          type: integer
+        bot_task_project_id:
+          type: integer
+        bot_task_status:
+          type: string
+        bot_task_type:
+          type: string
+        changes_count:
+          type: integer
+        cli_type:
+          type: string
+          example: claude
+        codex_approval_policy:
+          type: string
+        codex_sandbox_mode:
+          description: >-
+            Codex-only fields. Always populated for codex workspaces (defaults
+
+            applied if column is empty). Ignored by the SPA for claude workspaces.
+          type: string
+        contract:
+          type: array
+          items:
+            type: integer
+        created_at:
+          type: string
+          example: 2026-03-17T12:00:00Z
+        created_by:
+          type: integer
+        creator_owner:
+          $ref: "#/components/schemas/internal_api.OwnerDTO"
+        env_provider_group:
+          description: >-
+            EnvProviderGroup is the provider-group binding ('' = none). Mutually
+
+            exclusive with EnvProviderID; the workspace resolves the group's best
+
+            usable member in manual order.
+          type: string
+        env_provider_id:
+          description: >-
+            EnvProviderID is the directly-bound subscription-platform provider
+            (issue
+
+            #653). nil = no direct binding (env comes from scene/ explicit workspace_env).
+          type: integer
+        goal_condition:
+          type: string
+        id:
+          type: string
+        is_archived:
+          type: integer
+        is_studio:
+          description: >-
+            IsStudio marks workspaces created via the studio "from local
+            directory"
+
+            flow (#232). The SPA shows the delivery hint (#238) when true.
+          type: integer
+        kind:
+          type: string
+        last_message_at:
+          type: string
+        message_count:
+          type: integer
+        metadata:
+          type: array
+          items:
+            type: integer
+        name:
+          type: string
+          example: My Workspace
+        owner:
+          $ref: "#/components/schemas/internal_api.OwnerDTO"
+        parent_session_id:
+          type: integer
+        path:
+          type: string
+          example: /path/to/workspace
+        project_id:
+          type: integer
+        project_name:
+          type: string
+        project_owner_id:
+          type: integer
+        project_owner_name:
+          type: string
+        project_owner_type:
+          type: string
+        runtime:
+          $ref: "#/components/schemas/internal_api.SessionRuntimeDTO"
+        schedule_count:
+          type: integer
+        session_id:
+          type: integer
+        source:
+          type: string
+        source_ref:
+          type: string
+        status:
+          type: string
+          example: active
+        status_reason:
+          type: string
+        task_stats:
+          $ref: "#/components/schemas/internal_api.TaskStatsDTO"
+        title:
+          type: string
+        updated_at:
+          type: string
+          example: 2026-03-17T12:00:00Z
+        workspace_owned:
+          type: integer
+        worktrees:
+          type: array
+          items:
+            $ref: "#/components/schemas/internal_api.WorktreeSidebarDTO"
+    internal_api.WorktreeGitStatusDTO:
+      type: object
+      properties:
+        ahead_count:
+          type: integer
+        changes_count:
+          type: integer
+        name:
+          type: string
+    internal_api.WorktreeSidebarDTO:
+      type: object
+      properties:
+        ahead_count:
+          type: integer
+        base_branch:
+          type: string
+        branch:
+          type: string
+        changes_count:
+          type: integer
+        name:
+          type: string
+        repo_name:
+          type: string
+    internal_api.WsStatusStat:
+      type: object
+      properties:
+        count:
+          type: integer
+        status:
+          type: string
+    internal_api.batchDeleteWorkspacesRequest:
+      type: object
+      required:
+        - session_ids
+      properties:
+        force:
+          description: |-
+            Force skips the per-session uncommitted/unmerged change check. When
+            false, a session with changes is reported in `skipped` (reason
+            "has_changes") instead of being destroyed.
+          type: boolean
+        session_ids:
+          type: array
+          items:
+            type: integer
+    internal_api.contentFileResult:
+      type: object
+      properties:
+        matches:
+          type: array
+          items:
+            $ref: "#/components/schemas/internal_api.contentMatch"
+        path:
+          description: |-
+            Path is workspace-root-relative with forward slashes, e.g.
+            ".worktrees/niuniu-main/internal/api/filetree.go".
+          type: string
+        repo:
+          description: Repo is the `.worktrees/<name>` subdir, or "" for workspace-root
+            files.
+          type: string
+        truncated:
+          description: Truncated means this file hit contentMaxPerFile and has more matches.
+          type: boolean
+    internal_api.contentMatch:
+      type: object
+      properties:
+        after:
+          type: array
+          items:
+            type: string
+        before:
+          description: >-
+            Before/After hold up to `context` lines around the match. The
+            git-grep
+
+            fallback cannot label context lines unambiguously, so it returns none.
+          type: array
+          items:
+            type: string
+        columns:
+          description: >-
+            Columns are [start,end) BYTE offsets of each match within Text,
+            letting
+
+            the client highlight the hit. Only ripgrep reports these.
+          type: array
+          items:
+            type: array
+            items:
+              type: integer
+        line:
+          type: integer
+        lineTruncated:
+          description: LineTruncated marks a line cut to contentMaxLineLen.
+          type: boolean
+        text:
+          type: string
+    internal_api.installReq:
+      type: object
+      properties:
+        name:
+          type: string
+    internal_api.installResp:
+      type: object
+      properties:
+        fallback_url:
+          type: string
+        job_id:
+          type: string
+    internal_api.overviewCreatorsResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/github_com_niuniu-dev_niuniu_internal_service.Creat\
+              orBrief"
+    internal_api.repoFileHit:
+      type: object
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+    internal_api.setGitIdentityReq:
+      type: object
+      properties:
+        email:
+          type: string
+        name:
+          type: string
+    releasecheck.Asset:
+      type: object
+      properties:
+        browser_download_url:
+          type: string
+        name:
+          type: string
+    releasecheck.Release:
+      type: object
+      properties:
+        assets:
+          type: array
+          items:
+            $ref: "#/components/schemas/releasecheck.Asset"
+        html_url:
+          type: string
+        notes:
+          type: string
+        published_at:
+          type: string
+        tag_name:
+          type: string

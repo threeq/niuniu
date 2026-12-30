@@ -386,48 +386,39 @@ type WorktreeSidebarDTO struct {
 
 // WorkspaceResponse represents a workspace in the system
 type WorkspaceResponse struct {
-	ID               string            `json:"id"`
-	SessionID        int64             `json:"session_id"`
-	Kind             string            `json:"kind"`
-	Title            string            `json:"title"`
-	ProjectID        *int64            `json:"project_id,omitempty"`
-	ParentSessionID  *int64            `json:"parent_session_id,omitempty"`
-	StatusReason     string            `json:"status_reason"`
-	Source           string            `json:"source"`
-	SourceRef        string            `json:"source_ref"`
-	GoalCondition    string            `json:"goal_condition"`
-	Contract         json.RawMessage   `json:"contract,omitempty"`
-	WorkspaceOwned   int64             `json:"workspace_owned"`
-	AutoStart        int64             `json:"auto_start"`
-	Metadata         json.RawMessage   `json:"metadata,omitempty"`
-	Runtime          SessionRuntimeDTO `json:"runtime"`
-	Name             string            `json:"name" example:"My Workspace"`
-	Path             string            `json:"path" example:"/path/to/workspace"`
-	Status           string            `json:"status" example:"active"`
-	AgentPid         *int64            `json:"agent_pid,omitempty" example:"12345"`
-	AgentStatus      string            `json:"agent_status" example:"idle"`
-	ChangesCount     int               `json:"changes_count"`
-	AheadCount       int               `json:"ahead_count"`
-	MessageCount     *int64            `json:"message_count,omitempty"`
-	LastMessageAt    *time.Time        `json:"last_message_at,omitempty"`
-	Owner            OwnerDTO          `json:"owner"`
-	ProjectName      *string           `json:"project_name,omitempty"`
-	ProjectOwnerType *string           `json:"project_owner_type,omitempty"`
-	ProjectOwnerID   *int64            `json:"project_owner_id,omitempty"`
-	ProjectOwnerName *string           `json:"project_owner_name,omitempty"`
-	LifecycleStatus  *string           `json:"lifecycle_status,omitempty"`
-	// IssueType is the linked issue's type ('task'|'epic'). Omitted for regular
-	// tasks and workspaces with no linked issue; the SPA renders an Epic marker
-	// in the sidebar only when this is "epic".
-	IssueType *string `json:"issue_type,omitempty"`
-	// ParentIssueID is the linked issue's parent (the Epic it belongs to).
-	// Present only when the linked issue is a sub-issue; the SPA renders a
-	// sub-issue marker in the sidebar when this is set.
-	ParentIssueID *int64               `json:"parent_issue_id,omitempty"`
-	TaskStats     *TaskStatsDTO        `json:"task_stats,omitempty"`
-	Worktrees     []WorktreeSidebarDTO `json:"worktrees,omitempty"`
-	ScheduleCount *int                 `json:"schedule_count,omitempty"`
-	IsArchived    int64                `json:"is_archived"`
+	ID               string               `json:"id"`
+	SessionID        int64                `json:"session_id"`
+	Kind             string               `json:"kind"`
+	Title            string               `json:"title"`
+	ProjectID        *int64               `json:"project_id,omitempty"`
+	ParentSessionID  *int64               `json:"parent_session_id,omitempty"`
+	StatusReason     string               `json:"status_reason"`
+	Source           string               `json:"source"`
+	SourceRef        string               `json:"source_ref"`
+	GoalCondition    string               `json:"goal_condition"`
+	Contract         json.RawMessage      `json:"contract,omitempty"`
+	WorkspaceOwned   int64                `json:"workspace_owned"`
+	AutoStart        int64                `json:"auto_start"`
+	Metadata         json.RawMessage      `json:"metadata,omitempty"`
+	Runtime          SessionRuntimeDTO    `json:"runtime"`
+	Name             string               `json:"name" example:"My Workspace"`
+	Path             string               `json:"path" example:"/path/to/workspace"`
+	Status           string               `json:"status" example:"active"`
+	AgentPid         *int64               `json:"agent_pid,omitempty" example:"12345"`
+	AgentStatus      string               `json:"agent_status" example:"idle"`
+	ChangesCount     int                  `json:"changes_count"`
+	AheadCount       int                  `json:"ahead_count"`
+	MessageCount     *int64               `json:"message_count,omitempty"`
+	LastMessageAt    *time.Time           `json:"last_message_at,omitempty"`
+	Owner            OwnerDTO             `json:"owner"`
+	ProjectName      *string              `json:"project_name,omitempty"`
+	ProjectOwnerType *string              `json:"project_owner_type,omitempty"`
+	ProjectOwnerID   *int64               `json:"project_owner_id,omitempty"`
+	ProjectOwnerName *string              `json:"project_owner_name,omitempty"`
+	TaskStats        *TaskStatsDTO        `json:"task_stats,omitempty"`
+	Worktrees        []WorktreeSidebarDTO `json:"worktrees,omitempty"`
+	ScheduleCount    *int                 `json:"schedule_count,omitempty"`
+	IsArchived       int64                `json:"is_archived"`
 	// IsStudio marks workspaces created via the studio "from local directory"
 	// flow (#232). The SPA shows the delivery hint (#238) when true.
 	IsStudio     int64               `json:"is_studio"`
@@ -601,9 +592,6 @@ type SidebarMeta struct {
 	MessageCount     *int64
 	LastMessageAt    *time.Time
 	ProjectName      *string
-	LifecycleStatus  *string
-	IssueType        *string
-	ParentIssueID    *int64
 	TaskStats        *TaskStatsDTO
 	Worktrees        []WorktreeSidebarDTO
 	ScheduleCount    *int
@@ -622,9 +610,6 @@ func toWorkspaceResponseWithMeta(w store.Session, meta SidebarMeta) WorkspaceRes
 	resp.MessageCount = meta.MessageCount
 	resp.LastMessageAt = meta.LastMessageAt
 	resp.ProjectName = meta.ProjectName
-	resp.LifecycleStatus = meta.LifecycleStatus
-	resp.IssueType = meta.IssueType
-	resp.ParentIssueID = meta.ParentIssueID
 	resp.TaskStats = meta.TaskStats
 	resp.Worktrees = meta.Worktrees
 	resp.ScheduleCount = meta.ScheduleCount

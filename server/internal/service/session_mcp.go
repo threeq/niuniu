@@ -134,7 +134,7 @@ func (s *SessionService) UpdateMCPServers(ctx context.Context, wsID int64, serve
 		}
 		// Return an empty MCPGenerateResult — wire callers (mobile/desktop/
 		// MCP shim) only care that the call succeeded (200 OK); the result
-		// envelope is reconstructed via subsequent GET /api/workspaces/:id/mcp.
+		// envelope is reconstructed via subsequent GET /api/sessions/:id/mcp.
 		return &MCPGenerateResult{WrittenServers: servers}, nil
 	}
 	// Legacy path (no scene services wired — test fixtures or older builds).

@@ -24,16 +24,16 @@ func NewReviewHandler(reviewSvc *service.ReviewService, sessionSvc *service.Sess
 	}
 }
 
-// GetDiff returns the aggregated diff for all repositories in a workspace.
-// @Summary      Get workspace diff
-// @Description  Get aggregated diff for all repositories in a workspace
+// GetDiff returns the aggregated diff for all repositories in a session.
+// @Summary      Get session diff
+// @Description  Get aggregated diff for all repositories in a session
 // @Tags         Review
 // @Accept       json
 // @Produce      json
-// @Param        id   path      string  true  "Workspace ID"
+// @Param        id   path      string  true  "Session ID"
 // @Success      200  {array}   service.RepoDiff
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/diff [get]
+// @Router       /sessions/{id}/diff [get]
 func (h *ReviewHandler) GetDiff(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -65,18 +65,18 @@ func (h *ReviewHandler) GetDiff(c *gin.Context) {
 	c.JSON(http.StatusOK, diff)
 }
 
-// GetRepoDiff returns the diff for a specific repository in a workspace.
+// GetRepoDiff returns the diff for a specific repository in a session.
 // @Summary      Get repository diff
-// @Description  Get diff for a specific repository in a workspace
+// @Description  Get diff for a specific repository in a session
 // @Tags         Review
 // @Accept       json
 // @Produce      json
-// @Param        id        path      string  true  "Workspace ID"
+// @Param        id        path      string  true  "Session ID"
 // @Param        repo_id   path      string  true  "Repository ID"
 // @Success      200  {object}  interface{}
 // @Failure      404  {object}  Error
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/repositories/{repo_id}/diff [get]
+// @Router       /sessions/{id}/repositories/{repo_id}/diff [get]
 func (h *ReviewHandler) GetRepoDiff(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -106,16 +106,16 @@ func (h *ReviewHandler) GetRepoDiff(c *gin.Context) {
 	c.JSON(http.StatusOK, diff)
 }
 
-// ListComments returns all comments for a workspace.
+// ListComments returns all comments for a session.
 // @Summary      List comments
-// @Description  Get all comments for a workspace
+// @Description  Get all comments for a session
 // @Tags         Review
 // @Accept       json
 // @Produce      json
-// @Param        id   path      string  true  "Workspace ID"
+// @Param        id   path      string  true  "Session ID"
 // @Success      200  {array}   CommentResponse
 // @Failure      500  {object}  Error
-// @Router       /workspaces/{id}/comments [get]
+// @Router       /sessions/{id}/comments [get]
 func (h *ReviewHandler) ListComments(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -154,18 +154,18 @@ type CreateCommentRequest struct {
 	ContextLines string `json:"context_lines"`
 }
 
-// CreateSessionComment creates a new comment for a workspace.
+// CreateSessionComment creates a new comment for a session.
 // @Summary      Create a comment
-// @Description  Create a new comment for a workspace
+// @Description  Create a new comment for a session
 // @Tags         Review
 // @Accept       json
 // @Produce      json
-// @Param        id       path      string                  true  "Workspace ID"
+// @Param        id       path      string                  true  "Session ID"
 // @Param        request  body      CreateCommentRequest  true  "Comment details"
 // @Success      201     {object}  CommentResponse
 // @Failure      400     {object}  Error
 // @Failure      500     {object}  Error
-// @Router       /workspaces/{id}/comments [post]
+// @Router       /sessions/{id}/comments [post]
 func (h *ReviewHandler) CreateSessionComment(c *gin.Context) {
 	workspaceID, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil {
@@ -259,7 +259,7 @@ func (h *ReviewHandler) SetCommentResolved(c *gin.Context) {
 	comment, err := h.reviewSvc.SetCommentResolved(c.Request.Context(), commentID, *req.Resolved, req.By)
 	if err != nil {
 		// The comment can vanish between the authorization lookup above and this
-		// write (concurrent delete, or a workspace cascade). That is a 404, not a
+		// write (concurrent delete, or a session cascade). That is a 404, not a
 		// server fault — reporting 500 would send the client retrying a request
 		// that can never succeed.
 		if errors.Is(err, sql.ErrNoRows) {

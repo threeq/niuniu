@@ -1,5 +1,10 @@
 # 营销 scene 端到端示例（内容营销全流程 / 社媒运营周报）
 
+> **历史示例（旧 Issue/看板模型）** — 文中 `batch_create_issues` / `start_workspace` / `advance_issue` 等 MCP 工具与
+> Issue/看板域已在 Session 统一模型中整体删除；当前场景定义已改为 Session / `bot_task_*` 语义。
+> 本文仅保留作场景设计参考；当前规范见 [`../architecture/session-model-unification.md`](../architecture/session-model-unification.md)
+> 与 `docs/scenes/builtin/*.yaml`。
+
 > 子任务A·营销 scene 包（Epic #625 波次0）。演示如何用牛牛**现有原语**把一个跨职能营销
 > 任务建模为 `issue → no_repo workspace → agent（带 curated 工具）→ 看板列/gate → 交付物`，
 > 无需任何内核架构改造。

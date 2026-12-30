@@ -38,7 +38,7 @@ type codexSandboxBody struct {
 	ApprovalPolicy *string `json:"approval_policy"`
 }
 
-// SetSessionCodexSandbox handles PUT /api/workspaces/:id/codex-sandbox.
+// SetSessionCodexSandbox handles PUT /api/sessions/:id/codex-sandbox.
 // Both fields are optional pointers — omit means "no change". Only allowed
 // when the workspace is cli_type='codex'.
 func SetSessionCodexSandbox(

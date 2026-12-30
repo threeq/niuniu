@@ -76,7 +76,7 @@ func buildMCPTaskMetadata(req mcpBotCreateTaskRequest) (string, error) {
 	return string(b), nil
 }
 
-// MCPBotCreateTask POST /mcp/workspaces/:id/bot/tasks
+// MCPBotCreateTask POST /mcp/sessions/:id/bot/tasks
 // Creates a formal Bot task from the Bot's main conversation. The Bot and its
 // Owner are derived server-side from the authenticated workspace; the agent
 // cannot impersonate another Bot or Owner. Agent tasks follow the Bot project
@@ -174,7 +174,7 @@ func (h *BotHandler) resolveBotProjectByName(ctx context.Context, owner service.
 	return matches[0], nil
 }
 
-// MCPBotListProjects GET /mcp/workspaces/:id/bot/projects
+// MCPBotListProjects GET /mcp/sessions/:id/bot/projects
 // Exposes the Bot's associated projects so the main conversation can resolve
 // "create a task for project X" to a concrete project id/name.
 func (h *BotHandler) MCPBotListProjects(c *gin.Context) {
@@ -202,7 +202,7 @@ func (h *BotHandler) MCPBotListProjects(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
-// MCPBotListTasks GET /mcp/workspaces/:id/bot/tasks
+// MCPBotListTasks GET /mcp/sessions/:id/bot/tasks
 // Lets the Bot query its formal tasks (status/progress) from a conversation.
 func (h *BotHandler) MCPBotListTasks(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
@@ -233,7 +233,7 @@ func (h *BotHandler) MCPBotListTasks(c *gin.Context) {
 	c.JSON(http.StatusOK, h.taskResponses(c.Request.Context(), tasks))
 }
 
-// MCPBotGetTask GET /mcp/workspaces/:id/bot/tasks/:taskId
+// MCPBotGetTask GET /mcp/sessions/:id/bot/tasks/:taskId
 func (h *BotHandler) MCPBotGetTask(c *gin.Context) {
 	wsID, ok := parsePositiveIDParam(c, "id")
 	if !ok {
@@ -266,7 +266,7 @@ type BotTaskStartResponse struct {
 	Run  BotRunResponse  `json:"run"`
 }
 
-// StartTask POST /api/bots/:id/tasks/:taskId/start
+// StartTask POST /api/bots/:id/sessions/:sessionId/start
 // Starts an Agent task from the UI: creates a BotRun and launches the task
 // workspace agent with the task's title/description/instructions.
 func (h *BotHandler) StartTask(c *gin.Context) {
@@ -293,7 +293,7 @@ func (h *BotHandler) StartTask(c *gin.Context) {
 	})
 }
 
-// MCPBotStartTask POST /mcp/workspaces/:id/bot/tasks/:taskId/start
+// MCPBotStartTask POST /mcp/sessions/:id/bot/tasks/:taskId/start
 // Starts an Agent task from the Bot main conversation. Bot and Owner are
 // derived server-side from the authenticated workspace.
 func (h *BotHandler) MCPBotStartTask(c *gin.Context) {
@@ -342,7 +342,7 @@ type BotTaskDeleteResponse struct {
 	Deleted   bool  `json:"deleted"`
 }
 
-// StopTask POST /api/bots/:id/tasks/:taskId/stop
+// StopTask POST /api/bots/:id/sessions/:sessionId/stop
 // Stops the current run of a task: cancels active BotRuns, stops the task
 // workspace's live session, and moves the task to cancelled. Idempotent for
 // tasks that are already terminal.
@@ -371,7 +371,7 @@ func (h *BotHandler) StopTask(c *gin.Context) {
 	})
 }
 
-// MCPBotStopTask POST /mcp/workspaces/:id/bot/tasks/:taskId/stop
+// MCPBotStopTask POST /mcp/sessions/:id/bot/tasks/:taskId/stop
 // Stops a task from the Bot main conversation. Bot and Owner are derived
 // server-side from the authenticated workspace; only tasks owned by this Bot
 // can be stopped.
@@ -408,7 +408,7 @@ func (h *BotHandler) MCPBotStopTask(c *gin.Context) {
 	})
 }
 
-// MCPBotDeleteTask DELETE /mcp/workspaces/:id/bot/tasks/:taskId
+// MCPBotDeleteTask DELETE /mcp/sessions/:id/bot/tasks/:taskId
 // Deletes a task from the Bot main conversation. If the task is still running
 // it is stopped first (same flow as MCPBotStopTask). Bot and Owner are derived
 // server-side from the authenticated workspace.
