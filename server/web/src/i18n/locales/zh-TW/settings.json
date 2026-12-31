@@ -383,15 +383,16 @@
   },
   "page": {
     "title": "設定",
-    "description": "按使用場景歸攏個人、團隊、自動化與系統配置。",
+    "description": "按使用場景歸攏個人、團隊、助手與接入、模型與系統配置。",
     "navLabel": "設定導航",
     "orgsLink": "組織"
   },
   "groups": {
     "personal": "個人",
     "team": "團隊",
-    "agents": "自動化與接入",
-    "system": "系統"
+    "agents": "助手與接入",
+    "models": "模型與用量",
+    "system": "開發與系統"
   },
   "tabs": {
     "general": "通用",
@@ -404,12 +405,8 @@
     "users": "使用者",
     "security": "安全",
     "mobileAccess": "移動接入",
-    "claudeAccounts": "Claude 賬號",
-    "claudeSettings": "外掛與 MCP",
-    "codexAccounts": "Codex 賬號",
     "integrations": "整合",
     "license": "授權管理",
-    "orchestration": "編排",
     "imbot": "IM 接入",
     "about": "關於",
     "share": "分享",

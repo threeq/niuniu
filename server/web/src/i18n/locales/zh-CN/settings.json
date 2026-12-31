@@ -383,15 +383,16 @@
   },
   "page": {
     "title": "设置",
-    "description": "按使用场景归拢个人、团队、自动化与系统配置。",
+    "description": "按使用场景归拢个人、团队、助手与接入、模型与系统配置。",
     "navLabel": "设置导航",
     "orgsLink": "组织"
   },
   "groups": {
     "personal": "个人",
     "team": "团队",
-    "agents": "自动化与接入",
-    "system": "系统"
+    "agents": "助手与接入",
+    "models": "模型与用量",
+    "system": "开发与系统"
   },
   "tabs": {
     "general": "通用",
@@ -404,12 +405,8 @@
     "users": "用户",
     "security": "安全",
     "mobileAccess": "移动接入",
-    "claudeAccounts": "Claude 账号",
-    "claudeSettings": "插件与 MCP",
-    "codexAccounts": "Codex 账号",
     "integrations": "集成",
     "license": "授权管理",
-    "orchestration": "编排",
     "imbot": "IM 接入",
     "about": "关于",
     "share": "分享",
