@@ -20,6 +20,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 		mcp.NewTool("bot_task_create",
 			mcp.WithDescription("Create a formal Bot task session (kind=agent|terminal, persisted in sessions and visible in the Bot task list / project side). "+
 				"Use this whenever a user asks to create an Agent or Terminal task. "+
+				"When the new task has upstream dependencies (it must run after existing tasks), pass their session ids via depends_on so the DAG blocks and schedules it correctly; leave depends_on omitted for independent tasks and never invent dependencies. "+
 				"Agent tasks must resolve a target project via the Bot project resolution order (explicit project_id, otherwise Bot default, otherwise the call returns PROJECT_CLARIFICATION_REQUIRED). "+
 				"Only use from the Bot main conversation. Never claim a task was created unless this tool returns a session id."),
 			mcp.WithString("title", mcp.Description("Task title"), mcp.Required()),
@@ -37,7 +38,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			mcp.WithArray("acceptance", mcp.Description("Acceptance criteria for the task (string array)")),
 			mcp.WithArray("artifacts", mcp.Description("Expected artifacts/deliverables (string array)")),
 			mcp.WithNumber("parent_session_id", mcp.Description("Optional parent session id (DAG parent link; must belong to the same Bot/Owner)")),
-			mcp.WithArray("depends_on", mcp.Description("Optional upstream session ids this task depends on (same Bot/Owner). When non-empty the task starts blocked and is auto-started once all dependencies complete.")),
+			mcp.WithArray("depends_on", mcp.Description("Optional upstream session ids this task depends on (same Bot/Owner). Pass it when the new task should wait for existing tasks; omit for independent tasks. When non-empty the task starts blocked and is auto-started once all dependencies complete.")),
 			mcp.WithBoolean("auto_start", mcp.Description("Whether the DAG scheduler may auto-start this Agent task once dependencies are satisfied (defaults to true for Bot/automation tasks, false for manual tasks)")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {

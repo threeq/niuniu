@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -15,6 +16,10 @@ func TestBotTaskDAGTools_RegisteredAndForwarded(t *testing.T) {
 		if s.GetTool(name) == nil {
 			t.Fatalf("tool %q is not registered", name)
 		}
+	}
+	createTool := s.GetTool("bot_task_create")
+	if createTool == nil || !strings.Contains(createTool.Tool.Description, "depends_on") {
+		t.Fatalf("bot_task_create description should explain depends_on for dependent tasks")
 	}
 	last := func() mgmtRecordedCall {
 		fake.mu.Lock()

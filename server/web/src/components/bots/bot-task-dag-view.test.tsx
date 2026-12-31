@@ -3,7 +3,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '@/i18n';
-import type { SessionPlanNode, SessionPlanStatus } from '@/types/bot';
+import type { SessionDependencyView, SessionPlanNode, SessionPlanStatus } from '@/types/bot';
 
 const dagState = vi.hoisted(() => ({
   plan: undefined as SessionPlanStatus | undefined,
@@ -41,11 +41,23 @@ function makeNode(overrides: Partial<SessionPlanNode> = {}): SessionPlanNode {
   };
 }
 
-function makePlan(tasks: SessionPlanNode[]): SessionPlanStatus {
+function makeEdge(
+  sessionId: number,
+  dependsOnSessionId: number,
+  onFailure = 'block',
+): SessionDependencyView {
+  return {
+    session_id: sessionId,
+    depends_on_session_id: dependsOnSessionId,
+    on_failure: onFailure,
+  };
+}
+
+function makePlan(tasks: SessionPlanNode[], edges: SessionDependencyView[] = []): SessionPlanStatus {
   return {
     bot_id: 1,
     tasks,
-    edges: [],
+    edges,
     ready_session_ids: [],
     blocked_session_ids: [],
     running_session_ids: [],
@@ -121,6 +133,164 @@ describe('BotTaskDagView', () => {
     for (const label of ['已完成', '运行中', '等待依赖', '失败', '待处理']) {
       expect(within(legend).getByText(label)).toBeInTheDocument();
     }
+  });
+
+  it('draws SVG edges with arrow markers from plan.edges and lays out parallel nodes in the same level', () => {
+    const first = makeNode({ session_id: 101, id: 101, title: '需求分析', status: 'done' });
+    const second = makeNode({ session_id: 102, id: 102, title: '数据准备', status: 'done' });
+    const join = makeNode({ session_id: 103, id: 103, title: '汇总输出', status: 'queued' });
+    dagState.plan = makePlan(
+      [join, second, first],
+      [makeEdge(103, 101), makeEdge(103, 102)],
+    );
+
+    renderView(<BotTaskDagView botId={1} />);
+
+    const level0 = screen.getByTestId('dag-level-0');
+    expect(level0).toContainElement(screen.getByTestId('dag-node-101'));
+    expect(level0).toContainElement(screen.getByTestId('dag-node-102'));
+    expect(screen.getByTestId('dag-level-1')).toContainElement(screen.getByTestId('dag-node-103'));
+
+    const edgeA = screen.getByTestId('dag-edge-101-103');
+    const edgeB = screen.getByTestId('dag-edge-102-103');
+    expect(edgeA.tagName.toLowerCase()).toBe('path');
+    expect(edgeA.getAttribute('d')).toMatch(/^M /);
+    expect(edgeA.getAttribute('marker-end')).toContain('url(#dag-arrow');
+    expect(edgeA.getAttribute('marker-end')).not.toContain('-active');
+    expect(edgeB.getAttribute('marker-end')).toContain('url(#dag-arrow');
+
+    expect(screen.queryByTestId('bot-task-dag-no-dependencies')).not.toBeInTheDocument();
+  });
+
+  it('keeps edge direction from upstream to downstream and styles continue edges as dashed', () => {
+    const upstream = makeNode({ session_id: 201, id: 201, title: '上游', status: 'done' });
+    const downstream = makeNode({ session_id: 202, id: 202, title: '下游', status: 'queued' });
+    dagState.plan = makePlan([upstream, downstream], [makeEdge(202, 201, 'continue')]);
+
+    renderView(<BotTaskDagView botId={1} />);
+
+    const edge = screen.getByTestId('dag-edge-201-202');
+    expect(edge.getAttribute('stroke-dasharray')).toBe('5 4');
+    // Downstream node sits in the next level below its upstream.
+    expect(screen.getByTestId('dag-level-0')).toContainElement(screen.getByTestId('dag-node-201'));
+    expect(screen.getByTestId('dag-level-1')).toContainElement(screen.getByTestId('dag-node-202'));
+  });
+
+  it('shows an explicit no-dependency message and independent nodes without fake edges', () => {
+    dagState.plan = makePlan([
+      makeNode({ session_id: 301, id: 301, title: '独立任务 A', status: 'done' }),
+      makeNode({ session_id: 302, id: 302, title: '独立任务 B', status: 'running' }),
+    ]);
+
+    renderView(<BotTaskDagView botId={1} />);
+
+    const notice = screen.getByTestId('bot-task-dag-no-dependencies');
+    expect(notice).toHaveTextContent('当前任务没有依赖关系');
+    expect(screen.getByTestId('dag-node-301')).toBeInTheDocument();
+    expect(screen.getByTestId('dag-node-302')).toBeInTheDocument();
+    expect(screen.getByTestId('dag-level-0')).toContainElement(screen.getByTestId('dag-node-301'));
+    expect(screen.getByTestId('dag-level-0')).toContainElement(screen.getByTestId('dag-node-302'));
+    expect(screen.queryAllByTestId(/^dag-edge-/)).toHaveLength(0);
+  });
+
+  it('highlights the upstream/downstream chain on hover and focus', () => {
+    dagState.plan = makePlan(
+      [
+        makeNode({ session_id: 401, id: 401, title: '上游', status: 'done' }),
+        makeNode({ session_id: 402, id: 402, title: '中间', status: 'running' }),
+        makeNode({ session_id: 403, id: 403, title: '下游', status: 'queued' }),
+        makeNode({ session_id: 404, id: 404, title: '无关任务', status: 'queued' }),
+      ],
+      [makeEdge(402, 401), makeEdge(403, 402)],
+    );
+
+    renderView(<BotTaskDagView botId={1} />);
+
+    fireEvent.mouseEnter(screen.getByTestId('dag-node-402'));
+
+    expect(screen.getByTestId('dag-node-401')).toHaveAttribute('data-highlighted', 'true');
+    expect(screen.getByTestId('dag-node-402')).toHaveAttribute('data-highlighted', 'true');
+    expect(screen.getByTestId('dag-node-403')).toHaveAttribute('data-highlighted', 'true');
+    expect(screen.getByTestId('dag-node-404')).toHaveAttribute('data-dimmed', 'true');
+    expect(screen.getByTestId('dag-edge-401-402')).toHaveAttribute('data-highlighted', 'true');
+    expect(screen.getByTestId('dag-edge-402-403')).toHaveAttribute('data-highlighted', 'true');
+
+    fireEvent.mouseLeave(screen.getByTestId('dag-node-402'));
+    expect(screen.getByTestId('dag-node-404')).not.toHaveAttribute('data-dimmed');
+
+    fireEvent.focus(screen.getByTestId('dag-node-401'));
+    expect(screen.getByTestId('dag-node-402')).toHaveAttribute('data-highlighted', 'true');
+    expect(screen.getByTestId('dag-node-403')).toHaveAttribute('data-highlighted', 'true');
+    // 404 is unrelated to the 401 chain.
+    expect(screen.getByTestId('dag-node-404')).toHaveAttribute('data-dimmed', 'true');
+  });
+
+  it('provides a tooltip with node details', () => {
+    dagState.plan = makePlan([
+      makeNode({ session_id: 500, id: 500, title: '构建镜像', status: 'done' }),
+      makeNode({
+        session_id: 501,
+        id: 501,
+        title: '部署服务',
+        status: 'queued',
+        depends_on_session_ids: [500],
+        depends_on: [{ id: 1, session_id: 501, depends_on_session_id: 500, on_failure: 'block' }],
+      }),
+    ], [makeEdge(501, 500)]);
+
+    renderView(<BotTaskDagView botId={1} />);
+
+    const node = screen.getByTestId('dag-node-501');
+    expect(node.getAttribute('title')).toContain('#501 部署服务');
+    expect(node.getAttribute('title')).toContain('依赖: #500');
+  });
+
+  it('zooms the graph with the toolbar controls', () => {
+    dagState.plan = makePlan(
+      [
+        makeNode({ session_id: 601, id: 601, title: 'A', status: 'done' }),
+        makeNode({ session_id: 602, id: 602, title: 'B', status: 'queued' }),
+      ],
+      [makeEdge(602, 601)],
+    );
+
+    renderView(<BotTaskDagView botId={1} />);
+
+    const wrap = screen.getByTestId('bot-task-dag-graph-wrap');
+    expect(wrap).toHaveAttribute('data-zoom', '1');
+    expect(screen.getByTestId('dag-zoom-level')).toHaveTextContent('100%');
+
+    fireEvent.click(screen.getByTestId('dag-zoom-in'));
+    expect(wrap).toHaveAttribute('data-zoom', '1.25');
+    expect(screen.getByTestId('dag-zoom-level')).toHaveTextContent('125%');
+    expect(wrap.style.transform).toBe('scale(1.25)');
+
+    fireEvent.click(screen.getByTestId('dag-zoom-reset'));
+    expect(wrap).toHaveAttribute('data-zoom', '1');
+
+    fireEvent.click(screen.getByTestId('dag-zoom-out'));
+    expect(wrap).toHaveAttribute('data-zoom', '0.75');
+  });
+
+  it('opens the graph in a fullscreen dialog', () => {
+    dagState.plan = makePlan(
+      [
+        makeNode({ session_id: 701, id: 701, title: '上游', status: 'done' }),
+        makeNode({ session_id: 702, id: 702, title: '下游', status: 'queued' }),
+      ],
+      [makeEdge(702, 701)],
+    );
+
+    renderView(<BotTaskDagView botId={1} />);
+
+    fireEvent.click(screen.getByTestId('dag-expand'));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('任务依赖图')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('dag-node-701')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('dag-node-702')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('dag-edge-701-702')).toBeInTheDocument();
+    expect(within(dialog).queryByTestId('dag-expand')).not.toBeInTheDocument();
   });
 
   it('navigates to the session when a node is clicked', () => {

@@ -23,7 +23,8 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useProjectsWithStats } from '@/lib/hooks/use-projects';
-import { useBotProjects, useCreateBotTask } from '@/lib/hooks/use-bots';
+import { useBotProjects, useBotTasks, useCreateBotTask } from '@/lib/hooks/use-bots';
+import { BotTaskStatusBadge } from './bot-badge';
 import type { Bot } from '@/types/bot';
 import type { Session, SessionKind } from '@/types/api';
 
@@ -45,6 +46,7 @@ export function CreateBotTaskDialog({
   const { t } = useTranslation('bots');
   const { projects: allProjects } = useProjectsWithStats('active');
   const { data: botProjects } = useBotProjects(open ? bot.id : undefined);
+  const { data: botTasks } = useBotTasks(open ? bot.id : undefined);
   const createTask = useCreateBotTask(bot.id);
 
   const [taskType, setTaskType] = useState<SessionKind>(initialType);
@@ -57,6 +59,7 @@ export function CreateBotTaskDialog({
   });
   const [sandbox, setSandbox] = useState(false);
   const [description, setDescription] = useState('');
+  const [dependsOn, setDependsOn] = useState<number[]>([]);
 
   const projectOptions = useMemo(() => {
     if (botProjects && botProjects.length > 0) {
@@ -64,6 +67,26 @@ export function CreateBotTaskDialog({
     }
     return (allProjects ?? []).map((p) => ({ id: p.id, name: p.name }));
   }, [botProjects, allProjects]);
+
+  const dependencyOptions = useMemo(
+    () =>
+      (botTasks ?? [])
+        .filter((task) => task.kind === 'agent' || task.kind === 'terminal')
+        .map((task) => ({
+          id: task.session_id ?? Number(task.id),
+          title: task.title || task.name,
+          status: task.status,
+        }))
+        .filter((task) => Number.isFinite(task.id) && task.id > 0),
+    [botTasks],
+  );
+
+  const toggleDependency = (id: number, checked: boolean) => {
+    setDependsOn((prev) => {
+      if (checked) return prev.includes(id) ? prev : [...prev, id];
+      return prev.filter((item) => item !== id);
+    });
+  };
 
   const selectedProject = projectId === 'auto' ? null : Number(projectId);
   const needsProject = taskType === 'agent' && selectedProject === null && !bot.default_project_id;
@@ -79,8 +102,10 @@ export function CreateBotTaskDialog({
         project_id: selectedProject ?? undefined,
         sandbox: taskType === 'terminal' && sandbox && selectedProject === null ? true : undefined,
         metadata: description.trim() ? { description: description.trim() } : undefined,
+        depends_on: dependsOn.length > 0 ? dependsOn : undefined,
       });
       toast.success(t('taskCreate.success'));
+      setDependsOn([]);
       onCreated?.(task);
       onOpenChange(false);
     } catch (err) {
@@ -173,6 +198,42 @@ export function CreateBotTaskDialog({
           {needsProject && (
             <p className="text-xs text-destructive-text">{t('taskCreate.clarification')}</p>
           )}
+
+          <div className="flex flex-col gap-1.5">
+            <Label>{t('taskCreate.dependenciesLabel')}</Label>
+            {dependencyOptions.length === 0 ? (
+              <p
+                className="text-xs text-muted-foreground"
+                data-testid="create-task-dependencies-empty"
+              >
+                {t('taskCreate.dependenciesEmpty')}
+              </p>
+            ) : (
+              <div
+                className="flex max-h-40 flex-col gap-1 overflow-y-auto rounded-md border border-warm-border bg-warm-surface p-1.5"
+                data-testid="create-task-dependencies"
+              >
+                {dependencyOptions.map((task) => (
+                  <label
+                    key={task.id}
+                    className="flex cursor-pointer items-center gap-2 rounded px-1 py-0.5 text-xs hover:bg-warm-muted"
+                  >
+                    <Checkbox
+                      checked={dependsOn.includes(task.id)}
+                      onCheckedChange={(v) => toggleDependency(task.id, v === true)}
+                      data-testid={`create-task-dependency-${task.id}`}
+                    />
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                      #{task.id}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-foreground">{task.title}</span>
+                    <BotTaskStatusBadge status={task.status} />
+                  </label>
+                ))}
+              </div>
+            )}
+            <p className="text-xs text-muted-foreground">{t('taskCreate.dependenciesHint')}</p>
+          </div>
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="bot-task-description">{t('taskCreate.descriptionLabel')}</Label>
