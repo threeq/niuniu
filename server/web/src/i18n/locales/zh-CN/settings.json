@@ -1314,7 +1314,9 @@
       "runtimeGoose": "Goose",
       "runtimeOmp": "Oh My Pi",
       "runtimeNoteWithMissing": "已自动检测本机 Agent：{{installed}} 可用；{{missing}} 未检测到；当前选择：{{selected}}。",
-      "runtimeFallbackHint": "未检测到 {{platform}}，已回退为牛牛运行环境。"
+      "runtimeFallbackHint": "未检测到 {{platform}}，已回退为牛牛运行环境。",
+      "subscriptionLoginInApp": "在牛牛内登录",
+      "subscriptionLoginRequired": "请先登录 {{platform}} 后再继续保存。"
     }
   },
   "harness": {

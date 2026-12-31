@@ -1108,6 +1108,7 @@ export interface EnvProviderOnboardingResult {
 
 export interface EnvSubscriptionOnboardingResult {
   kind: 'subscription'
+  platform?: string
   cli_type: string
   model: string
   bound_bots: number

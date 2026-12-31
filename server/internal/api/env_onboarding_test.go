@@ -159,6 +159,7 @@ func TestEnvProviderOnboarding_HTTP(t *testing.T) {
 	}
 	var subOut struct {
 		Kind      string `json:"kind"`
+		Platform  string `json:"platform"`
 		CliType   string `json:"cli_type"`
 		Model     string `json:"model"`
 		BoundBots int    `json:"bound_bots"`
@@ -166,7 +167,7 @@ func TestEnvProviderOnboarding_HTTP(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &subOut); err != nil {
 		t.Fatalf("decode subscription: %v", err)
 	}
-	if subOut.Kind != "subscription" || subOut.CliType != "niuniu" || subOut.Model != "opus" {
+	if subOut.Kind != "subscription" || subOut.Platform != "claude" || subOut.CliType != "niuniu" || subOut.Model != "opus" {
 		t.Errorf("subscription onboarding response = %+v", subOut)
 	}
 

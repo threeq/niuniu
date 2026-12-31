@@ -407,6 +407,34 @@ describe('ProviderOnboardingDialog', () => {
     )
   })
 
+  it('provides the in-app CLI login terminal and blocks saving until logged in', async () => {
+    spies.getSystemDeps.mockResolvedValue(systemDeps({ claude: { found: true, logged_in: false } }))
+    await renderOnboarding()
+    await screen.findByText('欢迎使用牛牛')
+
+    fireEvent.click(screen.getByTestId('platform-option-claude'))
+    expect(await screen.findByText('未检测到登录')).toBeInTheDocument()
+    expect(screen.getByText('请先登录 Claude Code 后再继续保存。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '开始使用牛牛' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '开始使用牛牛' }))
+    expect(spies.onboardEnvProvider).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId('subscription-login-in-app'))
+    expect(screen.getByTestId('cli-login-terminal')).toHaveTextContent('claude')
+  })
+
+  it('falls back to the in-app login terminal when native login launch fails', async () => {
+    spies.getSystemDeps.mockResolvedValue(systemDeps({ codex: { found: true, logged_in: false } }))
+    spies.openCodexLoginTerminal.mockRejectedValueOnce(new Error('403'))
+    await renderOnboarding()
+    await screen.findByText('欢迎使用牛牛')
+
+    fireEvent.click(screen.getByTestId('platform-option-codex'))
+    expect(await screen.findByText('未检测到登录')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '去登录 Codex' }))
+    await waitFor(() => expect(screen.getByTestId('cli-login-terminal')).toHaveTextContent('codex'))
+  })
+
   it('updates subscription model candidates for Codex and supports manual input', async () => {
     spies.getSystemDeps.mockResolvedValue(systemDeps({ codex: { found: true, logged_in: true } }))
     spies.onboardEnvProvider.mockResolvedValue({

@@ -283,10 +283,10 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
         await openCodexLoginTerminal()
         setLoginLaunched(true)
       }
-    } catch (err) {
-      toast.error(
-        t('env.onboarding.loginFailed', { detail: err instanceof Error ? err.message : String(err) }),
-      )
+    } catch {
+      // Native terminal launch unavailable (e.g. headless host): fall back to
+      // the existing in-app CLILoginTerminalDialog login entry.
+      setLoginTool(subscription.cliType)
     } finally {
       setLoginPending(false)
     }
@@ -469,6 +469,11 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
                                 ? t('env.onboarding.subscriptionLoggedInHint', { platform: platformLabel })
                                 : t('env.onboarding.subscriptionLoginHint', { platform: platformLabel })}
                         </p>
+                        {subscriptionFound && !subscriptionLoggedIn && (
+                          <p className="mt-1 text-xs text-warning">
+                            {t('env.onboarding.subscriptionLoginRequired', { platform: platformLabel })}
+                          </p>
+                        )}
                         {loginLaunched && !subscriptionLoggedIn && (
                           <p className="mt-1 text-xs text-info">
                             {t('env.onboarding.subscriptionLoginLaunched')}
@@ -478,16 +483,28 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
                     </div>
                     <div className="flex flex-shrink-0 items-center gap-1.5">
                       {subscriptionFound && !subscriptionLoggedIn && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={loginPending}
-                          onClick={() => void handleSubscriptionLogin()}
-                        >
-                          <LogIn className="mr-1 h-3.5 w-3.5" />
-                          {t('env.onboarding.subscriptionLoginAction', { platform: platformLabel })}
-                        </Button>
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={loginPending}
+                            onClick={() => void handleSubscriptionLogin()}
+                          >
+                            <LogIn className="mr-1 h-3.5 w-3.5" />
+                            {t('env.onboarding.subscriptionLoginAction', { platform: platformLabel })}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            data-testid="subscription-login-in-app"
+                            disabled={loginPending}
+                            onClick={() => setLoginTool(subscription.cliType)}
+                          >
+                            {t('env.onboarding.subscriptionLoginInApp')}
+                          </Button>
+                        </>
                       )}
                       <Button
                         type="button"
