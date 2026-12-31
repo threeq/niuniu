@@ -380,6 +380,53 @@ type createBotAutomationRequest struct {
 	Enabled      *bool           `json:"enabled"`
 }
 
+type GlobalBotAutomationResponse struct {
+	BotAutomationResponse
+	BotName   string `json:"bot_name"`
+	BotStatus string `json:"bot_status"`
+}
+
+// ListGlobalAutomations GET /api/automations
+// Cross-Bot automation list for the global automation center. Supports
+// ?owner= (authz-checked) and ?enabled=true|false. Without ?owner=, returns
+// every owner accessible to the caller (personal + orgs they belong to).
+func (h *BotHandler) ListGlobalAutomations(c *gin.Context) {
+	svc, ok := h.automationSvc(c)
+	if !ok {
+		return
+	}
+	filter := service.BotAutomationListFilter{}
+	if raw := strings.TrimSpace(strings.ToLower(c.Query("enabled"))); raw == "true" || raw == "false" {
+		v := raw == "true"
+		filter.Enabled = &v
+	}
+	ctx := c.Request.Context()
+	var rows []service.BotAutomationWithBot
+	var err error
+	if strings.TrimSpace(c.Query("owner")) != "" {
+		owner, _, ok := h.resolveOwner(c, false)
+		if !ok {
+			return
+		}
+		rows, err = svc.ListByOwner(ctx, owner, filter)
+	} else {
+		rows, err = svc.ListAccessibleForUser(ctx, c.GetInt64("auth_user_id"), filter)
+	}
+	if err != nil {
+		writeBotAutomationError(c, err)
+		return
+	}
+	resp := make([]GlobalBotAutomationResponse, 0, len(rows))
+	for _, row := range rows {
+		resp = append(resp, GlobalBotAutomationResponse{
+			BotAutomationResponse: toBotAutomationResponse(row.Automation),
+			BotName:               row.BotName,
+			BotStatus:             row.BotStatus,
+		})
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
 // ListAutomations GET /api/bots/:id/automations
 func (h *BotHandler) ListAutomations(c *gin.Context) {
 	owner, _, ok := h.resolveOwner(c, false)

@@ -1135,6 +1135,107 @@ func (q *Queries) ListBotAutomationsByBotForOwnerAndEnabled(ctx context.Context,
 	return items, nil
 }
 
+const listBotAutomationsByOwner = `-- name: ListBotAutomationsByOwner :many
+SELECT id, bot_id, owner_type, owner_id, project_id, name, schedule_spec, trigger_spec, action_spec, enabled, last_run_at, next_run_at, version, created_at, updated_at FROM bot_automations
+WHERE owner_type = ? AND owner_id = ?
+ORDER BY created_at DESC, id DESC
+`
+
+type ListBotAutomationsByOwnerParams struct {
+	OwnerType string `json:"owner_type"`
+	OwnerID   int64  `json:"owner_id"`
+}
+
+func (q *Queries) ListBotAutomationsByOwner(ctx context.Context, arg ListBotAutomationsByOwnerParams) ([]BotAutomation, error) {
+	rows, err := q.db.QueryContext(ctx, listBotAutomationsByOwner, arg.OwnerType, arg.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BotAutomation{}
+	for rows.Next() {
+		var i BotAutomation
+		if err := rows.Scan(
+			&i.ID,
+			&i.BotID,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.ProjectID,
+			&i.Name,
+			&i.ScheduleSpec,
+			&i.TriggerSpec,
+			&i.ActionSpec,
+			&i.Enabled,
+			&i.LastRunAt,
+			&i.NextRunAt,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBotAutomationsByOwnerAndEnabled = `-- name: ListBotAutomationsByOwnerAndEnabled :many
+SELECT id, bot_id, owner_type, owner_id, project_id, name, schedule_spec, trigger_spec, action_spec, enabled, last_run_at, next_run_at, version, created_at, updated_at FROM bot_automations
+WHERE owner_type = ? AND owner_id = ? AND enabled = ?
+ORDER BY created_at DESC, id DESC
+`
+
+type ListBotAutomationsByOwnerAndEnabledParams struct {
+	OwnerType string `json:"owner_type"`
+	OwnerID   int64  `json:"owner_id"`
+	Enabled   int64  `json:"enabled"`
+}
+
+func (q *Queries) ListBotAutomationsByOwnerAndEnabled(ctx context.Context, arg ListBotAutomationsByOwnerAndEnabledParams) ([]BotAutomation, error) {
+	rows, err := q.db.QueryContext(ctx, listBotAutomationsByOwnerAndEnabled, arg.OwnerType, arg.OwnerID, arg.Enabled)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BotAutomation{}
+	for rows.Next() {
+		var i BotAutomation
+		if err := rows.Scan(
+			&i.ID,
+			&i.BotID,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.ProjectID,
+			&i.Name,
+			&i.ScheduleSpec,
+			&i.TriggerSpec,
+			&i.ActionSpec,
+			&i.Enabled,
+			&i.LastRunAt,
+			&i.NextRunAt,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEnabledBotAutomations = `-- name: ListEnabledBotAutomations :many
 SELECT id, bot_id, owner_type, owner_id, project_id, name, schedule_spec, trigger_spec, action_spec, enabled, last_run_at, next_run_at, version, created_at, updated_at FROM bot_automations
 WHERE enabled = 1

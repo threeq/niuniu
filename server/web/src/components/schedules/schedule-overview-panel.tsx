@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { useScheduleOverview } from '@/lib/hooks/use-schedule-overview';
+import { useGlobalAutomations } from '@/lib/hooks/use-global-automations';
 import { useScheduleMutations } from '@/lib/hooks/use-schedule-mutations';
 import {
   useBotAutomationRuns,
@@ -41,9 +42,11 @@ import type {
 } from '@/types/schedule-overview';
 
 interface ScheduleOverviewPanelProps {
-  scope: 'bot' | 'workspace';
+  scope: 'bot' | 'workspace' | 'global';
   botId?: number | string;
   workspaceId?: number | string;
+  /** Owner scope for the global overview (e.g. "user:1" / "org:anacme"). */
+  owner?: string;
   /** Optional "locate source" handler (e.g. open the workspace file/session). */
   onLocateItem?: (item: ScheduleOverviewItem) => void;
   /** Optional handler to jump to the matching automation rule when a Bot automation item is located. */
@@ -597,12 +600,17 @@ function ScheduleItemCard({
         )}
       </div>
 
-      {(item.session_id != null ||
+      {(item.bot_id != null ||
+        item.session_id != null ||
         item.project_id != null ||
         item.engine ||
-        item.session_id ||
         item.storage_path) && (
         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+          {item.bot_id != null && (
+            <span>
+              {t('overview.fields.bot')}: {item.bot_name || `#${item.bot_id}`}
+            </span>
+          )}
           {item.session_id != null && (
             <span>
               {t('overview.fields.workspace')}:{' '}
@@ -678,19 +686,29 @@ export function ScheduleOverviewPanel({
   scope,
   botId,
   workspaceId,
+  owner,
   onLocateItem,
   onOpenAutomation,
 }: ScheduleOverviewPanelProps) {
   const { t } = useTranslation('schedules');
-  const id = scope === 'bot' ? botId : workspaceId;
-  const { data, isLoading, isError, error, refetch, isFetching } = useScheduleOverview(scope, id);
+  const id = scope === 'bot' ? botId : scope === 'workspace' ? workspaceId : 'global';
+  const { data, isLoading, isError, error, refetch, isFetching } = useScheduleOverview(
+    scope,
+    id,
+    scope === 'global' ? owner : undefined,
+  );
   const { data: automations } = useBotAutomations(scope === 'bot' ? botId : undefined);
+  const { data: globalAutomations } = useGlobalAutomations(
+    scope === 'global' ? owner : undefined,
+    { enabled: scope === 'global' },
+  );
 
   const automationById = useMemo(() => {
     const map = new Map<number, BotAutomation>();
     for (const auto of automations ?? []) map.set(auto.id, auto);
+    for (const auto of globalAutomations ?? []) map.set(auto.id, auto);
     return map;
-  }, [automations]);
+  }, [automations, globalAutomations]);
 
   const stats = data?.stats ?? { total: 0, enabled: 0, upcoming: 0, failed: 0 };
   const groups = data?.groups ?? [];
@@ -800,11 +818,7 @@ export function ScheduleOverviewPanel({
                     key={item.key}
                     item={item}
                     botId={scope === 'bot' ? botId : item.bot_id}
-                    automation={
-                      scope === 'bot'
-                        ? automationById.get(Number(item.source_id)) ?? null
-                        : null
-                    }
+                    automation={automationById.get(Number(item.source_id)) ?? null}
                     onLocateItem={onLocateItem}
                     onOpenAutomation={onOpenAutomation}
                   />

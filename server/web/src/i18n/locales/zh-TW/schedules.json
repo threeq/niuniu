@@ -1,23 +1,6 @@
 {
   "list": {
-    "title": "自動AI · 定時任務",
-    "subtitle": "管理所有會話的定時執行計劃",
-    "filterAll": "全部 ({{count}})",
-    "filterEnabled": "啟用 ({{count}})",
-    "filterDisabled": "停用 ({{count}})",
-    "emptyAll": "暫無定時任務",
-    "workspaceFallback": "會話 {{id}}",
-    "tasksCountSuffix": "{{count}} 個任務",
-    "addTask": "新增任務",
-    "onceLabel": "單次執行",
-    "nextRun": "下次: {{time}}",
-    "fired": "已執行",
-    "overdue": "已過期",
-    "lastRun": "上次: {{time}}",
-    "triggerManually": "手動觸發",
-    "edit": "編輯",
-    "delete": "刪除",
-    "confirmDelete": "確定刪除此定時任務？"
+    "onceLabel": "單次執行"
   },
   "form": {
     "titleEdit": "編輯定時任務",
@@ -129,7 +112,8 @@
       "project": "專案",
       "engine": "引擎",
       "session": "會話",
-      "storagePath": "儲存位置"
+      "storagePath": "儲存位置",
+      "bot": "Bot"
     },
     "never": "暫無",
     "actions": {
@@ -151,6 +135,38 @@
       "toggleFailed": "切換啟用狀態失敗",
       "triggerFailed": "觸發失敗",
       "deleteFailed": "刪除失敗"
+    }
+  },
+  "global": {
+    "title": "自動化中心",
+    "subtitle": "跨 Bot 與會話統一管理自動化規則和定時任務",
+    "tabs": {
+      "rules": "自動化規則",
+      "schedules": "定時任務"
+    },
+    "refresh": "重新整理",
+    "retry": "重試",
+    "cancel": "取消",
+    "rules": {
+      "loading": "正在載入自動化規則…",
+      "loadFailed": "載入自動化規則失敗",
+      "empty": "暫無自動化規則",
+      "emptyFiltered": "沒有匹配當前篩選的規則",
+      "emptyHint": "跨 Bot 的定時、事件與手動自動化規則會統一顯示在這裡。",
+      "filterAll": "全部 ({{count}})",
+      "filterEnabled": "已啟用 ({{count}})",
+      "filterDisabled": "已停用 ({{count}})",
+      "new": "新建自動化",
+      "runNow": "立即執行",
+      "runningNow": "執行中…",
+      "history": "執行記錄",
+      "historyTitle": "執行記錄 · {{name}}",
+      "edit": "編輯",
+      "delete": "刪除",
+      "pickBotTitle": "選擇目標 Bot",
+      "pickBotDesc": "自動化規則歸屬於某個 Bot，請先選擇要配置的 Bot。",
+      "botsLoading": "正在載入 Bot…",
+      "noBots": "暫無可用的 Bot，請先建立一個 Bot。"
     }
   }
 }

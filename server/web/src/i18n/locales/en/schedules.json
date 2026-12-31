@@ -1,23 +1,6 @@
 {
   "list": {
-    "title": "Auto AI · Schedules",
-    "subtitle": "Manage scheduled execution plans across all sessions",
-    "filterAll": "All ({{count}})",
-    "filterEnabled": "Enabled ({{count}})",
-    "filterDisabled": "Disabled ({{count}})",
-    "emptyAll": "No schedules yet",
-    "workspaceFallback": "Session {{id}}",
-    "tasksCountSuffix": "{{count}} tasks",
-    "addTask": "Add task",
-    "onceLabel": "One-time",
-    "nextRun": "Next: {{time}}",
-    "fired": "Fired",
-    "overdue": "Overdue",
-    "lastRun": "Last: {{time}}",
-    "triggerManually": "Trigger manually",
-    "edit": "Edit",
-    "delete": "Delete",
-    "confirmDelete": "Delete this schedule?"
+    "onceLabel": "One-time"
   },
   "form": {
     "titleEdit": "Edit schedule",
@@ -127,6 +110,7 @@
       "action": "Action",
       "workspace": "Workspace",
       "project": "Project",
+      "bot": "Bot",
       "engine": "Engine",
       "session": "Session",
       "storagePath": "Storage path"
@@ -151,6 +135,38 @@
       "toggleFailed": "Failed to toggle",
       "triggerFailed": "Failed to trigger",
       "deleteFailed": "Failed to delete"
+    }
+  },
+  "global": {
+    "title": "Automation Center",
+    "subtitle": "Manage automation rules and scheduled tasks across Bots and sessions",
+    "tabs": {
+      "rules": "Automation rules",
+      "schedules": "Scheduled tasks"
+    },
+    "refresh": "Refresh",
+    "retry": "Retry",
+    "cancel": "Cancel",
+    "rules": {
+      "loading": "Loading automation rules…",
+      "loadFailed": "Failed to load automation rules",
+      "empty": "No automation rules",
+      "emptyFiltered": "No rules match the current filter",
+      "emptyHint": "Scheduled, event-triggered and manual rules across Bots appear here together.",
+      "filterAll": "All ({{count}})",
+      "filterEnabled": "Enabled ({{count}})",
+      "filterDisabled": "Disabled ({{count}})",
+      "new": "New automation",
+      "runNow": "Run now",
+      "runningNow": "Running…",
+      "history": "Run history",
+      "historyTitle": "Run history · {{name}}",
+      "edit": "Edit",
+      "delete": "Delete",
+      "pickBotTitle": "Choose target Bot",
+      "pickBotDesc": "Automation rules belong to a Bot. Pick the Bot to configure first.",
+      "botsLoading": "Loading Bots…",
+      "noBots": "No Bots available. Create a Bot first."
     }
   }
 }

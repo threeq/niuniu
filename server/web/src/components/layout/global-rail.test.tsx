@@ -275,18 +275,40 @@ describe('<GlobalRail />', () => {
     await user.unhover(workspaces);
   });
 
-  it('keeps schedules, theme and settings reachable from the bottom section', async () => {
+  it('keeps theme and settings reachable from the bottom section', async () => {
     const user = userEvent.setup();
     renderRail();
     await settleQueries();
 
-    expect(screen.getByRole('link', { name: '自动AI' })).toHaveAttribute('href', '/schedules');
     expect(screen.getByRole('link', { name: '设置' })).toHaveAttribute('href', '/settings');
+    // Main-nav destinations are not duplicated in the footer.
+    const nav = screen.getByRole('navigation', { name: '主导航' });
+    expect(within(nav).getByRole('link', { name: '自动AI' })).toHaveAttribute('href', '/schedules');
 
     await user.click(screen.getByRole('button', { name: '切换主题' }));
     await user.click(await screen.findByRole('menuitemradio', { name: /深色/ }));
     expect(useThemeStore.getState().theme).toBe('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
+  });
+
+  it('places the automation entry directly after sessions in the primary nav', async () => {
+    renderRail();
+    await settleQueries();
+
+    const nav = screen.getByRole('navigation', { name: '主导航' });
+    const labels = within(nav)
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('aria-label'));
+    expect(labels[0]).toBe('会话');
+    expect(labels[1]).toBe('自动AI');
+    expect(labels.slice(2)).toEqual(['项目', '仓库', '知识库']);
+
+    // The footer holds only utility entries (theme/settings/account).
+    const rail = screen.getByTestId('app-rail');
+    const footerLinks = within(rail)
+      .getAllByRole('link')
+      .filter((link) => !nav.contains(link));
+    expect(footerLinks.map((l) => l.getAttribute('href'))).not.toContain('/schedules');
   });
 
   it('hides the account menu and logout when unauthenticated', async () => {

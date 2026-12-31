@@ -123,6 +123,7 @@ type ScheduleOverviewItem struct {
 	ProjectID     *int64                       `json:"project_id,omitempty"`
 	ProjectName   string                       `json:"project_name,omitempty"`
 	BotID         *int64                       `json:"bot_id,omitempty"`
+	BotName       string                       `json:"bot_name,omitempty"`
 	SessionID     string                       `json:"agent_session_id,omitempty"`
 	Engine        string                       `json:"engine,omitempty"`
 	StoragePath   string                       `json:"storage_path,omitempty"`
@@ -387,6 +388,136 @@ func (s *ScheduleOverviewService) OverviewForWorkspace(ctx context.Context, owne
 	return buildScheduleOverview("workspace", nil, &ws.ID, collector.items, now), nil
 }
 
+// OverviewForOwner aggregates every scheduling source owned by one owner
+// across all of its Bots, workspaces, managed tasks, Agent-native files and
+// project/system jobs.
+func (s *ScheduleOverviewService) OverviewForOwner(ctx context.Context, owner OwnerRef) (ScheduleOverview, error) {
+	return s.OverviewForOwners(ctx, []OwnerRef{owner})
+}
+
+// OverviewForOwners aggregates several owners (e.g. personal + orgs the caller
+// belongs to). Items are deduplicated by key so shared system jobs appear once.
+func (s *ScheduleOverviewService) OverviewForOwners(ctx context.Context, owners []OwnerRef) (ScheduleOverview, error) {
+	now := s.now()
+	collector := newOverviewCollector()
+	for _, owner := range owners {
+		items, err := s.collectOwnerItems(ctx, owner, now)
+		if err != nil {
+			return ScheduleOverview{}, err
+		}
+		for _, item := range items {
+			collector.add(item)
+		}
+	}
+	scope := "global"
+	if len(owners) == 1 {
+		scope = "owner"
+	}
+	return buildScheduleOverview(scope, nil, nil, collector.items, now), nil
+}
+
+func (s *ScheduleOverviewService) collectOwnerItems(ctx context.Context, owner OwnerRef, now time.Time) ([]ScheduleOverviewItem, error) {
+	if err := normalizeOwner(owner); err != nil {
+		return nil, err
+	}
+	collector := newOverviewCollector()
+	seenWorkspaces := map[int64]bool{}
+	seenSchedules := map[int64]bool{}
+	projectIDs := map[int64]bool{}
+
+	handleWorkspace := func(wsID int64) {
+		if wsID <= 0 || seenWorkspaces[wsID] {
+			return
+		}
+		seenWorkspaces[wsID] = true
+		ws, werr := s.q.GetSession(ctx, wsID)
+		if werr != nil {
+			return
+		}
+		if ws.OwnerType != owner.Type || ws.OwnerID != owner.ID || ws.Status == SessionStatusArchived {
+			return
+		}
+		meta := s.loadWorkspaceMeta(ctx, owner, ws)
+		if meta.hasProject {
+			projectIDs[meta.projectID] = true
+		}
+		schedules, serr := s.q.ListSessionSessionSchedules(ctx, ws.ID)
+		if serr != nil {
+			slog.Warn("schedule overview: list schedules failed", "workspace_id", ws.ID, "err", serr)
+			return
+		}
+		for _, sched := range schedules {
+			if seenSchedules[sched.ID] {
+				continue
+			}
+			item, ok := s.workspaceScheduleItem(ctx, owner, meta, sched, now)
+			if !ok {
+				continue
+			}
+			seenSchedules[sched.ID] = true
+			collector.add(item)
+		}
+		for _, item := range s.collectAgentNative(owner, meta, now) {
+			collector.add(item)
+		}
+	}
+
+	bots, err := s.q.ListBotsByOwner(ctx, store.ListBotsByOwnerParams{
+		OwnerType: owner.Type,
+		OwnerID:   owner.ID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, bot := range bots {
+		autos, aerr := s.collectBotAutomations(ctx, owner, bot, now)
+		if aerr != nil {
+			return nil, aerr
+		}
+		for _, item := range autos {
+			collector.add(item)
+		}
+		for _, wsID := range s.botWorkspaceIDs(ctx, owner, bot) {
+			handleWorkspace(wsID)
+		}
+	}
+
+	ownerSessions, err := s.q.ListSessionsByOwner(ctx, store.ListSessionsByOwnerParams{
+		OwnerType: owner.Type,
+		OwnerID:   owner.ID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, ws := range ownerSessions {
+		handleWorkspace(ws.ID)
+	}
+
+	for _, projectID := range s.managedProjectIDs(ctx, owner) {
+		projectIDs[projectID] = true
+	}
+	if projects, perr := s.q.ListProjectsByOwner(ctx, store.ListProjectsByOwnerParams{
+		OwnerType: owner.Type,
+		OwnerID:   owner.ID,
+	}); perr == nil {
+		for _, p := range projects {
+			projectIDs[p.ID] = true
+		}
+	} else {
+		slog.Warn("schedule overview: list owner projects failed", "err", perr)
+	}
+
+	ids := make([]int64, 0, len(projectIDs))
+	for id := range projectIDs {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	for _, item := range s.collectProjectSystemItems(ctx, owner, ids, len(bots) > 0, now) {
+		collector.add(item)
+	}
+	return collector.items, nil
+}
+
 // ---------------------------------------------------------------------------
 // Bot automations
 // ---------------------------------------------------------------------------
@@ -420,6 +551,7 @@ func (s *ScheduleOverviewService) collectBotAutomations(ctx context.Context, own
 			Source:       ScheduleSourceBotAutomation,
 			SourceID:     strconv.FormatInt(auto.ID, 10),
 			BotID:        &botID,
+			BotName:      bot.Name,
 			Name:         auto.Name,
 			Enabled:      enabled,
 			NextRunAt:    nil,

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -51,6 +52,70 @@ func (h *ScheduleOverviewHandler) resolveOwner(c *gin.Context, forWrite bool) (s
 		}
 	}
 	return owner, uid, true
+}
+
+// GlobalOverview GET /api/schedules/overview
+// Aggregates all scheduling sources visible to the caller. With ?owner= the
+// scope is that single authz-checked owner; otherwise it spans the caller's
+// personal space plus every org they belong to.
+func (h *ScheduleOverviewHandler) GlobalOverview(c *gin.Context) {
+	if h.Svc == nil {
+		InternalError(c, errors.New("schedule overview service unavailable"))
+		return
+	}
+	ctx := c.Request.Context()
+	if strings.TrimSpace(c.Query("owner")) != "" {
+		owner, _, ok := h.resolveOwner(c, false)
+		if !ok {
+			return
+		}
+		overview, err := h.Svc.OverviewForOwner(ctx, owner)
+		if err != nil {
+			writeAuthzOrInternal(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, overview)
+		return
+	}
+
+	uid := c.GetInt64("auth_user_id")
+	owners := []service.OwnerRef{{Type: "user", ID: uid}}
+	if uid > 0 {
+		var orgIDs []int64
+		if h.Authz != nil {
+			acc, err := h.Authz.Accessible(ctx, uid)
+			if err != nil {
+				InternalError(c, err)
+				return
+			}
+			orgIDs = acc.OrgIDs
+		} else if h.Q != nil {
+			ids, err := h.Q.ListOrgIDsForUser(ctx, uid)
+			if err != nil {
+				InternalError(c, err)
+				return
+			}
+			orgIDs = ids
+		}
+		sort.Slice(orgIDs, func(i, j int) bool { return orgIDs[i] < orgIDs[j] })
+		for _, id := range orgIDs {
+			owners = append(owners, service.OwnerRef{Type: "org", ID: id})
+		}
+	}
+	overview, err := h.Svc.OverviewForOwners(ctx, owners)
+	if err != nil {
+		writeAuthzOrInternal(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, overview)
+}
+
+func writeAuthzOrInternal(c *gin.Context, err error) {
+	if errors.Is(err, service.ErrForbidden) {
+		writeAuthzError(c, err)
+		return
+	}
+	InternalError(c, err)
 }
 
 // BotOverview GET /api/bots/:id/schedules/overview

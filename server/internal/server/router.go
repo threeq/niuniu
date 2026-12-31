@@ -1233,8 +1233,12 @@ func (s *Server) setupRoutes() {
 	schedules := api.Group("/schedules")
 	{
 		schedules.GET("", s.scheduleHandler.ListAll)
+		schedules.GET("/overview", s.scheduleOverviewHandler.GlobalOverview)
 		schedules.GET("/:scheduleId/runs", s.scheduleHandler.ListRuns)
 	}
+
+	// Global cross-Bot automation list (global automation center).
+	api.GET("/automations", s.botHandler.ListGlobalAutomations)
 
 	// Relay account + mobile pairing.  These operate on OS-keychain state that
 	// belongs to the server process (not the shell), so they live in the server
