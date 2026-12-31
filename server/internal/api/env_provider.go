@@ -401,16 +401,22 @@ func (h *EnvProviderHandler) Onboarding(c *gin.Context) {
 		Model       string `json:"model"`
 		Name        string `json:"name"`
 		AccountName string `json:"account_name"`
+		CLIType     string `json:"cli_type"`
+		Runtime     string `json:"runtime"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		BadRequest(c, err.Error())
 		return
 	}
+	runtime := strings.TrimSpace(req.CLIType)
+	if runtime == "" {
+		runtime = strings.TrimSpace(req.Runtime)
+	}
 	if service.IsCliSubscriptionPlatform(strings.TrimSpace(req.Platform)) {
-		res, err := h.svc.ApplySubscriptionOnboarding(c.Request.Context(), userID, req.Platform, req.Model)
+		res, err := h.svc.ApplySubscriptionOnboarding(c.Request.Context(), userID, req.Platform, req.Model, runtime)
 		if err != nil {
 			switch {
-			case errors.Is(err, service.ErrEnvPlatformPresetUnknown):
+			case errors.Is(err, service.ErrEnvPlatformPresetUnknown), errors.Is(err, service.ErrInvalidCliType):
 				BadRequest(c, err.Error())
 			default:
 				InternalError(c, err)
@@ -427,10 +433,10 @@ func (h *EnvProviderHandler) Onboarding(c *gin.Context) {
 		})
 		return
 	}
-	res, err := h.svc.ApplyOnboarding(c.Request.Context(), userID, req.Platform, req.ApiKey, req.Model, req.Name, req.AccountName)
+	res, err := h.svc.ApplyOnboarding(c.Request.Context(), userID, req.Platform, req.ApiKey, req.Model, req.Name, req.AccountName, runtime)
 	if err != nil {
 		switch {
-		case errors.Is(err, service.ErrEnvPlatformPresetUnknown), errors.Is(err, service.ErrEnvOnboardingAPIKeyRequired):
+		case errors.Is(err, service.ErrEnvPlatformPresetUnknown), errors.Is(err, service.ErrEnvOnboardingAPIKeyRequired), errors.Is(err, service.ErrInvalidCliType):
 			BadRequest(c, err.Error())
 		default:
 			InternalError(c, err)
@@ -441,6 +447,7 @@ func (h *EnvProviderHandler) Onboarding(c *gin.Context) {
 		"kind":           "provider",
 		"provider":       toEnvProviderResponse(res.Provider),
 		"account":        toEnvAccountResponse(res.Account),
+		"cli_type":       res.CLIType,
 		"bound_bots":     res.BoundBots,
 		"bound_projects": res.BoundProjects,
 		"bound_sessions": res.BoundSessions,

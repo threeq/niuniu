@@ -151,7 +151,7 @@ func TestEnvProviderOnboarding_HTTP(t *testing.T) {
 	// Subscription CLI onboarding (claude/codex): no API key/provider needed.
 	w = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/env-providers/onboarding",
-		bytes.NewBufferString(`{"platform":"claude"}`))
+		bytes.NewBufferString(`{"platform":"claude","cli_type":"niuniu"}`))
 	req.Header.Set("Content-Type", "application/json")
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
@@ -166,8 +166,18 @@ func TestEnvProviderOnboarding_HTTP(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &subOut); err != nil {
 		t.Fatalf("decode subscription: %v", err)
 	}
-	if subOut.Kind != "subscription" || subOut.CliType != "claude" || subOut.Model != "opus" {
+	if subOut.Kind != "subscription" || subOut.CliType != "niuniu" || subOut.Model != "opus" {
 		t.Errorf("subscription onboarding response = %+v", subOut)
+	}
+
+	// Invalid runtime cli_type is rejected as a bad request.
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/env-providers/onboarding",
+		bytes.NewBufferString(`{"platform":"openrouter","api_key":"sk-x","cli_type":"bogus"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("invalid cli_type status = %d, want 400", w.Code)
 	}
 
 	// Unknown platform is rejected as a bad request.

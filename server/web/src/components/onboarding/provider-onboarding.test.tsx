@@ -114,8 +114,11 @@ function account(overrides: Partial<EnvAccount> = {}): EnvAccount {
   }
 }
 
-function systemDeps(overrides: { claude?: { found?: boolean; logged_in?: boolean }; codex?: { found?: boolean; logged_in?: boolean } } = {}) {
-  const tool = (name: string, found: boolean, loggedIn: boolean) => ({
+type ToolOverride = { found?: boolean; logged_in?: boolean }
+function systemDeps(
+  overrides: { claude?: ToolOverride; codex?: ToolOverride; dsh?: ToolOverride } = {},
+) {
+  const tool = (name: string, found: boolean, loggedIn = false) => ({
     name,
     found,
     version: found ? '1.0.0' : '',
@@ -132,6 +135,7 @@ function systemDeps(overrides: { claude?: { found?: boolean; logged_in?: boolean
     tools: [
       tool('claude', overrides.claude?.found ?? true, overrides.claude?.logged_in ?? false),
       tool('codex', overrides.codex?.found ?? true, overrides.codex?.logged_in ?? false),
+      tool('dsh', overrides.dsh?.found ?? false),
     ],
   }
 }
@@ -193,7 +197,7 @@ describe('ProviderOnboardingDialog', () => {
     await renderOnboarding()
     await screen.findByText('欢迎使用牛牛')
 
-    fireEvent.click(screen.getByRole('button', { name: 'OpenRouter' }))
+    fireEvent.click(screen.getByTestId('platform-option-openrouter'))
     const modelSelect = within(screen.getByTestId('platform-model-picker')).getByRole('combobox')
     expect(modelSelect).toHaveValue('openrouter/auto')
     expect(within(modelSelect).getByRole('option', { name: /anthropic\/claude-sonnet-4\.5/ })).toBeInTheDocument()
@@ -223,7 +227,7 @@ describe('ProviderOnboardingDialog', () => {
     expect(modelSelect()).toHaveValue('deepseek-v4-flash[1m]')
     expect(within(modelSelect()).getByRole('option', { name: /deepseek-v4-pro\[1m\]/ })).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '智谱' }))
+    fireEvent.click(screen.getByTestId('platform-option-zhipu'))
     expect(modelSelect()).toHaveValue('glm-5.1')
     expect(within(modelSelect()).getByRole('option', { name: /glm-5-turbo/ })).toBeInTheDocument()
 
@@ -272,6 +276,77 @@ describe('ProviderOnboardingDialog', () => {
     )
   })
 
+  it('detects runtimes, disables missing ones, defaults to niuniu and binds the selected runtime', async () => {
+    spies.getSystemDeps.mockResolvedValue(
+      systemDeps({ claude: { found: true, logged_in: true }, codex: { found: true, logged_in: true } }),
+    )
+    await renderOnboarding()
+    await screen.findByText('欢迎使用牛牛')
+
+    await waitFor(() =>
+      expect(screen.getByTestId('runtime-option-niuniu')).toHaveAttribute('aria-pressed', 'true'),
+    )
+    expect(screen.getByTestId('runtime-option-dsh')).toBeDisabled()
+    expect(screen.getByTestId('runtime-option-codex')).not.toBeDisabled()
+    expect(screen.getByText(/已自动检测本机 Agent/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('runtime-option-codex'))
+    expect(screen.getByTestId('runtime-option-codex')).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-ds' } })
+    fireEvent.click(screen.getByRole('button', { name: '开始使用牛牛' }))
+    await waitFor(() =>
+      expect(spies.onboardEnvProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ platform: 'deepseek', cli_type: 'codex' }),
+      ),
+    )
+  })
+
+  it('auto-selects the matching runtime for an installed subscription CLI', async () => {
+    spies.getSystemDeps.mockResolvedValue(
+      systemDeps({ claude: { found: true, logged_in: true } }),
+    )
+    await renderOnboarding()
+    await screen.findByText('欢迎使用牛牛')
+
+    fireEvent.click(screen.getByTestId('platform-option-claude'))
+    await waitFor(() =>
+      expect(screen.getByTestId('runtime-option-claude')).toHaveAttribute('aria-pressed', 'true'),
+    )
+    fireEvent.click(screen.getByRole('button', { name: '开始使用牛牛' }))
+    await waitFor(() =>
+      expect(spies.onboardEnvProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ platform: 'claude', cli_type: 'claude' }),
+      ),
+    )
+  })
+
+  it('falls back to niuniu when the subscription CLI is not installed', async () => {
+    spies.getSystemDeps.mockResolvedValue(systemDeps({ claude: { found: false } }))
+    await renderOnboarding()
+    await screen.findByText('欢迎使用牛牛')
+
+    fireEvent.click(screen.getByTestId('platform-option-claude'))
+    expect(
+      await screen.findByText('未检测到 Claude Code，已回退为牛牛运行环境。'),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('runtime-option-niuniu')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('runtime-option-claude')).toBeDisabled()
+  })
+
+  it('re-detects runtimes on demand', async () => {
+    spies.getSystemDeps
+      .mockResolvedValueOnce(systemDeps({ dsh: { found: false } }))
+      .mockResolvedValueOnce(systemDeps({ dsh: { found: true } }))
+    await renderOnboarding()
+    await screen.findByText('欢迎使用牛牛')
+    await waitFor(() => expect(screen.getByTestId('runtime-option-dsh')).toBeDisabled())
+
+    fireEvent.click(screen.getByTestId('runtime-recheck'))
+    await waitFor(() => expect(spies.getSystemDeps).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.getByTestId('runtime-option-dsh')).not.toBeDisabled())
+  })
+
   it('can be skipped and remembers the dismissal', async () => {
     await renderOnboarding()
     await screen.findByText('欢迎使用牛牛')
@@ -287,7 +362,7 @@ describe('ProviderOnboardingDialog', () => {
     await screen.findByText('欢迎使用牛牛')
 
     expect(screen.getAllByText('订阅账号').length).toBeGreaterThanOrEqual(2)
-    fireEvent.click(screen.getByRole('button', { name: /Claude Code/ }))
+    fireEvent.click(screen.getByTestId('platform-option-claude'))
 
     // API key input is hidden for subscription accounts.
     expect(screen.queryByLabelText('API Key')).not.toBeInTheDocument()
@@ -315,7 +390,7 @@ describe('ProviderOnboardingDialog', () => {
     await renderOnboarding()
     await screen.findByText('欢迎使用牛牛')
 
-    fireEvent.click(screen.getByRole('button', { name: /Claude Code/ }))
+    fireEvent.click(screen.getByTestId('platform-option-claude'))
     expect(await screen.findByText('未检测到登录')).toBeInTheDocument()
     const start = screen.getByRole('button', { name: '开始使用牛牛' })
     expect(start).toBeDisabled()
@@ -324,7 +399,7 @@ describe('ProviderOnboardingDialog', () => {
     await waitFor(() => expect(spies.openClaudeLoginTerminal).toHaveBeenCalled())
     expect(screen.getByText(/已打开登录终端/)).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '重新检测' }))
+    fireEvent.click(screen.getByTestId('subscription-recheck'))
     await waitFor(() => expect(spies.getSystemDeps).toHaveBeenCalledTimes(2))
     expect(await screen.findByText('已检测到登录')).toBeInTheDocument()
     await waitFor(() =>
@@ -345,7 +420,7 @@ describe('ProviderOnboardingDialog', () => {
     await renderOnboarding()
     await screen.findByText('欢迎使用牛牛')
 
-    fireEvent.click(screen.getByRole('button', { name: /Codex/ }))
+    fireEvent.click(screen.getByTestId('platform-option-codex'))
     expect(await screen.findByText('已检测到登录')).toBeInTheDocument()
     const modelSelect = within(screen.getByTestId('platform-model-picker')).getByRole('combobox')
     expect(modelSelect).toHaveValue('gpt-5-codex')
@@ -366,7 +441,7 @@ describe('ProviderOnboardingDialog', () => {
     spies.getSystemDeps.mockResolvedValue(systemDeps({ codex: { found: false, logged_in: false } }))
     await renderOnboarding()
     await screen.findByText('欢迎使用牛牛')
-    fireEvent.click(screen.getByRole('button', { name: /Codex/ }))
+    fireEvent.click(screen.getByTestId('platform-option-codex'))
     expect(await screen.findByText('未检测到 Codex CLI')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '去登录 Codex' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '开始使用牛牛' })).toBeDisabled()

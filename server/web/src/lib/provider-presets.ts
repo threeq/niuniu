@@ -285,3 +285,28 @@ export function isSubscriptionPlatform(id: string | undefined | null): boolean {
 export function subscriptionPlatformsForCli(cliType: string | undefined | null): string[] {
   return findSubscriptionPlatform(cliType)?.models ?? []
 }
+
+// ---------------------------------------------------------------------------
+// Agent runtimes offered in the first-use guide (cli_type). niuniu is always
+// available; claude/codex/dsh are shown (disabled when missing) so the user
+// sees detection state; other installed CLIs are appended when detected.
+// ---------------------------------------------------------------------------
+
+export interface OnboardingRuntimeDefinition {
+  id: 'niuniu' | 'claude' | 'codex' | 'dsh' | 'qwen' | 'cursor' | 'goose' | 'omp'
+  /** system-deps probe tool name; undefined for the built-in niuniu runtime. */
+  toolName?: string
+  labelKey: string
+  alwaysShow: boolean
+}
+
+export const ONBOARDING_RUNTIMES: OnboardingRuntimeDefinition[] = [
+  { id: 'niuniu', labelKey: 'env.onboarding.runtimeNiuniu', alwaysShow: true },
+  { id: 'claude', toolName: 'claude', labelKey: 'env.onboarding.runtimeClaude', alwaysShow: true },
+  { id: 'codex', toolName: 'codex', labelKey: 'env.onboarding.runtimeCodex', alwaysShow: true },
+  { id: 'dsh', toolName: 'dsh', labelKey: 'env.onboarding.runtimeDsh', alwaysShow: true },
+  { id: 'qwen', toolName: 'qwen', labelKey: 'env.onboarding.runtimeQwen', alwaysShow: false },
+  { id: 'cursor', toolName: 'cursor-agent', labelKey: 'env.onboarding.runtimeCursor', alwaysShow: false },
+  { id: 'goose', toolName: 'goose', labelKey: 'env.onboarding.runtimeGoose', alwaysShow: false },
+  { id: 'omp', toolName: 'omp', labelKey: 'env.onboarding.runtimeOmp', alwaysShow: false },
+]

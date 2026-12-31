@@ -1093,6 +1093,8 @@ export interface EnvProviderOnboardingData {
   model?: string
   name?: string
   account_name?: string
+  /** Selected Agent runtime (cli_type); defaults to niuniu / subscription CLI. */
+  cli_type?: string
 }
 
 export interface EnvProviderOnboardingResult {
