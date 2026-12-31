@@ -24,7 +24,6 @@ import {
   Sparkles,
   Trash2,
   UserCog,
-  Variable,
   type LucideIcon,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -59,7 +58,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { useConfigStore } from '@/stores/config-store'
 import { useLicenseStore } from '@/stores/license-store'
 
-type SettingsTab = 'general' | 'users' | 'security' | 'env' | 'providers' | 'models' | 'capability' | 'provider-usage' | 'git-identity' | 'mobile-access' | 'system-deps' | 'skills' | 'integrations' | 'license' | 'share' | 'blueprints' | 'imbot' | 'bots' | 'harness' | 'workspace-cleanup' | 'about' | 'claude' | 'scenes' | 'agents'
+type SettingsTab = 'general' | 'users' | 'security' | 'providers' | 'models' | 'capability' | 'provider-usage' | 'git-identity' | 'mobile-access' | 'system-deps' | 'skills' | 'integrations' | 'license' | 'share' | 'blueprints' | 'imbot' | 'bots' | 'harness' | 'workspace-cleanup' | 'about' | 'claude' | 'scenes' | 'agents'
 
 interface TabVisibilityCtx {
   authEnabled: boolean
@@ -75,7 +74,6 @@ const tabs: { id: SettingsTab; labelKey: string; icon?: LucideIcon; visible?: (c
   { id: 'skills', labelKey: 'tabs.skills', icon: Sparkles },
   { id: 'scenes', labelKey: 'tabs.scenes', icon: Layers },
   { id: 'agents', labelKey: 'tabs.agents', icon: Bot },
-  { id: 'env', labelKey: 'tabs.env', icon: Variable },
   { id: 'providers', labelKey: 'tabs.providers', icon: Server },
   { id: 'models', labelKey: 'tabs.models', icon: Library },
   { id: 'capability', labelKey: 'tabs.capability', icon: KeyRound },
@@ -102,7 +100,7 @@ const navGroups: { id: string; labelKey: string; tabIds: SettingsTab[] }[] = [
   { id: 'personal', labelKey: 'groups.personal', tabIds: ['general', 'security'] },
   { id: 'team', labelKey: 'groups.team', tabIds: ['users'] },
   { id: 'agents', labelKey: 'groups.agents', tabIds: ['claude', 'skills', 'integrations', 'share', 'blueprints', 'imbot', 'bots', 'harness', 'scenes', 'agents'] },
-  { id: 'system', labelKey: 'groups.system', tabIds: ['system-deps', 'env', 'providers', 'models', 'capability', 'provider-usage', 'git-identity', 'workspace-cleanup', 'license', 'about'] },
+  { id: 'system', labelKey: 'groups.system', tabIds: ['system-deps', 'providers', 'models', 'capability', 'provider-usage', 'git-identity', 'workspace-cleanup', 'license', 'about'] },
 ]
 
 // Map legacy ?tab values to their current home so old bookmarks/links don't
@@ -117,6 +115,9 @@ const tabAliases: Record<string, string> = {
   // query links useful without continuing to expose multi-account settings.
   'claude-accounts': 'system-deps',
   'codex-accounts': 'system-deps',
+  // Raw env presets no longer have a top-level tab; providers manage platform
+  // env now, so old ?tab=env bookmarks land on the providers page.
+  env: 'providers',
 }
 
 function resolveTab(tab: string | undefined, ctx: TabVisibilityCtx): SettingsTab | undefined {
@@ -358,8 +359,7 @@ export function SettingsPage({ children, orgsActive = false }: SettingsPageProps
                 {activeTab === 'skills' && <SkillSettings />}
                 {activeTab === 'scenes' && <SceneListPage embedded />}
                 {activeTab === 'agents' && <AgentSettings />}
-                {activeTab === 'env' && <EnvSettings mode="presets" />}
-                {activeTab === 'providers' && <EnvSettings mode="providers" />}
+                {activeTab === 'providers' && <EnvSettings />}
                 {activeTab === 'models' && <ModelSettings />}
                 {activeTab === 'capability' && <CapabilitySettings />}
                 {activeTab === 'provider-usage' && <ProviderUsageSettings />}

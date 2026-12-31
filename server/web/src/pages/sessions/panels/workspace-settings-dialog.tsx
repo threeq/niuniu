@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Settings2, Plus, Trash2, GitBranch, FolderGit2, Loader2, Copy, Archive, ShieldCheck } from 'lucide-react';
+import { Settings2, Plus, Trash2, GitBranch, FolderGit2, Loader2, Archive, ShieldCheck } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -144,7 +144,6 @@ export function WorkspaceSettingsDialog({ workspace, open: controlledOpen, onOpe
   const [branches, setBranches] = useState<string[]>([]);
   const [loadingBranches, setLoadingBranches] = useState(false);
   const [addingWorktree, setAddingWorktree] = useState(false);
-  const [showPresetDropdown, setShowPresetDropdown] = useState(false);
 
   // Fetch workspace repositories (worktrees)
   const { data: wsRepos = [], refetch: refetchRepos } = useQuery({
@@ -164,13 +163,6 @@ export function WorkspaceSettingsDialog({ workspace, open: controlledOpen, onOpe
   const availableRepos = allRepos.filter(
     (repo) => !wsRepos.some((wr) => String(wr.repository_id) === String(repo.id))
   );
-
-  // Fetch env presets for import (pre-fetch when dialog opens)
-  const { data: presets = [], isLoading: isLoadingPresets } = useQuery({
-    queryKey: ['env-presets'],
-    queryFn: () => api.listEnvPresets(),
-    enabled: open,
-  });
 
   // Subscription-platform providers for direct workspace binding (issue #653).
   const { data: providers = [] } = useQuery({
@@ -217,7 +209,6 @@ export function WorkspaceSettingsDialog({ workspace, open: controlledOpen, onOpe
     if (!open) return;
     setName(workspace.name);
     setShowAddWorktree(false);
-    setShowPresetDropdown(false);
     setSelectedRepoId('');
     setSelectedBranch('');
     setBranches([]);
@@ -349,27 +340,6 @@ export function WorkspaceSettingsDialog({ workspace, open: controlledOpen, onOpe
       prev.map((item, i) => (i === index ? { ...item, [field]: val } : item)),
     );
   };
-
-  const importPreset = (env: Record<string, string>) => {
-    const existingKeys = new Set(envVars.map(v => v.key));
-    const newVars = Object.entries(env)
-      .filter(([key]) => !existingKeys.has(key))
-      .map(([key, value]) => ({ key, value }));
-    setEnvVars(prev => [...prev, ...newVars]);
-    setShowPresetDropdown(false);
-  };
-
-  // Close preset dropdown on click-outside
-  useEffect(() => {
-    if (!showPresetDropdown) return;
-    const handler = (e: MouseEvent) => {
-      if (!(e.target as Element).closest('.preset-dropdown-area')) {
-        setShowPresetDropdown(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [showPresetDropdown]);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -611,46 +581,13 @@ export function WorkspaceSettingsDialog({ workspace, open: controlledOpen, onOpe
 
             <div className="flex items-center justify-between mb-1">
               <label className="block text-sm font-medium text-foreground">{t('panels.workspaceSettings.envVars')}</label>
-              <div className="flex items-center gap-2">
-                <div className="relative preset-dropdown-area">
-                  <button
-                    onClick={() => setShowPresetDropdown(!showPresetDropdown)}
-                    className="flex items-center gap-0.5 text-xs text-blue-500 hover:text-blue-700"
-                  >
-                    <Copy className="h-3 w-3" />
-                    {t('panels.workspaceSettings.importPreset')}
-                  </button>
-                  {showPresetDropdown && (
-                    <div className="absolute right-0 top-full mt-1 w-48 rounded-md border border-border bg-card shadow-lg z-10">
-                      {isLoadingPresets && presets.length === 0 && (
-                        <div className="px-3 py-2 text-xs text-muted-foreground">{t('common:actions.loading')}</div>
-                      )}
-                      {!isLoadingPresets && presets.length === 0 && (
-                        <div className="px-3 py-2 text-xs text-muted-foreground">{t('panels.workspaceSettings.noPresets')}</div>
-                      )}
-                      {presets.map((preset) => (
-                        <button
-                          key={preset.id}
-                          onClick={() => importPreset(preset.env)}
-                          className="w-full text-left px-3 py-2 text-xs hover:bg-accent border-b border-border last:border-b-0"
-                        >
-                          <span className="font-medium">{preset.name}</span>
-                          {preset.description && (
-                            <span className="text-muted-foreground/70 ml-1">{preset.description}</span>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <button
-                  onClick={addEnvVar}
-                  className="flex items-center gap-0.5 text-xs text-blue-500 hover:text-blue-700"
-                >
-                  <Plus className="h-3 w-3" />
-                  {t('panels.workspaceSettings.addEnvVar')}
-                </button>
-              </div>
+              <button
+                onClick={addEnvVar}
+                className="flex items-center gap-0.5 text-xs text-blue-500 hover:text-blue-700"
+              >
+                <Plus className="h-3 w-3" />
+                {t('panels.workspaceSettings.addEnvVar')}
+              </button>
             </div>
             <p className="text-xs text-muted-foreground mb-2">
               {t('panels.workspaceSettings.envInjectDesc')}
