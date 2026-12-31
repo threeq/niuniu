@@ -83,6 +83,24 @@ make package-personal-v2-linux
 产物 `bin/niuniu-desktop-v2-<version>(.exe)`。完整安装器打包可后续用
 `npx @tauri-apps/cli build --bundles ...` 基于 `externalBin` 产出。
 
+### macOS 签名与首次打开
+
+`desktop-v2/build/macos/package.sh` 按 keychain / 环境变量自动选择签名方式：
+
+- 有 Developer ID（`MACOS_SIGN_IDENTITY` 或 keychain 中的 `Developer ID Application`）
+  时使用 Hardened Runtime 签名，并在提供 `APPLE_API_*` 时对 `.dmg` 公证（notarize + staple）。
+- 无 Developer ID 时对 `.app` 做 ad-hoc 签名（`codesign --force --deep --sign -`），
+  使 bundle 签名与 Info.plist/资源一致；签名后脚本始终执行
+  `codesign --verify --strict`，校验失败会以非 0 退出，避免产出被 macOS 判为
+  “文件损坏”的包。
+
+ad-hoc 签名不经过 Apple 公证，Gatekeeper 仍会在首次启动时拦截（`spctl -a` 会拒绝）。
+首次打开请右键 `.app` → 打开，或移除隔离属性：
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Niuniu Desktop.app"
+```
+
 ## 已知取舍（相对 Wails 版）
 
 - **窗口状态持久化**：主/picker 窗口有固定初始尺寸（1440x900 / 1280x800），
