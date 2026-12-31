@@ -33,29 +33,6 @@ assets:
       label: 数据复盘 / 周报
       prompt: "对已发布图文做数据复盘，可手动跑，也适合挂 cron 周期跑（周报）：1) 确认复盘对象（近 N 篇图文 / 时间段）、周期与目标指标；2) 经官方数据接口或用户从公众号后台导出的数据拉取——阅读量、分享、在看、收藏、涨/掉粉、图文转化率、菜单点击等（直连官方数据接口）；拉不到的指标标「待补」并引导用户从公众号后台导出，不臆造公众号数字；3) 汇总成复盘报表（指标 × 环比），提炼「哪些选题/角度见效、哪些需迭代、下期选题机会、涨粉/掉粉归因」；4) 【cron 自动建跟进任务】作为周期任务运行且发现值得跟进的变化（爆款、掉粉、菜单异常）时，用 bot_task_create 建跟进任务会话（仅 Bot 主对话可用，其他会话写入产物并回报；标题含「对象 + 变化 + 建议动作」，描述附数据与环比）；无显著变化只回报、不建任务。所有数字以接口/后台导出为准。"
   project_templates: []
-  # 公众号发布前审校门禁（gate_specs 模板）：随场景启用时导入到 harness 门禁库（quality 类），
-  # 供用户绑定为 phase_exit 门禁。默认 warning（建议级，不硬性阻断发布，
-  # 需硬闸时把 severity 调为 error 并在门禁配置中启用）。judge 用轻量模型评审推文的可发布性与合规。
-  harness_specs:
-    - slug: wechat-review-gate
-      name: 公众号发布前审校门禁
-      payload:
-        kind: ai_judge
-        category: quality
-        severity: warning
-        trigger_on: phase_exit
-        judge_model: claude-haiku-4-5-20251001
-        judge_prompt: |
-          你是微信公众号推文的发布前审校员。审阅本阶段产出的推文/图文终稿，判断它是否达到可发布标准。
-          逐项检查并给结论（通过 / 需修改）：
-          1. 事实与可溯源：数据、引用、案例是否有来源；有无无法溯源的关键断言。
-          2. 平台合规：有无《广告法》绝对化用语、未经证实的功效/医疗/金融违规表述、诱导关注/分享的
-             违规话术、涉政涉黄涉赌等公众号红线、标题党/夸大。
-          3. 版权与原创：转载是否标注来源与授权、图片是否自有或授权、有无洗稿嫌疑。
-          4. 账号一致：标题与栏目/账号语气是否一致、引导语是否合规。
-          5. 可读性与排版：有无明显错别字、语病、排版或配图版权/alt 问题。
-          只要存在「事实无法溯源的关键断言」或「明显合规/版权风险」，判为需修改并列出必须修复项；
-          否则判为通过。给出简明理由与逐条修改建议。
   agents: []
 
 prompts:
@@ -183,12 +160,10 @@ required_credentials: []
 
 knowledge_bases: []
 
-# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) and
-# git/harness (agent-facing gate/pre-commit) tools it never needs. The
-# bot_task_create / notify used by the cron recap path are core session /
-# server-side primitives, not in these disabled groups. Session-level floor
-# gates are evaluated server-side and are unaffected.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) tools it
+# never needs. The bot_task_create / notify used by the cron recap path are
+# core session / server-side primitives, not in these disabled groups.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

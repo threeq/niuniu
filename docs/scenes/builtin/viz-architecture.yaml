@@ -37,7 +37,6 @@ assets:
       label: 架构变更对比(Delta)
       prompt: "用 archify 的 Architecture Delta 对比两个版本的架构（需要仓库）：1) 先与我确认 base 与 head 两个 ref（默认 base=主干、head=当前分支 HEAD）；2) 分别在两个 ref 上按代码产出并 validate 通过的 architecture JSON（各自记录 commit）；3) 跑 `node <archify>/bin/archify.mjs compare architecture <base>.json <head>.json` 生成 delta 产物；4) 用**新增/删除/变更/移动/改道**这五类事实汇报差异，并给出机器回执（baseComposition / headComposition 是否 pass）。纪律：Delta 只陈述作者标注的拓扑差异，**不推断影响面、不判断风险、不给合并结论**——要评估影响请另行读代码论证。产物登记到 .niuniu/artifacts.json，不提交进仓库。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -108,9 +107,6 @@ prompts:
 required_credentials: []
 
 # Single-agent scene: hide cross-agent (blackboard/inbox) tools it never needs.
-# `harness` is NOT disabled: since archify made this scene usable in repo-attached
-# workspaces, a commit can legitimately happen here, and disabling the harness group
-# would silently let it bypass the repo's configured pre-commit gate specs.
 disable_tool_groups: [multi-agent]
 
 # Matches both shapes of drawing workspace:

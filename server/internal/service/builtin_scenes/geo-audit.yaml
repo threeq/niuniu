@@ -25,7 +25,6 @@ assets:
       label: 缺口 query → 优化建议
       prompt: "读取当前会话的 geo-report.json，针对其中 gap_queries（零引用的 query）给出可执行的 GEO 优化建议：每条缺口对应 1) 用户真正想要的答案是什么、2) 我方应补什么权威内容/落地页/FAQ 才能让模型学到并引用、3) 可衡量的复测方式。只基于报告里的真实数据，不编造引用率。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -61,9 +60,8 @@ prompts:
 
 required_credentials: []
 
-# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) and
-# git/harness (gate/pre-commit) tools it never needs.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) tools it never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

@@ -256,8 +256,6 @@ function ProjectionSummary({ result, layers, sceneById }: ProjectionSummaryProps
             groups.push({ key: 'project_templates', items: a.project_templates.map((x) => x.slug) });
           if (a.quick_actions?.length)
             groups.push({ key: 'quick_actions', items: a.quick_actions.map((x) => x.slug) });
-          if (a.harness_specs?.length)
-            groups.push({ key: 'harness_specs', items: a.harness_specs.map((x) => x.slug) });
           if (a.agents?.length)
             groups.push({ key: 'agents', items: a.agents.map((x) => x.name) });
           if (groups.length === 0) {

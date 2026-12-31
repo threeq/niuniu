@@ -388,9 +388,9 @@ func (s *CheckpointService) Delete(ctx context.Context, workspaceID int64, step 
 	return nil
 }
 
-// LastPassingStep returns the highest step whose gate_status='pass' (a gate_run
-// that passed), if any. Used by the gate auto-revert path to rewind to a
-// known-good baseline before re-engaging the agent.
+// LastPassingStep returns the highest step whose gate_status='pass', if any.
+// Used by the auto-revert path to rewind to a known-good baseline before
+// re-engaging the agent.
 func (s *CheckpointService) LastPassingStep(ctx context.Context, issueID int64) (int, bool) {
 	if s == nil || s.db == nil {
 		return 0, false

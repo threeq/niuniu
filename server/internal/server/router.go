@@ -338,11 +338,6 @@ func (s *Server) setupRoutes() {
 		mcpGroup.GET("/sessions/:id/kb/list", s.kbHandler.MCPList)
 		mcpGroup.GET("/sessions/:id/kb/search", s.kbHandler.MCPSearch)
 
-		// Harness gate — gate-check / checks / pre-commit (gate system, kept)
-		mcpGroup.POST("/sessions/:id/harness/gate-check", s.harnessHandler.RunGateCheck)
-		mcpGroup.GET("/sessions/:id/harness/checks", s.harnessHandler.ListChecks)
-		mcpGroup.POST("/sessions/:id/harness/pre-commit-check", s.harnessHandler.PreCommitCheck)
-
 		// Managed tasks — the agent posts here (via the create_managed_task tool)
 		// to provision a recurring task in one call: backing issue + no-repo
 		// workspace + bound cron schedule.
@@ -997,10 +992,6 @@ func (s *Server) setupRoutes() {
 		projects.PUT("/:id/cleanup-policy", s.cleanupHandler.SetCleanupPolicy)
 		// Manual "clean now" sweep trigger.
 		projects.POST("/:id/cleanup/run", s.cleanupHandler.RunCleanupOnce)
-		// Per-project 底线 command: one build/test command that must exit 0 before
-		// an issue may complete. Empty by default (completion is not gated).
-		projects.GET("/:id/floor", s.projectFloorHandler.GetFloor)
-		projects.PUT("/:id/floor", s.projectFloorHandler.SetFloor)
 
 	}
 
@@ -1662,37 +1653,6 @@ func (s *Server) setupRoutes() {
 		wsTeam.GET("/blackboard", teamH.ListBlackboard)
 		wsTeam.POST("/blackboard", teamH.WriteBlackboard)
 	}
-
-	// Cross-project 底线 overview for the engineering-standards page. Lives under
-	// /harness (not /projects) because /projects/:id already owns that position in
-	// the route tree — a static /projects/floors sibling would conflict.
-	api.GET("/harness/project-floors", s.projectFloorHandler.ListFloors)
-
-	// Harness spec routes — order: /resolve must come before /:id
-	harnessSpecs := api.Group("/harness/specs")
-	{
-		harnessSpecs.GET("", s.harnessHandler.ListGlobalSpecs)
-		harnessSpecs.GET("/resolve", s.harnessHandler.ResolveForProject)
-		harnessSpecs.GET("/:id", s.harnessHandler.GetSpec)
-		harnessSpecs.POST("", s.harnessHandler.CreateSpec)
-		harnessSpecs.PUT("/:id", s.harnessHandler.UpdateSpec)
-		harnessSpecs.DELETE("/:id", s.harnessHandler.DeleteSpec)
-		// On-demand checker invocation — body is optional. Runs the spec's
-		// registered checker once with the supplied inputs and returns the
-		// single CheckResult, bypassing the phase-exit pipeline.
-		harnessSpecs.POST("/:id/test", s.harnessHandler.TestSpec)
-	}
-
-	// Harness gate-check route under workspace (gate system, kept)
-	workspaces.POST("/:id/harness/gate-check", s.harnessHandler.RunGateCheck)
-
-	// Harness checks route under workspace
-	workspaces.GET("/:id/harness/checks", s.harnessHandler.ListChecks)
-
-	// Pre-commit harness gate (runs all enabled specs with trigger_on='pre_commit'
-	// against caller-supplied commit context, persists results, returns aggregate
-	// verdict). Also reachable from agents over /mcp/* via harness_pre_commit_check.
-	workspaces.POST("/:id/harness/pre-commit-check", s.harnessHandler.PreCommitCheck)
 
 	// Swagger UI for interactive API documentation
 	api.GET("/docs/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))

@@ -13,8 +13,8 @@
 // "is this output used as the basis for a permission/credential/security
 // decision?". It does NOT govern coding work inside a workspace: agent-written
 // code files land on disk and go through the existing engineering flow (git
-// diff, review column, harness gates, pre-commit checks). Free-text agent
-// output (chat answers, analysis docs, proposals) is likewise unaffected.
+// diff, review column, git workflow). Free-text agent output (chat answers,
+// analysis docs, proposals) is likewise unaffected.
 //
 // The guarantee is structural, not heuristic. The imperative-text classifier
 // below is defence in depth; the load-bearing rule lives in

@@ -28,7 +28,7 @@ func TestStripSQLComments(t *testing.T) {
 // verbatim. A column comment that merely contains the word must not trigger the
 // rebuild: that rebuild recreates projects with only its original columns and
 // silently drops every column added since (color, memory_sweep_cron,
-// floor_command, ...), which then surfaces far away as "no such column".
+// cleanup_statuses, ...), which then surfaces far away as "no such column".
 func TestDropProjectsNameUnique_IgnoresTheWordInComments(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:?_foreign_keys=ON")
 	require.NoError(t, err)
@@ -41,7 +41,7 @@ func TestDropProjectsNameUnique_IgnoresTheWordInComments(t *testing.T) {
 		name        TEXT NOT NULL,
 		-- keyed by UNIQUE(category, name) elsewhere; this is only prose
 		color       TEXT DEFAULT NULL,
-		floor_command TEXT NOT NULL DEFAULT ''
+		cleanup_statuses TEXT NOT NULL DEFAULT ''
 	)`)
 	require.NoError(t, err)
 
@@ -57,7 +57,7 @@ func TestDropProjectsNameUnique_IgnoresTheWordInComments(t *testing.T) {
 		cols[n] = true
 	}
 	require.True(t, cols["color"], "comment-only match must not rebuild and drop color")
-	require.True(t, cols["floor_command"], "comment-only match must not rebuild and drop floor_command")
+	require.True(t, cols["cleanup_statuses"], "comment-only match must not rebuild and drop cleanup_statuses")
 }
 
 // The real constraint must still be removed when it is genuinely present.

@@ -239,19 +239,6 @@
         "saveFailed": "Save failed: {{message}}",
         "runFailed": "Cleanup failed: {{message}}"
       },
-      "floor": {
-        "title": "Floor (command required before done)",
-        "description": "One shell command that must succeed (exit 0) before a session can be marked done. Leave empty for no floor. This is the only non-LLM objective check in the autohost loop.",
-        "command": "Command",
-        "commandPlaceholder": "e.g. make test",
-        "commandHint": "Runs in each repo worktree. A failure blocks completion; autohost lets the AI self-fix first.",
-        "timeout": "Timeout",
-        "secondsUnit": "seconds (max 600)",
-        "save": "Save",
-        "saving": "Saving…",
-        "saved": "Saved",
-        "saveFailed": "Save failed: {{message}}"
-      },
       "defaultScenes": {
         "title": "Default scenes",
         "hint": "Scenes listed here are auto-attached, in order, to every new session created under this project. When scenes stack, shared resources (MCP / agents / quick actions) are deduplicated — only one copy is kept.",

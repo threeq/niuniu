@@ -34,7 +34,6 @@ assets:
       label: 做点事
       prompt: please do
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -72,9 +71,9 @@ func TestBuiltinScenes_InfoRadarShape(t *testing.T) {
 	y := string(b)
 	assert.Contains(t, y, "skills:")
 	assert.Contains(t, y, "info-radar")
-	// Only the harness group may be disabled — multi-agent (blackboard dedup +
-	// inbox push) MUST stay enabled for the radar to work.
-	assert.Contains(t, y, "disable_tool_groups: [harness]")
+	// multi-agent (blackboard dedup + inbox push) MUST stay enabled for the
+	// radar to work.
+	assert.NotContains(t, y, "disable_tool_groups: [multi-agent]")
 	// The privacy-sensitive browser-history group is opt-in; this scene turns it
 	// on so read_browser_history is available (路子 A).
 	assert.Contains(t, y, "enable_tool_groups: [browser-history]")

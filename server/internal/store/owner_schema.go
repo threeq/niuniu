@@ -31,9 +31,6 @@ var topLevelOwnedTables = []string{
 	"sessions",
 	"env_presets",
 	"quick_actions",
-	// harness_specs is intentionally NOT here: it is a single GLOBAL library
-	// (owner columns dropped by MigrateDropHarnessSpecOwner). Listing it would
-	// re-add owner_type/owner_id on every startup via addColumnIfNotExists.
 	"agents",
 	"scenes", // M1 scene-based MCP/plugin management (2026-05-18)
 	"data_sources", // data integration M1 (2026-06-04)
@@ -101,7 +98,6 @@ func addOwnerModel(db *sql.DB, fk string) {
 		ON env_providers(owner_type, owner_id, name)`)
 	// idx_teams_owner_name_unique and idx_harnesses_owner_name_unique removed in
 	// Phase 7: those tables are dropped by drop_legacy_phase7_v1 migration.
-	// harness_specs owner-scope index removed: it is a single global library now.
 	execOrError(db, `CREATE UNIQUE INDEX IF NOT EXISTS idx_agents_owner_name_unique
 		ON agents(owner_type, owner_id, name)`)
 }

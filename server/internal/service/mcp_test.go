@@ -213,7 +213,7 @@ func TestGenerate_DisableToolGroupsFlag(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Workspace.BaseDir = wsBase
 	gen := NewMCPConfigGenerator(cfg)
-	opts := config.MCPGenerateOptions{WorkspaceID: 42, DisableToolGroups: []string{"multi-agent", "harness"}}
+	opts := config.MCPGenerateOptions{WorkspaceID: 42, DisableToolGroups: []string{"multi-agent", "local-runner"}}
 	if _, err := gen.Generate(wsDir, opts, nil, ""); err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -236,8 +236,8 @@ func TestGenerate_DisableToolGroupsFlag(t *testing.T) {
 			found = args[i+1]
 		}
 	}
-	if found != "multi-agent,harness" {
-		t.Fatalf("expected --disable-tool-groups multi-agent,harness, got %q in args %v", found, args)
+	if found != "multi-agent,local-runner" {
+		t.Fatalf("expected --disable-tool-groups multi-agent,local-runner, got %q in args %v", found, args)
 	}
 }
 
@@ -353,7 +353,7 @@ func TestGenerate_PreservesExistingTokenWhenNoneSupplied(t *testing.T) {
 		t.Fatalf("Generate (with token): %v", err)
 	}
 	// 2. Scene re-projection: empty token + a disabled group.
-	if _, err := gen.Generate(wsDir, config.MCPGenerateOptions{WorkspaceID: 7, DisableToolGroups: []string{"harness"}}, nil, ""); err != nil {
+	if _, err := gen.Generate(wsDir, config.MCPGenerateOptions{WorkspaceID: 7, DisableToolGroups: []string{"local-runner"}}, nil, ""); err != nil {
 		t.Fatalf("Generate (no token): %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(wsDir, ".mcp.json"))

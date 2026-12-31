@@ -16,8 +16,5 @@ func TestPhase2_EventTopicConstants_StableStrings(t *testing.T) {
 	assert.Equal(t, "run_phase_started", event.EventRunPhaseStarted)
 	assert.Equal(t, "run_phase_skipped", event.EventRunPhaseSkipped)
 	assert.Equal(t, "run_phase_aborted", event.EventRunPhaseAborted)
-	assert.Equal(t, "gate_started", event.EventGateStarted)
-	assert.Equal(t, "gate_progress", event.EventGateProgress)
-	assert.Equal(t, "gate_done", event.EventGateDone)
 	assert.Equal(t, "agent_lifecycle", event.EventAgentLifecycle)
 }

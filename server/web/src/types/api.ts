@@ -1,7 +1,3 @@
-import type {
-  RunPhaseEventPayload, GateJobStartedPayload,
-  GateProgressPayload, GateDonePayload, AgentLifecyclePayload,
-} from './harness'
 import type { SelectedUser } from './org'
 import type { CliType } from '@/lib/cli-types'
 
@@ -813,21 +809,16 @@ export type AgentEventType =
   | 'queue_update'      // workspace queue changed
   | 'claude_status_changed' // rate-limit/usage status changed — refetch /claude-status
   | 'schedule_trigger'  // scheduled task triggered
-  | 'harness_confirm'   // harness run waiting for user confirmation
-  | 'harness_status'   // harness run status update
   | 'team:workers_updated'   // team workers updated
   | 'permission_request'     // permission-prompt: a tool call needs user decision
   | 'permission_decided'     // permission-prompt: a request was allowed/denied/timed-out
   | 'ask_user_request'       // ask-user-question: a multiple-choice question awaits the user
   | 'ask_user_decided'       // ask-user-question: a request was answered/timed-out/cancelled
   | 'workspace_auth_error'  // per-workspace 403: drop this workspace, keep stream alive
-  // Phase 2 harness run events (Task 14 / Phase 4 Task 4)
-  | 'run_phase_started'    // harness run entered a new column
+  // Phase 2 run lifecycle events
+  | 'run_phase_started'    // run entered a new column
   | 'run_phase_skipped'    // column skipped in multi-step forward move
   | 'run_phase_aborted'    // column left in rollback
-  | 'gate_started'         // async gate job enqueued
-  | 'gate_progress'        // one gate spec finished
-  | 'gate_done'            // gate job completed
   | 'agent_lifecycle';     // agent start/stop for a column
 
 export interface AgentMessage {
@@ -849,14 +840,33 @@ export interface AgentMessage {
   outputTokens?: number;  // output tokens (message_delta)
   rateLimit?: RateLimitData;
   cliType?: string;   // CLI identity e.g. "claude", "codex"
-  attachments?: string; // JSON-serialized []ChatAttachment on user echo events (queue-dequeued / scheduler / harness sends)
+  attachments?: string; // JSON-serialized []ChatAttachment on user echo events (queue-dequeued / scheduler sends)
   taskData?: import('./workspace-task').TaskUpdatePayload;
-  // Phase 2 harness envelope fields (OutputEvent field names per backend camelCase spec)
+  // Phase 2 run envelope fields (OutputEvent field names per backend camelCase spec)
   runPhase?: RunPhaseEventPayload;
-  gateJob?: GateJobStartedPayload;
-  gateProgress?: GateProgressPayload;
-  gateDone?: GateDonePayload;
   agentLifecycle?: AgentLifecyclePayload;
+}
+
+export type RunPhaseEventPayload = {
+  runId: number
+  columnId: number
+  columnName: string
+  round?: number
+  source?: string
+  reason?: 'multi_step_forward' | 'rollback'
+}
+
+export type AgentLifecycleAction = 'start_for_column' | 'stop_for_run'
+export type AgentLifecycleStatus = 'ok' | 'skipped' | 'warn'
+
+export type AgentLifecyclePayload = {
+  runId: number
+  workspaceId: number
+  columnId?: number
+  action: AgentLifecycleAction
+  agentName?: string
+  status: AgentLifecycleStatus
+  message?: string
 }
 
 // Rate limit data from Claude CLI rate_limit_event
@@ -1319,18 +1329,6 @@ export interface CleanupResult {
   errors: number
 }
 
-// ProjectFloor is a project's 底线: one shell command that must exit 0 before an
-// issue may complete. An empty command means no floor (completion is not gated).
-export interface ProjectFloor {
-  command: string
-  timeout_sec: number
-}
-
-// One project's floor in the cross-project overview on the 工程规范 page.
-export interface ProjectFloorSummary extends ProjectFloor {
-  project_id: number
-}
-
 export interface MemoryVersion {
   id: number
   memory_id: number
@@ -1475,7 +1473,6 @@ export interface UserResourceCounts {
   saved_queries: number
   dashboards: number
   knowledge_bases: number
-  harness_specs: number
 }
 
 export interface UserResourcesResponse {
@@ -1500,7 +1497,6 @@ export interface PurgeUserResponse {
     saved_queries: number
     dashboards: number
     knowledge_bases: number
-    harness_specs: number
     orgs_left: number
   }
 }
@@ -1614,7 +1610,6 @@ export interface SceneAssets {
   providers?: SceneProviderAsset[];
   project_templates?: SceneSlugPayloadAsset[];
   quick_actions?: SceneQuickActionAsset[];
-  harness_specs?: SceneSlugPayloadAsset[];
   agents?: SceneAgentRefAsset[];
 }
 
@@ -1637,7 +1632,7 @@ export interface SceneDefinition {
    *  projected as inline MCP servers at apply time. */
   knowledge_bases?: SceneKBRef[];
   /** Built-in niuniu MCP tool groups to hide from the agent in this scene
-   *  (e.g. 'multi-agent', 'harness'). Maps to niuniu-mcp --disable-tool-groups. */
+   *  (e.g. 'multi-agent'). Maps to niuniu-mcp --disable-tool-groups. */
   disable_tool_groups?: string[];
   match: SceneMatch;
 }

@@ -17,7 +17,6 @@ assets:
       label: 跑 go vet
       prompt: "请在仓库根目录跑 `go vet ./...` 与 `go test -short ./...`，逐条报告 vet 警告与失败测试。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:

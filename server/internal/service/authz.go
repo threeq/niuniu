@@ -25,8 +25,8 @@ func NewAuthz(q *store.Queries, db *sql.DB) *Authz {
 func (a *Authz) InvalidateUser(userID int64) { a.cache.Invalidate(userID) }
 
 // DB returns the wrapped DB. Used by services that have access to Authz but
-// no separate db reference (e.g. HarnessService for audit writes). Routing
-// through *store.DB guarantees driver-aware placeholder rewriting.
+// no separate db reference. Routing through *store.DB guarantees driver-aware
+// placeholder rewriting.
 func (a *Authz) DB() *store.DB { return a.db }
 
 var (
@@ -50,7 +50,6 @@ const (
 	ownerTableEnvAccounts    ownerTable = "env_accounts"
 	ownerTableEnvProviders   ownerTable = "env_providers"
 	ownerTableQuickActions   ownerTable = "quick_actions"
-	ownerTableHarnesses      ownerTable = "harnesses"
 	ownerTableAgents         ownerTable = "agents"
 	ownerTableScenes         ownerTable = "scenes"
 	ownerTableDashboards     ownerTable = "dashboards"
@@ -226,35 +225,6 @@ func (a *Authz) CanAccessKB(ctx context.Context, userID, id int64) (OwnerRef, er
 		return OwnerRef{}, err
 	}
 	return owner, nil
-}
-
-// CanAccessHarness verifies userID may access the harness with the given id.
-func (a *Authz) CanAccessHarness(ctx context.Context, userID, id int64) (OwnerRef, error) {
-	owner, err := a.loadOwner(ctx, ownerTableHarnesses, id)
-	if err != nil {
-		return OwnerRef{}, err
-	}
-	if err := a.checkAccess(ctx, userID, owner); err != nil {
-		return OwnerRef{}, err
-	}
-	return owner, nil
-}
-
-// CanAccessHarnessSpec verifies the harness_spec exists. harness_specs is a
-// single GLOBAL engineering-standards library (no owner columns), so every
-// authenticated caller may read/manage it; the returned OwnerRef is the global
-// sentinel (user,0) for callers that key floor-permission logic off it.
-func (a *Authz) CanAccessHarnessSpec(ctx context.Context, userID, id int64) (OwnerRef, error) {
-	_ = userID
-	var exists int
-	err := a.db.QueryRowContext(ctx, `SELECT 1 FROM harness_specs WHERE id = ?`, id).Scan(&exists)
-	if err == sql.ErrNoRows {
-		return OwnerRef{}, ErrNotFound
-	}
-	if err != nil {
-		return OwnerRef{}, err
-	}
-	return OwnerRef{Type: "user", ID: 0}, nil
 }
 
 // CanAccessPermissionRequest verifies userID may access the permission request

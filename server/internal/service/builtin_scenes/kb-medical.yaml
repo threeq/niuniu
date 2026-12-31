@@ -35,7 +35,6 @@ assets:
       label: 科室制度/流程
       prompt: "查询科室制度或操作流程：用知识库 MCP 检索相关 SOP/管理制度，列出命中的步骤与要求并标注来源文档；检索不到就如实说明，不臆造流程。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -56,7 +55,7 @@ prompts:
 knowledge_bases: []
 required_data_sources: []
 
-disable_tool_groups: [multi-agent, harness]
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

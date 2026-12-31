@@ -1246,10 +1246,6 @@
       "noReferenceImage": "无参考图"
     }
   },
-  "gate": {
-    "blocked": "底线闸未通过，已阻止完成",
-    "blockedWith": "底线闸未通过：{{name}}（{{reason}}）"
-  },
   "share": {
     "toolbarButton": "分享",
     "title": "分享会话",

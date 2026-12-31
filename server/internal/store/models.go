@@ -800,45 +800,6 @@ type GitRemoteCredential struct {
 	UpdatedAt   time.Time    `json:"updated_at"`
 }
 
-type HarnessCheck struct {
-	ID         int64         `json:"id"`
-	SessionID  int64         `json:"session_id"`
-	RunID      sql.NullInt64 `json:"run_id"`
-	SpecID     int64         `json:"spec_id"`
-	PhaseName  string        `json:"phase_name"`
-	Status     string        `json:"status"`
-	Message    string        `json:"message"`
-	Details    string        `json:"details"`
-	DurationMs int64         `json:"duration_ms"`
-	CostUsd    float64       `json:"cost_usd"`
-	CreatedAt  time.Time     `json:"created_at"`
-}
-
-type HarnessSpec struct {
-	ID               int64     `json:"id"`
-	Category         string    `json:"category"`
-	Name             string    `json:"name"`
-	Enabled          int64     `json:"enabled"`
-	Severity         string    `json:"severity"`
-	Config           string    `json:"config"`
-	Kind             string    `json:"kind"`
-	Target           string    `json:"target"`
-	Pattern          string    `json:"pattern"`
-	PatternFlags     string    `json:"pattern_flags"`
-	Command          string    `json:"command"`
-	TimeoutSec       int64     `json:"timeout_sec"`
-	ExpectedExitCode int64     `json:"expected_exit_code"`
-	ExtractRegex     string    `json:"extract_regex"`
-	ThresholdValue   float64   `json:"threshold_value"`
-	ThresholdOp      string    `json:"threshold_op"`
-	FilePaths        string    `json:"file_paths"`
-	TriggerOn        string    `json:"trigger_on"`
-	JudgePrompt      string    `json:"judge_prompt"`
-	JudgeModel       string    `json:"judge_model"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
-}
-
 type ImBotChannel struct {
 	ID                    int64     `json:"id"`
 	OwnerType             string    `json:"owner_type"`
@@ -1243,8 +1204,6 @@ type Project struct {
 	CleanupEnabled      int64          `json:"cleanup_enabled"`
 	CleanupInactiveDays int64          `json:"cleanup_inactive_days"`
 	CleanupStatuses     string         `json:"cleanup_statuses"`
-	FloorCommand        string         `json:"floor_command"`
-	FloorTimeoutSec     int64          `json:"floor_timeout_sec"`
 	CreatedAt           time.Time      `json:"created_at"`
 	UpdatedAt           time.Time      `json:"updated_at"`
 }

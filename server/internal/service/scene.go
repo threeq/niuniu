@@ -2,7 +2,7 @@
 //
 // A Scene is a niuniu owner-scoped, composable bundle of MCP servers, Claude
 // plugins, niuniu assets (env_presets / quick_actions / project_templates /
-// harness_specs / agents), CLAUDE.md prompt fragments, and required-credential
+// agents), CLAUDE.md prompt fragments, and required-credential
 // declarations. See docs/superpowers/specs/2026-05-17-scene-based-mcp-plugin-management-design.md.
 package service
 
@@ -48,9 +48,9 @@ type SceneDefinition struct {
 	// DisableToolGroups hides whole groups of niuniu built-in MCP tools from the
 	// agent in this scene (projected as the niuniu-mcp `--disable-tool-groups`
 	// flag). Use it to keep a scene's toolset focused — e.g. office scenes hide
-	// the "multi-agent" (blackboard/inbox) and "harness" (gate/pre-commit) groups
-	// a single-agent, no-repo assistant never needs. Group names are defined in
-	// cmd/niuniu-mcp; unknown names are ignored.
+	// the "multi-agent" (blackboard/inbox) group a single-agent, no-repo
+	// assistant never needs. Group names are defined in cmd/niuniu-mcp; unknown
+	// names are ignored.
 	DisableToolGroups []string   `json:"disable_tool_groups,omitempty"`
 	// EnableToolGroups turns ON opt-in niuniu built-in MCP tool groups that are
 	// OFF by default (projected as the niuniu-mcp `--enable-tool-groups` flag).
@@ -126,7 +126,6 @@ type SceneAssets struct {
 	Providers        []ProviderAsset        `json:"providers,omitempty" yaml:"providers,omitempty"`
 	ProjectTemplates []ProjectTemplateAsset `json:"project_templates,omitempty" yaml:"project_templates,omitempty"`
 	QuickActions     []QuickActionAsset     `json:"quick_actions,omitempty" yaml:"quick_actions,omitempty"`
-	HarnessSpecs     []HarnessSpecAsset     `json:"harness_specs,omitempty" yaml:"harness_specs,omitempty"`
 	Agents           []AgentAsset           `json:"agents,omitempty" yaml:"agents,omitempty"`
 }
 
@@ -155,12 +154,6 @@ type QuickActionAsset struct {
 	Slug   string `json:"slug" yaml:"slug"`
 	Label  string `json:"label" yaml:"label"`
 	Prompt string `json:"prompt" yaml:"prompt"`
-}
-
-type HarnessSpecAsset struct {
-	Slug    string         `json:"slug" yaml:"slug"`
-	Name    string         `json:"name,omitempty" yaml:"name,omitempty"`
-	Payload map[string]any `json:"payload" yaml:"payload"`
 }
 
 // AgentAsset references an existing system agent (managed on the Agents page)
@@ -289,13 +282,6 @@ func validateAssetSlugs(a *SceneAssets) error {
 		ptSlugs[i] = x.Slug
 	}
 	if err := check("project_template", ptSlugs); err != nil {
-		return err
-	}
-	hsSlugs := make([]string, len(a.HarnessSpecs))
-	for i, x := range a.HarnessSpecs {
-		hsSlugs[i] = x.Slug
-	}
-	if err := check("harness_spec", hsSlugs); err != nil {
 		return err
 	}
 	agNames := make([]string, len(a.Agents))

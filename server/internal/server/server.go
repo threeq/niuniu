@@ -105,8 +105,6 @@ type Server struct {
 	scheduleOverviewHandler *api.ScheduleOverviewHandler
 	notifyHub               *notify.NotificationHub
 	notifyHandler           *api.NotifyHandler
-	harnessSvc              *service.HarnessService
-	harnessHandler          *api.HarnessHandler
 	mcpGenerator            *service.MCPConfigGenerator
 	mcpRegistry             *service.ClaudeMCPRegistry
 	mcpDetector             *service.WorkspaceMCPDetector
@@ -120,8 +118,6 @@ type Server struct {
 	spillHandler            *api.SpillHandler
 	cleanupSvc              *service.SessionCleanupService
 	cleanupHandler          *api.SessionCleanupHandler
-	projectFloorSvc         *service.ProjectFloorService
-	projectFloorHandler     *api.ProjectFloorHandler
 
 	// External credential management (encrypted token storage).
 	intgKeyring          *crypto.Keyring
@@ -995,10 +991,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// OFF by default).
 	s.cleanupSvc = service.NewSessionCleanupService(s.queries, db, s.sessionSvc, s.serverSettingsSvc)
 	s.cleanupHandler = api.NewSessionCleanupHandler(s.cleanupSvc, authz)
-	// Per-project 底线 command: the single build/test command that must exit 0
-	// before a session may complete. Empty by default (no floor).
-	s.projectFloorSvc = service.NewProjectFloorService(db, s.queries)
-	s.projectFloorHandler = api.NewProjectFloorHandler(s.projectFloorSvc, authz)
 	s.worktreeHandler = api.NewWorktreeHandler(s.worktreeSvc)
 	s.agentHandler = api.NewAgentHandler(s.agentMgr, s.sessionSvc)
 	s.agentHandler.Authz = authz
@@ -1024,9 +1016,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.quickActionHandler.DB = db
 
 	// Autohost 安全网: hidden-ref checkpoint service (refs/niuniu/<ws>/<issue>/<step>).
-	// Shared by advance_issue (implement-column baseline snapshot), the floor gate
-	// (checkpoint-on-pass + revert-to-last-passing on auto failure), and the
-	// timeline/diff/revert query surface. See service/checkpoint.go.
+	// Backs the session-finalize snapshot and the timeline/diff/revert query
+	// surface. See service/checkpoint.go.
 	s.checkpointSvc = service.NewCheckpointService(store.Wrap(db), s.queries)
 
 	// Workspace operations service and handler
@@ -1213,42 +1204,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.fileTreeHandler = api.NewFileTreeHandler(s.queries)
 	s.fileTreeHandler.Authz = authz
 
-	// Harness service, pipeline runner, and handler
-	s.harnessSvc = service.NewHarnessService(s.queries, authz)
-	if err := s.harnessSvc.SeedDefaults(context.Background()); err != nil {
-		slog.Warn("seed harness defaults failed", "error", err)
-	}
-	// 阶段8 §23.6: mark the build/test-class default floor specs as code_probe_only so
-	// the floor gate auto-N/As them for a no-code-diff (doc/research) issue. Runs every
-	// boot after SeedDefaults (idempotent UPDATE by category+name) so it covers both a
-	// fresh install (specs just seeded) and an upgrade. code_probe_only is migrate-only
-	// (not in sqlc), so this is anchored raw SQL on the driver-aware *store.DB.
-	// harness_specs is a single GLOBAL library (no owner_type/owner_id columns —
-	// see owner_schema.go), so the UPDATE must not filter on owner columns.
-	if _, err := store.Wrap(db).ExecContext(context.Background(),
-		`UPDATE harness_specs SET code_probe_only = 1
-		 WHERE category = 'quality'
-		   AND name IN ('build-test-pass', 'test-coverage')`); err != nil {
-		slog.Warn("mark code-class floor specs failed", "error", err)
-	}
-	s.sessionSvc.SetHarnessService(s.harnessSvc)
 	s.sessionSvc.SetRepositoryService(s.repositorySvc)
 	s.sessionSvc.SetAgentProxy(s.agentProxy)
-
-	// GateSpecExecutor adapter: wraps harness.CheckRunner so the column-native
-	// gates (exit gate / floor gate) can call the existing spec infrastructure.
-	gateExec := service.NewCheckRunnerExec(s.harnessSvc.CheckRunner())
-
-	// Column-native floor gate (stage 4, spec §22): run the project's
-	// applicability='always' specs at the single completion choke point
-	// (RequestWorkspaceCompletion). Reuses the same spec executor as the template
-	// gate; raw db for the applicability + floor_retry_count reads (not in sqlc).
-	// FloorRetryKicker (autohost re-engage on auto failure) is left nil for now —
-	// auto floor-gate failures escalate to attention instead of self-fixing, which
-	// is still deadlock-free (§22.3). RecoverFloorGates收口 any gate left mid-flight
-	// by a crash before serving begins.
-	sessionOpsSvc.SetFloorGateDeps(db, gateExec, nil, 0)
-	sessionOpsSvc.RecoverFloorGates(context.Background())
 
 	// Automatic project-memory maintenance: an hourly scheduler runs, per project
 	// whose schedule is due, a maintenance session whose agent fixes the memory
@@ -1259,17 +1216,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 
 	// Start the per-project workspace auto-cleanup sweeper (see construction above).
 	s.cleanupSvc.StartCleanupScheduler(context.Background())
-	s.harnessHandler = &api.HarnessHandler{
-		Svc:          s.harnessSvc,
-		Registry:     s.agentRegistry,
-		Proxy:        s.agentProxy,
-		Q:            s.queries,
-		DB:           db,
-		WorkspaceSvc: s.sessionSvc,
-		MCPWriter:    s.mcpGenerator,
-		Authz:        authz,
-	}
-
 	// Health handler
 	s.healthHandler = api.NewHealthHandler(cfg.Server.ID, cfg.Auth.Enabled)
 
@@ -1352,9 +1298,6 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.scheduler.SetNotifyHub(s.notifyHub)
 	s.scheduler.SetDB(db)
 	s.botAutomationSvc.SetScheduler(s.scheduler)
-	// Pre-flight harness gate: on_schedule specs run against the workspace
-	// before the agent session starts. See docs/architecture/workspace-model.md.
-	s.scheduler.SetHarnessGate(s.harnessSvc)
 	s.scheduler.SetLicenseGate(func() bool { return s.licenseSvc.AllowRun() })
 	s.scheduleHandler.SetOnChanged(func(scheduleID int64, deleted bool) {
 		s.scheduler.OnScheduleChanged(context.Background(), scheduleID, deleted)

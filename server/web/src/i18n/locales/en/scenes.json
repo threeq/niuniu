@@ -99,8 +99,6 @@
     "adv_toolgroups_hint": "Hide groups of niuniu built-in tools the agent doesn't need in this scene. Recommended for single-agent, no-repo scenes.",
     "adv_toolgroups_multi_agent": "Hide multi-agent coordination (blackboard / inbox)",
     "adv_toolgroups_multi_agent_hint": "Cross-agent shared blackboard and inbox messaging — only useful when several agents collaborate.",
-    "adv_toolgroups_harness": "Hide code gate / pre-commit (harness)",
-    "adv_toolgroups_harness_hint": "Git gate and pre-commit checks. Hidden automatically when there is no repo; restored once a repo is bound.",
     "adv_prompts_title": "CLAUDE.md fragments",
     "adv_prompts_hint": "Prompt fragments appended to the session CLAUDE.md.",
     "adv_prompts_add": "Add fragment",

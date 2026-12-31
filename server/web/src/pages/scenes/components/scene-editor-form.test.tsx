@@ -137,19 +137,17 @@ describe('assembleSceneDefinition', () => {
     expect(def.assets.agents).toEqual([{ name: 'researcher' }, { name: 'reviewer' }]);
   });
 
-  it('never emits project_templates / harness_specs, even if they leak via passthrough', () => {
+  it('never emits project_templates, even if it leaks via passthrough', () => {
     const d: AdvancedDraft = {
       ...emptyAdvancedDraft(),
       assetsPassthrough: {
         project_templates: [{ slug: 'pt', payload: {} }],
-        harness_specs: [{ slug: 'hs', payload: {} }],
         quick_actions: [{ slug: 'stale', label: 'stale', prompt: 'stale' }],
         agents: [{ name: 'stale-agent' }],
       },
     };
     const def = assembleSceneDefinition(d, [{ slug: 'fresh', label: 'L', prompt: 'P' }], []);
     expect(def.assets.project_templates).toBeUndefined();
-    expect(def.assets.harness_specs).toBeUndefined();
     // Structured editors stay authoritative for quick_actions/agents.
     expect(def.assets.quick_actions).toEqual([{ slug: 'fresh', label: 'L', prompt: 'P' }]);
     expect(def.assets.agents).toEqual([]);
@@ -241,10 +239,10 @@ describe('assembleSceneDefinition', () => {
   it('emits disable_tool_groups (deduped, trimmed, blanks dropped) when set', () => {
     const d: AdvancedDraft = {
       ...emptyAdvancedDraft(),
-      disableToolGroups: ['multi-agent', ' harness ', '', 'multi-agent'],
+      disableToolGroups: ['multi-agent', ' local-runner ', '', 'multi-agent'],
     };
     const def = assembleSceneDefinition(d, [], []);
-    expect(def.disable_tool_groups).toEqual(['multi-agent', 'harness']);
+    expect(def.disable_tool_groups).toEqual(['multi-agent', 'local-runner']);
   });
 
   it('omits disable_tool_groups entirely when none are hidden', () => {
@@ -267,7 +265,6 @@ describe('advancedDraftFromDefinition / round-trip', () => {
         agents: [{ name: 'a' }],
         env_presets: [{ slug: 'e1', name: 'E1', env: { A: '1' } }],
         project_templates: [{ slug: 'pt', payload: {} }],
-        harness_specs: [{ slug: 'hs', payload: {} }],
       },
     });
 
@@ -286,9 +283,8 @@ describe('advancedDraftFromDefinition / round-trip', () => {
     expect(draft.matchRules[0].weight).toBe('5');
     expect(JSON.parse(draft.matchRules[0].argsRaw)).toEqual({ k: 'v' });
     expect(draft.envPresets).toEqual([{ slug: 'e1', name: 'E1', env: [{ key: 'A', value: '1' }] }]);
-    // project_templates / harness_specs are not a scene concern — dropped entirely.
+    // project_templates is not a scene concern — dropped entirely.
     expect(draft.assetsPassthrough.project_templates).toBeUndefined();
-    expect(draft.assetsPassthrough.harness_specs).toBeUndefined();
     expect(draft.assetsPassthrough.env_presets).toBeUndefined();
   });
 
@@ -304,14 +300,12 @@ describe('advancedDraftFromDefinition / round-trip', () => {
         agents: [],
         env_presets: [{ slug: 'e1', env: { A: '1' } }],
         project_templates: [{ slug: 'pt', payload: {} }],
-        harness_specs: [{ slug: 'hs', payload: {} }],
       },
     };
     const draft = advancedDraftFromDefinition(def0);
     const def1 = assembleSceneDefinition(draft, [{ slug: 'q', label: 'L', prompt: 'P' }], []);
     expect(def1.assets.env_presets).toEqual([{ slug: 'e1', env: { A: '1' } }]);
     expect(def1.assets.project_templates).toBeUndefined();
-    expect(def1.assets.harness_specs).toBeUndefined();
   });
 
   it('round-trip preserves disable_tool_groups (incl. unknown groups) — no silent drop', () => {
@@ -322,11 +316,11 @@ describe('advancedDraftFromDefinition / round-trip', () => {
       required_credentials: [],
       match: { rules: [] },
       assets: {},
-      disable_tool_groups: ['multi-agent', 'harness', 'future-group'],
+      disable_tool_groups: ['multi-agent', 'local-runner', 'future-group'],
     };
     const draft = advancedDraftFromDefinition(def0);
-    expect(draft.disableToolGroups).toEqual(['multi-agent', 'harness', 'future-group']);
+    expect(draft.disableToolGroups).toEqual(['multi-agent', 'local-runner', 'future-group']);
     const def1 = assembleSceneDefinition(draft, [], []);
-    expect(def1.disable_tool_groups).toEqual(['multi-agent', 'harness', 'future-group']);
+    expect(def1.disable_tool_groups).toEqual(['multi-agent', 'local-runner', 'future-group']);
   });
 });

@@ -25,7 +25,6 @@ assets:
       label: 提取并重排文档
       prompt: "读取当前会话内的 PDF / Word / Excel / PPT 源文件：先用 read_document（meta_only）看格式与规模，再用 read_document 按页/关键词抽取内容，然后按用户要求重排为目标格式(如 PDF→docx 摘要、长文→PPT 提纲)，新文件落到会话目录，不覆盖源文件。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -98,9 +97,8 @@ prompts:
 
 required_credentials: []
 
-# Single-agent, no-repo office scene: hide cross-agent (blackboard/inbox) and
-# git/harness (gate/pre-commit) tools the assistant never needs.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo office scene: hide cross-agent (blackboard/inbox) tools the assistant never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

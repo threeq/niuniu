@@ -39,28 +39,6 @@ assets:
       label: 效果复盘报表
       prompt: "对已发布内容做效果复盘，可手动跑，也适合挂 cron 周期跑：1) 确认复盘对象（URL/关键词清单）、周期与目标指标；2) 搜索表现：若绑定 gsc，用 call_external_api(provider=\"gsc\", method=\"POST\", path=\"/webmasters/v3/sites/{siteUrl}/searchAnalytics/query\") 拉点击/曝光/CTR/平均排名（siteUrl 需 URL 编码）；未绑定则跳过并说明。3) 排名：若绑定 serp-api，按关键词抓 organic_results[].position。4) AI 引用：用 fetch 抓 AI Overview/Perplexity 等对目标词的回答，判断内容是否被引用。5) 汇总成复盘报表（指标 × 环比），提炼「哪些内容见效、哪些需要迭代、下一步选题机会」。6) 【cron 自动建 issue】作为周期任务运行且发现值得跟进的变化（掉排名/掉引用/新机会词）时，整理为跟进任务（Bot 主对话用 `bot_task_create` 建任务会话，标题含「对象 + 变化 + 建议动作」，描述附数据与环比；其他会话写入产物并在回报中列出）；无显著变化只回报、不建任务。所有数字以接口/实测为准，抓不到就标注，不臆造。"
   project_templates: []
-  # 营销文案审校门禁（gate_specs 模板）：随场景启用时导入到 harness 门禁库（quality 类），
-  # 供用户在项目『审校』列上绑定为 phase_exit 门禁。默认 warning（建议级，不硬性阻断发布，
-  # 需硬闸时把 severity 调为 error 并在列上启用）。judge 用轻量模型评审文案的可发布性。
-  harness_specs:
-    - slug: copy-review-gate
-      name: 营销文案审校门禁
-      payload:
-        kind: ai_judge
-        category: quality
-        severity: warning
-        trigger_on: phase_exit
-        judge_model: claude-haiku-4-5-20251001
-        judge_prompt: |
-          你是营销内容的发布前审校员。审阅本阶段产出的文案，判断它是否达到可发布标准。
-          逐项检查并给结论（通过 / 需修改）：
-          1. 事实与可溯源：数据、引用、案例是否有来源；有无无法溯源的断言。
-          2. 合规：有无夸大宣传、绝对化用语、未经证实的功效声明、竞品贬损、版权风险。
-          3. 品牌一致：语气、术语、CTA 是否符合品牌规范。
-          4. SEO/GEO：标题与首段是否直接回答、关键词是否自然分布、meta 是否就位。
-          5. 可读性：有无明显错别字、语病、排版问题。
-          只要存在「事实无法溯源的关键断言」或「明显合规风险」，判为需修改并列出必须修复项；
-          否则判为通过。给出简明理由与逐条修改建议。
   agents: []
 
 prompts:
@@ -174,10 +152,8 @@ required_credentials:
     purpose: 跨境关键词与竞品可见度数据（Semrush，需用户自建 provider）
     optional: true
 
-# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) and
-# git/harness (agent-facing gate/pre-commit) tools it never needs. Session-level
-# floor gates are evaluated server-side and are unaffected.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) tools it never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

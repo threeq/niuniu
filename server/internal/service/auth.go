@@ -344,8 +344,6 @@ func (s *AuthService) userOrgSlugs(ctx context.Context, userID int64) ([]string,
 // userOwnedResource returns the first table name where the user owns a
 // personal-scoped row, or "" if none.
 func (s *AuthService) userOwnedResource(ctx context.Context, userID int64) (string, error) {
-	// harness_specs is intentionally absent: it is a single global library, not
-	// an owner-scoped resource, so it never blocks user deletion.
 	tables := []string{
 		"projects", "repositories", "sessions",
 		"env_presets", "quick_actions",

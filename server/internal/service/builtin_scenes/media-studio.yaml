@@ -44,7 +44,6 @@ assets:
       label: 解说二创
       prompt: "为现有视频做解说二创（解说配音轨+字幕+BGM 混音，复用 shortvideo-forge 的产物族与降级链）：1) 读取原片（时长/画幅/音轨）并登记来源与版权状态——只处理用户自有或明确可商用的素材，来源不明先停下询问；2) 写解说稿（script.json→逐镜 narration），过 G1 评审；3) tts_generate 生成配音（L2 放行 + quotes/ 留痕），字幕从解说稿生成并与旁白对齐（断句可读，时轴从 storyboard 逐镜时长累加）；4) 画面以 L1 复用原片切片为基线，需补充/替换镜头时 L2 出图（可选 L3 图生视频，须先 quote_estimate → ask_user 报价确认）；5) media_compose 合成（原片音轨按需静音或压低作底、BGM 混音），G5 技术 QC + checklist（音画同步/字幕时轴/电平/AIGC 标识位）全过交付。档位与降级前提：默认质量档位「标准」，成片默认 720p；无 TTS 账号→只交付解说稿+字幕文件（.ass/.srt）供用户自行配音；无 video-gen 模块→用 references/compose-recipe.md 手工合成；无 ffmpeg→交付时间轴+字幕不合成；L3 报价被拒→保持 L1/L2 画面。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -67,9 +66,8 @@ prompts:
 
 required_credentials: []
 
-# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) and
-# git/harness (gate/pre-commit) tools it never needs.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) tools it never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

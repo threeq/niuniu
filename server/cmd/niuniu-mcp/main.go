@@ -23,11 +23,10 @@ var Version = "dev"
 
 // Built-in tool groups that a scene can hide via --disable-tool-groups, so the
 // agent's toolset stays focused (e.g. the office assistant has no use for
-// cross-agent coordination or a git/harness gate). Names are part of the scene
-// contract (scene YAML disable_tool_groups) — keep them stable.
+// cross-agent coordination). Names are part of the scene contract (scene YAML
+// disable_tool_groups) — keep them stable.
 const (
 	toolGroupMultiAgent = "multi-agent"  // blackboard_* + inbox_*
-	toolGroupHarness    = "harness"      // harness_pre_commit_check + gate_run + gate_results
 	toolGroupLocalRun   = "local-runner" // local_exec / local_read / local_sync (Epic #526 子B)
 )
 
@@ -83,9 +82,8 @@ func main() {
 	// --disable-tool-groups hides whole groups of built-in tools (comma-separated)
 	// so a scene can keep the agent's toolset focused. Recognized groups:
 	//   multi-agent — blackboard_* + inbox_* (cross-agent coordination)
-	//   harness     — harness_pre_commit_check + gate_run + gate_results
 	// Unknown names are ignored. Set by scene projection from disable_tool_groups.
-	disableToolGroups := flag.String("disable-tool-groups", "", "comma-separated built-in tool groups to hide (multi-agent,harness)")
+	disableToolGroups := flag.String("disable-tool-groups", "", "comma-separated built-in tool groups to hide (multi-agent,local-runner)")
 	// --enable-tool-groups turns ON opt-in groups that are OFF by default
 	// (privacy-sensitive tools). Recognized: browser-history. Set by scene
 	// projection from scene YAML enable_tool_groups.
@@ -109,7 +107,7 @@ func main() {
 
 	// niuniu_permission_prompt forwards Claude CLI permission prompts to the
 	// niuniu server, which blocks until the user decides via chat UI. Always
-	// register — it is independent of project / session / harness flags.
+	// register — it is independent of project / session flags.
 	registerPermissionPromptTool(s, api)
 
 	// niuniu_ask_user_question forwards multiple-choice user questions to the
@@ -223,11 +221,6 @@ func main() {
 			// message another session's agent directly.
 			registerWorkspaceMessageTools(s, api)
 		}
-		// harness group: pre-commit gate check (agent calls before `git commit`).
-		// No-repo scenes (no git, no harness) hide it via disable_tool_groups.
-		if !disabledGroups[toolGroupHarness] {
-			registerPreCommitTool(s, api, wsid)
-		}
 		// White-box memory tools (generate/extract/search/consolidate).
 		// Owner is derived server-side from the session.
 		registerMemoryTools(s, api, wsid)
@@ -272,12 +265,9 @@ func main() {
 		}
 	}
 
-	// Gate tools (gate_run / gate_results) are session-scoped — they do not
-	// depend on a harness run, so register unconditionally whenever a session
-	// is bound (unless the harness group is disabled for this scene).
-	if *workspaceID > 0 && !disabledGroups[toolGroupHarness] {
+	// Checkpoint tools are session-scoped — register whenever a session is bound.
+	if *workspaceID > 0 {
 		wsid := strconv.FormatInt(*workspaceID, 10)
-		registerHarnessTools(s, api, wsid)
 		registerCheckpointTools(s, api, wsid)
 	}
 
@@ -922,37 +912,6 @@ func registerMemoryTools(s *server.MCPServer, api *apiClient, wsid string) {
 				return mcp.NewToolResultError("id is required"), nil
 			}
 			data, err := api.post("/mcp/sessions/"+wsid+"/memory/restore", map[string]any{"id": int64(idF)})
-			if err != nil {
-				return mcp.NewToolResultError(err.Error()), nil
-			}
-			return mcp.NewToolResultText(string(data)), nil
-		},
-	)
-}
-
-// --- Harness gate tools (session-scoped) ---
-
-func registerHarnessTools(s *server.MCPServer, api *apiClient, wsid string) {
-	s.AddTool(
-		mcp.NewTool("gate_run",
-			mcp.WithDescription("Execute this session's engineering-standard gate checks now and return the verdict ({checks, blocking}). Results are persisted, so gate_results replays them afterwards."),
-		),
-		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			data, err := api.post("/mcp/sessions/"+wsid+"/harness/gate-check", nil)
-			if err != nil {
-				return mcp.NewToolResultError(err.Error()), nil
-			}
-			return mcp.NewToolResultText(string(data)), nil
-		},
-	)
-
-	// gate_results intentionally does NOT filter by run ID — returns latest session checks
-	s.AddTool(
-		mcp.NewTool("gate_results",
-			mcp.WithDescription("Get the latest gate check results"),
-		),
-		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			data, err := api.get("/mcp/sessions/" + wsid + "/harness/checks")
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}

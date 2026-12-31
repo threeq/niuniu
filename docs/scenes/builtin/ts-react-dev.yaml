@@ -17,7 +17,6 @@ assets:
       label: 跑 pnpm lint
       prompt: "请在仓库根目录跑 `pnpm lint` 与 `pnpm tsc -b`，把所有 ESLint 警告和类型错误分组报告。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:

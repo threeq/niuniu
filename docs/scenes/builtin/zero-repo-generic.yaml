@@ -14,7 +14,6 @@ assets:
       label: 开始一段对话
       prompt: "你好。请简单介绍当前 workspace 的目标，并问我希望从哪一步开始。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -31,9 +30,8 @@ prompts:
 
 required_credentials: []
 
-# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) and
-# git/harness (gate/pre-commit) tools it never needs.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) tools it never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 5

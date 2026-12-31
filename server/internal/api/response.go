@@ -756,53 +756,6 @@ func int64ToString(i int64) string {
 	return strconv.FormatInt(i, 10)
 }
 
-// HarnessCheckResponse represents a harness check result with properly serialized nullable fields.
-type HarnessCheckResponse struct {
-	ID          int64     `json:"id"`
-	WorkspaceID int64     `json:"session_id"`
-	RunID       *int64    `json:"run_id"`
-	SpecID      int64     `json:"spec_id"`
-	PhaseName   string    `json:"phase_name"`
-	Status      string    `json:"status"`
-	Message     string    `json:"message"`
-	Details     string    `json:"details"`
-	DurationMs  int64     `json:"duration_ms"`
-	CreatedAt   time.Time `json:"created_at"`
-	Category    string    `json:"category"`
-	SpecName    string    `json:"spec_name"`
-	Severity    string    `json:"severity"`
-}
-
-func toHarnessCheckResponse(c store.ListHarnessChecksByWorkspaceRow) HarnessCheckResponse {
-	var runID *int64
-	if c.RunID.Valid {
-		runID = &c.RunID.Int64
-	}
-	return HarnessCheckResponse{
-		ID:          c.ID,
-		WorkspaceID: c.SessionID,
-		RunID:       runID,
-		SpecID:      c.SpecID,
-		PhaseName:   c.PhaseName,
-		Status:      c.Status,
-		Message:     c.Message,
-		Details:     c.Details,
-		DurationMs:  c.DurationMs,
-		CreatedAt:   c.CreatedAt,
-		Category:    c.Category,
-		SpecName:    c.SpecName,
-		Severity:    c.Severity,
-	}
-}
-
-func toHarnessCheckResponses(checks []store.ListHarnessChecksByWorkspaceRow) []HarnessCheckResponse {
-	out := make([]HarnessCheckResponse, len(checks))
-	for i, c := range checks {
-		out[i] = toHarnessCheckResponse(c)
-	}
-	return out
-}
-
 // QuickActionResponse represents a quick action
 type QuickActionResponse struct {
 	ID        int64     `json:"id"`

@@ -87,17 +87,6 @@
     "blackbird": "乌鸫 (Blackbird)",
     "owl": "猫头鹰 (Owl)"
   },
-  "harnessCategory": {
-    "commit": "提交规范",
-    "quality": "代码质量",
-    "workflow": "开发流程",
-    "agent": "Agent 行为"
-  },
-  "harnessSeverity": {
-    "error": "错误（阻断）",
-    "warning": "警告",
-    "info": "提示"
-  },
   "license": {
     "banner": {
       "expiring": "授权将在 {{days}} 天后到期",

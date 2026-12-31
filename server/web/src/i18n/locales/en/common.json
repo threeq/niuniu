@@ -87,17 +87,6 @@
     "blackbird": "Blackbird",
     "owl": "Owl"
   },
-  "harnessCategory": {
-    "commit": "Commit standards",
-    "quality": "Code quality",
-    "workflow": "Workflow",
-    "agent": "Agent behavior"
-  },
-  "harnessSeverity": {
-    "error": "Error (blocking)",
-    "warning": "Warning",
-    "info": "Info"
-  },
   "license": {
     "banner": {
       "expiring": "License expires in {{days}} day(s)",

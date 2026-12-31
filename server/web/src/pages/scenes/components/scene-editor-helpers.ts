@@ -71,9 +71,8 @@ export interface KBRow {
  * Structured draft backing the "advanced definition" editor. Replaces the old
  * raw-JSON textarea: each field maps to a dedicated UI section. The only
  * free-form bit left is match-rule args (an arbitrary per-signal payload), kept
- * as a small JSON box. `project_templates` / `harness_specs` are intentionally
- * NOT part of a scene — they are managed on their own pages — so they are never
- * surfaced or emitted here.
+ * as a small JSON box. `project_templates` is intentionally NOT part of a
+ * scene — managed on its own page — so it is never surfaced or emitted here.
  */
 export interface AdvancedDraft {
   mcp: MCPRow[];
@@ -99,7 +98,7 @@ export interface AdvancedDraft {
    *  UI yet) so a fork-edit never drops a scene's projected skills. */
   skillsPassthrough: SceneSkillDecl[];
   /** Built-in MCP tool groups hidden from the agent in this scene
-   *  (e.g. 'multi-agent', 'harness'). Edited via checkboxes. */
+   *  (e.g. 'multi-agent'). Edited via checkboxes. */
   disableToolGroups: string[];
 }
 
@@ -133,8 +132,8 @@ export function emptyAdvancedDraft(): AdvancedDraft {
 /**
  * Split a SceneDefinition into the structured advanced draft. quick_actions and
  * agents are edited by their own structural editors; env_presets gets its own
- * structured section here. project_templates / harness_specs are not a scene
- * concern, so they are dropped. Any other unknown asset keys are preserved in
+ * structured section here. project_templates is not a scene concern, so it is
+ * dropped. Any other unknown asset keys are preserved in
  * assetsPassthrough so editing never loses data.
  */
 export function advancedDraftFromDefinition(def: SceneDefinition): AdvancedDraft {
@@ -142,7 +141,6 @@ export function advancedDraftFromDefinition(def: SceneDefinition): AdvancedDraft
   delete assets.quick_actions;
   delete assets.agents;
   delete assets.project_templates;
-  delete assets.harness_specs;
   const envPresetsRaw = (assets.env_presets as SceneEnvPresetAsset[] | undefined) ?? [];
   delete assets.env_presets;
   const providersRaw = (assets.providers as SceneProviderAsset[] | undefined) ?? [];
@@ -208,14 +206,13 @@ export function assembleSceneDefinition(
   agentNames: string[],
 ): SceneDefinition {
   // Unknown leftover asset keys are preserved verbatim; the structured editors
-  // are authoritative for everything they own, and project_templates /
-  // harness_specs are never a scene concern.
+  // are authoritative for everything they own, and project_templates is never a
+  // scene concern.
   const advancedAssets = { ...draft.assetsPassthrough };
   delete advancedAssets.quick_actions;
   delete advancedAssets.agents;
   delete advancedAssets.env_presets;
   delete advancedAssets.project_templates;
-  delete advancedAssets.harness_specs;
 
   const mcp: SceneMCPDecl[] = draft.mcp
     .filter((m) => m.name.trim())

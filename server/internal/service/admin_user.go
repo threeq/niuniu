@@ -34,12 +34,8 @@ func (e *PurgeGuardError) Error() string { return "purge blocked: " + e.Reason }
 // worktree rows (which DO cascade from workspaces) have to be gone first.
 // projects cascades its columns/issues and project_repositories rows.
 //
-// harness_specs is intentionally absent: it is a single GLOBAL library with no
-// owner_type/owner_id columns (see store/owner_schema.go), so it is never
-// personally owned and querying it by owner would fail with "no such column".
-//
 // This list mirrors store.topLevelOwnedTables (the authoritative owner-model
-// list) minus the global harness_specs. The data_sources / saved_queries /
+// list). The data_sources / saved_queries /
 // dashboards / knowledge_bases rows each ON DELETE CASCADE their children, and
 // none of them RESTRICT-references another, so ordering among them is free.
 var purgeOwnedTablesDeleteOrder = []string{
@@ -66,9 +62,7 @@ type UserOrgMembership struct {
 	IsLastOwner bool   `json:"is_last_owner"`
 }
 
-// ResourceCounts holds the lightweight owner-scoped table counts. harness_specs
-// is always 0 (global library — see purgeOwnedTablesDeleteOrder note) but is
-// carried for API-shape compatibility with the spec DTO.
+// ResourceCounts holds the lightweight owner-scoped table counts.
 type ResourceCounts struct {
 	EnvPresets     int64 `json:"env_presets"`
 	QuickActions   int64 `json:"quick_actions"`
@@ -78,7 +72,6 @@ type ResourceCounts struct {
 	SavedQueries   int64 `json:"saved_queries"`
 	Dashboards     int64 `json:"dashboards"`
 	KnowledgeBases int64 `json:"knowledge_bases"`
-	HarnessSpecs   int64 `json:"harness_specs"`
 }
 
 // UserResourceSummary is the payload for ListUserResources.
@@ -108,7 +101,6 @@ type PurgeSummary struct {
 	SavedQueries   int64 `json:"saved_queries"`
 	Dashboards     int64 `json:"dashboards"`
 	KnowledgeBases int64 `json:"knowledge_bases"`
-	HarnessSpecs   int64 `json:"harness_specs"`
 	OrgsLeft       int64 `json:"orgs_left"`
 }
 
@@ -228,8 +220,6 @@ func (s *AdminUserService) ListUserResources(ctx context.Context, userID int64) 
 	if counts.KnowledgeBases, err = s.countOwned(ctx, "knowledge_bases", userID); err != nil {
 		return nil, err
 	}
-	// harness_specs stays 0: global library, no owner columns.
-
 	orgs, err := s.userOrgs(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -598,7 +588,6 @@ func (s *AdminUserService) snapshotCounts(ctx context.Context, userID, orgsLeft 
 	if sm.KnowledgeBases, err = s.countOwned(ctx, "knowledge_bases", userID); err != nil {
 		return sm, err
 	}
-	// harness_specs stays 0.
 	sm.OrgsLeft = orgsLeft
 	return sm, nil
 }

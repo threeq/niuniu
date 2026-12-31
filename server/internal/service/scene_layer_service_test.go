@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/niuniu-dev/niuniu/internal/harness"
 	"github.com/niuniu-dev/niuniu/internal/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -262,7 +261,7 @@ func TestSceneProjector_ImportsEnvPresetButQuickActionStaysInProjection(t *testi
 	assert.Equal(t, 1, n)
 }
 
-func TestSceneProjector_ImportsHarnessSpecAndMaterializesAgent(t *testing.T) {
+func TestSceneProjector_MaterializesAgent(t *testing.T) {
 	ctx := context.Background()
 	db := setupSceneTestDB(t)
 	dataDir := t.TempDir()
@@ -283,19 +282,6 @@ func TestSceneProjector_ImportsHarnessSpecAndMaterializesAgent(t *testing.T) {
 
 	scene, err := sceneSvc.Create(ctx, OwnerRef{Type: "user", ID: 1}, "capability-assets", "Capability Assets", "", nil, &SceneDefinition{
 		Assets: SceneAssets{
-			HarnessSpecs: []HarnessSpecAsset{{
-				Slug: "scene-precommit",
-				Name: "Scene Precommit",
-				Payload: map[string]any{
-					"category":    "commit",
-					"severity":    "error",
-					"kind":        "regex_match",
-					"target":      "commit_message",
-					"pattern":     ".+",
-					"trigger_on":  "pre_commit",
-					"timeout_sec": float64(30),
-				},
-			}},
 			Agents: []AgentAsset{{Name: "scene-reviewer"}},
 		},
 	})
@@ -303,23 +289,6 @@ func TestSceneProjector_ImportsHarnessSpecAndMaterializesAgent(t *testing.T) {
 
 	_, err = svc.Attach(ctx, ws.ID, scene.ID, nil)
 	require.NoError(t, err)
-
-	// Harness spec import is unchanged.
-	var specID int64
-	require.NoError(t, db.QueryRowContext(ctx,
-		`SELECT id FROM harness_specs WHERE name='Scene Precommit' AND trigger_on='pre_commit'`).Scan(&specID))
-	require.NotZero(t, specID)
-	harnessSvc := NewHarnessService(store.New(db), nil)
-	specs, err := harnessSvc.ResolveForProject(ctx, nil)
-	require.NoError(t, err)
-	foundSpec := false
-	for _, spec := range specs {
-		if spec.ID == specID && spec.Enabled && spec.TriggerOn == harness.TriggerPreCommit {
-			foundSpec = true
-			break
-		}
-	}
-	assert.True(t, foundSpec, "scene-imported harness spec should be visible to harness resolution")
 
 	// Agent is materialized into the workspace's Claude subagent dir (stamped
 	// managed_by: niuniu), NOT inserted as a new agents row.

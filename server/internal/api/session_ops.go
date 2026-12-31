@@ -307,13 +307,9 @@ func (h *SessionOpsHandler) MarkDone(c *gin.Context) {
 		return
 	}
 
-	// Human mark-done routes through the single completion choke point: it runs the
-	// project's column-native floor gate first (§22). When the project has no floor
-	// gate the workspace finalizes inline and we return the legacy {"status":"ok"}
-	// (+ partial-success warnings). When a floor gate runs it is async — we return
-	// {"status":"gate_checking"} and the terminal outcome lands on issue.exec_status
-	// ('done' | 'gate_blocked') + a gate_done event the SPA renders (§22.3 human path).
-	res, err := h.Svc.RequestWorkspaceCompletion(c.Request.Context(), id, service.TriggerHuman)
+	// Human mark-done finalizes immediately: session.status flips to 'done'
+	// without any floor/gate validation.
+	res, err := h.Svc.MarkSessionDone(c.Request.Context(), id)
 	if err != nil {
 		if errors.Is(err, service.ErrSessionRunning) {
 			RespondErrorWithDetails(c, http.StatusConflict, "WORKSPACE_RUNNING", "运行中的工作空间不能直接标记完成，请先停止 agent", nil)
@@ -323,13 +319,7 @@ func (h *SessionOpsHandler) MarkDone(c *gin.Context) {
 		return
 	}
 	resp := gin.H{"status": "ok"}
-	if res.Status == service.CompletionGateChecking {
-		resp["status"] = "gate_checking"
-	}
 	if len(res.Warnings) > 0 {
-		// Partial success: workspace.status flipped but a downstream side-effect
-		// failed (e.g. issue lifecycle sync). Surface warnings so the SPA renders
-		// a non-blocking toast.warning instead of toast.success.
 		resp["warnings"] = res.Warnings
 	}
 	c.JSON(http.StatusOK, resp)

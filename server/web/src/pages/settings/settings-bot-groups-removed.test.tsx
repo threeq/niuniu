@@ -27,7 +27,6 @@ vi.mock('./model-settings', () => ({ ModelSettings: stub('model') }));
 vi.mock('./general-settings', () => ({ GeneralSettings: stub('general') }));
 vi.mock('./git-credentials-settings', () => ({ GitCredentialsSettings: stub('git-credentials') }));
 vi.mock('./git-identity-settings', () => ({ GitIdentitySettings: stub('git-identity') }));
-vi.mock('./harness-settings', () => ({ HarnessSettings: stub('harness') }));
 vi.mock('./license-settings', () => ({ LicenseSettings: stub('license') }));
 vi.mock('./mobile-access', () => ({ MobileAccessSettings: stub('mobile-access') }));
 vi.mock('./skill-settings', () => ({ SkillSettings: stub('skill') }));

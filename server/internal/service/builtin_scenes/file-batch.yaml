@@ -34,7 +34,6 @@ assets:
       label: 找重复/清理候选
       prompt: "帮我找出可清理的文件（重复、临时、超大、长期未用）：1) 先确认扫描目录，用 directory_tree / get_file_info 收集信息；2) 只「列出」清理候选清单（路径+大小+判断理由），不做任何删除；3) 删除/清理属高风险，必须我逐项或整体确认后才执行，且优先「移动到一个备份/回收子目录」而非直接删除。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -85,9 +84,8 @@ prompts:
 
 required_credentials: []
 
-# Single-agent, no-repo file-batch scene: hide cross-agent (blackboard/inbox)
-# and git/harness (gate/pre-commit) tools it never needs.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo file-batch scene: hide cross-agent (blackboard/inbox) tools it never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

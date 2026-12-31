@@ -35,7 +35,6 @@ assets:
       label: 合规核对
       prompt: "针对某项业务动作：先用知识库 MCP 检索适用的合规制度与监管要求，列出「合规/存疑/违规」三类核对结果并标注来源条款；存疑项交由人工法务确认，不擅自下定论。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -56,7 +55,7 @@ prompts:
 knowledge_bases: []
 required_data_sources: []
 
-disable_tool_groups: [multi-agent, harness]
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

@@ -456,7 +456,7 @@ func runSessionUnificationTx(ctx context.Context, tx migTx, driver string, repor
 		"workspace_tasks", "pinned_messages", "workspace_queue", "workspace_schedules",
 		"schedule_runs", "workspace_pins", "workspace_scene_layers", "workspace_scene_projection",
 		"workspace_kbs", "workspace_shares", "bot_workspace_provenance",
-		"harness_checks", "blackboard_entries", "mcp_session_tokens", "agent_permission_requests",
+		"blackboard_entries", "mcp_session_tokens", "agent_permission_requests",
 		"agent_permission_allowlist", "agent_ask_user_requests", "scene_asset_imports",
 		"memories", "saved_queries", "provider_rate_limit_events", "model_usage_hourly",
 		"function_call_audit", "credential_usage_grants", "bot_automation_runs", "bot_workflow_runs",
@@ -759,7 +759,7 @@ func runSessionUnificationTx(ctx context.Context, tx migTx, driver string, repor
 		"session_costs", "session_stats", "session_token_hourly", "session_agent_state",
 		"session_agent_tasks", "session_pinned_messages", "session_queue", "session_schedules",
 		"session_schedule_runs", "session_pins", "session_scene_layers", "session_scene_projection",
-		"session_kbs", "session_shares", "session_provenance", "harness_checks", "blackboard_entries",
+		"session_kbs", "session_shares", "session_provenance", "blackboard_entries",
 		"mcp_session_tokens", "agent_permission_requests", "agent_permission_allowlist",
 		"agent_ask_user_requests", "scene_asset_imports", "memories", "saved_queries",
 		"provider_rate_limit_events", "model_usage_hourly", "function_call_audit",
@@ -1597,7 +1597,6 @@ func migrateRetainedSessionTables(ctx context.Context, tx migTx, driver string, 
 		{Name: "credential_usage_grants", Exprs: map[string]string{
 			"scope_type": "CASE WHEN o.scope_type = 'workspace' THEN 'session' ELSE o.scope_type END",
 		}},
-		{Name: "harness_checks", Map: map[string]string{"session_id": "workspace_id"}, FK: "CASCADE"},
 		{Name: "blackboard_entries", Map: map[string]string{"session_id": "workspace_id"}, FK: "CASCADE"},
 		{Name: "mcp_session_tokens", Map: map[string]string{"session_id": "workspace_id"}, FK: "CASCADE"},
 		{Name: "agent_permission_requests", Map: map[string]string{"session_id": "workspace_id", "agent_session_id": "session_id"}, FK: "CASCADE"},
@@ -1994,8 +1993,6 @@ func ensureSessionUnificationIndexesTx(ctx context.Context, tx migTx) error {
 		driver = "sqlite"
 	}
 	drops := []string{
-		`DROP INDEX IF EXISTS idx_harness_checks_workspace`,
-		`DROP INDEX IF EXISTS idx_harness_checks_run`,
 		`DROP INDEX IF EXISTS idx_blackboard_workspace`,
 		`DROP INDEX IF EXISTS idx_memories_workspace`,
 		`DROP INDEX IF EXISTS idx_mcp_session_workspace`,
@@ -2011,7 +2008,6 @@ func ensureSessionUnificationIndexesTx(ctx context.Context, tx migTx) error {
 		}
 	}
 	creates := []struct{ table, stmt string }{
-		{"harness_checks", `CREATE INDEX IF NOT EXISTS idx_harness_checks_session ON harness_checks(session_id, created_at DESC)`},
 		{"blackboard_entries", `CREATE INDEX IF NOT EXISTS idx_blackboard_session ON blackboard_entries(session_id)`},
 		{"memories", `CREATE INDEX IF NOT EXISTS idx_memories_session ON memories(session_id)`},
 		{"mcp_session_tokens", `CREATE INDEX IF NOT EXISTS idx_mcp_session_tokens_session ON mcp_session_tokens(session_id)`},

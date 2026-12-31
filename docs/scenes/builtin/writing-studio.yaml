@@ -21,7 +21,6 @@ assets:
       label: 评审定稿
       prompt: "以严格编辑视角评审当前草稿：逐节指出 1) 论点是否成立、2) 是否有未经查证的断言、3) 表达是否啰嗦或含糊，并给出修改后的版本。这是「评审」阶段，目标是可发布。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -46,9 +45,8 @@ prompts:
 
 required_credentials: []
 
-# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) and
-# git/harness (gate/pre-commit) tools it never needs.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) tools it never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

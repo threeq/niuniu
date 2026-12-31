@@ -191,9 +191,6 @@ func (p *Projection) mergeAssets(in *SceneAssets, origin LayerOrigin) {
 	p.Assets.ProjectTemplates = mergeAssetSlice(p.Assets.ProjectTemplates, in.ProjectTemplates,
 		func(x ProjectTemplateAsset) string { return x.Slug },
 		func(slug string) { p.appendOrigin("project_template:"+slug, origin) })
-	p.Assets.HarnessSpecs = mergeAssetSlice(p.Assets.HarnessSpecs, in.HarnessSpecs,
-		func(x HarnessSpecAsset) string { return x.Slug },
-		func(slug string) { p.appendOrigin("harness_spec:"+slug, origin) })
 	p.Assets.Agents = mergeAssetSlice(p.Assets.Agents, in.Agents,
 		func(x AgentAsset) string { return x.Name },
 		func(name string) { p.appendOrigin("agent:"+name, origin) })
