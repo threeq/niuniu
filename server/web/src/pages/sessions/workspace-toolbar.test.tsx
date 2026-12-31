@@ -166,9 +166,12 @@ describe('WorkspaceToolbar layout', () => {
 
     await user.click(screen.getByRole('button', { name: '更多' }));
 
-    for (const label of ['目标', '产物', '视频', 'Pin 消息', '知识库', '定时任务', '提取记忆']) {
+    for (const label of ['目标', 'Pin 消息', '知识库', '定时任务', '提取记忆']) {
       expect(await screen.findByRole('menuitem', { name: label })).toBeInTheDocument();
     }
+    // Artifacts and video are folded into the files panel — no standalone entries.
+    expect(screen.queryByRole('menuitem', { name: '产物' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: '视频' })).not.toBeInTheDocument();
     expect(screen.getByText('内容与产物')).toBeInTheDocument();
     expect(screen.getByText('自动化')).toBeInTheDocument();
     expect(screen.getByText('其他')).toBeInTheDocument();

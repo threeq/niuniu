@@ -8,11 +8,16 @@ import { server } from '@/mocks/server-node';
 import { fetchFileWithProgress, saveBlobToLocal } from '@/lib/download-file';
 
 import { ContentViewerPanel } from './content-viewer-panel';
+import { useWorkspacePanelStore } from '@/stores/workspace-panel-store';
 import type { GitDiffLine } from '@/lib/hooks/use-file-diff';
 
 vi.mock('@/lib/download-file', () => ({
   fetchFileWithProgress: vi.fn(async () => new Blob(['file-bytes'])),
   saveBlobToLocal: vi.fn(),
+}));
+
+vi.mock('./video-product-panel', () => ({
+  VideoProductPanel: () => <div data-testid="video-product-panel" />,
 }));
 
 // Files opened from the changes list carry a Diff/File toggle; rich-preview
@@ -216,5 +221,64 @@ describe('diff view download', () => {
     expect(decodeURIComponent(url)).toContain('.worktrees/acme/docs/report.md');
     expect(url).toContain('mode=raw');
     expect(saveBlobToLocal).toHaveBeenCalled();
+  });
+});
+
+describe('video files in the content viewer', () => {
+  function mountFile(path: string) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={qc}>
+        <ContentViewerPanel workspaceId="w1" target={{ kind: 'file', path }} />
+      </QueryClientProvider>,
+    );
+  }
+
+  it('previews an mp4 with the native video player and downloads it from the header', async () => {
+    const user = userEvent.setup();
+    useWorkspacePanelStore.setState({ contentViewer: {} });
+    const { container } = mountFile('video-project/output/final.mp4');
+
+    expect(container.querySelector('video')).not.toBeNull();
+
+    const btn = await screen.findByTitle(i18n.t('filePreview.download', { ns: 'sessions' }));
+    await user.click(btn);
+
+    await waitFor(() => expect(fetchFileWithProgress).toHaveBeenCalled());
+    const url = vi.mocked(fetchFileWithProgress).mock.calls[0][0] as string;
+    expect(url).toContain('/api/sessions/w1/file-content');
+    expect(decodeURIComponent(url)).toContain('video-project/output/final.mp4');
+    expect(url).toContain('mode=raw');
+    expect(saveBlobToLocal).toHaveBeenCalled();
+  });
+
+  it('previews the other supported video containers', () => {
+    for (const ext of ['webm', 'mov', 'ogv']) {
+      const { container, unmount } = mountFile(`video-project/output/clip.${ext}`);
+      expect(container.querySelector('video')).not.toBeNull();
+      unmount();
+    }
+  });
+
+  it('offers the video-project editor from a video-project/ file', async () => {
+    const user = userEvent.setup();
+    useWorkspacePanelStore.setState({ contentViewer: {} });
+    mountFile('video-project/storyboard.json');
+
+    const entry = await screen.findByRole('button', { name: '编辑视频项目' });
+    await user.click(entry);
+    expect(useWorkspacePanelStore.getState().contentViewer['w1']).toEqual({
+      kind: 'video-project',
+    });
+  });
+
+  it('renders VideoProductPanel when the video-project target is opened', () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <ContentViewerPanel workspaceId="w1" target={{ kind: 'video-project' }} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId('video-product-panel')).toBeInTheDocument();
   });
 });

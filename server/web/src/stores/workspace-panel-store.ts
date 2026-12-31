@@ -4,7 +4,7 @@ import { persist } from 'zustand/middleware';
 // Toggleable right-side panels. Canvas/drawio are intentionally NOT here: they
 // are no longer standalone panels — a `.excalidraw`/`.drawio` file opens in the
 // central content viewer instead (see ContentViewerTarget below).
-export type PanelId = 'chat' | 'files' | 'changes' | 'terminal' | 'goal' | 'pinned' | 'artifact' | 'kbs' | 'video' | 'schedules';
+export type PanelId = 'chat' | 'files' | 'changes' | 'terminal' | 'goal' | 'pinned' | 'kbs' | 'schedules';
 
 /**
  * The central content viewer sits between the chat and the right-side panels.
@@ -34,7 +34,10 @@ export type ContentViewerTarget =
   // is the per-repo checkpoint row id; path selects the file within that step's diff.
   | { kind: 'checkpoint-diff'; checkpointId: number; path: string; repoName: string; step: number }
   | { kind: 'canvas'; path: string }
-  | { kind: 'drawio'; path: string };
+  | { kind: 'drawio'; path: string }
+  // Structured video-project editor, reached from video-project/ files or the
+  // file tree context entry instead of a standalone toolbar panel.
+  | { kind: 'video-project' };
 
 // Map a workspace-relative file path to its content-viewer target, dispatching
 // diagrams to their editor by extension. Shared by the file tree and the
@@ -50,6 +53,12 @@ export function contentTargetForPath(
   if (p.endsWith('.excalidraw')) return { kind: 'canvas', path };
   if (p.endsWith('.drawio')) return { kind: 'drawio', path };
   return { kind: 'file', path, title, line };
+}
+
+// True for the video-project/ directory itself or any file beneath it. Used to
+// surface the "edit video project" context entry in the file tree / viewer.
+export function isVideoProjectPath(path: string): boolean {
+  return path.replace(/\\/g, '/').split('/').includes('video-project');
 }
 
 interface WorkspacePanelState {
@@ -98,11 +107,29 @@ const VALID_PANELS: ReadonlySet<string> = new Set([
   'terminal',
   'goal',
   'pinned',
-  'artifact',
   'kbs',
-  'video',
   'schedules',
 ]);
+
+// The standalone artifact/video panels were folded into the files panel.
+// Older persisted state may still list them: map them onto files rather than
+// reopening a panel that no longer exists (unknown ids are dropped).
+const LEGACY_PANEL_MIGRATION: Record<string, PanelId> = {
+  artifact: 'files',
+  video: 'files',
+};
+
+export function migrateOpenPanels(panels: unknown): PanelId[] {
+  if (!Array.isArray(panels)) return ['chat'];
+  const out: PanelId[] = [];
+  for (const raw of panels) {
+    if (typeof raw !== 'string') continue;
+    const mapped =
+      LEGACY_PANEL_MIGRATION[raw] ?? (VALID_PANELS.has(raw) ? (raw as PanelId) : null);
+    if (mapped && !out.includes(mapped)) out.push(mapped);
+  }
+  return out.length > 0 ? out : ['chat'];
+}
 
 // Compare two viewer targets for identity (used to toggle-off on re-click).
 function sameTarget(a: ContentViewerTarget | null, b: ContentViewerTarget): boolean {
@@ -118,6 +145,7 @@ function sameTarget(a: ContentViewerTarget | null, b: ContentViewerTarget): bool
   // search hits in one file must navigate between each other rather than
   // toggling the viewer shut.
   if (a.kind === 'file' && b.kind === 'file') return a.path === b.path && a.line === b.line;
+  if (a.kind === 'video-project' && b.kind === 'video-project') return true;
   return 'path' in a && 'path' in b && a.path === b.path;
 }
 
@@ -207,7 +235,7 @@ export const useWorkspacePanelStore = create<WorkspacePanelState>()(
     }),
     {
       name: 'niuniu-workspace-panels',
-      version: 3,
+      version: 4,
       // Transient viewer state is never persisted — a reload starts with the
       // viewer closed and the sidebar restored.
       partialize: (state) => {
@@ -217,10 +245,7 @@ export const useWorkspacePanelStore = create<WorkspacePanelState>()(
       },
       migrate: (persisted, _version) => {
         const state = (persisted ?? {}) as Partial<WorkspacePanelState>;
-        const openPanels = Array.isArray(state.openPanels)
-          ? (state.openPanels.filter((p) => VALID_PANELS.has(p as string)) as PanelId[])
-          : (['chat'] as PanelId[]);
-        return { ...state, openPanels } as WorkspacePanelState;
+        return { ...state, openPanels: migrateOpenPanels(state.openPanels) } as WorkspacePanelState;
       },
     }
   )
