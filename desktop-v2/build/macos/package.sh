@@ -6,8 +6,10 @@
 #   <output-dir>/<display-name>.app/                   (intermediate, lives inside the dmg too)
 #   <output-dir>/<artifact-base>-darwin-<arch>.dmg     (final distribution artifact)
 #
-# Requires macOS host (uses hdiutil + sips). Unsigned by default — Gatekeeper
-# will quarantine on first launch; users bypass via right-click → Open or
+# Requires macOS host (uses hdiutil + sips). Signed with a Developer ID when one
+# is available; otherwise ad-hoc signed so the bundle is internally consistent
+# and macOS does not report it as damaged. Gatekeeper will still quarantine an
+# ad-hoc signed app on first launch; users bypass via right-click → Open or
 # `xattr -dr com.apple.quarantine <path>`.
 
 set -euo pipefail
@@ -69,7 +71,7 @@ fi
 #
 #   MACOS_SIGN_IDENTITY  "Developer ID Application: Name (TEAMID)". If unset we
 #                        auto-detect the first Developer ID Application identity
-#                        in the keychain search list. Empty => unsigned build.
+#                        in the keychain search list. Empty => ad-hoc signed.
 #   APPLE_API_KEY_PATH   path to the App Store Connect API key (.p8)
 #   APPLE_API_KEY_ID     that key's Key ID
 #   APPLE_API_ISSUER_ID  that key's Issuer ID
@@ -83,7 +85,7 @@ ENTITLEMENTS="$(cd "$(dirname "$0")" && pwd)/entitlements.plist"
 # the certificate's Common Name byte-for-byte makes codesign fail with "no
 # identity found". So MACOS_SIGN_IDENTITY is honored only when it actually
 # exists in the keychain; otherwise (wrong value, or unset) we auto-detect the
-# first Developer ID Application identity that was imported. Empty => unsigned.
+# first Developer ID Application identity that was imported. Empty => ad-hoc.
 autodetect_identity() {
     security find-identity -v -p codesigning 2>/dev/null \
         | grep 'Developer ID Application' | head -1 \
@@ -179,6 +181,10 @@ xattr -cr "$APP_DIR" 2>/dev/null || true
 # the Hardened Runtime enabled, which notarization requires. The server/mcp
 # sidecars are shipped *inside* the main binary via include_bytes! (extracted to
 # ~/.niuniu at runtime), so the bundle has exactly one executable to sign here.
+#
+# Without a Developer ID, the raw cargo binary only carries the linker's ad-hoc
+# signature, which does not bind Info.plist/resources — macOS then rejects the
+# bundle as "damaged". Ad-hoc sign the whole .app so it is internally consistent.
 if [[ -n "$SIGN_IDENTITY" ]]; then
     echo "==> Code-signing with: $SIGN_IDENTITY"
     codesign --force --options runtime --timestamp \
@@ -189,10 +195,13 @@ if [[ -n "$SIGN_IDENTITY" ]]; then
         --entitlements "$ENTITLEMENTS" \
         --sign "$SIGN_IDENTITY" \
         "$APP_DIR"
-    codesign --verify --strict --verbose=2 "$APP_DIR"
 else
-    echo "==> No Developer ID identity found; building UNSIGNED .app"
+    echo "==> No Developer ID identity found; ad-hoc signing .app (Gatekeeper still requires right-click > Open or removing quarantine on first launch)"
+    codesign --force --deep --sign - "$APP_DIR"
 fi
+# Never emit a bundle whose signature does not verify — a broken seal is what
+# shows up to users as "the app is damaged".
+codesign --verify --strict --verbose=2 "$APP_DIR"
 
 # Stage for DMG: the .app + a symlink to /Applications so the user can drag.
 STAGE_DIR="$(mktemp -d)"
