@@ -11,6 +11,8 @@ const spies = vi.hoisted(() => ({
   listEnvAccounts: vi.fn(),
   setSessionEnvProvider: vi.fn(),
   updateEnvProvider: vi.fn(),
+  get: vi.fn(),
+  put: vi.fn(),
 }))
 
 vi.mock('@/lib/api', () => ({
@@ -19,6 +21,8 @@ vi.mock('@/lib/api', () => ({
     listEnvAccounts: spies.listEnvAccounts,
     setSessionEnvProvider: spies.setSessionEnvProvider,
     updateEnvProvider: spies.updateEnvProvider,
+    get: spies.get,
+    put: spies.put,
   },
 }))
 vi.mock('sonner', () => ({
@@ -90,6 +94,14 @@ const openrouterSession = {
   active_env_provider_name: 'OpenRouter',
 } as unknown as Session
 
+const claudeSubscriptionSession = {
+  id: '42',
+  cli_type: 'claude',
+  env_provider_id: null,
+  env_provider_group: '',
+  active_env_provider_name: '',
+} as unknown as Session
+
 async function renderSelector(workspace: Session = deepseekSession) {
   const { SessionProviderSelector } = await import('./session-provider-selector')
   const queryClient = new QueryClient({
@@ -128,6 +140,11 @@ describe('SessionProviderSelector', () => {
     spies.listEnvAccounts.mockResolvedValue(accounts)
     spies.setSessionEnvProvider.mockResolvedValue({ env_provider_id: 2, env_provider_group: '' })
     spies.updateEnvProvider.mockResolvedValue(undefined)
+    spies.get.mockResolvedValue({
+      env: { NIUNIU_MODEL: 'sonnet', EXTRA: 'x' },
+      explicit_env: { EXTRA: 'x', NIUNIU_MODEL: 'sonnet' },
+    })
+    spies.put.mockResolvedValue({ env: {} })
   })
 
   it('displays the current model and lists configured platforms plus flagship model candidates', async () => {
@@ -173,6 +190,35 @@ describe('SessionProviderSelector', () => {
         model: 'deepseek-v4-pro[1m]',
         api_key: '${ACCOUNT:DeepSeek}',
         context_window: 1000000,
+      }),
+    )
+  })
+
+  it('shows and switches models for a CLI subscription session via workspace env', async () => {
+    spies.listEnvProviders.mockResolvedValue([])
+    await renderSelector(claudeSubscriptionSession)
+    const trigger = await screen.findByRole('button', { name: '切换模型平台' })
+    await waitFor(() => expect(trigger).toHaveTextContent('sonnet'))
+    expect(menuItemContaining('opus')).toBeInTheDocument()
+    expect(menuItemContaining('haiku')).toBeInTheDocument()
+
+    fireEvent.click(menuItemContaining('opus'))
+    await waitFor(() => expect(spies.put).toHaveBeenCalled())
+    expect(spies.put).toHaveBeenCalledWith('/sessions/42/env', {
+      env: { EXTRA: 'x', NIUNIU_MODEL: 'opus' },
+    })
+  })
+
+  it('allows a manual model for a CLI subscription session', async () => {
+    spies.listEnvProviders.mockResolvedValue([])
+    await renderSelector(claudeSubscriptionSession)
+    await screen.findByText('当前平台模型')
+    const input = screen.getByLabelText('手动输入')
+    fireEvent.change(input, { target: { value: 'cf-custom-model' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() =>
+      expect(spies.put).toHaveBeenCalledWith('/sessions/42/env', {
+        env: { EXTRA: 'x', NIUNIU_MODEL: 'cf-custom-model' },
       }),
     )
   })

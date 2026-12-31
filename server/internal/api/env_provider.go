@@ -406,6 +406,27 @@ func (h *EnvProviderHandler) Onboarding(c *gin.Context) {
 		BadRequest(c, err.Error())
 		return
 	}
+	if service.IsCliSubscriptionPlatform(strings.TrimSpace(req.Platform)) {
+		res, err := h.svc.ApplySubscriptionOnboarding(c.Request.Context(), userID, req.Platform, req.Model)
+		if err != nil {
+			switch {
+			case errors.Is(err, service.ErrEnvPlatformPresetUnknown):
+				BadRequest(c, err.Error())
+			default:
+				InternalError(c, err)
+			}
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"kind":           "subscription",
+			"cli_type":       res.CLIType,
+			"model":          res.Model,
+			"bound_bots":     res.BoundBots,
+			"bound_projects": res.BoundProjects,
+			"bound_sessions": res.BoundSessions,
+		})
+		return
+	}
 	res, err := h.svc.ApplyOnboarding(c.Request.Context(), userID, req.Platform, req.ApiKey, req.Model, req.Name, req.AccountName)
 	if err != nil {
 		switch {
@@ -417,6 +438,7 @@ func (h *EnvProviderHandler) Onboarding(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{
+		"kind":           "provider",
 		"provider":       toEnvProviderResponse(res.Provider),
 		"account":        toEnvAccountResponse(res.Account),
 		"bound_bots":     res.BoundBots,

@@ -32,7 +32,7 @@ import type {
   EnvProvider,
   CreateEnvProviderData,
   EnvProviderOnboardingData,
-  EnvProviderOnboardingResult,
+  EnvOnboardingResult,
   GitLogEntry,
   CommitDetail,
   SystemDepsInfo,
@@ -576,8 +576,8 @@ export const api = {
     api.post(`/env-providers/${id}/enabled`, { enabled }),
   reorderProviders: (groupName: string, orderedIds: number[]): Promise<void> =>
     api.post('/env-providers/reorder', { group_name: groupName, ordered_ids: orderedIds }),
-  onboardEnvProvider: (data: EnvProviderOnboardingData): Promise<EnvProviderOnboardingResult> =>
-    api.post<EnvProviderOnboardingResult>('/env-providers/onboarding', data),
+  onboardEnvProvider: (data: EnvProviderOnboardingData): Promise<EnvOnboardingResult> =>
+    api.post<EnvOnboardingResult>('/env-providers/onboarding', data),
   getProviderEnv: (id: number, cliType?: string): Promise<Record<string, string>> =>
     api.get<Record<string, string>>(`/env-providers/${id}/env`, { params: cliType ? { cli_type: cliType } : {} }),
   // Project default provider binding (inherited by new workspaces): a specific

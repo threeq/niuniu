@@ -305,3 +305,119 @@ func TestApplyOnboarding_Validation(t *testing.T) {
 	_, err = svc.ApplyOnboarding(ctx, 1, "openrouter", "  ", "", "", "")
 	require.ErrorIs(t, err, ErrEnvOnboardingAPIKeyRequired)
 }
+
+func TestCliSubscriptionPlatforms_DefaultsAndCandidates(t *testing.T) {
+	for _, tc := range []struct {
+		id        string
+		cliType   string
+		defaultM  string
+		candidate string
+	}{
+		{"claude", "claude", "opus", "sonnet"},
+		{"codex", "codex", "gpt-5-codex", "o4-mini"},
+	} {
+		p, ok := FindCliSubscriptionPlatform(tc.id)
+		require.True(t, ok, tc.id)
+		require.Equal(t, tc.cliType, p.CliType)
+		require.Equal(t, tc.defaultM, p.DefaultModel)
+		require.Equal(t, p.DefaultModel, p.Models[0])
+		require.Contains(t, p.Models, tc.candidate)
+		require.True(t, IsCliSubscriptionPlatform(tc.id))
+	}
+	require.False(t, IsCliSubscriptionPlatform("deepseek"))
+}
+
+func TestApplySubscriptionOnboarding_BindsCliTypeModelAndClearsProvider(t *testing.T) {
+	ctx := context.Background()
+	db := setupEnvPresetTestDB(t)
+	q := store.New(db)
+	svc := NewEnvProviderService(q, db, nil)
+
+	const userID int64 = 1
+	bot, err := q.CreateBot(ctx, store.CreateBotParams{
+		OwnerType: "user", OwnerID: userID, Name: "牛牛", Status: "active",
+		Settings: `{"cli_type":"claude","env_provider_id":77,"env_provider_group":"team"}`,
+	})
+	require.NoError(t, err)
+	mainSession, err := q.CreateSession(ctx, store.CreateSessionParams{
+		OwnerType: "user", OwnerID: userID, Kind: "main", Title: "牛牛 · 主对话",
+		Path: "/tmp/main", BotID: sql.NullInt64{Int64: bot.ID, Valid: true},
+	})
+	require.NoError(t, err)
+	_ = q.SetSessionEnvProvider(ctx, store.SetSessionEnvProviderParams{
+		ID: mainSession.ID, EnvProviderID: sql.NullInt64{Int64: 77, Valid: true},
+	})
+	project, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "p1", OwnerType: "user", OwnerID: userID})
+	require.NoError(t, err)
+	_ = q.SetProjectEnvProvider(ctx, store.SetProjectEnvProviderParams{
+		ID: project.ID, EnvProviderID: sql.NullInt64{Int64: 88, Valid: true},
+	})
+	otherSession, err := q.CreateSession(ctx, store.CreateSessionParams{
+		OwnerType: "user", OwnerID: userID, Kind: "agent", Title: "task",
+		Path: "/tmp/task", CliType: "claude", ProjectID: sql.NullInt64{Int64: project.ID, Valid: true},
+	})
+	require.NoError(t, err)
+	_ = q.SetSessionEnvProvider(ctx, store.SetSessionEnvProviderParams{
+		ID: otherSession.ID, EnvProviderID: sql.NullInt64{Int64: 99, Valid: true},
+	})
+
+	res, err := svc.ApplySubscriptionOnboarding(ctx, userID, "codex", "gpt-5.2-codex")
+	require.NoError(t, err)
+	require.Equal(t, "codex", res.CLIType)
+	require.Equal(t, "gpt-5.2-codex", res.Model)
+	require.Equal(t, 1, res.BoundBots)
+	require.Equal(t, 1, res.BoundProjects)
+	require.Equal(t, 2, res.BoundSessions)
+
+	updatedBot, err := q.GetBot(ctx, bot.ID)
+	require.NoError(t, err)
+	var settings map[string]any
+	require.NoError(t, json.Unmarshal([]byte(updatedBot.Settings), &settings))
+	require.Equal(t, "codex", settings["cli_type"])
+	require.Equal(t, "gpt-5.2-codex", settings["model"])
+	_, hasPID := settings["env_provider_id"]
+	_, hasGroup := settings["env_provider_group"]
+	require.False(t, hasPID)
+	require.False(t, hasGroup)
+
+	gotMain, err := q.GetSession(ctx, mainSession.ID)
+	require.NoError(t, err)
+	require.Equal(t, "codex", gotMain.CliType)
+	require.False(t, gotMain.EnvProviderID.Valid)
+	require.Empty(t, gotMain.EnvProviderGroup)
+	mainEnv, err := q.ListSessionEnv(ctx, mainSession.ID)
+	require.NoError(t, err)
+	require.Contains(t, sessionEnvMap(mainEnv), "NIUNIU_MODEL")
+	require.Equal(t, "gpt-5.2-codex", sessionEnvMap(mainEnv)["NIUNIU_MODEL"])
+
+	gotOther, err := q.GetSession(ctx, otherSession.ID)
+	require.NoError(t, err)
+	require.Equal(t, "codex", gotOther.CliType)
+	require.False(t, gotOther.EnvProviderID.Valid)
+	otherEnv, err := q.ListSessionEnv(ctx, otherSession.ID)
+	require.NoError(t, err)
+	require.Equal(t, "gpt-5.2-codex", sessionEnvMap(otherEnv)["NIUNIU_MODEL"])
+
+	gotProject, err := q.GetProject(ctx, project.ID)
+	require.NoError(t, err)
+	require.Equal(t, "codex", gotProject.DefaultCliType)
+	require.False(t, gotProject.EnvProviderID.Valid)
+	require.Empty(t, gotProject.EnvProviderGroup)
+
+	// Default model is used when the caller omits one.
+	res, err = svc.ApplySubscriptionOnboarding(ctx, userID, "claude", "")
+	require.NoError(t, err)
+	require.Equal(t, "opus", res.Model)
+	require.Equal(t, "claude", res.CLIType)
+
+	_, err = svc.ApplySubscriptionOnboarding(ctx, userID, "nope", "")
+	require.ErrorIs(t, err, ErrEnvPlatformPresetUnknown)
+}
+
+func sessionEnvMap(rows []store.SessionEnv) map[string]string {
+	out := make(map[string]string, len(rows))
+	for _, r := range rows {
+		out[r.Key] = r.Value
+	}
+	return out
+}

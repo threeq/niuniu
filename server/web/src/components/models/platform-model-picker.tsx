@@ -18,6 +18,8 @@ export interface PlatformModelPickerProps {
   platform: string
   value: string
   onChange: (value: string) => void
+  /** Explicit candidate list (e.g. CLI subscription platforms). Takes precedence over preset lookup. */
+  candidates?: string[]
 }
 
 /**
@@ -26,9 +28,15 @@ export interface PlatformModelPickerProps {
  * name" option so advanced users can enter any model id. When the platform has
  * no preset candidates (custom template) it renders a plain manual input.
  */
-export function PlatformModelPicker({ id, platform, value, onChange }: PlatformModelPickerProps) {
+export function PlatformModelPicker({
+  id,
+  platform,
+  value,
+  onChange,
+  candidates: candidatesProp,
+}: PlatformModelPickerProps) {
   const { t } = useTranslation('settings')
-  const candidates = findProviderPreset(platform)?.models ?? []
+  const candidates = candidatesProp ?? findProviderPreset(platform)?.models ?? []
   const [manual, setManual] = useState(() => value !== '' && !candidates.includes(value))
 
   // Keep manual mode in sync when the platform or external value changes.
@@ -36,9 +44,9 @@ export function PlatformModelPicker({ id, platform, value, onChange }: PlatformM
   // the manual option" — keep the manual input open.
   useEffect(() => {
     if (value === '') return
-    const next = findProviderPreset(platform)?.models ?? []
-    setManual(!next.includes(value))
-  }, [platform, value])
+    setManual(!candidates.includes(value))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [platform, value, candidatesProp])
 
   if (candidates.length === 0) {
     return (

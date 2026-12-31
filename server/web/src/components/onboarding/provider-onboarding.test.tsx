@@ -11,9 +11,12 @@ const spies = vi.hoisted(() => ({
   listEnvProviders: vi.fn(),
   listEnvAccounts: vi.fn(),
   onboardEnvProvider: vi.fn(),
+  getSystemDeps: vi.fn(),
   listModels: vi.fn(),
   upsertModel: vi.fn(),
   navigate: vi.fn(),
+  openClaudeLoginTerminal: vi.fn(),
+  openCodexLoginTerminal: vi.fn(),
 }))
 
 vi.mock('@/lib/api', () => ({
@@ -21,7 +24,16 @@ vi.mock('@/lib/api', () => ({
     listEnvProviders: spies.listEnvProviders,
     listEnvAccounts: spies.listEnvAccounts,
     onboardEnvProvider: spies.onboardEnvProvider,
+    getSystemDeps: spies.getSystemDeps,
   },
+}))
+vi.mock('@/lib/shell', () => ({
+  openClaudeLoginTerminal: spies.openClaudeLoginTerminal,
+  openCodexLoginTerminal: spies.openCodexLoginTerminal,
+}))
+vi.mock('@/components/system-deps/CLILoginTerminalDialog', () => ({
+  CLILoginTerminalDialog: ({ tool }: { tool: string | null }) =>
+    tool ? <div data-testid="cli-login-terminal">{tool}</div> : null,
 }))
 vi.mock('@/components/ui/select', () => ({
   Select: ({
@@ -102,6 +114,28 @@ function account(overrides: Partial<EnvAccount> = {}): EnvAccount {
   }
 }
 
+function systemDeps(overrides: { claude?: { found?: boolean; logged_in?: boolean }; codex?: { found?: boolean; logged_in?: boolean } } = {}) {
+  const tool = (name: string, found: boolean, loggedIn: boolean) => ({
+    name,
+    found,
+    version: found ? '1.0.0' : '',
+    path: found ? `/usr/bin/${name}` : '',
+    installable: true,
+    logged_in: found ? loggedIn : undefined,
+  })
+  return {
+    platform: 'darwin',
+    package_manager: 'brew',
+    can_install: true,
+    personal_mode: true,
+    browser_cli_login: false,
+    tools: [
+      tool('claude', overrides.claude?.found ?? true, overrides.claude?.logged_in ?? false),
+      tool('codex', overrides.codex?.found ?? true, overrides.codex?.logged_in ?? false),
+    ],
+  }
+}
+
 async function renderOnboarding() {
   const { ProviderOnboardingDialog } = await import('./provider-onboarding')
   const queryClient = new QueryClient({
@@ -124,6 +158,9 @@ describe('ProviderOnboardingDialog', () => {
     spies.listEnvProviders.mockResolvedValue([provider()])
     spies.listEnvAccounts.mockResolvedValue([account()])
     spies.listModels.mockResolvedValue([])
+    spies.getSystemDeps.mockResolvedValue(systemDeps())
+    spies.openClaudeLoginTerminal.mockResolvedValue(undefined)
+    spies.openCodexLoginTerminal.mockResolvedValue(undefined)
     spies.onboardEnvProvider.mockResolvedValue({
       provider: provider({ model: 'openrouter/auto', platform: 'openrouter' }),
       account: account({ name: 'OpenRouter', api_key: 'sk-or' }),
@@ -242,6 +279,97 @@ describe('ProviderOnboardingDialog', () => {
     await waitFor(() => expect(screen.queryByText('欢迎使用牛牛')).not.toBeInTheDocument())
     expect(window.localStorage.getItem('niuniu.providerOnboarding.dismissed.v1')).toBe('1')
     expect(spies.onboardEnvProvider).not.toHaveBeenCalled()
+  })
+
+  it('shows Claude Code / Codex subscription cards and uses local login without an API key', async () => {
+    spies.getSystemDeps.mockResolvedValue(systemDeps({ claude: { found: true, logged_in: true } }))
+    await renderOnboarding()
+    await screen.findByText('欢迎使用牛牛')
+
+    expect(screen.getAllByText('订阅账号').length).toBeGreaterThanOrEqual(2)
+    fireEvent.click(screen.getByRole('button', { name: /Claude Code/ }))
+
+    // API key input is hidden for subscription accounts.
+    expect(screen.queryByLabelText('API Key')).not.toBeInTheDocument()
+    expect(await screen.findByText('已检测到登录')).toBeInTheDocument()
+    const modelSelect = within(screen.getByTestId('platform-model-picker')).getByRole('combobox')
+    expect(modelSelect).toHaveValue('opus')
+    expect(within(modelSelect).getByRole('option', { name: /sonnet/ })).toBeInTheDocument()
+    expect(within(modelSelect).getByRole('option', { name: /haiku/ })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '开始使用牛牛' }))
+    await waitFor(() =>
+      expect(spies.onboardEnvProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ platform: 'claude', model: 'opus' }),
+      ),
+    )
+    await waitFor(() =>
+      expect(spies.navigate).toHaveBeenCalledWith({ to: '/bots/$id', params: { id: '5' } }),
+    )
+  })
+
+  it('offers login and re-check when the subscription CLI is not logged in', async () => {
+    spies.getSystemDeps
+      .mockResolvedValueOnce(systemDeps({ claude: { found: true, logged_in: false } }))
+      .mockResolvedValueOnce(systemDeps({ claude: { found: true, logged_in: true } }))
+    await renderOnboarding()
+    await screen.findByText('欢迎使用牛牛')
+
+    fireEvent.click(screen.getByRole('button', { name: /Claude Code/ }))
+    expect(await screen.findByText('未检测到登录')).toBeInTheDocument()
+    const start = screen.getByRole('button', { name: '开始使用牛牛' })
+    expect(start).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: '去登录 Claude Code' }))
+    await waitFor(() => expect(spies.openClaudeLoginTerminal).toHaveBeenCalled())
+    expect(screen.getByText(/已打开登录终端/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '重新检测' }))
+    await waitFor(() => expect(spies.getSystemDeps).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('已检测到登录')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '开始使用牛牛' })).not.toBeDisabled(),
+    )
+  })
+
+  it('updates subscription model candidates for Codex and supports manual input', async () => {
+    spies.getSystemDeps.mockResolvedValue(systemDeps({ codex: { found: true, logged_in: true } }))
+    spies.onboardEnvProvider.mockResolvedValue({
+      kind: 'subscription',
+      cli_type: 'codex',
+      model: 'gpt-5.2-codex',
+      bound_bots: 1,
+      bound_projects: 0,
+      bound_sessions: 1,
+    })
+    await renderOnboarding()
+    await screen.findByText('欢迎使用牛牛')
+
+    fireEvent.click(screen.getByRole('button', { name: /Codex/ }))
+    expect(await screen.findByText('已检测到登录')).toBeInTheDocument()
+    const modelSelect = within(screen.getByTestId('platform-model-picker')).getByRole('combobox')
+    expect(modelSelect).toHaveValue('gpt-5-codex')
+    expect(within(modelSelect).getByRole('option', { name: /o4-mini/ })).toBeInTheDocument()
+    fireEvent.change(modelSelect, { target: { value: '__manual__' } })
+    fireEvent.change(screen.getByLabelText('手动输入模型名'), {
+      target: { value: 'gpt-5.2-codex' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '开始使用牛牛' }))
+    await waitFor(() =>
+      expect(spies.onboardEnvProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ platform: 'codex', model: 'gpt-5.2-codex' }),
+      ),
+    )
+  })
+
+  it('shows a missing-CLI hint and blocks start when the subscription CLI is not installed', async () => {
+    spies.getSystemDeps.mockResolvedValue(systemDeps({ codex: { found: false, logged_in: false } }))
+    await renderOnboarding()
+    await screen.findByText('欢迎使用牛牛')
+    fireEvent.click(screen.getByRole('button', { name: /Codex/ }))
+    expect(await screen.findByText('未检测到 Codex CLI')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '去登录 Codex' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '开始使用牛牛' })).toBeDisabled()
   })
 
   it('does not show again after a previous skip', async () => {
