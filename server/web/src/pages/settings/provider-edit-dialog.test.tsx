@@ -279,6 +279,31 @@ describe('ProviderEditDialog', () => {
     expect(apiSpies.createEnvProvider.mock.calls[0][0].model).toBe('my-custom-model-x')
   })
 
+  it('keeps provider extra env editable and does not expose import-as-preset', async () => {
+    await renderDialog({
+      provider: existingProvider({ extra_env: { EXISTING_FLAG: '1' } }),
+      accounts,
+    })
+    fireEvent.click(screen.getByRole('button', { name: /高级设置/ }))
+
+    expect(screen.queryByText(/导入为预设/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /导入为预设/ })).not.toBeInTheDocument()
+    expect(screen.getByDisplayValue('EXISTING_FLAG')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
+    const keyInputs = screen.getAllByPlaceholderText('KEY')
+    const valueInputs = screen.getAllByPlaceholderText('value')
+    fireEvent.change(keyInputs[keyInputs.length - 1], { target: { value: 'CUSTOM_FLAG' } })
+    fireEvent.change(valueInputs[valueInputs.length - 1], { target: { value: 'on' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '保存 Provider' }))
+    await waitFor(() => expect(apiSpies.updateEnvProvider).toHaveBeenCalled())
+    expect(apiSpies.updateEnvProvider.mock.calls[0][1].extra_env).toEqual({
+      EXISTING_FLAG: '1',
+      CUSTOM_FLAG: 'on',
+    })
+  })
+
   it('pasting a new key while editing updates the referenced account key in place', async () => {
     await renderDialog({ provider: existingProvider(), accounts })
 

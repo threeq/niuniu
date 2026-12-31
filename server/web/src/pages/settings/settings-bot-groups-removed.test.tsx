@@ -77,3 +77,32 @@ describe('Settings page Bot discussion groups migration', () => {
     expect(isLegacyBotGroupsTab(undefined)).toBe(false);
   });
 });
+
+describe('Settings page env tab removal', () => {
+  beforeEach(() => {
+    routerMock.search = {};
+    vi.clearAllMocks();
+  });
+
+  it('no longer exposes a top-level Environment Variables tab', async () => {
+    await renderSettingsPage();
+    expect(screen.queryByRole('button', { name: '环境变量' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '订阅平台' })).toBeInTheDocument();
+  });
+
+  it('renders the providers page for the legacy ?tab=env query', async () => {
+    routerMock.search = { tab: 'env' };
+    await renderSettingsPage();
+    expect(screen.getByTestId('stub-env')).toBeInTheDocument();
+    expect(screen.queryByTestId('stub-general')).not.toBeInTheDocument();
+    const providerButtons = screen.getAllByRole('button', { name: '订阅平台' });
+    expect(providerButtons.some((button) => button.getAttribute('aria-current') === 'page')).toBe(true);
+  });
+
+  it('renders the providers page for ?tab=providers', async () => {
+    routerMock.search = { tab: 'providers' };
+    await renderSettingsPage();
+    expect(screen.getByTestId('stub-env')).toBeInTheDocument();
+    expect(screen.queryByTestId('stub-general')).not.toBeInTheDocument();
+  });
+});

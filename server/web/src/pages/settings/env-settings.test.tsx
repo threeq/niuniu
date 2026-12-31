@@ -6,15 +6,11 @@ import i18n from '@/i18n'
 import type { EnvAccount, EnvProvider } from '@/types/api'
 
 const spies = vi.hoisted(() => ({
-  listEnvPresets: vi.fn(),
   listEnvAccounts: vi.fn(),
   listEnvProviders: vi.fn(),
   createEnvAccount: vi.fn(),
   updateEnvAccount: vi.fn(),
   deleteEnvAccount: vi.fn(),
-  createEnvPreset: vi.fn(),
-  updateEnvPreset: vi.fn(),
-  deleteEnvPreset: vi.fn(),
   deleteEnvProvider: vi.fn(),
   clearProviderCooldown: vi.fn(),
   setProviderEnabled: vi.fn(),
@@ -65,7 +61,6 @@ const provider: EnvProvider = {
 }
 
 async function renderSettings(accounts: EnvAccount[] = [account], providers: EnvProvider[] = []) {
-  spies.listEnvPresets.mockResolvedValue([])
   spies.listEnvAccounts.mockResolvedValue(accounts)
   spies.listEnvProviders.mockResolvedValue(providers)
   spies.listModels.mockResolvedValue([])
@@ -76,7 +71,7 @@ async function renderSettings(accounts: EnvAccount[] = [account], providers: Env
   return render(
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
-        <EnvSettings mode="providers" />
+        <EnvSettings />
       </I18nextProvider>
     </QueryClientProvider>,
   )
@@ -120,5 +115,13 @@ describe('EnvSettings account form', () => {
     await renderSettings([account], [provider])
     expect(await screen.findByText(/deepseek-v4-flash\[1m\]/)).toBeInTheDocument()
     expect(screen.getByTestId('provider-edit-dialog-stub')).toBeInTheDocument()
+  })
+
+  it('no longer renders the raw env presets management entry', async () => {
+    await renderSettings([account], [provider])
+    expect(await screen.findByText(/deepseek-v4-flash\[1m\]/)).toBeInTheDocument()
+    expect(screen.queryByText(/原始环境变量预设/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /新建预设/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/环境变量预设/)).not.toBeInTheDocument()
   })
 })
