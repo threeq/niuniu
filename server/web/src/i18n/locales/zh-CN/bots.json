@@ -13,7 +13,7 @@
     "createFirst": "创建 Bot",
     "filterType": "按类型筛选",
     "filterStatus": "按状态筛选",
-    "filterAllCount": "全部 ({{count}})",
+    "filterAll": "全部",
     "filterStatusAll": "全部状态",
     "searchTasks": "搜索任务",
     "searchTasksPlaceholder": "搜索任务标题…",
