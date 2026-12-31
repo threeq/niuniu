@@ -25,6 +25,16 @@ SELECT * FROM bot_automations
 WHERE bot_id = ? AND owner_type = ? AND owner_id = ? AND enabled = ?
 ORDER BY created_at DESC, id DESC;
 
+-- name: ListBotAutomationsByOwner :many
+SELECT * FROM bot_automations
+WHERE owner_type = ? AND owner_id = ?
+ORDER BY created_at DESC, id DESC;
+
+-- name: ListBotAutomationsByOwnerAndEnabled :many
+SELECT * FROM bot_automations
+WHERE owner_type = ? AND owner_id = ? AND enabled = ?
+ORDER BY created_at DESC, id DESC;
+
 -- name: ListEnabledBotAutomations :many
 SELECT * FROM bot_automations
 WHERE enabled = 1

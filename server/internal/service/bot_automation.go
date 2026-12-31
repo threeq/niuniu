@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -654,6 +655,99 @@ func (s *BotAutomationService) List(ctx context.Context, owner OwnerRef, botID i
 		})
 	}
 	return s.q.ListBotAutomationsByBotForOwner(ctx, params)
+}
+
+// BotAutomationWithBot pairs an automation with the Bot it belongs to so the
+// global automation center can display cross-Bot rows without per-Bot queries.
+type BotAutomationWithBot struct {
+	Automation store.BotAutomation
+	BotName    string
+	BotStatus  string
+}
+
+// ListByOwner lists every automation owned by owner across all of its Bots.
+func (s *BotAutomationService) ListByOwner(ctx context.Context, owner OwnerRef, filter BotAutomationListFilter) ([]BotAutomationWithBot, error) {
+	if err := normalizeOwner(owner); err != nil {
+		return nil, err
+	}
+	bots, err := s.q.ListBotsByOwner(ctx, store.ListBotsByOwnerParams{
+		OwnerType: owner.Type,
+		OwnerID:   owner.ID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var rows []store.BotAutomation
+	if filter.Enabled != nil {
+		var enabled int64
+		if *filter.Enabled {
+			enabled = 1
+		}
+		rows, err = s.q.ListBotAutomationsByOwnerAndEnabled(ctx, store.ListBotAutomationsByOwnerAndEnabledParams{
+			OwnerType: owner.Type,
+			OwnerID:   owner.ID,
+			Enabled:   enabled,
+		})
+	} else {
+		rows, err = s.q.ListBotAutomationsByOwner(ctx, store.ListBotAutomationsByOwnerParams{
+			OwnerType: owner.Type,
+			OwnerID:   owner.ID,
+		})
+	}
+	if err != nil {
+		return nil, err
+	}
+	botByID := make(map[int64]store.Bot, len(bots))
+	for _, b := range bots {
+		botByID[b.ID] = b
+	}
+	out := make([]BotAutomationWithBot, 0, len(rows))
+	for _, row := range rows {
+		bot, ok := botByID[row.BotID]
+		if !ok {
+			continue
+		}
+		out = append(out, BotAutomationWithBot{
+			Automation: row,
+			BotName:    bot.Name,
+			BotStatus:  bot.Status,
+		})
+	}
+	return out, nil
+}
+
+// ListAccessibleForUser lists automations across the caller's personal space
+// and every organization they belong to. The owner set is derived solely from
+// the caller's own membership rows, preserving cross-owner isolation.
+func (s *BotAutomationService) ListAccessibleForUser(ctx context.Context, userID int64, filter BotAutomationListFilter) ([]BotAutomationWithBot, error) {
+	if userID <= 0 {
+		return s.ListByOwner(ctx, OwnerRef{Type: "user", ID: 0}, filter)
+	}
+	orgIDs, err := s.q.ListOrgIDsForUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(orgIDs, func(i, j int) bool { return orgIDs[i] < orgIDs[j] })
+	owners := make([]OwnerRef, 0, len(orgIDs)+1)
+	owners = append(owners, OwnerRef{Type: "user", ID: userID})
+	for _, id := range orgIDs {
+		owners = append(owners, OwnerRef{Type: "org", ID: id})
+	}
+	out := make([]BotAutomationWithBot, 0)
+	for _, owner := range owners {
+		items, lerr := s.ListByOwner(ctx, owner, filter)
+		if lerr != nil {
+			return nil, lerr
+		}
+		out = append(out, items...)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].Automation.CreatedAt.Equal(out[j].Automation.CreatedAt) {
+			return out[i].Automation.CreatedAt.After(out[j].Automation.CreatedAt)
+		}
+		return out[i].Automation.ID > out[j].Automation.ID
+	})
+	return out, nil
 }
 
 func (s *BotAutomationService) Get(ctx context.Context, owner OwnerRef, botID, automationID int64) (store.BotAutomation, error) {

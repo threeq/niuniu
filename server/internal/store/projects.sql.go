@@ -221,6 +221,59 @@ func (q *Queries) ListProjects(ctx context.Context, status string) ([]Project, e
 	return items, nil
 }
 
+const listProjectsByOwner = `-- name: ListProjectsByOwner :many
+SELECT id, name, description, status, owner_type, owner_id, color, memory_sweep_cron, default_cli_type, env_provider_id, env_provider_group, cleanup_enabled, cleanup_inactive_days, cleanup_statuses, floor_command, floor_timeout_sec, created_at, updated_at FROM projects
+WHERE owner_type = ? AND owner_id = ?
+ORDER BY id ASC
+`
+
+type ListProjectsByOwnerParams struct {
+	OwnerType string `json:"owner_type"`
+	OwnerID   int64  `json:"owner_id"`
+}
+
+func (q *Queries) ListProjectsByOwner(ctx context.Context, arg ListProjectsByOwnerParams) ([]Project, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectsByOwner, arg.OwnerType, arg.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Project{}
+	for rows.Next() {
+		var i Project
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Description,
+			&i.Status,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.Color,
+			&i.MemorySweepCron,
+			&i.DefaultCliType,
+			&i.EnvProviderID,
+			&i.EnvProviderGroup,
+			&i.CleanupEnabled,
+			&i.CleanupInactiveDays,
+			&i.CleanupStatuses,
+			&i.FloorCommand,
+			&i.FloorTimeoutSec,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setProjectEnvProvider = `-- name: SetProjectEnvProvider :exec
 UPDATE projects SET env_provider_id = ?, env_provider_group = '' WHERE id = ?
 `

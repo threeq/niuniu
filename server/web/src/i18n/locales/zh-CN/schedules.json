@@ -1,23 +1,6 @@
 {
   "list": {
-    "title": "自动AI · 定时任务",
-    "subtitle": "管理所有会话的定时执行计划",
-    "filterAll": "全部 ({{count}})",
-    "filterEnabled": "启用 ({{count}})",
-    "filterDisabled": "停用 ({{count}})",
-    "emptyAll": "暂无定时任务",
-    "workspaceFallback": "会话 {{id}}",
-    "tasksCountSuffix": "{{count}} 个任务",
-    "addTask": "添加任务",
-    "onceLabel": "单次执行",
-    "nextRun": "下次: {{time}}",
-    "fired": "已执行",
-    "overdue": "已过期",
-    "lastRun": "上次: {{time}}",
-    "triggerManually": "手动触发",
-    "edit": "编辑",
-    "delete": "删除",
-    "confirmDelete": "确定删除此定时任务？"
+    "onceLabel": "单次执行"
   },
   "form": {
     "titleEdit": "编辑定时任务",
@@ -129,7 +112,8 @@
       "project": "项目",
       "engine": "引擎",
       "session": "会话",
-      "storagePath": "存储位置"
+      "storagePath": "存储位置",
+      "bot": "Bot"
     },
     "never": "暂无",
     "actions": {
@@ -151,6 +135,38 @@
       "toggleFailed": "切换启用状态失败",
       "triggerFailed": "触发失败",
       "deleteFailed": "删除失败"
+    }
+  },
+  "global": {
+    "title": "自动化中心",
+    "subtitle": "跨 Bot 与会话统一管理自动化规则和定时任务",
+    "tabs": {
+      "rules": "自动化规则",
+      "schedules": "定时任务"
+    },
+    "refresh": "刷新",
+    "retry": "重试",
+    "cancel": "取消",
+    "rules": {
+      "loading": "正在加载自动化规则…",
+      "loadFailed": "加载自动化规则失败",
+      "empty": "暂无自动化规则",
+      "emptyFiltered": "没有匹配当前筛选的规则",
+      "emptyHint": "跨 Bot 的定时、事件与手动自动化规则会统一显示在这里。",
+      "filterAll": "全部 ({{count}})",
+      "filterEnabled": "已启用 ({{count}})",
+      "filterDisabled": "已停用 ({{count}})",
+      "new": "新建自动化",
+      "runNow": "立即运行",
+      "runningNow": "运行中…",
+      "history": "执行记录",
+      "historyTitle": "执行记录 · {{name}}",
+      "edit": "编辑",
+      "delete": "删除",
+      "pickBotTitle": "选择目标 Bot",
+      "pickBotDesc": "自动化规则归属于某个 Bot，请先选择要配置的 Bot。",
+      "botsLoading": "正在加载 Bot…",
+      "noBots": "暂无可用的 Bot，请先创建一个 Bot。"
     }
   }
 }

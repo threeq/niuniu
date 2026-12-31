@@ -43,6 +43,7 @@ export interface ScheduleOverviewItem {
   project_id?: number;
   project_name?: string;
   bot_id?: number;
+  bot_name?: string;
   agent_session_id?: string;
   engine?: string;
   storage_path?: string;
@@ -66,7 +67,7 @@ export interface ScheduleOverviewStats {
 
 export interface ScheduleOverview {
   generated_at: string;
-  scope: 'bot' | 'workspace';
+  scope: 'bot' | 'workspace' | 'owner' | 'global';
   bot_id?: number;
   session_id?: number;
   stats: ScheduleOverviewStats;

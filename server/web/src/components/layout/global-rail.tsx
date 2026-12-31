@@ -40,6 +40,7 @@ import { ThemeToggle } from './theme-toggle';
 // Settings (they are low-frequency configuration, not daily destinations).
 const navLinks = [
   { to: '/sessions', labelKey: 'menu.sessions', icon: MessageSquare },
+  { to: '/schedules', labelKey: 'actions.autoAi', icon: Zap },
   { to: '/projects', labelKey: 'menu.projects', icon: FolderKanban },
   { to: '/repositories', labelKey: 'menu.repositories', icon: GitBranch },
   { to: '/knowledge-bases', labelKey: 'menu.knowledgeBases', icon: BookOpen },
@@ -211,6 +212,7 @@ export function GlobalRail() {
         >
           {visibleNavLinks.map(({ to, labelKey, icon: Icon }) => {
             const isActive = isNavItemActive(currentPath, to);
+            const tone = to === '/schedules' ? 'info' : 'default';
             const showBadge = to === '/sessions' && activeCount > 0;
             const showPermBell = to === '/sessions' && pendingPermTotal > 0;
             const tooltipText =
@@ -225,9 +227,9 @@ export function GlobalRail() {
                     aria-label={tooltipText}
                     aria-current={isActive ? 'page' : undefined}
                     data-active={isActive ? 'true' : 'false'}
-                    className={railItemClass(isActive)}
+                    className={railItemClass(isActive, tone)}
                   >
-                    {isActive && <RailActiveIndicator />}
+                    {isActive && <RailActiveIndicator tone={tone} />}
                     <Icon className="h-5 w-5" aria-hidden />
                     {showBadge && (
                       <span
@@ -285,27 +287,6 @@ export function GlobalRail() {
         </nav>
 
         <div className="flex shrink-0 flex-col items-center gap-1 border-t border-warm-border px-1 py-2">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Link
-                to="/schedules"
-                aria-label={t('actions.autoAi')}
-                aria-current={
-                  isPathActive(currentPath, '/schedules') ? 'page' : undefined
-                }
-                data-active={isPathActive(currentPath, '/schedules') ? 'true' : 'false'}
-                className={railItemClass(isPathActive(currentPath, '/schedules'), 'info')}
-              >
-                {isPathActive(currentPath, '/schedules') && (
-                  <RailActiveIndicator tone="info" />
-                )}
-                <Zap className="h-5 w-5" aria-hidden />
-              </Link>
-            </TooltipTrigger>
-            <TooltipContent side="right" sideOffset={8} className="text-xs">
-              {t('actions.autoAi')}
-            </TooltipContent>
-          </Tooltip>
           <ThemeToggle tooltip={t('theme.toggle')} />
           <Tooltip>
             <TooltipTrigger asChild>

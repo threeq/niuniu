@@ -14,6 +14,11 @@ UPDATE projects SET env_provider_id = ?, env_provider_group = '' WHERE id = ?;
 -- provider binding (mutually exclusive).
 UPDATE projects SET env_provider_group = ?, env_provider_id = NULL WHERE id = ?;
 
+-- name: ListProjectsByOwner :many
+SELECT * FROM projects
+WHERE owner_type = ? AND owner_id = ?
+ORDER BY id ASC;
+
 -- name: GetProjectByOwnerAndName :one
 -- Project names are unique per owner (idx_projects_owner_name_unique), not
 -- globally. Scope the lookup by owner so one owner's project never blocks

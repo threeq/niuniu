@@ -543,6 +543,11 @@ export interface BotAutomation {
   updated_at: string;
 }
 
+export interface GlobalBotAutomation extends BotAutomation {
+  bot_name: string;
+  bot_status: BotStatus;
+}
+
 export type BotAutomationRunStatus =
   | 'queued'
   | 'running'

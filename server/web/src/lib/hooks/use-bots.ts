@@ -609,6 +609,7 @@ export function useBotProjectMemoryContext(
 function invalidateBotAutomationQueries(qc: ReturnType<typeof useQueryClient>, botId: number | string) {
   qc.invalidateQueries({ queryKey: ['bot-automations', String(botId)] });
   qc.invalidateQueries({ queryKey: ['bot-automation-runs', String(botId)] });
+  qc.invalidateQueries({ queryKey: ['global-automations'] });
   qc.invalidateQueries({ queryKey: ['schedule-overview'] });
 }
 
