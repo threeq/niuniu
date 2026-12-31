@@ -1128,17 +1128,32 @@ function BotSidebarItem({
                     role="group"
                     aria-label={t('sidebar.filterType')}
                   >
-                    {BOT_TASK_TYPE_FILTERS.map((type) => (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() => setTypeFilter(type)}
-                        aria-pressed={typeFilter === type}
-                        className={filterButtonClass(typeFilter === type)}
-                      >
-                        {type === 'all' ? t('sidebar.filterAll') : t(`status.type.${type}`)}
-                      </button>
-                    ))}
+                    {BOT_TASK_TYPE_FILTERS.map((type) => {
+                      const typeLabel = type === 'all' ? undefined : t(`status.type.${type}`);
+                      const icon =
+                        type === 'agent' ? (
+                          <BotIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        ) : type === 'terminal' ? (
+                          <Terminal className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        ) : null;
+                      return (
+                        <button
+                          key={type}
+                          type="button"
+                          onClick={() => setTypeFilter(type)}
+                          aria-pressed={typeFilter === type}
+                          aria-label={typeLabel}
+                          title={typeLabel}
+                          data-testid={`bot-task-type-filter-${type}`}
+                          className={cn(
+                            filterButtonClass(typeFilter === type),
+                            icon && 'inline-flex items-center justify-center',
+                          )}
+                        >
+                          {icon ?? t('sidebar.filterAll')}
+                        </button>
+                      );
+                    })}
                   </div>
 
                   <div className="w-14 shrink-0">

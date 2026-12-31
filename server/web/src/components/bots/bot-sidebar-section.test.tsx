@@ -337,8 +337,17 @@ describe('BotSidebarSection', () => {
     // Type and status filters are always visible once the bot is expanded,
     // without opening any bordered search panel.
     const filters = within(bot1).getByTestId('bot-task-filters-1');
-    expect(within(filters).getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
-    expect(within(filters).getByRole('button', { name: '全部' })).toBeInTheDocument();
+    const terminalFilter = within(filters).getByTestId('bot-task-type-filter-terminal');
+    expect(terminalFilter).toHaveAccessibleName('Terminal');
+    expect(terminalFilter).toHaveAttribute('title', 'Terminal');
+    expect(terminalFilter.querySelector('svg')).toHaveClass('lucide-terminal');
+    expect(terminalFilter).toHaveTextContent('');
+    const agentFilter = within(filters).getByTestId('bot-task-type-filter-agent');
+    expect(agentFilter).toHaveAccessibleName('Agent');
+    expect(agentFilter).toHaveAttribute('title', 'Agent');
+    expect(agentFilter.querySelector('svg')).toHaveClass('lucide-bot');
+    expect(agentFilter).toHaveTextContent('');
+    expect(within(filters).getByRole('button', { name: '全部' })).toHaveTextContent('全部');
     expect(within(filters).getByTestId('bot-task-status-trigger-1')).toBeInTheDocument();
     expect(within(filters).queryByRole('textbox', { name: '搜索任务' })).not.toBeInTheDocument();
     expect(filters.className).not.toContain('border');
@@ -352,8 +361,8 @@ describe('BotSidebarSection', () => {
     expect(mainRow.className).toContain('items-center');
     expect(within(mainRow).getByRole('link', { name: /主对话/ })).toHaveAttribute('href', '/bots/1');
     expect(within(mainRow).getByRole('button', { name: '全部' })).toBeInTheDocument();
-    expect(within(mainRow).getByRole('button', { name: 'Agent' })).toBeInTheDocument();
-    expect(within(mainRow).getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
+    expect(within(mainRow).getByTestId('bot-task-type-filter-agent')).toBeInTheDocument();
+    expect(within(mainRow).getByTestId('bot-task-type-filter-terminal')).toBeInTheDocument();
     expect(within(mainRow).getByTestId('bot-task-status-trigger-1')).toBeInTheDocument();
 
     const searchToggle = getSearchToggle(bot1);
@@ -368,7 +377,7 @@ describe('BotSidebarSection', () => {
     expect(
       mainRow.compareDocumentPosition(searchInput) & Node.DOCUMENT_POSITION_PRECEDING,
     ).toBeTruthy();
-    expect(within(filters).getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
+    expect(within(filters).getByTestId('bot-task-type-filter-terminal')).toBeInTheDocument();
     expect(within(filters).getByTestId('bot-task-status-trigger-1')).toBeInTheDocument();
     expect(
       within(filters).queryByRole('button', { name: /已归档任务/ }),
@@ -383,7 +392,7 @@ describe('BotSidebarSection', () => {
     fireEvent.click(searchToggle);
     expect(within(filters).queryByRole('textbox', { name: '搜索任务' })).not.toBeInTheDocument();
     expect(filters.children).toHaveLength(1);
-    expect(within(filters).getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
+    expect(within(filters).getByTestId('bot-task-type-filter-terminal')).toBeInTheDocument();
     expect(searchToggle).toHaveAttribute('aria-expanded', 'false');
     expect(searchToggle.className).not.toContain('bg-brand-soft');
 
@@ -402,13 +411,26 @@ describe('BotSidebarSection', () => {
     const filters = await openFilters(bot1);
 
     expect(within(bot1).getByRole('link', { name: /older-agent/ })).toBeInTheDocument();
-    fireEvent.click(within(filters).getByRole('button', { name: 'Terminal' }));
+    fireEvent.click(within(filters).getByTestId('bot-task-type-filter-terminal'));
+    expect(within(filters).getByTestId('bot-task-type-filter-terminal')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     expect(within(bot1).queryByRole('link', { name: /older-agent/ })).not.toBeInTheDocument();
     expect(within(bot1).queryByRole('link', { name: /newest-agent/ })).not.toBeInTheDocument();
     expect(within(bot1).getByRole('link', { name: /recent-terminal/ })).toBeInTheDocument();
 
+    fireEvent.click(within(filters).getByTestId('bot-task-type-filter-agent'));
+    expect(within(filters).getByTestId('bot-task-type-filter-agent')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(bot1).getByRole('link', { name: /newest-agent/ })).toBeInTheDocument();
+    expect(within(bot1).queryByRole('link', { name: /recent-terminal/ })).not.toBeInTheDocument();
+
     fireEvent.click(within(filters).getByRole('button', { name: '全部' }));
     expect(within(bot1).getByRole('link', { name: /newest-agent/ })).toBeInTheDocument();
+    expect(within(bot1).getByRole('link', { name: /recent-terminal/ })).toBeInTheDocument();
 
     fireEvent.click(getSearchToggle(bot1));
     const search = await within(filters).findByRole('textbox', { name: '搜索任务' });
@@ -612,7 +634,7 @@ describe('BotSidebarSection', () => {
     const first = renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
     const filters = await openFilters(bot1);
-    fireEvent.click(within(filters).getByRole('button', { name: 'Terminal' }));
+    fireEvent.click(within(filters).getByTestId('bot-task-type-filter-terminal'));
     await user.click(within(bot1).getByTestId('bot-task-status-trigger-1'));
     await user.click(await screen.findByTestId('bot-task-status-item-1-archived'));
     expect(within(bot1).getByTestId('bot-task-status-trigger-1')).toHaveTextContent('已归档');
@@ -621,7 +643,7 @@ describe('BotSidebarSection', () => {
     renderSection(<BotSidebarSection />);
     const remounted = screen.getByTestId('bot-item-1');
     const remountedFilters = await openFilters(remounted);
-    expect(within(remountedFilters).getByRole('button', { name: 'Terminal' })).toHaveAttribute(
+    expect(within(remountedFilters).getByTestId('bot-task-type-filter-terminal')).toHaveAttribute(
       'aria-pressed',
       'true',
     );
