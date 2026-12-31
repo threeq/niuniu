@@ -224,6 +224,46 @@ describe('ProviderEditDialog', () => {
     expect(apiSpies.updateEnvAccount).not.toHaveBeenCalled()
   })
 
+  it('shows the fallback-group hint via a help tooltip instead of a standalone line', async () => {
+    await renderDialog()
+    fireEvent.click(screen.getByRole('button', { name: /高级设置/ }))
+
+    const dialog = screen.getByRole('dialog')
+    const helpButton = screen.getByRole('button', { name: /同分组的 Provider 互为备援/ })
+    // No standalone hint line in the form before the tooltip opens.
+    expect(within(dialog).queryByText(/同分组的 Provider 互为备援/)).not.toBeInTheDocument()
+
+    fireEvent.focus(helpButton)
+    const tooltip = await screen.findByRole('tooltip')
+    expect(tooltip).toHaveTextContent('同分组的 Provider 互为备援')
+    expect(screen.getAllByText(/同分组的 Provider 互为备援/).length).toBeGreaterThan(0)
+    // Still no standalone hint line in the form while the tooltip is shown.
+    expect(within(dialog).queryByText(/同分组的 Provider 互为备援/)).not.toBeInTheDocument()
+
+    fireEvent.blur(helpButton)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument())
+
+    // Hovering the help icon also opens the tooltip.
+    fireEvent.pointerMove(helpButton, { pointerType: 'mouse' })
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('同分组的 Provider 互为备援')
+  })
+
+  it('renders the extra-env hint only once for an empty or populated list', async () => {
+    await renderDialog()
+    const templateSelect = within(screen.getByTestId('platform-template-select')).getByRole('combobox')
+    // Switch to OpenRouter (no preset extra env) so the list starts empty.
+    fireEvent.change(templateSelect, { target: { value: 'openrouter' } })
+    fireEvent.click(screen.getByRole('button', { name: /高级设置/ }))
+
+    const hint = '只有平台有特殊环境变量要求时才需要填写。'
+    expect(screen.queryAllByPlaceholderText('KEY')).toHaveLength(0)
+    expect(screen.getAllByText(hint)).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
+    expect(screen.getAllByPlaceholderText('KEY')).toHaveLength(1)
+    expect(screen.getAllByText(hint)).toHaveLength(1)
+  })
+
   it('allows entering any custom model name via the manual option', async () => {
     await renderDialog()
     const templateSelect = within(screen.getByTestId('platform-template-select')).getByRole('combobox')

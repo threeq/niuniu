@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Check, ChevronDown, Plus, RefreshCw, Server, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, HelpCircle, Plus, RefreshCw, Server, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { ModelInput } from '@/components/models/model-input'
 import { PlatformModelPicker } from '@/components/models/platform-model-picker'
 import { ModelRefreshDialog } from '@/components/models/model-refresh-dialog'
@@ -641,16 +642,33 @@ export function ProviderEditDialog({
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label htmlFor="provider-group" className="block text-sm font-medium text-foreground">
-                        {t('env.provider.groupLabel')}
-                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <label htmlFor="provider-group" className="block text-sm font-medium text-foreground">
+                          {t('env.provider.groupLabel')}
+                        </label>
+                        <TooltipProvider delayDuration={0}>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <button
+                                type="button"
+                                aria-label={t('env.provider.groupHint')}
+                                className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <HelpCircle className="h-3.5 w-3.5" aria-hidden />
+                              </button>
+                            </TooltipTrigger>
+                            <TooltipContent className="max-w-xs text-xs">
+                              {t('env.provider.groupHint')}
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      </div>
                       <Input
                         id="provider-group"
                         value={groupName}
                         onChange={(e) => setGroupName(e.target.value)}
                         placeholder={t('env.provider.groupPlaceholder')}
                       />
-                      <p className="text-xs text-muted-foreground">{t('env.provider.groupHint')}</p>
                     </div>
                   </div>
 
@@ -668,9 +686,7 @@ export function ProviderEditDialog({
                         {t('common:actions.add')}
                       </button>
                     </div>
-                    {extraEnv.length === 0 ? (
-                      <p className="text-xs text-muted-foreground">{t('env.provider.extraEnvHint')}</p>
-                    ) : (
+                    {extraEnv.length > 0 && (
                       <div className="space-y-1.5">
                         {extraEnv.map((item, index) => (
                           <div key={index} className="flex items-center gap-1.5">
