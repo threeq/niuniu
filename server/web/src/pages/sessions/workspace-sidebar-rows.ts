@@ -16,7 +16,7 @@ export interface SidebarSessionGroup {
 
 export type Row =
   | { kind: 'header'; key: string; projKey: string; project: Project; count: number; expanded: boolean }
-  | { kind: 'subgroup'; key: string; projKey: string; projectId: number; label: string; count: number; botId: number | null }
+  | { kind: 'subgroup'; key: string; projKey: string; projectId: number; groupKey: string; label: string; count: number; botId: number | null; collapsed: boolean }
   | {
       kind: 'card';
       key: string;
@@ -43,6 +43,8 @@ export interface SessionVirtualListProps {
   onToggleProjectExpand: (projKey: string) => void;
   isParentCollapsed: (parentId: string) => boolean;
   onToggleParentCollapse: (parentId: string) => void;
+  isSubgroupCollapsed: (projKey: string, groupKey: string) => boolean;
+  onToggleSubgroupCollapse: (projKey: string, groupKey: string) => void;
 }
 
 export function buildRows(props: SessionVirtualListProps): Row[] {
@@ -55,15 +57,19 @@ export function buildRows(props: SessionVirtualListProps): Row[] {
     rows.push({ kind: 'header', key: `h:${projKey}`, projKey, project, count: total, expanded });
     if (!expanded) continue;
     for (const group of groups) {
+      const collapsed = props.isSubgroupCollapsed(projKey, group.key);
       rows.push({
         kind: 'subgroup',
         key: `g:${projKey}:${group.key}`,
         projKey,
         projectId: project.id,
+        groupKey: group.key,
         label: group.label,
         count: group.sessions.length,
         botId: group.botId,
+        collapsed,
       });
+      if (collapsed) continue;
       for (const node of buildWorkspaceTree(group.sessions)) {
         const parentId = String(node.ws.id);
         const hasChildren = node.children.length > 0;

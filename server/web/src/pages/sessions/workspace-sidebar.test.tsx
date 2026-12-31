@@ -382,6 +382,79 @@ describe('SessionSidebar', () => {
     expect(within(row as HTMLElement).getByTestId('bot-task-badge')).toBeInTheDocument();
   });
 
+  it('collapses and re-expands a Bot subgroup and persists the state', async () => {
+    localStorage.setItem('workspaceSidebarScope', 'all');
+    hoisted.projectSessions = {
+      '1': [
+        {
+          bot_id: 5,
+          bot_name: '运营助手',
+          sessions: [
+            makeWs(70, 'running', 'Bot created session', '钳子AI', { bot_id: 5, kind: 'agent' }),
+          ],
+        },
+        {
+          bot_id: null,
+          bot_name: null,
+          sessions: [makeWs(11, 'queued', 'Build feature', '钳子AI')],
+        },
+      ],
+      '2': [],
+    };
+    const SessionSidebar = await importSidebar();
+    renderWithProviders(<SessionSidebar />);
+
+    fireEvent.click(screen.getByText('钳子AI'));
+    await waitFor(() => expect(screen.getByText('Bot created session')).toBeInTheDocument());
+
+    const subgroup = screen.getByTestId('session-subgroup-1-5');
+    const toggle = within(subgroup).getByRole('button');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.queryByText('Bot created session')).not.toBeInTheDocument());
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // Other subgroups stay expanded; state is persisted per project + group.
+    expect(screen.getByText('Build feature')).toBeInTheDocument();
+    const stored = JSON.parse(localStorage.getItem('sidebarSubgroupCollapse:u42') ?? '{}');
+    expect(stored['user:42:1::bot:5']).toBe(true);
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.getByText('Bot created session')).toBeInTheDocument());
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('keeps subgroup sessions visible while searching', async () => {
+    localStorage.setItem('workspaceSidebarScope', 'all');
+    localStorage.setItem(
+      'sidebarSubgroupCollapse:u42',
+      JSON.stringify({ 'user:42:1::bot:5': true }),
+    );
+    hoisted.projectSessions = {
+      '1': [
+        {
+          bot_id: 5,
+          bot_name: '运营助手',
+          sessions: [
+            makeWs(70, 'running', 'Bot created session', '钳子AI', { bot_id: 5, kind: 'agent' }),
+          ],
+        },
+      ],
+      '2': [],
+    };
+    const SessionSidebar = await importSidebar();
+    renderWithProviders(<SessionSidebar />);
+
+    fireEvent.click(screen.getByText('钳子AI'));
+    await waitFor(() => expect(screen.getByTestId('session-subgroup-1-5')).toBeInTheDocument());
+    expect(screen.queryByText('Bot created session')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText(/搜索|Search/i), {
+      target: { value: 'Bot created' },
+    });
+    await waitFor(() => expect(screen.getByText('Bot created session')).toBeInTheDocument());
+  });
+
   it('hides sessions of a collapsed project', async () => {
     localStorage.setItem('workspaceSidebarScope', 'all');
     mockRouter.params = { sessionId: '11' };

@@ -146,6 +146,10 @@
       "collapse": "Collapse sub-tasks",
       "expand": "Expand sub-tasks"
     },
+    "group": {
+      "collapse": "Collapse {{label}} group",
+      "expand": "Expand {{label}} group"
+    },
     "collapse": {
       "fold": "Collapse sidebar",
       "expand": "Expand sidebar"

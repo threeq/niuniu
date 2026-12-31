@@ -61,17 +61,28 @@ export function SessionVirtualList(props: SessionVirtualListProps) {
     }
     if (row.kind === 'subgroup') {
       return (
-        <div
-          className="flex items-center gap-1.5 px-1 py-1 text-[11px] font-medium text-muted-foreground"
-          data-testid={`session-subgroup-${row.projectId}-${row.botId ?? 'plain'}`}
-        >
-          {row.botId != null ? (
-            <BotIcon className="w-3 h-3 shrink-0 text-brand" aria-hidden />
-          ) : (
-            <Layers className="w-3 h-3 shrink-0" aria-hidden />
-          )}
-          <span className="min-w-0 flex-1 truncate">{row.label}</span>
-          <span className="shrink-0 font-mono tabular-nums text-[10px]">{row.count}</span>
+        <div data-testid={`session-subgroup-${row.projectId}-${row.botId ?? 'plain'}`}>
+          <button
+            type="button"
+            onClick={() => props.onToggleSubgroupCollapse(row.projKey, row.groupKey)}
+            aria-expanded={!row.collapsed}
+            aria-label={t(row.collapsed ? 'sidebar.group.expand' : 'sidebar.group.collapse', { label: row.label })}
+            title={t(row.collapsed ? 'sidebar.group.expand' : 'sidebar.group.collapse', { label: row.label })}
+            className="flex w-full items-center gap-1.5 px-1 py-1 rounded text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+          >
+            {row.collapsed ? (
+              <ChevronRight className="w-3 h-3 shrink-0" aria-hidden />
+            ) : (
+              <ChevronDown className="w-3 h-3 shrink-0" aria-hidden />
+            )}
+            {row.botId != null ? (
+              <BotIcon className="w-3 h-3 shrink-0 text-brand" aria-hidden />
+            ) : (
+              <Layers className="w-3 h-3 shrink-0" aria-hidden />
+            )}
+            <span className="min-w-0 flex-1 truncate text-left">{row.label}</span>
+            <span className="shrink-0 font-mono tabular-nums text-[10px]">{row.count}</span>
+          </button>
         </div>
       );
     }

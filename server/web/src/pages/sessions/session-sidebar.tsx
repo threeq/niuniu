@@ -42,6 +42,8 @@ import { BotSidebarSection } from '@/components/bots/bot-sidebar-section';
 
 const SCOPE_STORAGE_KEY = 'workspaceSidebarScope';
 
+const subgroupStorageKey = (projKey: string, groupKey: string) => `${projKey}::${groupKey}`;
+
 const MIN_SIDEBAR_WIDTH = 200;
 const MAX_SIDEBAR_WIDTH = 480;
 
@@ -293,6 +295,37 @@ export function SessionSidebar() {
         const next = { ...prev, [parentId]: !prev[parentId] };
         try {
           localStorage.setItem(`sidebarParentCollapse:${storageNs}`, JSON.stringify(next));
+        } catch {
+          /* ignore */
+        }
+        return next;
+      });
+    },
+    [storageNs]
+  );
+
+  const [subgroupCollapse, setSubgroupCollapse] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem(`sidebarSubgroupCollapse:${storageNs}`);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const isSubgroupCollapsed = useCallback(
+    (projKey: string, groupKey: string) => {
+      if (selectMode || query) return false;
+      return !!subgroupCollapse[subgroupStorageKey(projKey, groupKey)];
+    },
+    [selectMode, query, subgroupCollapse]
+  );
+  const toggleSubgroupCollapse = useCallback(
+    (projKey: string, groupKey: string) => {
+      const k = subgroupStorageKey(projKey, groupKey);
+      setSubgroupCollapse((prev) => {
+        const next = { ...prev, [k]: !prev[k] };
+        try {
+          localStorage.setItem(`sidebarSubgroupCollapse:${storageNs}`, JSON.stringify(next));
         } catch {
           /* ignore */
         }
@@ -604,6 +637,8 @@ export function SessionSidebar() {
             onToggleProjectExpand={toggleProject}
             isParentCollapsed={isParentCollapsed}
             onToggleParentCollapse={toggleParentCollapse}
+            isSubgroupCollapsed={isSubgroupCollapsed}
+            onToggleSubgroupCollapse={toggleSubgroupCollapse}
           />
         )}
       </div>

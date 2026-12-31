@@ -25,6 +25,8 @@ function baseProps(over: Partial<SessionVirtualListProps>): SessionVirtualListPr
     onToggleProjectExpand: () => {},
     isParentCollapsed: () => false,
     onToggleParentCollapse: () => {},
+    isSubgroupCollapsed: () => false,
+    onToggleSubgroupCollapse: () => {},
     ...over,
   };
 }
@@ -85,6 +87,25 @@ describe('buildRows', () => {
     expect(summarize(rows)).toEqual(['H:p1', 'G:p1:plain', 'C0:1']);
     const parent = rows.find((r) => r.kind === 'card');
     expect(parent && parent.kind === 'card' && parent.collapsed).toBe(true);
+  });
+
+  it('omits cards of a collapsed subgroup but keeps its header', () => {
+    const rows = buildRows(
+      baseProps({
+        orderedProjectKeys: ['p1'],
+        groupsByProject: new Map([
+          [
+            'p1',
+            [group('bot:5', 5, [ws(1), ws(2)]), group('plain', null, [ws(3)])],
+          ],
+        ]),
+        isSubgroupCollapsed: (projKey, groupKey) => projKey === 'p1' && groupKey === 'bot:5',
+      }),
+    );
+
+    expect(summarize(rows)).toEqual(['H:p1', 'G:p1:bot:5', 'G:p1:plain', 'C0:3']);
+    const subgroup = rows.find((r) => r.kind === 'subgroup');
+    expect(subgroup && subgroup.kind === 'subgroup' && subgroup.collapsed).toBe(true);
   });
 
   it('emits only headers when all projects are collapsed', () => {

@@ -146,6 +146,10 @@
       "collapse": "收起子任务",
       "expand": "展开子任务"
     },
+    "group": {
+      "collapse": "收起 {{label}} 分组",
+      "expand": "展开 {{label}} 分组"
+    },
     "collapse": {
       "fold": "折叠侧边栏",
       "expand": "展开侧边栏"
