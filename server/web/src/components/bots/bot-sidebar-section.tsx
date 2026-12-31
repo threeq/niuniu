@@ -1128,29 +1128,27 @@ function BotSidebarItem({
                     role="group"
                     aria-label={t('sidebar.filterType')}
                   >
-                    {BOT_TASK_TYPE_FILTERS.map((type) => {
-                      const typeLabel = type === 'all' ? undefined : t(`status.type.${type}`);
-                      const icon =
-                        type === 'agent' ? (
-                          <BotIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        ) : type === 'terminal' ? (
-                          <Terminal className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        ) : null;
+                    {BOT_TASK_TYPE_FILTERS.filter((type) => type !== 'all').map((type) => {
+                      const typeLabel = t(`status.type.${type}`);
                       return (
                         <button
                           key={type}
                           type="button"
-                          onClick={() => setTypeFilter(type)}
+                          onClick={() => setTypeFilter((prev) => (prev === type ? 'all' : type))}
                           aria-pressed={typeFilter === type}
                           aria-label={typeLabel}
                           title={typeLabel}
                           data-testid={`bot-task-type-filter-${type}`}
                           className={cn(
                             filterButtonClass(typeFilter === type),
-                            icon && 'inline-flex items-center justify-center',
+                            'inline-flex items-center justify-center',
                           )}
                         >
-                          {icon ?? t('sidebar.filterAll')}
+                          {type === 'agent' ? (
+                            <BotIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          ) : (
+                            <Terminal className="h-3 w-3 shrink-0" aria-hidden="true" />
+                          )}
                         </button>
                       );
                     })}

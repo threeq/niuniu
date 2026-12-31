@@ -13,7 +13,6 @@
     "createFirst": "Create bot",
     "filterType": "Filter by type",
     "filterStatus": "Filter by status",
-    "filterAll": "All",
     "filterStatusAll": "All statuses",
     "searchTasks": "Search tasks",
     "searchTasksPlaceholder": "Search task titles…",
