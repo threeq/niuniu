@@ -147,8 +147,9 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 
 	s.AddTool(
 		mcp.NewTool("bot_task_start",
-			mcp.WithDescription("Start an Agent task session: creates a session run, launches the task session agent with the task title/description/instructions, "+
-				"and moves the task + run to running. Use this after bot_task_create (or for any queued/failed/done/cancelled Agent task) so the task actually executes. "+
+			mcp.WithDescription("Start/restart an Agent task session: creates a session run, launches the task session agent with the task title/description/instructions, "+
+				"and moves the task + run to running. Use this after bot_task_create (or to retry/restart an existing queued/failed/done/cancelled Agent task with its ORIGINAL instructions). "+
+				"It cannot attach a new instruction: if the user wants to CONTINUE an old task with a new instruction, call bot_task_continue instead. "+
 				"Terminal tasks are manual-only and cannot be auto-started. Returns the updated task and run."),
 			mcp.WithNumber("session_id", mcp.Description("Session id (Bot task) to start"), mcp.Required()),
 		),
@@ -159,6 +160,40 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 				return mcp.NewToolResultError("session_id is required"), nil
 			}
 			data, err := api.post("/mcp/sessions/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/start", map[string]any{})
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			return mcp.NewToolResultText(string(data)), nil
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool("bot_task_continue",
+			mcp.WithDescription("Continue an OLD Agent task with a new instruction (only available from the Bot main conversation). "+
+				"Use this when the user's request is a continuation of an existing task (e.g. \"continue\", \"based on the previous task\", \"fix the same issue\") rather than a new task. "+
+				"Accepts done/failed/cancelled Agent tasks: keeps the task workspace, history messages and contract, creates a new run, moves the task back to running, "+
+				"records the instruction as a main->task message and delivers a continuation prompt with the new instruction + original description/requirements/contract to the task workspace. "+
+				"Rejects archived/running/queued/blocked/non-terminal-kind tasks, tasks with unsatisfied dependencies, tasks without a valid workspace and Terminal tasks. "+
+				"Returns JSON: {task, run, message}."),
+			mcp.WithNumber("session_id", mcp.Description("Session id (Bot task) to continue"), mcp.Required()),
+			mcp.WithString("instruction", mcp.Description("New instruction for the continued task (alias: text)"), mcp.Required()),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			args := req.GetArguments()
+			raw, ok := args["session_id"].(float64)
+			if !ok || raw <= 0 {
+				return mcp.NewToolResultError("session_id is required"), nil
+			}
+			instruction, _ := args["instruction"].(string)
+			if strings.TrimSpace(instruction) == "" {
+				instruction, _ = args["text"].(string)
+			}
+			if strings.TrimSpace(instruction) == "" {
+				return mcp.NewToolResultError("instruction is required"), nil
+			}
+			data, err := api.post("/mcp/sessions/"+wsid+"/bot/tasks/"+strconv.FormatInt(int64(raw), 10)+"/continue", map[string]any{
+				"instruction": instruction,
+			})
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}

@@ -328,6 +328,65 @@ func (h *BotHandler) MCPBotStartTask(c *gin.Context) {
 	})
 }
 
+// BotTaskContinueResponse is returned by the MCP continue endpoint: the
+// re-activated task, the new run, and the persisted instruction message.
+type BotTaskContinueResponse struct {
+	Task    BotTaskResponse        `json:"task"`
+	Run     BotRunResponse         `json:"run"`
+	Message BotTaskMessageResponse `json:"message"`
+}
+
+type mcpContinueTaskRequest struct {
+	Instruction string `json:"instruction"`
+	Text        string `json:"text"`
+}
+
+// MCPBotContinueTask POST /mcp/sessions/:id/bot/tasks/:taskId/continue
+// Continues a done/failed/cancelled Agent task with a new instruction from the
+// Bot main conversation. Bot and Owner are derived server-side from the
+// authenticated workspace.
+func (h *BotHandler) MCPBotContinueTask(c *gin.Context) {
+	wsID, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if !mcpWorkspaceMatchesToken(c, wsID) {
+		return
+	}
+	taskID, ok := parseBotIDParam(c, "sessionId")
+	if !ok {
+		return
+	}
+	owner, bot, ws, err := h.svc.ResolveBotForWorkspace(c.Request.Context(), wsID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	if !bot.MainSessionID.Valid || bot.MainSessionID.Int64 != ws.ID {
+		writeBotError(c, service.ErrBotTaskMainChatOnly)
+		return
+	}
+	var req mcpContinueTaskRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	instruction := req.Instruction
+	if strings.TrimSpace(instruction) == "" {
+		instruction = req.Text
+	}
+	task, run, msg, err := h.svc.ContinueBotTask(c.Request.Context(), owner, bot.ID, taskID, instruction)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, BotTaskContinueResponse{
+		Task:    toBotTaskResponse(task),
+		Run:     toBotRunResponse(run),
+		Message: toBotTaskMessageResponse(msg),
+	})
+}
+
 // BotTaskStopResponse is returned by task-stop endpoints: the updated task
 // (status cancelled when stopped) plus how many active runs were cancelled.
 type BotTaskStopResponse struct {

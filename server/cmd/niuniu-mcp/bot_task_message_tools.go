@@ -19,7 +19,7 @@ func registerBotTaskMessageTools(s *server.MCPServer, api *apiClient, wsid strin
 		mcp.NewTool("bot_task_send_message",
 			mcp.WithDescription("Send an instruction or answer from the Bot main conversation to a running/waiting Bot task. "+
 				"Use kind=instruction to append a directive, or kind=answer to answer a question the task asked via bot_task_ask_main. "+
-				"Delivery goes through the task session agent queue. Finished (done/failed/cancelled/archived) tasks are rejected. "+
+				"Delivery goes through the task session agent queue. Finished (done/failed/cancelled/archived) tasks are rejected: to continue an old task with a new instruction use bot_task_continue instead. "+
 				"Only available from the Bot main conversation. Returns the persisted message row."),
 			mcp.WithNumber("session_id", mcp.Description("Session id (Bot task)"), mcp.Required()),
 			mcp.WithString("text", mcp.Description("Message text (instruction or answer)"), mcp.Required()),

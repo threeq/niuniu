@@ -579,6 +579,10 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusConflict, "BOT_TASK_ALREADY_RUNNING", err.Error())
 	case errors.Is(err, service.ErrBotTaskArchived):
 		RespondError(c, http.StatusConflict, "BOT_TASK_ARCHIVED", err.Error())
+	case errors.Is(err, service.ErrBotTaskNotContinuable):
+		RespondError(c, http.StatusConflict, "BOT_TASK_NOT_CONTINUABLE", err.Error())
+	case errors.Is(err, service.ErrBotTaskInstructionRequired):
+		RespondError(c, http.StatusBadRequest, "BOT_TASK_INSTRUCTION_REQUIRED", err.Error())
 	case errors.Is(err, service.ErrBotTaskStartUnavailable):
 		RespondError(c, http.StatusServiceUnavailable, "BOT_TASK_START_UNAVAILABLE", err.Error())
 	case errors.Is(err, service.ErrBotTaskDependencySelf):
