@@ -109,11 +109,16 @@ const AGENT_HINTS: Record<string, Record<string, string>> = {
 
 interface WorkspaceSettingsDialogProps {
   workspace: Session;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }
 
-export function WorkspaceSettingsDialog({ workspace }: WorkspaceSettingsDialogProps) {
+export function WorkspaceSettingsDialog({ workspace, open: controlledOpen, onOpenChange: controlledOnOpenChange, hideTrigger = false }: WorkspaceSettingsDialogProps) {
   const { t } = useTranslation('sessions');
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = controlledOnOpenChange ?? setInternalOpen;
   const [name, setName] = useState(workspace.name);
   const [envVars, setEnvVars] = useState<{ key: string; value: string }[]>([]);
   const [editingSecrets, setEditingSecrets] = useState<Record<number, boolean>>({});
@@ -368,15 +373,18 @@ export function WorkspaceSettingsDialog({ workspace }: WorkspaceSettingsDialogPr
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <button
-          className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
-          title={t('panels.workspaceSettings.triggerTitle')}
-        >
-          <Settings2 className="h-3.5 w-3.5" />
-          <span>{t('panels.workspaceSettings.trigger')}</span>
-        </button>
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <button
+            className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+            title={t('panels.workspaceSettings.triggerTitle')}
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+            <span>{t('panels.workspaceSettings.trigger')}</span>
+          </button>
+        </DialogTrigger>
+
+      )}
       <DialogContent className="max-w-lg max-h-[85vh]">
         <DialogHeader>
           <DialogTitle>{t('panels.workspaceSettings.title')}</DialogTitle>

@@ -279,6 +279,31 @@ describe('BotRightRail', () => {
     expect(screen.getByText('#5')).toBeInTheDocument();
   });
 
+  it('renders grouped management entries in management mode and opens the original sheets', async () => {
+    const BotRightRail = await importRail();
+    renderRail(<BotRightRail bot={bot} isMain mode="management" />);
+
+    expect(screen.getByText('概览')).toBeInTheDocument();
+    expect(screen.getByText('自动化与集成')).toBeInTheDocument();
+    expect(screen.getByText('运行与审计')).toBeInTheDocument();
+    for (const label of ['Bot 概览', '讨论组', '记忆', '定时任务', '自动化', '连接', '运行记录', '版本', '统计', '评估', '安全审计']) {
+      expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: '记忆' }));
+    await waitFor(() => expect(screen.getByText('暂无生效的 Bot 记忆。')).toBeInTheDocument());
+  });
+
+  it('includes current-task entries in management mode when a task is present', async () => {
+    const BotRightRail = await importRail();
+    const task: Session = makeSession({ id: '9', session_id: 20, bot_id: 1, project_id: 3, kind: 'agent', title: '消息通道任务', name: '消息通道任务', status: 'running', source: 'bot', last_activity_at: '2026-12-20T00:00:00Z' });
+    renderRail(<BotRightRail bot={bot} currentTask={task} mode="management" />);
+
+    expect(screen.getByText('当前任务')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '消息' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '任务依赖' })).toBeInTheDocument();
+  });
+
   it('opens the task dependency panel for the current task', async () => {
     railData.taskPlan = {
       bot_id: 1,

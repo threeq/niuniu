@@ -187,9 +187,6 @@
     "resetFailed": "重置上下文失败",
     "project": "关联项目",
     "noProject": "未关联项目",
-    "currentProject": "当前项目上下文",
-    "currentProjectUpdated": "已更新当前项目上下文",
-    "currentProjectUpdateFailed": "更新当前项目上下文失败",
     "editBot": "编辑 Bot",
     "openOverview": "Bot 概览",
     "markDone": "标记完成",
@@ -206,7 +203,8 @@
     "taskDeleteFailed": "删除任务失败",
     "startTask": "开始执行",
     "startSuccess": "任务已启动",
-    "startFailed": "启动任务失败"
+    "startFailed": "启动任务失败",
+    "taskStatus": "任务状态"
   },
   "task": {
     "notFound": "任务不存在",
@@ -263,7 +261,14 @@
     "evaluation": "评估",
     "security": "安全审计",
     "groupBot": "Bot",
-    "groups": "讨论组"
+    "management": "Bot 管理",
+    "groups": "讨论组",
+    "managementGroups": {
+      "overview": "概览",
+      "currentTask": "当前任务",
+      "integration": "自动化与集成",
+      "runtime": "运行与审计"
+    }
   },
   "overview": {
     "title": "Bot 概览",
@@ -1471,5 +1476,33 @@
     "expand": "展开",
     "collapse": "收起",
     "openTask": "打开任务 #{{id}}"
+  },
+  "taskPanel": {
+    "tabs": {
+      "list": "任务列表",
+      "dag": "DAG 视图"
+    },
+    "loading": "正在加载任务…",
+    "empty": "暂无任务",
+    "emptyHint": "Bot 创建的任务会显示在这里。",
+    "openTask": "打开任务 #{{id}}",
+    "updatedAt": "更新于 {{time}}",
+    "dependsOn": "依赖",
+    "waitingOn": "等待 {{ids}}",
+    "blocked": "阻塞"
+  },
+  "dagView": {
+    "loading": "正在加载任务 DAG…",
+    "empty": "暂无任务依赖图",
+    "emptyHint": "当任务之间存在依赖关系时，这里会展示层次化的 DAG。",
+    "hint": "由 Bot 自动规划与调度依赖，这里只读展示；点击节点可进入对应会话。",
+    "legend": {
+      "done": "已完成",
+      "running": "运行中",
+      "blocked": "等待依赖",
+      "failed": "失败",
+      "pending": "待处理"
+    },
+    "openSession": "打开会话 #{{id}}"
   }
 }

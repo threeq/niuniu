@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { I18nextProvider } from 'react-i18next';
@@ -7,6 +8,7 @@ import i18n from '@/i18n';
 import { makeSession } from '@/test/session-fixture';
 import type { Session } from '@/types/api';
 import type { Bot } from '@/types/bot';
+import { useWorkspacePanelStore } from '@/stores/workspace-panel-store';
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -40,8 +42,19 @@ vi.mock('@/components/schedules/schedule-overview-panel', () => ({
   ScheduleOverviewPanel: () => null,
 }));
 vi.mock('./workspace-toolbar', () => ({
-  WorkspaceToolbar: ({ session }: { session: Session }) => (
-    <div data-testid="session-toolbar">{session.title}</div>
+  WorkspaceToolbar: ({
+    session,
+    botContext,
+  }: {
+    session: Session;
+    botContext?: { bot: Bot; isMain?: boolean; task?: Session };
+  }) => (
+    <div data-testid="session-toolbar">
+      {session.title}
+      {botContext
+        ? `|${botContext.bot.id}:${botContext.isMain ? 'main' : 'task'}:${botContext.task?.id ?? ''}`
+        : ''}
+    </div>
   ),
 }));
 vi.mock('./session-sidebar', () => ({ SessionSidebar: () => <div data-testid="session-sidebar" /> }));
@@ -53,7 +66,7 @@ vi.mock('./panels/chat-panel', () => ({
     <div data-testid="chat-panel">{workspace.title}</div>
   ),
 }));
-vi.mock('./panels/terminal-panel', () => ({ TerminalPanel: () => null }));
+vi.mock('./panels/terminal-panel', () => ({ TerminalPanel: () => <div data-testid="terminal-panel" /> }));
 vi.mock('./panels/file-tree-panel', () => ({ FileTreePanel: () => null }));
 vi.mock('./panels/changes-panel', () => ({ ChangesPanel: () => null }));
 vi.mock('./panels/session-goal-panel', () => ({ SessionGoalPanel: () => null }));
@@ -66,16 +79,15 @@ vi.mock('./panels/archived-placeholder', () => ({ ArchivedPlaceholder: () => nul
 vi.mock('./panels/workspace-projection-banner', () => ({ WorkspaceProjectionBanner: () => null }));
 vi.mock('./panels/studio-draft-banner', () => ({ StudioDraftBanner: () => null }));
 vi.mock('./local-runner/local-runner-bar', () => ({ LocalRunnerBar: () => null }));
-vi.mock('./workspace-quick-actions', () => ({ WorkspaceQuickActions: () => null }));
 vi.mock('./panels/workspace-search-dialog', () => ({ WorkspaceSearchDialog: () => null }));
-vi.mock('@/components/bots/bot-context-bar', () => ({
-  BotContextBar: ({ bot, isMain, task }: { bot: Bot; isMain?: boolean; task?: Session }) => (
-    <div data-testid="bot-context-bar">{`${bot.id}:${isMain ? 'main' : 'task'}:${task?.id ?? ''}`}</div>
+vi.mock('@/components/bots/bot-right-rail', () => ({
+  BotRightRail: ({ bot, currentTask, mode }: { bot: Bot; currentTask?: Session; mode?: string }) => (
+    <div data-testid="bot-right-rail">{`${mode ?? 'rail'}:${bot.id}:${currentTask?.id ?? ''}`}</div>
   ),
 }));
-vi.mock('@/components/bots/bot-right-rail', () => ({
-  BotRightRail: ({ bot, currentTask }: { bot: Bot; currentTask?: Session }) => (
-    <div data-testid="bot-right-rail">{`${bot.id}:${currentTask?.id ?? ''}`}</div>
+vi.mock('@/components/bots/bot-tasks-panel', () => ({
+  BotTasksPanel: ({ botId }: { botId: number | string }) => (
+    <div data-testid="bot-tasks-panel">{String(botId)}</div>
   ),
 }));
 vi.mock('@/pages/bots/terminal-task-page', () => ({
@@ -116,6 +128,7 @@ describe('SessionPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.useBot.mockReturnValue({ data: undefined });
+    useWorkspacePanelStore.setState({ openPanels: ['chat'] });
   });
 
   it('renders the unified agent session view with toolbar and chat', async () => {
@@ -130,6 +143,23 @@ describe('SessionPage', () => {
     expect(screen.queryByTestId('bot-context-bar')).not.toBeInTheDocument();
   });
 
+  it('keeps only the terminal entry in the right rail for non-bot sessions', async () => {
+    mocks.getSession.mockResolvedValue(
+      makeSession({ id: '11', session_id: 11, kind: 'agent', title: 'Build feature', project_id: 3 }),
+    );
+    const user = userEvent.setup();
+    renderPage('11');
+
+    await screen.findByTestId('session-toolbar');
+    const terminalButton = screen.getByRole('button', { name: '终端' });
+    expect(terminalButton).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '任务' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Bot 管理' })).not.toBeInTheDocument();
+
+    await user.click(terminalButton);
+    expect(useWorkspacePanelStore.getState().openPanels).toContain('terminal');
+  });
+
   it('renders the terminal view for kind=terminal sessions', async () => {
     mocks.getSession.mockResolvedValue(
       makeSession({ id: '12', session_id: 12, kind: 'terminal', bot_id: 1, title: 'Disk check' }),
@@ -141,28 +171,37 @@ describe('SessionPage', () => {
     expect(screen.queryByTestId('chat-panel')).not.toBeInTheDocument();
   });
 
-  it('resolves Bot context for a Bot task session opened via /sessions/:id', async () => {
+  it('merges Bot context into the single-line toolbar and opens tasks / management panels', async () => {
     mocks.getSession.mockResolvedValue(
       makeSession({ id: '9', session_id: 9, kind: 'agent', bot_id: 1, project_id: 3, title: 'Bot task' }),
     );
     mocks.useBot.mockReturnValue({ data: bot });
+    const user = userEvent.setup();
     renderPage('9');
 
     await waitFor(() =>
-      expect(screen.getByTestId('bot-context-bar')).toHaveTextContent('1:task:9'),
+      expect(screen.getByTestId('session-toolbar')).toHaveTextContent('Bot task|1:task:9'),
     );
-    expect(screen.getByTestId('bot-right-rail')).toHaveTextContent('1:9');
+    expect(screen.queryByTestId('bot-context-bar')).not.toBeInTheDocument();
     expect(screen.getByTestId('chat-panel')).toHaveTextContent('Bot task');
+
+    expect(screen.getByRole('button', { name: '终端' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '任务' }));
+    expect(screen.getByTestId('bot-side-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('bot-tasks-panel')).toHaveTextContent('1');
+
+    await user.click(screen.getByRole('button', { name: 'Bot 管理' }));
+    expect(screen.getByTestId('bot-right-rail')).toHaveTextContent('management:1:9');
   });
 
-  it('marks the main session as the Bot main conversation', async () => {
+  it('marks the main session as the Bot main conversation in the toolbar', async () => {
     mocks.getSession.mockResolvedValue(
       makeSession({ id: '100', session_id: 100, kind: 'main', bot_id: 1, title: 'Main chat' }),
     );
     renderPage('100', { bot, isMain: true });
 
     await waitFor(() =>
-      expect(screen.getByTestId('bot-context-bar')).toHaveTextContent('1:main:'),
+      expect(screen.getByTestId('session-toolbar')).toHaveTextContent('Main chat|1:main:'),
     );
   });
 

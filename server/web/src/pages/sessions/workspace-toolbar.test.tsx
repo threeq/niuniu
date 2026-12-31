@@ -1,17 +1,38 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '@/i18n';
-import { WorkspaceToolbar } from './workspace-toolbar';
+import { WorkspaceToolbar, type WorkspaceToolbarBotContext } from './workspace-toolbar';
+import { useWorkspacePanelStore } from '@/stores/workspace-panel-store';
+import { useConfigStore } from '@/stores/config-store';
+import { makeSession } from '@/test/session-fixture';
+import type { Session } from '@/types/api';
 
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ children, ...rest }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
-    <a {...rest}>{children}</a>
-  ),
+  Link: ({
+    children,
+    to,
+    params,
+    ...rest
+  }: {
+    children: React.ReactNode;
+    to?: string;
+    params?: Record<string, string | number>;
+  } & React.AnchorHTMLAttributes<HTMLAnchorElement>) => {
+    const href =
+      to && params
+        ? Object.entries(params).reduce((acc, [k, v]) => acc.replace(`$${k}`, String(v)), to)
+        : to ?? '#';
+    return (
+      <a href={href} {...rest}>
+        {children}
+      </a>
+    );
+  },
   useNavigate: () => vi.fn(),
 }));
-import type { Session } from '@/types/api';
 
 const diffState = vi.hoisted(() => ({ totalFiles: 0 }));
 
@@ -32,8 +53,38 @@ vi.mock('@/lib/hooks/use-memory', () => ({
   useExtractStatus: () => ({ isSuccess: false }),
 }));
 
+const botSpies = vi.hoisted(() => ({
+  updateTaskAsync: vi.fn(),
+  startTaskAsync: vi.fn(),
+  stopTaskAsync: vi.fn(),
+  deleteTaskAsync: vi.fn(),
+}));
+
+vi.mock('@/lib/hooks/use-bots', () => ({
+  useBotProjects: () => ({
+    data: [{ bot_id: 1, project_id: 3, is_default: true, role: 'member', created_at: '', project_name: '项目 A' }],
+  }),
+  useUpdateBotTask: () => ({ mutateAsync: botSpies.updateTaskAsync, isPending: false }),
+  useStartBotTask: () => ({ mutateAsync: botSpies.startTaskAsync, isPending: false }),
+  useStopBotTask: () => ({ mutateAsync: botSpies.stopTaskAsync, isPending: false }),
+  useDeleteBotTask: () => ({ mutateAsync: botSpies.deleteTaskAsync, isPending: false }),
+}));
+
+vi.mock('@/lib/hooks/use-projects', () => ({
+  useProjectsWithStats: () => ({ projects: [{ id: 3, name: '项目 A' }], isLoading: false }),
+}));
+
 vi.mock('./panels/workspace-data-drawer', () => ({
   WorkspaceDataButton: () => null,
+}));
+
+vi.mock('@/components/dialogs/workspace-share-dialog', () => ({
+  WorkspaceShareDialog: () => null,
+}));
+
+vi.mock('@/components/bots/bot-form-dialog', () => ({
+  BotFormDialog: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="bot-form-dialog" /> : null,
 }));
 
 const WORKSPACE = {
@@ -47,19 +98,37 @@ const WORKSPACE = {
   worktrees: [],
 } as unknown as Session;
 
-function renderToolbar() {
+const bot: WorkspaceToolbarBotContext['bot'] = {
+  id: 1,
+  owner_type: 'user',
+  owner_id: 1,
+  name: '运营助手',
+  description: '',
+  avatar: '',
+  default_project_id: 3,
+  main_session_id: 100,
+  status: 'active',
+  settings: {},
+  created_at: '',
+  updated_at: '',
+};
+
+function renderToolbar(botContext?: WorkspaceToolbarBotContext, session: Session = WORKSPACE) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
       <I18nextProvider i18n={i18n}>
-        <WorkspaceToolbar session={WORKSPACE} onOpenSearch={() => {}} />
+        <WorkspaceToolbar session={session} onOpenSearch={() => {}} botContext={botContext} />
       </I18nextProvider>
     </QueryClientProvider>,
   );
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
   diffState.totalFiles = 0;
+  useWorkspacePanelStore.setState({ openPanels: ['chat'] });
+  useConfigStore.setState({ personalMode: true });
 });
 
 describe('WorkspaceToolbar changes indicator', () => {
@@ -77,12 +146,82 @@ describe('WorkspaceToolbar changes indicator', () => {
 
     expect(screen.queryByTestId('changes-indicator')).not.toBeInTheDocument();
   });
+});
 
-  it('offers the unified schedules panel toggle', () => {
+describe('WorkspaceToolbar layout', () => {
+  it('keeps files, changes and search visible and tucks other panels into the more menu', async () => {
+    const user = userEvent.setup();
     renderToolbar();
 
-    const button = screen.getByRole('button', { name: '定时任务' });
-    expect(button).toBeInTheDocument();
-    fireEvent.click(button);
+    expect(screen.getByRole('button', { name: '文件' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '变更' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '搜索' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: '目标' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '更多' }));
+
+    for (const label of ['目标', '产物', '视频', 'Pin 消息', '知识库', '定时任务', '提取记忆']) {
+      expect(await screen.findByRole('menuitem', { name: label })).toBeInTheDocument();
+    }
+    expect(screen.getByText('内容与产物')).toBeInTheDocument();
+    expect(screen.getByText('自动化')).toBeInTheDocument();
+    expect(screen.getByText('其他')).toBeInTheDocument();
+  });
+
+  it('toggles the unified schedules panel from the more menu', async () => {
+    const user = userEvent.setup();
+    renderToolbar();
+
+    await user.click(screen.getByRole('button', { name: '更多' }));
+    await user.click(await screen.findByRole('menuitem', { name: '定时任务' }));
+
+    expect(useWorkspacePanelStore.getState().openPanels).toContain('schedules');
+  });
+
+  it('offers share in the more menu outside personal mode', async () => {
+    useConfigStore.setState({ personalMode: false });
+    const user = userEvent.setup();
+    renderToolbar();
+
+    await user.click(screen.getByRole('button', { name: '更多' }));
+    expect(await screen.findByRole('menuitem', { name: '分享' })).toBeInTheDocument();
+  });
+
+  it('merges Bot identity into the title bar and keeps edit Bot in the more menu', async () => {
+    const user = userEvent.setup();
+    renderToolbar({ bot, isMain: true });
+
+    expect(screen.getByRole('link', { name: /运营助手/ })).toHaveAttribute('href', '/bots/1');
+    expect(screen.getByText('主对话')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /编辑 Bot/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '更多' }));
+    await user.click(await screen.findByRole('menuitem', { name: '编辑 Bot' }));
+    expect(await screen.findByTestId('bot-form-dialog')).toBeInTheDocument();
+  });
+
+  it('keeps task lifecycle entries and task actions reachable for a Bot task', async () => {
+    const user = userEvent.setup();
+    const task = makeSession({
+      id: '9',
+      session_id: 9,
+      bot_id: 1,
+      project_id: 3,
+      kind: 'agent',
+      title: '修复登录页构建失败',
+      status: 'running',
+    });
+    renderToolbar({ bot, task }, task);
+
+    expect(screen.getByText('修复登录页构建失败')).toBeInTheDocument();
+    expect(screen.getByText('运行中')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '更多' }));
+    expect(await screen.findByRole('menuitem', { name: '任务状态' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '关联项目' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '删除任务' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '停止' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '归档' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '删除' })).toBeInTheDocument();
   });
 });

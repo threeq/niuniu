@@ -15,6 +15,9 @@ import { api } from '@/lib/api';
 
 interface ClaudeSettingsDialogProps {
   workspaceId: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }
 
 // Auto-compaction keys (read by server/internal/agentproxy/auto_compact.go).
@@ -47,9 +50,11 @@ const CLAUDE_ENV_FIELDS = [
   { key: 'MAX_THINKING_TOKENS', i18nKey: 'thinkingTokens' },
 ] as const;
 
-export function ClaudeSettingsDialog({ workspaceId }: ClaudeSettingsDialogProps) {
+export function ClaudeSettingsDialog({ workspaceId, open: controlledOpen, onOpenChange: controlledOnOpenChange, hideTrigger = false }: ClaudeSettingsDialogProps) {
   const { t } = useTranslation('sessions');
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = controlledOnOpenChange ?? setInternalOpen;
   const [fields, setFields] = useState<Record<string, string>>({});
   const [autoCompact, setAutoCompact] = useState(true);
   const [compactPercent, setCompactPercent] = useState(AUTO_COMPACT_PERCENT_DEFAULT);
@@ -148,15 +153,18 @@ export function ClaudeSettingsDialog({ workspaceId }: ClaudeSettingsDialogProps)
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <button
-          className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
-          title={t('panels.claudeSettings.triggerTitle')}
-        >
-          <Bot className="h-3.5 w-3.5" />
-          <span>{t('panels.claudeSettings.trigger')}</span>
-        </button>
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <button
+            className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+            title={t('panels.claudeSettings.triggerTitle')}
+          >
+            <Bot className="h-3.5 w-3.5" />
+            <span>{t('panels.claudeSettings.trigger')}</span>
+          </button>
+        </DialogTrigger>
+
+      )}
       <DialogContent className="max-w-md max-h-[80vh]">
         <DialogHeader>
           <DialogTitle>{t('panels.claudeSettings.title')}</DialogTitle>

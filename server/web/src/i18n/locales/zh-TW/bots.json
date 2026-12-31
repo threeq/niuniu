@@ -187,9 +187,6 @@
     "resetFailed": "重置上下文失敗",
     "project": "關聯專案",
     "noProject": "未關聯專案",
-    "currentProject": "當前專案上下文",
-    "currentProjectUpdated": "已更新當前專案上下文",
-    "currentProjectUpdateFailed": "更新當前專案上下文失敗",
     "editBot": "編輯 Bot",
     "openOverview": "Bot 概覽",
     "markDone": "標記完成",
@@ -206,7 +203,8 @@
     "taskDeleteFailed": "刪除任務失敗",
     "startTask": "開始執行",
     "startSuccess": "任務已啟動",
-    "startFailed": "啟動任務失敗"
+    "startFailed": "啟動任務失敗",
+    "taskStatus": "任務狀態"
   },
   "task": {
     "notFound": "任務不存在",
@@ -263,7 +261,14 @@
     "evaluation": "評估",
     "security": "安全審計",
     "groupBot": "Bot",
-    "groups": "討論組"
+    "management": "Bot 管理",
+    "groups": "討論組",
+    "managementGroups": {
+      "overview": "概覽",
+      "currentTask": "當前任務",
+      "integration": "自動化與整合",
+      "runtime": "執行與稽核"
+    }
   },
   "overview": {
     "title": "Bot 概覽",
@@ -1471,5 +1476,33 @@
     "expand": "展開",
     "collapse": "收起",
     "openTask": "開啟任務 #{{id}}"
+  },
+  "taskPanel": {
+    "tabs": {
+      "list": "任務列表",
+      "dag": "DAG 檢視"
+    },
+    "loading": "正在載入任務…",
+    "empty": "暫無任務",
+    "emptyHint": "Bot 建立的任務會顯示在這裡。",
+    "openTask": "開啟任務 #{{id}}",
+    "updatedAt": "更新於 {{time}}",
+    "dependsOn": "依賴",
+    "waitingOn": "等待 {{ids}}",
+    "blocked": "阻塞"
+  },
+  "dagView": {
+    "loading": "正在載入任務 DAG…",
+    "empty": "暫無任務依賴圖",
+    "emptyHint": "當任務之間存在依賴關係時，這裡會展示層級化的 DAG。",
+    "hint": "由 Bot 自動規劃與排程依賴，這裡唯讀展示；點擊節點可進入對應會話。",
+    "legend": {
+      "done": "已完成",
+      "running": "執行中",
+      "blocked": "等待依賴",
+      "failed": "失敗",
+      "pending": "待處理"
+    },
+    "openSession": "開啟會話 #{{id}}"
   }
 }

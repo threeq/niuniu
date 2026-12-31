@@ -1,8 +1,16 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, Send, X, Loader2, Paperclip, ListPlus, Activity, Zap } from 'lucide-react';
+import { Bot, Send, X, Loader2, Paperclip, ListPlus, Activity, Zap, Settings2, ChevronDown, MessageSquare, LayoutGrid, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import type { Session, ChatAttachment } from '@/types/api';
 import { api } from '@/lib/api';
 import { WorkspaceSettingsDialog } from './workspace-settings-dialog';
@@ -151,6 +159,19 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   const [commandFilter, setCommandFilter] = useState('');
   const commandPopupRef = useRef<SlashCommandPopupHandle>(null);
   const [quickActionsDialogOpen, setQuickActionsDialogOpen] = useState(false);
+  const [settingsDialog, setSettingsDialog] = useState<
+    'workspace' | 'scenes' | 'cli' | 'allowlist' | null
+  >(null);
+  const cliSettingsTitle =
+    cliType === 'claude'
+      ? t('panels.claudeSettings.title')
+      : cliType === 'codex'
+        ? t('panels.codexSettings.title')
+        : cliType === 'qwen'
+          ? t('panels.qwenSettings.title')
+          : cliType === 'dsh'
+            ? t('panels.dshSettings.title')
+            : null;
 
   const store = useAttachmentStore();
   // Attachments are staged per workspace: switching conversations must not
@@ -659,14 +680,45 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             }}
             onManage={() => setQuickActionsDialogOpen(true)}
           />
-          <WorkspaceSettingsDialog workspace={workspace} />
-          <WorkspaceScenesDialog workspaceId={Number(workspace.id)} />
-          {cliType === 'claude' && <ClaudeSettingsDialog workspaceId={workspace.id} />}
-          {cliType === 'codex' && <CodexSettingsDialog workspace={workspace} />}
-          {cliType === 'qwen' && <QwenSettingsDialog />}
-          {cliType === 'dsh' && <DshSettingsDialog workspaceId={workspace.id} />}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent transition-colors"
+                title={t('panels.chatInput.settingsMenu')}
+                aria-label={t('panels.chatInput.settingsMenu')}
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+                {t('panels.chatInput.settingsMenu')}
+                <ChevronDown className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-44">
+              <DropdownMenuLabel className="text-[11px] font-medium text-muted-foreground">
+                {t('panels.chatInput.settingsGroup')}
+              </DropdownMenuLabel>
+              <DropdownMenuItem className="gap-2 text-xs" onSelect={() => setSettingsDialog('workspace')}>
+                <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('panels.workspaceSettings.triggerTitle')}
+              </DropdownMenuItem>
+              <DropdownMenuItem className="gap-2 text-xs" onSelect={() => setSettingsDialog('scenes')}>
+                <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('panels.workspaceScenes.trigger')}
+              </DropdownMenuItem>
+              {cliSettingsTitle && (
+                <DropdownMenuItem className="gap-2 text-xs" onSelect={() => setSettingsDialog('cli')}>
+                  <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+                  {cliSettingsTitle}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="gap-2 text-xs" onSelect={() => setSettingsDialog('allowlist')}>
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('permission.allowlist.title')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <PermissionSelector workspaceId={workspace.id} />
-          <PermissionSettingsDialog workspaceId={workspace.id} />
           {messagesScrollRef && (
             <PermissionIndicator
               workspaceId={Number(workspace.id)}
@@ -762,6 +814,56 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           />
         </div>
       )}
+      {/* Settings dialogs (opened from the 设置 dropdown) */}
+      <WorkspaceSettingsDialog
+        workspace={workspace}
+        open={settingsDialog === 'workspace'}
+        onOpenChange={(open) => setSettingsDialog(open ? 'workspace' : null)}
+        hideTrigger
+      />
+      <WorkspaceScenesDialog
+        workspaceId={Number(workspace.id)}
+        open={settingsDialog === 'scenes'}
+        onOpenChange={(open) => setSettingsDialog(open ? 'scenes' : null)}
+        hideTrigger
+      />
+      {cliType === 'claude' && (
+        <ClaudeSettingsDialog
+          workspaceId={workspace.id}
+          open={settingsDialog === 'cli'}
+          onOpenChange={(open) => setSettingsDialog(open ? 'cli' : null)}
+          hideTrigger
+        />
+      )}
+      {cliType === 'codex' && (
+        <CodexSettingsDialog
+          workspace={workspace}
+          open={settingsDialog === 'cli'}
+          onOpenChange={(open) => setSettingsDialog(open ? 'cli' : null)}
+          hideTrigger
+        />
+      )}
+      {cliType === 'qwen' && (
+        <QwenSettingsDialog
+          open={settingsDialog === 'cli'}
+          onOpenChange={(open) => setSettingsDialog(open ? 'cli' : null)}
+          hideTrigger
+        />
+      )}
+      {cliType === 'dsh' && (
+        <DshSettingsDialog
+          workspaceId={workspace.id}
+          open={settingsDialog === 'cli'}
+          onOpenChange={(open) => setSettingsDialog(open ? 'cli' : null)}
+          hideTrigger
+        />
+      )}
+      <PermissionSettingsDialog
+        workspaceId={workspace.id}
+        open={settingsDialog === 'allowlist'}
+        onOpenChange={(open) => setSettingsDialog(open ? 'allowlist' : null)}
+        hideTrigger
+      />
       {/* Quick actions management dialog */}
       <QuickActionsDialog workspaceId={Number(workspace.id)} open={quickActionsDialogOpen} onOpenChange={setQuickActionsDialogOpen} />
     </div>
