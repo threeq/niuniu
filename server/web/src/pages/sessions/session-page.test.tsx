@@ -9,6 +9,7 @@ import { makeSession } from '@/test/session-fixture';
 import type { Session } from '@/types/api';
 import type { Bot } from '@/types/bot';
 import { useWorkspacePanelStore } from '@/stores/workspace-panel-store';
+import { useAppStore } from '@/stores/app';
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -127,6 +128,11 @@ describe('SessionPage', () => {
     vi.clearAllMocks();
     mocks.useBot.mockReturnValue({ data: undefined });
     useWorkspacePanelStore.setState({ openPanels: ['chat'] });
+    useAppStore.setState({
+      lastOpenedWorkspace: null,
+      lastOpenedSessionKind: null,
+      lastOpenedBotId: null,
+    });
   });
 
   it('renders the unified agent session view with toolbar and chat', async () => {
@@ -201,6 +207,45 @@ describe('SessionPage', () => {
     await waitFor(() =>
       expect(screen.getByTestId('session-toolbar')).toHaveTextContent('Main chat|1:main:'),
     );
+  });
+
+  it('records an ordinary session as the last opened target', async () => {
+    useAppStore.setState({
+      lastOpenedSessionKind: 'main',
+      lastOpenedBotId: '9',
+      lastOpenedWorkspace: '100',
+    });
+    mocks.getSession.mockResolvedValue(
+      makeSession({ id: '11', session_id: 11, kind: 'agent', title: 'Build feature', project_id: 3 }),
+    );
+    renderPage('11');
+
+    await screen.findByTestId('session-toolbar');
+    await waitFor(() => expect(useAppStore.getState().lastOpenedWorkspace).toBe('11'));
+    expect(useAppStore.getState().lastOpenedSessionKind).toBe('session');
+    expect(useAppStore.getState().lastOpenedBotId).toBeNull();
+  });
+
+  it('records a Bot main conversation with the bot id', async () => {
+    mocks.getSession.mockResolvedValue(
+      makeSession({ id: '100', session_id: 100, kind: 'main', bot_id: 1, title: 'Main chat' }),
+    );
+    renderPage('100', { bot, isMain: true });
+
+    await waitFor(() => expect(useAppStore.getState().lastOpenedSessionKind).toBe('main'));
+    expect(useAppStore.getState().lastOpenedBotId).toBe('1');
+    expect(useAppStore.getState().lastOpenedWorkspace).toBe('100');
+  });
+
+  it('records a Bot main conversation from the session bot_id without bot context', async () => {
+    mocks.getSession.mockResolvedValue(
+      makeSession({ id: '100', session_id: 100, kind: 'main', bot_id: 1, title: 'Main chat' }),
+    );
+    renderPage('100');
+
+    await waitFor(() => expect(useAppStore.getState().lastOpenedSessionKind).toBe('main'));
+    expect(useAppStore.getState().lastOpenedBotId).toBe('1');
+    expect(useAppStore.getState().lastOpenedWorkspace).toBe('100');
   });
 
   it('shows not-found when the session cannot be loaded', async () => {

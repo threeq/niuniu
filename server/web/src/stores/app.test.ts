@@ -144,6 +144,64 @@ describe('App Store Persistence', () => {
     });
   });
 
+  describe('Last Opened Session Target', () => {
+    it('records an ordinary session and clears the bot id', () => {
+      useAppStore.getState().setLastOpenedMainSession('7', '100');
+      useAppStore.getState().setLastOpenedSession('11');
+
+      const state = useAppStore.getState();
+      expect(state.lastOpenedWorkspace).toBe('11');
+      expect(state.lastOpenedSessionKind).toBe('session');
+      expect(state.lastOpenedBotId).toBeNull();
+
+      const parsed = JSON.parse(localStorage.getItem('niuniu-app-storage')!);
+      expect(parsed.state.lastOpenedSessionKind).toBe('session');
+      expect(parsed.state.lastOpenedBotId).toBeNull();
+    });
+
+    it('records a main session with the bot id', () => {
+      useAppStore.getState().setLastOpenedSession('11');
+      useAppStore.getState().setLastOpenedMainSession('7', '100');
+
+      const state = useAppStore.getState();
+      expect(state.lastOpenedWorkspace).toBe('100');
+      expect(state.lastOpenedSessionKind).toBe('main');
+      expect(state.lastOpenedBotId).toBe('7');
+
+      const parsed = JSON.parse(localStorage.getItem('niuniu-app-storage')!);
+      expect(parsed.state.lastOpenedSessionKind).toBe('main');
+      expect(parsed.state.lastOpenedBotId).toBe('7');
+    });
+
+    it('migrates legacy persisted state to a normal session target', async () => {
+      localStorage.setItem(
+        'niuniu-app-storage',
+        JSON.stringify({ state: { lastOpenedWorkspace: '42' }, version: 0 }),
+      );
+
+      await useAppStore.persist.rehydrate();
+
+      const state = useAppStore.getState();
+      expect(state.lastOpenedWorkspace).toBe('42');
+      expect(state.lastOpenedSessionKind).toBe('session');
+      expect(state.lastOpenedBotId).toBeNull();
+    });
+
+    it('migrates legacy persisted state without a workspace to null target', async () => {
+      localStorage.setItem(
+        'niuniu-app-storage',
+        JSON.stringify({ state: { lastOpenedWorkspace: null }, version: 0 }),
+      );
+
+      await useAppStore.persist.rehydrate();
+
+      const state = useAppStore.getState();
+      expect(state.lastOpenedWorkspace).toBeNull();
+      expect(state.lastOpenedSessionKind).toBeNull();
+      expect(state.lastOpenedBotId).toBeNull();
+    });
+  });
+
   describe('Type Safety', () => {
     it('should maintain correct TypeScript types', () => {
       const state = useAppStore.getState();

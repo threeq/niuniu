@@ -18,9 +18,13 @@ interface AppState {
   lastOpenedProject: string | null;
   lastOpenedWorkspace: string | null;
   lastOpenedRepository: string | null;
+  lastOpenedSessionKind: 'main' | 'session' | null;
+  lastOpenedBotId: string | null;
   setLastOpenedProject: (id: string) => void;
   setLastOpenedWorkspace: (id: string) => void;
   setLastOpenedRepository: (id: string) => void;
+  setLastOpenedSession: (id: string) => void;
+  setLastOpenedMainSession: (botId: string | null, sessionId?: string) => void;
 }
 
 export const useAppStore = create<AppState>()(
@@ -54,12 +58,38 @@ export const useAppStore = create<AppState>()(
   lastOpenedProject: null,
   lastOpenedWorkspace: null,
   lastOpenedRepository: null,
+  lastOpenedSessionKind: null,
+  lastOpenedBotId: null,
   setLastOpenedProject: (id) => set({ lastOpenedProject: id }),
   setLastOpenedWorkspace: (id) => set({ lastOpenedWorkspace: id }),
   setLastOpenedRepository: (id) => set({ lastOpenedRepository: id }),
+  setLastOpenedSession: (id) =>
+    set({
+      lastOpenedWorkspace: id,
+      lastOpenedSessionKind: 'session',
+      lastOpenedBotId: null,
+    }),
+  setLastOpenedMainSession: (botId, sessionId) =>
+    set({
+      lastOpenedWorkspace: sessionId ?? null,
+      lastOpenedSessionKind: 'main',
+      lastOpenedBotId: botId,
+    }),
 }),
     {
       name: 'niuniu-app-storage',
+      version: 1,
+      migrate: (persisted, _version) => {
+        const state = (persisted ?? {}) as Partial<AppState>;
+        if (state.lastOpenedSessionKind === undefined) {
+          return {
+            ...state,
+            lastOpenedSessionKind: state.lastOpenedWorkspace ? 'session' : null,
+            lastOpenedBotId: state.lastOpenedBotId ?? null,
+          } as AppState;
+        }
+        return state as AppState;
+      },
     }
   )
 );
