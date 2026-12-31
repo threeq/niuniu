@@ -113,7 +113,11 @@
       "engine": "引擎",
       "session": "会话",
       "storagePath": "存储位置",
-      "bot": "Bot"
+      "bot": "Bot",
+      "systemScope": "系统（全部 Bot）",
+      "ownedBot": "所属 Bot",
+      "ownedProject": "所属项目",
+      "ownedWorkspace": "所属会话"
     },
     "never": "暂无",
     "actions": {
@@ -135,7 +139,8 @@
       "toggleFailed": "切换启用状态失败",
       "triggerFailed": "触发失败",
       "deleteFailed": "删除失败"
-    }
+    },
+    "systemScopeHint": "全局系统任务，不绑定单个 Bot 或项目"
   },
   "global": {
     "title": "自动化中心",

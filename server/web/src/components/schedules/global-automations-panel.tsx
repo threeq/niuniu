@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from '@tanstack/react-router';
 import {
   Bot as BotIcon,
   CalendarClock,
@@ -13,7 +14,6 @@ import {
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import { Badge } from '@/components/ui/badge';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -140,14 +140,15 @@ function GlobalAutomationCard({ auto }: { auto: GlobalBotAutomation }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <h3 className="truncate text-sm font-medium text-foreground">{auto.name}</h3>
-            <Badge
-              variant="secondary"
-              className="gap-1 bg-brand-soft text-brand"
+            <Link
+              to="/bots/$id"
+              params={{ id: String(auto.bot_id) }}
+              className="inline-flex max-w-full items-center gap-1 rounded-md bg-brand-soft px-2 py-0.5 text-[11px] font-medium text-brand hover:underline"
               data-testid={`global-automation-bot-${auto.id}`}
             >
-              <BotIcon className="h-3 w-3" aria-hidden="true" />
-              {auto.bot_name || `#${auto.bot_id}`}
-            </Badge>
+              <BotIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{auto.bot_name || `#${auto.bot_id}`}</span>
+            </Link>
             <span
               className={cn(
                 'rounded px-1.5 py-0.5 text-[11px] font-medium',

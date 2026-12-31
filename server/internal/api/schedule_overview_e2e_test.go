@@ -193,6 +193,9 @@ func TestScheduleOverviewE2E_AggregatesSourcesAndRefreshes(t *testing.T) {
 	assert.Equal(t, taskWsID, *wsItem.WorkspaceID)
 	require.NotNil(t, wsItem.ProjectID)
 	assert.Equal(t, p1.ID, *wsItem.ProjectID)
+	require.NotNil(t, wsItem.BotID)
+	assert.Equal(t, bot.ID, *wsItem.BotID)
+	assert.Equal(t, "定时任务助手", wsItem.BotName)
 
 	// Managed task details.
 	managedItem := managedGroup.Items[0]
@@ -203,6 +206,9 @@ func TestScheduleOverviewE2E_AggregatesSourcesAndRefreshes(t *testing.T) {
 	assert.True(t, managedItem.Capabilities.CanToggle)
 	require.NotNil(t, managedItem.WorkspaceID)
 	assert.Equal(t, managed.SessionID, *managedItem.WorkspaceID)
+	require.NotNil(t, managedItem.BotID)
+	assert.Equal(t, bot.ID, *managedItem.BotID)
+	assert.Equal(t, "定时任务助手", managedItem.BotName)
 
 	// Agent-native details.
 	nightly := findOverviewItem(botOv, service.ScheduleSourceAgentNative, "夜间检查")
@@ -219,6 +225,9 @@ func TestScheduleOverviewE2E_AggregatesSourcesAndRefreshes(t *testing.T) {
 	assert.False(t, nightly.Capabilities.CanToggle)
 	assert.Equal(t, "engine", nightly.Capabilities.ManageableBy)
 	assert.Equal(t, "engine_managed", nightly.Capabilities.ReadOnlyReason)
+	require.NotNil(t, nightly.BotID)
+	assert.Equal(t, bot.ID, *nightly.BotID)
+	assert.Equal(t, "定时任务助手", nightly.BotName)
 	pausedNative := findOverviewItem(botOv, service.ScheduleSourceAgentNative, "暂停任务")
 	require.NotNil(t, pausedNative)
 	assert.False(t, pausedNative.Enabled)
@@ -234,6 +243,18 @@ func TestScheduleOverviewE2E_AggregatesSourcesAndRefreshes(t *testing.T) {
 	assert.Equal(t, "project", memItem.Capabilities.ManageableBy)
 	require.NotNil(t, memItem.ProjectID)
 	assert.Equal(t, p1.ID, *memItem.ProjectID)
+	assert.Equal(t, "project", memItem.Scope)
+	assert.Nil(t, memItem.BotID)
+
+	// System-level item: no Bot/project/session attribution, scope=system.
+	upkeep := findOverviewItem(botOv, service.ScheduleSourceProjectSystem, "Bot memory upkeep")
+	require.NotNil(t, upkeep)
+	assert.Equal(t, "bot_memory_upkeep", upkeep.Kind)
+	assert.Equal(t, "system", upkeep.Scope)
+	assert.Nil(t, upkeep.BotID)
+	assert.Nil(t, upkeep.ProjectID)
+	assert.Nil(t, upkeep.WorkspaceID)
+	assert.Empty(t, upkeep.BotName)
 
 	// Stats consistent: 2 automations + 1 workspace schedule + 1 managed task +
 	// 2 native (1 paused) + Memory maintenance + Bot memory upkeep = 8.
@@ -420,4 +441,116 @@ func TestScheduleOverviewE2E_InvalidCronProjectScheduleIsFlagged(t *testing.T) {
 	assert.Equal(t, service.ScheduleStatusFailed, mem.Status)
 	assert.Equal(t, "invalid cron expression", mem.LastError)
 	assert.Equal(t, 1, ov.Stats.Failed)
+}
+
+func TestScheduleOverviewE2E_GlobalAggregationAttributionAndIsolation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	srv, db := testutil.SetupTestServer(t)
+	t.Cleanup(srv.Shutdown)
+	q := store.New(db)
+	ctx := context.Background()
+	h := srv.Engine()
+
+	p0, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "global-attr-p0", OwnerType: "user", OwnerID: 0})
+	require.NoError(t, err)
+	p2, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "global-attr-p2", OwnerType: "user", OwnerID: 2})
+	require.NoError(t, err)
+
+	// Owner 0 bot + project + automation + workspace schedule.
+	w := botReq(t, h, http.MethodPost, "/api/bots",
+		`{"name":"归属性机器人","default_project_id":`+itoa(p0.ID)+`,"project_ids":[`+itoa(p0.ID)+`]}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var bot0 api.BotResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot0))
+	require.NotNil(t, bot0.MainSessionID)
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot0.ID)+"/automations",
+		`{"name":"归属自动化","schedule_spec":{"type":"daily","time":"09:00"},"action_spec":{"type":"send_main_message","message":"hi"}}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	w = botReq(t, h, http.MethodPost, "/api/bots/"+itoa(bot0.ID)+"/sessions",
+		`{"task_type":"agent","title":"归属任务工作区","project_id":`+itoa(p0.ID)+`}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var botTask api.BotTaskResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &botTask))
+	require.NotNil(t, botTask.WorkspaceID)
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(*botTask.WorkspaceID)+"/schedules",
+		`{"name":"归属工作区日程","schedule_type":"cron","cron_expr":"0 9 * * *","default_message":"hi"}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	require.NoError(t, q.UpdateProjectMemorySweepCron(ctx, store.UpdateProjectMemorySweepCronParams{
+		MemorySweepCron: "33 3 * * *",
+		ID:              p0.ID,
+	}))
+
+	// Owner 2 bot + workspace schedule.
+	w = botReq(t, h, http.MethodPost, "/api/bots?owner=user:2", `{"name":"二号机器人"}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var bot2 api.BotResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &bot2))
+	require.NotNil(t, bot2.MainSessionID)
+	w = botReq(t, h, http.MethodPost, "/api/sessions/"+itoa(*bot2.MainSessionID)+"/schedules?owner=user:2",
+		`{"name":"二号工作区日程","schedule_type":"cron","cron_expr":"0 10 * * *","default_message":"hi"}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	_ = p2
+
+	// Owner 0 global overview: attribution present and no owner-2 leakage.
+	w = botReq(t, h, http.MethodGet, "/api/schedules/overview", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var ov0 service.ScheduleOverview
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &ov0))
+
+	autoItem := findOverviewItem(ov0, service.ScheduleSourceBotAutomation, "归属自动化")
+	require.NotNil(t, autoItem)
+	require.NotNil(t, autoItem.BotID)
+	assert.Equal(t, bot0.ID, *autoItem.BotID)
+	assert.Equal(t, "归属性机器人", autoItem.BotName)
+
+	wsItem := findOverviewItem(ov0, service.ScheduleSourceWorkspace, "归属工作区日程")
+	require.NotNil(t, wsItem)
+	require.NotNil(t, wsItem.BotID)
+	assert.Equal(t, bot0.ID, *wsItem.BotID)
+	assert.Equal(t, "归属性机器人", wsItem.BotName)
+	require.NotNil(t, wsItem.ProjectID)
+	assert.Equal(t, p0.ID, *wsItem.ProjectID)
+	assert.Equal(t, "global-attr-p0", wsItem.ProjectName)
+
+	memItem := findOverviewItem(ov0, service.ScheduleSourceProjectSystem, "Memory maintenance")
+	require.NotNil(t, memItem)
+	assert.Equal(t, "project", memItem.Scope)
+	require.NotNil(t, memItem.ProjectID)
+	assert.Equal(t, p0.ID, *memItem.ProjectID)
+	assert.Equal(t, "global-attr-p0", memItem.ProjectName)
+	assert.Nil(t, memItem.BotID)
+
+	upkeep := findOverviewItem(ov0, service.ScheduleSourceProjectSystem, "Bot memory upkeep")
+	require.NotNil(t, upkeep)
+	assert.Equal(t, "system", upkeep.Scope)
+	assert.Nil(t, upkeep.BotID)
+	assert.Nil(t, upkeep.ProjectID)
+
+	// No duplicates: each key appears once.
+	seenKeys := map[string]bool{}
+	for _, item := range ov0.Items {
+		assert.False(t, seenKeys[item.Key], "duplicate key %s", item.Key)
+		seenKeys[item.Key] = true
+	}
+
+	// No owner-2 items leak into owner-0 overview.
+	assert.Nil(t, findOverviewItem(ov0, service.ScheduleSourceWorkspace, "二号工作区日程"))
+	for _, item := range ov0.Items {
+		if item.BotID != nil {
+			assert.Equal(t, bot0.ID, *item.BotID, "item %s leaked bot %d", item.Key, *item.BotID)
+		}
+	}
+
+	// Owner 2 overview attributes its schedule to its own bot only.
+	w = botReq(t, h, http.MethodGet, "/api/schedules/overview?owner=user:2", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var ov2 service.ScheduleOverview
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &ov2))
+	ws2 := findOverviewItem(ov2, service.ScheduleSourceWorkspace, "二号工作区日程")
+	require.NotNil(t, ws2)
+	require.NotNil(t, ws2.BotID)
+	assert.Equal(t, bot2.ID, *ws2.BotID)
+	assert.Equal(t, "二号机器人", ws2.BotName)
+	assert.Nil(t, findOverviewItem(ov2, service.ScheduleSourceWorkspace, "归属工作区日程"))
+	assert.Nil(t, findOverviewItem(ov2, service.ScheduleSourceBotAutomation, "归属自动化"))
 }
