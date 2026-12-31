@@ -1111,7 +1111,7 @@ function BotSidebarItem({
                 params={{ id: String(bot.id) }}
                 aria-current={isMainActive ? 'page' : undefined}
                 className={cn(
-                  'flex min-w-0 shrink-0 items-center gap-1 rounded-md px-1 py-1 text-xs font-medium transition-colors',
+                  'flex min-h-6 min-w-0 flex-1 items-center gap-1 rounded-md px-1 py-1 text-xs font-medium transition-colors',
                   isMainActive
                     ? 'bg-brand-soft text-brand'
                     : 'text-foreground hover:bg-accent',
@@ -1121,8 +1121,8 @@ function BotSidebarItem({
                 <span className="truncate">{t('sidebar.mainConversation')}</span>
               </Link>
 
-              <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
-                <div className="ml-auto flex shrink-0 items-center gap-0.5">
+              <div className="flex shrink-0 items-center overflow-x-auto">
+                <div className="flex shrink-0 items-center gap-0.5">
                   <div
                     className="flex min-w-0 items-center gap-0.5"
                     role="group"
