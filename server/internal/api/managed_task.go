@@ -28,10 +28,10 @@ type ManagedTaskHandler struct {
 	Project   *service.ProjectService
 	Authz     *service.Authz
 	Q         *store.Queries
-	// Blueprint attaches the office-doc scene as the backing project's default,
-	// so managed-task workspaces auto-mount the office skills + persona + the
-	// deliverable-manifest guidance.
-	Blueprint *service.ProjectBlueprintService
+	// ProjectScenes attaches the office-doc and file-batch scenes as the backing
+	// project's defaults, so managed-task workspaces auto-mount the office skills
+	// + persona + the deliverable-manifest guidance.
+	ProjectScenes *service.ProjectSceneService
 	// dispatch is the project-parameterized routing core. createPlan delegates
 	// issue+workspace provisioning here so managed tasks and the IM inbound
 	// pipeline share one code path (RouteInProject / CreatePlanInProject).
@@ -60,15 +60,15 @@ func NewManagedTaskHandler(
 	project *service.ProjectService,
 	authz *service.Authz,
 	q *store.Queries,
-	blueprint *service.ProjectBlueprintService,
+	projectScenes *service.ProjectSceneService,
 ) *ManagedTaskHandler {
 	return &ManagedTaskHandler{
-		Workspace: workspace,
-		Project:   project,
-		Authz:     authz,
-		Q:         q,
-		Blueprint: blueprint,
-		dispatch:  service.NewDispatchService(workspace, q),
+		Workspace:     workspace,
+		Project:       project,
+		Authz:         authz,
+		Q:             q,
+		ProjectScenes: projectScenes,
+		dispatch:      service.NewDispatchService(workspace, q),
 	}
 }
 
@@ -166,9 +166,9 @@ func (h *ManagedTaskHandler) ensureProject(ctx context.Context, userID int64, ow
 	if err != nil {
 		return 0, err
 	}
-	if h.Blueprint != nil {
-		if aerr := h.Blueprint.AttachScenesToProject(ctx, projectID, owner,
-			[]service.BlueprintScene{{Slug: officeDocSceneSlug}, {Slug: fileBatchSceneSlug}}); aerr != nil {
+	if h.ProjectScenes != nil {
+		if aerr := h.ProjectScenes.AttachScenesBySlug(ctx, projectID, owner,
+			[]string{officeDocSceneSlug, fileBatchSceneSlug}); aerr != nil {
 			slog.Warn("assistant: attach default scenes failed", "project", projectID, "err", aerr)
 		}
 	}

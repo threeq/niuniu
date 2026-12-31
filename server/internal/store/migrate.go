@@ -211,11 +211,6 @@ func Migrate(db *sql.DB) {
 		}
 	}
 
-	addColumnIfNotExists(db, "project_blueprints", "source",
-		"TEXT NOT NULL DEFAULT 'user' CHECK (source IN ('user','builtin'))")
-	addColumnIfNotExists(db, "project_blueprints", "slug", "TEXT NOT NULL DEFAULT ''")
-	addColumnIfNotExists(db, "project_blueprints", "is_default", "INTEGER NOT NULL DEFAULT 0")
-
 	migrateIMBotOnboardingTokens(db)
 	migrateIMBotSharedBot(db)
 	migrateIMBotChannelsDropProjectID(db)

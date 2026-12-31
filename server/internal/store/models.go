@@ -636,13 +636,6 @@ type DataSourceBinding struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-type DefaultProjectBlueprint struct {
-	OwnerType   string    `json:"owner_type"`
-	OwnerID     int64     `json:"owner_id"`
-	BlueprintID int64     `json:"blueprint_id"`
-	UpdatedAt   time.Time `json:"updated_at"`
-}
-
 type EnvAccount struct {
 	ID          int64     `json:"id"`
 	Name        string    `json:"name"`
@@ -1254,20 +1247,6 @@ type Project struct {
 	FloorTimeoutSec     int64          `json:"floor_timeout_sec"`
 	CreatedAt           time.Time      `json:"created_at"`
 	UpdatedAt           time.Time      `json:"updated_at"`
-}
-
-type ProjectBlueprint struct {
-	ID          int64     `json:"id"`
-	OwnerType   string    `json:"owner_type"`
-	OwnerID     int64     `json:"owner_id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	Content     string    `json:"content"`
-	Source      string    `json:"source"`
-	Slug        string    `json:"slug"`
-	IsDefault   int64     `json:"is_default"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 type ProjectDefaultScene struct {

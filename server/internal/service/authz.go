@@ -99,8 +99,7 @@ func (a *Authz) loadOwner(ctx context.Context, table ownerTable, resourceID int6
 
 // CanAccessOwner verifies userID may access resources owned by owner
 // (personal: owner.ID==userID; org: caller is a member). It is the read-access
-// equivalent of EnsureOwnerWritable for resources whose owner is already known
-// (e.g. a project blueprint loaded by its service).
+// equivalent of EnsureOwnerWritable for resources whose owner is already known.
 func (a *Authz) CanAccessOwner(ctx context.Context, userID int64, owner OwnerRef) error {
 	return a.checkAccess(ctx, userID, owner)
 }

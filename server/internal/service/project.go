@@ -118,6 +118,9 @@ type CreateProjectParams struct {
 	// DefaultCliType is the project's default agent CLI. Empty → 'claude' (the
 	// SQL layer defaults it). Validated against ValidCliTypes.
 	DefaultCliType string
+	// SceneIDs are attached as project_default_scenes in the same transaction
+	// as project creation. Empty leaves the project without default scenes.
+	SceneIDs []int64
 }
 
 // Create persists a new project. Audit + notify are fired only on success.
@@ -132,14 +135,21 @@ func (s *ProjectService) Create(ctx context.Context, params CreateProjectParams)
 	if _, ok := ValidCliTypes[params.DefaultCliType]; !ok {
 		return store.Project{}, fmt.Errorf("%w: got %q", ErrInvalidCliType, params.DefaultCliType)
 	}
-	project, err := s.q.CreateProject(ctx, store.CreateProjectParams{
+	createParams := store.CreateProjectParams{
 		Name:           params.Name,
 		Description:    toNullString(params.Description),
 		OwnerType:      params.OwnerType,
 		OwnerID:        params.OwnerID,
 		Color:          color,
 		DefaultCliType: params.DefaultCliType,
-	})
+	}
+	var project store.Project
+	var err error
+	if len(params.SceneIDs) == 0 {
+		project, err = s.q.CreateProject(ctx, createParams)
+	} else {
+		project, err = s.createWithScenes(ctx, createParams, params.SceneIDs)
+	}
 	if err != nil {
 		if isUniqueViolation(err) {
 			return store.Project{}, fmt.Errorf("%w: %q", ErrProjectNameExists, params.Name)
@@ -150,6 +160,27 @@ func (s *ProjectService) Create(ctx context.Context, params CreateProjectParams)
 		resourceAuditPayload(params.Name))
 	if s.notifyHub != nil {
 		s.notifyHub.Broadcast(notify.Notification{Topic: notify.TopicProject, Action: "updated", ID: project.ID})
+	}
+	return project, nil
+}
+
+// createWithScenes creates the project and attaches its default scenes in one
+// transaction so a failure never leaves a half-created project behind.
+func (s *ProjectService) createWithScenes(ctx context.Context, params store.CreateProjectParams, sceneIDs []int64) (store.Project, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return store.Project{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	project, err := tx.Queries().CreateProject(ctx, params)
+	if err != nil {
+		return store.Project{}, err
+	}
+	if err := attachSceneIDsTx(ctx, tx, project.ID, sceneIDs, false); err != nil {
+		return store.Project{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return store.Project{}, err
 	}
 	return project, nil
 }

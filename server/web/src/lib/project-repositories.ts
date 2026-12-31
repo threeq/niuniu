@@ -32,7 +32,7 @@ export interface CreateProjectWithRepositoriesInput {
     name: string;
     description?: string;
     owner?: OwnerRef;
-    blueprint_id?: number;
+    scene_ids?: number[];
     default_cli_type?: string;
   };
   selection: RepositorySelection;
@@ -81,7 +81,7 @@ export async function createProjectWithRepositories(
   const body: Record<string, unknown> = { name: projectInput.name.trim() };
   if (projectInput.description !== undefined) body.description = projectInput.description;
   if (projectInput.owner && projectInput.owner.id > 0) body.owner = projectInput.owner;
-  if (projectInput.blueprint_id) body.blueprint_id = projectInput.blueprint_id;
+  if (projectInput.scene_ids && projectInput.scene_ids.length > 0) body.scene_ids = projectInput.scene_ids;
   if (projectInput.default_cli_type) body.default_cli_type = projectInput.default_cli_type;
 
   const project = await apiFetch<Project>('/projects', {

@@ -70,7 +70,7 @@ type Server struct {
 	botPolicySvc            *service.BotPolicyService
 	botSafetySvc            *service.BotSafetyService
 	botObservabilitySvc     *service.BotObservabilityService
-	projectBlueprintSvc     *service.ProjectBlueprintService
+	projectSceneSvc         *service.ProjectSceneService
 	repositorySvc           *service.RepositoryService
 	memoryMaintBoard        service.MaintBoard
 	checkpointSvc           *service.CheckpointService
@@ -238,7 +238,6 @@ type Server struct {
 	pluginInstallHandler     *api.PluginInstallHandler
 	skillsHandler            *api.SkillsHandler
 	projectSceneHandler      *api.ProjectSceneHandler
-	projectBlueprintHandler  *api.ProjectBlueprintHandler
 	authHandler              *api.AuthHandler
 	mfaHandler               *api.MFAHandler
 	attachmentHandler        *api.AttachmentHandler
@@ -636,22 +635,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	}
 	s.sceneHandler = api.NewSceneHandler(s.sceneSvc, authz)
 	s.projectSceneHandler = api.NewProjectSceneHandler(s.queries, authz)
-	s.projectBlueprintSvc = service.NewProjectBlueprintService(db, s.queries)
-	if err := s.projectBlueprintSvc.SeedBuiltins(context.Background()); err != nil {
-		slog.Warn("seed builtin project blueprints failed", "error", err)
-	}
-	// SeedBuiltins is all-or-nothing; backfill builtins added after the initial
-	// set into already-seeded DBs (once, respecting later user deletion).
-	if err := s.projectBlueprintSvc.BackfillOpenSpecSuperpowers(context.Background()); err != nil {
-		slog.Warn("backfill openspec-superpowers blueprint failed", "error", err)
-	}
-	if err := s.projectBlueprintSvc.BackfillMarketingBlueprints(context.Background()); err != nil {
-		slog.Warn("backfill marketing blueprints failed", "error", err)
-	}
-	if err := s.projectBlueprintSvc.BackfillOpsLoopBlueprints(context.Background()); err != nil {
-		slog.Warn("backfill ops-loop blueprints failed", "error", err)
-	}
-	s.projectBlueprintHandler = api.NewProjectBlueprintHandler(s.projectBlueprintSvc, authz)
+	s.projectSceneSvc = service.NewProjectSceneService(db)
 
 	// Per-user git authorship (Phase 0):
 	// docs/superpowers/specs/2026-05-19-per-user-git-identity-design.md
@@ -804,7 +788,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	})
 
 	// Initialize handlers
-	s.projectHandler = api.NewProjectHandler(s.projectSvc, s.projectBlueprintSvc, authz)
+	s.projectHandler = api.NewProjectHandler(s.projectSvc, s.projectSceneSvc, authz)
 	s.projectHandler.DB = db
 	s.botHandler = api.NewBotHandler(s.botSvc, authz)
 	s.botHandler.DB = db
@@ -833,7 +817,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// Managed-task handler (定时任务): backs the create_managed_task MCP tool —
 	// provisions a recurring no-repo session + cron schedule over the session
 	// services.
-	s.managedTaskHandler = api.NewManagedTaskHandler(s.sessionSvc, s.projectSvc, authz, s.queries, s.projectBlueprintSvc)
+	s.managedTaskHandler = api.NewManagedTaskHandler(s.sessionSvc, s.projectSvc, authz, s.queries, s.projectSceneSvc)
 
 	s.sessionHandler = api.NewSessionHandler(s.sessionSvc)
 	s.sessionHandler.Bots = s.botSvc

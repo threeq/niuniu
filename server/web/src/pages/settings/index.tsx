@@ -3,7 +3,6 @@ import { useSearch, Link, useNavigate } from '@tanstack/react-router'
 import {
   BadgeCheck,
   Bot,
-  Boxes,
   Building2,
   ClipboardCheck,
   Cpu,
@@ -47,7 +46,6 @@ import { UsersSettings } from './users-settings'
 import { IntegrationsPage } from './integrations'
 import { WorkspaceCleanupSettings } from './workspace-cleanup-settings'
 import { ShareSettings } from './share-settings'
-import { ProjectBlueprintsSettings } from './project-blueprints-settings'
 import { ImBotSettings } from './imbot-settings'
 import { BotsSettings } from './bots-settings'
 import { SecurityTab } from './security/security-tab'
@@ -56,7 +54,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { useConfigStore } from '@/stores/config-store'
 import { useLicenseStore } from '@/stores/license-store'
 
-type SettingsTab = 'general' | 'users' | 'security' | 'providers' | 'models' | 'capability' | 'git-identity' | 'mobile-access' | 'system-deps' | 'skills' | 'integrations' | 'license' | 'share' | 'blueprints' | 'imbot' | 'bots' | 'harness' | 'workspace-cleanup' | 'about' | 'claude' | 'scenes' | 'agents'
+type SettingsTab = 'general' | 'users' | 'security' | 'providers' | 'models' | 'capability' | 'git-identity' | 'mobile-access' | 'system-deps' | 'skills' | 'integrations' | 'license' | 'share' | 'imbot' | 'bots' | 'harness' | 'workspace-cleanup' | 'about' | 'claude' | 'scenes' | 'agents'
 
 interface TabVisibilityCtx {
   authEnabled: boolean
@@ -83,7 +81,6 @@ const tabs: { id: SettingsTab; labelKey: string; icon?: LucideIcon; visible?: (c
   { id: 'license', labelKey: 'tabs.license', icon: BadgeCheck, visible: ({ authEnabled, isAdmin }) => authEnabled && isAdmin },
   // 分享（团队版专属）：个人版（非 authEnabled）不显示。
   { id: 'share', labelKey: 'tabs.share', icon: Share2, visible: ({ authEnabled, isAdmin }) => authEnabled && isAdmin },
-  { id: 'blueprints', labelKey: 'tabs.blueprints', icon: Boxes },
   { id: 'imbot', labelKey: 'tabs.imbot', icon: Bot },
   { id: 'bots', labelKey: 'tabs.bots', icon: Bot },
   { id: 'harness', labelKey: 'tabs.harness', icon: ClipboardCheck },
@@ -96,7 +93,7 @@ const tabs: { id: SettingsTab; labelKey: string; icon?: LucideIcon; visible?: (c
 const navGroups: { id: string; labelKey: string; tabIds: SettingsTab[] }[] = [
   { id: 'personal', labelKey: 'groups.personal', tabIds: ['general', 'security'] },
   { id: 'team', labelKey: 'groups.team', tabIds: ['users'] },
-  { id: 'agents', labelKey: 'groups.agents', tabIds: ['claude', 'skills', 'integrations', 'share', 'blueprints', 'imbot', 'bots', 'harness', 'scenes', 'agents'] },
+  { id: 'agents', labelKey: 'groups.agents', tabIds: ['claude', 'skills', 'integrations', 'share', 'imbot', 'bots', 'harness', 'scenes', 'agents'] },
   { id: 'system', labelKey: 'groups.system', tabIds: ['system-deps', 'providers', 'models', 'capability', 'git-identity', 'workspace-cleanup', 'license', 'about'] },
 ]
 
@@ -373,7 +370,6 @@ export function SettingsPage({ children, orgsActive = false }: SettingsPageProps
                 {activeTab === 'integrations' && <IntegrationsPage />}
                 {activeTab === 'license' && authEnabled && isAdmin && <LicenseSettings />}
                 {activeTab === 'share' && <ShareSettings />}
-                {activeTab === 'blueprints' && <ProjectBlueprintsSettings />}
                 {activeTab === 'imbot' && <ImBotSettings />}
                 {activeTab === 'bots' && <BotsSettings />}
                 {activeTab === 'harness' && <HarnessSettings />}

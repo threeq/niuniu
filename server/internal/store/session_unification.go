@@ -37,14 +37,13 @@ type sessionUnificationReport struct {
 
 	Dropped map[string]droppedCategory `json:"dropped"`
 
-	MultiWorkspaceIssues            int `json:"multi_workspace_issues"`
-	OrphanTasks                     int `json:"orphan_tasks"`
-	OrphanWorkspacesDropped         int `json:"orphan_workspaces_dropped"`
-	BackfilledBotProjects           int `json:"backfilled_bot_projects"`
-	StatusConflicts                 int `json:"status_conflicts"`
-	BrokenDependenciesDropped       int `json:"broken_dependencies_dropped"`
-	DeletingWorkspacesDropped       int `json:"deleting_workspaces_dropped"`
-	ProjectBlueprintsColumnsStripped int `json:"project_blueprints_columns_stripped"`
+	MultiWorkspaceIssues      int `json:"multi_workspace_issues"`
+	OrphanTasks               int `json:"orphan_tasks"`
+	OrphanWorkspacesDropped   int `json:"orphan_workspaces_dropped"`
+	BackfilledBotProjects     int `json:"backfilled_bot_projects"`
+	StatusConflicts           int `json:"status_conflicts"`
+	BrokenDependenciesDropped int `json:"broken_dependencies_dropped"`
+	DeletingWorkspacesDropped int `json:"deleting_workspaces_dropped"`
 
 	Notes []string `json:"notes,omitempty"`
 }
@@ -327,7 +326,7 @@ type legacyWorkspace struct {
 }
 
 type legacyBotInfo struct {
-	ID              int64
+	ID            int64
 	MainSessionID sql.NullInt64
 }
 
@@ -725,13 +724,6 @@ func runSessionUnificationTx(ctx context.Context, tx migTx, driver string, repor
 		return err
 	}
 
-	// Project blueprint content cleanup (D class, keep table).
-	stripped, err := stripProjectBlueprintColumns(ctx, tx)
-	if err != nil {
-		return err
-	}
-	report.ProjectBlueprintsColumnsStripped = stripped
-
 	// Step 6: sequences.
 	if err := resetSessionSequences(ctx, tx, driver); err != nil {
 		return err
@@ -954,34 +946,34 @@ func buildTaskSessionRow(t legacyBotTask, sessionID int64, w *legacyWorkspace, o
 	}
 
 	row := newSessionRow{
-		ID:             sessionID,
-		OwnerType:      t.OwnerType,
-		OwnerID:        t.OwnerID,
-		Kind:           kind,
-		ProjectID:      projectID,
-		BotID:          sql.NullInt64{Int64: t.BotID, Valid: true},
-		Title:          strings.TrimSpace(t.Title),
-		GoalCondition:  goal,
-		ContractJSON:   contract,
-		Status:         status,
-		Source:         t.Source,
-		SourceRef:      t.SourceRef,
-		AutoStart:      t.AutoStart,
-		WorkspaceOwned: t.WorkspaceOwned,
-		IsTemporary:    0,
-		IsStudio:       0,
-		CliType:        "claude",
-		CodexSandboxMode:     "danger-full-access",
-		CodexApprovalPolicy:  "never",
-		McpServers:     "[]",
-		StrictMcpConfig: 0,
-		Language:       "",
-		Metadata:       "{}",
-		LastActivityAt: t.LastActivityAt,
-		ArchivedAt:     t.ArchivedAt,
-		CreatedAt:      t.CreatedAt,
-		UpdatedAt:      t.UpdatedAt,
-		CreatedBy:      t.CreatedBy,
+		ID:                  sessionID,
+		OwnerType:           t.OwnerType,
+		OwnerID:             t.OwnerID,
+		Kind:                kind,
+		ProjectID:           projectID,
+		BotID:               sql.NullInt64{Int64: t.BotID, Valid: true},
+		Title:               strings.TrimSpace(t.Title),
+		GoalCondition:       goal,
+		ContractJSON:        contract,
+		Status:              status,
+		Source:              t.Source,
+		SourceRef:           t.SourceRef,
+		AutoStart:           t.AutoStart,
+		WorkspaceOwned:      t.WorkspaceOwned,
+		IsTemporary:         0,
+		IsStudio:            0,
+		CliType:             "claude",
+		CodexSandboxMode:    "danger-full-access",
+		CodexApprovalPolicy: "never",
+		McpServers:          "[]",
+		StrictMcpConfig:     0,
+		Language:            "",
+		Metadata:            "{}",
+		LastActivityAt:      t.LastActivityAt,
+		ArchivedAt:          t.ArchivedAt,
+		CreatedAt:           t.CreatedAt,
+		UpdatedAt:           t.UpdatedAt,
+		CreatedBy:           t.CreatedBy,
 	}
 	if row.Source == "" {
 		row.Source = "user"
@@ -1520,8 +1512,8 @@ func copyBotTaskDependencies(ctx context.Context, tx migTx, driver string, repor
 
 	type dep struct {
 		ID, BotID, OwnerID, SessionID, DependsOn int64
-		OwnerType, OnFailure, CreatedBy        string
-		CreatedAt                              time.Time
+		OwnerType, OnFailure, CreatedBy          string
+		CreatedAt                                time.Time
 	}
 	drows, err := tx.QueryContext(ctx, `SELECT id, bot_id, owner_type, owner_id, task_id, depends_on_task_id,
 		on_failure, created_by, created_at FROM bot_task_dependencies ORDER BY id`)
@@ -1586,12 +1578,12 @@ func copyBotTaskDependencies(ctx context.Context, tx migTx, driver string, repor
 }
 
 type retainedSpec struct {
-	Name    string
-	Map     map[string]string // new col -> old col
-	Exprs   map[string]string // new col -> SQL expr referencing o
-	Filter  string
-	FK      string // ON DELETE action when old FK to workspaces is replaced ("" = no FK)
-	NullFK  bool   // nullable session FK: dangling values -> NULL instead of row filter
+	Name   string
+	Map    map[string]string // new col -> old col
+	Exprs  map[string]string // new col -> SQL expr referencing o
+	Filter string
+	FK     string // ON DELETE action when old FK to workspaces is replaced ("" = no FK)
+	NullFK bool   // nullable session FK: dangling values -> NULL instead of row filter
 }
 
 func migrateRetainedSessionTables(ctx context.Context, tx migTx, driver string, report *sessionUnificationReport) error {
@@ -1906,54 +1898,6 @@ func dropLegacySessionTables(ctx context.Context, tx migTx, driver string) error
 		}
 	}
 	return nil
-}
-
-func stripProjectBlueprintColumns(ctx context.Context, tx migTx) (int, error) {
-	ok, err := migTableExists(ctx, tx, migDriverFromTx(tx), "project_blueprints")
-	if err != nil || !ok {
-		return 0, err
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, content FROM project_blueprints`)
-	if err != nil {
-		return 0, err
-	}
-	type bp struct {
-		id      int64
-		content string
-	}
-	var list []bp
-	for rows.Next() {
-		var b bp
-		if err := rows.Scan(&b.id, &b.content); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		list = append(list, b)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return 0, err
-	}
-	cleaned := 0
-	for _, b := range list {
-		var obj map[string]any
-		if err := json.Unmarshal([]byte(b.content), &obj); err != nil {
-			continue
-		}
-		if _, has := obj["columns"]; !has {
-			continue
-		}
-		delete(obj, "columns")
-		out, err := json.Marshal(obj)
-		if err != nil {
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE project_blueprints SET content = ? WHERE id = ?`, string(out), b.id); err != nil {
-			return 0, err
-		}
-		cleaned++
-	}
-	return cleaned, nil
 }
 
 // migDriverFromTx returns the active Driver (the migration only runs one driver

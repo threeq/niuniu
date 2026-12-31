@@ -38,7 +38,6 @@ vi.mock('./users-settings', () => ({ UsersSettings: stub('users') }));
 vi.mock('./integrations', () => ({ IntegrationsPage: stub('integrations') }));
 vi.mock('./workspace-cleanup-settings', () => ({ WorkspaceCleanupSettings: stub('workspace-cleanup') }));
 vi.mock('./share-settings', () => ({ ShareSettings: stub('share') }));
-vi.mock('./project-blueprints-settings', () => ({ ProjectBlueprintsSettings: stub('blueprints') }));
 vi.mock('./imbot-settings', () => ({ ImBotSettings: stub('imbot') }));
 vi.mock('./bots-settings', () => ({ BotsSettings: stub('bots') }));
 vi.mock('./security/security-tab', () => ({ SecurityTab: stub('security') }));
@@ -67,6 +66,18 @@ describe('Settings page Bot discussion groups migration', () => {
 
   it('does not land on a removed tab for the legacy ?tab=bot-groups query', async () => {
     routerMock.search = { tab: 'bot-groups' };
+    await renderSettingsPage();
+    expect(screen.getByTestId('stub-general')).toBeInTheDocument();
+  });
+
+  it('no longer exposes the project templates tab in the settings nav', async () => {
+    await renderSettingsPage();
+    expect(screen.queryByRole('button', { name: /项目模板/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Project templates/i })).not.toBeInTheDocument();
+  });
+
+  it('does not land on a removed tab for the legacy ?tab=blueprints query', async () => {
+    routerMock.search = { tab: 'blueprints' };
     await renderSettingsPage();
     expect(screen.getByTestId('stub-general')).toBeInTheDocument();
   });

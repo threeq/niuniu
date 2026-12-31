@@ -94,6 +94,9 @@ func TestPostgresUpgradeFromV0811(t *testing.T) {
 		if err := MigrateDropLegacyOpsTables(ctx, db); err != nil {
 			return fmt.Errorf("MigrateDropLegacyOpsTables: %w", err)
 		}
+		if err := MigrateDropProjectBlueprints(ctx, db); err != nil {
+			return fmt.Errorf("MigrateDropProjectBlueprints: %w", err)
+		}
 		if err := MigrateCleanupTeamCLAUDEMD(ctx, db, tmp); err != nil {
 			return fmt.Errorf("MigrateCleanupTeamCLAUDEMD: %w", err)
 		}
@@ -120,7 +123,7 @@ func TestPostgresUpgradeFromV0811(t *testing.T) {
 		"bot_memory_versions", "bot_memory_upkeep_leases", "bot_safety_controls",
 		"memory_events",
 	}
-	for _, dropped := range []string{"bot_tasks", "bot_runs", "bot_workspace_provenance", "workspaces", "issues"} {
+	for _, dropped := range []string{"bot_tasks", "bot_runs", "bot_workspace_provenance", "workspaces", "issues", "project_blueprints", "default_project_blueprints"} {
 		if tableExists(t, db, dropped) {
 			t.Errorf("legacy table %s still present after upgrade", dropped)
 		}

@@ -941,11 +941,6 @@ func (s *Server) setupRoutes() {
 		// Unified Session list grouped by Bot (plus a no-Bot group).
 		projects.GET("/:id/sessions", s.sessionHandler.ListByProject)
 
-		// Save this project (its columns + default scenes) as a reusable
-		// blueprint / template. List + delete live at the top-level
-		// /project-blueprints group below.
-		projects.POST("/:id/blueprints", s.projectBlueprintHandler.SaveFromProject)
-
 		// Project repository bindings
 		projects.GET("/:id/repositories", s.projectHandler.ListRepositories)
 		projects.POST("/:id/repositories", s.projectHandler.AddRepository)
@@ -1654,18 +1649,6 @@ func (s *Server) setupRoutes() {
 		projScenes.POST("/default-scenes", s.projectSceneHandler.Attach)
 		projScenes.DELETE("/default-scenes/:sceneID", s.projectSceneHandler.Detach)
 	}
-
-	// Project blueprints / templates (owner-scoped). Save lives under
-	// /projects/:id/blueprints (above); list + delete are top-level so the
-	// new-project picker can list templates across the caller's owners.
-	api.GET("/project-blueprints", s.projectBlueprintHandler.List)
-	api.POST("/project-blueprints", s.projectBlueprintHandler.Create)
-	api.GET("/project-blueprints/default", s.projectBlueprintHandler.GetDefault)
-	api.GET("/project-blueprints/:id", s.projectBlueprintHandler.GetDetail)
-	api.PUT("/project-blueprints/:id", s.projectBlueprintHandler.Update)
-	api.DELETE("/project-blueprints/:id", s.projectBlueprintHandler.Delete)
-	api.PUT("/project-blueprints/:id/default", s.projectBlueprintHandler.SetDefault)
-	api.POST("/project-blueprints/:id/duplicate", s.projectBlueprintHandler.Duplicate)
 
 	teamH := s.teamHandler
 
