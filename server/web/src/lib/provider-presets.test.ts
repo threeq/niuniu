@@ -4,11 +4,13 @@ import {
   PROVIDER_PRESETS,
   accountRef,
   findProviderPreset,
+  getPresetModelCandidates,
   hasUsableProvider,
   maskSecret,
   parseAccountRef,
   providerHasKey,
   providerIsUsable,
+  providerUpdatePayload,
   resolveProviderTemplate,
 } from './provider-presets'
 
@@ -47,7 +49,16 @@ describe('provider-presets', () => {
     for (const preset of PROVIDER_PRESETS) {
       expect(preset.model.trim()).not.toBe('')
       expect(Object.keys(preset.baseUrls).length).toBeGreaterThan(0)
+      // The dropdown candidates are ordered with the default (latest
+      // flagship / Flash) first, and the default is always a valid candidate.
+      expect(preset.models.length).toBeGreaterThan(0)
+      expect(preset.models[0]).toBe(preset.model)
+      expect(getPresetModelCandidates(preset.id)).toEqual(preset.models)
     }
+    expect(getPresetModelCandidates('deepseek')).toEqual(
+      expect.arrayContaining(['deepseek-v4-flash[1m]', 'deepseek-v4-flash', 'deepseek-v4-pro[1m]']),
+    )
+    expect(getPresetModelCandidates('unknown')).toEqual([])
   })
 
   it('parses and formats ${ACCOUNT:<name>} references', () => {
@@ -78,5 +89,39 @@ describe('provider-presets', () => {
     ).toBe(false)
     expect(hasUsableProvider([provider], [{ name: 'DeepSeek', api_key: '' }])).toBe(false)
     expect(hasUsableProvider([provider], [{ name: 'DeepSeek', api_key: 'sk-real' }])).toBe(true)
+  })
+
+  it('builds provider update payloads preserving existing config while overriding the model', () => {
+    const payload = providerUpdatePayload(
+      {
+        id: 1,
+        name: 'DeepSeek',
+        platform: 'deepseek',
+        description: 'd',
+        base_urls: { anthropic: 'https://api.deepseek.com/anthropic' },
+        api_key: '${ACCOUNT:DeepSeek}',
+        model: 'deepseek-v4-flash[1m]',
+        haiku_model: 'h',
+        sonnet_model: 's',
+        opus_model: 'o',
+        subagent_model: 'sa',
+        codex_model: 'c',
+        extra_env: { A: '1' },
+        context_window: 1000000,
+        group_name: '',
+        group_position: 2,
+        enabled: true,
+        cooldown_until: '',
+        created_at: '',
+        updated_at: '',
+      } as any,
+      { model: 'deepseek-v4-pro[1m]' },
+    )
+    expect(payload.model).toBe('deepseek-v4-pro[1m]')
+    expect(payload.api_key).toBe('${ACCOUNT:DeepSeek}')
+    expect(payload.base_urls).toEqual({ anthropic: 'https://api.deepseek.com/anthropic' })
+    expect(payload.context_window).toBe(1000000)
+    expect(payload.group_position).toBe(2)
+    expect(payload.enabled).toBe(true)
   })
 })

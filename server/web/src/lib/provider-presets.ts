@@ -2,7 +2,7 @@
 // server/internal/service/env_platform_presets.go: the Provider edit dialog,
 // the first-use onboarding and the platform-template dropdown all read from
 // this list so Base URL / protocol / default model stay consistent.
-import type { EnvAccount, EnvProvider } from '@/types/api'
+import type { CreateEnvProviderData, EnvAccount, EnvProvider } from '@/types/api'
 
 export type ProviderProtocol = 'anthropic' | 'openai'
 
@@ -14,7 +14,10 @@ export interface ProviderPresetDefinition {
   /** i18n key under the settings namespace. */
   labelKey: string
   baseUrls: Partial<Record<ProviderProtocol, string>>
+  /** Default model: latest flagship, Flash preferred. */
   model: string
+  /** Flagship/Flash candidates offered in the dropdown (first = default). */
+  models: string[]
   haikuModel?: string
   sonnetModel?: string
   opusModel?: string
@@ -36,6 +39,7 @@ export const PROVIDER_PRESETS: ProviderPresetDefinition[] = [
       openai: 'https://api.deepseek.com/v1',
     },
     model: 'deepseek-v4-flash[1m]',
+    models: ['deepseek-v4-flash[1m]', 'deepseek-v4-flash', 'deepseek-v4-pro[1m]', 'deepseek-v4-pro'],
     haikuModel: 'deepseek-v4-flash',
     sonnetModel: 'deepseek-v4-flash[1m]',
     opusModel: 'deepseek-v4-flash[1m]',
@@ -56,6 +60,7 @@ export const PROVIDER_PRESETS: ProviderPresetDefinition[] = [
       openai: 'https://api.minimaxi.com/v1',
     },
     model: 'MiniMax-M2.7',
+    models: ['MiniMax-M2.7', 'MiniMax-M2.7-Flash', 'MiniMax-M2.7-Pro'],
     haikuModel: 'MiniMax-M2.7',
     sonnetModel: 'MiniMax-M2.7',
     opusModel: 'MiniMax-M2.7',
@@ -70,6 +75,7 @@ export const PROVIDER_PRESETS: ProviderPresetDefinition[] = [
       openai: 'https://open.bigmodel.cn/api/paas/v4',
     },
     model: 'glm-5.1',
+    models: ['glm-5.1', 'glm-5-turbo', 'glm-4.5-air'],
     haikuModel: 'glm-4.5-air',
     sonnetModel: 'glm-5-turbo',
     opusModel: 'glm-5.1',
@@ -83,6 +89,7 @@ export const PROVIDER_PRESETS: ProviderPresetDefinition[] = [
       openai: 'https://openrouter.ai/api/v1',
     },
     model: 'openrouter/auto',
+    models: ['openrouter/auto', 'anthropic/claude-sonnet-4.5', 'openai/gpt-5'],
   },
   {
     id: 'qwen',
@@ -93,6 +100,7 @@ export const PROVIDER_PRESETS: ProviderPresetDefinition[] = [
       openai: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     },
     model: 'qwen3.6-plus',
+    models: ['qwen3.6-plus'],
     haikuModel: 'qwen3.6-plus',
     sonnetModel: 'qwen3.6-plus',
     opusModel: 'qwen3.6-plus',
@@ -108,6 +116,7 @@ export const PROVIDER_PRESETS: ProviderPresetDefinition[] = [
       openai: 'https://api.moonshot.cn/v1',
     },
     model: 'kimi-k2.6',
+    models: ['kimi-k2.6'],
     haikuModel: 'kimi-k2.6',
     sonnetModel: 'kimi-k2.6',
     opusModel: 'kimi-k2.6',
@@ -126,6 +135,7 @@ export const PROVIDER_PRESETS: ProviderPresetDefinition[] = [
       openai: 'https://ark.cn-beijing.volces.com/api/v3',
     },
     model: 'deepseek-v4-pro',
+    models: ['deepseek-v4-pro', 'deepseek-v4-flash'],
     haikuModel: 'deepseek-v4-flash',
     sonnetModel: 'deepseek-v4-pro',
     opusModel: 'deepseek-v4-pro',
@@ -197,4 +207,35 @@ export function platformForTemplate(templateId: string, customPlatform: string):
   const preset = findProviderPreset(templateId)
   if (preset) return preset.id
   return customPlatform.trim()
+}
+
+/** Flagship/Flash model candidates for a platform, or [] when unknown. */
+export function getPresetModelCandidates(platform: string | undefined | null): string[] {
+  return findProviderPreset(platform)?.models ?? []
+}
+
+/** Build a full update payload from an existing provider (preserving all fields). */
+export function providerUpdatePayload(
+  provider: EnvProvider,
+  overrides: Partial<CreateEnvProviderData> = {},
+): CreateEnvProviderData {
+  return {
+    name: provider.name,
+    platform: provider.platform,
+    description: provider.description,
+    base_urls: provider.base_urls,
+    api_key: provider.api_key,
+    model: provider.model,
+    haiku_model: provider.haiku_model,
+    sonnet_model: provider.sonnet_model,
+    opus_model: provider.opus_model,
+    subagent_model: provider.subagent_model,
+    codex_model: provider.codex_model,
+    extra_env: provider.extra_env,
+    context_window: provider.context_window ?? 0,
+    group_name: provider.group_name,
+    group_position: provider.group_position,
+    enabled: provider.enabled,
+    ...overrides,
+  }
 }

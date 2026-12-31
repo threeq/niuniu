@@ -1,5 +1,6 @@
+import React from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { I18nextProvider } from 'react-i18next'
 import i18n from '@/i18n'
@@ -21,6 +22,29 @@ vi.mock('@/lib/api', () => ({
     listEnvAccounts: spies.listEnvAccounts,
     onboardEnvProvider: spies.onboardEnvProvider,
   },
+}))
+vi.mock('@/components/ui/select', () => ({
+  Select: ({
+    value,
+    onValueChange,
+    children,
+  }: {
+    value?: string
+    onValueChange?: (value: string) => void
+    children?: React.ReactNode
+  }) => (
+    <select value={value} onChange={(e) => onValueChange?.(e.target.value)}>
+      {children}
+    </select>
+  ),
+  SelectTrigger: () => null,
+  SelectValue: () => null,
+  SelectContent: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  SelectGroup: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  SelectLabel: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  SelectItem: ({ value, children }: { value: string; children?: React.ReactNode }) => (
+    <option value={value}>{children}</option>
+  ),
 }))
 vi.mock('@/lib/model-api', () => ({
   listModels: spies.listModels,
@@ -111,38 +135,42 @@ describe('ProviderOnboardingDialog', () => {
 
   it('shows the guide when no provider has a usable API key', async () => {
     await renderOnboarding()
-    expect(await screen.findByText('配置你的模型平台')).toBeInTheDocument()
+    expect(await screen.findByText('欢迎使用牛牛')).toBeInTheDocument()
   })
 
   it('stays hidden when a usable provider already exists', async () => {
     spies.listEnvAccounts.mockResolvedValue([account({ api_key: 'sk-existing' })])
     await renderOnboarding()
     await waitFor(() => expect(spies.listEnvProviders).toHaveBeenCalled())
-    expect(screen.queryByText('配置你的模型平台')).not.toBeInTheDocument()
+    expect(screen.queryByText('欢迎使用牛牛')).not.toBeInTheDocument()
   })
 
   it('stays hidden in non-personal (team) edition', async () => {
     useConfigStore.setState({ loaded: true, personalMode: false })
     await renderOnboarding()
     expect(spies.listEnvProviders).not.toHaveBeenCalled()
-    expect(screen.queryByText('配置你的模型平台')).not.toBeInTheDocument()
+    expect(screen.queryByText('欢迎使用牛牛')).not.toBeInTheDocument()
   })
 
   it('saves the selected platform, key and model, then navigates to the bot main chat', async () => {
     await renderOnboarding()
-    await screen.findByText('配置你的模型平台')
+    await screen.findByText('欢迎使用牛牛')
 
     fireEvent.click(screen.getByRole('button', { name: 'OpenRouter' }))
-    expect(screen.getByLabelText('默认模型')).toHaveValue('openrouter/auto')
+    const modelSelect = within(screen.getByTestId('platform-model-picker')).getByRole('combobox')
+    expect(modelSelect).toHaveValue('openrouter/auto')
+    expect(within(modelSelect).getByRole('option', { name: /anthropic\/claude-sonnet-4\.5/ })).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-or-secret' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存并开始使用' }))
+    fireEvent.click(screen.getByRole('button', { name: '开始使用牛牛' }))
 
     await waitFor(() =>
-      expect(spies.onboardEnvProvider).toHaveBeenCalledWith({
-        platform: 'openrouter',
-        api_key: 'sk-or-secret',
-        model: 'openrouter/auto',
-      }),
+      expect(spies.onboardEnvProvider).toHaveBeenCalledWith(
+        expect.objectContaining({
+          platform: 'openrouter',
+          api_key: 'sk-or-secret',
+          model: 'openrouter/auto',
+        }),
+      ),
     )
     await waitFor(() =>
       expect(spies.navigate).toHaveBeenCalledWith({ to: '/bots/$id', params: { id: '5' } }),
@@ -150,11 +178,68 @@ describe('ProviderOnboardingDialog', () => {
     expect(window.localStorage.getItem('niuniu.providerOnboarding.dismissed.v1')).toBe('1')
   })
 
+  it('updates the model candidates when switching platforms and allows a manual model name', async () => {
+    await renderOnboarding()
+    await screen.findByText('欢迎使用牛牛')
+
+    const modelSelect = () => within(screen.getByTestId('platform-model-picker')).getByRole('combobox')
+    expect(modelSelect()).toHaveValue('deepseek-v4-flash[1m]')
+    expect(within(modelSelect()).getByRole('option', { name: /deepseek-v4-pro\[1m\]/ })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '智谱' }))
+    expect(modelSelect()).toHaveValue('glm-5.1')
+    expect(within(modelSelect()).getByRole('option', { name: /glm-5-turbo/ })).toBeInTheDocument()
+
+    fireEvent.change(modelSelect(), { target: { value: '__manual__' } })
+    fireEvent.change(screen.getByLabelText('手动输入模型名'), {
+      target: { value: 'glm-5.2-custom' },
+    })
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-zhipu' } })
+    fireEvent.click(screen.getByRole('button', { name: '开始使用牛牛' }))
+
+    await waitFor(() =>
+      expect(spies.onboardEnvProvider).toHaveBeenCalledWith(
+        expect.objectContaining({
+          platform: 'zhipu',
+          api_key: 'sk-zhipu',
+          model: 'glm-5.2-custom',
+        }),
+      ),
+    )
+  })
+
+  it('can reuse an existing account without re-pasting its key', async () => {
+    // The account is not referenced by any provider yet, so the onboarding
+    // still shows; selecting it reuses its stored key.
+    spies.listEnvAccounts.mockResolvedValue([
+      account(),
+      account({ id: 2, name: 'work-key', platform: '', api_key: 'sk-existing' }),
+    ])
+    await renderOnboarding()
+    await screen.findByText('欢迎使用牛牛')
+
+    fireEvent.click(screen.getByRole('button', { name: '使用已有账户' }))
+    fireEvent.click(screen.getByRole('button', { name: /work-key.*••••••/ }))
+    expect(screen.getByText('已选择 work-key')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '开始使用牛牛' }))
+
+    await waitFor(() =>
+      expect(spies.onboardEnvProvider).toHaveBeenCalledWith(
+        expect.objectContaining({
+          platform: 'deepseek',
+          api_key: '',
+          account_name: 'work-key',
+          model: 'deepseek-v4-flash[1m]',
+        }),
+      ),
+    )
+  })
+
   it('can be skipped and remembers the dismissal', async () => {
     await renderOnboarding()
-    await screen.findByText('配置你的模型平台')
+    await screen.findByText('欢迎使用牛牛')
     fireEvent.click(screen.getByRole('button', { name: '稍后配置' }))
-    await waitFor(() => expect(screen.queryByText('配置你的模型平台')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText('欢迎使用牛牛')).not.toBeInTheDocument())
     expect(window.localStorage.getItem('niuniu.providerOnboarding.dismissed.v1')).toBe('1')
     expect(spies.onboardEnvProvider).not.toHaveBeenCalled()
   })
@@ -163,6 +248,6 @@ describe('ProviderOnboardingDialog', () => {
     window.localStorage.setItem('niuniu.providerOnboarding.dismissed.v1', '1')
     await renderOnboarding()
     await waitFor(() => expect(spies.listEnvProviders).not.toHaveBeenCalled())
-    expect(screen.queryByText('配置你的模型平台')).not.toBeInTheDocument()
+    expect(screen.queryByText('欢迎使用牛牛')).not.toBeInTheDocument()
   })
 })

@@ -41,9 +41,6 @@ func (s *EnvProviderService) ApplyOnboarding(ctx context.Context, userID int64, 
 		return EnvOnboardingResult{}, ErrEnvPlatformPresetUnknown
 	}
 	apiKey = strings.TrimSpace(apiKey)
-	if apiKey == "" {
-		return EnvOnboardingResult{}, ErrEnvOnboardingAPIKeyRequired
-	}
 	model = strings.TrimSpace(model)
 	if model == "" {
 		model = preset.Model
@@ -51,12 +48,27 @@ func (s *EnvProviderService) ApplyOnboarding(ctx context.Context, userID int64, 
 	if strings.TrimSpace(name) == "" {
 		name = preset.AccountName
 	}
-	if strings.TrimSpace(accountName) == "" {
+	accountName = strings.TrimSpace(accountName)
+	if accountName == "" {
 		accountName = preset.AccountName
 	}
 	ownerID := userID
 	if ownerID < 0 {
 		ownerID = 0
+	}
+	if apiKey == "" {
+		// Onboarding may reuse an existing account selected by the user
+		// without re-pasting its key.
+		accounts, err := s.listOnboardingAccounts(ctx, ownerID)
+		if err != nil {
+			return EnvOnboardingResult{}, err
+		}
+		if existing := findOnboardingAccount(accounts, ownerID, accountName); existing != nil {
+			apiKey = strings.TrimSpace(existing.ApiKey)
+		}
+	}
+	if apiKey == "" {
+		return EnvOnboardingResult{}, ErrEnvOnboardingAPIKeyRequired
 	}
 
 	account, err := s.upsertPresetAccount(ctx, ownerID, preset, accountName, apiKey)
@@ -111,25 +123,29 @@ func (s *EnvProviderService) listOnboardingProviders(ctx context.Context, userID
 	return s.q.ListEnvProviders(ctx)
 }
 
-func (s *EnvProviderService) upsertPresetAccount(ctx context.Context, ownerID int64, preset EnvPlatformPreset, accountName, apiKey string) (store.EnvAccount, error) {
-	accounts, err := s.listOnboardingAccounts(ctx, ownerID)
-	if err != nil {
-		return store.EnvAccount{}, err
-	}
-	var existing *store.EnvAccount
+func findOnboardingAccount(accounts []store.EnvAccount, ownerID int64, accountName string) *store.EnvAccount {
+	var fallback *store.EnvAccount
 	for i := range accounts {
 		a := accounts[i]
 		if a.Name != accountName {
 			continue
 		}
 		if a.OwnerType == "user" && a.OwnerID == ownerID {
-			existing = &a
-			break
+			return &accounts[i]
 		}
-		if existing == nil {
-			existing = &a
+		if fallback == nil {
+			fallback = &accounts[i]
 		}
 	}
+	return fallback
+}
+
+func (s *EnvProviderService) upsertPresetAccount(ctx context.Context, ownerID int64, preset EnvPlatformPreset, accountName, apiKey string) (store.EnvAccount, error) {
+	accounts, err := s.listOnboardingAccounts(ctx, ownerID)
+	if err != nil {
+		return store.EnvAccount{}, err
+	}
+	existing := findOnboardingAccount(accounts, ownerID, accountName)
 	if existing != nil {
 		platform := existing.Platform
 		if platform == "" {

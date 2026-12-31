@@ -590,7 +590,13 @@
       "providerSelectorAccount": "Account: {{account}}",
       "providerSelectorModel": "Model: {{model}}",
       "providerSelectorNoKey": "No key configured",
-      "providerSelectorCurrent": "Current"
+      "providerSelectorCurrent": "Current",
+      "providerSelectorProviderSection": "Configured platforms",
+      "providerSelectorModelSection": "Current platform models",
+      "providerSelectorManualLabel": "Manual input",
+      "providerSelectorManualPlaceholder": "Type a model name and press Enter",
+      "providerSelectorModelSwitched": "Switched to model {{model}}",
+      "providerSelectorModelFailed": "Failed to switch model"
     },
     "filePicker": {
       "header": "Files · type to filter · Esc/Space to cancel",

@@ -10,6 +10,7 @@ const spies = vi.hoisted(() => ({
   listEnvProviders: vi.fn(),
   listEnvAccounts: vi.fn(),
   setSessionEnvProvider: vi.fn(),
+  updateEnvProvider: vi.fn(),
 }))
 
 vi.mock('@/lib/api', () => ({
@@ -17,6 +18,7 @@ vi.mock('@/lib/api', () => ({
     listEnvProviders: spies.listEnvProviders,
     listEnvAccounts: spies.listEnvAccounts,
     setSessionEnvProvider: spies.setSessionEnvProvider,
+    updateEnvProvider: spies.updateEnvProvider,
   },
 }))
 vi.mock('sonner', () => ({
@@ -40,6 +42,7 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
     </button>
   ),
   DropdownMenuLabel: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  DropdownMenuSeparator: () => <hr />,
 }))
 
 function provider(overrides: Partial<EnvProvider>): EnvProvider {
@@ -51,11 +54,13 @@ function provider(overrides: Partial<EnvProvider>): EnvProvider {
     base_urls: {},
     api_key: '${ACCOUNT:DeepSeek}',
     model: 'deepseek-v4-flash[1m]',
-    haiku_model: '',
-    sonnet_model: '',
-    opus_model: '',
-    subagent_model: '',
+    haiku_model: 'deepseek-v4-flash',
+    sonnet_model: 'deepseek-v4-flash[1m]',
+    opus_model: 'deepseek-v4-flash[1m]',
+    subagent_model: 'deepseek-v4-flash',
+    codex_model: 'deepseek-v4-flash[1m]',
     extra_env: {},
+    context_window: 1000000,
     group_name: '',
     group_position: 0,
     enabled: true,
@@ -71,14 +76,21 @@ const accounts: EnvAccount[] = [
   { id: 2, name: 'OpenRouter', platform: 'openrouter', description: '', api_key: 'sk-2', created_at: '', updated_at: '' },
 ]
 
-const session = {
+const deepseekSession = {
   id: '42',
   env_provider_id: 1,
   env_provider_group: '',
   active_env_provider_name: 'DeepSeek',
 } as unknown as Session
 
-async function renderSelector() {
+const openrouterSession = {
+  id: '42',
+  env_provider_id: 2,
+  env_provider_group: '',
+  active_env_provider_name: 'OpenRouter',
+} as unknown as Session
+
+async function renderSelector(workspace: Session = deepseekSession) {
   const { SessionProviderSelector } = await import('./session-provider-selector')
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -86,10 +98,18 @@ async function renderSelector() {
   return render(
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
-        <SessionProviderSelector workspace={session} />
+        <SessionProviderSelector workspace={workspace} />
       </I18nextProvider>
     </QueryClientProvider>,
   )
+}
+
+function menuItemContaining(text: string): HTMLButtonElement {
+  const item = screen
+    .getAllByRole('menuitem')
+    .find((el) => el.textContent?.includes(text))
+  if (!item) throw new Error(`menu item containing ${text} not found`)
+  return item as HTMLButtonElement
 }
 
 describe('SessionProviderSelector', () => {
@@ -107,25 +127,63 @@ describe('SessionProviderSelector', () => {
     ])
     spies.listEnvAccounts.mockResolvedValue(accounts)
     spies.setSessionEnvProvider.mockResolvedValue({ env_provider_id: 2, env_provider_group: '' })
+    spies.updateEnvProvider.mockResolvedValue(undefined)
   })
 
-  it('shows the current platform/model/account and lists configured providers', async () => {
+  it('displays the current model and lists configured platforms plus flagship model candidates', async () => {
     await renderSelector()
-    await waitFor(() => expect(screen.getByRole('button', { name: '切换模型平台' })).toBeInTheDocument())
-    expect(screen.getByRole('button', { name: '切换模型平台' })).toHaveTextContent('DeepSeek')
+    const trigger = await screen.findByRole('button', { name: '切换模型平台' })
+    await waitFor(() => expect(trigger).toHaveTextContent('deepseek-v4-flash[1m]'))
+    expect(screen.getByText('已配置的平台')).toBeInTheDocument()
+    expect(screen.getByText('当前平台模型')).toBeInTheDocument()
     expect(screen.getByText('平台：DeepSeek')).toBeInTheDocument()
-    expect(screen.getByText('模型：deepseek-v4-flash[1m]')).toBeInTheDocument()
-    expect(screen.getByText('账户：DeepSeek')).toBeInTheDocument()
     expect(screen.getByText('平台：OpenRouter')).toBeInTheDocument()
-    expect(screen.getByText('模型：openrouter/auto')).toBeInTheDocument()
-    expect(screen.getByText('账户：OpenRouter')).toBeInTheDocument()
+    expect(screen.getByText('账户：DeepSeek')).toBeInTheDocument()
+    // DeepSeek flagship candidates from the preset.
+    expect(menuItemContaining('deepseek-v4-pro[1m]')).toBeInTheDocument()
+    expect(menuItemContaining('deepseek-v4-pro')).toBeInTheDocument()
   })
 
-  it('switches the session provider from the chat area', async () => {
+  it('switches the session provider/platform from the chat area', async () => {
     await renderSelector()
     await screen.findByText('平台：OpenRouter')
-    const items = screen.getAllByRole('menuitem')
-    fireEvent.click(items[1])
+    fireEvent.click(menuItemContaining('平台：OpenRouter'))
     await waitFor(() => expect(spies.setSessionEnvProvider).toHaveBeenCalledWith('42', 2))
+  })
+
+  it('updates the platform model list when the session is bound to another platform', async () => {
+    await renderSelector(openrouterSession)
+    const trigger = await screen.findByRole('button', { name: '切换模型平台' })
+    await waitFor(() => expect(trigger).toHaveTextContent('openrouter/auto'))
+    expect(menuItemContaining('anthropic/claude-sonnet-4.5')).toBeInTheDocument()
+    expect(screen.queryByText(/glm-5-turbo/)).not.toBeInTheDocument()
+  })
+
+  it('switches to a flagship candidate model for the current platform', async () => {
+    await renderSelector()
+    await screen.findByText('平台：DeepSeek')
+    fireEvent.click(menuItemContaining('deepseek-v4-pro[1m]'))
+    await waitFor(() => expect(spies.updateEnvProvider).toHaveBeenCalled())
+    const [id, payload] = spies.updateEnvProvider.mock.calls[0]
+    expect(id).toBe(1)
+    expect(payload).toEqual(
+      expect.objectContaining({
+        name: 'DeepSeek',
+        platform: 'deepseek',
+        model: 'deepseek-v4-pro[1m]',
+        api_key: '${ACCOUNT:DeepSeek}',
+        context_window: 1000000,
+      }),
+    )
+  })
+
+  it('allows typing a custom model name and applying it with Enter', async () => {
+    await renderSelector()
+    await screen.findByText('平台：DeepSeek')
+    const input = screen.getByLabelText('手动输入')
+    fireEvent.change(input, { target: { value: 'my-custom-model-v9' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(spies.updateEnvProvider).toHaveBeenCalled())
+    expect(spies.updateEnvProvider.mock.calls[0][1].model).toBe('my-custom-model-v9')
   })
 })

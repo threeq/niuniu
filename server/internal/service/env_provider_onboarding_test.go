@@ -64,6 +64,8 @@ func TestEnvPlatformPresets_OfficialBaseURLsAndModels(t *testing.T) {
 		preset, ok := FindEnvPlatformPreset(tc.id)
 		require.Truef(t, ok, "missing preset %q", tc.id)
 		require.Equal(t, tc.wantModel, preset.Model)
+		require.NotEmptyf(t, preset.Models, "preset %s should list model candidates", tc.id)
+		require.Equalf(t, preset.Model, preset.Models[0], "preset %s default model should be the first candidate", tc.id)
 		for proto, url := range tc.baseURLs {
 			require.Equalf(t, url, preset.BaseURLs[proto], "preset %s protocol %s", tc.id, proto)
 		}
@@ -271,6 +273,25 @@ func TestApplyOnboarding_ReusesSeededRowsAndKeepsExistingBindings(t *testing.T) 
 	var settings map[string]any
 	require.NoError(t, json.Unmarshal([]byte(gotBot.Settings), &settings))
 	require.Equal(t, "team-a", settings["env_provider_group"])
+}
+
+func TestApplyOnboarding_ReusesExistingAccountKeyWhenKeyOmitted(t *testing.T) {
+	ctx := context.Background()
+	db := setupEnvPresetTestDB(t)
+	q := store.New(db)
+	svc := NewEnvProviderService(q, db, nil)
+
+	_, err := q.CreateEnvAccount(ctx, store.CreateEnvAccountParams{
+		Name: "DeepSeek", Platform: "deepseek", Description: "existing", ApiKey: "sk-existing-key",
+		OwnerType: "user", OwnerID: 1,
+	})
+	require.NoError(t, err)
+
+	res, err := svc.ApplyOnboarding(ctx, 1, "deepseek", "", "deepseek-v4-pro[1m]", "", "DeepSeek")
+	require.NoError(t, err)
+	require.Equal(t, "sk-existing-key", res.Account.ApiKey)
+	require.Equal(t, "${ACCOUNT:DeepSeek}", res.Provider.ApiKey)
+	require.Equal(t, "deepseek-v4-pro[1m]", res.Provider.Model)
 }
 
 func TestApplyOnboarding_Validation(t *testing.T) {

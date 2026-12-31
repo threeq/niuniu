@@ -590,7 +590,13 @@
       "providerSelectorAccount": "账户：{{account}}",
       "providerSelectorModel": "模型：{{model}}",
       "providerSelectorNoKey": "未配置 Key",
-      "providerSelectorCurrent": "当前"
+      "providerSelectorCurrent": "当前",
+      "providerSelectorProviderSection": "已配置的平台",
+      "providerSelectorModelSection": "当前平台模型",
+      "providerSelectorManualLabel": "手动输入",
+      "providerSelectorManualPlaceholder": "输入模型名后回车",
+      "providerSelectorModelSwitched": "已切换到模型 {{model}}",
+      "providerSelectorModelFailed": "切换模型失败"
     },
     "filePicker": {
       "header": "文件 · 输入过滤 · Esc/空格 取消",
