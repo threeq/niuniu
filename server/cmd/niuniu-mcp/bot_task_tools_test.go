@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,7 +51,7 @@ func callBotTaskTool(t *testing.T, s *server.MCPServer, name string, args map[st
 func TestBotTaskTools_RegisteredAndForwarded(t *testing.T) {
 	s, fake := newBotTaskToolsTestServer(t)
 	for _, name := range []string{
-		"bot_task_create", "bot_task_list", "bot_task_start", "bot_task_get",
+		"bot_task_create", "bot_task_list", "bot_task_start", "bot_task_continue", "bot_task_get",
 		"bot_task_stop", "bot_task_delete",
 	} {
 		if s.GetTool(name) == nil {
@@ -92,6 +93,68 @@ func TestBotTaskTools_RegisteredAndForwarded(t *testing.T) {
 		res = callBotTaskTool(t, s, name, map[string]any{})
 		if !res.IsError {
 			t.Fatalf("%s should require session_id", name)
+		}
+	}
+	fake.mu.Lock()
+	after := len(fake.calls)
+	fake.mu.Unlock()
+	if after != before {
+		t.Fatalf("invalid calls reached API: %d -> %d", before, after)
+	}
+}
+
+func TestBotTaskTools_ContinueForwardedAndValidated(t *testing.T) {
+	s, fake := newBotTaskToolsTestServer(t)
+	tool := s.GetTool("bot_task_continue")
+	if tool == nil {
+		t.Fatalf("bot_task_continue is not registered")
+	}
+	if tool.Tool.Description == "" {
+		t.Fatalf("bot_task_continue needs a description")
+	}
+
+	res := callBotTaskTool(t, s, "bot_task_continue", map[string]any{
+		"session_id":  float64(7),
+		"instruction": "修复上次遗漏的边界用例",
+	})
+	if res.IsError {
+		t.Fatalf("bot_task_continue returned error: %+v", res.Content)
+	}
+	fake.mu.Lock()
+	if len(fake.calls) != 1 {
+		fake.mu.Unlock()
+		t.Fatalf("expected 1 API call, got %d", len(fake.calls))
+	}
+	got := fake.calls[0]
+	fake.mu.Unlock()
+	if got.Method != http.MethodPost || got.Path != "/mcp/sessions/42/bot/tasks/7/continue" {
+		t.Fatalf("continue forwarded to %s %s", got.Method, got.Path)
+	}
+	if !strings.Contains(got.Body, "修复上次遗漏的边界用例") {
+		t.Fatalf("continue body missing instruction: %s", got.Body)
+	}
+
+	// text is accepted as an alias for instruction.
+	res = callBotTaskTool(t, s, "bot_task_continue", map[string]any{
+		"session_id": float64(7),
+		"text":       "继续处理同一问题",
+	})
+	if res.IsError {
+		t.Fatalf("bot_task_continue(text alias) returned error: %+v", res.Content)
+	}
+
+	// Missing session_id or instruction is rejected without an API call.
+	fake.mu.Lock()
+	before := len(fake.calls)
+	fake.mu.Unlock()
+	for _, args := range []map[string]any{
+		{"instruction": "x"},
+		{"session_id": float64(7)},
+		{"session_id": float64(7), "instruction": "   "},
+	} {
+		res = callBotTaskTool(t, s, "bot_task_continue", args)
+		if !res.IsError {
+			t.Fatalf("bot_task_continue should reject %+v", args)
 		}
 	}
 	fake.mu.Lock()

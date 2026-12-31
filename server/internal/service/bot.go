@@ -96,6 +96,8 @@ var (
 	ErrBotTaskAlreadyRunning       = errors.New("bot task is already running")
 	ErrBotTaskArchived             = errors.New("bot task is archived")
 	ErrBotTaskStartUnavailable     = errors.New("bot task agent runner is unavailable")
+	ErrBotTaskNotContinuable       = errors.New("only done, failed or cancelled tasks can be continued")
+	ErrBotTaskInstructionRequired  = errors.New("continue instruction is required")
 )
 
 // ProjectResolution is the outcome of applying the Bot project resolution

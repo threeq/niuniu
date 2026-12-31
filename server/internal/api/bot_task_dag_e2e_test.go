@@ -81,6 +81,7 @@ func newBotTaskDAGAPIEnv(t *testing.T) *botTaskDAGAPIEnv {
 	mcpGroup.GET("/sessions/:id/bot/tasks", handler.MCPBotListTasks)
 	mcpGroup.GET("/sessions/:id/bot/tasks/:sessionId", handler.MCPBotGetTask)
 	mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/start", handler.MCPBotStartTask)
+	mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/continue", handler.MCPBotContinueTask)
 	mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/dependencies", handler.MCPBotUpdateTaskDependencies)
 	mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/cancel-subtree", handler.MCPBotCancelTaskSubtree)
 	mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/retry", handler.MCPBotRetryTask)

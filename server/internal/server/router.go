@@ -236,6 +236,7 @@ func (s *Server) setupRoutes() {
 		mcpGroup.GET("/sessions/:id/bot/tasks", s.botHandler.MCPBotListTasks)
 		mcpGroup.GET("/sessions/:id/bot/tasks/:sessionId", s.botHandler.MCPBotGetTask)
 		mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/start", s.botHandler.MCPBotStartTask)
+		mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/continue", s.botHandler.MCPBotContinueTask)
 		mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/stop", s.botHandler.MCPBotStopTask)
 		mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/dependencies", s.botHandler.MCPBotUpdateTaskDependencies)
 		mcpGroup.POST("/sessions/:id/bot/tasks/:sessionId/cancel-subtree", s.botHandler.MCPBotCancelTaskSubtree)

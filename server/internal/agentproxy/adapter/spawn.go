@@ -29,6 +29,7 @@ var botMcpSafeTools = []string{
 	"mcp__niuniu__bot_task_get",
 	"mcp__niuniu__bot_task_create",
 	"mcp__niuniu__bot_task_start",
+	"mcp__niuniu__bot_task_continue",
 	"mcp__niuniu__bot_task_messages",
 	"mcp__niuniu__bot_task_send_message",
 	"mcp__niuniu__bot_task_progress",
