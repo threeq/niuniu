@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
@@ -22,6 +22,7 @@ import { botApi } from '@/lib/bot-api'
 import { openClaudeLoginTerminal, openCodexLoginTerminal } from '@/lib/shell'
 import { useConfigStore } from '@/stores/config-store'
 import {
+  ONBOARDING_RUNTIMES,
   PROVIDER_PRESETS,
   SUBSCRIPTION_PLATFORMS,
   findProviderPreset,
@@ -91,6 +92,7 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
   const [loginTool, setLoginTool] = useState<'claude' | 'codex' | null>(null)
   const [loginPending, setLoginPending] = useState(false)
   const [loginLaunched, setLoginLaunched] = useState(false)
+  const [runtime, setRuntime] = useState<string>('niuniu')
 
   const { data: providers = [], isFetched: providersFetched } = useQuery({
     queryKey: ['env-providers'],
@@ -110,7 +112,7 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
   const { data: systemDeps, refetch: refetchSystemDeps, isFetched: systemDepsFetched, isFetching: systemDepsFetching } = useQuery({
     queryKey: ['system-deps'],
     queryFn: () => api.getSystemDeps(),
-    enabled: open && isSubscription,
+    enabled: open,
     refetchOnWindowFocus: false,
   })
   const subscriptionTool = isSubscription
@@ -128,7 +130,38 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
     ? accounts.find((a) => a.name === selectedAccountName)
     : undefined
   const hasKey = apiKey.trim() !== '' || (selectedAccount?.api_key.trim() ?? '') !== ''
-  const canSave = isSubscription ? subscriptionLoggedIn && model.trim() !== '' : hasKey && model.trim() !== ''
+  const runtimeToolFound = (toolName?: string) =>
+    !!toolName && !!systemDeps?.tools.find((tool) => tool.name === toolName)?.found
+  const isRuntimeInstalled = (id: string) => {
+    if (id === 'niuniu') return true
+    const option = ONBOARDING_RUNTIMES.find((item) => item.id === id)
+    return runtimeToolFound(option?.toolName)
+  }
+  const runtimeOptions = ONBOARDING_RUNTIMES.filter(
+    (option) => option.alwaysShow || isRuntimeInstalled(option.id),
+  )
+  const runtimeReady = isRuntimeInstalled(runtime)
+  const runtimeFallback = isSubscription && systemDepsFetched && !subscriptionFound
+  const installedRuntimeNames = runtimeOptions
+    .filter((option) => isRuntimeInstalled(option.id))
+    .map((option) => t(option.labelKey))
+  const missingRuntimeNames = runtimeOptions
+    .filter((option) => !isRuntimeInstalled(option.id))
+    .map((option) => t(option.labelKey))
+  const selectedRuntimeLabel = t(
+    ONBOARDING_RUNTIMES.find((option) => option.id === runtime)?.labelKey ??
+      'env.onboarding.runtimeNiuniu',
+  )
+  const canSave =
+    runtimeReady &&
+    (isSubscription ? subscriptionLoggedIn && model.trim() !== '' : hasKey && model.trim() !== '')
+
+  // Auto-select the matching runtime when a Claude Code / Codex subscription
+  // platform is chosen: use it when installed, otherwise fall back to niuniu.
+  useEffect(() => {
+    if (!isSubscription || !systemDepsFetched) return
+    setRuntime(subscriptionFound ? (subscription?.cliType ?? 'niuniu') : 'niuniu')
+  }, [isSubscription, subscription?.cliType, systemDepsFetched, subscriptionFound])
 
   const selectPlatform = (id: string) => {
     const nextSubscription = findSubscriptionPlatform(id)
@@ -141,6 +174,12 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
     setAccountPickerOpen(false)
     setLoginLaunched(false)
     setError('')
+    if (nextSubscription) {
+      const tool = systemDeps?.tools.find((item) => item.name === nextSubscription.cliType)
+      setRuntime(tool?.found ? nextSubscription.cliType : 'niuniu')
+    } else {
+      setRuntime('niuniu')
+    }
     if (savedProviderId !== null) setSavedProviderId(null)
   }
 
@@ -162,7 +201,7 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
         setError(t('env.onboarding.saveFailed'))
         return false
       }
-      await api.onboardEnvProvider({ platform, model: chosenModel })
+      await api.onboardEnvProvider({ platform, model: chosenModel, cli_type: runtime })
       await invalidateOnboardingQueries()
       return true
     }
@@ -177,6 +216,7 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
       api_key: key,
       model: model.trim() || undefined,
       account_name: accountName,
+      cli_type: runtime,
     })
     await invalidateOnboardingQueries()
     if ('provider' in res) setSavedProviderId(res.provider.id)
@@ -260,6 +300,22 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
       if (tool?.found && tool.logged_in) {
         toast.success(t('env.onboarding.loginDetected'))
       }
+    } catch {
+      // probe errors surface through the query state
+    }
+  }
+
+  const handleRuntimeRecheck = async () => {
+    try {
+      const res = await refetchSystemDeps()
+      if (isSubscription) {
+        const tool = res.data?.tools.find((item) => item.name === subscription?.cliType)
+        if (tool?.found && tool.logged_in) {
+          toast.success(t('env.onboarding.loginDetected'))
+          return
+        }
+      }
+      toast.success(t('systemDeps.recheckDone'))
     } catch {
       // probe errors surface through the query state
     }
@@ -351,6 +407,7 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
                       <button
                         key={item.id}
                         type="button"
+                        data-testid={`platform-option-${item.id}`}
                         aria-pressed={selected}
                         onClick={() => selectPlatform(item.id)}
                         className={`flex flex-col items-start gap-0.5 rounded-md border px-2.5 py-2 text-left text-sm transition-colors ${
@@ -436,6 +493,7 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
                         type="button"
                         size="sm"
                         variant="ghost"
+                        data-testid="subscription-recheck"
                         disabled={systemDepsFetching}
                         onClick={() => void handleSubscriptionRecheck()}
                       >
@@ -558,15 +616,82 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
                 </p>
               </div>
 
-              <div className="space-y-1">
-                <div className="text-sm font-medium text-foreground">{t('env.onboarding.runtimeLabel')}</div>
-                <div className="inline-flex items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground">
-                  <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden />
-                  {isSubscription
-                    ? t('env.onboarding.runtimeSubscription', { platform: platformLabel })
-                    : t('env.onboarding.runtimeDefault')}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-sm font-medium text-foreground">
+                    {t('env.onboarding.runtimeLabel')}
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="runtime-recheck"
+                    onClick={() => void handleRuntimeRecheck()}
+                    disabled={systemDepsFetching}
+                    className="text-xs font-normal text-info hover:text-info/80 disabled:opacity-50"
+                  >
+                    {systemDepsFetching
+                      ? t('env.onboarding.subscriptionDetecting')
+                      : t('env.onboarding.runtimeRecheck')}
+                  </button>
                 </div>
-                <p className="text-xs text-muted-foreground">{t('env.onboarding.runtimeNote')}</p>
+                {!systemDepsFetched ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t('env.onboarding.runtimeDetecting')}
+                  </p>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {runtimeOptions.map((option) => {
+                        const installed = isRuntimeInstalled(option.id)
+                        const selected = runtime === option.id && installed
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            data-testid={`runtime-option-${option.id}`}
+                            aria-pressed={selected}
+                            disabled={!installed}
+                            onClick={() => {
+                              if (installed) setRuntime(option.id)
+                            }}
+                            className={`flex flex-col items-start gap-0.5 rounded-md border px-2 py-1.5 text-left transition-colors ${
+                              selected
+                                ? 'border-brand bg-brand-soft text-brand'
+                                : 'border-border bg-background text-foreground hover:bg-accent'
+                            } ${!installed ? 'cursor-not-allowed opacity-50' : ''}`}
+                          >
+                            <span className="w-full truncate text-sm">{t(option.labelKey)}</span>
+                            <span
+                              className={`text-xs ${installed ? 'text-success' : 'text-muted-foreground'}`}
+                            >
+                              {option.id === 'niuniu'
+                                ? t('env.onboarding.runtimeStateDefault')
+                                : installed
+                                  ? t('env.onboarding.runtimeStateInstalled')
+                                  : t('env.onboarding.runtimeStateMissing')}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                    {runtimeFallback && (
+                      <p className="text-xs text-warning" role="status">
+                        {t('env.onboarding.runtimeFallbackHint', { platform: platformLabel })}
+                      </p>
+                    )}
+                    <p className="text-xs text-muted-foreground">
+                      {missingRuntimeNames.length > 0
+                        ? t('env.onboarding.runtimeNoteWithMissing', {
+                            installed: installedRuntimeNames.join('、'),
+                            missing: missingRuntimeNames.join('、'),
+                            selected: selectedRuntimeLabel,
+                          })
+                        : t('env.onboarding.runtimeNote', {
+                            installed: installedRuntimeNames.join('、'),
+                            selected: selectedRuntimeLabel,
+                          })}
+                    </p>
+                  </>
+                )}
               </div>
 
               {error && (

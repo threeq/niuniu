@@ -2,10 +2,7 @@ package service
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
 	"errors"
-	"log/slog"
 	"strings"
 
 	"github.com/niuniu-dev/niuniu/internal/store"
@@ -24,6 +21,7 @@ var ErrEnvOnboardingAPIKeyRequired = errors.New("api key is required")
 type EnvOnboardingResult struct {
 	Provider      store.EnvProvider
 	Account       store.EnvAccount
+	CLIType       string
 	BoundBots     int
 	BoundProjects int
 	BoundSessions int
@@ -35,7 +33,7 @@ type EnvOnboardingResult struct {
 // existing same-platform rows so the seeded defaults get their key filled in
 // instead of duplicating), then binds the provider to the caller's unbound
 // bots, projects and sessions via the existing provider-binding columns.
-func (s *EnvProviderService) ApplyOnboarding(ctx context.Context, userID int64, platform, apiKey, model, name, accountName string) (EnvOnboardingResult, error) {
+func (s *EnvProviderService) ApplyOnboarding(ctx context.Context, userID int64, platform, apiKey, model, name, accountName, cliType string) (EnvOnboardingResult, error) {
 	preset, ok := FindEnvPlatformPreset(strings.TrimSpace(platform))
 	if !ok {
 		return EnvOnboardingResult{}, ErrEnvPlatformPresetUnknown
@@ -80,10 +78,19 @@ func (s *EnvProviderService) ApplyOnboarding(ctx context.Context, userID int64, 
 		return EnvOnboardingResult{}, err
 	}
 
-	result := EnvOnboardingResult{Provider: provider, Account: account}
-	result.BoundBots, result.BoundSessions = s.bindOnboardingBots(ctx, ownerID, provider.ID)
-	result.BoundProjects = s.bindOnboardingProjects(ctx, ownerID, provider.ID)
-	result.BoundSessions += s.bindOnboardingSessions(ctx, ownerID, provider.ID)
+	runtime := strings.TrimSpace(cliType)
+	if runtime == "" {
+		runtime = "niuniu"
+	}
+	if _, ok := ValidCliTypes[runtime]; !ok || runtime == "" {
+		return EnvOnboardingResult{}, ErrInvalidCliType
+	}
+	result := EnvOnboardingResult{Provider: provider, Account: account, CLIType: runtime}
+	result.BoundBots, result.BoundProjects, result.BoundSessions = s.bindOnboardingOwner(ctx, ownerID, onboardingOwnerBinding{
+		providerID:    provider.ID,
+		cliType:       runtime,
+		clearProvider: false,
+	})
 	return result, nil
 }
 
@@ -278,128 +285,4 @@ func (s *EnvProviderService) upsertPresetProvider(ctx context.Context, ownerID i
 		return store.EnvProvider{}, err
 	}
 	return created, nil
-}
-
-// bindOnboardingBots binds the provider to the caller's bots that have no
-// provider binding yet, mirroring BotService's settings→main-workspace sync
-// (settings.env_provider_id drives task workspaces; the main session row gets
-// env_provider_id directly).
-func (s *EnvProviderService) bindOnboardingBots(ctx context.Context, ownerID, providerID int64) (bots int, sessions int) {
-	rows, err := s.q.ListBotsByOwner(ctx, store.ListBotsByOwnerParams{OwnerType: "user", OwnerID: ownerID})
-	if err != nil {
-		slog.Warn("onboarding: list bots failed", "owner_id", ownerID, "error", err)
-		return 0, 0
-	}
-	for _, b := range rows {
-		if pid, grp := botEnvProviderBinding(b.Settings); pid > 0 || grp != "" {
-			continue
-		}
-		settings, err := withEnvProviderSetting(b.Settings, providerID)
-		if err != nil {
-			continue
-		}
-		if _, err := s.q.UpdateBot(ctx, store.UpdateBotParams{
-			ID:               b.ID,
-			Name:             b.Name,
-			Description:      b.Description,
-			Avatar:           b.Avatar,
-			DefaultProjectID: b.DefaultProjectID,
-			Status:           b.Status,
-			Settings:         settings,
-		}); err != nil {
-			slog.Warn("onboarding: update bot settings failed", "bot_id", b.ID, "error", err)
-			continue
-		}
-		bots++
-		if b.MainSessionID.Valid {
-			if err := s.q.SetSessionEnvProvider(ctx, store.SetSessionEnvProviderParams{
-				ID:            b.MainSessionID.Int64,
-				EnvProviderID: sql.NullInt64{Int64: providerID, Valid: true},
-			}); err == nil {
-				sessions++
-			}
-		}
-	}
-	return bots, sessions
-}
-
-func (s *EnvProviderService) bindOnboardingProjects(ctx context.Context, ownerID, providerID int64) int {
-	if s.db == nil {
-		return 0
-	}
-	ids, err := s.unboundOwnerIDs(ctx, `SELECT id FROM projects WHERE owner_type = 'user' AND owner_id = ? AND env_provider_id IS NULL AND COALESCE(env_provider_group, '') = ''`, ownerID)
-	if err != nil {
-		slog.Warn("onboarding: list unbound projects failed", "owner_id", ownerID, "error", err)
-		return 0
-	}
-	bound := 0
-	for _, id := range ids {
-		if err := s.q.SetProjectEnvProvider(ctx, store.SetProjectEnvProviderParams{
-			ID:            id,
-			EnvProviderID: sql.NullInt64{Int64: providerID, Valid: true},
-		}); err == nil {
-			bound++
-		}
-	}
-	return bound
-}
-
-func (s *EnvProviderService) bindOnboardingSessions(ctx context.Context, ownerID, providerID int64) int {
-	if s.db == nil {
-		return 0
-	}
-	ids, err := s.unboundOwnerIDs(ctx, `SELECT id FROM sessions WHERE owner_type = 'user' AND owner_id = ? AND env_provider_id IS NULL AND COALESCE(env_provider_group, '') = ''`, ownerID)
-	if err != nil {
-		slog.Warn("onboarding: list unbound sessions failed", "owner_id", ownerID, "error", err)
-		return 0
-	}
-	bound := 0
-	for _, id := range ids {
-		if err := s.q.SetSessionEnvProvider(ctx, store.SetSessionEnvProviderParams{
-			ID:            id,
-			EnvProviderID: sql.NullInt64{Int64: providerID, Valid: true},
-		}); err == nil {
-			bound++
-		}
-	}
-	return bound
-}
-
-func (s *EnvProviderService) unboundOwnerIDs(ctx context.Context, query string, ownerID int64) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, query, ownerID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-
-// withEnvProviderSetting writes env_provider_id into a Bot settings JSON object
-// while preserving every other key and clearing any group binding (the two are
-// mutually exclusive).
-func withEnvProviderSetting(settings string, providerID int64) (string, error) {
-	obj := map[string]any{}
-	if strings.TrimSpace(settings) != "" {
-		if err := json.Unmarshal([]byte(settings), &obj); err != nil {
-			return "", err
-		}
-		if obj == nil {
-			obj = map[string]any{}
-		}
-	}
-	obj["env_provider_id"] = providerID
-	delete(obj, "env_provider_group")
-	out, err := json.Marshal(obj)
-	if err != nil {
-		return "", err
-	}
-	return string(out), nil
 }

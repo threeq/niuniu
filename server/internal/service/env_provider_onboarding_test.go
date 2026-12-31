@@ -161,7 +161,7 @@ func TestApplyOnboarding_CreatesProviderAccountAndBindsUnbound(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	res, err := svc.ApplyOnboarding(ctx, userID, "deepseek", "sk-real-key", "deepseek-chat", "", "")
+	res, err := svc.ApplyOnboarding(ctx, userID, "deepseek", "sk-real-key", "deepseek-chat", "", "", "")
 	require.NoError(t, err)
 	require.Equal(t, "DeepSeek", res.Provider.Name)
 	require.Equal(t, "deepseek", res.Provider.Platform)
@@ -199,8 +199,13 @@ func TestApplyOnboarding_CreatesProviderAccountAndBindsUnbound(t *testing.T) {
 	var settings map[string]any
 	require.NoError(t, json.Unmarshal([]byte(updatedBot.Settings), &settings))
 	require.EqualValues(t, res.Provider.ID, settings["env_provider_id"])
+	require.Equal(t, "niuniu", settings["cli_type"])
 	_, hasGroup := settings["env_provider_group"]
 	require.False(t, hasGroup)
+	require.Equal(t, "niuniu", res.CLIType)
+	require.Equal(t, "niuniu", updatedMain.CliType)
+	require.Equal(t, "niuniu", updatedPlain.CliType)
+	require.Equal(t, "niuniu", updatedProject.DefaultCliType)
 }
 
 // TestApplyOnboarding_ReusesSeededRowsAndKeepsExistingBindings ensures the
@@ -233,12 +238,12 @@ func TestApplyOnboarding_ReusesSeededRowsAndKeepsExistingBindings(t *testing.T) 
 	})
 	require.NoError(t, err)
 
-	res, err := svc.ApplyOnboarding(ctx, userID, "deepseek", "sk-new-key", "", "", "")
+	res, err := svc.ApplyOnboarding(ctx, userID, "deepseek", "sk-new-key", "", "", "", "")
 	require.NoError(t, err)
 	require.Equal(t, "deepseek-v4-flash[1m]", res.Provider.Model)
 	require.Equal(t, "sk-new-key", res.Account.ApiKey)
-	require.EqualValues(t, userID, res.BoundProjects)
-	require.Equal(t, 0, res.BoundBots, "already-bound bot must be skipped")
+	require.EqualValues(t, 2, res.BoundProjects)
+	require.Equal(t, 1, res.BoundBots)
 
 	providers, err := svc.List(ctx)
 	require.NoError(t, err)
@@ -272,7 +277,8 @@ func TestApplyOnboarding_ReusesSeededRowsAndKeepsExistingBindings(t *testing.T) 
 	require.NoError(t, err)
 	var settings map[string]any
 	require.NoError(t, json.Unmarshal([]byte(gotBot.Settings), &settings))
-	require.Equal(t, "team-a", settings["env_provider_group"])
+	require.Equal(t, "team-a", settings["env_provider_group"], "existing provider group must not be overwritten")
+	require.Equal(t, "niuniu", settings["cli_type"], "onboarding should bind the selected runtime")
 }
 
 func TestApplyOnboarding_ReusesExistingAccountKeyWhenKeyOmitted(t *testing.T) {
@@ -287,7 +293,7 @@ func TestApplyOnboarding_ReusesExistingAccountKeyWhenKeyOmitted(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	res, err := svc.ApplyOnboarding(ctx, 1, "deepseek", "", "deepseek-v4-pro[1m]", "", "DeepSeek")
+	res, err := svc.ApplyOnboarding(ctx, 1, "deepseek", "", "deepseek-v4-pro[1m]", "", "DeepSeek", "")
 	require.NoError(t, err)
 	require.Equal(t, "sk-existing-key", res.Account.ApiKey)
 	require.Equal(t, "${ACCOUNT:DeepSeek}", res.Provider.ApiKey)
@@ -299,10 +305,10 @@ func TestApplyOnboarding_Validation(t *testing.T) {
 	db := setupEnvPresetTestDB(t)
 	svc := NewEnvProviderService(store.New(db), db, nil)
 
-	_, err := svc.ApplyOnboarding(ctx, 1, "unknown-platform", "sk-key", "", "", "")
+	_, err := svc.ApplyOnboarding(ctx, 1, "unknown-platform", "sk-key", "", "", "", "")
 	require.ErrorIs(t, err, ErrEnvPlatformPresetUnknown)
 
-	_, err = svc.ApplyOnboarding(ctx, 1, "openrouter", "  ", "", "", "")
+	_, err = svc.ApplyOnboarding(ctx, 1, "openrouter", "  ", "", "", "", "")
 	require.ErrorIs(t, err, ErrEnvOnboardingAPIKeyRequired)
 }
 
@@ -361,7 +367,7 @@ func TestApplySubscriptionOnboarding_BindsCliTypeModelAndClearsProvider(t *testi
 		ID: otherSession.ID, EnvProviderID: sql.NullInt64{Int64: 99, Valid: true},
 	})
 
-	res, err := svc.ApplySubscriptionOnboarding(ctx, userID, "codex", "gpt-5.2-codex")
+	res, err := svc.ApplySubscriptionOnboarding(ctx, userID, "codex", "gpt-5.2-codex", "")
 	require.NoError(t, err)
 	require.Equal(t, "codex", res.CLIType)
 	require.Equal(t, "gpt-5.2-codex", res.Model)
@@ -405,13 +411,82 @@ func TestApplySubscriptionOnboarding_BindsCliTypeModelAndClearsProvider(t *testi
 	require.Empty(t, gotProject.EnvProviderGroup)
 
 	// Default model is used when the caller omits one.
-	res, err = svc.ApplySubscriptionOnboarding(ctx, userID, "claude", "")
+	res, err = svc.ApplySubscriptionOnboarding(ctx, userID, "claude", "", "")
 	require.NoError(t, err)
 	require.Equal(t, "opus", res.Model)
 	require.Equal(t, "claude", res.CLIType)
 
-	_, err = svc.ApplySubscriptionOnboarding(ctx, userID, "nope", "")
+	// Explicit runtime overrides the subscription's default CLI type
+	// (e.g. Claude subscription account but Niuniu runtime / fallback).
+	res, err = svc.ApplySubscriptionOnboarding(ctx, userID, "claude", "", "niuniu")
+	require.NoError(t, err)
+	require.Equal(t, "niuniu", res.CLIType)
+	require.Equal(t, "opus", res.Model)
+	gotMain, err = q.GetSession(ctx, mainSession.ID)
+	require.NoError(t, err)
+	require.Equal(t, "niuniu", gotMain.CliType)
+
+	_, err = svc.ApplySubscriptionOnboarding(ctx, userID, "claude", "", "bogus")
+	require.ErrorIs(t, err, ErrInvalidCliType)
+
+	_, err = svc.ApplySubscriptionOnboarding(ctx, userID, "nope", "", "")
 	require.ErrorIs(t, err, ErrEnvPlatformPresetUnknown)
+}
+
+func TestApplyOnboarding_BindsSelectedRuntimeCLIType(t *testing.T) {
+	ctx := context.Background()
+	db := setupEnvPresetTestDB(t)
+	q := store.New(db)
+	svc := NewEnvProviderService(q, db, nil)
+
+	const userID int64 = 1
+	bot, err := q.CreateBot(ctx, store.CreateBotParams{
+		OwnerType: "user", OwnerID: userID, Name: "牛牛", Status: "active",
+		Settings: `{"cli_type":"claude"}`,
+	})
+	require.NoError(t, err)
+	mainSession, err := q.CreateSession(ctx, store.CreateSessionParams{
+		OwnerType: "user", OwnerID: userID, Kind: "main", Title: "牛牛 · 主对话",
+		Path: "/tmp/main", BotID: sql.NullInt64{Int64: bot.ID, Valid: true},
+	})
+	require.NoError(t, err)
+	project, err := q.CreateProject(ctx, store.CreateProjectParams{Name: "p1", OwnerType: "user", OwnerID: userID})
+	require.NoError(t, err)
+	otherSession, err := q.CreateSession(ctx, store.CreateSessionParams{
+		OwnerType: "user", OwnerID: userID, Kind: "agent", Title: "task",
+		Path: "/tmp/task", ProjectID: sql.NullInt64{Int64: project.ID, Valid: true},
+	})
+	require.NoError(t, err)
+
+	res, err := svc.ApplyOnboarding(ctx, userID, "deepseek", "sk-key", "", "", "", "codex")
+	require.NoError(t, err)
+	require.Equal(t, "codex", res.CLIType)
+	require.Equal(t, 1, res.BoundBots)
+	require.Equal(t, 1, res.BoundProjects)
+	require.Equal(t, 2, res.BoundSessions)
+
+	updatedBot, err := q.GetBot(ctx, bot.ID)
+	require.NoError(t, err)
+	var settings map[string]any
+	require.NoError(t, json.Unmarshal([]byte(updatedBot.Settings), &settings))
+	require.Equal(t, "codex", settings["cli_type"])
+	require.EqualValues(t, res.Provider.ID, settings["env_provider_id"])
+
+	gotMain, err := q.GetSession(ctx, mainSession.ID)
+	require.NoError(t, err)
+	require.Equal(t, "codex", gotMain.CliType)
+	require.Equal(t, res.Provider.ID, gotMain.EnvProviderID.Int64)
+	gotOther, err := q.GetSession(ctx, otherSession.ID)
+	require.NoError(t, err)
+	require.Equal(t, "codex", gotOther.CliType)
+	require.Equal(t, res.Provider.ID, gotOther.EnvProviderID.Int64)
+	gotProject, err := q.GetProject(ctx, project.ID)
+	require.NoError(t, err)
+	require.Equal(t, "codex", gotProject.DefaultCliType)
+	require.Equal(t, res.Provider.ID, gotProject.EnvProviderID.Int64)
+
+	_, err = svc.ApplyOnboarding(ctx, userID, "deepseek", "sk-key", "", "", "", "bogus")
+	require.ErrorIs(t, err, ErrInvalidCliType)
 }
 
 func sessionEnvMap(rows []store.SessionEnv) map[string]string {
