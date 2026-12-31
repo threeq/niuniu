@@ -124,6 +124,7 @@ type ScheduleOverviewItem struct {
 	ProjectName   string                       `json:"project_name,omitempty"`
 	BotID         *int64                       `json:"bot_id,omitempty"`
 	BotName       string                       `json:"bot_name,omitempty"`
+	Scope         string                       `json:"scope,omitempty"`
 	SessionID     string                       `json:"agent_session_id,omitempty"`
 	Engine        string                       `json:"engine,omitempty"`
 	StoragePath   string                       `json:"storage_path,omitempty"`
@@ -726,6 +727,9 @@ type workspaceMeta struct {
 	projectName  string
 	projectOwner OwnerRef
 	hasProject   bool
+	botID        int64
+	botName      string
+	hasBot       bool
 	hasWorktrees bool
 	isManaged    bool
 }
@@ -738,6 +742,11 @@ func (s *ScheduleOverviewService) loadWorkspaceMeta(ctx context.Context, owner O
 	meta := workspaceMeta{ws: ws}
 	if s.db == nil {
 		return meta
+	}
+	if botID, botName, ok := s.workspaceBotAttribution(ctx, owner, ws); ok {
+		meta.botID = botID
+		meta.botName = botName
+		meta.hasBot = true
 	}
 	var projectID int64
 	var name, ownerType string
@@ -764,6 +773,89 @@ func (s *ScheduleOverviewService) loadWorkspaceMeta(ctx context.Context, owner O
 		slog.Warn("schedule overview: load workspace project failed", "workspace_id", ws.ID, "err", err)
 	}
 	return meta
+}
+
+// workspaceBotAttribution resolves the Bot a workspace belongs to, always
+// scoped to owner. It prefers the direct sessions.bot_id binding, falls back
+// to the unique Bot owning the session, and finally walks parent sessions so
+// managed tasks spawned from a Bot conversation inherit that Bot.
+func (s *ScheduleOverviewService) workspaceBotAttribution(ctx context.Context, owner OwnerRef, ws store.Session) (int64, string, bool) {
+	if s.db == nil {
+		return 0, "", false
+	}
+	lookup := func(botID int64) (int64, string, bool) {
+		if botID <= 0 {
+			return 0, "", false
+		}
+		var id int64
+		var name string
+		err := s.db.QueryRowContext(ctx, `
+			SELECT id, name FROM bots
+			WHERE id = ? AND owner_type = ? AND owner_id = ?`,
+			botID, owner.Type, owner.ID).Scan(&id, &name)
+		if err != nil {
+			return 0, "", false
+		}
+		return id, name, true
+	}
+	if ws.BotID.Valid {
+		if id, name, ok := lookup(ws.BotID.Int64); ok {
+			return id, name, true
+		}
+	}
+	if ws.OwnerType == owner.Type && ws.OwnerID == owner.ID {
+		rows, err := s.db.QueryContext(ctx, `
+			SELECT b.id, b.name FROM bots b
+			WHERE b.owner_type = ? AND b.owner_id = ?
+			  AND EXISTS (
+			    SELECT 1 FROM sessions t WHERE t.bot_id = b.id AND t.id = ?
+			  )`, owner.Type, owner.ID, ws.ID)
+		if err == nil {
+			var matchedID int64
+			var matchedName string
+			count := 0
+			for rows.Next() {
+				var id int64
+				var name string
+				if scanErr := rows.Scan(&id, &name); scanErr == nil {
+					matchedID, matchedName = id, name
+					count++
+				}
+			}
+			rows.Close()
+			if count == 1 {
+				return matchedID, matchedName, true
+			}
+		}
+		// Walk ancestors to inherit Bot ownership (e.g. managed tasks created
+		// from a Bot conversation).
+		if s.q == nil {
+			return 0, "", false
+		}
+		parentID := ws.ParentSessionID
+		seen := map[int64]bool{ws.ID: true}
+		for depth := 0; depth < 5 && parentID.Valid && parentID.Int64 > 0; depth++ {
+			pid := parentID.Int64
+			if seen[pid] {
+				break
+			}
+			seen[pid] = true
+			parent, perr := s.q.GetSession(ctx, pid)
+			if perr != nil {
+				break
+			}
+			if parent.OwnerType != owner.Type || parent.OwnerID != owner.ID {
+				break
+			}
+			if parent.BotID.Valid {
+				if id, name, ok := lookup(parent.BotID.Int64); ok {
+					return id, name, true
+				}
+			}
+			parentID = parent.ParentSessionID
+		}
+	}
+	return 0, "", false
 }
 
 func (s *ScheduleOverviewService) botWorkspaceIDs(ctx context.Context, owner OwnerRef, bot store.Bot) []int64 {
@@ -906,6 +998,11 @@ func (s *ScheduleOverviewService) workspaceScheduleItem(ctx context.Context, own
 		pid := meta.projectID
 		item.ProjectID = &pid
 		item.ProjectName = meta.projectName
+	}
+	if meta.hasBot {
+		bid := meta.botID
+		item.BotID = &bid
+		item.BotName = meta.botName
 	}
 
 	if sched.ScheduleType == "cron" {
@@ -1455,6 +1552,11 @@ func nativeTaskItem(owner OwnerRef, meta workspaceMeta, ref nativeFileRef, task 
 		item.ProjectID = &pid
 		item.ProjectName = meta.projectName
 	}
+	if meta.hasBot {
+		bid := meta.botID
+		item.BotID = &bid
+		item.BotName = meta.botName
+	}
 	if !task.Enabled {
 		item.Status = ScheduleStatusPaused
 	} else if isFailedNativeStatus(task.LastRunStatus) {
@@ -1641,6 +1743,7 @@ func (s *ScheduleOverviewService) collectProjectSystemItems(ctx context.Context,
 				Enabled:      true,
 				Status:       ScheduleStatusActive,
 				TriggerKind:  "schedule",
+				Scope:        "project",
 				ProjectID:    scheduleInt64Ptr(p.ID),
 				ProjectName:  p.Name,
 				Capabilities: ScheduleOverviewCapabilities{
@@ -1682,6 +1785,7 @@ func (s *ScheduleOverviewService) collectProjectSystemItems(ctx context.Context,
 				Enabled:      true,
 				Status:       ScheduleStatusActive,
 				TriggerKind:  "schedule",
+				Scope:        "project",
 				ProjectID:    scheduleInt64Ptr(p.ID),
 				ProjectName:  p.Name,
 				Capabilities: ScheduleOverviewCapabilities{
@@ -1728,6 +1832,7 @@ func (s *ScheduleOverviewService) collectProjectSystemItems(ctx context.Context,
 			Enabled:      true,
 			Status:       ScheduleStatusActive,
 			TriggerKind:  "schedule",
+			Scope:        "system",
 			Capabilities: ScheduleOverviewCapabilities{
 				ReadOnly:       true,
 				ManageableBy:   scheduleManageableSystem,
@@ -1761,6 +1866,7 @@ func (s *ScheduleOverviewService) collectProjectSystemItems(ctx context.Context,
 			Enabled:      true,
 			Status:       ScheduleStatusActive,
 			TriggerKind:  "schedule",
+			Scope:        "system",
 			Capabilities: ScheduleOverviewCapabilities{
 				ReadOnly:       true,
 				ManageableBy:   scheduleManageableSystem,

@@ -1,5 +1,6 @@
 import { useMemo, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from '@tanstack/react-router';
 import {
   AlarmClock,
   Bot as BotIcon,
@@ -7,8 +8,10 @@ import {
   ClipboardList,
   Clock,
   History,
+  FolderKanban,
   LocateFixed,
   Lock,
+  MessageSquareText,
   Pencil,
   Play,
   RefreshCw,
@@ -461,6 +464,87 @@ function BotAutomationRunsList({
   );
 }
 
+function isSystemScopeItem(item: ScheduleOverviewItem): boolean {
+  if (item.scope === 'system') return true;
+  return (
+    item.source === 'project_system' &&
+    item.bot_id == null &&
+    item.project_id == null &&
+    item.session_id == null
+  );
+}
+
+function ItemOwnership({ item }: { item: ScheduleOverviewItem }) {
+  const { t } = useTranslation('schedules');
+  const systemScope = isSystemScopeItem(item);
+  const hasBot = item.bot_id != null;
+  const hasProject = item.project_id != null;
+  const hasWorkspace = item.session_id != null;
+  if (!systemScope && !hasBot && !hasProject && !hasWorkspace) return null;
+
+  return (
+    <div
+      className="flex flex-wrap items-center gap-1.5 text-[11px]"
+      data-testid={`schedule-item-ownership-${item.key}`}
+    >
+      {systemScope ? (
+        <>
+          <span
+            className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-medium text-foreground"
+            data-testid={`schedule-item-system-scope-${item.key}`}
+          >
+            <ServerCog className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+            {t('overview.fields.systemScope')}
+          </span>
+          <span className="text-muted-foreground">{t('overview.systemScopeHint')}</span>
+        </>
+      ) : null}
+      {hasBot ? (
+        <span className="inline-flex min-w-0 items-center gap-1 rounded bg-brand-soft px-1.5 py-0.5 text-brand">
+          <BotIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="shrink-0">{t('overview.fields.ownedBot')}</span>
+          <Link
+            to="/bots/$id"
+            params={{ id: String(item.bot_id) }}
+            className="min-w-0 truncate font-medium hover:underline"
+            data-testid={`schedule-item-bot-link-${item.key}`}
+          >
+            {item.bot_name || `#${item.bot_id}`}
+          </Link>
+        </span>
+      ) : null}
+      {hasProject ? (
+        <span className="inline-flex min-w-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-muted-foreground">
+          <FolderKanban className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="shrink-0">{t('overview.fields.ownedProject')}</span>
+          <Link
+            to="/projects/$id"
+            params={{ id: String(item.project_id) }}
+            className="min-w-0 truncate font-medium text-foreground hover:underline"
+            data-testid={`schedule-item-project-link-${item.key}`}
+          >
+            {item.project_name || `#${item.project_id}`}
+          </Link>
+        </span>
+      ) : null}
+      {hasWorkspace ? (
+        <span className="inline-flex min-w-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-muted-foreground">
+          <MessageSquareText className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="shrink-0">{t('overview.fields.ownedWorkspace')}</span>
+          <Link
+            to="/sessions/$sessionId"
+            params={{ sessionId: String(item.session_id) }}
+            className="min-w-0 truncate font-medium text-foreground hover:underline"
+            data-testid={`schedule-item-session-link-${item.key}`}
+          >
+            {item.workspace_name || `#${item.session_id}`}
+          </Link>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function ScheduleItemCard({
   item,
   botId,
@@ -571,6 +655,8 @@ function ScheduleItemCard({
         </div>
       </div>
 
+      <ItemOwnership item={item} />
+
       {item.description && (
         <p className="whitespace-pre-wrap text-[11px] text-muted-foreground">
           {item.description}
@@ -600,28 +686,8 @@ function ScheduleItemCard({
         )}
       </div>
 
-      {(item.bot_id != null ||
-        item.session_id != null ||
-        item.project_id != null ||
-        item.engine ||
-        item.storage_path) && (
+      {(item.engine || item.agent_session_id || item.storage_path) && (
         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
-          {item.bot_id != null && (
-            <span>
-              {t('overview.fields.bot')}: {item.bot_name || `#${item.bot_id}`}
-            </span>
-          )}
-          {item.session_id != null && (
-            <span>
-              {t('overview.fields.workspace')}:{' '}
-              {item.workspace_name || `#${item.session_id}`}
-            </span>
-          )}
-          {item.project_id != null && (
-            <span>
-              {t('overview.fields.project')}: {item.project_name || `#${item.project_id}`}
-            </span>
-          )}
           {item.engine && (
             <span>
               {t('overview.fields.engine')}: {item.engine}

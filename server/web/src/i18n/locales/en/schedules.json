@@ -113,7 +113,11 @@
       "bot": "Bot",
       "engine": "Engine",
       "session": "Session",
-      "storagePath": "Storage path"
+      "storagePath": "Storage path",
+      "systemScope": "System (all Bots)",
+      "ownedBot": "Bot",
+      "ownedProject": "Project",
+      "ownedWorkspace": "Session"
     },
     "never": "Never",
     "actions": {
@@ -135,7 +139,8 @@
       "toggleFailed": "Failed to toggle",
       "triggerFailed": "Failed to trigger",
       "deleteFailed": "Failed to delete"
-    }
+    },
+    "systemScopeHint": "Global system task, not tied to a single Bot or project"
   },
   "global": {
     "title": "Automation Center",

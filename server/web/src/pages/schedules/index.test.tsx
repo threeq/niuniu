@@ -1,9 +1,49 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { AnchorHTMLAttributes, ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n from '@/i18n';
+
+const routerMock = vi.hoisted(() => ({
+  linkClicks: [] as string[],
+  navigate: vi.fn(),
+}));
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    children,
+    to,
+    params,
+    className,
+    ...rest
+  }: {
+    children: ReactNode;
+    to?: string;
+    params?: Record<string, string | number>;
+    className?: string;
+  } & AnchorHTMLAttributes<HTMLAnchorElement>) => {
+    const href =
+      to && params
+        ? Object.entries(params).reduce((acc, [k, v]) => acc.replace(`$${k}`, String(v)), to)
+        : to ?? '#';
+    return (
+      <a
+        href={href}
+        className={className}
+        onClick={(e) => {
+          e.preventDefault();
+          routerMock.linkClicks.push(href);
+        }}
+        {...rest}
+      >
+        {children}
+      </a>
+    );
+  },
+  useNavigate: () => routerMock.navigate,
+}));
 
 const state = vi.hoisted(() => ({
   automations: [] as Array<Record<string, unknown>>,
@@ -142,6 +182,7 @@ function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  routerMock.linkClicks = [];
   state.automations = [];
   state.automationsLoading = false;
   state.automationsError = null;
@@ -185,12 +226,16 @@ describe('SchedulesPage — global automation center', () => {
 
     const card1 = screen.getByTestId('global-automation-card-1');
     expect(within(card1).getByText('每日巡检')).toBeInTheDocument();
-    expect(screen.getByTestId('global-automation-bot-1')).toHaveTextContent('运营助手');
+    const botLink1 = screen.getByTestId('global-automation-bot-1');
+    expect(botLink1).toHaveTextContent('运营助手');
+    expect(botLink1).toHaveAttribute('href', '/bots/7');
     expect(within(card1).getByText('已启用')).toBeInTheDocument();
     expect(within(card1).getByText(/每天.*09:00/)).toBeInTheDocument();
 
     const card2 = screen.getByTestId('global-automation-card-2');
-    expect(screen.getByTestId('global-automation-bot-2')).toHaveTextContent('组织助手');
+    const botLink2 = screen.getByTestId('global-automation-bot-2');
+    expect(botLink2).toHaveTextContent('组织助手');
+    expect(botLink2).toHaveAttribute('href', '/bots/8');
     expect(within(card2).getByText('已停用')).toBeInTheDocument();
     expect(within(card2).getByText(/issue\.created/)).toBeInTheDocument();
     // Run-now is disabled for disabled rules.

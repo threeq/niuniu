@@ -44,6 +44,8 @@ export interface ScheduleOverviewItem {
   project_name?: string;
   bot_id?: number;
   bot_name?: string;
+  /** Attribution scope for project/system items ("project" | "system"). */
+  scope?: 'project' | 'system' | string;
   agent_session_id?: string;
   engine?: string;
   storage_path?: string;

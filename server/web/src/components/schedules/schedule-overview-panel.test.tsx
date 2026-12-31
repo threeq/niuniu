@@ -1,10 +1,59 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import type { ComponentProps } from 'react';
+import type { AnchorHTMLAttributes, ComponentProps, ReactNode } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import i18n from '@/i18n';
 import type { ScheduleOverview, ScheduleOverviewItem } from '@/types/schedule-overview';
+
+const routerMock = vi.hoisted(() => ({
+  linkClicks: [] as string[],
+  navigate: vi.fn(),
+}));
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    children,
+    to,
+    params,
+    className,
+    ...rest
+  }: {
+    children: ReactNode;
+    to?: string;
+    params?: Record<string, string | number>;
+    className?: string;
+  } & AnchorHTMLAttributes<HTMLAnchorElement>) => {
+    const href =
+      to && params
+        ? Object.entries(params).reduce((acc, [k, v]) => acc.replace(`$${k}`, String(v)), to)
+        : to ?? '#';
+    return (
+      <a
+        href={href}
+        className={className}
+        onClick={(e) => {
+          e.preventDefault();
+          routerMock.linkClicks.push(href);
+        }}
+        {...rest}
+      >
+        {children}
+      </a>
+    );
+  },
+  useNavigate: () => routerMock.navigate,
+}));
+
+const globalAutoState = vi.hoisted(() => ({
+  data: [] as Array<{ id: number; name: string }>,
+}));
+
+vi.mock('@/lib/hooks/use-global-automations', () => ({
+  useGlobalAutomations: (_owner?: string, opts?: { enabled?: boolean }) => ({
+    data: opts?.enabled === false ? undefined : globalAutoState.data,
+  }),
+}));
 
 const apiState = vi.hoisted(() => ({
   get: vi.fn(),
@@ -138,6 +187,8 @@ async function renderPanel(props: ComponentProps<typeof import('./schedule-overv
 describe('ScheduleOverviewPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    routerMock.linkClicks = [];
+    globalAutoState.data = [];
     apiState.post.mockResolvedValue(undefined);
     apiState.delete.mockResolvedValue(undefined);
     botState.automations = [];
@@ -419,6 +470,154 @@ describe('ScheduleOverviewPanel', () => {
     const { unmount } = await renderPanel({ scope: 'workspace', workspaceId: 43 });
     await waitFor(() => expect(screen.getByTestId('schedule-overview-empty')).toBeInTheDocument());
     unmount();
+  });
+
+  it('renders clickable Bot/Project/Session ownership and marks system-level items', async () => {
+    const botAuto = makeItem({
+      key: 'bot_automation:11',
+      source: 'bot_automation',
+      source_id: '11',
+      name: '每日巡检',
+      bot_id: 7,
+      bot_name: '运营助手',
+      session_id: undefined,
+      workspace_name: undefined,
+      project_id: undefined,
+      project_name: undefined,
+      schedule_kind: 'daily',
+      expression: '0 9 * * *',
+      capabilities: {
+        can_toggle: true,
+        can_edit: true,
+        can_trigger: true,
+        can_delete: true,
+        can_view_history: true,
+        can_pause: false,
+        can_resume: false,
+        read_only: false,
+        manageable_by: 'bot',
+      },
+    });
+    const wsItem = makeItem({
+      bot_id: 7,
+      bot_name: '运营助手',
+    });
+    const nativeItem = makeItem({
+      key: 'agent_native:claude:42:.claude/scheduled_tasks.json:nightly:0',
+      source: 'agent_native',
+      source_id: 'nightly',
+      name: '夜间检查',
+      bot_id: 7,
+      bot_name: '运营助手',
+      engine: 'claude',
+      storage_path: '.claude/scheduled_tasks.json',
+      capabilities: {
+        can_toggle: false,
+        can_edit: false,
+        can_trigger: false,
+        can_delete: false,
+        can_view_history: false,
+        can_pause: false,
+        can_resume: false,
+        read_only: true,
+        manageable_by: 'engine',
+        read_only_reason: 'engine_managed',
+      },
+    });
+    const projectItem = makeItem({
+      key: 'project_system:memory_maintenance:5',
+      source: 'project_system',
+      source_id: 'project:5:memory_maintenance',
+      kind: 'memory_maintenance',
+      name: 'Memory maintenance',
+      scope: 'project',
+      bot_id: undefined,
+      bot_name: undefined,
+      session_id: undefined,
+      workspace_name: undefined,
+      capabilities: {
+        can_toggle: false,
+        can_edit: false,
+        can_trigger: false,
+        can_delete: false,
+        can_view_history: false,
+        can_pause: false,
+        can_resume: false,
+        read_only: true,
+        manageable_by: 'project',
+        read_only_reason: 'managed_in_project_settings',
+      },
+    });
+    const sysItem = makeItem({
+      key: 'project_system:system:bot_memory_upkeep',
+      source: 'project_system',
+      source_id: 'system:bot_memory_upkeep',
+      kind: 'bot_memory_upkeep',
+      name: 'Bot memory upkeep',
+      scope: 'system',
+      bot_id: undefined,
+      bot_name: undefined,
+      session_id: undefined,
+      workspace_name: undefined,
+      project_id: undefined,
+      project_name: undefined,
+      schedule_kind: 'interval',
+      expression: '6h',
+      trigger_kind: 'schedule',
+      capabilities: {
+        can_toggle: false,
+        can_edit: false,
+        can_trigger: false,
+        can_delete: false,
+        can_view_history: false,
+        can_pause: false,
+        can_resume: false,
+        read_only: true,
+        manageable_by: 'system',
+        read_only_reason: 'configured_in_settings',
+      },
+    });
+    apiState.get.mockResolvedValue(makeOverview([botAuto, wsItem, nativeItem, projectItem, sysItem]));
+
+    await renderPanel({ scope: 'global' });
+    await waitFor(() => expect(screen.getByTestId('schedule-item-bot_automation:11')).toBeInTheDocument());
+
+    // Bot automation: clickable Bot link -> /bots/7.
+    const botCard = screen.getByTestId('schedule-item-bot_automation:11');
+    const botLink = within(botCard).getByTestId('schedule-item-bot-link-bot_automation:11');
+    expect(botLink).toHaveAttribute('href', '/bots/7');
+    expect(botLink).toHaveTextContent('运营助手');
+    fireEvent.click(botLink);
+    expect(routerMock.linkClicks).toContain('/bots/7');
+
+    // Workspace schedule: Bot, Project and Session links.
+    const wsCard = screen.getByTestId('schedule-item-workspace_schedule:1');
+    expect(within(wsCard).getByTestId('schedule-item-bot-link-workspace_schedule:1')).toHaveAttribute('href', '/bots/7');
+    const projectLink = within(wsCard).getByTestId('schedule-item-project-link-workspace_schedule:1');
+    expect(projectLink).toHaveAttribute('href', '/projects/5');
+    expect(projectLink).toHaveTextContent('运营项目');
+    const sessionLink = within(wsCard).getByTestId('schedule-item-session-link-workspace_schedule:1');
+    expect(sessionLink).toHaveAttribute('href', '/sessions/42');
+    expect(sessionLink).toHaveTextContent('主工作区');
+
+    // Native task inherits Bot attribution and keeps engine/storage details.
+    const nativeCard = screen.getByTestId('schedule-item-agent_native:claude:42:.claude/scheduled_tasks.json:nightly:0');
+    expect(within(nativeCard).getByTestId('schedule-item-bot-link-agent_native:claude:42:.claude/scheduled_tasks.json:nightly:0')).toHaveAttribute('href', '/bots/7');
+    expect(within(nativeCard).getByText('.claude/scheduled_tasks.json')).toBeInTheDocument();
+
+    // Project-level system task shows project link, no Bot link.
+    const projectCard = screen.getByTestId('schedule-item-project_system:memory_maintenance:5');
+    expect(within(projectCard).getByTestId('schedule-item-project-link-project_system:memory_maintenance:5')).toHaveAttribute('href', '/projects/5');
+    expect(within(projectCard).queryByTestId('schedule-item-bot-link-project_system:memory_maintenance:5')).not.toBeInTheDocument();
+
+    // Global system task is marked "System (all Bots)" and renders no fake Bot/Project links.
+    const sysCard = screen.getByTestId('schedule-item-project_system:system:bot_memory_upkeep');
+    const scopeBadge = within(sysCard).getByTestId('schedule-item-system-scope-project_system:system:bot_memory_upkeep');
+    expect(scopeBadge).toHaveTextContent('系统（全部 Bot）');
+    expect(within(sysCard).queryByTestId('schedule-item-bot-link-project_system:system:bot_memory_upkeep')).not.toBeInTheDocument();
+    expect(within(sysCard).queryByTestId('schedule-item-project-link-project_system:system:bot_memory_upkeep')).not.toBeInTheDocument();
+    expect(within(sysCard).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(sysCard).getByText('全局系统任务，不绑定单个 Bot 或项目')).toBeInTheDocument();
   });
 
   it('shows an error state with retry', async () => {
