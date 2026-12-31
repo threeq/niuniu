@@ -1,0 +1,234 @@
+import React from 'react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { I18nextProvider } from 'react-i18next'
+import i18n from '@/i18n'
+import type { EnvAccount, EnvProvider } from '@/types/api'
+
+const apiSpies = vi.hoisted(() => ({
+  createEnvAccount: vi.fn(),
+  updateEnvAccount: vi.fn(),
+  createEnvProvider: vi.fn(),
+  updateEnvProvider: vi.fn(),
+}))
+
+vi.mock('@/lib/api', () => ({
+  api: apiSpies,
+}))
+
+vi.mock('@/components/ui/select', () => ({
+  Select: ({
+    value,
+    onValueChange,
+    children,
+  }: {
+    value?: string
+    onValueChange?: (value: string) => void
+    children?: React.ReactNode
+  }) => (
+    <select aria-label="平台模板" value={value} onChange={(e) => onValueChange?.(e.target.value)}>
+      {children}
+    </select>
+  ),
+  SelectTrigger: () => null,
+  SelectValue: () => null,
+  SelectContent: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  SelectGroup: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  SelectLabel: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+  SelectItem: ({ value, children }: { value: string; children?: React.ReactNode }) => (
+    <option value={value}>{children}</option>
+  ),
+}))
+
+vi.mock('@/components/shared/owner-picker', () => ({
+  OwnerPicker: () => <div data-testid="owner-picker" />,
+}))
+
+vi.mock('@/components/models/model-refresh-dialog', () => ({
+  ModelRefreshDialog: () => null,
+}))
+
+async function renderDialog(props: Partial<React.ComponentProps<typeof import('./provider-edit-dialog').ProviderEditDialog>> = {}) {
+  const { ProviderEditDialog } = await import('./provider-edit-dialog')
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  const onOpenChange = vi.fn()
+  const onSaved = vi.fn()
+  const ui = render(
+    <QueryClientProvider client={queryClient}>
+      <I18nextProvider i18n={i18n}>
+        <ProviderEditDialog
+          open
+          onOpenChange={onOpenChange}
+          provider={null}
+          accounts={[]}
+          currentUserId={1}
+          modelNames={[]}
+          onAddModel={vi.fn()}
+          onSaved={onSaved}
+          {...props}
+        />
+      </I18nextProvider>
+    </QueryClientProvider>,
+  )
+  return { ...ui, onOpenChange, onSaved }
+}
+
+const existingProvider = (overrides: Partial<EnvProvider> = {}): EnvProvider => ({
+  id: 10,
+  name: 'DeepSeek',
+  platform: 'deepseek',
+  description: '',
+  base_urls: {
+    anthropic: 'https://api.deepseek.com/anthropic',
+    openai: 'https://api.deepseek.com/v1',
+  },
+  api_key: '${ACCOUNT:DeepSeek}',
+  model: 'deepseek-v4-flash[1m]',
+  haiku_model: 'deepseek-v4-flash',
+  sonnet_model: 'deepseek-v4-flash[1m]',
+  opus_model: 'deepseek-v4-flash[1m]',
+  subagent_model: 'deepseek-v4-flash',
+  codex_model: 'deepseek-v4-flash[1m]',
+  extra_env: {},
+  context_window: 1000000,
+  group_name: '',
+  group_position: 0,
+  enabled: true,
+  cooldown_until: '',
+  created_at: '',
+  updated_at: '',
+  ...overrides,
+})
+
+const accounts: EnvAccount[] = [
+  {
+    id: 1,
+    name: 'DeepSeek',
+    platform: 'deepseek',
+    description: 'Personal',
+    api_key: 'sk-deepseek-existing',
+    created_at: '',
+    updated_at: '',
+  },
+  {
+    id: 2,
+    name: 'work-key',
+    platform: '',
+    description: 'Team',
+    api_key: '',
+    created_at: '',
+    updated_at: '',
+  },
+]
+
+describe('ProviderEditDialog', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    apiSpies.createEnvAccount.mockResolvedValue({ id: 3, name: 'OpenRouter', api_key: 'sk-or', platform: '' })
+    apiSpies.createEnvProvider.mockResolvedValue({ id: 11 })
+    apiSpies.updateEnvProvider.mockResolvedValue(undefined)
+    apiSpies.updateEnvAccount.mockResolvedValue(undefined)
+  })
+
+  it('auto-fills base URL and default model from a platform template and creates/reuses an account from a pasted key', async () => {
+    const { onSaved, onOpenChange } = await renderDialog()
+
+    // Defaults to the first template (DeepSeek).
+    expect(screen.getByLabelText('名称')).toHaveValue('DeepSeek')
+    expect(screen.getByLabelText('默认模型')).toHaveValue('deepseek-v4-flash[1m]')
+
+    fireEvent.change(screen.getByLabelText('平台模板'), { target: { value: 'openrouter' } })
+    expect(screen.getByLabelText('名称')).toHaveValue('OpenRouter')
+    expect(screen.getByLabelText('默认模型')).toHaveValue('openrouter/auto')
+
+    // Base URL lives in the collapsed advanced section, not the basic section.
+    expect(screen.queryByDisplayValue('https://openrouter.ai/api/v1')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /高级设置/ }))
+    expect(screen.getByDisplayValue('https://openrouter.ai/api/v1')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-or-secret' } })
+    expect(screen.getByText('已配置')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '保存 Provider' }))
+
+    await waitFor(() => expect(apiSpies.createEnvProvider).toHaveBeenCalled())
+    expect(apiSpies.createEnvAccount).toHaveBeenCalledWith({
+      name: 'OpenRouter',
+      description: '',
+      api_key: 'sk-or-secret',
+      owner: { type: 'user', id: 1 },
+    })
+    expect(apiSpies.createEnvProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'OpenRouter',
+        platform: 'openrouter',
+        api_key: '${ACCOUNT:OpenRouter}',
+        model: 'openrouter/auto',
+        base_urls: { openai: 'https://openrouter.ai/api/v1' },
+        context_window: 0,
+        owner: { type: 'user', id: 1 },
+      }),
+    )
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+
+  it('keeps role models and advanced fields collapsed until expanded', async () => {
+    await renderDialog({ provider: existingProvider() })
+
+    expect(screen.queryByText('小模型（haiku）')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /按角色设置模型/ }))
+    expect(screen.getByText('小模型（haiku）')).toBeInTheDocument()
+    expect(screen.getByText('标准模型（sonnet）')).toBeInTheDocument()
+    expect(screen.getByText('旗舰模型（opus）')).toBeInTheDocument()
+    expect(screen.getByText('子 Agent 模型（subagent）')).toBeInTheDocument()
+    expect(screen.getByText(/Codex 模型/)).toBeInTheDocument()
+
+    expect(screen.queryByLabelText('描述')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /高级设置/ }))
+    expect(screen.getByLabelText('描述')).toBeInTheDocument()
+    expect(screen.getByLabelText('备援分组')).toBeInTheDocument()
+    expect(screen.getByText('额外环境变量')).toBeInTheDocument()
+  })
+
+  it('lets the user pick an existing account instead of pasting a key', async () => {
+    const { onSaved } = await renderDialog({
+      provider: existingProvider(),
+      accounts,
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '更换已有账户' }))
+    expect(screen.getAllByText(/DeepSeek/).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: /work-key/ }))
+
+    expect(apiSpies.createEnvAccount).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '保存 Provider' }))
+
+    await waitFor(() => expect(apiSpies.updateEnvProvider).toHaveBeenCalled())
+    const [id, data] = apiSpies.updateEnvProvider.mock.calls[0]
+    expect(id).toBe(10)
+    expect(data.api_key).toBe('${ACCOUNT:work-key}')
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+    expect(apiSpies.updateEnvAccount).not.toHaveBeenCalled()
+  })
+
+  it('pasting a new key while editing updates the referenced account key in place', async () => {
+    await renderDialog({ provider: existingProvider(), accounts })
+
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-new-key' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存 Provider' }))
+
+    await waitFor(() =>
+      expect(apiSpies.updateEnvAccount).toHaveBeenCalledWith(1, {
+        name: 'DeepSeek',
+        description: 'Personal',
+        api_key: 'sk-new-key',
+      }),
+    )
+    await waitFor(() => expect(apiSpies.updateEnvProvider).toHaveBeenCalled())
+    expect(apiSpies.updateEnvProvider.mock.calls[0][1].api_key).toBe('${ACCOUNT:DeepSeek}')
+  })
+})

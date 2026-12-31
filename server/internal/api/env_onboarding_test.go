@@ -1,0 +1,124 @@
+package api_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/niuniu-dev/niuniu/internal/api"
+	"github.com/niuniu-dev/niuniu/internal/service"
+	"github.com/niuniu-dev/niuniu/internal/store"
+)
+
+func newEnvOnboardingRouter(t *testing.T) (*gin.Engine, *store.Queries) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	db := setupAdminSettingsDB(t)
+	q := store.New(db)
+	accountSvc := service.NewEnvAccountService(q, db, nil)
+	providerSvc := service.NewEnvProviderService(q, db, nil)
+	presetSvc := service.NewEnvPresetService(q, db, nil)
+
+	accountHandler := api.NewEnvAccountHandler(accountSvc)
+	accountHandler.DB = db
+	providerHandler := api.NewEnvProviderHandler(providerSvc, presetSvc, accountSvc)
+	providerHandler.DB = db
+
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("auth_user_id", int64(1))
+		c.Next()
+	})
+	r.PUT("/env-accounts/:id", accountHandler.Update)
+	r.GET("/env-accounts", accountHandler.List)
+	r.POST("/env-providers/onboarding", providerHandler.Onboarding)
+	r.GET("/env-providers", providerHandler.List)
+	return r, q
+}
+
+func TestEnvAccountUpdate_PreservesLegacyPlatformWhenOmitted(t *testing.T) {
+	r, q := newEnvOnboardingRouter(t)
+	acc, err := q.CreateEnvAccount(t.Context(), store.CreateEnvAccountParams{
+		Name: "Legacy", Platform: "legacy-platform", Description: "old", ApiKey: "sk-old",
+		OwnerType: "user", OwnerID: 1,
+	})
+	if err != nil {
+		t.Fatalf("create account: %v", err)
+	}
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/env-accounts/"+strconv.FormatInt(acc.ID, 10),
+		bytes.NewBufferString(`{"name":"Legacy","description":"new desc","api_key":"sk-new"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("update account status = %d body=%s", w.Code, w.Body.String())
+	}
+	got, err := q.GetEnvAccount(t.Context(), acc.ID)
+	if err != nil {
+		t.Fatalf("get account: %v", err)
+	}
+	if got.Platform != "legacy-platform" {
+		t.Errorf("platform = %q, want preserved legacy-platform", got.Platform)
+	}
+	if got.ApiKey != "sk-new" || got.Description != "new desc" {
+		t.Errorf("update not applied: %+v", got)
+	}
+}
+
+func TestEnvProviderOnboarding_HTTP(t *testing.T) {
+	r, _ := newEnvOnboardingRouter(t)
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/env-providers/onboarding",
+		bytes.NewBufferString(`{"platform":"openrouter","api_key":"sk-or-test"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("onboarding status = %d body=%s", w.Code, w.Body.String())
+	}
+	var out struct {
+		Provider struct {
+			ID       int64             `json:"id"`
+			Name     string            `json:"name"`
+			Platform string            `json:"platform"`
+			BaseUrls map[string]string `json:"base_urls"`
+			ApiKey   string            `json:"api_key"`
+			Model    string            `json:"model"`
+			Enabled  bool              `json:"enabled"`
+		} `json:"provider"`
+		Account struct {
+			Name   string `json:"name"`
+			ApiKey string `json:"api_key"`
+		} `json:"account"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v; body=%s", err, w.Body.String())
+	}
+	if out.Provider.Platform != "openrouter" || out.Provider.Model != "openrouter/auto" {
+		t.Errorf("provider = %+v", out.Provider)
+	}
+	if out.Provider.BaseUrls["openai"] != "https://openrouter.ai/api/v1" {
+		t.Errorf("base_urls = %+v", out.Provider.BaseUrls)
+	}
+	if out.Provider.ApiKey != "${ACCOUNT:OpenRouter}" || !out.Provider.Enabled {
+		t.Errorf("provider api key/enabled = %+v", out.Provider)
+	}
+	if out.Account.Name != "OpenRouter" || out.Account.ApiKey != "sk-or-test" {
+		t.Errorf("account = %+v", out.Account)
+	}
+
+	// Unknown platform is rejected as a bad request.
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/env-providers/onboarding",
+		bytes.NewBufferString(`{"platform":"nope","api_key":"sk-x"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("unknown platform status = %d, want 400", w.Code)
+	}
+}

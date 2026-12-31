@@ -582,7 +582,15 @@
       "statusRunning": "Running",
       "statusIdle": "Idle",
       "settingsMenu": "Settings",
-      "settingsGroup": "Input & run settings"
+      "settingsGroup": "Input & run settings",
+      "providerSelectorLabel": "Switch model platform",
+      "providerSelectorSwitched": "Switched to {{name}}",
+      "providerSelectorFailed": "Failed to switch model platform",
+      "providerSelectorPlatform": "Platform: {{platform}}",
+      "providerSelectorAccount": "Account: {{account}}",
+      "providerSelectorModel": "Model: {{model}}",
+      "providerSelectorNoKey": "No key configured",
+      "providerSelectorCurrent": "Current"
     },
     "filePicker": {
       "header": "Files · type to filter · Esc/Space to cancel",

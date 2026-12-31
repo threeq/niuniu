@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -387,6 +388,41 @@ func (h *EnvProviderHandler) Env(c *gin.Context) {
 	// sceneenv.Resolve so the preview never resolves another tenant's account.
 	env := h.svc.Expand(c.Request.Context(), provider, c.DefaultQuery("cli_type", ""), accounts, false)
 	c.JSON(http.StatusOK, env)
+}
+
+// Onboarding creates or updates the account + provider for a built-in platform
+// template from a pasted API key, then binds the provider to the caller's
+// unbound bots/projects/sessions. Used by the first-use configuration guide.
+func (h *EnvProviderHandler) Onboarding(c *gin.Context) {
+	userID := c.GetInt64("auth_user_id")
+	var req struct {
+		Platform    string `json:"platform" binding:"required"`
+		ApiKey      string `json:"api_key" binding:"required"`
+		Model       string `json:"model"`
+		Name        string `json:"name"`
+		AccountName string `json:"account_name"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	res, err := h.svc.ApplyOnboarding(c.Request.Context(), userID, req.Platform, req.ApiKey, req.Model, req.Name, req.AccountName)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrEnvPlatformPresetUnknown), errors.Is(err, service.ErrEnvOnboardingAPIKeyRequired):
+			BadRequest(c, err.Error())
+		default:
+			InternalError(c, err)
+		}
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"provider":       toEnvProviderResponse(res.Provider),
+		"account":        toEnvAccountResponse(res.Account),
+		"bound_bots":     res.BoundBots,
+		"bound_projects": res.BoundProjects,
+		"bound_sessions": res.BoundSessions,
+	})
 }
 
 // --- Response types and converters ---

@@ -83,6 +83,7 @@
   "sidebar": {
     "title": "會話",
     "newWorkspace": "新建會話",
+    "newSessionInProject": "在「{{project}}」新建會話",
     "archivedList": "歸檔列表",
     "overview": "總覽",
     "kanbanOverview": "會話總覽",
@@ -581,7 +582,15 @@
       "statusRunning": "執行中",
       "statusIdle": "空閒",
       "settingsMenu": "設定",
-      "settingsGroup": "輸入與執行設定"
+      "settingsGroup": "輸入與執行設定",
+      "providerSelectorLabel": "切換模型平臺",
+      "providerSelectorSwitched": "已切換到 {{name}}",
+      "providerSelectorFailed": "切換模型平臺失敗",
+      "providerSelectorPlatform": "平臺：{{platform}}",
+      "providerSelectorAccount": "賬戶：{{account}}",
+      "providerSelectorModel": "模型：{{model}}",
+      "providerSelectorNoKey": "未配置 Key",
+      "providerSelectorCurrent": "當前"
     },
     "filePicker": {
       "header": "檔案 · 輸入過濾 · Esc/空格 取消",

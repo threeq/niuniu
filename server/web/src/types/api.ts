@@ -1087,6 +1087,22 @@ export interface CreateEnvProviderData {
   owner?: { type: string; id: number }
 }
 
+export interface EnvProviderOnboardingData {
+  platform: string
+  api_key: string
+  model?: string
+  name?: string
+  account_name?: string
+}
+
+export interface EnvProviderOnboardingResult {
+  provider: EnvProvider
+  account: EnvAccount
+  bound_bots: number
+  bound_projects: number
+  bound_sessions: number
+}
+
 // ---------------------------------------------------------------------------
 // Capability configuration (能力配置) — third-party generation-service accounts
 // for capability modules (video-gen), independent of env_providers.

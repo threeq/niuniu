@@ -45,7 +45,7 @@ func TestSeedDefaults_InsertsAllProviders(t *testing.T) {
 	for _, p := range got {
 		names[p.Name] = p
 	}
-	for _, want := range []string{"智谱", "MiniMax", "DeepSeek", "通义千问", "Kimi", "火山方舟"} {
+	for _, want := range []string{"智谱", "MiniMax", "DeepSeek", "通义千问", "Kimi", "火山方舟", "OpenRouter"} {
 		_, ok := names[want]
 		require.Truef(t, ok, "expected default preset %q to be seeded; got %v", want, keysOf(names))
 	}
@@ -142,7 +142,7 @@ func TestSeedDefaults_VisibleViaListForUser(t *testing.T) {
 	for _, p := range got {
 		names[p.Name] = struct{}{}
 	}
-	for _, want := range []string{"智谱", "MiniMax", "DeepSeek", "通义千问", "Kimi", "火山方舟", "MyOwn"} {
+	for _, want := range []string{"智谱", "MiniMax", "DeepSeek", "通义千问", "Kimi", "火山方舟", "OpenRouter", "MyOwn"} {
 		_, ok := names[want]
 		require.Truef(t, ok, "expected preset %q visible to user %d; got %v", want, userID, mapKeys(names))
 	}
