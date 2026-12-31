@@ -383,15 +383,16 @@
   },
   "page": {
     "title": "Settings",
-    "description": "Personal, team, automation, and system configuration grouped by task.",
+    "description": "Personal, team, assistants, models, and system configuration grouped by task.",
     "navLabel": "Settings navigation",
     "orgsLink": "Organizations"
   },
   "groups": {
     "personal": "Personal",
     "team": "Team",
-    "agents": "Automation & access",
-    "system": "System"
+    "agents": "Assistants & access",
+    "models": "Models & usage",
+    "system": "Development & system"
   },
   "tabs": {
     "general": "General",
@@ -404,12 +405,8 @@
     "users": "Users",
     "security": "Security",
     "mobileAccess": "Mobile Access",
-    "claudeAccounts": "Claude Accounts",
-    "claudeSettings": "Plugins & MCP",
-    "codexAccounts": "Codex Accounts",
     "integrations": "Integrations",
     "license": "License",
-    "orchestration": "Orchestration",
     "imbot": "IM connections",
     "about": "About",
     "share": "Share",

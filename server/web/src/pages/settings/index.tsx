@@ -52,7 +52,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { useConfigStore } from '@/stores/config-store'
 import { useLicenseStore } from '@/stores/license-store'
 
-type SettingsTab = 'general' | 'users' | 'security' | 'providers' | 'models' | 'capability' | 'git-identity' | 'mobile-access' | 'system-deps' | 'skills' | 'integrations' | 'license' | 'share' | 'imbot' | 'bots' | 'workspace-cleanup' | 'about' | 'claude' | 'scenes' | 'agents'
+type SettingsTab = 'general' | 'users' | 'security' | 'providers' | 'models' | 'capability' | 'git-identity' | 'mobile-access' | 'system-deps' | 'skills' | 'integrations' | 'license' | 'share' | 'imbot' | 'bots' | 'workspace-cleanup' | 'about' | 'scenes' | 'agents'
 
 interface TabVisibilityCtx {
   authEnabled: boolean
@@ -86,12 +86,14 @@ const tabs: { id: SettingsTab; labelKey: string; icon?: LucideIcon; visible?: (c
 ]
 
 // Scenes and the agent registry are configuration screens: they render inside
-// the Settings shell (left nav + content), not as standalone pages.
+// the Settings shell (left nav + content), not as standalone pages. "About" is
+// intentionally not grouped here — it renders as a pinned footer entry.
 const navGroups: { id: string; labelKey: string; tabIds: SettingsTab[] }[] = [
   { id: 'personal', labelKey: 'groups.personal', tabIds: ['general', 'security'] },
-  { id: 'team', labelKey: 'groups.team', tabIds: ['users'] },
-  { id: 'agents', labelKey: 'groups.agents', tabIds: ['claude', 'skills', 'integrations', 'share', 'imbot', 'bots', 'scenes', 'agents'] },
-  { id: 'system', labelKey: 'groups.system', tabIds: ['system-deps', 'providers', 'models', 'capability', 'git-identity', 'workspace-cleanup', 'license', 'about'] },
+  { id: 'team', labelKey: 'groups.team', tabIds: ['users', 'share', 'license'] },
+  { id: 'agents', labelKey: 'groups.agents', tabIds: ['bots', 'imbot', 'integrations', 'skills', 'scenes', 'agents', 'capability'] },
+  { id: 'models', labelKey: 'groups.models', tabIds: ['providers', 'models'] },
+  { id: 'system', labelKey: 'groups.system', tabIds: ['system-deps', 'git-identity', 'workspace-cleanup'] },
 ]
 
 // Map legacy ?tab values to their current home so old bookmarks/links don't
@@ -157,9 +159,35 @@ export function SettingsPage({ children, orgsActive = false }: SettingsPageProps
   const visibleTabs = tabs.filter(t => (!t.visible || t.visible(ctx)) && !t.hiddenInTabBar)
   const visibleTabById = new Map(visibleTabs.map((tab) => [tab.id, tab]))
   const activeTabMeta = tabs.find((tab) => tab.id === activeTab)
+  const aboutTabMeta = tabs.find((tab) => tab.id === 'about')
   function handleTabClick(tabId: SettingsTab) {
     setActiveTab(tabId)
     void navigate({ to: '/settings', search: { tab: tabId } })
+  }
+  function renderAboutEntry(mobile: boolean) {
+    if (!aboutTabMeta) return null
+    const Icon = aboutTabMeta.icon ?? Info
+    const selected = !children && activeTab === 'about'
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-current={selected ? 'page' : undefined}
+        onClick={() => {
+          handleTabClick('about')
+          if (mobile) setMobileNavOpen(false)
+        }}
+        className={cn(
+          mobile ? 'h-10' : 'h-9',
+          'w-full justify-start gap-2 px-2 text-left text-warm-text-muted',
+          selected && 'bg-brand-soft text-brand hover:bg-brand-soft hover:text-brand'
+        )}
+      >
+        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="truncate">{t(aboutTabMeta.labelKey)}</span>
+      </Button>
+    )
   }
   // Grouped nav entries shared by the desktop sidebar and the mobile drawer;
   // groups with nothing visible to show are dropped entirely.
@@ -193,6 +221,7 @@ export function SettingsPage({ children, orgsActive = false }: SettingsPageProps
               <Button
                 type="button"
                 variant="outline"
+                data-testid="settings-mobile-nav-trigger"
                 className="h-11 w-full justify-between gap-2 px-3 text-sm font-normal"
               >
                 <span className="flex min-w-0 items-center gap-2">
@@ -225,7 +254,7 @@ export function SettingsPage({ children, orgsActive = false }: SettingsPageProps
                 aria-label={t('page.navLabel')}
               >
                 {navEntries.map((group) => (
-                  <div key={group.id} className="space-y-1">
+                  <div key={group.id} data-settings-group={group.id} className="space-y-1">
                     <div className="px-2 pb-1 text-xs font-medium uppercase tracking-normal text-warm-text-muted">
                       {t(group.labelKey)}
                     </div>
@@ -274,14 +303,17 @@ export function SettingsPage({ children, orgsActive = false }: SettingsPageProps
                   </div>
                 ))}
               </nav>
+              <div data-settings-about className="shrink-0 border-t border-warm-border p-3">
+                {renderAboutEntry(true)}
+              </div>
             </SheetContent>
           </Sheet>
         </div>
 
-        <aside className="hidden shrink-0 border-b border-warm-border bg-warm-surface px-4 py-4 md:block lg:min-h-0 lg:w-72 lg:border-b-0 lg:border-r lg:overflow-y-auto lg:px-5 lg:py-6">
-          <nav className="flex gap-3 overflow-x-auto lg:flex-col lg:overflow-visible" aria-label={t('page.navLabel')}>
+        <aside className="hidden shrink-0 flex-col border-b border-warm-border bg-warm-surface px-4 py-4 md:flex lg:min-h-0 lg:w-72 lg:border-b-0 lg:border-r lg:overflow-hidden lg:px-5 lg:py-6">
+          <nav className="flex flex-1 gap-3 overflow-x-auto lg:min-h-0 lg:flex-col lg:overflow-y-auto lg:overflow-x-hidden" aria-label={t('page.navLabel')}>
             {navEntries.map((group) => (
-              <div key={group.id} className="min-w-48 space-y-1 lg:min-w-0">
+              <div key={group.id} data-settings-group={group.id} className="min-w-48 space-y-1 lg:min-w-0">
                 <div className="px-2 pb-1 text-xs font-medium uppercase tracking-normal text-warm-text-muted">
                   {t(group.labelKey)}
                 </div>
@@ -327,6 +359,9 @@ export function SettingsPage({ children, orgsActive = false }: SettingsPageProps
               </div>
             ))}
           </nav>
+          <div data-settings-about className="mt-3 shrink-0 border-t border-warm-border pt-3 lg:mt-4 lg:pt-4">
+            {renderAboutEntry(false)}
+          </div>
         </aside>
 
         <div className="min-w-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5 sm:py-5 lg:px-8 lg:py-6">
