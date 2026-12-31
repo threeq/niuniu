@@ -329,7 +329,7 @@ describe('BotSidebarSection', () => {
     expect(screen.getByRole('heading', { name: '新建任务' })).toBeInTheDocument();
   });
 
-  it('shows compact type/status filters by default and toggles only the search input from the search button', async () => {
+  it('shows compact type/status filters inline with the main conversation row and toggles only the search input from the search button', async () => {
     const BotSidebarSection = await importSection();
     renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
@@ -343,11 +343,31 @@ describe('BotSidebarSection', () => {
     expect(within(filters).queryByRole('textbox', { name: '搜索任务' })).not.toBeInTheDocument();
     expect(filters.className).not.toContain('border');
 
+    // The main conversation link and the filters share a single row, with no
+    // separate filter row above it consuming extra vertical space.
+    const mainRow = within(filters).getByTestId('bot-main-conversation-row-1');
+    expect(filters.children).toHaveLength(1);
+    expect(filters.firstElementChild).toBe(mainRow);
+    expect(mainRow.className).toContain('flex');
+    expect(mainRow.className).toContain('items-center');
+    expect(within(mainRow).getByRole('link', { name: /主对话/ })).toHaveAttribute('href', '/bots/1');
+    expect(within(mainRow).getByRole('button', { name: '全部' })).toBeInTheDocument();
+    expect(within(mainRow).getByRole('button', { name: 'Agent' })).toBeInTheDocument();
+    expect(within(mainRow).getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
+    expect(within(mainRow).getByTestId('bot-task-status-trigger-1')).toBeInTheDocument();
+
     const searchToggle = getSearchToggle(bot1);
     expect(searchToggle).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(searchToggle);
-    expect(await within(filters).findByRole('textbox', { name: '搜索任务' })).toBeInTheDocument();
+    const searchInput = await within(filters).findByRole('textbox', { name: '搜索任务' });
+    // The search input expands above the main row and isn't part of it.
+    expect(filters.children).toHaveLength(2);
+    expect(filters.lastElementChild).toBe(mainRow);
+    expect(mainRow.contains(searchInput)).toBe(false);
+    expect(
+      mainRow.compareDocumentPosition(searchInput) & Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy();
     expect(within(filters).getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
     expect(within(filters).getByTestId('bot-task-status-trigger-1')).toBeInTheDocument();
     expect(
@@ -362,6 +382,7 @@ describe('BotSidebarSection', () => {
 
     fireEvent.click(searchToggle);
     expect(within(filters).queryByRole('textbox', { name: '搜索任务' })).not.toBeInTheDocument();
+    expect(filters.children).toHaveLength(1);
     expect(within(filters).getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
     expect(searchToggle).toHaveAttribute('aria-expanded', 'false');
     expect(searchToggle.className).not.toContain('bg-brand-soft');
