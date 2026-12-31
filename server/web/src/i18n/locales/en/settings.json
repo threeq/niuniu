@@ -1233,7 +1233,11 @@
       "addProtocol": "Add protocol",
       "refreshAfterSave": "Save the provider to refresh models",
       "modelPlaceholderFollowDefault": "Follow default model",
-      "saveProvider": "Save provider"
+      "saveProvider": "Save provider",
+      "modelRecommended": "Recommended",
+      "modelManualOption": "Enter a custom model name…",
+      "modelManualPlaceholder": "Model name, e.g. deepseek-v4-flash[1m]",
+      "modelManualInputLabel": "Custom model name"
     },
     "providerPresets": {
       "deepseek": "DeepSeek",
@@ -1245,22 +1249,38 @@
       "volcengine-ark": "Volcano Ark"
     },
     "onboarding": {
-      "title": "Set up your model platform",
-      "description": "Niuniu is already installed. Pick a platform, paste your API key and confirm the default model to start chatting.",
+      "title": "Welcome to Niuniu",
+      "description": "Finish these steps to get started — nothing else to install or configure.",
       "platformLabel": "Platform",
       "apiKeyLabel": "API Key",
       "apiKeyPlaceholder": "Paste API key",
-      "apiKeyHint": "The key stays on this machine and can be changed anytime in Settings.",
+      "apiKeyHint": "Saved once and automatically creates or reuses an account — edit the key here in one place.",
       "modelLabel": "Default model",
       "modelHint": "Filled with the platform default — you can change it.",
-      "save": "Save and start",
+      "save": "Start using Niuniu",
       "saving": "Saving…",
       "skip": "Set up later",
       "refreshModel": "Refresh models",
       "success": "Configured — start chatting",
       "errorGeneric": "Save failed: {{detail}}",
       "boundSummary": "Bound {{bots}} bots, {{projects}} projects, {{sessions}} sessions",
-      "saveFailed": "Failed to save configuration. Check the API key and try again."
+      "saveFailed": "Failed to save configuration. Check the API key and try again.",
+      "brandName": "Niuniu",
+      "brandSub": "Personal edition · Installed",
+      "welcomeHeadline": "Configure one platform and start chatting.",
+      "welcomeBody": "Niuniu is ready. Pick a model platform and paste your API key to start using a flagship model right away.",
+      "stepPlatform": "Pick a platform: DeepSeek / MiniMax / Zhipu / OpenRouter and more",
+      "stepKey": "Paste an API key or reuse an existing account — saved once, reused everywhere",
+      "stepModel": "Pick the default model from flagship / Flash candidates or enter one manually",
+      "stepRuntime": "Agent runtime: Niuniu is built in and ready by default",
+      "leftFoot": "The configuration is bound to the default Niuniu chat; you can change it later in Settings → Subscription platforms.",
+      "apiKeyPlatformPlaceholder": "Paste {{platform}} API key",
+      "keyFilled": "Filled",
+      "keySelectedAccount": "Selected {{name}}",
+      "modelsHint": "Listed flagship / Flash candidates for {{platform}}, defaulting to the latest flagship; switch from the dropdown or enter a model manually.",
+      "runtimeLabel": "Agent runtime",
+      "runtimeDefault": "Niuniu · installed by default",
+      "runtimeNote": "Uses the built-in Niuniu agent by default — no extra install needed."
     }
   },
   "harness": {

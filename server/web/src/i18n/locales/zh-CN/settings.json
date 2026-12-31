@@ -1233,7 +1233,11 @@
       "addProtocol": "添加协议",
       "refreshAfterSave": "保存 Provider 后可刷新模型",
       "modelPlaceholderFollowDefault": "跟随默认模型",
-      "saveProvider": "保存 Provider"
+      "saveProvider": "保存 Provider",
+      "modelRecommended": "推荐",
+      "modelManualOption": "手动输入模型名…",
+      "modelManualPlaceholder": "输入模型名，例如 deepseek-v4-flash[1m]",
+      "modelManualInputLabel": "手动输入模型名"
     },
     "providerPresets": {
       "deepseek": "DeepSeek",
@@ -1245,22 +1249,38 @@
       "volcengine-ark": "火山方舟"
     },
     "onboarding": {
-      "title": "配置你的模型平台",
-      "description": "牛牛已默认安装，只需选择一个平台、粘贴 API Key 并确认默认模型，即可开始对话。",
+      "title": "欢迎使用牛牛",
+      "description": "完成下面几步即可开始，不需要安装或配置其他东西。",
       "platformLabel": "选择平台",
       "apiKeyLabel": "API Key",
       "apiKeyPlaceholder": "粘贴 API Key",
-      "apiKeyHint": "Key 仅保存在本机，之后可在设置中随时修改。",
+      "apiKeyHint": "保存后自动创建/复用账户，之后修改 Key 只需改这一处。",
       "modelLabel": "默认模型",
       "modelHint": "已按平台填入官方默认模型，可修改。",
-      "save": "保存并开始使用",
+      "save": "开始使用牛牛",
       "saving": "保存中…",
       "skip": "稍后配置",
       "refreshModel": "刷新模型",
       "success": "配置完成，开始对话吧",
       "errorGeneric": "保存失败：{{detail}}",
       "boundSummary": "已绑定 {{bots}} 个 Bot、{{projects}} 个项目、{{sessions}} 个会话",
-      "saveFailed": "配置保存失败，请检查 API Key 后重试。"
+      "saveFailed": "配置保存失败，请检查 API Key 后重试。",
+      "brandName": "牛牛",
+      "brandSub": "个人版 · 已安装就绪",
+      "welcomeHeadline": "只需配置一个平台，马上开始对话。",
+      "welcomeBody": "牛牛已经准备好了。选择一个模型平台，填入 API Key，就能直接使用旗舰模型开始工作。",
+      "stepPlatform": "选择平台：DeepSeek / MiniMax / 智谱 / OpenRouter 等",
+      "stepKey": "填写 API Key 或选择已有账户：只配置一次，自动保存到账户",
+      "stepModel": "选择默认模型：旗舰 / Flash 下拉可选，也可手动输入",
+      "stepRuntime": "Agent 运行环境：默认使用牛牛，已内置就绪",
+      "leftFoot": "配置会绑定到默认牛牛对话，之后可在设置 → 订阅平台中修改。",
+      "apiKeyPlatformPlaceholder": "粘贴 {{platform}} API Key",
+      "keyFilled": "已填写",
+      "keySelectedAccount": "已选择 {{name}}",
+      "modelsHint": "已按 {{platform}} 列出旗舰 / Flash 候选模型，默认选中最新旗舰；可下拉切换或手动输入。",
+      "runtimeLabel": "Agent 运行环境",
+      "runtimeDefault": "牛牛 · 默认已安装",
+      "runtimeNote": "默认使用牛牛 Agent，无需额外安装。"
     }
   },
   "harness": {

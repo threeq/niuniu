@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { ModelInput } from '@/components/models/model-input'
+import { PlatformModelPicker } from '@/components/models/platform-model-picker'
 import { ModelRefreshDialog } from '@/components/models/model-refresh-dialog'
 import { OwnerPicker } from '@/components/shared/owner-picker'
 import { api } from '@/lib/api'
@@ -297,7 +298,7 @@ export function ProviderEditDialog({
                     placeholder={t('env.provider.namePlaceholder')}
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-1.5" data-testid="platform-template-select">
                   <label htmlFor="provider-template" className="block text-sm font-medium text-foreground">
                     {t('env.provider.platformLabel')}
                   </label>
@@ -418,14 +419,13 @@ export function ProviderEditDialog({
                 <label htmlFor="provider-model" className="block text-sm font-medium text-foreground">
                   {t('env.provider.modelLabel')}
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
-                    <ModelInput
+                    <PlatformModelPicker
                       id="provider-model"
+                      platform={templateId === CUSTOM_TEMPLATE ? '' : templateId}
                       value={model}
                       onChange={setModel}
-                      models={modelNames}
-                      onAdd={onAddModel}
                     />
                   </div>
                   <Button

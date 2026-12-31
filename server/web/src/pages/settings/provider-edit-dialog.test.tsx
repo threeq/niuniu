@@ -1,6 +1,6 @@
 import React from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { I18nextProvider } from 'react-i18next'
 import i18n from '@/i18n'
@@ -27,7 +27,7 @@ vi.mock('@/components/ui/select', () => ({
     onValueChange?: (value: string) => void
     children?: React.ReactNode
   }) => (
-    <select aria-label="平台模板" value={value} onChange={(e) => onValueChange?.(e.target.value)}>
+    <select value={value} onChange={(e) => onValueChange?.(e.target.value)}>
       {children}
     </select>
   ),
@@ -136,13 +136,22 @@ describe('ProviderEditDialog', () => {
   it('auto-fills base URL and default model from a platform template and creates/reuses an account from a pasted key', async () => {
     const { onSaved, onOpenChange } = await renderDialog()
 
-    // Defaults to the first template (DeepSeek).
-    expect(screen.getByLabelText('名称')).toHaveValue('DeepSeek')
-    expect(screen.getByLabelText('默认模型')).toHaveValue('deepseek-v4-flash[1m]')
+    const templateSelect = () =>
+      within(screen.getByTestId('platform-template-select')).getByRole('combobox')
+    const modelSelect = () =>
+      within(screen.getByTestId('platform-model-picker')).getByRole('combobox')
 
-    fireEvent.change(screen.getByLabelText('平台模板'), { target: { value: 'openrouter' } })
+    // Defaults to the first template (DeepSeek) with its latest Flash model.
+    expect(screen.getByLabelText('名称')).toHaveValue('DeepSeek')
+    expect(modelSelect()).toHaveValue('deepseek-v4-flash[1m]')
+    expect(modelSelect()).toHaveDisplayValue(/deepseek-v4-flash\[1m\]/)
+    expect(within(modelSelect()).getByRole('option', { name: /deepseek-v4-pro\[1m\]/ })).toBeInTheDocument()
+
+    fireEvent.change(templateSelect(), { target: { value: 'openrouter' } })
     expect(screen.getByLabelText('名称')).toHaveValue('OpenRouter')
-    expect(screen.getByLabelText('默认模型')).toHaveValue('openrouter/auto')
+    expect(modelSelect()).toHaveValue('openrouter/auto')
+    expect(within(modelSelect()).getByRole('option', { name: /anthropic\/claude-sonnet-4\.5/ })).toBeInTheDocument()
+    expect(within(modelSelect()).getByRole('option', { name: '手动输入模型名…' })).toBeInTheDocument()
 
     // Base URL lives in the collapsed advanced section, not the basic section.
     expect(screen.queryByDisplayValue('https://openrouter.ai/api/v1')).not.toBeInTheDocument()
@@ -213,6 +222,21 @@ describe('ProviderEditDialog', () => {
     expect(data.api_key).toBe('${ACCOUNT:work-key}')
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
     expect(apiSpies.updateEnvAccount).not.toHaveBeenCalled()
+  })
+
+  it('allows entering any custom model name via the manual option', async () => {
+    await renderDialog()
+    const templateSelect = within(screen.getByTestId('platform-template-select')).getByRole('combobox')
+    fireEvent.change(templateSelect, { target: { value: 'openrouter' } })
+    const modelSelect = within(screen.getByTestId('platform-model-picker')).getByRole('combobox')
+    fireEvent.change(modelSelect, { target: { value: '__manual__' } })
+    const manualInput = screen.getByLabelText('手动输入模型名')
+    expect(manualInput).toBeInTheDocument()
+    fireEvent.change(manualInput, { target: { value: 'my-custom-model-x' } })
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'sk-or' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存 Provider' }))
+    await waitFor(() => expect(apiSpies.createEnvProvider).toHaveBeenCalled())
+    expect(apiSpies.createEnvProvider.mock.calls[0][0].model).toBe('my-custom-model-x')
   })
 
   it('pasting a new key while editing updates the referenced account key in place', async () => {

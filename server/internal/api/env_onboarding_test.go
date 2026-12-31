@@ -71,7 +71,7 @@ func TestEnvAccountUpdate_PreservesLegacyPlatformWhenOmitted(t *testing.T) {
 }
 
 func TestEnvProviderOnboarding_HTTP(t *testing.T) {
-	r, _ := newEnvOnboardingRouter(t)
+	r, q := newEnvOnboardingRouter(t)
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/env-providers/onboarding",
@@ -110,6 +110,42 @@ func TestEnvProviderOnboarding_HTTP(t *testing.T) {
 	}
 	if out.Account.Name != "OpenRouter" || out.Account.ApiKey != "sk-or-test" {
 		t.Errorf("account = %+v", out.Account)
+	}
+
+	// Reusing an existing account: api_key may be omitted when account_name
+	// points to an account that already stores a key.
+	if _, err := q.CreateEnvAccount(t.Context(), store.CreateEnvAccountParams{
+		Name: "Shared", Platform: "", Description: "shared key", ApiKey: "sk-shared",
+		OwnerType: "user", OwnerID: 1,
+	}); err != nil {
+		t.Fatalf("create account: %v", err)
+	}
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/env-providers/onboarding",
+		bytes.NewBufferString(`{"platform":"zhipu","account_name":"Shared","model":"glm-5-turbo"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("onboarding with existing account status = %d body=%s", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode existing-account: %v", err)
+	}
+	if out.Provider.ApiKey != "${ACCOUNT:Shared}" || out.Provider.Model != "glm-5-turbo" {
+		t.Errorf("existing-account provider = %+v", out.Provider)
+	}
+	if out.Account.Name != "Shared" || out.Account.ApiKey != "sk-shared" {
+		t.Errorf("existing-account account = %+v", out.Account)
+	}
+
+	// Missing both key and reusable account is a bad request.
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/env-providers/onboarding",
+		bytes.NewBufferString(`{"platform":"zhipu"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("missing api key status = %d, want 400", w.Code)
 	}
 
 	// Unknown platform is rejected as a bad request.

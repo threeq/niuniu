@@ -18,14 +18,18 @@ type EnvPlatformPreset struct {
 	// PresetDescription is the description used by the raw env preset seed.
 	PresetDescription string
 	BaseURLs          map[string]string
-	Model             string
-	HaikuModel        string
-	SonnetModel       string
-	OpusModel         string
-	SubagentModel     string
-	CodexModel        string
-	ExtraEnv          map[string]string
-	ContextWindow     int64
+	// Model is the default model (latest flagship, Flash preferred when the
+	// platform offers one). Models lists the flagship/Flash candidates offered
+	// in the UI dropdown; users may still enter any model name manually.
+	Model         string
+	Models        []string
+	HaikuModel    string
+	SonnetModel   string
+	OpusModel     string
+	SubagentModel string
+	CodexModel    string
+	ExtraEnv      map[string]string
+	ContextWindow int64
 }
 
 var envPlatformPresets = []EnvPlatformPreset{
@@ -39,6 +43,7 @@ var envPlatformPresets = []EnvPlatformPreset{
 			"openai":    "https://api.deepseek.com/v1",
 		},
 		Model:         "deepseek-v4-flash[1m]",
+		Models:        []string{"deepseek-v4-flash[1m]", "deepseek-v4-flash", "deepseek-v4-pro[1m]", "deepseek-v4-pro"},
 		HaikuModel:    "deepseek-v4-flash",
 		SonnetModel:   "deepseek-v4-flash[1m]",
 		OpusModel:     "deepseek-v4-flash[1m]",
@@ -60,6 +65,7 @@ var envPlatformPresets = []EnvPlatformPreset{
 			"openai":    "https://api.minimaxi.com/v1",
 		},
 		Model:         "MiniMax-M2.7",
+		Models:        []string{"MiniMax-M2.7", "MiniMax-M2.7-Flash", "MiniMax-M2.7-Pro"},
 		HaikuModel:    "MiniMax-M2.7",
 		SonnetModel:   "MiniMax-M2.7",
 		OpusModel:     "MiniMax-M2.7",
@@ -75,6 +81,7 @@ var envPlatformPresets = []EnvPlatformPreset{
 			"openai":    "https://open.bigmodel.cn/api/paas/v4",
 		},
 		Model:         "glm-5.1",
+		Models:        []string{"glm-5.1", "glm-5-turbo", "glm-4.5-air"},
 		HaikuModel:    "glm-4.5-air",
 		SonnetModel:   "glm-5-turbo",
 		OpusModel:     "glm-5.1",
@@ -88,7 +95,8 @@ var envPlatformPresets = []EnvPlatformPreset{
 		BaseURLs: map[string]string{
 			"openai": "https://openrouter.ai/api/v1",
 		},
-		Model: "openrouter/auto",
+		Model:  "openrouter/auto",
+		Models: []string{"openrouter/auto", "anthropic/claude-sonnet-4.5", "openai/gpt-5"},
 	},
 	{
 		ID:                "qwen",
@@ -100,6 +108,7 @@ var envPlatformPresets = []EnvPlatformPreset{
 			"openai":    "https://dashscope.aliyuncs.com/compatible-mode/v1",
 		},
 		Model:         "qwen3.6-plus",
+		Models:        []string{"qwen3.6-plus"},
 		HaikuModel:    "qwen3.6-plus",
 		SonnetModel:   "qwen3.6-plus",
 		OpusModel:     "qwen3.6-plus",
@@ -116,6 +125,7 @@ var envPlatformPresets = []EnvPlatformPreset{
 			"openai":    "https://api.moonshot.cn/v1",
 		},
 		Model:         "kimi-k2.6",
+		Models:        []string{"kimi-k2.6"},
 		HaikuModel:    "kimi-k2.6",
 		SonnetModel:   "kimi-k2.6",
 		OpusModel:     "kimi-k2.6",
@@ -135,6 +145,7 @@ var envPlatformPresets = []EnvPlatformPreset{
 			"openai":    "https://ark.cn-beijing.volces.com/api/v3",
 		},
 		Model:         "deepseek-v4-pro",
+		Models:        []string{"deepseek-v4-pro", "deepseek-v4-flash"},
 		HaikuModel:    "deepseek-v4-flash",
 		SonnetModel:   "deepseek-v4-pro",
 		OpusModel:     "deepseek-v4-pro",

@@ -397,7 +397,7 @@ func (h *EnvProviderHandler) Onboarding(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	var req struct {
 		Platform    string `json:"platform" binding:"required"`
-		ApiKey      string `json:"api_key" binding:"required"`
+		ApiKey      string `json:"api_key"`
 		Model       string `json:"model"`
 		Name        string `json:"name"`
 		AccountName string `json:"account_name"`
