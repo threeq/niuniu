@@ -452,7 +452,7 @@ func runSessionUnificationTx(ctx context.Context, tx migTx, driver string, repor
 	// Collect old-table row counts.
 	oldTables := []string{
 		"workspaces", "bot_tasks", "bot_runs", "bot_task_messages", "bot_task_dependencies",
-		"worktrees", "workspace_local_runner", "comments", "workspace_env", "agent_messages",
+		"worktrees", "workspace_local_runner", "comments", "workspace_env", "agent_messages", "issue_checkpoints",
 		"workspace_costs", "workspace_stats", "workspace_token_hourly", "session_state",
 		"workspace_tasks", "pinned_messages", "workspace_queue", "workspace_schedules",
 		"schedule_runs", "workspace_pins", "workspace_scene_layers", "workspace_scene_projection",
@@ -762,7 +762,7 @@ func runSessionUnificationTx(ctx context.Context, tx migTx, driver string, repor
 	report.Tables["old:workspaces"] = sessionTableCount{Before: beforeCounts["workspaces"]}
 	// after counts for all new/explicit tables
 	afterTables := []string{
-		"sessions", "session_messages", "session_events", "session_runs", "session_dependencies",
+		"sessions", "session_messages", "session_events", "session_runs", "session_dependencies", "session_checkpoints",
 		"session_worktrees", "session_local_runner", "session_comments", "session_env",
 		"session_costs", "session_stats", "session_token_hourly", "session_agent_state",
 		"session_agent_tasks", "session_pinned_messages", "session_queue", "session_schedules",
@@ -1150,9 +1150,21 @@ func readLegacyBotTasks(ctx context.Context, tx migTx, driver string) ([]legacyB
 	if err != nil || !ok {
 		return nil, err
 	}
+	cols, err := migTableColumns(ctx, tx, driver, "bot_tasks")
+	if err != nil {
+		return nil, err
+	}
+	col := func(name, def string) string {
+		if cols[name] {
+			return name
+		}
+		return def
+	}
+	// Databases predating task scheduling have neither of these columns.
+	// Keep existing values when present; older tasks must not auto-start.
 	rows, err := tx.QueryContext(ctx, `SELECT id, bot_id, owner_type, owner_id, project_id, issue_id, workspace_id,
 		workspace_owned, task_type, title, status, source, source_ref, created_by, bot_run_id,
-		last_activity_at, archived_at, auto_start, parent_task_id, metadata, created_at, updated_at
+		last_activity_at, archived_at, `+col("auto_start", "0")+`, `+col("parent_task_id", "NULL")+`, metadata, created_at, updated_at
 		FROM bot_tasks ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("read bot_tasks: %w", err)
@@ -1239,6 +1251,7 @@ func migrateSessionChildTables(ctx context.Context, tx migTx, driver string, rep
 		{Old: "worktrees", New: "session_worktrees", SessionCol: "workspace_id", ColMap: map[string]string{"session_id": "workspace_id"}},
 		{Old: "workspace_local_runner", New: "session_local_runner", SessionCol: "workspace_id", ColMap: map[string]string{"session_id": "workspace_id"}},
 		{Old: "comments", New: "session_comments", SessionCol: "workspace_id", ColMap: map[string]string{"session_id": "workspace_id"}},
+		{Old: "issue_checkpoints", New: "session_checkpoints", SessionCol: "workspace_id", ColMap: map[string]string{"session_id": "workspace_id"}},
 		{Old: "workspace_env", New: "session_env", SessionCol: "workspace_id", ColMap: map[string]string{"session_id": "workspace_id"}},
 		{Old: "workspace_costs", New: "session_costs", SessionCol: "workspace_id", ColMap: map[string]string{"session_id": "workspace_id", "agent_session_id": "session_id"}},
 		{Old: "workspace_stats", New: "session_stats", SessionCol: "workspace_id", ColMap: map[string]string{"session_id": "workspace_id"}},
@@ -1871,7 +1884,7 @@ func dropLegacySessionTables(ctx context.Context, tx migTx, driver string) error
 		"workspace_scene_projection", "workspace_kbs", "workspace_shares",
 		"bot_workspace_provenance",
 		// C-class + D-class deleted
-		"issue_exec_events", "issue_checklists", "issue_comments", "issue_activities",
+		"issue_checkpoints", "issue_exec_events", "issue_checklists", "issue_comments", "issue_activities",
 		"issue_route_visits", "issue_labels", "issue_assignees", "column_gate_specs",
 		"task_briefs", "completion_profiles", "completion_settings", "intake_decisions",
 		"intake_events", "intake_policy_versions", "intake_rules", "intake_settings",
@@ -1957,7 +1970,7 @@ func resetSessionSequences(ctx context.Context, tx migTx, driver string) error {
 		"sessions", "session_worktrees", "session_comments", "session_env", "session_costs",
 		"session_agent_state", "session_agent_tasks", "session_pinned_messages", "session_queue",
 		"session_schedules", "session_schedule_runs", "session_pins", "session_scene_layers",
-		"session_kbs", "session_shares", "session_runs", "session_events", "session_dependencies",
+		"session_kbs", "session_shares", "session_runs", "session_events", "session_dependencies", "session_checkpoints",
 	}
 	if driver == "postgres" {
 		for _, t := range autoIncTables {

@@ -43,6 +43,16 @@ VALUES (1, 'user', 1, 'bp', '{"columns":[{"name":"Todo"}],"scenes":["s1"]}');
 `
 
 func TestSessionUnificationPostgresUpgrade(t *testing.T) {
+	t.Run("current_schema", func(t *testing.T) {
+		testSessionUnificationPostgresUpgrade(t, false)
+	})
+	t.Run("without_scheduler_columns", func(t *testing.T) {
+		testSessionUnificationPostgresUpgrade(t, true)
+	})
+}
+
+func testSessionUnificationPostgresUpgrade(t *testing.T, withoutSchedulerColumns bool) {
+	t.Helper()
 	dsn := pgtest.NewSchemaDSN(t)
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
@@ -64,6 +74,28 @@ func TestSessionUnificationPostgresUpgrade(t *testing.T) {
 	}
 	if _, err := db.Exec(sessionUnificationSeedPG); err != nil {
 		t.Fatalf("seed legacy pg data: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE bot_tasks SET auto_start = 1 WHERE id = 200;
+		UPDATE bot_tasks SET parent_task_id = 200 WHERE id = 201;
+		CREATE TABLE issue_checkpoints (
+			id BIGSERIAL PRIMARY KEY,
+			issue_id BIGINT REFERENCES issues(id) ON DELETE CASCADE,
+			workspace_id BIGINT NOT NULL,
+			step INTEGER NOT NULL,
+			kind TEXT NOT NULL,
+			git_ref TEXT NOT NULL,
+			commit_hash TEXT NOT NULL
+		);
+		INSERT INTO issue_checkpoints (id, issue_id, workspace_id, step, kind, git_ref, commit_hash)
+		VALUES (10, 100, 1, 1, 'manual', 'refs/checkpoints/10', 'abc'),
+		       (11, NULL, 3, 1, 'manual', 'refs/checkpoints/11', 'def')`); err != nil {
+		t.Fatalf("seed legacy scheduler/checkpoint data: %v", err)
+	}
+	if withoutSchedulerColumns {
+		if _, err := db.Exec(`ALTER TABLE bot_tasks DROP COLUMN auto_start;
+			ALTER TABLE bot_tasks DROP COLUMN parent_task_id`); err != nil {
+			t.Fatalf("drop scheduler columns: %v", err)
+		}
 	}
 	if err := store.ApplySchema(db); err != nil {
 		t.Fatalf("ApplySchema on legacy pg db: %v", err)
@@ -108,6 +140,32 @@ func TestSessionUnificationPostgresUpgrade(t *testing.T) {
 	}
 	if len(bp) == 0 {
 		t.Errorf("empty blueprint content")
+	}
+	var autoStart int
+	wantAutoStart := 1
+	if withoutSchedulerColumns {
+		wantAutoStart = 0
+	}
+	if err := db.QueryRow(`SELECT auto_start FROM sessions WHERE id = 5`).Scan(&autoStart); err != nil || autoStart != wantAutoStart {
+		t.Errorf("auto_start = %d err=%v, want %d", autoStart, err, wantAutoStart)
+	}
+	var parent sql.NullInt64
+	if err := db.QueryRow(`SELECT parent_session_id FROM sessions WHERE title = 'Orphan'`).Scan(&parent); err != nil {
+		t.Fatal(err)
+	}
+	if parent.Valid == withoutSchedulerColumns || (parent.Valid && parent.Int64 != 5) {
+		t.Errorf("parent_session_id = %+v, without scheduler columns = %t", parent, withoutSchedulerColumns)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM session_checkpoints WHERE id = 10 AND session_id = 1 AND commit_hash = 'abc'`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("migrated checkpoint: n=%d err=%v", n, err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM session_checkpoints`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("checkpoint count: n=%d err=%v, want 1", n, err)
+	}
+	var newCheckpointID int64
+	if err := db.QueryRow(`INSERT INTO session_checkpoints (session_id, step, kind, git_ref, commit_hash)
+		VALUES (1, 2, 'manual', 'refs/checkpoints/new', 'new') RETURNING id`).Scan(&newCheckpointID); err != nil || newCheckpointID <= 10 {
+		t.Errorf("new checkpoint id = %d err=%v, want >10", newCheckpointID, err)
 	}
 	// PG sequences continue after migrated max.
 	var newID int64

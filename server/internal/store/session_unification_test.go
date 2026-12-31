@@ -170,6 +170,142 @@ type migrationTestReport struct {
 	ProjectBlueprintsColumnsStripped  int                          `json:"project_blueprints_columns_stripped"`
 }
 
+func TestSessionUnificationSQLiteLegacyBotTaskColumns(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		dropColumns []string
+		wantAuto    int
+		wantParent  bool
+	}{
+		{name: "current_schema", wantAuto: 1, wantParent: true},
+		{name: "without_auto_start", dropColumns: []string{"auto_start"}, wantParent: true},
+		{name: "without_parent_task_id", dropColumns: []string{"parent_task_id"}, wantAuto: 1},
+		{name: "without_scheduler_columns", dropColumns: []string{"auto_start", "parent_task_id"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, _ := setupLegacySQLite(t, sessionUnificationSeed)
+			if _, err := db.Exec(`UPDATE bot_tasks SET parent_task_id = 200 WHERE id = 204`); err != nil {
+				t.Fatal(err)
+			}
+			for _, column := range tc.dropColumns {
+				if _, err := db.Exec(`ALTER TABLE bot_tasks DROP COLUMN ` + column); err != nil {
+					t.Fatalf("drop legacy column %s: %v", column, err)
+				}
+			}
+			if err := ApplySchema(db); err != nil {
+				t.Fatalf("ApplySchema on legacy db: %v", err)
+			}
+			if err := MigrateSessionUnification(db); err != nil {
+				t.Fatalf("MigrateSessionUnification: %v", err)
+			}
+
+			var autoStart int
+			if err := db.QueryRow(`SELECT auto_start FROM sessions WHERE id = 6`).Scan(&autoStart); err != nil {
+				t.Fatal(err)
+			}
+			if autoStart != tc.wantAuto {
+				t.Errorf("auto_start = %d, want %d", autoStart, tc.wantAuto)
+			}
+			var parent sql.NullInt64
+			if err := db.QueryRow(`SELECT parent_session_id FROM sessions WHERE id = 13`).Scan(&parent); err != nil {
+				t.Fatal(err)
+			}
+			if parent.Valid != tc.wantParent || (parent.Valid && parent.Int64 != 6) {
+				t.Errorf("parent_session_id = %+v, want valid=%t and id=6", parent, tc.wantParent)
+			}
+			var content string
+			if err := db.QueryRow(`SELECT content FROM session_messages WHERE id = 'm1' AND session_id = 1`).Scan(&content); err != nil {
+				t.Fatal(err)
+			}
+			if content != "hi" {
+				t.Errorf("migrated message = %q, want hi", content)
+			}
+			var countBefore, countAfter int
+			if err := db.QueryRow(`SELECT COUNT(*) FROM sessions`).Scan(&countBefore); err != nil {
+				t.Fatal(err)
+			}
+			if err := MigrateSessionUnification(db); err != nil {
+				t.Fatalf("repeat migration: %v", err)
+			}
+			if err := db.QueryRow(`SELECT COUNT(*) FROM sessions`).Scan(&countAfter); err != nil {
+				t.Fatal(err)
+			}
+			if countAfter != countBefore {
+				t.Errorf("repeat migration changed session count: %d -> %d", countBefore, countAfter)
+			}
+		})
+	}
+}
+
+func TestSessionUnificationSQLiteLegacyCheckpoints(t *testing.T) {
+	db, dir := setupLegacySQLite(t, sessionUnificationSeed)
+	if _, err := db.Exec(`CREATE TABLE issue_checkpoints (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		issue_id INTEGER REFERENCES issues(id) ON DELETE CASCADE,
+		workspace_id INTEGER NOT NULL,
+		repository_id INTEGER,
+		repo_name TEXT NOT NULL DEFAULT '',
+		worktree_path TEXT NOT NULL DEFAULT '',
+		step INTEGER NOT NULL,
+		kind TEXT NOT NULL,
+		gate_status TEXT NOT NULL DEFAULT '',
+		label TEXT NOT NULL DEFAULT '',
+		git_ref TEXT NOT NULL,
+		commit_hash TEXT NOT NULL,
+		parent_hash TEXT NOT NULL DEFAULT '',
+		created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);
+	INSERT INTO issue_checkpoints (id, issue_id, workspace_id, repository_id, repo_name, worktree_path, step, kind, label, git_ref, commit_hash, parent_hash)
+	VALUES (10, 100, 1, 1, 'repo', '/data/ws1/.worktrees/r1', 2, 'manual', 'saved', 'refs/checkpoints/10', 'abc', 'def'),
+	       (11, NULL, 4, 1, 'repo', '/data/ws4', 1, 'manual', 'orphan', 'refs/checkpoints/11', 'ghi', '');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplySchema(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := MigrateSessionUnification(db); err != nil {
+		t.Fatalf("MigrateSessionUnification: %v", err)
+	}
+	var sessionID, repositoryID, step int
+	var label, gitRef, commit, parent string
+	if err := db.QueryRow(`SELECT session_id, repository_id, step, label, git_ref, commit_hash, parent_hash
+		FROM session_checkpoints WHERE id = 10`).Scan(&sessionID, &repositoryID, &step, &label, &gitRef, &commit, &parent); err != nil {
+		t.Fatal(err)
+	}
+	if sessionID != 1 || repositoryID != 1 || step != 2 || label != "saved" || gitRef != "refs/checkpoints/10" || commit != "abc" || parent != "def" {
+		t.Fatalf("checkpoint fields changed: %d/%d/%d/%s/%s/%s/%s", sessionID, repositoryID, step, label, gitRef, commit, parent)
+	}
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM session_checkpoints`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("checkpoint count = %d, err = %v, want 1", count, err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'issue_checkpoints'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("legacy checkpoint table count = %d, err = %v, want 0", count, err)
+	}
+	if err := MigrateSessionUnification(db); err != nil {
+		t.Fatalf("repeat migration: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO session_checkpoints (session_id, step, kind, git_ref, commit_hash)
+		VALUES (1, 3, 'manual', 'refs/checkpoints/new', 'new')`); err != nil {
+		t.Fatalf("insert checkpoint after migration: %v", err)
+	}
+	reports, err := filepath.Glob(filepath.Join(dir, "migration-reports", "session-unification-*.json"))
+	if err != nil || len(reports) != 1 {
+		t.Fatalf("expected one report: %v, %v", reports, err)
+	}
+	body, err := os.ReadFile(reports[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report migrationTestReport
+	if err := json.Unmarshal(body, &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Tables["old:issue_checkpoints"].Before != 2 || report.Tables["session_checkpoints"].After != 1 {
+		t.Errorf("checkpoint report counts = %+v / %+v", report.Tables["old:issue_checkpoints"], report.Tables["session_checkpoints"])
+	}
+}
+
 func TestSessionUnificationSQLiteUpgrade(t *testing.T) {
 	db, dir := setupLegacySQLite(t, sessionUnificationSeed)
 
@@ -421,7 +557,6 @@ func TestSessionUnificationSQLiteUpgrade(t *testing.T) {
 		t.Errorf("sessions after = %d, want 9", rep.Tables["sessions"].After)
 	}
 }
-
 
 func openMemSQLite(t *testing.T) *sql.DB {
 	t.Helper()
