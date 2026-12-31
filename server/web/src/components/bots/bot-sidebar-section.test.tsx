@@ -338,7 +338,7 @@ describe('BotSidebarSection', () => {
     // without opening any bordered search panel.
     const filters = within(bot1).getByTestId('bot-task-filters-1');
     expect(within(filters).getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
-    expect(within(filters).getByRole('button', { name: /^全部/ })).toBeInTheDocument();
+    expect(within(filters).getByRole('button', { name: '全部' })).toBeInTheDocument();
     expect(within(filters).getByTestId('bot-task-status-trigger-1')).toBeInTheDocument();
     expect(within(filters).queryByRole('textbox', { name: '搜索任务' })).not.toBeInTheDocument();
     expect(filters.className).not.toContain('border');
@@ -386,7 +386,7 @@ describe('BotSidebarSection', () => {
     expect(within(bot1).queryByRole('link', { name: /newest-agent/ })).not.toBeInTheDocument();
     expect(within(bot1).getByRole('link', { name: /recent-terminal/ })).toBeInTheDocument();
 
-    fireEvent.click(within(filters).getByRole('button', { name: /^全部/ }));
+    fireEvent.click(within(filters).getByRole('button', { name: '全部' }));
     expect(within(bot1).getByRole('link', { name: /newest-agent/ })).toBeInTheDocument();
 
     fireEvent.click(getSearchToggle(bot1));

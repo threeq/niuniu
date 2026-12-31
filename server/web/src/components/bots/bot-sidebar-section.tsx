@@ -902,7 +902,6 @@ function BotSidebarItem({
   }, [filteredTasks, limitTasks, activeTaskId]);
   const hiddenTaskCount = filteredTasks.length - visibleTasks.length;
   const canCollapseTasks = !query && !localQuery && filteredTasks.length > BOT_SIDEBAR_TASK_LIMIT;
-  const totalTasks = (tasks ?? []).filter((task) => task.status !== 'archived').length;
   const activeTaskCount = (tasks ?? []).filter(
     (task) =>
       task.status === 'queued' ||
@@ -1117,9 +1116,7 @@ function BotSidebarItem({
                     aria-pressed={typeFilter === type}
                     className={filterButtonClass(typeFilter === type)}
                   >
-                    {type === 'all'
-                      ? t('sidebar.filterAllCount', { count: totalTasks })
-                      : t(`status.type.${type}`)}
+                    {type === 'all' ? t('sidebar.filterAll') : t(`status.type.${type}`)}
                   </button>
                 ))}
               </div>
