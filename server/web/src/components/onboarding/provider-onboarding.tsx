@@ -109,7 +109,13 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
   const preset = findProviderPreset(platform)
   const subscription = findSubscriptionPlatform(platform)
   const isSubscription = !!subscription
-  const { data: systemDeps, refetch: refetchSystemDeps, isFetched: systemDepsFetched, isFetching: systemDepsFetching } = useQuery({
+  const {
+    data: systemDeps,
+    refetch: refetchSystemDeps,
+    isFetched: systemDepsFetched,
+    isFetching: systemDepsFetching,
+    isError: systemDepsError,
+  } = useQuery({
     queryKey: ['system-deps'],
     queryFn: () => api.getSystemDeps(),
     enabled: open,
@@ -650,12 +656,17 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
                       : t('env.onboarding.runtimeRecheck')}
                   </button>
                 </div>
-                {!systemDepsFetched ? (
+                {!systemDepsFetched && !systemDepsError ? (
                   <p className="text-xs text-muted-foreground">
                     {t('env.onboarding.runtimeDetecting')}
                   </p>
                 ) : (
                   <>
+                    {systemDepsError && (
+                      <p className="text-xs text-destructive" role="alert">
+                        {t('env.onboarding.runtimeDetectFailed')}
+                      </p>
+                    )}
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {runtimeOptions.map((option) => {
                         const installed = isRuntimeInstalled(option.id)

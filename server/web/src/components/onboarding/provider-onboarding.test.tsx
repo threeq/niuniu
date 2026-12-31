@@ -334,6 +334,40 @@ describe('ProviderOnboardingDialog', () => {
     expect(screen.getByTestId('runtime-option-claude')).toBeDisabled()
   })
 
+  it('lets the user manually override a subscription runtime back to niuniu', async () => {
+    spies.getSystemDeps.mockResolvedValue(
+      systemDeps({ claude: { found: true, logged_in: true } }),
+    )
+    await renderOnboarding()
+    await screen.findByText('欢迎使用牛牛')
+
+    fireEvent.click(screen.getByTestId('platform-option-claude'))
+    await waitFor(() =>
+      expect(screen.getByTestId('runtime-option-claude')).toHaveAttribute('aria-pressed', 'true'),
+    )
+    fireEvent.click(screen.getByTestId('runtime-option-niuniu'))
+    expect(screen.getByTestId('runtime-option-niuniu')).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: '开始使用牛牛' }))
+    await waitFor(() =>
+      expect(spies.onboardEnvProvider).toHaveBeenCalledWith(
+        expect.objectContaining({ platform: 'claude', cli_type: 'niuniu' }),
+      ),
+    )
+  })
+
+  it('shows a recoverable error state when Agent detection fails', async () => {
+    spies.getSystemDeps.mockRejectedValue(new Error('probe failed'))
+    await renderOnboarding()
+    await screen.findByText('欢迎使用牛牛')
+
+    expect(
+      await screen.findByText('检测本机 Agent 失败，已默认选择牛牛，可点击「重新检测」重试。'),
+    ).toBeInTheDocument()
+    expect(screen.getByTestId('runtime-option-niuniu')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('runtime-recheck')).not.toBeDisabled()
+  })
+
   it('re-detects runtimes on demand', async () => {
     spies.getSystemDeps
       .mockResolvedValueOnce(systemDeps({ dsh: { found: false } }))
