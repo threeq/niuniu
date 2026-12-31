@@ -3,7 +3,6 @@ import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import {
   Activity,
-  AlarmClock,
   BarChart3,
   Bot as BotIcon,
   Brain,
@@ -59,8 +58,7 @@ import { BotFormDialog } from './bot-form-dialog';
 import { BotAssetsPanel } from './bot-assets-panel';
 import { BotConnectionsPanel } from './bot-connections-panel';
 import { BotMemoryPanel } from './bot-memory-panel';
-import { BotAutomationsPanel } from './bot-automations-panel';
-import { ScheduleOverviewPanel } from '@/components/schedules/schedule-overview-panel';
+import { BotAutomationCenter } from './bot-automation-center';
 import { BotStatsPanel } from './bot-stats-panel';
 import { BotEvaluationPanel } from './bot-evaluation-panel';
 import { BotSecurityPanel } from './bot-security-panel';
@@ -77,7 +75,6 @@ type RailPanel =
   | 'messages'
   | 'dependencies'
   | 'memory'
-  | 'schedules'
   | 'automation'
   | 'connections'
   | 'runs'
@@ -156,7 +153,6 @@ export function BotRightRail({
         ]
       : []),
     { id: 'memory', icon: Brain, labelKey: 'rail.memory' },
-    { id: 'schedules', icon: AlarmClock, labelKey: 'rail.schedules' },
     { id: 'automation', icon: CalendarClock, labelKey: 'rail.automation' },
     { id: 'connections', icon: Plug, labelKey: 'rail.connections' },
     { id: 'runs', icon: Activity, labelKey: 'rail.runs' },
@@ -184,7 +180,7 @@ export function BotRightRail({
       : []),
     {
       labelKey: 'rail.managementGroups.integration',
-      items: pickItems(['schedules', 'automation', 'connections']),
+      items: pickItems(['automation', 'connections']),
     },
     {
       labelKey: 'rail.managementGroups.runtime',
@@ -552,17 +548,16 @@ export function BotRightRail({
       </Sheet>
 
       <Sheet
-        open={panel === 'schedules'}
-        onOpenChange={(open) => setPanel(open ? 'schedules' : null)}
+        open={panel === 'automation'}
+        onOpenChange={(open) => setPanel(open ? 'automation' : null)}
       >
         <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-lg">
           <SheetHeader>
-            <SheetTitle>{t('rail.schedules')}</SheetTitle>
-            <SheetDescription>{t('rail.schedulesDesc')}</SheetDescription>
+            <SheetTitle>{t('rail.automation')}</SheetTitle>
+            <SheetDescription>{t('automationCenter.description')}</SheetDescription>
           </SheetHeader>
           <div className="mt-4">
-            <ScheduleOverviewPanel
-              scope="bot"
+            <BotAutomationCenter
               botId={bot.id}
               onLocateItem={(item) => {
                 setPanel(null);
@@ -579,21 +574,6 @@ export function BotRightRail({
                 }
               }}
             />
-          </div>
-        </SheetContent>
-      </Sheet>
-
-      <Sheet
-        open={panel === 'automation'}
-        onOpenChange={(open) => setPanel(open ? 'automation' : null)}
-      >
-        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">
-          <SheetHeader>
-            <SheetTitle>{t('rail.automation')}</SheetTitle>
-            <SheetDescription>{t('automation.description')}</SheetDescription>
-          </SheetHeader>
-          <div className="mt-4">
-            <BotAutomationsPanel botId={bot.id} />
           </div>
         </SheetContent>
       </Sheet>

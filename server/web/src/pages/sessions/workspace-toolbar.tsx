@@ -5,6 +5,7 @@ import {
   Archive,
   ArchiveRestore,
   Bot as BotIcon,
+  CalendarClock,
   ChevronDown,
   CircleDot,
   Clapperboard,
@@ -79,6 +80,14 @@ import { WorkspaceDataButton } from './panels/workspace-data-drawer';
 import { WorkspaceShareDialog } from '@/components/dialogs/workspace-share-dialog';
 import { BotFormDialog } from '@/components/bots/bot-form-dialog';
 import { BotContextBar } from '@/components/bots/bot-context-bar';
+import { BotAutomationCenter } from '@/components/bots/bot-automation-center';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
 import { BotTaskChangesBadge, BotTaskStatusBadge } from '@/components/bots/bot-badge';
 import { BOT_TASK_STATUSES, botOwnerRef, projectsForOwner } from '@/lib/bot-utils';
 import type { Bot } from '@/types/bot';
@@ -135,6 +144,7 @@ export function WorkspaceToolbar({
   const personalMode = useConfigStore((s) => s.personalMode);
   const [shareOpen, setShareOpen] = useState(false);
   const [editBotOpen, setEditBotOpen] = useState(false);
+  const [automationOpen, setAutomationOpen] = useState(false);
   const [deleteTaskOpen, setDeleteTaskOpen] = useState(false);
   const sessionId = String(session.id);
   const numericId = Number(session.session_id ?? session.id);
@@ -535,13 +545,25 @@ export function WorkspaceToolbar({
               <DropdownMenuLabel className="text-[11px] font-medium text-muted-foreground">
                 {t('toolbar.groups.automation')}
               </DropdownMenuLabel>
-              <DropdownMenuItem
-                className={cn('gap-2', isPanelOpen('schedules') && 'bg-brand-soft text-brand')}
-                onSelect={() => togglePanel('schedules')}
-              >
-                <AlarmClock className="h-3.5 w-3.5" aria-hidden="true" />
-                {t('toolbar.panels.schedules')}
-              </DropdownMenuItem>
+              {botContext ? (
+                <DropdownMenuItem
+                  className="gap-2"
+                  data-testid="more-automation-entry"
+                  onSelect={() => setAutomationOpen(true)}
+                >
+                  <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+                  {tBots('rail.automation')}
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem
+                  className={cn('gap-2', isPanelOpen('schedules') && 'bg-brand-soft text-brand')}
+                  data-testid="more-schedules-entry"
+                  onSelect={() => togglePanel('schedules')}
+                >
+                  <AlarmClock className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t('toolbar.panels.schedules')}
+                </DropdownMenuItem>
+              )}
 
               <DropdownMenuSeparator />
               <DropdownMenuLabel className="text-[11px] font-medium text-muted-foreground">
@@ -631,6 +653,20 @@ export function WorkspaceToolbar({
           onOpenChange={setEditBotOpen}
           bot={botContext.bot}
         />
+      )}
+
+      {botContext && (
+        <Sheet open={automationOpen} onOpenChange={setAutomationOpen}>
+          <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-lg">
+            <SheetHeader>
+              <SheetTitle>{tBots('rail.automation')}</SheetTitle>
+              <SheetDescription>{tBots('automationCenter.description')}</SheetDescription>
+            </SheetHeader>
+            <div className="mt-4">
+              <BotAutomationCenter botId={botContext.bot.id} initialTab="schedules" />
+            </div>
+          </SheetContent>
+        </Sheet>
       )}
 
       {!personalMode && (

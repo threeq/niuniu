@@ -245,8 +245,6 @@
     "messages": "Messages",
     "dependencies": "Task dependencies",
     "memory": "Memory",
-    "schedules": "Scheduled tasks",
-    "schedulesDesc": "Unified view of Bot automations, workspace schedules, managed tasks, Agent-native schedules and project/system jobs.",
     "automation": "Automation",
     "connections": "Connections",
     "runs": "Run history",
@@ -254,7 +252,6 @@
     "placeholderTitle": "Coming soon",
     "placeholder": "This capability will be available in a later phase.",
     "memoryPlaceholder": "Memory management arrives in Phase 2.",
-    "automationPlaceholder": "Automation arrives in Phase 3.",
     "connectionsPlaceholder": "Connections and IM bindings arrive in Phase 4.",
     "versionsPlaceholder": "Versions and self-modification logs arrive in Phase 2.",
     "stats": "Statistics",
@@ -1504,5 +1501,13 @@
       "pending": "Pending"
     },
     "openSession": "Open session #{{id}}"
+  },
+  "automationCenter": {
+    "title": "Automation",
+    "description": "Manage automation rules and scheduled tasks in one place.",
+    "tabs": {
+      "rules": "Automation Rules",
+      "schedules": "Scheduled Tasks"
+    }
   }
 }

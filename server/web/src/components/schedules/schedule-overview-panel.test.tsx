@@ -336,6 +336,38 @@ describe('ScheduleOverviewPanel', () => {
     );
   });
 
+  it('locates bot automation items through the open-automation handler', async () => {
+    const autoItem = makeItem({
+      key: 'bot_automation:11',
+      source: 'bot_automation',
+      source_id: '11',
+      name: '每日巡检',
+      schedule_kind: 'daily',
+      expression: '0 9 * * *',
+      capabilities: {
+        can_toggle: true,
+        can_edit: true,
+        can_trigger: true,
+        can_delete: true,
+        can_view_history: true,
+        can_pause: false,
+        can_resume: false,
+        read_only: false,
+        manageable_by: 'bot',
+      },
+    });
+    apiState.get.mockResolvedValue(makeOverview([autoItem], 'bot'));
+    botState.automations = [{ id: 11, name: '每日巡检' }];
+    const onOpenAutomation = vi.fn();
+
+    await renderPanel({ scope: 'bot', botId: 7, onOpenAutomation });
+    await waitFor(() => expect(screen.getByTestId('schedule-item-bot_automation:11')).toBeInTheDocument());
+    const card = screen.getByTestId('schedule-item-bot_automation:11');
+
+    fireEvent.click(within(card).getByRole('button', { name: '定位来源' }));
+    expect(onOpenAutomation).toHaveBeenCalledWith(expect.objectContaining({ source: 'bot_automation', source_id: '11' }));
+  });
+
   it('allows managing bot automations surfaced inside a workspace overview', async () => {
     const autoItem = makeItem({
       key: 'bot_automation:21',

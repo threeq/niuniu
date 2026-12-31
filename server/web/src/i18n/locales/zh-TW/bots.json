@@ -245,8 +245,6 @@
     "messages": "訊息",
     "dependencies": "任務依賴",
     "memory": "記憶",
-    "schedules": "定時任務",
-    "schedulesDesc": "統一檢視 Bot 自動化、工作區日程、託管任務、Agent 原生定時任務與專案/系統計劃。",
     "automation": "自動化",
     "connections": "連線",
     "runs": "執行記錄",
@@ -254,7 +252,6 @@
     "placeholderTitle": "功能佔位",
     "placeholder": "該能力將在後續階段開放。",
     "memoryPlaceholder": "記憶管理將在 Phase 2 開放。",
-    "automationPlaceholder": "自動化將在 Phase 3 開放。",
     "connectionsPlaceholder": "連線與 IM 繫結將在 Phase 4 開放。",
     "versionsPlaceholder": "版本與自修改日誌將在 Phase 2 開放。",
     "stats": "統計",
@@ -1504,5 +1501,13 @@
       "pending": "待處理"
     },
     "openSession": "開啟會話 #{{id}}"
+  },
+  "automationCenter": {
+    "title": "自動化",
+    "description": "統一管理自動化規則與定時任務。",
+    "tabs": {
+      "rules": "自動化規則",
+      "schedules": "定時任務"
+    }
   }
 }
