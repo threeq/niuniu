@@ -35,6 +35,8 @@ interface NewSessionDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultSessionName?: string;
+  /** Preselects a project when opened from a project header shortcut. */
+  defaultProjectId?: string;
   /** Called after a successful create with the new session id. */
   onCreated?: (sessionId: string) => void;
 }
@@ -44,11 +46,11 @@ interface NewSessionDialogProps {
  * project (or Bot), inherits the project's default repositories/scenes/provider
  * server-side, and the user still chooses the agent CLI.
  */
-export function NewSessionDialog({ open, onOpenChange, defaultSessionName, onCreated }: NewSessionDialogProps) {
+export function NewSessionDialog({ open, onOpenChange, defaultSessionName, defaultProjectId, onCreated }: NewSessionDialogProps) {
   const { t } = useTranslation('sessions');
   const { t: tProjects } = useTranslation('projects');
   const { t: tRepos } = useTranslation('repositories');
-  const [projectId, setProjectId] = useState<string>('');
+  const [projectId, setProjectId] = useState<string>(defaultProjectId || '');
   const [creatingProject, setCreatingProject] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
   const [repoSelection, setRepoSelection] = useState<RepositorySelection>(() => emptyRepositorySelection());
@@ -92,16 +94,21 @@ export function NewSessionDialog({ open, onOpenChange, defaultSessionName, onCre
     if (def && isCliType(def)) setCliType(def);
   }, [open, projectId, projectDefaults?.default_cli_type]);
 
+  // Opened from a project header shortcut: land on that project directly.
+  useEffect(() => {
+    if (open && defaultProjectId) setProjectId(defaultProjectId);
+  }, [open, defaultProjectId]);
+
   useEffect(() => {
     if (!open) {
-      setProjectId('');
+      setProjectId(defaultProjectId || '');
       setCreatingProject(false);
       setNewProjectName('');
       setRepoSelection(emptyRepositorySelection());
       setSessionName(defaultSessionName || '');
       setCliType(DEFAULT_CLI_TYPE);
     }
-  }, [open, defaultSessionName]);
+  }, [open, defaultSessionName, defaultProjectId]);
 
   const handleProjectSelectChange = (value: string) => {
     if (value === NEW_PROJECT_VALUE) {

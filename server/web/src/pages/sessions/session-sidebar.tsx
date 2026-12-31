@@ -113,6 +113,13 @@ export function SessionSidebar() {
   }, [search]);
   const { contentMatchIds, isSearching } = useSessionContentSearch(debouncedSearch);
   const [newSessionOpen, setNewSessionOpen] = useState(false);
+  // Project pre-selected for the new-session dialog (set by a project header's
+  // "+" shortcut; undefined = the dialog's own project picker).
+  const [newSessionProjectId, setNewSessionProjectId] = useState<string | undefined>(undefined);
+  const openNewSession = useCallback((projectId?: string) => {
+    setNewSessionProjectId(projectId);
+    setNewSessionOpen(true);
+  }, []);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [selectMode, setSelectMode] = useState(false);
 
@@ -582,7 +589,7 @@ export function SessionSidebar() {
                   type="button"
                   size="sm"
                   className="mt-3 gap-1"
-                  onClick={() => setNewSessionOpen(true)}
+                  onClick={() => openNewSession()}
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden />
                   {t('sidebar.newWorkspace')}
@@ -602,6 +609,7 @@ export function SessionSidebar() {
             onToggleSelect={toggleSelect}
             isProjectExpanded={isProjectExpanded}
             onToggleProjectExpand={toggleProject}
+            onNewSessionInProject={(p) => openNewSession(String(p.id))}
             isParentCollapsed={isParentCollapsed}
             onToggleParentCollapse={toggleParentCollapse}
           />
@@ -610,7 +618,11 @@ export function SessionSidebar() {
 
       <NewSessionDialog
         open={newSessionOpen}
-        onOpenChange={setNewSessionOpen}
+        onOpenChange={(o) => {
+          setNewSessionOpen(o);
+          if (!o) setNewSessionProjectId(undefined);
+        }}
+        defaultProjectId={newSessionProjectId}
         onCreated={(id) => navigate({ to: '/sessions/$sessionId', params: { sessionId: id } })}
       />
       <ArchivedWorkspacesDialog open={archivedOpen} onOpenChange={setArchivedOpen} />

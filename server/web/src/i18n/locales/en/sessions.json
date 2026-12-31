@@ -83,6 +83,7 @@
   "sidebar": {
     "title": "Sessions",
     "newWorkspace": "New session",
+    "newSessionInProject": "New session in {{project}}",
     "archivedList": "Archived list",
     "overview": "Overview",
     "kanbanOverview": "Session overview",

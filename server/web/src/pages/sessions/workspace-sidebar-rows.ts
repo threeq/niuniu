@@ -41,6 +41,8 @@ export interface SessionVirtualListProps {
   onToggleSelect?: (id: string) => void;
   isProjectExpanded: (projKey: string) => boolean;
   onToggleProjectExpand: (projKey: string) => void;
+  /** Opens the new-session dialog pre-scoped to this project (header "+" button). */
+  onNewSessionInProject?: (project: Project) => void;
   isParentCollapsed: (parentId: string) => boolean;
   onToggleParentCollapse: (parentId: string) => void;
 }

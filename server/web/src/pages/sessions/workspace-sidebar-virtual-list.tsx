@@ -1,7 +1,7 @@
 import { useRef, useState, useLayoutEffect } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useNavigate } from '@tanstack/react-router';
-import { Bot as BotIcon, ChevronDown, ChevronRight, Folder, FolderOpen, Layers, SquareArrowOutUpRight } from 'lucide-react';
+import { Bot as BotIcon, ChevronDown, ChevronRight, Folder, FolderOpen, Layers, Plus, SquareArrowOutUpRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { WorkspaceCard } from './workspace-sidebar-card';
@@ -43,6 +43,17 @@ export function SessionVirtualList(props: SessionVirtualListProps) {
             </span>
           </button>
           <span className="flex items-center gap-1 shrink-0">
+            {canOpenProject && props.onNewSessionInProject && (
+              <button
+                type="button"
+                onClick={() => props.onNewSessionInProject?.(row.project)}
+                aria-label={t('sidebar.newSessionInProject', { project: row.project.name })}
+                title={t('sidebar.newSessionInProject', { project: row.project.name })}
+                className="p-0.5 rounded text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-warm-border hover:text-foreground transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            )}
             {canOpenProject && (
               <button
                 type="button"

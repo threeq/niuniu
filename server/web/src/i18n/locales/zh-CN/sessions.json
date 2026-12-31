@@ -83,6 +83,7 @@
   "sidebar": {
     "title": "会话",
     "newWorkspace": "新建会话",
+    "newSessionInProject": "在「{{project}}」新建会话",
     "archivedList": "归档列表",
     "overview": "总览",
     "kanbanOverview": "会话总览",

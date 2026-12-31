@@ -122,8 +122,16 @@ vi.mock('@/stores/org-store', () => ({
   },
 }));
 
+// Records the latest props so tests can assert how the sidebar opened the
+// dialog (e.g. a project-hero "+" shortcut preselecting its project).
+const mockNewSessionDialogProps = vi.hoisted(() => ({
+  current: null as Record<string, unknown> | null,
+}));
 vi.mock('@/components/dialogs/new-session-dialog', () => ({
-  NewSessionDialog: () => null,
+  NewSessionDialog: (props: Record<string, unknown>) => {
+    mockNewSessionDialogProps.current = props;
+    return null;
+  },
 }));
 vi.mock('@/components/dialogs/archived-workspaces-dialog', () => ({
   ArchivedWorkspacesDialog: () => null,
@@ -234,6 +242,7 @@ describe('SessionSidebar', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
+    mockNewSessionDialogProps.current = null;
     mockRouter.params = {};
     mockRouter.pathname = '/sessions';
     mockNotify.pending = {};
@@ -300,6 +309,17 @@ describe('SessionSidebar', () => {
     expect(JSON.parse(localStorage.getItem('sidebarParentCollapse:u42') ?? '{}')).toEqual({
       '60': true,
     });
+  });
+
+  it('opens the new-session dialog pre-scoped to the project from its header "+" shortcut', async () => {
+    const SessionSidebar = await importSidebar();
+    renderWithProviders(<SessionSidebar />);
+    const btn = await screen.findByRole('button', {
+      name: /在「钳子AI」新建会话|New session in 钳子AI/i,
+    });
+    fireEvent.click(btn);
+    expect(mockNewSessionDialogProps.current?.open).toBe(true);
+    expect(mockNewSessionDialogProps.current?.defaultProjectId).toBe('1');
   });
 
   it('does not render a standalone new-session button in the sidebar header', async () => {
