@@ -54,6 +54,7 @@ vi.mock('@tanstack/react-router', () => ({
 const dataMock = vi.hoisted(() => ({
   bots: [] as Bot[],
   tasksByBot: {} as Record<string, Session[]>,
+  includeArchivedByBot: {} as Record<string, boolean>,
   groups: [] as import('@/types/bot').BotGroup[],
   botGroups: {} as Record<string, import('@/types/bot').BotGroup[]>,
   groupMembers: {} as Record<string, import('@/types/bot').BotGroupMember[]>,
@@ -70,10 +71,18 @@ vi.mock('@/lib/hooks/use-bots', () => {
   const m = () => ({ mutateAsync: vi.fn(), isPending: false });
   return {
     useBots: () => ({ data: dataMock.bots, isLoading: false }),
-    useBotTasks: (botId: number | string) => ({
-      data: dataMock.tasksByBot[String(botId)] ?? [],
-      isLoading: false,
-    }),
+    useBotTasks: (
+      botId: number | string,
+      options: { includeArchived?: boolean } = {},
+    ) => {
+      const key = String(botId);
+      dataMock.includeArchivedByBot[key] = options.includeArchived === true;
+      const all = dataMock.tasksByBot[key] ?? [];
+      return {
+        data: options.includeArchived ? all : all.filter((task) => task.status !== 'archived'),
+        isLoading: false,
+      };
+    },
     useBotProjects: () => ({ data: [] }),
     useBotGroups: () => ({
       data: dataMock.groups,
@@ -180,12 +189,15 @@ async function openBotMenu(bot: HTMLElement) {
 }
 
 function getSearchToggle(bot: HTMLElement) {
-  return within(bot).getByRole('button', { name: '搜索 / 筛选' });
+  return within(bot).getByRole('button', { name: '搜索任务' });
+}
+
+function getFilters(bot: HTMLElement) {
+  return within(bot).getByTestId(/bot-task-filters-/);
 }
 
 async function openFilters(bot: HTMLElement) {
-  fireEvent.click(getSearchToggle(bot));
-  return within(bot).findByTestId(/bot-task-filters-/);
+  return getFilters(bot);
 }
 
 describe('BotSidebarSection', () => {
@@ -197,6 +209,7 @@ describe('BotSidebarSection', () => {
     dataMock.groups = [];
     dataMock.botGroups = {};
     dataMock.groupMembers = {};
+    dataMock.includeArchivedByBot = {};
     dataMock.isError = false;
     dataMock.error = null;
     dataMock.refetch.mockResolvedValue({ data: dataMock.groups });
@@ -316,43 +329,52 @@ describe('BotSidebarSection', () => {
     expect(screen.getByRole('heading', { name: '新建任务' })).toBeInTheDocument();
   });
 
-  it('hides search/filter UI by default and toggles it from the direct search button', async () => {
+  it('shows compact type/status filters by default and toggles only the search input from the search button', async () => {
     const BotSidebarSection = await importSection();
     renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
 
-    expect(within(bot1).queryByTestId('bot-task-filters-1')).not.toBeInTheDocument();
-    expect(within(bot1).queryByRole('button', { name: 'Terminal' })).not.toBeInTheDocument();
-    expect(within(bot1).queryByRole('textbox', { name: '搜索任务' })).not.toBeInTheDocument();
+    // Type and status filters are always visible once the bot is expanded,
+    // without opening any bordered search panel.
+    const filters = within(bot1).getByTestId('bot-task-filters-1');
+    expect(within(filters).getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
+    expect(within(filters).getByRole('button', { name: /^全部/ })).toBeInTheDocument();
+    expect(within(filters).getByTestId('bot-task-status-trigger-1')).toBeInTheDocument();
+    expect(within(filters).queryByRole('textbox', { name: '搜索任务' })).not.toBeInTheDocument();
+    expect(filters.className).not.toContain('border');
 
     const searchToggle = getSearchToggle(bot1);
     expect(searchToggle).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(searchToggle);
-    const filters = await within(bot1).findByTestId('bot-task-filters-1');
-    expect(within(filters).getByRole('textbox', { name: '搜索任务' })).toBeInTheDocument();
+    expect(await within(filters).findByRole('textbox', { name: '搜索任务' })).toBeInTheDocument();
     expect(within(filters).getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
+    expect(within(filters).getByTestId('bot-task-status-trigger-1')).toBeInTheDocument();
+    expect(
+      within(filters).queryByRole('button', { name: /已归档任务/ }),
+    ).not.toBeInTheDocument();
 
-    // Active filter toggle stays highlighted/visible and collapses the panel on second click.
+    // Active search toggle stays highlighted/visible and only hides the input on second click.
     expect(searchToggle).toHaveAttribute('aria-expanded', 'true');
     expect(searchToggle.className).toContain('bg-brand-soft');
     expect(searchToggle.className).toContain('text-brand');
     expect(within(bot1).getByTestId('bot-row-actions-1').className).toContain('opacity-100');
 
     fireEvent.click(searchToggle);
-    expect(within(bot1).queryByTestId('bot-task-filters-1')).not.toBeInTheDocument();
+    expect(within(filters).queryByRole('textbox', { name: '搜索任务' })).not.toBeInTheDocument();
+    expect(within(filters).getByRole('button', { name: 'Terminal' })).toBeInTheDocument();
     expect(searchToggle).toHaveAttribute('aria-expanded', 'false');
     expect(searchToggle.className).not.toContain('bg-brand-soft');
 
     const menu = await openBotMenu(bot1);
     // New task and search live directly on the row, never duplicated in the overflow menu.
     expect(within(menu).queryByRole('menuitem', { name: '新建任务' })).not.toBeInTheDocument();
-    expect(within(menu).queryByRole('menuitem', { name: /搜索 \/ 筛选/ })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: /搜索任务/ })).not.toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: '编辑 Bot' })).toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: '显示已归档任务' })).toBeInTheDocument();
   });
 
-  it('filters tasks by type and local search inside the filter panel', async () => {
+  it('filters tasks by type and local search from the always-visible filter row', async () => {
     const BotSidebarSection = await importSection();
     renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
@@ -367,7 +389,8 @@ describe('BotSidebarSection', () => {
     fireEvent.click(within(filters).getByRole('button', { name: /^全部/ }));
     expect(within(bot1).getByRole('link', { name: /newest-agent/ })).toBeInTheDocument();
 
-    const search = within(filters).getByRole('textbox', { name: '搜索任务' });
+    fireEvent.click(getSearchToggle(bot1));
+    const search = await within(filters).findByRole('textbox', { name: '搜索任务' });
     fireEvent.change(search, { target: { value: 'newest' } });
     expect(within(bot1).getByRole('link', { name: /newest-agent/ })).toBeInTheDocument();
     expect(within(bot1).queryByRole('link', { name: /older-agent/ })).not.toBeInTheDocument();
@@ -562,38 +585,147 @@ describe('BotSidebarSection', () => {
     expect(within(activeBot).getByRole('button', { name: '显示更多（剩余 2 个）' })).toBeInTheDocument();
   });
 
-  it('persists the selected type/status/archived filters per Bot', async () => {
+  it('persists the selected type/status filters per Bot', async () => {
     const BotSidebarSection = await importSection();
+    const user = userEvent.setup();
     const first = renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
-    let filters = await openFilters(bot1);
+    const filters = await openFilters(bot1);
     fireEvent.click(within(filters).getByRole('button', { name: 'Terminal' }));
-    fireEvent.click(within(filters).getByRole('button', { name: /^显示已归档任务/ }));
+    await user.click(within(bot1).getByTestId('bot-task-status-trigger-1'));
+    await user.click(await screen.findByTestId('bot-task-status-item-1-archived'));
+    expect(within(bot1).getByTestId('bot-task-status-trigger-1')).toHaveTextContent('已归档');
     first.unmount();
 
     renderSection(<BotSidebarSection />);
     const remounted = screen.getByTestId('bot-item-1');
-    filters = await openFilters(remounted);
-    expect(within(filters).getByRole('button', { name: 'Terminal' })).toHaveAttribute(
+    const remountedFilters = await openFilters(remounted);
+    expect(within(remountedFilters).getByRole('button', { name: 'Terminal' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    expect(within(filters).getByRole('button', { name: /^隐藏已归档任务/ })).toBeInTheDocument();
+    expect(within(remounted).getByTestId('bot-task-status-trigger-1')).toHaveTextContent('已归档');
 
     const menu = await openBotMenu(remounted);
-    // Menu reflects the same archived state as the panel.
+    // Menu reflects the same archived selection as the status filter.
     expect(within(menu).getByRole('menuitem', { name: '隐藏已归档任务' })).toBeInTheDocument();
   });
 
-  it('toggles archived tasks from the overflow menu', async () => {
+  it('toggles the archived status filter from the overflow menu', async () => {
+    dataMock.tasksByBot['1'] = [
+      makeTask(31, 'active-task', { status: 'done' }),
+      makeTask(32, 'old-archived', { status: 'archived' }),
+    ];
     const BotSidebarSection = await importSection();
     renderSection(<BotSidebarSection />);
     const bot1 = screen.getByTestId('bot-item-1');
+    expect(within(bot1).queryByRole('link', { name: /old-archived/ })).not.toBeInTheDocument();
+    expect(dataMock.includeArchivedByBot['1']).toBe(false);
+
     const menu = await openBotMenu(bot1);
     fireEvent.click(within(menu).getByRole('menuitem', { name: '显示已归档任务' }));
 
+    expect(dataMock.includeArchivedByBot['1']).toBe(true);
+    expect(within(bot1).getByTestId('bot-task-status-trigger-1')).toHaveTextContent('已归档');
+    expect(within(bot1).getByRole('link', { name: /old-archived/ })).toBeInTheDocument();
+    expect(within(bot1).queryByRole('link', { name: /active-task/ })).not.toBeInTheDocument();
+
     const reopened = await openBotMenu(bot1);
     expect(within(reopened).getByRole('menuitem', { name: '隐藏已归档任务' })).toBeInTheDocument();
+    fireEvent.click(within(reopened).getByRole('menuitem', { name: '隐藏已归档任务' }));
+    expect(dataMock.includeArchivedByBot['1']).toBe(false);
+    expect(within(bot1).queryByRole('link', { name: /old-archived/ })).not.toBeInTheDocument();
+  });
+
+  it('includes archived tasks automatically when filtering by archived status or searching', async () => {
+    dataMock.tasksByBot['1'] = [
+      makeTask(31, 'active-task', { status: 'done' }),
+      makeTask(32, 'archived-report', { status: 'archived' }),
+    ];
+    const BotSidebarSection = await importSection();
+    const user = userEvent.setup();
+    renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+    const filters = getFilters(bot1);
+
+    expect(dataMock.includeArchivedByBot['1']).toBe(false);
+    expect(within(bot1).queryByRole('link', { name: /archived-report/ })).not.toBeInTheDocument();
+    expect(within(bot1).getByRole('link', { name: /active-task/ })).toBeInTheDocument();
+
+    // Typing a search keyword fetches archived tasks without any extra toggle.
+    fireEvent.click(getSearchToggle(bot1));
+    const search = await within(filters).findByRole('textbox', { name: '搜索任务' });
+    fireEvent.change(search, { target: { value: 'archived' } });
+    expect(dataMock.includeArchivedByBot['1']).toBe(true);
+    expect(within(bot1).getByRole('link', { name: /archived-report/ })).toBeInTheDocument();
+    fireEvent.click(within(filters).getByRole('button', { name: '清空搜索' }));
+    expect(dataMock.includeArchivedByBot['1']).toBe(false);
+    expect(within(bot1).queryByRole('link', { name: /archived-report/ })).not.toBeInTheDocument();
+
+    // Selecting the archived status shows archived tasks directly.
+    await user.click(within(bot1).getByTestId('bot-task-status-trigger-1'));
+    await user.click(await screen.findByTestId('bot-task-status-item-1-archived'));
+    await user.keyboard('{Escape}');
+    expect(dataMock.includeArchivedByBot['1']).toBe(true);
+    expect(within(bot1).getByRole('link', { name: /archived-report/ })).toBeInTheDocument();
+    expect(within(bot1).queryByRole('link', { name: /active-task/ })).not.toBeInTheDocument();
+
+    // Clearing the status filter returns to the normal non-archived list.
+    await user.click(within(bot1).getByTestId('bot-task-status-trigger-1'));
+    await user.click(await screen.findByTestId('bot-task-status-item-1-all'));
+    expect(dataMock.includeArchivedByBot['1']).toBe(false);
+    expect(within(bot1).getByRole('link', { name: /active-task/ })).toBeInTheDocument();
+    expect(within(bot1).queryByRole('link', { name: /archived-report/ })).not.toBeInTheDocument();
+  });
+
+  it('includes archived tasks when the global search prop matches them', async () => {
+    dataMock.bots = [makeBot(1, 'report 助手')];
+    dataMock.tasksByBot = {
+      '1': [
+        makeTask(31, 'report-active', { status: 'done' }),
+        makeTask(32, 'report-archived', { status: 'archived' }),
+      ],
+    };
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection search="report" />);
+    const bot1 = screen.getByTestId('bot-item-1');
+    expect(dataMock.includeArchivedByBot['1']).toBe(true);
+    expect(within(bot1).getByRole('link', { name: /report-active/ })).toBeInTheDocument();
+    expect(within(bot1).getByRole('link', { name: /report-archived/ })).toBeInTheDocument();
+  });
+
+  it('ignores legacy persisted includeArchived and accepts legacy archived status shapes', async () => {
+    dataMock.tasksByBot['1'] = [
+      makeTask(31, 'active-task', { status: 'done' }),
+      makeTask(32, 'archived-report', { status: 'archived' }),
+    ];
+    window.localStorage.setItem(
+      'niuniu.botSidebarTaskFilters.v1:1',
+      JSON.stringify({
+        typeFilter: 'all',
+        statusFilters: ['running'],
+        includeArchived: true,
+        searchQuery: '',
+      }),
+    );
+    const BotSidebarSection = await importSection();
+    const first = renderSection(<BotSidebarSection />);
+    let bot1 = screen.getByTestId('bot-item-1');
+    expect(dataMock.includeArchivedByBot['1']).toBe(false);
+    expect(within(bot1).getByTestId('bot-task-status-trigger-1')).toHaveTextContent('运行中');
+    expect(within(bot1).queryByRole('link', { name: /archived-report/ })).not.toBeInTheDocument();
+    first.unmount();
+
+    // Old single-string statusFilter shape pointing at archived still works.
+    window.localStorage.setItem(
+      'niuniu.botSidebarTaskFilters.v1:1',
+      JSON.stringify({ typeFilter: 'all', statusFilter: 'archived' }),
+    );
+    renderSection(<BotSidebarSection />);
+    bot1 = screen.getByTestId('bot-item-1');
+    expect(dataMock.includeArchivedByBot['1']).toBe(true);
+    expect(within(bot1).getByTestId('bot-task-status-trigger-1')).toHaveTextContent('已归档');
+    expect(within(bot1).getByRole('link', { name: /archived-report/ })).toBeInTheDocument();
   });
 
   it('opens the edit bot dialog from the overflow menu', async () => {

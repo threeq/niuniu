@@ -15,7 +15,6 @@
     "filterStatus": "按狀態篩選",
     "filterAllCount": "全部 ({{count}})",
     "filterStatusAll": "全部狀態",
-    "searchFilter": "搜尋 / 篩選",
     "searchTasks": "搜尋任務",
     "searchTasksPlaceholder": "搜尋任務標題…",
     "clearSearch": "清空搜尋",

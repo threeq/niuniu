@@ -15,7 +15,6 @@
     "filterStatus": "按状态筛选",
     "filterAllCount": "全部 ({{count}})",
     "filterStatusAll": "全部状态",
-    "searchFilter": "搜索 / 筛选",
     "searchTasks": "搜索任务",
     "searchTasksPlaceholder": "搜索任务标题…",
     "clearSearch": "清空搜索",
