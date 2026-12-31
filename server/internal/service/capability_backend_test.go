@@ -409,3 +409,94 @@ func TestCapabilityBackendsAPIContract(t *testing.T) {
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/capability-backends", nil))
 	require.Equal(t, http.StatusBadRequest, w.Code)
 }
+
+type mutableCapabilityFinder struct {
+	bin string
+}
+
+func (f *mutableCapabilityFinder) FindCapabilityModuleBinary(string) string {
+	return f.bin
+}
+
+// TestCapabilityModuleAvailability pins the additive availability fields:
+// nil finder keeps every module installed (legacy static shape), a missing
+// binary marks it unavailable with missing_reason, and a later hit flips it
+// back to installed (the recheck path).
+func TestCapabilityModuleAvailability(t *testing.T) {
+	static := service.ListCapabilityModulesWithFinder(nil)
+	require.Len(t, static, 1)
+	require.True(t, static[0].Installed)
+	require.True(t, static[0].Available)
+	require.True(t, static[0].BinaryFound)
+	require.Empty(t, static[0].MissingReason)
+
+	finder := &mutableCapabilityFinder{}
+	missing := service.ListCapabilityModulesWithFinder(finder)
+	require.Len(t, missing, 1, "an unavailable module must still be listed for install guidance")
+	require.False(t, missing[0].Installed)
+	require.False(t, missing[0].Available)
+	require.False(t, missing[0].BinaryFound)
+	require.Equal(t, service.CapabilityMissingReasonBinaryNotFound, missing[0].MissingReason)
+	require.Equal(t, "video-gen", missing[0].Name, "existing registry fields stay intact")
+
+	finder.bin = "/opt/niuniu/bin/niuniu-video-mcp"
+	installed := service.ListCapabilityModulesWithFinder(finder)
+	require.Len(t, installed, 1)
+	require.True(t, installed[0].Installed)
+	require.True(t, installed[0].Available)
+	require.True(t, installed[0].BinaryFound)
+	require.Empty(t, installed[0].MissingReason)
+}
+
+// TestCapabilityModulesAPIAvailability drives the REST endpoint through the
+// uninstalled → recheck → installed transition and verifies the original
+// response fields remain present for old clients.
+func TestCapabilityModulesAPIAvailability(t *testing.T) {
+	svc := setupCapabilityBackendTest(t)
+	finder := &mutableCapabilityFinder{}
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	h := api.NewCapabilityBackendHandler(svc)
+	h.ModuleBinaryFinder = finder
+	router.GET("/api/capability-modules", h.ListModules)
+
+	type moduleResponse struct {
+		Name          string          `json:"name"`
+		DisplayName   string          `json:"display_name"`
+		ConfigSchema  json.RawMessage `json:"config_schema"`
+		Scenes        []string        `json:"scenes"`
+		Installed     bool            `json:"installed"`
+		Available     bool            `json:"available"`
+		BinaryFound   bool            `json:"binary_found"`
+		MissingReason string          `json:"missing_reason"`
+	}
+	fetch := func() moduleResponse {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/capability-modules", nil))
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp struct {
+			Modules []moduleResponse `json:"modules"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		require.Len(t, resp.Modules, 1)
+		return resp.Modules[0]
+	}
+
+	missing := fetch()
+	require.Equal(t, "video-gen", missing.Name)
+	require.Equal(t, "视频创作", missing.DisplayName)
+	require.True(t, json.Valid(missing.ConfigSchema))
+	require.Contains(t, missing.Scenes, "media-studio")
+	require.False(t, missing.Installed)
+	require.False(t, missing.Available)
+	require.False(t, missing.BinaryFound)
+	require.Equal(t, service.CapabilityMissingReasonBinaryNotFound, missing.MissingReason)
+
+	finder.bin = "/usr/local/bin/niuniu-video-mcp"
+	installed := fetch()
+	require.True(t, installed.Installed)
+	require.True(t, installed.Available)
+	require.True(t, installed.BinaryFound)
+	require.Empty(t, installed.MissingReason)
+}

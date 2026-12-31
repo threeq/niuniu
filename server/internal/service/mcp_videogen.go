@@ -141,6 +141,17 @@ func (g *MCPConfigGenerator) resolveCapabilityEnv(module string, wsID int64) map
 	return env
 }
 
+// FindCapabilityModuleBinary resolves the runtime binary for a capability
+// module so the settings API can report installed/available. video-gen is the
+// only module this wave ships; unknown modules return "".
+func (g *MCPConfigGenerator) FindCapabilityModuleBinary(module string) string {
+	switch module {
+	case videoGenModule.Name:
+		return g.FindVideoMCPBinary()
+	}
+	return ""
+}
+
 // FindVideoMCPBinary locates the niuniu-video-mcp capability-module binary,
 // mirroring FindMCPBinary's fallback ladder:
 //

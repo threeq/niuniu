@@ -17,6 +17,10 @@ import (
 type CapabilityBackendHandler struct {
 	svc   *service.CapabilityBackendService
 	Authz *service.Authz
+	// ModuleBinaryFinder probes each capability module's runtime executable so
+	// ListModules reports installed/available. Nil leaves modules reported as
+	// installed (backwards-compatible with static registry callers/tests).
+	ModuleBinaryFinder service.CapabilityModuleBinaryFinder
 }
 
 func NewCapabilityBackendHandler(svc *service.CapabilityBackendService) *CapabilityBackendHandler {
@@ -89,10 +93,13 @@ func toCapabilityBackendResponses(bs []service.CapabilityBackend) []CapabilityBa
 }
 
 // ListModules returns the capability module registry (name, display name,
-// config schema, scenes) the settings page renders the "capability config"
-// section from. Static — modules are compiled in, not installed at runtime.
+// config schema, scenes, availability) the settings page renders the
+// "capability config" section from. Modules are compiled in, not installed at
+// runtime; each entry's runtime binary is probed per request so the client's
+// recheck button observes a newly installed binary.
 func (h *CapabilityBackendHandler) ListModules(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"modules": service.ListCapabilityModules()})
+	modules := service.ListCapabilityModulesWithFinder(h.ModuleBinaryFinder)
+	c.JSON(http.StatusOK, gin.H{"modules": modules})
 }
 
 // List returns the backends of one module, optionally narrowed to a single

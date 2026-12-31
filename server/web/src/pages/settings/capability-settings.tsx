@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { KeyRound, Pencil, Plus, Trash2 } from 'lucide-react'
+import { KeyRound, Monitor, PackageX, Pencil, Plus, RefreshCw, Server, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -22,14 +22,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { EmptyState } from '@/components/shared/empty-state'
 import { api } from '@/lib/api'
 import { confirm } from '@/lib/confirm'
-import type {
-  CapabilityBackend,
-  CapabilityCapabilitySchema,
-  CapabilityModule,
-  SaveCapabilityBackendData,
+import {
+  isCapabilityModuleAvailable,
+  type CapabilityBackend,
+  type CapabilityCapabilitySchema,
+  type CapabilityModule,
+  type SaveCapabilityBackendData,
 } from '@/types/api'
 
 // Settings → 能力配置: third-party generation-service accounts per capability
@@ -43,13 +43,43 @@ import type {
 // Frozen REST contract: docs/superpowers/plans/2026-09-27-video-creation-implementation.md §1.1.
 // The server never returns a plaintext api_key — `has_api_key` is the only
 // signal the UI may show.
+// Runtime executable shipped alongside the server/desktop app for the
+// video-gen capability module; referenced only in install guidance text.
+const CAPABILITY_MODULE_BINARY = 'niuniu-video-mcp'
+
 export function CapabilitySettings() {
   const { t } = useTranslation('settings')
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ['capability-modules'],
     queryFn: () => api.listCapabilityModules(),
   })
   const modules = data?.modules ?? []
+
+  // Re-probe the server (the endpoint checks the binary on each request);
+  // no fabricated one-click install — the user installs via desktop upgrade or
+  // drops the binary on disk, then rechecks.
+  const handleRecheck = async (module?: CapabilityModule) => {
+    try {
+      const result = await refetch()
+      const nextModules = result.data?.modules ?? []
+      const target = module
+        ? nextModules.find((entry) => entry.name === module.name)
+        : nextModules[0]
+      const displayName =
+        target?.display_name ?? module?.display_name ?? t('capability.install.moduleFallbackName')
+      if (target && isCapabilityModuleAvailable(target)) {
+        toast.success(t('capability.install.recheckOk', { module: displayName }))
+      } else {
+        toast.warning(t('capability.install.recheckStillMissing', { module: displayName }))
+      }
+    } catch (err) {
+      toast.error(
+        t('capability.install.recheckFailed', {
+          message: err instanceof Error ? err.message : String(err),
+        }),
+      )
+    }
+  }
 
   return (
     <div className="space-y-6 py-2">
@@ -64,16 +94,101 @@ export function CapabilitySettings() {
       {isLoading ? (
         <p className="text-sm text-warm-text-muted">{t('common:actions.loading')}</p>
       ) : modules.length === 0 ? (
-        <EmptyState
-          size="compact"
-          icon={<KeyRound className="h-12 w-12 text-muted-foreground" aria-hidden="true" />}
-          title={t('capability.noModules.title')}
-          description={t('capability.noModules.description')}
+        <CapabilityInstallGuide
+          checking={isFetching}
+          onRecheck={() => void handleRecheck()}
         />
       ) : (
-        modules.map((module) => <CapabilityModuleSection key={module.name} module={module} />)
+        modules.map((module) =>
+          isCapabilityModuleAvailable(module) ? (
+            <CapabilityModuleSection key={module.name} module={module} />
+          ) : (
+            <CapabilityInstallGuide
+              key={module.name}
+              module={module}
+              checking={isFetching}
+              onRecheck={() => void handleRecheck(module)}
+            />
+          ),
+        )
       )}
     </div>
+  )
+}
+
+interface CapabilityInstallGuideProps {
+  module?: CapabilityModule
+  checking: boolean
+  onRecheck: () => void
+}
+
+// Shown whenever a capability module (or the whole registry) is missing on
+// this host. Explains the missing module and the two supported install paths
+// (personal desktop upgrade / self-hosted binary placement), and offers a
+// server-side recheck — never a fake one-click install.
+function CapabilityInstallGuide({ module, checking, onRecheck }: CapabilityInstallGuideProps) {
+  const { t } = useTranslation('settings')
+  const moduleName = module?.display_name ?? t('capability.install.moduleFallbackName')
+
+  return (
+    <section className="space-y-4 rounded-lg border border-warm-border bg-warm-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <PackageX className="h-4 w-4 text-warm-text-muted" aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-warm-text">
+            {module
+              ? t('capability.install.title', { module: moduleName })
+              : t('capability.install.noModulesTitle')}
+          </h3>
+          <Badge variant="secondary">{t('capability.install.notInstalled')}</Badge>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onRecheck}
+          disabled={checking}
+        >
+          <RefreshCw
+            className={checking ? 'mr-1 h-3.5 w-3.5 animate-spin' : 'mr-1 h-3.5 w-3.5'}
+            aria-hidden="true"
+          />
+          {checking ? t('capability.install.rechecking') : t('capability.install.recheck')}
+        </Button>
+      </div>
+
+      <p className="text-sm text-warm-text-muted">
+        {module
+          ? t('capability.install.missingModule', {
+              module: moduleName,
+              binary: CAPABILITY_MODULE_BINARY,
+            })
+          : t('capability.install.noModulesDescription')}
+      </p>
+
+      <div className="space-y-3 rounded-md border border-dashed border-warm-border p-3">
+        <div className="space-y-1">
+          <h4 className="flex items-center gap-2 text-sm font-medium text-warm-text">
+            <Monitor className="h-4 w-4 text-warm-text-muted" aria-hidden="true" />
+            {t('capability.install.desktopTitle')}
+          </h4>
+          <p className="text-xs text-warm-text-muted">
+            {t('capability.install.desktopGuide', { binary: CAPABILITY_MODULE_BINARY })}
+          </p>
+        </div>
+        <div className="space-y-1">
+          <h4 className="flex items-center gap-2 text-sm font-medium text-warm-text">
+            <Server className="h-4 w-4 text-warm-text-muted" aria-hidden="true" />
+            {t('capability.install.selfHostedTitle')}
+          </h4>
+          <p className="text-xs text-warm-text-muted">
+            {t('capability.install.selfHostedGuide', { binary: CAPABILITY_MODULE_BINARY })}
+          </p>
+        </div>
+      </div>
+
+      <p className="text-xs text-warm-text-muted">{t('capability.install.restartHint')}</p>
+    </section>
   )
 }
 
@@ -154,7 +269,10 @@ function CapabilityModuleSection({ module }: { module: CapabilityModule }) {
 
   return (
     <section className="space-y-4 rounded-lg border border-warm-border bg-warm-surface p-4">
-      <h3 className="text-sm font-semibold text-warm-text">{module.display_name}</h3>
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-warm-text">{module.display_name}</h3>
+        <Badge variant="secondary">{t('capability.install.installed')}</Badge>
+      </div>
 
       {isLoading ? (
         <p className="text-sm text-warm-text-muted">{t('common:actions.loading')}</p>

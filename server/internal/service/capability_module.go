@@ -18,6 +18,26 @@ type CapabilityModule struct {
 	DisplayName  string          `json:"display_name"`
 	ConfigSchema json.RawMessage `json:"config_schema"`
 	Scenes       []string        `json:"scenes"`
+
+	// Runtime availability, additive to the original registry shape. Every
+	// known module is still listed when its runtime binary is missing so the
+	// settings page can show install guidance instead of hiding the entry.
+	Installed     bool   `json:"installed"`
+	Available     bool   `json:"available"`
+	BinaryFound   bool   `json:"binary_found"`
+	MissingReason string `json:"missing_reason,omitempty"`
+}
+
+// CapabilityMissingReasonBinaryNotFound is the missing_reason reported when a
+// module's runtime executable cannot be located through the standard search
+// ladder (same dir as the server binary, bin/, PATH).
+const CapabilityMissingReasonBinaryNotFound = "binary_not_found"
+
+// CapabilityModuleBinaryFinder locates the runtime executable backing a
+// capability module. Implemented by MCPConfigGenerator (FindVideoMCPBinary);
+// an interface so the API layer stays independent of the generator.
+type CapabilityModuleBinaryFinder interface {
+	FindCapabilityModuleBinary(module string) string
 }
 
 // videoGenConfigSchema is the video-gen module's config schema. The backend
@@ -94,8 +114,34 @@ var videoGenModule = CapabilityModule{
 }
 
 // ListCapabilityModules returns the capability modules this build knows about.
-// The registry is a static in-process list for now — modules are compiled in,
-// not installed at runtime — so the list endpoint needs no DB access.
+// The registry is a static in-process list — modules are compiled in, not
+// registered at runtime — so the list endpoint needs no DB access. Availability
+// defaults to installed; use ListCapabilityModulesWithFinder to probe the host.
 func ListCapabilityModules() []CapabilityModule {
-	return []CapabilityModule{videoGenModule}
+	m := videoGenModule
+	m.Installed = true
+	m.Available = true
+	m.BinaryFound = true
+	return []CapabilityModule{m}
+}
+
+// ListCapabilityModulesWithFinder returns every known module with its runtime
+// binary probed through finder. A missing binary marks the module unavailable
+// (Installed/Available/BinaryFound false, MissingReason binary_not_found) but
+// keeps it in the list. A nil finder preserves the static installed default.
+func ListCapabilityModulesWithFinder(finder CapabilityModuleBinaryFinder) []CapabilityModule {
+	modules := ListCapabilityModules()
+	if finder == nil {
+		return modules
+	}
+	for i := range modules {
+		if finder.FindCapabilityModuleBinary(modules[i].Name) != "" {
+			continue
+		}
+		modules[i].Installed = false
+		modules[i].Available = false
+		modules[i].BinaryFound = false
+		modules[i].MissingReason = CapabilityMissingReasonBinaryNotFound
+	}
+	return modules
 }

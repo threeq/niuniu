@@ -1157,10 +1157,25 @@ export interface CapabilityModule {
   config_schema: {
     capabilities: CapabilityCapabilitySchema[]
   }
+  scenes?: string[]
+  /**
+   * Runtime availability (additive to the original registry shape). Older
+   * servers omit these fields — absent means installed/available.
+   */
+  installed?: boolean
+  available?: boolean
+  binary_found?: boolean
+  /** Machine-readable miss reason, e.g. "binary_not_found". */
+  missing_reason?: string
 }
 
 export interface CapabilityModuleListResponse {
   modules: CapabilityModule[]
+}
+
+/** Old responses omit availability fields — treat absent as installed. */
+export function isCapabilityModuleAvailable(module: CapabilityModule): boolean {
+  return module.installed !== false && module.available !== false && module.binary_found !== false
 }
 
 /** A configured account row. `api_key` is never returned, only `has_api_key`. */
