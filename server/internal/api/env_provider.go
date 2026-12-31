@@ -425,6 +425,7 @@ func (h *EnvProviderHandler) Onboarding(c *gin.Context) {
 		}
 		c.JSON(http.StatusOK, gin.H{
 			"kind":           "subscription",
+			"platform":       res.Platform,
 			"cli_type":       res.CLIType,
 			"model":          res.Model,
 			"bound_bots":     res.BoundBots,

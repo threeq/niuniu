@@ -1314,7 +1314,9 @@
       "runtimeGoose": "Goose",
       "runtimeOmp": "Oh My Pi",
       "runtimeNoteWithMissing": "Detected local agents: {{installed}} available; {{missing}} not detected; selected: {{selected}}.",
-      "runtimeFallbackHint": "{{platform}} was not detected — falling back to the Niuniu runtime."
+      "runtimeFallbackHint": "{{platform}} was not detected — falling back to the Niuniu runtime.",
+      "subscriptionLoginInApp": "Log in inside Niuniu",
+      "subscriptionLoginRequired": "Log in to {{platform}} before saving."
     }
   },
   "harness": {

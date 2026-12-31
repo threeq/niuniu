@@ -14,6 +14,7 @@ import (
 // onboarding updated (CLI type + default model propagated to bots, projects
 // and sessions) and how many rows were rebound.
 type SubscriptionOnboardingResult struct {
+	Platform      string
 	CLIType       string
 	Model         string
 	BoundBots     int
@@ -47,7 +48,7 @@ func (s *EnvProviderService) ApplySubscriptionOnboarding(ctx context.Context, us
 	if ownerID < 0 {
 		ownerID = 0
 	}
-	res := SubscriptionOnboardingResult{CLIType: runtime, Model: model}
+	res := SubscriptionOnboardingResult{Platform: preset.ID, CLIType: runtime, Model: model}
 	res.BoundBots, res.BoundProjects, res.BoundSessions = s.bindOnboardingOwner(ctx, ownerID, onboardingOwnerBinding{
 		cliType:       runtime,
 		model:         model,
