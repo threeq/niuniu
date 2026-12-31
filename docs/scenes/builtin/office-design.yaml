@@ -23,7 +23,6 @@ assets:
       label: 设计落地页
       prompt: "用 frontend-design 技能生成一个落地页/单页网站：1) 明确产品卖点、目标转化(留资/下载/购买)与品牌调性；2) 规划首屏 Hero、价值点、社证、CTA 区块结构并确认；3) 产出自包含、响应式、可直接打开的 HTML(含内联样式/资源)，落到当前会话目录；4) 用浏览器/截图自检桌面与移动端排版正常、CTA 突出。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -73,9 +72,8 @@ prompts:
 
 required_credentials: []
 
-# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) and
-# git/harness (gate/pre-commit) tools it never needs.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) tools it never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

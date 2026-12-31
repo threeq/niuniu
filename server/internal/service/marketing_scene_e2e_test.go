@@ -30,8 +30,8 @@ func loadBuiltinSceneDef(t *testing.T, file string) (builtinSceneYAML, *SceneDef
 // TestMarketingScene_ContentMarketing_Projects is the end-to-end composition
 // check for the 内容营销全流程 scene: parsing its builtin YAML and projecting it
 // (the same MergeFrom path used at workspace-enable) yields a no_repo-friendly
-// bundle with curated MCP (fetch), the site-audit skill, the 审校 gate template,
-// and the optional cross-border data-source credentials — i.e. "curated MCP 就绪".
+// bundle with curated MCP (fetch), the site-audit skill, and the optional
+// cross-border data-source credentials — i.e. "curated MCP 就绪".
 func TestMarketingScene_ContentMarketing_Projects(t *testing.T) {
 	doc, def := loadBuiltinSceneDef(t, "content-marketing.yaml")
 	assert.Equal(t, "content-marketing", doc.Slug)
@@ -47,14 +47,6 @@ func TestMarketingScene_ContentMarketing_Projects(t *testing.T) {
 		skillNames[i] = s.Name
 	}
 	assert.Contains(t, skillNames, "site-audit")
-
-	// gate_specs template: the 营销文案审校门禁 ai_judge gate is carried as a
-	// harness_spec asset, bound on the 审校 lane as a phase_exit gate.
-	require.Len(t, p.Assets.HarnessSpecs, 1)
-	gate := p.Assets.HarnessSpecs[0]
-	assert.Equal(t, "copy-review-gate", gate.Slug)
-	assert.Equal(t, "ai_judge", gate.Payload["kind"])
-	assert.Equal(t, "phase_exit", gate.Payload["trigger_on"])
 
 	// Phase-aligned quick actions cover the whole 需求→…→复盘 loop.
 	qaSlugs := map[string]bool{}
@@ -75,9 +67,8 @@ func TestMarketingScene_ContentMarketing_Projects(t *testing.T) {
 		assert.Truef(t, credAliases[want], "credential %q missing", want)
 	}
 
-	// Single-agent no_repo focus: cross-agent + agent-facing harness tools hidden.
+	// Single-agent no_repo focus: cross-agent tools hidden.
 	assert.Contains(t, p.DisableToolGroups, "multi-agent")
-	assert.Contains(t, p.DisableToolGroups, "harness")
 }
 
 // TestMarketingScene_SocialOps_Projects is the end-to-end composition check for

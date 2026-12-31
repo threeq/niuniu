@@ -38,9 +38,6 @@ var orgBlockingTables = []string{
 // orgBlockingTables is confirmed empty, so no project/workspace child rows
 // reference them at that point.
 //
-// Note: harness_specs is intentionally absent — engineering-standards specs are
-// a single GLOBAL library (owner_id=0 sentinel), never owned by an org, so they
-// are outside the org lifecycle entirely.
 var orgConfigTables = []string{
 	"agents",
 	"quick_actions",

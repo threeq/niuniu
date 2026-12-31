@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/niuniu-dev/niuniu/internal/event"
@@ -45,14 +44,6 @@ type SessionOpsService struct {
 	// session_completed event so downstream automation can advance.
 	bus *event.Bus
 
-	// Floor gate deps (wired via SetFloorGateDeps, all nil-safe). See floor_gate.go.
-	db              *store.DB
-	gateExec        GateSpecExecutor
-	floorKicker     FloorRetryKicker
-	floorRetryLimit int
-	floorMu         sync.Mutex
-	floorInFlight   map[int64]struct{}
-
 	// gitIdentity resolves per-(user, repository) commit signatures.
 	gitIdentity *GitIdentityService
 
@@ -60,8 +51,8 @@ type SessionOpsService struct {
 	checkpoints *CheckpointService
 }
 
-// SetCheckpointService wires the hidden-ref checkpoint recorder used by the
-// floor gate. Optional / nil-safe.
+// SetCheckpointService wires the hidden-ref checkpoint recorder used when a
+// session finalizes. Optional / nil-safe.
 func (s *SessionOpsService) SetCheckpointService(c *CheckpointService) { s.checkpoints = c }
 
 func NewSessionOpsService(q *store.Queries, ws *SessionService, bus *event.Bus) *SessionOpsService {
@@ -316,8 +307,8 @@ func (s *SessionOpsService) MarkSessionDone(ctx context.Context, sessionID int64
 }
 
 // finalizeSessionDone is the SINGLE write point for session.status='done'
-// (design 2.4.3). Do NOT write 'done' anywhere else; route through here so the
-// floor gate and completion invariants hold.
+// (design 2.4.3). Do NOT write 'done' anywhere else; route through here so
+// completion invariants hold.
 func (s *SessionOpsService) finalizeSessionDone(ctx context.Context, sess store.Session) (MarkSessionDoneResult, error) {
 	if s.checkpoints != nil {
 		if _, err := s.checkpoints.Snapshot(ctx, 0, sess.ID,

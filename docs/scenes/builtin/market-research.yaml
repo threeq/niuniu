@@ -17,7 +17,6 @@ assets:
       label: 汇总调研发现
       prompt: "请把当前 workspace 内积累的调研笔记按主题汇总，输出：1) 核心发现 5 条；2) 数据来源清单；3) 仍存在的信息缺口；4) 下一步建议动作。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -37,9 +36,8 @@ prompts:
 
 required_credentials: []
 
-# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) and
-# git/harness (gate/pre-commit) tools it never needs.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) tools it never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

@@ -102,9 +102,6 @@ export function SceneDetailPage({ sceneId: sceneIdProp }: SceneDetailPageProps) 
   if (assets.quick_actions?.length) {
     assetGroups.push({ key: 'quick_actions', items: assets.quick_actions.map((a) => `${a.slug} — ${a.label}`) });
   }
-  if (assets.harness_specs?.length) {
-    assetGroups.push({ key: 'harness_specs', items: assets.harness_specs.map((a) => a.slug) });
-  }
   if (assets.agents?.length) {
     assetGroups.push({ key: 'agents', items: assets.agents.map((a) => a.name) });
   }

@@ -30,7 +30,6 @@ assets:
       label: 接入官方 MCP
       prompt: "帮接入 JumpServer 官方 MCP Server：1) 确认我的 JumpServer 版本 ≥ v4.9；2) 按步骤指导：生成 Bearer token（token 由我自己填，不经对话）、docker run 起 ghcr.io/jumpserver/mcp:latest（8099 端口，.env 写 api_token 与 jumpserver_url）、在 niuniu 会话 MCP 设置里添加 SSE 配置 http://127.0.0.1:8099/sse；3) 起好后验证 MCP 工具可用，并说明之后我能用这些工具做什么。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:

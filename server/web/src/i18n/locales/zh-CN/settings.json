@@ -413,7 +413,6 @@
     "orchestration": "编排",
     "blueprints": "项目模板",
     "imbot": "IM 接入",
-    "harness": "工程规范",
     "about": "关于",
     "providerUsage": "用量统计",
     "share": "分享",
@@ -1320,123 +1319,6 @@
       "runtimeDetectFailed": "检测本机 Agent 失败，已默认选择牛牛，可点击「重新检测」重试。"
     }
   },
-  "harness": {
-    "page": {
-      "title": "工程规范",
-      "description": "定义 agent 交付时必须满足的检查项。默认全部为空/不启用 —— 不配置就不会拦住任何东西。"
-    },
-    "floors": {
-      "title": "项目底线闸",
-      "subtitle": "会话标记完成时必须通过的命令。留空 = 不设闸。在项目设置的「底线命令」中按项目配置。",
-      "noProjects": "暂无活跃项目",
-      "summary": "{{total}} 个项目中有 {{active}} 个已配置底线闸",
-      "notSet": "未配置底线闸 — 该项目当前没有任何强制校验",
-      "edit": "编辑",
-      "configure": "去配置"
-    },
-    "specs": {
-      "title": "全局工程规范",
-      "subtitle": "定义代码质量和流程门禁规范",
-      "newSpec": "新建规范",
-      "noSpecs": "暂无规范",
-      "deleteConfirm": "确定删除规范「{{name}}」吗？",
-      "toggleAria": "切换启用状态",
-      "editAria": "编辑规范",
-      "deleteAria": "删除规范",
-      "kind": {
-        "regex_match": "正则匹配",
-        "command_exit_code": "命令退出码",
-        "command_output_match": "命令输出阈值",
-        "file_exists": "文件存在",
-        "ai_judge": "AI 评判"
-      },
-      "kindAiJudge": "AI 评判",
-      "kindHint": {
-        "regex_match": "对所选输入字段执行正则表达式匹配。",
-        "command_exit_code": "执行命令并比较退出码。",
-        "command_output_match": "执行命令，从输出中提取数值并与阈值比较。",
-        "file_exists": "工作目录下所列路径全部存在时通过。",
-        "ai_judge": "将选定文本与评判规则发送给 Anthropic 模型，由模型给出通过 / 不通过的判断。"
-      },
-      "target": {
-        "commit_message": "提交信息",
-        "branch_name": "分支名",
-        "agent_output": "Agent 输出",
-        "working_dir": "工作目录",
-        "issue_conformance": "issue 符合度（需求 vs 改动）"
-      },
-      "trigger": {
-        "phase_exit": "阶段退出时",
-        "on_demand": "按需触发",
-        "pre_commit": "提交前",
-        "on_schedule": "定时触发（Phase C — 调度绑定开发中）"
-      },
-      "judgePrompt": "评判 Prompt",
-      "judgePromptHint": "提供给模型的评分规则或说明。输出应能被解析为通过 / 不通过，并给出简短理由。",
-      "judgePromptPlaceholder": "请审核以下提交信息。如果遵循 Conventional Commits 规范（type(scope): subject）则 PASS。第一行回复 PASS 或 FAIL，第二行给出一句话理由。",
-      "judgeModel": "评判模型",
-      "judgeModelLabels": {
-        "haiku": "Claude Haiku 4.5（快速 / 低成本）",
-        "sonnet": "Claude Sonnet 4.6（平衡）",
-        "opus": "Claude Opus 4.7（最高质量）"
-      },
-      "aiJudgeApiKeyHint": "需在服务端配置 ANTHROPIC_API_KEY 环境变量。",
-      "cost": "费用",
-      "triggerPreCommit": "提交前",
-      "triggerOnSchedule": "定时触发",
-      "triggerOnScheduleHint": "Phase C — 调度绑定开发中",
-      "dialog": {
-        "title": "新建工程规范",
-        "editTitle": "编辑工程规范",
-        "description": "配置一条全局工程门禁规范",
-        "nameLabel": "规范名称",
-        "namePlaceholder": "如：commit message 必须有 type 前缀",
-        "categoryLabel": "分类",
-        "severityLabel": "严重级别",
-        "kindLabel": "检查类型",
-        "targetLabel": "目标字段",
-        "patternLabel": "正则表达式",
-        "patternPlaceholder": "如 ^(feat|fix|chore)(\\(.+\\))?: .+",
-        "patternFlagsLabel": "正则标志",
-        "patternFlagsPlaceholder": "如 i、m、is",
-        "commandLabel": "命令",
-        "commandPlaceholder": "如 pnpm test",
-        "timeoutLabel": "超时（秒）",
-        "expectedExitCodeLabel": "期望退出码",
-        "extractRegexLabel": "提取正则",
-        "extractRegexPlaceholder": "如 coverage:\\s*([0-9.]+)",
-        "thresholdValueLabel": "阈值",
-        "thresholdOpLabel": "比较运算符",
-        "filePathsLabel": "文件路径",
-        "filePathsPlaceholder": "每行一个路径\nREADME.md\npackage.json",
-        "filePathsHint": "每行一个路径，将以 JSON 数组形式存储。",
-        "testSectionLabel": "测试该规范",
-        "test": "运行测试",
-        "testing": "运行中…",
-        "testSaveFirst": "请先保存修改再运行测试。",
-        "testFailedGeneric": "测试失败",
-        "testDuration": "{{ms}} 毫秒",
-        "testCost": "费用 ${{cost}}",
-        "triggerLabel": "触发时机",
-        "triggerOnScheduleHint": "Phase C — 调度绑定开发中",
-        "judgePromptLabel": "评判 Prompt",
-        "judgePromptHint": "提供给模型的评分规则或说明。输出应能被解析为通过 / 不通过，并给出简短理由。",
-        "judgePromptPlaceholder": "请审核以下提交信息。如果遵循 Conventional Commits 规范（type(scope): subject）则 PASS。第一行回复 PASS 或 FAIL，第二行给出一句话理由。",
-        "judgeModelLabel": "评判模型",
-        "aiJudgeApiKeyHint": "需在服务端配置 ANTHROPIC_API_KEY 环境变量。",
-        "testStatus": {
-          "pass": "通过",
-          "fail": "未通过",
-          "skip": "跳过",
-          "error": "错误"
-        }
-      }
-    },
-    "agentGroup": {
-      "cli": "CLI Agent",
-      "custom": "自定义 Agent"
-    }
-  },
   "agent": {
     "search": "搜索 Agent（按名称或描述）...",
     "myAgents": {
@@ -1580,8 +1462,7 @@
         "dataSources": "数据源",
         "savedQueries": "已存查询",
         "dashboards": "仪表盘",
-        "knowledgeBases": "知识库",
-        "harnessSpecs": "工程规范"
+        "knowledgeBases": "知识库"
       },
       "status": {
         "active": "活跃",

@@ -36,7 +36,6 @@ assets:
       label: 回看设计与实现差异
       prompt: "对照 OpenPencil 画布与已生成的代码/页面，逐项核对一致性：1) 用 get_jsx / node_tree 取设计侧真值，用 export_image 导出设计截图；2) 运行/截图实现侧界面；3) 按「布局结构 → 间距/对齐 → 配色 → 字体层级 → 文案」逐层比对，列出差异清单（设计侧 vs 实现侧）与建议修法；4) 高优先差异先改，改完再回看闭环。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:

@@ -33,7 +33,6 @@ assets:
       label: 汇总某主题
       prompt: "就用户指定的主题：用知识库 MCP 检索所有相关条目，汇总为「要点清单 + 来源清单 + 尚存缺口」；同一结论尽量给出多个来源，冲突来源都列出并说明。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -52,7 +51,7 @@ prompts:
 knowledge_bases: []
 required_data_sources: []
 
-disable_tool_groups: [multi-agent, harness]
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

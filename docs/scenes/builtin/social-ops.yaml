@@ -31,7 +31,6 @@ assets:
       label: 舆情 / 评论汇总
       prompt: "汇总本期社媒舆情与评论反馈：1) 确认要监测的品牌词/产品词/话题与平台范围；2) 用 fetch 抓公开提及/话题页/竞品评论区（抓不到或需登录的如实标注、引导用户导出），归纳：正/负面情绪分布、高频反馈主题、值得回应的典型评论、竞品对比声量、潜在风险话题；3) 输出舆情摘要 + 建议动作（哪些需官方回应、哪些是产品反馈应转达、哪些是内容机会）；4) 发现需紧急处理的负面/风险时，用 bot_task_create 建跟进任务会话提醒（仅 Bot 主对话可用，其他会话写入产物并回报）。信息以实际抓取/用户提供为准，不臆造声量与情绪数据。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -100,10 +99,10 @@ required_credentials:
     purpose: 读取 Google Search Console 搜索侧表现，补充周报的自然流量视角
     optional: true
 
-# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) and
-# git/harness tools. bot_task_create / notify used by the weekly-report cron
+# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) tools.
+# bot_task_create / notify used by the weekly-report cron
 # path are core session / server-side primitives, not in these disabled groups.
-disable_tool_groups: [multi-agent, harness]
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

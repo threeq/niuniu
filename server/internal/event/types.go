@@ -21,8 +21,6 @@ const (
 	EventClaudeStatusChanged   = "claude_status_changed"   // rate-limit/usage status changed — nudge clients to refetch /claude-status
 	EventScheduleTrigger       = "schedule_trigger"        // scheduled task triggered
 	EventKanbanUpdate          = "kanban_update"           // kanban board state changed (column/lifecycle)
-	EventHarnessConfirm        = "harness_confirm"         // harness phase completion awaiting user confirmation
-	EventHarnessStatus         = "harness_status"          // harness run status update
 	EventTeamBlackboardUpdated = "team:blackboard_updated" // team blackboard entry changed
 	// Agent Tool 监控
 	EventTeamAgentDispatched = "team:agent_dispatched"
@@ -36,16 +34,12 @@ const (
 	// Claude Code's built-in AskUserQuestion which has no TTY in niuniu chat).
 	EventAskUserRequest = "ask_user_request"
 	EventAskUserDecided = "ask_user_decided"
-	// Column-based Harness phase lifecycle events (Phase 2 Task 3+)
+	// Column-based run phase lifecycle events (Phase 2 Task 3+)
 	EventRunPhaseStarted = "run_phase_started"
 	EventRunPhaseSkipped = "run_phase_skipped"
 	EventRunPhaseAborted = "run_phase_aborted"
-	EventGateStarted     = "gate_started"
 	// Agent lifecycle events (Phase 2 Task 4)
 	EventAgentLifecycle = "agent_lifecycle"
-	// Gate execution progress events (Phase 2 Task 5)
-	EventGateProgress = "gate_progress"
-	EventGateDone     = "gate_done"
 	// Workspace completion (Executable Epic E4 — drives the event-driven Epic
 	// execution engine's wave advance). Published by SessionOpsService.
 	EventWorkspaceCompleted = "workspace_completed"
@@ -97,11 +91,9 @@ type OutputEvent struct {
 	CacheCreationTokens int                 `json:"cacheCreationTokens,omitempty"` // cache write tokens (done)
 	CacheReadTokens     int                 `json:"cacheReadTokens,omitempty"`     // cache read tokens (done)
 	CliType             string              `json:"cliType,omitempty"`             // CLI identity e.g. "claude", "codex" (system_info init)
-	Attachments         string              `json:"attachments,omitempty"`         // JSON-serialized []ChatAttachment for user echo events (queue-dequeued / scheduler / harness sends)
+	Attachments         string              `json:"attachments,omitempty"`         // JSON-serialized []ChatAttachment for user echo events (queue-dequeued / scheduler sends)
 	RateLimit           *RateLimitData      `json:"rateLimit,omitempty"`
 	TaskData            *TaskData           `json:"taskData,omitempty"`
-	HarnessConfirm      *HarnessConfirmData `json:"harnessConfirm,omitempty"`
-	HarnessStatus       *HarnessStatusData  `json:"harnessStatus,omitempty"`
 	// Agent Tool 监控 payloads
 	AgentDispatched *AgentDispatchedData `json:"agentDispatched,omitempty"`
 	AgentCompleted  *AgentCompletedData  `json:"agentCompleted,omitempty"`
@@ -113,14 +105,10 @@ type OutputEvent struct {
 	// Ask-user-question payloads
 	AskUserRequest *AskUserRequestData `json:"askUserRequest,omitempty"`
 	AskUserDecided *AskUserDecidedData `json:"askUserDecided,omitempty"`
-	// Column-based Harness phase lifecycle payloads (Phase 2 Task 3+)
+	// Column-based run phase lifecycle payloads (Phase 2 Task 3+)
 	RunPhase *RunPhasePayload `json:"runPhase,omitempty"`
-	GateJob  *GateJobPayload  `json:"gateJob,omitempty"`
 	// Agent lifecycle payload (Phase 2 Task 4)
 	AgentLifecycle *AgentLifecyclePayload `json:"agentLifecycle,omitempty"`
-	// Gate execution progress payloads (Phase 2 Task 5)
-	GateProgress *GateProgressPayload `json:"gateProgress,omitempty"`
-	GateDone     *GateDonePayload     `json:"gateDone,omitempty"`
 	// Automation domain event metadata (Phase 3). Present only on automation
 	// trigger events published by issue/workspace/git/webhook/im/integration
 	// sources; stream consumers ignore it.
@@ -147,24 +135,6 @@ type RateLimitData struct {
 	Type     string `json:"rateLimitType"` // "five_hour"
 	ResetsAt int64  `json:"resetsAt"`      // unix timestamp (seconds)
 	Overage  string `json:"overageStatus"` // "rejected", etc.
-}
-
-// HarnessConfirmData is the payload for harness_confirm events.
-type HarnessConfirmData struct {
-	RunID        string `json:"runId"`
-	Phase        string `json:"phase"`
-	Summary      string `json:"summary"`
-	Reviewed     bool   `json:"reviewed"`
-	CurrentRound int    `json:"currentRound"`
-	MaxRounds    int    `json:"maxRounds"`
-}
-
-// HarnessStatusData is the payload for harness_status events.
-type HarnessStatusData struct {
-	RunID  string `json:"runId"`
-	Status string `json:"status"`
-	Phase  string `json:"phase"`
-	Round  int    `json:"round"`
 }
 
 // WorkspaceCompletedEvent is the JSON payload for workspace_completed events.
@@ -316,14 +286,6 @@ type RunPhasePayload struct {
 	Reason     string `json:"reason,omitempty"`
 }
 
-// GateJobPayload is emitted on gate_started events when an async gate is enqueued.
-type GateJobPayload struct {
-	RunID     int64 `json:"runId"`
-	JobID     int64 `json:"jobId"`
-	ColumnID  int64 `json:"columnId"`
-	SpecCount int   `json:"specCount"`
-}
-
 // AgentLifecyclePayload is emitted on agent_lifecycle events (Phase 2 Task 4).
 // Action is "start_for_column" | "stop_for_run". Status is "ok" | "skipped" | "warn".
 type AgentLifecyclePayload struct {
@@ -334,41 +296,6 @@ type AgentLifecyclePayload struct {
 	AgentName   string `json:"agentName,omitempty"`
 	Status      string `json:"status"` // ok | skipped | warn
 	Message     string `json:"message,omitempty"`
-}
-
-// GateProgressPayload is emitted on gate_progress events (one per spec execution).
-type GateProgressPayload struct {
-	JobID  int64  `json:"jobId"`
-	RunID  int64  `json:"runId"`
-	SpecID int64  `json:"specId"`
-	Index  int    `json:"index"`
-	Total  int    `json:"total"`
-	Passed bool   `json:"passed"`
-	Output string `json:"output,omitempty"`
-}
-
-// GateDonePayload is emitted on gate_done events when all gate specs finish or fail-fast.
-type GateDonePayload struct {
-	JobID        int64 `json:"jobId"`
-	RunID        int64 `json:"runId"`
-	Passed       bool  `json:"passed"`
-	FailureCount int   `json:"failureCount"`
-	DurationMs   int64 `json:"durationMs"`
-	// Failures carries each blocking check's captured output so the UI can show
-	// WHY the gate blocked, not just that it did. Without this the user sees only
-	// "spec#16(exit_nonzero)" and has to go digging in the server log — the reason
-	// a gate that does run is still not trusted.
-	Failures []GateFailureDetail `json:"failures,omitempty"`
-}
-
-// GateFailureDetail is one blocking check's outcome, for display.
-type GateFailureDetail struct {
-	// SpecID is the harness spec that failed; 0 means the project's 底线 command.
-	SpecID int64  `json:"specId"`
-	Name   string `json:"name"`
-	Reason string `json:"reason"`
-	// Output is the captured stdout/stderr, truncated upstream.
-	Output string `json:"output"`
 }
 
 // NewOutputEvent creates an OutputEvent with current timestamp.

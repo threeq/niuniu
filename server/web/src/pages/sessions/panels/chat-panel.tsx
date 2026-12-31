@@ -310,7 +310,7 @@ export function ChatPanel({ workspace, readOnly }: ChatPanelProps) {
                 return updated;
               }
             }
-            // Queue-dequeued / scheduler / harness user echoes have no
+            // Queue-dequeued / scheduler user echoes have no
             // optimistic bubble to reconcile against; assistant image messages
             // (codex imagegen) carry attachments the same way. Parse from the
             // SSE event so previews render alongside either.

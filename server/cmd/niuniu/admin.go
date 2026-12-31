@@ -371,8 +371,8 @@ func handleListUserResources() {
 		fmt.Printf("  - #%d %s (%s)\n", r.ID, r.Name, r.Path)
 	}
 	c := summary.Counts
-	fmt.Printf("Counts: env_presets=%d quick_actions=%d agents=%d scenes=%d harness_specs=%d\n",
-		c.EnvPresets, c.QuickActions, c.Agents, c.Scenes, c.HarnessSpecs)
+	fmt.Printf("Counts: env_presets=%d quick_actions=%d agents=%d scenes=%d\n",
+		c.EnvPresets, c.QuickActions, c.Agents, c.Scenes)
 }
 
 func handleDeleteUser() {
@@ -469,9 +469,9 @@ func handleDeleteUser() {
 
 	// 4. Refuse if user is owner_id of any personal-scoped top-level resource.
 	ownedTables := []string{
-		"projects", "repositories", "workspaces",
+		"projects", "repositories", "sessions",
 		"env_presets", "quick_actions",
-		"harnesses", "harness_specs", "teams", "agents",
+		"agents",
 	}
 	for _, tbl := range ownedTables {
 		var dummy int64
@@ -507,7 +507,7 @@ func handleDeleteUser() {
 // niuniu admin transfer-resource --type=<type> --id=<id> --to=<user:alice|org:acme>
 func handleTransferResource() {
 	fs := flag.NewFlagSet("transfer-resource", flag.ExitOnError)
-	resType := fs.String("type", "", "Resource type: workspace|project|repository|harness|env_preset|quick_action|team|agent")
+	resType := fs.String("type", "", "Resource type: session|project|repository|env_preset|quick_action|agent")
 	resID := fs.Int64("id", 0, "Resource ID")
 	toRef := fs.String("to", "", "Target owner: user:<username> or org:<slug>")
 	_ = fs.Parse(os.Args[3:])
@@ -519,18 +519,17 @@ func handleTransferResource() {
 
 	// Validate resource type.
 	validTypes := map[string]string{
-		"workspace":   "workspaces",
-		"project":     "projects",
-		"repository":  "repositories",
-		"harness":     "harnesses",
-		"env_preset":  "env_presets",
+		"session":      "sessions",
+		"workspace":    "sessions",
+		"project":      "projects",
+		"repository":   "repositories",
+		"env_preset":   "env_presets",
 		"quick_action": "quick_actions",
-		"team":        "teams",
-		"agent":       "agents",
+		"agent":        "agents",
 	}
 	tableName, ok := validTypes[*resType]
 	if !ok {
-		fmt.Fprintf(os.Stderr, "unknown resource type %q; valid: workspace|project|repository|harness|env_preset|quick_action|team|agent\n", *resType)
+		fmt.Fprintf(os.Stderr, "unknown resource type %q; valid: session|project|repository|env_preset|quick_action|agent\n", *resType)
 		os.Exit(2)
 	}
 

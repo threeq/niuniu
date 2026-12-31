@@ -67,8 +67,7 @@ func TestOwnerColumnsOnTopLevelTables(t *testing.T) {
 	defer db.Close()
 	Migrate(db)
 
-	// Note: 'harnesses' and 'teams' were removed in Phase 7. 'harness_specs' is
-	// no longer owner-scoped (it is a single global library).
+	// Note: 'harnesses' and 'teams' were removed in Phase 7.
 	tables := []string{
 		"projects", "repositories", "sessions",
 		"env_presets", "quick_actions",

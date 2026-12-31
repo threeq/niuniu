@@ -36,7 +36,6 @@ assets:
       label: 起草客服回复
       prompt: "针对用户工单：1) 用知识库 MCP 检索相关政策与标准话术；2) 结合命中内容起草回复（礼貌、共情、给明确下一步）；3) 在回复末尾以内部备注列出所引用的知识库来源，便于复核。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -58,9 +57,8 @@ prompts:
 knowledge_bases: []
 required_data_sources: []
 
-# Single-agent, no-repo office scene: hide cross-agent (blackboard/inbox) and
-# git/harness (gate/pre-commit) tools it never needs.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo office scene: hide cross-agent (blackboard/inbox) tools it never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

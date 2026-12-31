@@ -16,21 +16,9 @@ import (
 
 	"github.com/niuniu-dev/niuniu/internal/agentproxy"
 	"github.com/niuniu-dev/niuniu/internal/event"
-	"github.com/niuniu-dev/niuniu/internal/harness"
 	"github.com/niuniu-dev/niuniu/internal/notify"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
-
-// HarnessGate is the scheduler's hook into the harness subsystem. Implemented
-// by service.HarnessService; injected via SetHarnessGate so the scheduler
-// package does not import service (which would create a cycle).
-//
-// RunForWorkspace evaluates every enabled global spec with the given trigger
-// against the workspace. Results are persisted to harness_checks; blocked=true
-// when any error-severity spec failed.
-type HarnessGate interface {
-	RunForWorkspace(ctx context.Context, workspaceID int64, triggerOn string) (results []harness.GateResult, blocked bool, err error)
-}
 
 // Scheduler manages cron-based and one-time scheduled tasks for workspaces.
 type Scheduler struct {
@@ -39,7 +27,6 @@ type Scheduler struct {
 	db              *sql.DB // raw DB for queries not covered by sqlc (e.g. triggered_by checks)
 	proxy           *agentproxy.AgentProxy
 	notifyHub       *notify.NotificationHub
-	harnessGate     HarnessGate            // optional; on_schedule pre-flight gate
 	allowRun        func() bool            // license gate; nil = always allowed
 	entries         map[int64]cron.EntryID // scheduleID → cron entry
 	timers          map[int64]*time.Timer  // scheduleID → one-shot timer
@@ -437,13 +424,6 @@ func (s *Scheduler) TriggerNow(ctx context.Context, scheduleID int64) error {
 	return nil
 }
 
-// SetHarnessGate installs an optional pre-flight gate evaluated before each
-// scheduled trigger fires. The scheduler does not import service directly; the
-// caller wires service.HarnessService here. Nil disables the gate.
-func (s *Scheduler) SetHarnessGate(gate HarnessGate) {
-	s.harnessGate = gate
-}
-
 // SetLicenseGate injects the license run gate. When it returns false, scheduled
 // triggers are skipped (recorded as "skipped") instead of firing. nil (the
 // default) means always-allowed, so tests and personal mode are unaffected.
@@ -534,28 +514,6 @@ func (s *Scheduler) trigger(scheduleID, workspaceID int64) {
 	if s.db != nil {
 		if disabled := s.checkAndMaybeDisableSchedule(ctx, log, scheduleID, sched, workspaceID); disabled {
 			s.emitBgTaskNotify(ctx, workspaceID)
-			return
-		}
-	}
-
-	// Pre-flight harness gate (per workspace-model architecture: on_schedule
-	// specs fire from the scheduler against the workspace's project). Runs
-	// BEFORE dequeue so a blocking failure does not consume a queued message.
-	if s.harnessGate != nil {
-		results, blocked, gErr := s.harnessGate.RunForWorkspace(ctx, workspaceID, "on_schedule")
-		if gErr != nil {
-			log.Warn("scheduler: on_schedule harness gate failed to run", "err", gErr)
-			// Soft fail: do not block the schedule on harness infrastructure errors.
-		} else if blocked {
-			msg := "blocked by on_schedule harness gate"
-			for _, r := range results {
-				if r.Status == "fail" {
-					msg = fmt.Sprintf("blocked: spec %d %s", r.SpecID, truncateMessage(r.Message, 120))
-					break
-				}
-			}
-			log.Info("scheduler: on_schedule trigger blocked by harness gate", "results", len(results))
-			s.recordRun(scheduleID, workspaceID, "blocked", msg, triggeredBy)
 			return
 		}
 	}
@@ -770,8 +728,7 @@ func (s *Scheduler) emitBgTaskNotify(ctx context.Context, workspaceID int64) {
 }
 
 // truncateMessage returns s clipped to max bytes with an ellipsis suffix on
-// overflow. Used to keep schedule_runs.message rows compact when surfacing
-// pre-flight harness gate failures.
+// overflow. Used to keep schedule_runs.message rows compact.
 func truncateMessage(s string, max int) string {
 	if len(s) <= max {
 		return s

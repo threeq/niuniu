@@ -147,8 +147,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := migration.MigrateDropHarnessSpecOwner(context.Background(), db); err != nil {
-		slog.Error("drop harness_spec owner/scope migration failed", "error", err)
+	if err := migration.MigrateDropHarnessAndFloor(context.Background(), db); err != nil {
+		slog.Error("drop harness/floor migration failed", "error", err)
 		os.Exit(1)
 	}
 

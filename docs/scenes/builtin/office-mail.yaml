@@ -37,7 +37,6 @@ assets:
       label: 清理收件箱
       prompt: "找出可清理的邮件（广告/过期通知等）列清单给我确认；删除/移动等写操作需已开启写权限，未开启时只产出清单不执行。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -62,9 +61,8 @@ prompts:
 
 required_data_sources: []
 
-# Single-account, no-repo office scene: hide cross-agent (blackboard/inbox) and
-# git/harness (gate/pre-commit) tools the mail assistant never needs.
-disable_tool_groups: [multi-agent, harness]
+# Single-account, no-repo office scene: hide cross-agent (blackboard/inbox) tools the mail assistant never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

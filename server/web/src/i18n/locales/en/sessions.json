@@ -1249,10 +1249,6 @@
       "noReferenceImage": "No reference image"
     }
   },
-  "gate": {
-    "blocked": "Floor gate blocked completion",
-    "blockedWith": "Floor gate blocked: {{name}} ({{reason}})"
-  },
   "share": {
     "toolbarButton": "Share",
     "title": "Share session",

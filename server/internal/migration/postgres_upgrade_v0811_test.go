@@ -97,8 +97,8 @@ func TestPostgresUpgradeFromV0811(t *testing.T) {
 		if err := MigrateCleanupTeamCLAUDEMD(ctx, db, tmp); err != nil {
 			return fmt.Errorf("MigrateCleanupTeamCLAUDEMD: %w", err)
 		}
-		if err := MigrateDropHarnessSpecOwner(ctx, db); err != nil {
-			return fmt.Errorf("MigrateDropHarnessSpecOwner: %w", err)
+		if err := MigrateDropHarnessAndFloor(ctx, db); err != nil {
+			return fmt.Errorf("MigrateDropHarnessAndFloor: %w", err)
 		}
 		store.Migrate(db)
 		return nil

@@ -1,5 +1,4 @@
 // Types for preset-related API responses and operations.
-// Mirrors the Go structs in server/internal/harness/default_templates.go.
 
 export type ImportStrategy =
   | 'fail_if_not_empty'

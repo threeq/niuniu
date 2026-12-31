@@ -1249,10 +1249,6 @@
       "noReferenceImage": "無參考圖"
     }
   },
-  "gate": {
-    "blocked": "底線閘未透過，已阻止完成",
-    "blockedWith": "底線閘未透過：{{name}}（{{reason}}）"
-  },
   "share": {
     "toolbarButton": "分享",
     "title": "分享會話",

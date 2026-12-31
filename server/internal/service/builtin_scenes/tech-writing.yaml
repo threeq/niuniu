@@ -15,7 +15,6 @@ assets:
       label: 生成文档大纲
       prompt: "请基于当前主题生成一份技术文档大纲：1) 一句话定位读者与场景；2) 按 intro/why/how/example/troubleshoot 五段输出小节标题；3) 每节列出 2-3 个要点；4) 末尾给参考资料占位。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -37,9 +36,8 @@ prompts:
 
 required_credentials: []
 
-# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) and
-# git/harness (gate/pre-commit) tools it never needs.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) tools it never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

@@ -99,8 +99,6 @@
     "adv_toolgroups_hint": "隐藏本场景用不到的牛牛内置工具组。单 agent、无仓库场景建议勾选隐藏。",
     "adv_toolgroups_multi_agent": "隐藏多智能体协作（黑板 / 收件箱）",
     "adv_toolgroups_multi_agent_hint": "跨 agent 的共享黑板与收件箱消息，仅在多个 agent 协作时有用。",
-    "adv_toolgroups_harness": "隐藏代码门禁 / 提交检查（harness）",
-    "adv_toolgroups_harness_hint": "Git 门禁与提交前检查。无仓库时自动隐藏，绑定仓库后自动恢复。",
     "adv_prompts_title": "CLAUDE.md 片段",
     "adv_prompts_hint": "会拼接进会话 CLAUDE.md 的提示词片段。",
     "adv_prompts_add": "添加片段",

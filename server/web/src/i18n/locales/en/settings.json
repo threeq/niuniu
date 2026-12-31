@@ -413,7 +413,6 @@
     "orchestration": "Orchestration",
     "blueprints": "Project templates",
     "imbot": "IM connections",
-    "harness": "Engineering Standards",
     "about": "About",
     "providerUsage": "Usage stats",
     "share": "Share",
@@ -1320,123 +1319,6 @@
       "runtimeDetectFailed": "Failed to detect local agents — Niuniu is selected by default. Click Re-check to retry."
     }
   },
-  "harness": {
-    "page": {
-      "title": "Engineering Standards",
-      "description": "Checks an agent's work must satisfy before it is delivered. Everything is empty/disabled by default — nothing is blocked until you configure it."
-    },
-    "floors": {
-      "title": "Project Floor Gates",
-      "subtitle": "Command that must pass when a session is marked done. Empty = no gate. Configured per project in Project → Settings.",
-      "noProjects": "No active projects",
-      "summary": "{{active}} of {{total}} projects have a floor gate configured",
-      "notSet": "No floor gate — nothing is enforced for this project",
-      "edit": "Edit",
-      "configure": "Configure"
-    },
-    "specs": {
-      "title": "Global Engineering Standards",
-      "subtitle": "Define code-quality and workflow gate rules",
-      "newSpec": "New Standard",
-      "noSpecs": "No standards",
-      "deleteConfirm": "Delete standard \"{{name}}\"?",
-      "toggleAria": "Toggle enabled",
-      "editAria": "Edit standard",
-      "deleteAria": "Delete standard",
-      "kind": {
-        "regex_match": "Regex match",
-        "command_exit_code": "Command exit code",
-        "command_output_match": "Command output threshold",
-        "file_exists": "File exists",
-        "ai_judge": "AI Judge"
-      },
-      "kindAiJudge": "AI Judge",
-      "kindHint": {
-        "regex_match": "Match a regular expression against the selected input field.",
-        "command_exit_code": "Run a shell command and compare its exit code.",
-        "command_output_match": "Run a shell command, extract a number, and compare it against a threshold.",
-        "file_exists": "Pass when every listed path exists in the session.",
-        "ai_judge": "Send the selected text to an Anthropic model with a rubric prompt; pass / fail is decided by the model."
-      },
-      "target": {
-        "commit_message": "Commit message",
-        "branch_name": "Branch name",
-        "agent_output": "Agent output",
-        "working_dir": "Working directory",
-        "issue_conformance": "Issue conformance (requirement vs change)"
-      },
-      "trigger": {
-        "phase_exit": "On phase exit",
-        "on_demand": "On demand",
-        "pre_commit": "Pre-commit",
-        "on_schedule": "On schedule (Phase C - scheduler binding pending)"
-      },
-      "judgePrompt": "Judge prompt",
-      "judgePromptHint": "Rubric or instructions for the model. Output should be parseable as pass/fail with a brief reason.",
-      "judgePromptPlaceholder": "You are reviewing a commit message. PASS if it follows Conventional Commits (type(scope): subject). Reply with PASS or FAIL on the first line, then a one-sentence reason.",
-      "judgeModel": "Judge model",
-      "judgeModelLabels": {
-        "haiku": "Claude Haiku 4.5 (fast / cheap)",
-        "sonnet": "Claude Sonnet 4.6 (balanced)",
-        "opus": "Claude Opus 4.7 (highest quality)"
-      },
-      "aiJudgeApiKeyHint": "Requires ANTHROPIC_API_KEY environment variable on the server.",
-      "cost": "Cost",
-      "triggerPreCommit": "Pre-commit",
-      "triggerOnSchedule": "On schedule",
-      "triggerOnScheduleHint": "Phase C - scheduler binding pending",
-      "dialog": {
-        "title": "New Engineering Standard",
-        "editTitle": "Edit Engineering Standard",
-        "description": "Configure a global engineering gate rule",
-        "nameLabel": "Standard Name",
-        "namePlaceholder": "e.g. commit message must have a type prefix",
-        "categoryLabel": "Category",
-        "severityLabel": "Severity",
-        "kindLabel": "Check Kind",
-        "targetLabel": "Target Field",
-        "patternLabel": "Pattern",
-        "patternPlaceholder": "e.g. ^(feat|fix|chore)(\\(.+\\))?: .+",
-        "patternFlagsLabel": "Pattern Flags",
-        "patternFlagsPlaceholder": "e.g. i, m, is",
-        "commandLabel": "Command",
-        "commandPlaceholder": "e.g. pnpm test",
-        "timeoutLabel": "Timeout (s)",
-        "expectedExitCodeLabel": "Expected exit code",
-        "extractRegexLabel": "Extract regex",
-        "extractRegexPlaceholder": "e.g. coverage:\\s*([0-9.]+)",
-        "thresholdValueLabel": "Threshold value",
-        "thresholdOpLabel": "Threshold operator",
-        "filePathsLabel": "File paths",
-        "filePathsPlaceholder": "One path per line\nREADME.md\npackage.json",
-        "filePathsHint": "Enter one path per line; stored as a JSON array.",
-        "testSectionLabel": "Test this standard",
-        "test": "Run test",
-        "testing": "Running…",
-        "testSaveFirst": "Save your changes before running a test.",
-        "testFailedGeneric": "Test failed",
-        "testDuration": "{{ms}} ms",
-        "testCost": "Cost ${{cost}}",
-        "triggerLabel": "Trigger",
-        "triggerOnScheduleHint": "Phase C - scheduler binding pending",
-        "judgePromptLabel": "Judge prompt",
-        "judgePromptHint": "Rubric or instructions for the model. Output should be parseable as pass/fail with a brief reason.",
-        "judgePromptPlaceholder": "You are reviewing a commit message. PASS if it follows Conventional Commits (type(scope): subject). Reply with PASS or FAIL on the first line, then a one-sentence reason.",
-        "judgeModelLabel": "Judge model",
-        "aiJudgeApiKeyHint": "Requires ANTHROPIC_API_KEY environment variable on the server.",
-        "testStatus": {
-          "pass": "Passed",
-          "fail": "Failed",
-          "skip": "Skipped",
-          "error": "Error"
-        }
-      }
-    },
-    "agentGroup": {
-      "cli": "CLI Agent",
-      "custom": "Custom Agent"
-    }
-  },
   "agent": {
     "search": "Search agents (by name or description)...",
     "myAgents": {
@@ -1580,8 +1462,7 @@
         "dataSources": "Data sources",
         "savedQueries": "Saved queries",
         "dashboards": "Dashboards",
-        "knowledgeBases": "Knowledge bases",
-        "harnessSpecs": "Gate specs"
+        "knowledgeBases": "Knowledge bases"
       },
       "status": {
         "active": "Active",

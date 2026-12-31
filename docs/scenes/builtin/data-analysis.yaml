@@ -44,7 +44,6 @@ assets:
       label: 推送报表到飞书
       prompt: "用场景内的 lark CLI 把刚生成的 Excel/报告/图表推送到飞书：先 `lark whoami` 确认已登录（未登录则提示我 `lark login`，token 由 lark CLI 自管、按 owner 隔离，不在场景里存密钥）；再按目标选择 `lark drive upload`（云文档/表格）或 `lark im send`（群/个人消息），把产物或图片发出去，并回报访问链接。仅在我明确要推送时执行。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -170,9 +169,8 @@ prompts:
 
 required_credentials: []
 
-# Single-agent, no-repo data scene: hide cross-agent (blackboard/inbox) and
-# git/harness (gate/pre-commit) tools it never needs.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo data scene: hide cross-agent (blackboard/inbox) tools it never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

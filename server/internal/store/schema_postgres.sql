@@ -65,15 +65,6 @@ CREATE TABLE IF NOT EXISTS projects (
     cleanup_enabled       INTEGER NOT NULL DEFAULT 0,
     cleanup_inactive_days INTEGER NOT NULL DEFAULT 0,
     cleanup_statuses      TEXT NOT NULL DEFAULT 'completed,not_started',
-    -- The project's 底线 (floor): a single shell command that must exit 0 before
-    -- an issue may complete. Empty (default) = no floor, completion is not gated.
-    -- This is the one engineering standard that is universally applicable and has
-    -- no sensible default, because only the user knows how their project builds.
-    -- It is deliberately a plain project column rather than a harness_specs row:
-    -- that table is a global library keyed by (category, name), so it cannot hold
-    -- a different command per project. The floor gate reads this column directly.
-    floor_command      TEXT NOT NULL DEFAULT '',
-    floor_timeout_sec  INTEGER NOT NULL DEFAULT 600,
     created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -122,61 +113,6 @@ CREATE TABLE IF NOT EXISTS repositories (
 -- ============================================================
 -- Issue activities table
 -- ============================================================
-
-
--- ============================================================
--- Harness specs table (engineering standard definitions)
--- ============================================================
--- harness_specs is a single GLOBAL engineering-standards library. It is NOT
--- owner-scoped and NOT project-scoped: the per-kanban relationship lives in
--- column_gate_specs (column_id <-> spec_id). The former scope/project_id/
--- owner_type/owner_id columns were dropped (migration MigrateDropHarnessSpecOwner).
-CREATE TABLE IF NOT EXISTS harness_specs (
-    id          BIGSERIAL PRIMARY KEY,
-    category    TEXT NOT NULL CHECK (category IN ('commit', 'quality', 'workflow', 'agent')),
-    name        TEXT NOT NULL,
-    enabled     INTEGER NOT NULL DEFAULT 1,
-    severity    TEXT NOT NULL DEFAULT 'warning' CHECK (severity IN ('error', 'warning', 'info')),
-    config      TEXT NOT NULL DEFAULT '{}',
-    -- kind values are validated at the service layer (validateSpecInput +
-    -- harness.IsValidKind). No DB CHECK to keep parity with the migration
-    -- path (addColumnIfNotExists cannot retrofit a CHECK on existing DBs).
-    kind                TEXT             NOT NULL DEFAULT 'regex_match',
-    target              TEXT             NOT NULL DEFAULT '',
-    pattern             TEXT             NOT NULL DEFAULT '',
-    pattern_flags       TEXT             NOT NULL DEFAULT '',
-    command             TEXT             NOT NULL DEFAULT '',
-    timeout_sec         BIGINT           NOT NULL DEFAULT 120,
-    expected_exit_code  BIGINT           NOT NULL DEFAULT 0,
-    extract_regex       TEXT             NOT NULL DEFAULT '',
-    threshold_value     DOUBLE PRECISION NOT NULL DEFAULT 0,
-    threshold_op        TEXT             NOT NULL DEFAULT '',
-    file_paths          TEXT             NOT NULL DEFAULT '[]',
-    trigger_on          TEXT             NOT NULL DEFAULT 'phase_exit',
-    judge_prompt        TEXT             NOT NULL DEFAULT '',
-    judge_model         TEXT             NOT NULL DEFAULT 'claude-haiku-4-5-20251001',
-    created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE(category, name)
-);
-
-CREATE INDEX IF NOT EXISTS idx_harness_specs_category ON harness_specs(category);
--- idx_harness_specs_kind is created by migrateHarnessSpecsTypedColumns in
--- store/migrate.go AFTER the kind column is ensured by addColumnIfNotExists.
--- CLAUDE.md rule: never CREATE INDEX in schema files for a column added by
--- a migration — schema runs first on existing DBs and would fail on the
--- unknown column (SQLSTATE 42703 on PG, "no such column" on SQLite).
-
--- ============================================================
--- Column gate specs (column-based Harness model: column 出口 gate spec 关联)
--- ============================================================
-
-
--- Routing livelock counters (AI-native board, stage 5; spec
--- 2026-06-05-ai-native-board-execution-design.md §23.2): per (issue, column)
--- visit count. total routing steps for an issue = SUM(visit_count); a single
--- column's re-entry count = its visit_count. Written by advance_issue via raw
--- SQL (not modelled in sqlc, matching the stage-1a/4 migrate-only convention).
 
 
 -- ============================================================
@@ -696,24 +632,6 @@ CREATE INDEX IF NOT EXISTS idx_capability_backends_module ON capability_backends
 -- (workflow subsystem decommissioned). It has no index — the old
 -- idx_agent_messages_harness_run was dropped by the drop_workflow_tables_v1
 -- migration and is intentionally not recreated.
-
--- ============================================================
--- Harness check results table (gate check execution log)
--- ============================================================
-CREATE TABLE IF NOT EXISTS harness_checks (
-    id            BIGSERIAL PRIMARY KEY,
-    session_id  BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
-    run_id        BIGINT,  -- legacy column; harness_runs table dropped, no FK
-    spec_id       BIGINT NOT NULL REFERENCES harness_specs(id) ON DELETE CASCADE,
-    phase_name    TEXT NOT NULL DEFAULT '',
-    status        TEXT NOT NULL CHECK (status IN ('pass', 'fail', 'skip', 'error')),
-    message       TEXT NOT NULL DEFAULT '',
-    details       TEXT NOT NULL DEFAULT '',
-    duration_ms   INTEGER NOT NULL DEFAULT 0,
-    cost_usd      DOUBLE PRECISION NOT NULL DEFAULT 0,
-    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
 
 -- ============================================================
 -- Users table (auth)
@@ -1300,7 +1218,7 @@ CREATE TABLE IF NOT EXISTS scene_asset_imports (
     id           BIGSERIAL PRIMARY KEY,
     session_id BIGINT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
     scene_id     BIGINT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
-    asset_kind   TEXT NOT NULL CHECK (asset_kind IN ('env_preset','project_template','quick_action','harness_spec','agent')),
+    asset_kind   TEXT NOT NULL CHECK (asset_kind IN ('env_preset','project_template','quick_action','agent')),
     asset_id     BIGINT NOT NULL,
     imported_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

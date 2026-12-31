@@ -79,7 +79,6 @@ func TestListUserResourcesCounts(t *testing.T) {
 	assert.Equal(t, int64(1), summary.Counts.SavedQueries)
 	assert.Equal(t, int64(1), summary.Counts.Dashboards)
 	assert.Equal(t, int64(1), summary.Counts.KnowledgeBases)
-	assert.Equal(t, int64(0), summary.Counts.HarnessSpecs)
 	assert.Empty(t, summary.Orgs)
 }
 

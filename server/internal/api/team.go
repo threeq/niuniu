@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -110,20 +109,6 @@ func (h *TeamHandler) WriteBlackboard(c *gin.Context) {
 			WorkspaceId: wsID,
 			Ts:          time.Now().UnixMilli(),
 		})
-
-		// When coordinator writes pipeline phase status, also emit harness_status
-		// so the chat-input badge updates in real-time.
-		if body.Type == "status" && strings.Contains(body.Key, "/current-phase") {
-			h.EventBus.Publish(event.OutputEvent{
-				Type:        event.EventHarnessStatus,
-				WorkspaceId: wsID,
-				Ts:          time.Now().UnixMilli(),
-				HarnessStatus: &event.HarnessStatusData{
-					Status: "running",
-					Phase:  body.Key,
-				},
-			})
-		}
 	}
 
 	c.JSON(http.StatusOK, map[string]string{"status": "ok"})

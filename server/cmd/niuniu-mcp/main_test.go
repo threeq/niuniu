@@ -10,8 +10,8 @@ func TestParseToolGroups(t *testing.T) {
 		{"", map[string]bool{}},
 		{"   ", map[string]bool{}},
 		{"multi-agent", map[string]bool{"multi-agent": true}},
-		{"multi-agent,harness", map[string]bool{"multi-agent": true, "harness": true}},
-		{" multi-agent , , harness ", map[string]bool{"multi-agent": true, "harness": true}},
+		{"multi-agent,local-runner", map[string]bool{"multi-agent": true, "local-runner": true}},
+		{" multi-agent , , local-runner ", map[string]bool{"multi-agent": true, "local-runner": true}},
 	}
 	for _, c := range cases {
 		got := parseToolGroups(c.in)

@@ -374,14 +374,6 @@ const integrationsRoute = createRoute({
   component: IntegrationsPage,
 });
 
-const harnessRoute = createRoute({
-  getParentRoute: () => layoutRoute,
-  path: '/settings/harness',
-  beforeLoad: () => {
-    throw redirect({ to: '/settings', search: { tab: 'harness' } });
-  },
-});
-
 const agentsRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/settings/agents',
@@ -443,7 +435,6 @@ const routeTree = rootRoute.addChildren([
     orgsListRoute,
     orgDetailRoute,
     integrationsRoute,
-    harnessRoute,
     agentsRoute,
     dashboardsRoute,
     dashboardDetailRoute,

@@ -311,7 +311,7 @@ func (h *ProjectHandler) Create(c *gin.Context) {
 		// sentinel and are usable by everyone — the blueprint list query returns
 		// them to all callers, so the new-project picker offers them to every
 		// user. CanAccessOwner has no sentinel exemption (unlike CanAccessEnvPreset
-		// / CanAccessQuickAction / CanAccessHarnessSpec), so gating a builtin here
+		// / CanAccessQuickAction), so gating a builtin here
 		// rejected (0 != userID) → ErrForbidden → 403 whenever auth is enabled.
 		// Mirror ProjectBlueprintService.SetDefault: builtins are always usable;
 		// only user-owned blueprints need the per-owner access check.

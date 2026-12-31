@@ -105,7 +105,6 @@ func interestedIn(t string) bool {
 	case event.EventAgentDone,
 		event.EventAgentFailed,
 		event.EventScheduleTrigger,
-		event.EventGateDone,
 		event.EventAskUserRequest,
 		event.EventPermissionRequest:
 		return true
@@ -303,17 +302,6 @@ func renderOutbound(ev event.OutputEvent, issueID int64, issueTitle string) (str
 		return header + "\n\n❌ 执行失败了。原因：" + body + "\n\n详情请到牛牛里查看。", nil
 	case event.EventScheduleTrigger:
 		return header + "\n\n⏰ 定时任务已触发。", nil
-	case event.EventGateDone:
-		// Informative result instead of a bare "检查已完成": pass/fail + failure count
-		// so the user knows whether to look, without opening 牛牛.
-		if ev.GateDone != nil && !ev.GateDone.Passed {
-			n := ev.GateDone.FailureCount
-			if n <= 0 {
-				n = 1
-			}
-			return header + "\n\n🔎 检查未通过，发现 " + strconv.Itoa(n) + " 处问题，请到牛牛里查看详情。", nil
-		}
-		return header + "\n\n✅ 检查通过。", nil
 	case event.EventAskUserRequest:
 		text, buttons := renderAskUser(header, ev)
 		return sanitizeOutboundText(text), buttons

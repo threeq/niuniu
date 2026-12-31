@@ -269,15 +269,7 @@ func (p *SceneProjector) Apply(ctx context.Context, wsID int64) (*ApplyResult, e
 	// 1. Generate the active CLI MCP config. Use the same MCPGenerateOptions
 	//    shape as workspace_mcp.go; the projection's MCPNames becomes extras.
 	if p.mcpGen != nil {
-		// harness/gate tools are git-bound. An office scene hides them by default
-		// because a no-repo workspace, but the user may manually bind a repo
-		// to this workspace — then they clearly want git workflows, so keep the
-		// harness group whenever a worktree actually exists. multi-agent stays
-		// hidden regardless (a no-repo workspace is single-agent with or without a repo).
 		disableGroups := proj.DisableToolGroups
-		if wts, werr := p.q.ListSessionSessionWorktrees(ctx, ws.ID); werr == nil && len(wts) > 0 {
-			disableGroups = dropToolGroup(disableGroups, sceneToolGroupHarness)
-		}
 		projectID, _ := p.q.GetSessionProjectIDValue(ctx, ws.ID)
 		opts := config.MCPGenerateOptions{
 			ProjectID:         projectID,
@@ -817,13 +809,6 @@ func (p *SceneProjector) importAssets(ctx context.Context, ws store.Session, pro
 	// projection) by GET /api/sessions/:id/quick-actions as a separate group,
 	// so persisting them here would duplicate them and blur the boundary with
 	// the user's own personal/org quick actions.
-	for _, hs := range proj.Assets.HarnessSpecs {
-		id, ok := p.upsertHarnessSpecAsset(ctx, owner, hs)
-		if !ok {
-			continue
-		}
-		p.recordImport(ctx, ws.ID, sceneIDForAsset(proj, "harness_spec", hs.Slug), "harness_spec", id)
-	}
 	// NOTE: agents are NOT imported into the agents table. Scenes only
 	// REFERENCE existing agents (managed on the Agents page) by name; the
 	// referenced agent markdown is materialized into the workspace's Claude
@@ -944,119 +929,6 @@ func (p *SceneProjector) upsertEnvPresetAsset(ctx context.Context, owner OwnerRe
 	return 0, false
 }
 
-func (p *SceneProjector) upsertHarnessSpecAsset(ctx context.Context, owner OwnerRef, hs HarnessSpecAsset) (int64, bool) {
-	name := hs.Name
-	if name == "" {
-		name = hs.Slug
-	}
-	input := harnessSpecAssetInput(hs)
-	category := stringFromMap(hs.Payload, "category", input.Category, "quality")
-	_ = owner // harness_specs is a single global library (no owner)
-
-	var existingID int64
-	err := p.db.QueryRowContext(ctx,
-		`SELECT id FROM harness_specs WHERE category = ? AND name = ?`,
-		category, name).Scan(&existingID)
-	if err == nil {
-		return existingID, false
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		slog.Warn("import harness_spec: lookup failed", "slug", hs.Slug, "err", err)
-		return 0, false
-	}
-
-	var id int64
-	err = p.db.QueryRowContext(ctx,
-		`INSERT INTO harness_specs (
-		    category, name, enabled, severity, config,
-		    kind, target, pattern, pattern_flags, command, timeout_sec,
-		    expected_exit_code, extract_regex, threshold_value, threshold_op,
-		    file_paths, trigger_on, judge_prompt, judge_model
-		  )
-		  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		  RETURNING id`,
-		category, name, input.Enabled, input.Severity, input.Config,
-		input.Kind, input.Target, input.Pattern, input.PatternFlags, input.Command, input.TimeoutSec,
-		input.ExpectedExitCode, input.ExtractRegex, input.ThresholdValue, input.ThresholdOp,
-		input.FilePaths, input.TriggerOn, input.JudgePrompt, input.JudgeModel).Scan(&id)
-	if err != nil {
-		slog.Warn("import harness_spec: insert failed", "slug", hs.Slug, "err", err)
-		return 0, false
-	}
-	return id, true
-}
-
-type sceneHarnessSpecInput struct {
-	Scope            string  `json:"scope"`
-	Category         string  `json:"category"`
-	Enabled          int64   `json:"enabled"`
-	Severity         string  `json:"severity"`
-	Config           string  `json:"config"`
-	Kind             string  `json:"kind"`
-	Target           string  `json:"target"`
-	Pattern          string  `json:"pattern"`
-	PatternFlags     string  `json:"pattern_flags"`
-	Command          string  `json:"command"`
-	TimeoutSec       int64   `json:"timeout_sec"`
-	ExpectedExitCode int64   `json:"expected_exit_code"`
-	ExtractRegex     string  `json:"extract_regex"`
-	ThresholdValue   float64 `json:"threshold_value"`
-	ThresholdOp      string  `json:"threshold_op"`
-	FilePaths        string  `json:"file_paths"`
-	TriggerOn        string  `json:"trigger_on"`
-	JudgePrompt      string  `json:"judge_prompt"`
-	JudgeModel       string  `json:"judge_model"`
-}
-
-func harnessSpecAssetInput(hs HarnessSpecAsset) sceneHarnessSpecInput {
-	var in sceneHarnessSpecInput
-	if len(hs.Payload) > 0 {
-		b, _ := json.Marshal(hs.Payload)
-		_ = json.Unmarshal(b, &in)
-	}
-	if in.Scope == "" {
-		in.Scope = "global"
-	}
-	if in.Category == "" {
-		in.Category = "quality"
-	}
-	if in.Enabled == 0 {
-		in.Enabled = 1
-	}
-	if in.Severity == "" {
-		in.Severity = "warning"
-	}
-	if in.Config == "" {
-		in.Config = "{}"
-	}
-	if in.Kind == "" {
-		in.Kind = "regex_match"
-	}
-	if in.TimeoutSec == 0 {
-		in.TimeoutSec = 120
-	}
-	if in.FilePaths == "" {
-		in.FilePaths = "[]"
-	}
-	if in.TriggerOn == "" {
-		in.TriggerOn = "phase_exit"
-	}
-	if in.JudgeModel == "" {
-		in.JudgeModel = "claude-haiku-4-5-20251001"
-	}
-	return in
-}
-
-func stringFromMap(m map[string]any, key, current, fallback string) string {
-	if current != "" {
-		return current
-	}
-	if v, ok := m[key].(string); ok && v != "" {
-		return v
-	}
-	return fallback
-}
-
 func nullString(s string) sql.NullString {
 	return sql.NullString{String: s, Valid: s != ""}
 }
@@ -1125,22 +997,4 @@ func isUniqueViolationErr(err error) bool {
 	s := err.Error()
 	return strings.Contains(s, "UNIQUE constraint failed") ||
 		strings.Contains(s, "duplicate key value")
-}
-
-// sceneToolGroupHarness mirrors cmd/niuniu-mcp's toolGroupHarness — the
-// git/repo-bound tool group (gate_run / gate_results / harness_pre_commit_check)
-// that a scene may hide by default but which is re-enabled when the workspace
-// has a bound repo. Keep this string in sync with the niuniu-mcp constant.
-const sceneToolGroupHarness = "harness"
-
-// dropToolGroup returns groups without the named group (order preserved). Used
-// to re-enable a scene-disabled, repo-bound tool group at projection time.
-func dropToolGroup(groups []string, drop string) []string {
-	out := make([]string, 0, len(groups))
-	for _, g := range groups {
-		if g != drop {
-			out = append(out, g)
-		}
-	}
-	return out
 }

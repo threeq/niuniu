@@ -36,7 +36,6 @@ assets:
       label: 排名 + AI 引用率监测
       prompt: "对目标关键词/站点做「搜索排名 + AI 引用率」监测，可手动跑，也适合挂 cron 周期跑：1) 先确认监测对象——目标域名/页面、关键词清单、要覆盖的引擎；2) 排名：若项目已绑定 serp-api（在「设置→集成」配置 SerpAPI Key 并绑到本项目），用 call_external_api(provider=\"serp-api\", method=\"GET\", path=\"/search\", query={engine,q,gl,hl,location}) 抓每个关键词的结果，从 organic_results[].position 读目标域名排名；未绑定则跳过并说明。3) 搜索表现：若已绑定 gsc，用 call_external_api(provider=\"gsc\", method=\"POST\", path=\"/webmasters/v3/sites/{siteUrl}/searchAnalytics/query\") 拉点击/曝光/CTR/平均排名（siteUrl 需 URL 编码）；未绑定则跳过。4) AI 引用率：用 fetch 抓 AI Overview/Perplexity/ChatGPT 等对关键词的回答，判断目标内容是否被引用（复用「GEO 引用率实测」口径）。5) 汇总成本轮快照（关键词×指标），与上一轮对比，找出排名下滑、引用率下降或新出现的机会词。6) 【cron 自动建跟进任务】当作为周期任务运行且发现值得跟进的变化（如某词掉出前 10、引用率跌破阈值、竞品新占位）时，用 bot_task_create 创建跟进任务会话（仅 Bot 主对话可用，其他会话写入产物并回报）：标题写清「关键词 + 变化 + 建议动作」，描述附本轮数据与环比；无显著变化则只回报快照、不建任务。所有数字以实测/接口返回为准，抓不到就标注，不臆造。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -122,9 +121,8 @@ required_credentials:
     purpose: 读取 Google Search Console 搜索分析（点击/曝光/CTR/排名），做站点表现监测
     optional: true
 
-# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) and
-# git/harness (gate/pre-commit) tools it never needs.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) tools it never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0

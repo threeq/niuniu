@@ -29,7 +29,6 @@ const TOOL_GROUPS: { id: string; labelKey: string; hintKey: string }[] = [
     labelKey: 'editor.adv_toolgroups_multi_agent',
     hintKey: 'editor.adv_toolgroups_multi_agent_hint',
   },
-  { id: 'harness', labelKey: 'editor.adv_toolgroups_harness', hintKey: 'editor.adv_toolgroups_harness_hint' },
 ];
 
 /** Shared section shell: bordered card with a title and an "add row" button. */

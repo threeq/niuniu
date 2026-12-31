@@ -53,7 +53,6 @@ type Config struct {
 	AI                AIConfig                `mapstructure:"ai"`
 	Auth              AuthConfig              `mapstructure:"auth"`
 	AgentRegistry     AgentRegistryConfig     `mapstructure:"agent_registry"`
-	Harness           HarnessConfig           `mapstructure:"harness"`
 	IntegrationHealth IntegrationHealthConfig `mapstructure:"integration_health"`
 	Editor            EditorConfig            `mapstructure:"editor"`
 	Upgrade           UpgradeConfig           `mapstructure:"upgrade"`
@@ -82,10 +81,6 @@ type ImageOptimizationConfig struct {
 	TargetMaxBytes    int64 `mapstructure:"target_max_bytes"`
 	MinQuality        int   `mapstructure:"min_quality"`
 	MinLongEdgePx     int   `mapstructure:"min_long_edge_px"`
-}
-
-type HarnessConfig struct {
-	Enabled bool `mapstructure:"enabled"`
 }
 
 // IntegrationHealthConfig configures the continuous integration-source health
@@ -467,7 +462,6 @@ func Load() (*Config, error) {
 			"role":         "admin",
 		},
 	})
-	viper.SetDefault("harness.enabled", true)
 	// Continuous integration-source health (#744): hourly sweep, per-source
 	// interval (default daily) decides what is actually probed, disable after 3
 	// consecutive failures.

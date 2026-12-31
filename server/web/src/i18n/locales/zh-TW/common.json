@@ -87,17 +87,6 @@
     "blackbird": "烏鶇 (Blackbird)",
     "owl": "貓頭鷹 (Owl)"
   },
-  "harnessCategory": {
-    "commit": "提交規範",
-    "quality": "程式碼質量",
-    "workflow": "開發流程",
-    "agent": "Agent 行為"
-  },
-  "harnessSeverity": {
-    "error": "錯誤（阻斷）",
-    "warning": "警告",
-    "info": "提示"
-  },
   "license": {
     "banner": {
       "expiring": "授權將在 {{days}} 天后到期",

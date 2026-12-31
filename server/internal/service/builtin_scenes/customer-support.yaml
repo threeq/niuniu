@@ -21,7 +21,6 @@ assets:
       label: 检索知识库
       prompt: "先调用 kb_list 列出本会话可见的知识库；再用 kb_search 按用户问题的关键词检索，给出命中片段并按 kb_name + rel_path 标注来源；必要时直接读取对应文件获取完整上下文，最后据此回复用户。"
   project_templates: []
-  harness_specs: []
   agents: []
 
 prompts:
@@ -52,9 +51,8 @@ knowledge_bases:
     purpose: 检索产品 FAQ、退款/投诉政策、标准话术，作为工单回复的事实依据
     optional: true
 
-# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) and
-# git/harness (gate/pre-commit) tools it never needs.
-disable_tool_groups: [multi-agent, harness]
+# Single-agent, no-repo scene: hide cross-agent (blackboard/inbox) tools it never needs.
+disable_tool_groups: [multi-agent]
 
 match:
   base_weight: 0
