@@ -13,7 +13,7 @@
   },
   "actions": {
     "menu": "菜单",
-    "autoAi": "自动AI",
+    "automation": "自动化",
     "settings": "设置",
     "logout": "退出登录"
   },

@@ -13,7 +13,7 @@
   },
   "actions": {
     "menu": "Menu",
-    "autoAi": "Auto AI",
+    "automation": "Automation",
     "settings": "Settings",
     "logout": "Log out"
   },

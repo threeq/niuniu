@@ -40,10 +40,11 @@ import { ThemeToggle } from './theme-toggle';
 // Settings (they are low-frequency configuration, not daily destinations).
 const navLinks = [
   { to: '/sessions', labelKey: 'menu.sessions', icon: MessageSquare },
-  { to: '/schedules', labelKey: 'actions.autoAi', icon: Zap },
   { to: '/projects', labelKey: 'menu.projects', icon: FolderKanban },
   { to: '/repositories', labelKey: 'menu.repositories', icon: GitBranch },
   { to: '/knowledge-bases', labelKey: 'menu.knowledgeBases', icon: BookOpen },
+  // Lower-frequency destination: kept last in the primary nav.
+  { to: '/schedules', labelKey: 'actions.automation', icon: Zap },
 ] as const;
 
 function isPathActive(currentPath: string, to: string): boolean {

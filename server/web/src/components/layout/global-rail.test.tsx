@@ -127,6 +127,7 @@ describe('<GlobalRail />', () => {
       ['项目', '/projects'],
       ['仓库', '/repositories'],
       ['知识库', '/knowledge-bases'],
+      ['自动化', '/schedules'],
     ]) {
       const link = screen.getByRole('link', { name });
       expect(link).toHaveAttribute('href', href);
@@ -154,6 +155,18 @@ describe('<GlobalRail />', () => {
     await waitFor(() =>
       expect(screen.getByRole('tooltip')).toHaveTextContent('仓库'),
     );
+  });
+
+  it('shows the new "自动化" label in the automation tooltip and aria-label', async () => {
+    const user = userEvent.setup();
+    renderRail();
+    await settleQueries();
+
+    const automation = screen.getByRole('link', { name: '自动化' });
+    expect(automation).toHaveAttribute('aria-label', '自动化');
+    expect(automation).toHaveAttribute('href', '/schedules');
+    await user.hover(automation);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('自动化');
   });
 
   it('highlights the active destination with aria-current and brand styling', async () => {
@@ -283,7 +296,7 @@ describe('<GlobalRail />', () => {
     expect(screen.getByRole('link', { name: '设置' })).toHaveAttribute('href', '/settings');
     // Main-nav destinations are not duplicated in the footer.
     const nav = screen.getByRole('navigation', { name: '主导航' });
-    expect(within(nav).getByRole('link', { name: '自动AI' })).toHaveAttribute('href', '/schedules');
+    expect(within(nav).getByRole('link', { name: '自动化' })).toHaveAttribute('href', '/schedules');
 
     await user.click(screen.getByRole('button', { name: '切换主题' }));
     await user.click(await screen.findByRole('menuitemradio', { name: /深色/ }));
@@ -291,7 +304,7 @@ describe('<GlobalRail />', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
 
-  it('places the automation entry directly after sessions in the primary nav', async () => {
+  it('places the automation entry last in the primary nav after knowledge bases', async () => {
     renderRail();
     await settleQueries();
 
@@ -299,9 +312,7 @@ describe('<GlobalRail />', () => {
     const labels = within(nav)
       .getAllByRole('link')
       .map((link) => link.getAttribute('aria-label'));
-    expect(labels[0]).toBe('会话');
-    expect(labels[1]).toBe('自动AI');
-    expect(labels.slice(2)).toEqual(['项目', '仓库', '知识库']);
+    expect(labels).toEqual(['会话', '项目', '仓库', '知识库', '自动化']);
 
     // The footer holds only utility entries (theme/settings/account).
     const rail = screen.getByTestId('app-rail');
@@ -347,7 +358,7 @@ describe('<GlobalRail />', () => {
     renderRail();
     await settleQueries();
 
-    const schedules = screen.getByRole('link', { name: '自动AI' });
+    const schedules = screen.getByRole('link', { name: '自动化' });
     expect(schedules).toHaveAttribute('aria-current', 'page');
     expect(schedules).toHaveAttribute('data-active', 'true');
     expect(schedules.className).toContain('text-info');
