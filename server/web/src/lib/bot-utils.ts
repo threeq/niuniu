@@ -35,6 +35,7 @@ export const BOT_TASK_STATUS_FILTERS: readonly BotTaskStatusFilter[] = [
   'done',
   'failed',
   'cancelled',
+  'archived',
 ];
 
 export function sortTasksByRecentActivity(tasks: readonly Session[]): Session[] {

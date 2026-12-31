@@ -15,7 +15,6 @@
     "filterStatus": "Filter by status",
     "filterAllCount": "All ({{count}})",
     "filterStatusAll": "All statuses",
-    "searchFilter": "Search / filter",
     "searchTasks": "Search tasks",
     "searchTasksPlaceholder": "Search task titles…",
     "clearSearch": "Clear search",
