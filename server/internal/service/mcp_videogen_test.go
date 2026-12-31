@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -253,4 +254,24 @@ func TestVideoGenProjection_OmitsEnvWithoutCapabilityRows(t *testing.T) {
 	assert.Equal(t, videoStub, vg["command"])
 	_, hasEnv := vg["env"]
 	assert.False(t, hasEnv, "empty capability env must be omitted, not written as {}")
+}
+
+// TestFindCapabilityModuleBinary covers the availability probe used by
+// GET /api/capability-modules: video-gen resolves through the same
+// FindVideoMCPBinary ladder (here the walk-up bin/ layout), and unknown
+// module names have no binary.
+func TestFindCapabilityModuleBinary(t *testing.T) {
+	parent := t.TempDir()
+	stub := plantStubBinary(t, parent, videoMCPBinaryStem)
+	gen := newVideoGenTestGenerator(t, parent, t.TempDir())
+
+	assert.Equal(t, stub, gen.FindCapabilityModuleBinary("video-gen"))
+	assert.Equal(t, "", gen.FindCapabilityModuleBinary("unknown-module"))
+
+	missingParent := t.TempDir()
+	missingGen := newVideoGenTestGenerator(t, missingParent, t.TempDir())
+	// Guard against a real niuniu-video-mcp on PATH making this flaky.
+	if _, err := exec.LookPath(videoMCPBinaryStem); err != nil {
+		assert.Equal(t, "", missingGen.FindCapabilityModuleBinary("video-gen"))
+	}
 }

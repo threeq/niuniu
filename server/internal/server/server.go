@@ -756,6 +756,9 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// NN_CAP_* env for scene-declared capability modules (video-gen) projected
 	// into .mcp.json (video-creation plan §3; capability service built above).
 	mcpGen.SetCapabilityEnv(service.NewCapabilityBackendEnvResolver(s.queries, s.capabilityBackendSvc))
+	// Capability-module availability probe: ListModules reports whether each
+	// module's runtime binary (niuniu-video-mcp) is present on this host.
+	s.capabilityBackendHandler.ModuleBinaryFinder = mcpGen
 	s.mcpGenerator = mcpGen
 
 	// Scene projector + layer service + matcher + plugin installer. These
