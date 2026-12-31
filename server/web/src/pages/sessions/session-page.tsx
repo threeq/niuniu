@@ -2,8 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, LayoutGrid, ListTodo, TerminalSquare, X } from 'lucide-react';
 import { getSession } from '@/lib/api';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useIsMobile } from '@/hooks/use-media-query';
@@ -15,7 +16,6 @@ import { useRunSSE } from '@/hooks/use-run-sse';
 import { WorkspaceToolbar } from './workspace-toolbar';
 import { SessionSidebar } from './session-sidebar';
 import { CollapsedSidebarRail } from './collapsed-sidebar-rail';
-import { WorkspaceQuickActions } from './workspace-quick-actions';
 import { ChatPanel } from './panels/chat-panel';
 import { TerminalPanel } from './panels/terminal-panel';
 import { FileTreePanel } from './panels/file-tree-panel';
@@ -36,8 +36,9 @@ import { LocalRunnerBar } from './local-runner/local-runner-bar';
 import { useDesktopRunnerAvailable } from '@/lib/desktop-runner-context';
 import type { Bot } from '@/types/bot';
 import { useBot } from '@/lib/hooks/use-bots';
-import { BotContextBar } from '@/components/bots/bot-context-bar';
 import { BotRightRail } from '@/components/bots/bot-right-rail';
+import { BotTasksPanel } from '@/components/bots/bot-tasks-panel';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { TerminalTaskPage } from '@/pages/bots/terminal-task-page';
 import { isSessionArchived } from '@/lib/session';
 
@@ -112,9 +113,10 @@ function PanelContent({
 export function SessionPage({ sessionId, botContext }: SessionPageProps) {
   const { t } = useTranslation('sessions');
   const { t: tBots } = useTranslation('bots');
-  const { openPanels, isSidebarOpen, togglePanel } = useWorkspacePanelStore();
+  const { openPanels, isSidebarOpen, togglePanel, isPanelOpen } = useWorkspacePanelStore();
   const isMobile = useIsMobile();
   const [mobileListOpen, setMobileListOpen] = useState(false);
+  const [botSidePanel, setBotSidePanel] = useState<'tasks' | 'management' | null>(null);
   const contentViewer = useWorkspacePanelStore((s) => s.contentViewer[sessionId] ?? null);
   const { open: searchOpen, setOpen: setSearchOpen } = useWorkspaceSearchShortcut();
 
@@ -187,6 +189,12 @@ export function SessionPage({ sessionId, botContext }: SessionPageProps) {
   const hasSide = sidePanels.length > 0;
   const activeSidePanel = sidePanels.length > 0 ? sidePanels[sidePanels.length - 1] : null;
 
+  const railButtonClass = (active: boolean) =>
+    cn(
+      'h-8 w-8 rounded-md text-warm-text-muted hover:bg-warm-muted hover:text-warm-text',
+      active && 'bg-brand-soft text-brand hover:bg-brand-soft hover:text-brand',
+    );
+
   return (
     <div className="flex h-full">
       {!isMobile &&
@@ -197,15 +205,8 @@ export function SessionPage({ sessionId, botContext }: SessionPageProps) {
           session={session}
           onOpenSearch={() => setSearchOpen(true)}
           onOpenWorkspaceList={isMobile ? () => setMobileListOpen(true) : undefined}
+          botContext={resolvedContext}
         />
-
-        {resolvedContext && (
-          <BotContextBar
-            bot={resolvedContext.bot}
-            isMain={resolvedContext.isMain}
-            task={resolvedContext.task}
-          />
-        )}
 
         {!isArchived && (
           <div className="px-3 pt-2 shrink-0 empty:hidden">
@@ -311,45 +312,118 @@ export function SessionPage({ sessionId, botContext }: SessionPageProps) {
             )}
           </div>
 
+          {!isMobile && botSidePanel && resolvedContext && (
+            <aside
+              className="flex w-80 shrink-0 flex-col border-l border-warm-border bg-warm-surface"
+              data-testid="bot-side-panel"
+            >
+              <div className="flex h-10 shrink-0 items-center justify-between border-b border-warm-border px-3">
+                <span className="text-xs font-semibold text-foreground">
+                  {tBots(botSidePanel === 'tasks' ? 'rail.tasks' : 'rail.management')}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  onClick={() => setBotSidePanel(null)}
+                  aria-label={t('common:actions.close')}
+                  title={t('common:actions.close')}
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {botSidePanel === 'tasks' ? (
+                  <BotTasksPanel botId={resolvedContext.bot.id} />
+                ) : (
+                  <BotRightRail
+                    bot={resolvedContext.bot}
+                    isMain={resolvedContext.isMain}
+                    currentTask={resolvedContext.task}
+                    mode="management"
+                  />
+                )}
+              </div>
+            </aside>
+          )}
+
           {(!isMobile || resolvedContext) && (
             <aside
               className="flex w-10 shrink-0 flex-col items-center gap-1 overflow-y-auto border-l border-warm-border bg-warm-muted py-2"
               data-testid="session-right-rail"
             >
-              {!isMobile && !isArchived && (
-                <div
-                  className="flex flex-col items-center gap-1"
-                  role="group"
-                  aria-label={t('sideToolbar.groupSession')}
-                >
-                  <span className="text-[10px] font-medium leading-none text-warm-text-muted">
-                    {t('sideToolbar.groupSession')}
-                  </span>
-                  <WorkspaceQuickActions workspace={session} embedded />
-                </div>
-              )}
-              {resolvedContext && (
-                <>
-                  {!isMobile && !isArchived && (
-                    <div className="my-1 h-px w-6 shrink-0 bg-warm-border" aria-hidden="true" />
-                  )}
-                  <div
-                    className="flex flex-col items-center gap-1"
-                    role="group"
-                    aria-label={tBots('rail.groupBot')}
-                  >
-                    <span className="text-[10px] font-medium leading-none text-warm-text-muted">
-                      {tBots('rail.groupBot')}
-                    </span>
-                    <BotRightRail
-                      bot={resolvedContext.bot}
-                      isMain={resolvedContext.isMain}
-                      currentTask={resolvedContext.task}
-                      embedded
-                    />
-                  </div>
-                </>
-              )}
+              <TooltipProvider delayDuration={150}>
+                {!isArchived && (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={t('sideToolbar.terminal')}
+                        aria-pressed={isPanelOpen('terminal')}
+                        onClick={() => togglePanel('terminal')}
+                        className={railButtonClass(isPanelOpen('terminal'))}
+                      >
+                        <TerminalSquare className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="left" className="text-xs">
+                      {t('sideToolbar.terminal')}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
+                {resolvedContext && (
+                  <>
+                    {!isArchived && (
+                      <div className="my-1 h-px w-6 shrink-0 bg-warm-border" aria-hidden="true" />
+                    )}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={tBots('rail.tasks')}
+                          aria-pressed={botSidePanel === 'tasks'}
+                          onClick={() =>
+                            setBotSidePanel((current) => (current === 'tasks' ? null : 'tasks'))
+                          }
+                          className={railButtonClass(botSidePanel === 'tasks')}
+                        >
+                          <ListTodo className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="left" className="text-xs">
+                        {tBots('rail.tasks')}
+                      </TooltipContent>
+                    </Tooltip>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={tBots('rail.management')}
+                          aria-pressed={botSidePanel === 'management'}
+                          onClick={() =>
+                            setBotSidePanel((current) =>
+                              current === 'management' ? null : 'management',
+                            )
+                          }
+                          className={railButtonClass(botSidePanel === 'management')}
+                        >
+                          <LayoutGrid className="h-4 w-4" aria-hidden="true" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="left" className="text-xs">
+                        {tBots('rail.management')}
+                      </TooltipContent>
+                    </Tooltip>
+                  </>
+                )}
+              </TooltipProvider>
             </aside>
           )}
         </div>
@@ -367,6 +441,49 @@ export function SessionPage({ sessionId, botContext }: SessionPageProps) {
           open={searchOpen}
           onOpenChange={setSearchOpen}
         />
+      )}
+
+      {isMobile && resolvedContext && (
+        <Sheet
+          open={botSidePanel !== null}
+          onOpenChange={(open) => {
+            if (!open) setBotSidePanel(null);
+          }}
+        >
+          <SheetContent side="right" className="flex w-4/5 max-w-sm flex-col gap-0 p-0">
+            <SheetTitle className="sr-only">
+              {tBots(botSidePanel === 'management' ? 'rail.management' : 'rail.tasks')}
+            </SheetTitle>
+            <div className="flex h-10 shrink-0 items-center justify-between border-b border-warm-border px-3">
+              <span className="text-xs font-semibold text-foreground">
+                {tBots(botSidePanel === 'management' ? 'rail.management' : 'rail.tasks')}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                onClick={() => setBotSidePanel(null)}
+                aria-label={t('common:actions.close')}
+                title={t('common:actions.close')}
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {botSidePanel === 'tasks' ? (
+                <BotTasksPanel botId={resolvedContext.bot.id} />
+              ) : (
+                <BotRightRail
+                  bot={resolvedContext.bot}
+                  isMain={resolvedContext.isMain}
+                  currentTask={resolvedContext.task}
+                  mode="management"
+                />
+              )}
+            </div>
+          </SheetContent>
+        </Sheet>
       )}
 
       {isMobile && (

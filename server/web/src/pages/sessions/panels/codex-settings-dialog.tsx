@@ -16,6 +16,9 @@ import type { Session, CodexSandboxMode, CodexApprovalPolicy } from '@/types/api
 
 interface CodexSettingsDialogProps {
   workspace: Session;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }
 
 const SANDBOX_MODES: CodexSandboxMode[] = ['read-only', 'workspace-write', 'danger-full-access'];
@@ -24,10 +27,12 @@ const APPROVAL_POLICIES: CodexApprovalPolicy[] = ['untrusted', 'on-failure', 'on
 // Codex-specific settings: sandbox mode + approval policy (workspace columns,
 // persisted via PUT /sessions/:id/codex-sandbox). These have no Claude/Qwen
 // equivalent, so they live in the Codex agent dialog.
-export function CodexSettingsDialog({ workspace }: CodexSettingsDialogProps) {
+export function CodexSettingsDialog({ workspace, open: controlledOpen, onOpenChange: controlledOnOpenChange, hideTrigger = false }: CodexSettingsDialogProps) {
   const { t } = useTranslation('sessions');
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = controlledOnOpenChange ?? setInternalOpen;
   const [sandboxMode, setSandboxMode] = useState<CodexSandboxMode>('danger-full-access');
   const [approvalPolicy, setApprovalPolicy] = useState<CodexApprovalPolicy>('never');
   const [saving, setSaving] = useState(false);
@@ -55,15 +60,18 @@ export function CodexSettingsDialog({ workspace }: CodexSettingsDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <button
-          className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
-          title={t('panels.codexSettings.triggerTitle')}
-        >
-          <Bot className="h-3.5 w-3.5" />
-          <span>{t('panels.codexSettings.trigger')}</span>
-        </button>
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <button
+            className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+            title={t('panels.codexSettings.triggerTitle')}
+          >
+            <Bot className="h-3.5 w-3.5" />
+            <span>{t('panels.codexSettings.trigger')}</span>
+          </button>
+        </DialogTrigger>
+
+      )}
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{t('panels.codexSettings.title')}</DialogTitle>

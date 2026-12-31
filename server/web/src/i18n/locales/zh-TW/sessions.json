@@ -277,7 +277,15 @@
     "restore": "恢復",
     "delete": "刪除",
     "deleteConfirmTitle": "刪除會話",
-    "deleteConfirmDesc": "此操作將刪除會話及其工作區，無法撤銷。"
+    "deleteConfirmDesc": "此操作將刪除會話及其工作區，無法撤銷。",
+    "more": "更多",
+    "stop": "停止",
+    "groups": {
+      "content": "內容與產物",
+      "automation": "自動化",
+      "other": "其他",
+      "lifecycle": "任務生命週期"
+    }
   },
   "dataDrawer": {
     "open": "已 Pin 的圖表",
@@ -569,7 +577,9 @@
       "resizeHandle": "拖動調整輸入框高度",
       "statusBusy": "忙碌",
       "statusRunning": "執行中",
-      "statusIdle": "空閒"
+      "statusIdle": "空閒",
+      "settingsMenu": "設定",
+      "settingsGroup": "輸入與執行設定"
     },
     "filePicker": {
       "header": "檔案 · 輸入過濾 · Esc/空格 取消",

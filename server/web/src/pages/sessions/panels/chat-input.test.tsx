@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ChatInput } from './chat-input';
 import { api } from '@/lib/api';
@@ -130,24 +131,56 @@ describe('ChatInput engine placeholder', () => {
   });
 });
 
-describe('ChatInput DSH agent settings', () => {
-  it('shows the DSH settings dialog trigger for dsh workspaces', () => {
-    const workspace = { ...baseWorkspace, cli_type: 'dsh' } as Session;
+describe('ChatInput composer controls', () => {
+  it('keeps attachment, quick actions, permission mode and send always visible', () => {
     render(withQuery(
-      <ChatInput workspace={workspace} onSend={vi.fn()} sessionState="idle" />
+      <ChatInput workspace={baseWorkspace} onSend={vi.fn()} sessionState="idle" />
     ));
-    expect(
-      screen.getByTitle(i18n.t('panels.dshSettings.triggerTitle', { ns: 'sessions' })),
-    ).toBeInTheDocument();
+    expect(screen.getByText(i18n.t('panels.chatInput.attachment', { ns: 'sessions' }))).toBeInTheDocument();
+    expect(screen.getByText(i18n.t('panels.quickActions.trigger', { ns: 'sessions' }))).toBeInTheDocument();
+    expect(screen.getByTitle(i18n.t('panels.permissions.title', { ns: 'sessions' }))).toBeInTheDocument();
+    expect(screen.getByText(i18n.t('panels.chatInput.send', { ns: 'sessions' }))).toBeInTheDocument();
   });
 
-  it('hides the DSH settings dialog trigger for other engines', () => {
+  it('tucks session, scenes, Claude settings and permission allowlist into the settings menu', async () => {
+    const user = userEvent.setup();
     const workspace = { ...baseWorkspace, cli_type: 'claude' } as Session;
     render(withQuery(
       <ChatInput workspace={workspace} onSend={vi.fn()} sessionState="idle" />
     ));
+
+    expect(screen.queryByRole('button', { name: '会话设置' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: i18n.t('panels.chatInput.settingsMenu', { ns: 'sessions' }) }));
+
+    expect(await screen.findByRole('menuitem', { name: i18n.t('panels.workspaceSettings.triggerTitle', { ns: 'sessions' }) })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: i18n.t('panels.workspaceScenes.trigger', { ns: 'sessions' }) })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: i18n.t('panels.claudeSettings.title', { ns: 'sessions' }) })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: i18n.t('permission.allowlist.title', { ns: 'sessions' }) })).toBeInTheDocument();
+  });
+});
+
+describe('ChatInput DSH agent settings', () => {
+  it('shows the DSH settings entry in the settings menu for dsh workspaces', async () => {
+    const user = userEvent.setup();
+    const workspace = { ...baseWorkspace, cli_type: 'dsh' } as Session;
+    render(withQuery(
+      <ChatInput workspace={workspace} onSend={vi.fn()} sessionState="idle" />
+    ));
+    await user.click(screen.getByRole('button', { name: i18n.t('panels.chatInput.settingsMenu', { ns: 'sessions' }) }));
     expect(
-      screen.queryByTitle(i18n.t('panels.dshSettings.triggerTitle', { ns: 'sessions' })),
+      await screen.findByRole('menuitem', { name: i18n.t('panels.dshSettings.title', { ns: 'sessions' }) }),
+    ).toBeInTheDocument();
+  });
+
+  it('hides the DSH settings entry for other engines', async () => {
+    const user = userEvent.setup();
+    const workspace = { ...baseWorkspace, cli_type: 'claude' } as Session;
+    render(withQuery(
+      <ChatInput workspace={workspace} onSend={vi.fn()} sessionState="idle" />
+    ));
+    await user.click(screen.getByRole('button', { name: i18n.t('panels.chatInput.settingsMenu', { ns: 'sessions' }) }));
+    expect(
+      screen.queryByRole('menuitem', { name: i18n.t('panels.dshSettings.title', { ns: 'sessions' }) }),
     ).not.toBeInTheDocument();
   });
 });

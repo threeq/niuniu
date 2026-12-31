@@ -187,9 +187,6 @@
     "resetFailed": "Failed to reset context",
     "project": "Linked project",
     "noProject": "No linked project",
-    "currentProject": "Current project context",
-    "currentProjectUpdated": "Current project context updated",
-    "currentProjectUpdateFailed": "Failed to update current project context",
     "editBot": "Edit bot",
     "openOverview": "Bot overview",
     "markDone": "Mark done",
@@ -206,7 +203,8 @@
     "taskDeleteFailed": "Failed to delete task",
     "startTask": "Start task",
     "startSuccess": "Task started",
-    "startFailed": "Failed to start task"
+    "startFailed": "Failed to start task",
+    "taskStatus": "Task status"
   },
   "task": {
     "notFound": "Task not found",
@@ -263,7 +261,14 @@
     "evaluation": "Evaluation",
     "security": "Security audit",
     "groupBot": "Bot",
-    "groups": "Discussion groups"
+    "management": "Bot management",
+    "groups": "Discussion groups",
+    "managementGroups": {
+      "overview": "Overview",
+      "currentTask": "Current task",
+      "integration": "Automation & integration",
+      "runtime": "Runtime & audit"
+    }
   },
   "overview": {
     "title": "Bot overview",
@@ -1471,5 +1476,33 @@
     "expand": "Expand",
     "collapse": "Collapse",
     "openTask": "Open task #{{id}}"
+  },
+  "taskPanel": {
+    "tabs": {
+      "list": "Task list",
+      "dag": "DAG view"
+    },
+    "loading": "Loading tasks...",
+    "empty": "No tasks yet",
+    "emptyHint": "Tasks created by this Bot will appear here.",
+    "openTask": "Open task #{{id}}",
+    "updatedAt": "Updated {{time}}",
+    "dependsOn": "Depends on",
+    "waitingOn": "Waiting on {{ids}}",
+    "blocked": "Blocked"
+  },
+  "dagView": {
+    "loading": "Loading task DAG...",
+    "empty": "No task graph yet",
+    "emptyHint": "A layered DAG appears here once tasks have dependencies.",
+    "hint": "Dependencies are planned and scheduled by the Bot. Read-only; click a node to open its session.",
+    "legend": {
+      "done": "Done",
+      "running": "Running",
+      "blocked": "Waiting",
+      "failed": "Failed",
+      "pending": "Pending"
+    },
+    "openSession": "Open session #{{id}}"
   }
 }

@@ -14,6 +14,9 @@ import { api } from '@/lib/api';
 
 interface DshSettingsDialogProps {
   workspaceId: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }
 
 // Session env keys read by server/internal/agentproxy/dsh_settings.go.
@@ -70,9 +73,11 @@ function formFromEnv(env: Record<string, string>): FormState {
   };
 }
 
-export function DshSettingsDialog({ workspaceId }: DshSettingsDialogProps) {
+export function DshSettingsDialog({ workspaceId, open: controlledOpen, onOpenChange: controlledOnOpenChange, hideTrigger = false }: DshSettingsDialogProps) {
   const { t } = useTranslation('sessions');
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = controlledOnOpenChange ?? setInternalOpen;
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
 
@@ -128,15 +133,18 @@ export function DshSettingsDialog({ workspaceId }: DshSettingsDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <button
-          className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
-          title={t('panels.dshSettings.triggerTitle')}
-        >
-          <Bot className="h-3.5 w-3.5" />
-          <span>{t('panels.dshSettings.trigger')}</span>
-        </button>
-      </DialogTrigger>
+      {!hideTrigger && (
+        <DialogTrigger asChild>
+          <button
+            className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+            title={t('panels.dshSettings.triggerTitle')}
+          >
+            <Bot className="h-3.5 w-3.5" />
+            <span>{t('panels.dshSettings.trigger')}</span>
+          </button>
+        </DialogTrigger>
+
+      )}
       <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t('panels.dshSettings.title')}</DialogTitle>

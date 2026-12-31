@@ -8,7 +8,6 @@ import type { Session } from '@/types/api';
 import { makeSession } from '@/test/session-fixture';
 
 const spies = vi.hoisted(() => ({
-  updateBotAsync: vi.fn(),
   updateTaskAsync: vi.fn(),
   stopTaskAsync: vi.fn(),
 }));
@@ -46,7 +45,6 @@ vi.mock('@/lib/hooks/use-bots', () => ({
   useBotProjects: () => ({
     data: [{ bot_id: 1, project_id: 3, is_default: true, role: 'member', created_at: '', project_name: '项目 A' }],
   }),
-  useUpdateBot: () => ({ mutateAsync: spies.updateBotAsync, isPending: false }),
   useUpdateBotTask: () => ({ mutateAsync: spies.updateTaskAsync, isPending: false }),
   useStartBotTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useStopBotTask: () => ({ mutateAsync: spies.stopTaskAsync, isPending: false }),
@@ -79,10 +77,6 @@ vi.mock('@/components/ui/select', () => ({
   SelectItem: ({ value, children }: { value: string; children?: React.ReactNode }) => (
     <option value={value}>{children}</option>
   ),
-}));
-
-vi.mock('./bot-form-dialog', () => ({
-  BotFormDialog: () => null,
 }));
 
 const bot: Bot = {
@@ -127,7 +121,28 @@ describe('BotContextBar', () => {
     vi.clearAllMocks();
   });
 
-  it('shows bot identity, task context and project selector for a task', async () => {
+  it('renders inline bot identity and main conversation without project selector or edit action', async () => {
+    const BotContextBar = await importBar();
+    renderBar(<BotContextBar bot={bot} isMain inline />);
+
+    expect(screen.getByRole('link', { name: /运营助手/ })).toHaveAttribute('href', '/bots/1');
+    expect(screen.getByText('主对话')).toBeInTheDocument();
+    expect(screen.queryByText('当前项目上下文')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /编辑 Bot/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('renders inline task context with type badge and title only', async () => {
+    const BotContextBar = await importBar();
+    renderBar(<BotContextBar bot={bot} task={task} inline />);
+
+    expect(screen.getByText('Agent')).toBeInTheDocument();
+    expect(screen.getByText('修复登录页构建失败')).toBeInTheDocument();
+    expect(screen.queryByText('关联项目')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '删除任务' })).not.toBeInTheDocument();
+  });
+
+  it('shows bot identity, task context and project selector for a task row', async () => {
     const BotContextBar = await importBar();
     renderBar(<BotContextBar bot={bot} task={task} />);
 
@@ -137,44 +152,15 @@ describe('BotContextBar', () => {
     expect(screen.getByText('Agent')).toBeInTheDocument();
     expect(screen.getByText('关联项目')).toBeInTheDocument();
     expect(screen.getByText('项目 A')).toBeInTheDocument();
+    expect(screen.queryByText('当前项目上下文')).not.toBeInTheDocument();
   });
 
-  it('shows main conversation label and edit bot action for the main page', async () => {
+  it('shows main conversation label without an edit bot button', async () => {
     const BotContextBar = await importBar();
     renderBar(<BotContextBar bot={bot} isMain />);
 
     expect(screen.getByText('主对话')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /编辑 Bot/ })).toBeInTheDocument();
-  });
-
-  it('lets the main conversation pick a current project context and persists it in settings', async () => {
-    spies.updateBotAsync.mockResolvedValue(bot);
-    const BotContextBar = await importBar();
-    renderBar(<BotContextBar bot={{ ...bot, settings: { model: 'm' } }} isMain />);
-
-    const select = screen.getByLabelText('当前项目上下文') as HTMLSelectElement;
-    expect(select.value).toBe('none');
-    expect(screen.getByRole('option', { name: '项目 A' })).toBeInTheDocument();
-
-    fireEvent.change(select, { target: { value: '3' } });
-    expect(spies.updateBotAsync).toHaveBeenCalledWith({
-      settings: { model: 'm', context_project_id: 3 },
-    });
-
-    fireEvent.change(select, { target: { value: 'none' } });
-    expect(spies.updateBotAsync).toHaveBeenCalledWith({
-      settings: { model: 'm', context_project_id: null },
-    });
-  });
-
-  it('shows the persisted current project context on the main page', async () => {
-    const BotContextBar = await importBar();
-    renderBar(
-      <BotContextBar bot={{ ...bot, settings: { context_project_id: 3 } }} isMain />,
-    );
-
-    const select = screen.getByLabelText('当前项目上下文') as HTMLSelectElement;
-    expect(select.value).toBe('3');
+    expect(screen.queryByRole('button', { name: /编辑 Bot/ })).not.toBeInTheDocument();
   });
 
   it('routes the cancelled status choice through the stop endpoint', async () => {

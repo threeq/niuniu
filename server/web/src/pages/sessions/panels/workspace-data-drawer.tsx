@@ -10,6 +10,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { DataResultBlock } from '@/components/data/data-result-block';
 import {
   listWorkspacePanels,
@@ -26,9 +27,12 @@ import {
 export function WorkspaceDataButton({
   workspaceId,
   className,
+  asMenuItem = false,
 }: {
   workspaceId: number;
   className?: string;
+  /** Render as a dropdown menu item (used inside the toolbar "more" menu). */
+  asMenuItem?: boolean;
 }) {
   const { t } = useTranslation('sessions');
   const [open, setOpen] = useState(false);
@@ -42,18 +46,31 @@ export function WorkspaceDataButton({
 
   return (
     <>
-      <Button
-        variant="ghost"
-        onClick={() => setOpen(true)}
-        aria-label={t('dataDrawer.open')}
-        title={t('dataDrawer.open')}
-        className={className}
-      >
-        <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
-        <span className="hidden sm:inline">
+      {asMenuItem ? (
+        <DropdownMenuItem
+          className="gap-2"
+          onSelect={(e) => {
+            e.preventDefault();
+            setOpen(true);
+          }}
+        >
+          <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
           {t('toolbar.data')} ({panels.length})
-        </span>
-      </Button>
+        </DropdownMenuItem>
+      ) : (
+        <Button
+          variant="ghost"
+          onClick={() => setOpen(true)}
+          aria-label={t('dataDrawer.open')}
+          title={t('dataDrawer.open')}
+          className={className}
+        >
+          <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+          <span className="hidden sm:inline">
+            {t('toolbar.data')} ({panels.length})
+          </span>
+        </Button>
+      )}
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent
           side="right"

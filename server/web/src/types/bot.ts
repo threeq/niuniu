@@ -11,8 +11,6 @@ export interface BotSettings {
   permission_mode?: string;
   soul?: string;
   language?: string;
-  /** Project selected as the main conversation's current context (design §4.2). */
-  context_project_id?: number | null;
   [key: string]: unknown;
 }
 

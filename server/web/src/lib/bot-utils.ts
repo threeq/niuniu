@@ -2,6 +2,19 @@ import type { BotStatus, SessionPlanNode } from '@/types/bot';
 import type { Session, SessionKind, SessionStatus } from '@/types/api';
 import type { OwnerRef } from '@/types/org';
 
+export const BOT_TASK_STATUSES: SessionStatus[] = [
+  'queued',
+  'running',
+  'needs_review',
+  'waiting_human',
+  'attention',
+  'blocked',
+  'done',
+  'failed',
+  'cancelled',
+  'archived',
+];
+
 export function botOwnerRef(bot: { owner_type: string; owner_id: number }): OwnerRef {
   return {
     type: bot.owner_type === 'org' ? 'org' : 'user',

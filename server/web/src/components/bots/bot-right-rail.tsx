@@ -94,9 +94,21 @@ interface BotRightRailProps {
   className?: string;
   /** Render without the outer w-10 rail chrome so it can sit inside a shared right rail. */
   embedded?: boolean;
+  /**
+   * `rail` (default): compact icon rail.
+   * `management`: grouped menu used inside the Bot management side panel.
+   */
+  mode?: 'rail' | 'management';
 }
 
-export function BotRightRail({ bot, isMain = false, currentTask, className, embedded = false }: BotRightRailProps) {
+export function BotRightRail({
+  bot,
+  isMain = false,
+  currentTask,
+  className,
+  embedded = false,
+  mode = 'rail',
+}: BotRightRailProps) {
   const { t } = useTranslation('bots');
   const navigate = useNavigate();
   const [panel, setPanel] = useState<RailPanel>(null);
@@ -154,39 +166,98 @@ export function BotRightRail({ bot, isMain = false, currentTask, className, embe
     { id: 'security', icon: ShieldAlert, labelKey: 'rail.security' },
   ];
 
+  const navItemById = new Map(navItems.map((item) => [item.id, item]));
+  const pickItems = (ids: Array<Exclude<RailPanel, null>>) =>
+    ids
+      .map((id) => navItemById.get(id))
+      .filter((item): item is (typeof navItems)[number] => Boolean(item));
+  const managementGroups: Array<{
+    labelKey: string;
+    items: typeof navItems;
+  }> = [
+    {
+      labelKey: 'rail.managementGroups.overview',
+      items: pickItems(['overview', 'groups', 'memory']),
+    },
+    ...(currentTask
+      ? [{ labelKey: 'rail.managementGroups.currentTask', items: pickItems(['messages', 'dependencies']) }]
+      : []),
+    {
+      labelKey: 'rail.managementGroups.integration',
+      items: pickItems(['schedules', 'automation', 'connections']),
+    },
+    {
+      labelKey: 'rail.managementGroups.runtime',
+      items: pickItems(['runs', 'versions', 'stats', 'evaluation', 'security']),
+    },
+  ];
+
   return (
     <TooltipProvider delayDuration={150}>
       <>
-      <div
-        className={cn(
-          embedded
-            ? 'flex flex-col items-center gap-1'
-            : 'flex w-10 shrink-0 flex-col items-center gap-1 border-l border-warm-border bg-warm-muted py-2',
-          className,
-        )}
-        data-testid="bot-right-rail"
-      >
-        {navItems.map(({ id, icon: Icon, labelKey }) => (
-          <Tooltip key={id}>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label={t(labelKey)}
-                aria-pressed={panel === id}
-                className={cn(railButtonClass, panel === id && 'bg-brand-soft text-brand')}
-                onClick={() => setPanel(id)}
-              >
-                <Icon className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="left" className="text-xs">
-              {t(labelKey)}
-            </TooltipContent>
-          </Tooltip>
-        ))}
-      </div>
+      {mode === 'management' ? (
+        <div
+          className={cn('flex flex-col gap-3 p-2', className)}
+          data-testid="bot-right-rail"
+          data-mode="management"
+        >
+          {managementGroups.map((group) => (
+            <div key={group.labelKey} className="flex flex-col gap-0.5">
+              <div className="px-1.5 pb-0.5 text-[10px] font-medium text-muted-foreground">
+                {t(group.labelKey)}
+              </div>
+              {group.items.map(({ id, icon: Icon, labelKey }) => (
+                <Button
+                  key={id}
+                  type="button"
+                  variant="ghost"
+                  aria-label={t(labelKey)}
+                  aria-pressed={panel === id}
+                  className={cn(
+                    'h-8 w-full justify-start gap-2 px-1.5 text-xs font-normal text-warm-text hover:bg-warm-muted',
+                    panel === id && 'bg-brand-soft text-brand hover:bg-brand-soft hover:text-brand',
+                  )}
+                  onClick={() => setPanel(id)}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{t(labelKey)}</span>
+                </Button>
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div
+          className={cn(
+            embedded
+              ? 'flex flex-col items-center gap-1'
+              : 'flex w-10 shrink-0 flex-col items-center gap-1 border-l border-warm-border bg-warm-muted py-2',
+            className,
+          )}
+          data-testid="bot-right-rail"
+        >
+          {navItems.map(({ id, icon: Icon, labelKey }) => (
+            <Tooltip key={id}>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t(labelKey)}
+                  aria-pressed={panel === id}
+                  className={cn(railButtonClass, panel === id && 'bg-brand-soft text-brand')}
+                  onClick={() => setPanel(id)}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="left" className="text-xs">
+                {t(labelKey)}
+              </TooltipContent>
+            </Tooltip>
+          ))}
+        </div>
+      )}
 
       <Sheet open={panel === 'overview'} onOpenChange={(open) => setPanel(open ? 'overview' : null)}>
         <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">

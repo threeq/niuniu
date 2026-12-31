@@ -24,7 +24,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { useProjectsWithStats } from '@/lib/hooks/use-projects';
 import { useBotProjects, useCreateBotTask } from '@/lib/hooks/use-bots';
-import { parseBotSettings, type Bot } from '@/types/bot';
+import type { Bot } from '@/types/bot';
 import type { Session, SessionKind } from '@/types/api';
 
 interface CreateBotTaskDialogProps {
@@ -50,10 +50,6 @@ export function CreateBotTaskDialog({
   const [taskType, setTaskType] = useState<SessionKind>(initialType);
   const [title, setTitle] = useState('');
   const [projectId, setProjectId] = useState<string>(() => {
-    const settings = parseBotSettings(bot.settings);
-    if (typeof settings.context_project_id === 'number') {
-      return String(settings.context_project_id);
-    }
     if (bot.default_project_id !== null && bot.default_project_id !== undefined) {
       return String(bot.default_project_id);
     }

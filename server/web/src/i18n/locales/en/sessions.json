@@ -278,7 +278,15 @@
     "restore": "Restore",
     "delete": "Delete",
     "deleteConfirmTitle": "Delete session",
-    "deleteConfirmDesc": "This deletes the session and its workspace. This cannot be undone."
+    "deleteConfirmDesc": "This deletes the session and its workspace. This cannot be undone.",
+    "more": "More",
+    "stop": "Stop",
+    "groups": {
+      "content": "Content & artifacts",
+      "automation": "Automation",
+      "other": "Other",
+      "lifecycle": "Task lifecycle"
+    }
   },
   "dataDrawer": {
     "open": "Pinned charts",
@@ -570,7 +578,9 @@
       "resizeHandle": "Drag to resize input",
       "statusBusy": "Busy",
       "statusRunning": "Running",
-      "statusIdle": "Idle"
+      "statusIdle": "Idle",
+      "settingsMenu": "Settings",
+      "settingsGroup": "Input & run settings"
     },
     "filePicker": {
       "header": "Files · type to filter · Esc/Space to cancel",
