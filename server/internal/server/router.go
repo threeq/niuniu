@@ -1516,6 +1516,7 @@ func (s *Server) setupRoutes() {
 		envProviders.DELETE("/:id/cooldown", s.envProviderHandler.ClearCooldown)
 		envProviders.POST("/:id/enabled", s.envProviderHandler.SetEnabled)
 		envProviders.POST("/reorder", s.envProviderHandler.ReorderGroup)
+		envProviders.POST("/onboarding", s.envProviderHandler.Onboarding)
 	}
 
 	// Shared model library, usage attribution and monthly budgets

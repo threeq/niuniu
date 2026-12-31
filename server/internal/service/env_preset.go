@@ -255,6 +255,15 @@ func (s *EnvPresetService) SeedDefaults(ctx context.Context) error {
 				"CLAUDE_CODE_SUBAGENT_MODEL":     "deepseek-v4-pro",
 			},
 		},
+		{
+			name:        "OpenRouter",
+			description: "OpenRouter (OpenAI 兼容)",
+			env: map[string]string{
+				"OPENAI_BASE_URL": "https://openrouter.ai/api/v1",
+				"OPENAI_API_KEY":  "${ACCOUNT:OpenRouter}",
+				"OPENAI_MODEL":    "openrouter/auto",
+			},
+		},
 	}
 
 	for _, d := range defaults {

@@ -1,7 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bot, Send, X, Loader2, Paperclip, ListPlus, Activity, Zap, Settings2, ChevronDown, MessageSquare, LayoutGrid, ShieldCheck } from 'lucide-react';
+import { Bot, Send, X, Loader2, Paperclip, ListPlus, Activity, Settings2, ChevronDown, MessageSquare, LayoutGrid, ShieldCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   DropdownMenu,
@@ -27,6 +27,7 @@ import { SlashCommandPopup, type SlashCommandPopupHandle } from './slash-command
 import { QuickActionsPopup } from './quick-actions-popup';
 import { QuickActionsDialog } from './quick-actions-dialog';
 import { TaskProgressButton } from '../components/task-progress-button';
+import { SessionProviderSelector } from '../components/session-provider-selector';
 import { AttachmentTag } from '../components/attachment-tag';
 import { FilePickerPopup } from '../components/file-picker-popup';
 import {
@@ -409,18 +410,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
 
         {/* Right: usage pill, bot icon, agent status, queue count */}
         <div className="flex items-center gap-2">
-          {/* Active provider pill (spec 2026-09-21): which provider this
-              workspace's agent process is actually using. Hidden when the
-              workspace has no provider env in play. */}
-          {workspace.active_env_provider_name ? (
-            <span
-              className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-              title={t('panels.chatInput.activeProvider')}
-            >
-              <Zap className="h-3 w-3" />
-              <span className="max-w-32 truncate">{workspace.active_env_provider_name}</span>
-            </span>
-          ) : null}
+          {/* Active provider/model/account selector: shows the bound provider
+              and lets the user switch platform/model/account without leaving
+              the conversation. Falls back to a read-only pill when no
+              providers are configured. */}
+          <SessionProviderSelector workspace={workspace} />
           {/* Usage pill button with popover.
               Visible only when context is high OR rate limit is non-OK; the
               everyday low-usage case shows no pill. */}

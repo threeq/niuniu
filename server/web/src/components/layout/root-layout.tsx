@@ -5,6 +5,7 @@ import { GlobalRail } from './global-rail';
 import { LicenseBanner } from './license-banner';
 import { ConsentGate } from './consent-gate';
 import { MfaEnrollGate } from './mfa-enroll-gate';
+import { ProviderOnboardingDialog } from '@/components/onboarding/provider-onboarding';
 import { useNotificationWS } from '@/hooks/use-notification-ws';
 import { useFocusRefetch } from '@/hooks/use-focus-refetch';
 import { useReloadShortcut } from '@/hooks/use-reload-shortcut';
@@ -40,6 +41,7 @@ export function RootLayout() {
           later one paints on top. ConsentGate is last deliberately: a member who
           owes both sees the agreement first, then the enrollment page. */}
       <MfaEnrollGate />
+      <ProviderOnboardingDialog />
       <ConsentGate />
     </div>
   );

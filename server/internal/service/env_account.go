@@ -87,22 +87,19 @@ func (s *EnvAccountService) SeedDefaults(ctx context.Context) error {
 		existing[a.Name] = true
 	}
 
-	defaults := []store.CreateEnvAccountParams{
-		{Name: "DeepSeek", Platform: "deepseek", Description: "DeepSeek V4 API Key"},
-		{Name: "智谱", Platform: "zhipu", Description: "智谱 GLM 系列 API Key"},
-		{Name: "MiniMax", Platform: "minimax", Description: "MiniMax M2.7 API Key"},
-		{Name: "通义千问", Platform: "qwen", Description: "通义千问 DashScope API Key"},
-		{Name: "Kimi", Platform: "moonshot", Description: "Kimi 月之暗面 API Key"},
-		{Name: "火山方舟", Platform: "volcengine-ark", Description: "火山方舟 API Key"},
-	}
-	for _, d := range defaults {
-		if existing[d.Name] {
+	for _, preset := range EnvPlatformPresets() {
+		if existing[preset.AccountName] {
 			continue
 		}
 		// owner_type='user' + owner_id=0 marks the row system-wide while
 		// passing the schema CHECK constraint (mirrors env_presets seeding).
-		d.OwnerType = "user"
-		d.OwnerID = 0
+		d := store.CreateEnvAccountParams{
+			Name:        preset.AccountName,
+			Platform:    preset.ID,
+			Description: preset.Description,
+			OwnerType:   "user",
+			OwnerID:     0,
+		}
 		if _, err := s.q.CreateEnvAccount(ctx, d); err != nil {
 			slog.Warn("seed env account failed", "name", d.Name, "error", err)
 		}

@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { Plus, Trash2, Pencil, ChevronDown, ChevronRight, ChevronUp, Package, KeyRound, Server, Copy, Power, User, Building2, RefreshCw } from 'lucide-react'
+import { Plus, Trash2, Pencil, ChevronDown, ChevronRight, ChevronUp, Package, KeyRound, Server, Copy, Power, User, Building2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { ModelInput } from '@/components/models/model-input'
-import { ModelRefreshDialog } from '@/components/models/model-refresh-dialog'
 import { listModels, upsertModel } from '@/lib/model-api'
+import { findProviderPreset } from '@/lib/provider-presets'
+import { ProviderEditDialog } from './provider-edit-dialog'
 import {
   Dialog,
   DialogContent,
@@ -23,7 +23,7 @@ import { OwnerPicker } from '@/components/shared/owner-picker'
 import { useAuthStore } from '@/stores/auth-store'
 import { useConfigStore } from '@/stores/config-store'
 import type { OwnerRef } from '@/types/org'
-import type { EnvPreset, CreateEnvPresetData, EnvAccount, CreateEnvAccountData, EnvProvider, CreateEnvProviderData } from '@/types/api'
+import type { EnvPreset, CreateEnvPresetData, EnvAccount, CreateEnvAccountData, EnvProvider } from '@/types/api'
 import {
   combineOwnerGroups,
   isSystemOwner,
@@ -154,9 +154,6 @@ function AccountCard({ account, onEdit, onDelete }: { account: EnvAccount; onEdi
         <div className="flex items-center gap-2 text-left flex-1 min-w-0">
           <KeyRound className="h-4 w-4 text-info flex-shrink-0" />
           <span className="font-medium text-sm text-foreground truncate">{account.name}</span>
-          {account.platform && (
-            <span className="text-xs text-muted-foreground truncate">{account.platform}</span>
-          )}
           {account.description && (
             <span className="text-xs text-muted-foreground truncate">{account.description}</span>
           )}
@@ -242,7 +239,12 @@ function ProviderCard({ provider, onEdit, onDelete, onDuplicate, onClearCooldown
             <span className="text-xs text-muted-foreground truncate">{t('env.providerDisabled')}</span>
           )}
           {provider.platform && (
-            <span className="text-xs text-muted-foreground truncate">{provider.platform}</span>
+            <span className="text-xs text-muted-foreground truncate">
+              {(() => {
+                const preset = findProviderPreset(provider.platform)
+                return preset ? t(preset.labelKey) : provider.platform
+              })()}
+            </span>
           )}
           {provider.model && (
             <span className="text-xs text-muted-foreground truncate">model: {provider.model}</span>
@@ -376,7 +378,6 @@ export function EnvSettings({ mode = 'all' }: { mode?: 'all' | 'presets' | 'prov
   const [accountDialogOpen, setAccountDialogOpen] = useState(false)
   const [editingAccount, setEditingAccount] = useState<EnvAccount | null>(null)
   const [accountName, setAccountName] = useState('')
-  const [accountPlatform, setAccountPlatform] = useState('')
   const [accountDesc, setAccountDesc] = useState('')
   const [accountKey, setAccountKey] = useState('')
   const [accountOwner, setAccountOwner] = useState<OwnerRef>({ type: 'user', id: currentUser?.id ?? 0 })
@@ -407,7 +408,6 @@ export function EnvSettings({ mode = 'all' }: { mode?: 'all' | 'presets' | 'prov
   const openCreateAccountDialog = () => {
     setEditingAccount(null)
     setAccountName('')
-    setAccountPlatform('')
     setAccountDesc('')
     setAccountKey('')
     setAccountOwner({ type: 'user', id: currentUser?.id ?? 0 })
@@ -417,7 +417,6 @@ export function EnvSettings({ mode = 'all' }: { mode?: 'all' | 'presets' | 'prov
   const openEditAccountDialog = (account: EnvAccount) => {
     setEditingAccount(account)
     setAccountName(account.name)
-    setAccountPlatform(account.platform)
     setAccountDesc(account.description)
     setAccountKey(account.api_key)
     setAccountDialogOpen(true)
@@ -426,7 +425,6 @@ export function EnvSettings({ mode = 'all' }: { mode?: 'all' | 'presets' | 'prov
   const handleSaveAccount = () => {
     const data: CreateEnvAccountData = {
       name: accountName,
-      platform: accountPlatform,
       description: accountDesc,
       api_key: accountKey,
       owner: editingAccount ? undefined : accountOwner,
@@ -448,21 +446,7 @@ export function EnvSettings({ mode = 'all' }: { mode?: 'all' | 'presets' | 'prov
 
   const [providerDialogOpen, setProviderDialogOpen] = useState(false)
   const [editingProvider, setEditingProvider] = useState<EnvProvider | null>(null)
-  const [provName, setProvName] = useState('')
-  const [provPlatform, setProvPlatform] = useState('')
-  const [provDesc, setProvDesc] = useState('')
-  const [provBaseUrls, setProvBaseUrls] = useState<{ protocol: string; url: string }[]>([])
-  const [provApiKey, setProvApiKey] = useState('')
-  const [provModel, setProvModel] = useState('')
-  const [provHaiku, setProvHaiku] = useState('')
-  const [provSonnet, setProvSonnet] = useState('')
-  const [provOpus, setProvOpus] = useState('')
-  const [provSubagent, setProvSubagent] = useState('')
-  const [provCodexModel, setProvCodexModel] = useState('')
-  const [provExtra, setProvExtra] = useState<{ key: string; value: string }[]>([])
-  const [provGroup, setProvGroup] = useState('')
-  const [provOwner, setProvOwner] = useState<OwnerRef>({ type: 'user', id: currentUser?.id ?? 0 })
-  const [refreshDialogOpen, setRefreshDialogOpen] = useState(false)
+  const [duplicateSource, setDuplicateSource] = useState<EnvProvider | null>(null)
 
   // Shared model library feeding the six model pickers. A failed read must not
   // block the form: the fields fall back to plain free-text inputs.
@@ -486,20 +470,6 @@ export function EnvSettings({ mode = 'all' }: { mode?: 'all' | 'presets' | 'prov
       ),
   })
 
-  const createProviderMutation = useMutation({
-    mutationFn: (data: CreateEnvProviderData) => api.createEnvProvider(data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['env-providers'] })
-      setProviderDialogOpen(false)
-    },
-  })
-  const updateProviderMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: CreateEnvProviderData }) => api.updateEnvProvider(id, data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['env-providers'] })
-      setProviderDialogOpen(false)
-    },
-  })
   const deleteProviderMutation = useMutation({
     mutationFn: (id: number) => api.deleteEnvProvider(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['env-providers'] }),
@@ -573,55 +543,20 @@ export function EnvSettings({ mode = 'all' }: { mode?: 'all' | 'presets' | 'prov
 
   const openCreateProviderDialog = () => {
     setEditingProvider(null)
-    setProvName(''); setProvPlatform(''); setProvDesc(''); setProvBaseUrls([]); setProvApiKey('')
-    setProvModel(''); setProvHaiku(''); setProvSonnet(''); setProvOpus(''); setProvSubagent(''); setProvCodexModel('')
-    setProvExtra([]); setProvGroup('')
-    setProvOwner({ type: 'user', id: currentUser?.id ?? 0 })
+    setDuplicateSource(null)
     setProviderDialogOpen(true)
   }
   const openDuplicateProviderDialog = (p: EnvProvider) => {
     setEditingProvider(null)
-    setProvName(p.name + ' (copy)'); setProvPlatform(p.platform); setProvDesc(p.description)
-    setProvBaseUrls(Object.entries(p.base_urls ?? {}).map(([protocol, url]) => ({ protocol, url })))
-    setProvApiKey(p.api_key)
-    setProvModel(p.model); setProvHaiku(p.haiku_model); setProvSonnet(p.sonnet_model)
-    setProvOpus(p.opus_model); setProvSubagent(p.subagent_model); setProvCodexModel(p.codex_model ?? '')
-    setProvExtra(Object.entries(p.extra_env ?? {}).map(([key, value]) => ({ key, value })))
-    setProvGroup(p.group_name ?? '')
+    setDuplicateSource(p)
     setProviderDialogOpen(true)
   }
 
   const openEditProviderDialog = (p: EnvProvider) => {
     setEditingProvider(p)
-    setProvName(p.name); setProvPlatform(p.platform); setProvDesc(p.description); setProvBaseUrls(Object.entries(p.base_urls ?? {}).map(([protocol, url]) => ({ protocol, url }))); setProvApiKey(p.api_key)
-    setProvModel(p.model); setProvHaiku(p.haiku_model); setProvSonnet(p.sonnet_model); setProvOpus(p.opus_model); setProvSubagent(p.subagent_model); setProvCodexModel(p.codex_model ?? '')
-    setProvExtra(Object.entries(p.extra_env ?? {}).map(([key, value]) => ({ key, value })))
-    setProvGroup(p.group_name ?? '')
+    setDuplicateSource(null)
     setProviderDialogOpen(true)
   }
-  const handleSaveProvider = () => {
-    const extra: Record<string, string> = {}
-    for (const { key, value } of provExtra) {
-      if (key.trim()) extra[key.trim()] = value
-    }
-    const data: CreateEnvProviderData = {
-      name: provName, platform: provPlatform, description: provDesc,
-      base_urls: Object.fromEntries(provBaseUrls.filter((b) => b.protocol && b.url.trim()).map((b) => [b.protocol, b.url.trim()])),
-      api_key: provApiKey,
-      model: provModel, haiku_model: provHaiku, sonnet_model: provSonnet, opus_model: provOpus, subagent_model: provSubagent, codex_model: provCodexModel,
-      extra_env: extra,
-      group_name: provGroup.trim(),
-      // Order and enabled state are managed outside the dialog (group reorder
-      // buttons / power toggle) — preserve them on edit so saving does not
-      // reset the group ordering.
-      group_position: editingProvider?.group_position,
-      enabled: editingProvider?.enabled,
-      owner: editingProvider ? undefined : provOwner,
-    }
-    if (editingProvider) updateProviderMutation.mutate({ id: editingProvider.id, data })
-    else createProviderMutation.mutate(data)
-  }
-  const isSavingProvider = createProviderMutation.isPending || updateProviderMutation.isPending
 
   const openCreateDialog = () => {
     setEditingPreset(null)
@@ -963,14 +898,6 @@ export function EnvSettings({ mode = 'all' }: { mode?: 'all' | 'presets' | 'prov
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-foreground mb-1">{t('env.account.platformLabel')}</label>
-              <Input
-                value={accountPlatform}
-                onChange={(e) => setAccountPlatform(e.target.value)}
-                placeholder={t('env.account.platformPlaceholder')}
-              />
-            </div>
-            <div>
               <label className="block text-sm font-medium text-foreground mb-1">{t('env.account.descLabel')}</label>
               <Input
                 value={accountDesc}
@@ -1000,188 +927,19 @@ export function EnvSettings({ mode = 'all' }: { mode?: 'all' | 'presets' | 'prov
         </DialogContent>
       </Dialog>
 
-      {/* Provider Create/Edit Dialog */}
-      <Dialog open={providerDialogOpen} onOpenChange={setProviderDialogOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh]">
-          <DialogHeader>
-            <DialogTitle>{editingProvider ? t('env.provider.editTitle') : t('env.provider.createTitle')}</DialogTitle>
-            <DialogDescription>{t('env.provider.description')}</DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 overflow-y-auto pr-1">
-            {!editingProvider && (
-              <OwnerPicker
-                value={provOwner}
-                onChange={setProvOwner}
-                userId={currentUser?.id ?? 0}
-                autoSelectDefault={true}
-              />
-            )}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-1">{t('env.provider.nameLabel')}</label>
-                <Input value={provName} onChange={(e) => setProvName(e.target.value)} placeholder={t('env.provider.namePlaceholder')} />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-foreground mb-1">{t('env.provider.platformLabel')}</label>
-                <Input value={provPlatform} onChange={(e) => setProvPlatform(e.target.value)} placeholder={t('env.provider.platformPlaceholder')} />
-              </div>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">{t('env.provider.descLabel')}</label>
-              <Input value={provDesc} onChange={(e) => setProvDesc(e.target.value)} placeholder={t('env.provider.descPlaceholder')} />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">{t('env.provider.groupLabel')}</label>
-              <Input value={provGroup} onChange={(e) => setProvGroup(e.target.value)} placeholder={t('env.provider.groupPlaceholder')} />
-              <p className="mt-1 text-xs text-muted-foreground">{t('env.provider.groupHint')}</p>
-            </div>
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-sm font-medium text-foreground">{t('env.provider.baseUrlsLabel')}</label>
-                <button
-                  onClick={() => setProvBaseUrls((prev) => [...prev, { protocol: prev.some((b) => b.protocol === 'anthropic') ? 'openai' : 'anthropic', url: '' }])}
-                  className="flex items-center gap-0.5 text-xs text-info hover:text-info/80"
-                >
-                  <Plus className="h-3 w-3" />
-                  {t('common:actions.add')}
-                </button>
-              </div>
-              <p className="text-xs text-muted-foreground mb-1.5">{t('env.provider.baseUrlsHint')}</p>
-              {provBaseUrls.length === 0 ? (
-                <p className="text-xs text-muted-foreground italic">{t('env.provider.baseUrlsEmpty')}</p>
-              ) : (
-                <div className="space-y-1.5">
-                  {provBaseUrls.map((b, i) => (
-                    <div key={i} className="flex items-center gap-1.5">
-                      <select
-                        value={b.protocol}
-                        onChange={(e) => setProvBaseUrls((prev) => prev.map((x, idx) => (idx === i ? { ...x, protocol: e.target.value } : x)))}
-                        className="rounded border border-border bg-background px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-ring"
-                      >
-                        <option value="anthropic">{t('env.provider.protocolAnthropic')}</option>
-                        <option value="openai">{t('env.provider.protocolOpenai')}</option>
-                      </select>
-                      <input
-                        type="text"
-                        value={b.url}
-                        onChange={(e) => setProvBaseUrls((prev) => prev.map((x, idx) => (idx === i ? { ...x, url: e.target.value } : x)))}
-                        placeholder={t('env.provider.baseUrlPlaceholder')}
-                        className="flex-1 min-w-0 rounded border border-border px-2 py-1 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-ring"
-                      />
-                      <button onClick={() => setProvBaseUrls((prev) => prev.filter((_, idx) => idx !== i))} className="p-1 text-muted-foreground hover:text-destructive">
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-foreground mb-1">{t('env.provider.apiKeyLabel')}</label>
-              <select
-                value={accounts.some((a) => provApiKey === `\${ACCOUNT:${a.name}}`) ? accounts.find((a) => provApiKey === `\${ACCOUNT:${a.name}}`)!.name : ''}
-                onChange={(e) => setProvApiKey(e.target.value ? `\${ACCOUNT:${e.target.value}}` : '')}
-                className="w-full rounded border border-border bg-background px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
-              >
-                <option value="">{t('env.provider.apiKeyAccountNone')}</option>
-                {accounts.map((a) => (
-                  <option key={a.id} value={a.name}>{a.name}</option>
-                ))}
-              </select>
-              <p className="mt-1 text-xs text-muted-foreground">{t('env.provider.apiKeyHint')}</p>
-            </div>
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <span className="block text-sm font-medium text-foreground">{t('env.provider.modelsSectionLabel')}</span>
-                {editingProvider ? (
-                  <Button type="button" variant="outline" size="sm" onClick={() => setRefreshDialogOpen(true)}>
-                    <RefreshCw className="mr-1 h-3.5 w-3.5" />
-                    {t('models.refreshButton')}
-                  </Button>
-                ) : null}
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">{t('env.provider.modelLabel')}</label>
-                  <ModelInput value={provModel} onChange={setProvModel} models={modelNames} onAdd={(name) => addModelMutation.mutate(name)} />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">{t('env.provider.haikuModelLabel')}</label>
-                  <ModelInput value={provHaiku} onChange={setProvHaiku} models={modelNames} onAdd={(name) => addModelMutation.mutate(name)} />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">{t('env.provider.sonnetModelLabel')}</label>
-                  <ModelInput value={provSonnet} onChange={setProvSonnet} models={modelNames} onAdd={(name) => addModelMutation.mutate(name)} />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-foreground mb-1">{t('env.provider.opusModelLabel')}</label>
-                  <ModelInput value={provOpus} onChange={setProvOpus} models={modelNames} onAdd={(name) => addModelMutation.mutate(name)} />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-sm font-medium text-foreground mb-1">{t('env.provider.subagentModelLabel')}</label>
-                  <ModelInput value={provSubagent} onChange={setProvSubagent} models={modelNames} onAdd={(name) => addModelMutation.mutate(name)} />
-                </div>
-                <div className="col-span-2">
-                  <label className="block text-sm font-medium text-foreground mb-1">{t('env.provider.codexModelLabel')}</label>
-                  <ModelInput value={provCodexModel} onChange={setProvCodexModel} models={modelNames} onAdd={(name) => addModelMutation.mutate(name)} placeholder={provModel || undefined} />
-                </div>
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-sm font-medium text-foreground">{t('env.provider.extraEnvLabel')}</label>
-                <button onClick={() => setProvExtra((prev) => [...prev, { key: '', value: '' }])} className="flex items-center gap-0.5 text-xs text-info hover:text-info/80">
-                  <Plus className="h-3 w-3" />
-                  {t('common:actions.add')}
-                </button>
-              </div>
-              {provExtra.length === 0 ? (
-                <p className="text-xs text-muted-foreground italic">{t('env.provider.extraEnvHint')}</p>
-              ) : (
-                <div className="space-y-1.5">
-                  {provExtra.map((item, index) => (
-                    <div key={index} className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={item.key}
-                        onChange={(e) => setProvExtra((prev) => prev.map((v, i) => (i === index ? { ...v, key: e.target.value } : v)))}
-                        placeholder="KEY"
-                        className="flex-1 min-w-0 rounded border border-border px-2 py-1 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-ring"
-                      />
-                      <span className="text-muted-foreground text-xs">=</span>
-                      <input
-                        type="text"
-                        value={item.value}
-                        onChange={(e) => setProvExtra((prev) => prev.map((v, i) => (i === index ? { ...v, value: e.target.value } : v)))}
-                        placeholder="value"
-                        className="flex-1 min-w-0 rounded border border-border px-2 py-1 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-ring"
-                      />
-                      <button onClick={() => setProvExtra((prev) => prev.filter((_, i) => i !== index))} className="p-1 text-muted-foreground hover:text-destructive">
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setProviderDialogOpen(false)}>{t('common:actions.cancel')}</Button>
-            <Button onClick={handleSaveProvider} disabled={isSavingProvider || !provName.trim()}>
-              {isSavingProvider ? t('common:actions.saving') : t('common:actions.save')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <ModelRefreshDialog
-        open={refreshDialogOpen}
-        onOpenChange={setRefreshDialogOpen}
-        providerId={editingProvider?.id ?? null}
-        providerName={editingProvider?.name ?? ''}
-        onImported={() => queryClient.invalidateQueries({ queryKey: ['models', 'library'] })}
+      <ProviderEditDialog
+        open={providerDialogOpen}
+        onOpenChange={setProviderDialogOpen}
+        provider={editingProvider}
+        duplicateFrom={duplicateSource}
+        accounts={accounts}
+        currentUserId={currentUserId}
+        modelNames={modelNames}
+        onAddModel={(name) => addModelMutation.mutate(name)}
+        onSaved={() => {
+          queryClient.invalidateQueries({ queryKey: ['env-providers'] })
+          queryClient.invalidateQueries({ queryKey: ['env-accounts'] })
+        }}
       />
 
     </div>

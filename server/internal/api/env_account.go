@@ -34,10 +34,10 @@ type CreateEnvAccountRequest struct {
 }
 
 type UpdateEnvAccountRequest struct {
-	Name        string `json:"name" binding:"required"`
-	Platform    string `json:"platform"`
-	Description string `json:"description"`
-	ApiKey      string `json:"api_key"`
+	Name        string  `json:"name" binding:"required"`
+	Platform    *string `json:"platform"`
+	Description string  `json:"description"`
+	ApiKey      string  `json:"api_key"`
 }
 
 func (h *EnvAccountHandler) List(c *gin.Context) {
@@ -143,7 +143,15 @@ func (h *EnvAccountHandler) Update(c *gin.Context) {
 		BadRequest(c, err.Error())
 		return
 	}
-	if err := h.svc.Update(c.Request.Context(), id, req.Name, req.Platform, req.Description, req.ApiKey); err != nil {
+	// Platform is a legacy field no longer edited by the UI. When the payload
+	// omits it (nil), keep the stored value so existing rows are unaffected.
+	platform := ""
+	if req.Platform != nil {
+		platform = *req.Platform
+	} else if cur, cerr := h.svc.Get(c.Request.Context(), id); cerr == nil {
+		platform = cur.Platform
+	}
+	if err := h.svc.Update(c.Request.Context(), id, req.Name, platform, req.Description, req.ApiKey); err != nil {
 		slog.Warn("UpdateEnvAccount failed", "id", id, "error", err)
 		if isUniqueViolation(err) {
 			BadRequest(c, "account name already exists")

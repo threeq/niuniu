@@ -582,7 +582,15 @@
       "statusRunning": "运行中",
       "statusIdle": "空闲",
       "settingsMenu": "设置",
-      "settingsGroup": "输入与运行设置"
+      "settingsGroup": "输入与运行设置",
+      "providerSelectorLabel": "切换模型平台",
+      "providerSelectorSwitched": "已切换到 {{name}}",
+      "providerSelectorFailed": "切换模型平台失败",
+      "providerSelectorPlatform": "平台：{{platform}}",
+      "providerSelectorAccount": "账户：{{account}}",
+      "providerSelectorModel": "模型：{{model}}",
+      "providerSelectorNoKey": "未配置 Key",
+      "providerSelectorCurrent": "当前"
     },
     "filePicker": {
       "header": "文件 · 输入过滤 · Esc/空格 取消",
