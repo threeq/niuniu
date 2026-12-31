@@ -142,11 +142,16 @@ export function SessionPage({ sessionId, botContext }: SessionPageProps) {
 
   const runnerAvailable = useDesktopRunnerAvailable();
 
-  const setLastOpenedWorkspace = useAppStore((s) => s.setLastOpenedWorkspace);
+  const setLastOpenedSession = useAppStore((s) => s.setLastOpenedSession);
+  const setLastOpenedMainSession = useAppStore((s) => s.setLastOpenedMainSession);
   useEffect(() => {
     if (!session || isSessionArchived(session)) return;
-    setLastOpenedWorkspace(sessionId);
-  }, [sessionId, session, setLastOpenedWorkspace]);
+    if (session.kind === 'main') {
+      setLastOpenedMainSession(effectiveBotId != null ? String(effectiveBotId) : null, sessionId);
+      return;
+    }
+    setLastOpenedSession(sessionId);
+  }, [sessionId, session, effectiveBotId, setLastOpenedSession, setLastOpenedMainSession]);
 
   if (isLoading) {
     return (

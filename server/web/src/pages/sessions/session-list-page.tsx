@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSessions } from '@/lib/hooks/use-sessions';
+import { useBots } from '@/lib/hooks/use-bots';
 import { useAppStore } from '@/stores/app';
 import { useAuthStore } from '@/stores/auth-store';
 import { useWorkspacePanelStore } from '@/stores/workspace-panel-store';
@@ -16,8 +17,10 @@ import type { OwnerRef } from '@/types/org';
 export function SessionListPage() {
   const { t } = useTranslation('sessions');
   const { sessions, isLoading } = useSessions();
-  const { lastOpenedWorkspace } = useAppStore();
+  const { lastOpenedWorkspace, lastOpenedSessionKind, lastOpenedBotId } = useAppStore();
+  const { data: bots, isLoading: botsLoading } = useBots();
   const navigate = useNavigate();
+  const restoreAttemptedRef = useRef(false);
   const [newWsOpen, setNewWsOpen] = useState(false);
   const currentUser = useAuthStore((s) => s.user);
   const userId = currentUser?.id ?? 0;
@@ -26,17 +29,39 @@ export function SessionListPage() {
   const isMobile = useIsMobile();
 
   useEffect(() => {
-    if (isLoading || !sessions) return;
+    if (isLoading || !sessions || restoreAttemptedRef.current) return;
+
+    const kind = lastOpenedSessionKind ?? (lastOpenedWorkspace ? 'session' : null);
+
+    if (kind === 'main' && lastOpenedBotId) {
+      if (botsLoading) return;
+      if (bots?.some((b) => String(b.id) === String(lastOpenedBotId))) {
+        restoreAttemptedRef.current = true;
+        navigate({ to: '/bots/$id', params: { id: String(lastOpenedBotId) }, replace: true });
+        return;
+      }
+    }
 
     if (lastOpenedWorkspace && sessions.some((s) => String(s.id) === String(lastOpenedWorkspace))) {
+      restoreAttemptedRef.current = true;
       navigate({ to: '/sessions/$sessionId', params: { sessionId: String(lastOpenedWorkspace) }, replace: true });
       return;
     }
 
     if (sessions.length > 0) {
+      restoreAttemptedRef.current = true;
       navigate({ to: '/sessions/$sessionId', params: { sessionId: String(sessions[0].id) }, replace: true });
     }
-  }, [isLoading, sessions, lastOpenedWorkspace, navigate]);
+  }, [
+    isLoading,
+    sessions,
+    lastOpenedWorkspace,
+    lastOpenedSessionKind,
+    lastOpenedBotId,
+    bots,
+    botsLoading,
+    navigate,
+  ]);
 
   if (isLoading) {
     return (
