@@ -57,19 +57,23 @@ export function buildRows(props: SessionVirtualListProps): Row[] {
     rows.push({ kind: 'header', key: `h:${projKey}`, projKey, project, count: total, expanded });
     if (!expanded) continue;
     for (const group of groups) {
-      const collapsed = props.isSubgroupCollapsed(projKey, group.key);
-      rows.push({
-        kind: 'subgroup',
-        key: `g:${projKey}:${group.key}`,
-        projKey,
-        projectId: project.id,
-        groupKey: group.key,
-        label: group.label,
-        count: group.sessions.length,
-        botId: group.botId,
-        collapsed,
-      });
-      if (collapsed) continue;
+      // Only Bot (agent) sessions form a collapsible group; plain sessions
+      // render directly under the project without a group header.
+      if (group.botId != null) {
+        const collapsed = props.isSubgroupCollapsed(projKey, group.key);
+        rows.push({
+          kind: 'subgroup',
+          key: `g:${projKey}:${group.key}`,
+          projKey,
+          projectId: project.id,
+          groupKey: group.key,
+          label: group.label,
+          count: group.sessions.length,
+          botId: group.botId,
+          collapsed,
+        });
+        if (collapsed) continue;
+      }
       for (const node of buildWorkspaceTree(group.sessions)) {
         const parentId = String(node.ws.id);
         const hasChildren = node.children.length > 0;

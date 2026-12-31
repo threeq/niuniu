@@ -347,7 +347,7 @@ describe('SessionSidebar', () => {
     await waitFor(() => expect(screen.getAllByText('Build feature').length).toBeGreaterThan(0));
   });
 
-  it('expands a project to show Bot-grouped and plain session subgroups', async () => {
+  it('expands a project to show Bot-grouped sessions and headerless plain sessions', async () => {
     localStorage.setItem('workspaceSidebarScope', 'all');
     hoisted.projectSessions = {
       '1': [
@@ -373,7 +373,7 @@ describe('SessionSidebar', () => {
     await waitFor(() => expect(screen.getByText('Bot created session')).toBeInTheDocument());
 
     expect(screen.getByTestId('session-subgroup-1-5')).toHaveTextContent('运营助手');
-    expect(screen.getByTestId('session-subgroup-1-plain')).toBeInTheDocument();
+    expect(screen.queryByTestId('session-subgroup-1-plain')).not.toBeInTheDocument();
     expect(screen.getByText('Build feature')).toBeInTheDocument();
 
     // Bot-grouped session links to the unified session page and shows the Bot kind badge.

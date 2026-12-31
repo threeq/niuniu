@@ -44,7 +44,7 @@ function summarize(rows: ReturnType<typeof buildRows>): string[] {
 }
 
 describe('buildRows', () => {
-  it('flattens an expanded project with bot/plain subgroups and a parent + children', () => {
+  it('flattens an expanded project with a bot subgroup and headerless plain sessions', () => {
     const groups1 = [
       group('bot:5', 5, [ws(1), ws(2, 1), ws(3, 1)]),
       group('plain', null, [ws(4)]),
@@ -67,12 +67,12 @@ describe('buildRows', () => {
       'C0:1', // parent A
       'C1:2', // child B
       'C1:3*', // child C (last)
-      'G:p1:plain',
-      'C0:4',
+      'C0:4', // plain session: no group header
       'H:p2', // collapsed -> no cards
     ]);
     const parent = rows.find((r) => r.kind === 'card' && r.ws.id === '1');
     expect(parent && parent.kind === 'card' && parent.hasChildren).toBe(true);
+    expect(rows.filter((r) => r.kind === 'subgroup').map((r) => r.botId)).toEqual([5]);
   });
 
   it('omits children when the parent is collapsed', () => {
@@ -84,12 +84,12 @@ describe('buildRows', () => {
       }),
     );
 
-    expect(summarize(rows)).toEqual(['H:p1', 'G:p1:plain', 'C0:1']);
+    expect(summarize(rows)).toEqual(['H:p1', 'C0:1']);
     const parent = rows.find((r) => r.kind === 'card');
     expect(parent && parent.kind === 'card' && parent.collapsed).toBe(true);
   });
 
-  it('omits cards of a collapsed subgroup but keeps its header', () => {
+  it('omits cards of a collapsed bot subgroup but keeps its header', () => {
     const rows = buildRows(
       baseProps({
         orderedProjectKeys: ['p1'],
@@ -103,7 +103,7 @@ describe('buildRows', () => {
       }),
     );
 
-    expect(summarize(rows)).toEqual(['H:p1', 'G:p1:bot:5', 'G:p1:plain', 'C0:3']);
+    expect(summarize(rows)).toEqual(['H:p1', 'G:p1:bot:5', 'C0:3']);
     const subgroup = rows.find((r) => r.kind === 'subgroup');
     expect(subgroup && subgroup.kind === 'subgroup' && subgroup.collapsed).toBe(true);
   });
