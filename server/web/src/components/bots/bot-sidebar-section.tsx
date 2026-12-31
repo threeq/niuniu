@@ -924,7 +924,7 @@ function BotSidebarItem({
 
   const filterButtonClass = (active: boolean) =>
     cn(
-      'shrink-0 whitespace-nowrap rounded px-1 py-0.5 text-[10px] font-medium leading-none transition-colors',
+      'shrink-0 whitespace-nowrap rounded px-0.5 py-0.5 text-[10px] font-medium leading-none transition-colors',
       active
         ? 'bg-brand-soft text-brand'
         : 'text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -1102,82 +1102,89 @@ function BotSidebarItem({
               </div>
             )}
 
-            <div className="flex items-center gap-1">
-              <div
-                className="flex min-w-0 flex-1 items-center gap-0.5"
-                role="group"
-                aria-label={t('sidebar.filterType')}
+            <div
+              className="flex min-w-0 items-center gap-1"
+              data-testid={`bot-main-conversation-row-${bot.id}`}
+            >
+              <Link
+                to="/bots/$id"
+                params={{ id: String(bot.id) }}
+                aria-current={isMainActive ? 'page' : undefined}
+                className={cn(
+                  'flex min-w-0 shrink-0 items-center gap-1 rounded-md px-1 py-1 text-xs font-medium transition-colors',
+                  isMainActive
+                    ? 'bg-brand-soft text-brand'
+                    : 'text-foreground hover:bg-accent',
+                )}
               >
-                {BOT_TASK_TYPE_FILTERS.map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => setTypeFilter(type)}
-                    aria-pressed={typeFilter === type}
-                    className={filterButtonClass(typeFilter === type)}
-                  >
-                    {type === 'all' ? t('sidebar.filterAll') : t(`status.type.${type}`)}
-                  </button>
-                ))}
-              </div>
+                <House className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t('sidebar.mainConversation')}</span>
+              </Link>
 
-              <div className="w-20 shrink-0">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label={t('sidebar.filterStatus')}
-                      data-testid={`bot-task-status-trigger-${bot.id}`}
-                      className="flex h-5 w-full items-center justify-between gap-0.5 rounded-md border border-border bg-background px-1 text-[10px] leading-none shadow-sm hover:bg-accent"
-                    >
-                      <span className="min-w-0 truncate">{statusTriggerLabel}</span>
-                      <ChevronDown className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="min-w-32 p-1">
-                    <DropdownMenuLabel className="px-2 py-1 text-[10px] font-medium text-muted-foreground">
-                      {t('sidebar.filterStatus')}
-                    </DropdownMenuLabel>
-                    <DropdownMenuItem
-                      className="py-1 pl-2 pr-2 text-[11px]"
-                      onSelect={() => setStatusFilters([])}
-                      data-testid={`bot-task-status-item-${bot.id}-all`}
-                    >
-                      {t('sidebar.filterStatusAll')}
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    {statusOptions.map((status) => (
-                      <DropdownMenuCheckboxItem
-                        key={status}
-                        checked={statusFilters.includes(status)}
-                        onCheckedChange={(checked) => toggleStatusFilter(status, checked === true)}
-                        onSelect={(e) => e.preventDefault()}
-                        className="py-1 pl-6 pr-2 text-[11px]"
-                        data-testid={`bot-task-status-item-${bot.id}-${status}`}
+              <div className="flex min-w-0 flex-1 items-center overflow-x-auto">
+                <div className="ml-auto flex shrink-0 items-center gap-0.5">
+                  <div
+                    className="flex min-w-0 items-center gap-0.5"
+                    role="group"
+                    aria-label={t('sidebar.filterType')}
+                  >
+                    {BOT_TASK_TYPE_FILTERS.map((type) => (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() => setTypeFilter(type)}
+                        aria-pressed={typeFilter === type}
+                        className={filterButtonClass(typeFilter === type)}
                       >
-                        {t(`status.task.${status}`)}
-                      </DropdownMenuCheckboxItem>
+                        {type === 'all' ? t('sidebar.filterAll') : t(`status.type.${type}`)}
+                      </button>
                     ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                  </div>
+
+                  <div className="w-14 shrink-0">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label={t('sidebar.filterStatus')}
+                          data-testid={`bot-task-status-trigger-${bot.id}`}
+                          className="flex h-5 w-full items-center justify-between gap-0.5 rounded-md border border-border bg-background px-1 text-[10px] leading-none shadow-sm hover:bg-accent"
+                        >
+                          <span className="min-w-0 truncate">{statusTriggerLabel}</span>
+                          <ChevronDown className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="min-w-32 p-1">
+                        <DropdownMenuLabel className="px-2 py-1 text-[10px] font-medium text-muted-foreground">
+                          {t('sidebar.filterStatus')}
+                        </DropdownMenuLabel>
+                        <DropdownMenuItem
+                          className="py-1 pl-2 pr-2 text-[11px]"
+                          onSelect={() => setStatusFilters([])}
+                          data-testid={`bot-task-status-item-${bot.id}-all`}
+                        >
+                          {t('sidebar.filterStatusAll')}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        {statusOptions.map((status) => (
+                          <DropdownMenuCheckboxItem
+                            key={status}
+                            checked={statusFilters.includes(status)}
+                            onCheckedChange={(checked) => toggleStatusFilter(status, checked === true)}
+                            onSelect={(e) => e.preventDefault()}
+                            className="py-1 pl-6 pr-2 text-[11px]"
+                            data-testid={`bot-task-status-item-${bot.id}-${status}`}
+                          >
+                            {t(`status.task.${status}`)}
+                          </DropdownMenuCheckboxItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-
-          <Link
-            to="/bots/$id"
-            params={{ id: String(bot.id) }}
-            aria-current={isMainActive ? 'page' : undefined}
-            className={cn(
-              'flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors',
-              isMainActive
-                ? 'bg-brand-soft text-brand'
-                : 'text-foreground hover:bg-accent',
-            )}
-          >
-            <House className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span className="truncate">{t('sidebar.mainConversation')}</span>
-          </Link>
 
           {filteredTasks.length === 0 ? (
             <p className="px-2 py-1 text-[11px] text-muted-foreground">{t('sidebar.noTasks')}</p>
