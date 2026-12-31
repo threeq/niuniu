@@ -170,6 +170,65 @@ describe('<GlobalRail />', () => {
     expect(workspaces).not.toHaveAttribute('aria-current');
   });
 
+  it.each(['/sessions', '/sessions/123', '/bots/3', '/bot-groups/1'])(
+    'marks the sessions entry active on %s',
+    async (pathname) => {
+      routerState.pathname = pathname;
+      renderRail();
+      await settleQueries();
+
+      const sessions = screen.getByRole('link', { name: '会话' });
+      expect(sessions).toHaveAttribute('aria-current', 'page');
+      expect(sessions).toHaveAttribute('data-active', 'true');
+      expect(sessions.className).toContain('bg-brand-soft');
+      expect(sessions.className).toContain('text-brand');
+      expect(sessions.className).toContain('ring-1');
+      expect(sessions.className).toContain('ring-brand/30');
+      expect(sessions.className).toContain('shadow-sm');
+      expect(within(sessions).getByTestId('rail-active-indicator')).toBeInTheDocument();
+
+      for (const name of ['项目', '仓库', '知识库']) {
+        const link = screen.getByRole('link', { name });
+        expect(link).not.toHaveAttribute('aria-current');
+        expect(link).toHaveAttribute('data-active', 'false');
+        expect(link.className).not.toContain('bg-brand-soft');
+        expect(within(link).queryByTestId('rail-active-indicator')).toBeNull();
+      }
+    },
+  );
+
+  it.each(['/projects', '/projects/2', '/repositories', '/knowledge-bases', '/schedules'])(
+    'does not mark the sessions entry active on %s',
+    async (pathname) => {
+      routerState.pathname = pathname;
+      renderRail();
+      await settleQueries();
+
+      const sessions = screen.getByRole('link', { name: '会话' });
+      expect(sessions).not.toHaveAttribute('aria-current');
+      expect(sessions).toHaveAttribute('data-active', 'false');
+      expect(sessions.className).not.toContain('bg-brand-soft');
+      expect(sessions.className).not.toContain('ring-brand/30');
+      expect(within(sessions).queryByTestId('rail-active-indicator')).toBeNull();
+    },
+  );
+
+  it.each([
+    ['/projects', '项目'],
+    ['/projects/2', '项目'],
+  ])('keeps the projects entry active on %s without activating sessions', async (pathname, name) => {
+    routerState.pathname = pathname;
+    renderRail();
+    await settleQueries();
+
+    const projects = screen.getByRole('link', { name });
+    expect(projects).toHaveAttribute('aria-current', 'page');
+    expect(projects).toHaveAttribute('data-active', 'true');
+    expect(projects.className).toContain('ring-1');
+    expect(within(projects).getByTestId('rail-active-indicator')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '会话' })).not.toHaveAttribute('aria-current');
+  });
+
   it('shows dashboards only when at least one dashboard exists', async () => {
     renderRail();
     await settleQueries();
@@ -268,6 +327,10 @@ describe('<GlobalRail />', () => {
 
     const schedules = screen.getByRole('link', { name: '自动AI' });
     expect(schedules).toHaveAttribute('aria-current', 'page');
+    expect(schedules).toHaveAttribute('data-active', 'true');
     expect(schedules.className).toContain('text-info');
+    expect(schedules.className).toContain('ring-1');
+    expect(schedules.className).toContain('ring-info/30');
+    expect(within(schedules).getByTestId('rail-active-indicator')).toBeInTheDocument();
   });
 });
