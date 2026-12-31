@@ -49,6 +49,20 @@ function isPathActive(currentPath: string, to: string): boolean {
   return currentPath === to || currentPath.startsWith(to + '/');
 }
 
+// The "会话" destination covers the unified session list, Bot main
+// conversations (/bots/$id) and group chats (/bot-groups/$groupId).
+function isSessionsArea(currentPath: string): boolean {
+  return (
+    isPathActive(currentPath, '/sessions') ||
+    isPathActive(currentPath, '/bots') ||
+    isPathActive(currentPath, '/bot-groups')
+  );
+}
+
+function isNavItemActive(currentPath: string, to: string): boolean {
+  return to === '/sessions' ? isSessionsArea(currentPath) : isPathActive(currentPath, to);
+}
+
 function initialsOf(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return '';
@@ -72,12 +86,25 @@ const railItemClass = (active: boolean, tone: 'default' | 'info' = 'default') =>
     'relative flex h-10 w-10 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-warm-muted',
     tone === 'info'
       ? active
-        ? 'bg-info/15 text-info'
+        ? 'bg-info/15 text-info shadow-sm ring-1 ring-info/30'
         : 'text-info hover:bg-info/10'
       : active
-        ? 'bg-brand-soft text-brand'
+        ? 'bg-brand-soft text-brand shadow-sm ring-1 ring-brand/30'
         : 'text-muted-foreground hover:bg-accent hover:text-foreground',
   );
+
+function RailActiveIndicator({ tone = 'default' }: { tone?: 'default' | 'info' }) {
+  return (
+    <span
+      data-testid="rail-active-indicator"
+      aria-hidden
+      className={cn(
+        'pointer-events-none absolute left-0.5 top-1.5 h-7 w-0.5 rounded-full',
+        tone === 'info' ? 'bg-info' : 'bg-brand',
+      )}
+    />
+  );
+}
 
 export function GlobalRail() {
   const { t } = useTranslation('nav');
@@ -183,7 +210,7 @@ export function GlobalRail() {
           className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto px-1 py-2"
         >
           {visibleNavLinks.map(({ to, labelKey, icon: Icon }) => {
-            const isActive = isPathActive(currentPath, to);
+            const isActive = isNavItemActive(currentPath, to);
             const showBadge = to === '/sessions' && activeCount > 0;
             const showPermBell = to === '/sessions' && pendingPermTotal > 0;
             const tooltipText =
@@ -197,8 +224,10 @@ export function GlobalRail() {
                     to={to}
                     aria-label={tooltipText}
                     aria-current={isActive ? 'page' : undefined}
+                    data-active={isActive ? 'true' : 'false'}
                     className={railItemClass(isActive)}
                   >
+                    {isActive && <RailActiveIndicator />}
                     <Icon className="h-5 w-5" aria-hidden />
                     {showBadge && (
                       <span
@@ -239,8 +268,12 @@ export function GlobalRail() {
                   aria-current={
                     isPathActive(currentPath, '/dashboards') ? 'page' : undefined
                   }
+                  data-active={
+                    isPathActive(currentPath, '/dashboards') ? 'true' : 'false'
+                  }
                   className={railItemClass(isPathActive(currentPath, '/dashboards'))}
                 >
+                  {isPathActive(currentPath, '/dashboards') && <RailActiveIndicator />}
                   <BarChart3 className="h-5 w-5" aria-hidden />
                 </Link>
               </TooltipTrigger>
@@ -260,8 +293,12 @@ export function GlobalRail() {
                 aria-current={
                   isPathActive(currentPath, '/schedules') ? 'page' : undefined
                 }
+                data-active={isPathActive(currentPath, '/schedules') ? 'true' : 'false'}
                 className={railItemClass(isPathActive(currentPath, '/schedules'), 'info')}
               >
+                {isPathActive(currentPath, '/schedules') && (
+                  <RailActiveIndicator tone="info" />
+                )}
                 <Zap className="h-5 w-5" aria-hidden />
               </Link>
             </TooltipTrigger>
@@ -278,8 +315,10 @@ export function GlobalRail() {
                 aria-current={
                   isPathActive(currentPath, '/settings') ? 'page' : undefined
                 }
+                data-active={isPathActive(currentPath, '/settings') ? 'true' : 'false'}
                 className={railItemClass(isPathActive(currentPath, '/settings'))}
               >
+                {isPathActive(currentPath, '/settings') && <RailActiveIndicator />}
                 <Settings className="h-5 w-5" aria-hidden />
               </Link>
             </TooltipTrigger>
