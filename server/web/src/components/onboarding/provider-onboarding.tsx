@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { Check, KeyRound, RefreshCw, Server, Sparkles } from 'lucide-react'
+import { Check, KeyRound, LogIn, RefreshCw, Server, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -16,12 +16,16 @@ import {
 } from '@/components/ui/dialog'
 import { PlatformModelPicker } from '@/components/models/platform-model-picker'
 import { ModelRefreshDialog } from '@/components/models/model-refresh-dialog'
+import { CLILoginTerminalDialog } from '@/components/system-deps/CLILoginTerminalDialog'
 import { api } from '@/lib/api'
 import { botApi } from '@/lib/bot-api'
+import { openClaudeLoginTerminal, openCodexLoginTerminal } from '@/lib/shell'
 import { useConfigStore } from '@/stores/config-store'
 import {
   PROVIDER_PRESETS,
+  SUBSCRIPTION_PLATFORMS,
   findProviderPreset,
+  findSubscriptionPlatform,
   hasUsableProvider,
   maskSecret,
 } from '@/lib/provider-presets'
@@ -84,6 +88,9 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
   const [error, setError] = useState('')
   const [savedProviderId, setSavedProviderId] = useState<number | null>(null)
   const [refreshOpen, setRefreshOpen] = useState(false)
+  const [loginTool, setLoginTool] = useState<'claude' | 'codex' | null>(null)
+  const [loginPending, setLoginPending] = useState(false)
+  const [loginLaunched, setLoginLaunched] = useState(false)
 
   const { data: providers = [], isFetched: providersFetched } = useQuery({
     queryKey: ['env-providers'],
@@ -98,31 +105,72 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
   const open = loaded && !usable
 
   const preset = findProviderPreset(platform)
-  const platformLabel = preset ? t(preset.labelKey) : platform
+  const subscription = findSubscriptionPlatform(platform)
+  const isSubscription = !!subscription
+  const { data: systemDeps, refetch: refetchSystemDeps, isFetched: systemDepsFetched, isFetching: systemDepsFetching } = useQuery({
+    queryKey: ['system-deps'],
+    queryFn: () => api.getSystemDeps(),
+    enabled: open && isSubscription,
+    refetchOnWindowFocus: false,
+  })
+  const subscriptionTool = isSubscription
+    ? systemDeps?.tools.find((tool) => tool.name === subscription.id)
+    : undefined
+  const subscriptionFound = !!subscriptionTool?.found
+  const subscriptionLoggedIn = subscriptionFound && subscriptionTool?.logged_in === true
+  const platformLabel = subscription
+    ? t(subscription.labelKey)
+    : preset
+      ? t(preset.labelKey)
+      : platform
+  const platformModels = subscription ? subscription.models : (preset?.models ?? [])
   const selectedAccount = selectedAccountName
     ? accounts.find((a) => a.name === selectedAccountName)
     : undefined
   const hasKey = apiKey.trim() !== '' || (selectedAccount?.api_key.trim() ?? '') !== ''
-  const canSave = hasKey && model.trim() !== ''
+  const canSave = isSubscription ? subscriptionLoggedIn && model.trim() !== '' : hasKey && model.trim() !== ''
 
   const selectPlatform = (id: string) => {
-    const next = findProviderPreset(id)
-    if (!next) return
+    const nextSubscription = findSubscriptionPlatform(id)
+    const nextPreset = findProviderPreset(id)
+    if (!nextSubscription && !nextPreset) return
     setPlatform(id)
-    setModel(next.model)
+    setModel(nextSubscription ? nextSubscription.model : nextPreset!.model)
     setApiKey('')
     setSelectedAccountName('')
     setAccountPickerOpen(false)
+    setLoginLaunched(false)
     setError('')
     if (savedProviderId !== null) setSavedProviderId(null)
   }
 
-  const persist = async (): Promise<number | null> => {
+  const invalidateOnboardingQueries = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['env-providers'] }),
+      queryClient.invalidateQueries({ queryKey: ['env-accounts'] }),
+      queryClient.invalidateQueries({ queryKey: ['sessions'] }),
+      queryClient.invalidateQueries({ queryKey: ['session-env'] }),
+      queryClient.invalidateQueries({ queryKey: ['bots'] }),
+      queryClient.invalidateQueries({ queryKey: ['projects'] }),
+    ])
+  }
+
+  const persist = async (): Promise<boolean> => {
+    if (isSubscription) {
+      const chosenModel = model.trim()
+      if (!chosenModel) {
+        setError(t('env.onboarding.saveFailed'))
+        return false
+      }
+      await api.onboardEnvProvider({ platform, model: chosenModel })
+      await invalidateOnboardingQueries()
+      return true
+    }
     const key = apiKey.trim()
     const accountName = selectedAccountName || undefined
     if (!key && !accountName) {
       setError(t('env.onboarding.saveFailed'))
-      return null
+      return false
     }
     const res = await api.onboardEnvProvider({
       platform,
@@ -130,15 +178,9 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
       model: model.trim() || undefined,
       account_name: accountName,
     })
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['env-providers'] }),
-      queryClient.invalidateQueries({ queryKey: ['env-accounts'] }),
-      queryClient.invalidateQueries({ queryKey: ['sessions'] }),
-      queryClient.invalidateQueries({ queryKey: ['bots'] }),
-      queryClient.invalidateQueries({ queryKey: ['projects'] }),
-    ])
-    setSavedProviderId(res.provider.id)
-    return res.provider.id
+    await invalidateOnboardingQueries()
+    if ('provider' in res) setSavedProviderId(res.provider.id)
+    return true
   }
 
   const handleSave = async () => {
@@ -146,10 +188,8 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
     setSaving(true)
     setError('')
     try {
-      let providerId = savedProviderId
-      if (apiKey.trim() || providerId === null) {
-        providerId = await persist()
-        if (providerId === null) return
+      if (isSubscription || apiKey.trim() || savedProviderId === null) {
+        if (!(await persist())) return
       }
       toast.success(t('env.onboarding.success'))
       dismiss()
@@ -174,19 +214,54 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
   }
 
   const handleRefreshModels = async () => {
-    if (saving || !canSave) return
+    if (isSubscription || saving || !canSave) return
     setSaving(true)
     setError('')
     try {
       if (savedProviderId === null) {
-        const providerId = await persist()
-        if (providerId === null) return
+        if (!(await persist())) return
       }
       setRefreshOpen(true)
     } catch (err) {
       setError(t('env.onboarding.errorGeneric', { detail: err instanceof Error ? err.message : String(err) }))
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleSubscriptionLogin = async () => {
+    if (!subscription || loginPending) return
+    setLoginPending(true)
+    setError('')
+    try {
+      if (systemDeps?.browser_cli_login) {
+        setLoginTool(subscription.cliType)
+      } else if (subscription.cliType === 'claude') {
+        await openClaudeLoginTerminal()
+        setLoginLaunched(true)
+      } else {
+        await openCodexLoginTerminal()
+        setLoginLaunched(true)
+      }
+    } catch (err) {
+      toast.error(
+        t('env.onboarding.loginFailed', { detail: err instanceof Error ? err.message : String(err) }),
+      )
+    } finally {
+      setLoginPending(false)
+    }
+  }
+
+  const handleSubscriptionRecheck = async () => {
+    setLoginLaunched(false)
+    try {
+      const res = await refetchSystemDeps()
+      const tool = res.data?.tools.find((item) => item.name === subscription?.id)
+      if (tool?.found && tool.logged_in) {
+        toast.success(t('env.onboarding.loginDetected'))
+      }
+    } catch {
+      // probe errors surface through the query state
     }
   }
 
@@ -258,8 +333,19 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
                 <label className="block text-sm font-medium text-foreground">
                   {t('env.onboarding.platformLabel')}
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {PROVIDER_PRESETS.map((item) => {
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {[
+                    ...PROVIDER_PRESETS.map((item) => ({
+                      id: item.id,
+                      label: t(item.labelKey),
+                      subscription: false,
+                    })),
+                    ...SUBSCRIPTION_PLATFORMS.map((item) => ({
+                      id: item.id,
+                      label: t(item.labelKey),
+                      subscription: true,
+                    })),
+                  ].map((item) => {
                     const selected = platform === item.id
                     return (
                       <button
@@ -267,20 +353,102 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
                         type="button"
                         aria-pressed={selected}
                         onClick={() => selectPlatform(item.id)}
-                        className={`flex items-center gap-2 rounded-md border px-2.5 py-2 text-left text-sm transition-colors ${
+                        className={`flex flex-col items-start gap-0.5 rounded-md border px-2.5 py-2 text-left text-sm transition-colors ${
                           selected
                             ? 'border-brand bg-brand-soft text-brand'
                             : 'border-border bg-background text-foreground hover:bg-accent'
                         }`}
                       >
-                        <Server className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />
-                        <span className="truncate">{t(item.labelKey)}</span>
+                        <span className="flex items-center gap-2">
+                          <Server className="h-3.5 w-3.5 flex-shrink-0" aria-hidden />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {item.subscription && (
+                          <span className="flex items-center gap-1 pl-5 text-xs text-muted-foreground">
+                            <span>{t('env.onboarding.subscriptionBadge')}</span>
+                            <span aria-hidden>·</span>
+                            <span>{t('env.onboarding.subscriptionNoKey')}</span>
+                          </span>
+                        )}
                       </button>
                     )
                   })}
                 </div>
               </div>
 
+              {isSubscription && (
+                <div className="space-y-1.5">
+                  <div className="text-sm font-medium text-foreground">
+                    {t('env.onboarding.subscriptionAccountLabel', { platform: platformLabel })}
+                  </div>
+                  <div
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 ${
+                      subscriptionLoggedIn
+                        ? 'border-success/30 bg-success/10'
+                        : 'border-warning/30 bg-warning/10'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-start gap-2">
+                      <span
+                        className={`mt-1 h-2 w-2 flex-shrink-0 rounded-full ${subscriptionLoggedIn ? 'bg-success' : 'bg-warning'}`}
+                        aria-hidden
+                      />
+                      <div className="min-w-0">
+                        <div className="text-sm text-foreground">
+                          {!systemDepsFetched || systemDepsFetching
+                            ? t('env.onboarding.subscriptionDetecting')
+                            : !subscriptionFound
+                              ? t('env.onboarding.subscriptionCliMissing', { platform: platformLabel })
+                              : subscriptionLoggedIn
+                                ? t('env.onboarding.subscriptionLoggedIn')
+                                : t('env.onboarding.subscriptionNotLoggedIn')}
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {!systemDepsFetched || systemDepsFetching
+                            ? t('env.onboarding.subscriptionDetectingHint', { platform: platformLabel })
+                            : !subscriptionFound
+                              ? t('env.onboarding.subscriptionCliMissingHint', { platform: platformLabel })
+                              : subscriptionLoggedIn
+                                ? t('env.onboarding.subscriptionLoggedInHint', { platform: platformLabel })
+                                : t('env.onboarding.subscriptionLoginHint', { platform: platformLabel })}
+                        </p>
+                        {loginLaunched && !subscriptionLoggedIn && (
+                          <p className="mt-1 text-xs text-info">
+                            {t('env.onboarding.subscriptionLoginLaunched')}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-shrink-0 items-center gap-1.5">
+                      {subscriptionFound && !subscriptionLoggedIn && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={loginPending}
+                          onClick={() => void handleSubscriptionLogin()}
+                        >
+                          <LogIn className="mr-1 h-3.5 w-3.5" />
+                          {t('env.onboarding.subscriptionLoginAction', { platform: platformLabel })}
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={systemDepsFetching}
+                        onClick={() => void handleSubscriptionRecheck()}
+                      >
+                        {systemDepsFetching
+                          ? t('env.onboarding.subscriptionDetecting')
+                          : t('env.onboarding.subscriptionRecheck')}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {!isSubscription && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <label htmlFor="onboarding-api-key" className="block text-sm font-medium text-foreground">
@@ -355,6 +523,8 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
                 <p className="text-xs text-muted-foreground">{t('env.onboarding.apiKeyHint')}</p>
               </div>
 
+              )}
+
               <div className="space-y-1.5">
                 <label htmlFor="onboarding-model" className="block text-sm font-medium text-foreground">
                   {t('env.onboarding.modelLabel')}
@@ -364,21 +534,24 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
                     <PlatformModelPicker
                       id="onboarding-model"
                       platform={platform}
+                      candidates={platformModels}
                       value={model}
                       onChange={setModel}
                     />
                   </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="flex-shrink-0"
-                    disabled={saving || !canSave}
-                    onClick={() => void handleRefreshModels()}
-                  >
-                    <RefreshCw className="mr-1 h-3.5 w-3.5" />
-                    {t('env.onboarding.refreshModel')}
-                  </Button>
+                  {!isSubscription && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="flex-shrink-0"
+                      disabled={saving || !canSave}
+                      onClick={() => void handleRefreshModels()}
+                    >
+                      <RefreshCw className="mr-1 h-3.5 w-3.5" />
+                      {t('env.onboarding.refreshModel')}
+                    </Button>
+                  )}
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {t('env.onboarding.modelsHint', { platform: platformLabel })}
@@ -389,7 +562,9 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
                 <div className="text-sm font-medium text-foreground">{t('env.onboarding.runtimeLabel')}</div>
                 <div className="inline-flex items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs text-foreground">
                   <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden />
-                  {t('env.onboarding.runtimeDefault')}
+                  {isSubscription
+                    ? t('env.onboarding.runtimeSubscription', { platform: platformLabel })
+                    : t('env.onboarding.runtimeDefault')}
                 </div>
                 <p className="text-xs text-muted-foreground">{t('env.onboarding.runtimeNote')}</p>
               </div>
@@ -419,6 +594,14 @@ function ProviderOnboardingContent({ dismiss }: { dismiss: () => void }) {
         providerId={savedProviderId}
         providerName={preset?.accountName ?? platform}
         onImported={() => queryClient.invalidateQueries({ queryKey: ['models', 'library'] })}
+      />
+
+      <CLILoginTerminalDialog
+        tool={loginTool}
+        onClose={() => setLoginTool(null)}
+        onFinished={() => {
+          void refetchSystemDeps()
+        }}
       />
     </>
   )

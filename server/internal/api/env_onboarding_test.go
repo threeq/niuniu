@@ -148,6 +148,28 @@ func TestEnvProviderOnboarding_HTTP(t *testing.T) {
 		t.Errorf("missing api key status = %d, want 400", w.Code)
 	}
 
+	// Subscription CLI onboarding (claude/codex): no API key/provider needed.
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/env-providers/onboarding",
+		bytes.NewBufferString(`{"platform":"claude"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("subscription onboarding status = %d body=%s", w.Code, w.Body.String())
+	}
+	var subOut struct {
+		Kind      string `json:"kind"`
+		CliType   string `json:"cli_type"`
+		Model     string `json:"model"`
+		BoundBots int    `json:"bound_bots"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &subOut); err != nil {
+		t.Fatalf("decode subscription: %v", err)
+	}
+	if subOut.Kind != "subscription" || subOut.CliType != "claude" || subOut.Model != "opus" {
+		t.Errorf("subscription onboarding response = %+v", subOut)
+	}
+
 	// Unknown platform is rejected as a bad request.
 	w = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/env-providers/onboarding",

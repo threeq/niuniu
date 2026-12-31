@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { api } from '@/lib/api'
 import {
   findProviderPreset,
+  findSubscriptionPlatform,
   getPresetModelCandidates,
   parseAccountRef,
   providerHasKey,
@@ -47,10 +48,26 @@ export function SessionProviderSelector({ workspace }: { workspace: Session }) {
     queryKey: ['env-accounts'],
     queryFn: () => api.listEnvAccounts(),
   })
+  // Sessions bound to a local CLI subscription (no API provider) read/write
+  // their model through the workspace's explicit NIUNIU_MODEL env.
+  const subscriptionPlatform =
+    !workspace.env_provider_id && !workspace.env_provider_group
+      ? findSubscriptionPlatform(workspace.cli_type)
+      : undefined
+  const isSubscriptionSession = !!subscriptionPlatform
+  const { data: sessionEnvData } = useQuery({
+    queryKey: ['session-env', workspace.id],
+    queryFn: () =>
+      api.get<{ env: Record<string, string>; explicit_env?: Record<string, string> }>(
+        `/sessions/${workspace.id}/env`,
+      ),
+    enabled: isSubscriptionSession,
+  })
 
   const invalidateProviderState = () => {
     queryClient.invalidateQueries({ queryKey: ['env-providers'] })
     queryClient.invalidateQueries({ queryKey: ['session', workspace.id] })
+    queryClient.invalidateQueries({ queryKey: ['session-env', workspace.id] })
     queryClient.invalidateQueries({ queryKey: ['sessions'] })
   }
 
@@ -68,11 +85,24 @@ export function SessionProviderSelector({ workspace }: { workspace: Session }) {
     },
   })
 
+  const enabledProviders = providers.filter((p) => p.enabled !== false)
+
+  const current =
+    (workspace.env_provider_id != null
+      ? enabledProviders.find((p) => p.id === workspace.env_provider_id)
+      : undefined) ??
+    enabledProviders.find((p) => p.name === workspace.active_env_provider_name)
+
   const changeModel = useMutation({
-    mutationFn: ({ providerId, model }: { providerId: number; model: string }) => {
-      const provider = providers.find((p) => p.id === providerId)
-      if (!provider) throw new Error('provider not found')
-      return api.updateEnvProvider(providerId, providerUpdatePayload(provider, { model }))
+    mutationFn: ({ model }: { model: string }) => {
+      if (current) {
+        return api.updateEnvProvider(current.id, providerUpdatePayload(current, { model }))
+      }
+      if (isSubscriptionSession) {
+        const env = { ...(sessionEnvData?.explicit_env ?? {}), NIUNIU_MODEL: model }
+        return api.put(`/sessions/${workspace.id}/env`, { env })
+      }
+      throw new Error('no model target')
     },
     onSuccess: (_data, { model }) => {
       invalidateProviderState()
@@ -83,9 +113,7 @@ export function SessionProviderSelector({ workspace }: { workspace: Session }) {
     },
   })
 
-  const enabledProviders = providers.filter((p) => p.enabled !== false)
-
-  if (enabledProviders.length === 0) {
+  if (enabledProviders.length === 0 && !isSubscriptionSession) {
     if (!workspace.active_env_provider_name) return null
     return (
       <span
@@ -98,35 +126,42 @@ export function SessionProviderSelector({ workspace }: { workspace: Session }) {
     )
   }
 
-  const current =
-    (workspace.env_provider_id != null
-      ? enabledProviders.find((p) => p.id === workspace.env_provider_id)
-      : undefined) ??
-    enabledProviders.find((p) => p.name === workspace.active_env_provider_name)
-
-  const currentModel = current?.model?.trim() ?? ''
-  const presetCandidates = current ? getPresetModelCandidates(current.platform) : []
+  const subscriptionModel = (sessionEnvData?.env?.NIUNIU_MODEL ?? '').trim()
+  const currentModel = (current?.model?.trim() ?? '') || (isSubscriptionSession ? subscriptionModel : '')
+  const modelPlatformId = current?.platform ?? subscriptionPlatform?.id ?? ''
+  const presetCandidates = current
+    ? getPresetModelCandidates(current.platform)
+    : subscriptionPlatform
+      ? subscriptionPlatform.models
+      : []
   const modelOptions = Array.from(
     new Set([
       ...presetCandidates,
       ...(currentModel && !presetCandidates.includes(currentModel) ? [currentModel] : []),
     ]),
   )
+  const canChangeModel = !!current || isSubscriptionSession
 
   const platformLabel = (platform: string) => {
     const preset = findProviderPreset(platform)
-    return preset ? tSettings(preset.labelKey) : platform
+    if (preset) return tSettings(preset.labelKey)
+    const subscription = findSubscriptionPlatform(platform)
+    if (subscription) return tSettings(subscription.labelKey)
+    return platform
   }
 
   const triggerLabel =
-    currentModel || current?.name || workspace.active_env_provider_name || t('panels.chatInput.providerSelectorLabel')
+    currentModel ||
+    current?.name ||
+    workspace.active_env_provider_name ||
+    (subscriptionPlatform ? tSettings(subscriptionPlatform.labelKey) : t('panels.chatInput.providerSelectorLabel'))
 
   const applyManualModel = () => {
     const model = manualModel.trim()
-    if (!model || !current) return
+    if (!model || !canChangeModel) return
     setManualModel('')
     if (model !== currentModel) {
-      changeModel.mutate({ providerId: current.id, model })
+      changeModel.mutate({ model })
     }
   }
 
@@ -145,7 +180,9 @@ export function SessionProviderSelector({ workspace }: { workspace: Session }) {
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80">
-        <DropdownMenuLabel>{t('panels.chatInput.providerSelectorProviderSection')}</DropdownMenuLabel>
+        {enabledProviders.length > 0 && (
+          <DropdownMenuLabel>{t('panels.chatInput.providerSelectorProviderSection')}</DropdownMenuLabel>
+        )}
         {enabledProviders.map((provider) => {
           const accountName = parseAccountRef(provider.api_key)
           const hasKey = providerHasKey(provider, accounts)
@@ -181,7 +218,7 @@ export function SessionProviderSelector({ workspace }: { workspace: Session }) {
           )
         })}
 
-        {current && modelOptions.length > 0 && (
+        {canChangeModel && modelOptions.length > 0 && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuLabel>{t('panels.chatInput.providerSelectorModelSection')}</DropdownMenuLabel>
@@ -191,7 +228,7 @@ export function SessionProviderSelector({ workspace }: { workspace: Session }) {
                 disabled={changeModel.isPending}
                 onSelect={() => {
                   if (model !== currentModel) {
-                    changeModel.mutate({ providerId: current.id, model })
+                    changeModel.mutate({ model })
                   }
                 }}
                 className="flex items-center justify-between gap-2"
@@ -202,15 +239,15 @@ export function SessionProviderSelector({ workspace }: { workspace: Session }) {
                 </span>
                 <span className="flex-shrink-0 text-xs text-muted-foreground">
                   {index === 0
-                    ? `${platformLabel(current.platform)} · ${tSettings('env.provider.modelRecommended')}`
-                    : platformLabel(current.platform)}
+                    ? `${platformLabel(modelPlatformId)} · ${tSettings('env.provider.modelRecommended')}`
+                    : platformLabel(modelPlatformId)}
                 </span>
               </DropdownMenuItem>
             ))}
           </>
         )}
 
-        {current && (
+        {canChangeModel && (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuLabel>{t('panels.chatInput.providerSelectorManualLabel')}</DropdownMenuLabel>

@@ -1089,19 +1089,31 @@ export interface CreateEnvProviderData {
 
 export interface EnvProviderOnboardingData {
   platform: string
-  api_key: string
+  api_key?: string
   model?: string
   name?: string
   account_name?: string
 }
 
 export interface EnvProviderOnboardingResult {
+  kind?: 'provider'
   provider: EnvProvider
   account: EnvAccount
   bound_bots: number
   bound_projects: number
   bound_sessions: number
 }
+
+export interface EnvSubscriptionOnboardingResult {
+  kind: 'subscription'
+  cli_type: string
+  model: string
+  bound_bots: number
+  bound_projects: number
+  bound_sessions: number
+}
+
+export type EnvOnboardingResult = EnvProviderOnboardingResult | EnvSubscriptionOnboardingResult
 
 // ---------------------------------------------------------------------------
 // Capability configuration (能力配置) — third-party generation-service accounts

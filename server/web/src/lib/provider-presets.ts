@@ -239,3 +239,49 @@ export function providerUpdatePayload(
     ...overrides,
   }
 }
+
+// ---------------------------------------------------------------------------
+// Subscription CLI platforms (Claude Code / Codex): local CLI login instead of
+// a provider API key. Mirrors server/internal/service/env_subscription_presets.go.
+// ---------------------------------------------------------------------------
+
+export interface SubscriptionPlatformDefinition {
+  /** Platform id — also the session cli_type ("claude" | "codex"). */
+  id: 'claude' | 'codex'
+  cliType: 'claude' | 'codex'
+  labelKey: string
+  model: string
+  models: string[]
+}
+
+export const SUBSCRIPTION_PLATFORMS: SubscriptionPlatformDefinition[] = [
+  {
+    id: 'claude',
+    cliType: 'claude',
+    labelKey: 'env.providerPresets.claude',
+    model: 'opus',
+    models: ['opus', 'sonnet', 'haiku'],
+  },
+  {
+    id: 'codex',
+    cliType: 'codex',
+    labelKey: 'env.providerPresets.codex',
+    model: 'gpt-5-codex',
+    models: ['gpt-5-codex', 'gpt-5.2-codex', 'o4-mini'],
+  },
+]
+
+export function findSubscriptionPlatform(
+  id: string | undefined | null,
+): SubscriptionPlatformDefinition | undefined {
+  if (!id) return undefined
+  return SUBSCRIPTION_PLATFORMS.find((p) => p.id === id)
+}
+
+export function isSubscriptionPlatform(id: string | undefined | null): boolean {
+  return !!findSubscriptionPlatform(id)
+}
+
+export function subscriptionPlatformsForCli(cliType: string | undefined | null): string[] {
+  return findSubscriptionPlatform(cliType)?.models ?? []
+}

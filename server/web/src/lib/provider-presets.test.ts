@@ -3,8 +3,11 @@ import {
   CUSTOM_TEMPLATE,
   PROVIDER_PRESETS,
   accountRef,
+  SUBSCRIPTION_PLATFORMS,
   findProviderPreset,
+  findSubscriptionPlatform,
   getPresetModelCandidates,
+  isSubscriptionPlatform,
   hasUsableProvider,
   maskSecret,
   parseAccountRef,
@@ -123,5 +126,26 @@ describe('provider-presets', () => {
     expect(payload.context_window).toBe(1000000)
     expect(payload.group_position).toBe(2)
     expect(payload.enabled).toBe(true)
+  })
+})
+
+describe('subscription platform presets', () => {
+  it('lists Claude Code and Codex with flagship candidates and defaults', () => {
+    expect(SUBSCRIPTION_PLATFORMS.map((p) => p.id)).toEqual(['claude', 'codex'])
+    expect(isSubscriptionPlatform('claude')).toBe(true)
+    expect(isSubscriptionPlatform('codex')).toBe(true)
+    expect(isSubscriptionPlatform('deepseek')).toBe(false)
+
+    const claude = findSubscriptionPlatform('claude')!
+    expect(claude.cliType).toBe('claude')
+    expect(claude.model).toBe('opus')
+    expect(claude.models[0]).toBe('opus')
+    expect(claude.models).toEqual(expect.arrayContaining(['opus', 'sonnet', 'haiku']))
+
+    const codex = findSubscriptionPlatform('codex')!
+    expect(codex.cliType).toBe('codex')
+    expect(codex.model).toBe('gpt-5-codex')
+    expect(codex.models[0]).toBe('gpt-5-codex')
+    expect(codex.models).toEqual(expect.arrayContaining(['gpt-5-codex', 'o4-mini']))
   })
 })
