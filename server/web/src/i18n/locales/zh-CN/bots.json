@@ -245,8 +245,6 @@
     "messages": "消息",
     "dependencies": "任务依赖",
     "memory": "记忆",
-    "schedules": "定时任务",
-    "schedulesDesc": "统一查看 Bot 自动化、工作区日程、托管任务、Agent 原生定时任务与项目/系统计划。",
     "automation": "自动化",
     "connections": "连接",
     "runs": "运行记录",
@@ -254,7 +252,6 @@
     "placeholderTitle": "功能占位",
     "placeholder": "该能力将在后续阶段开放。",
     "memoryPlaceholder": "记忆管理将在 Phase 2 开放。",
-    "automationPlaceholder": "自动化将在 Phase 3 开放。",
     "connectionsPlaceholder": "连接与 IM 绑定将在 Phase 4 开放。",
     "versionsPlaceholder": "版本与自修改日志将在 Phase 2 开放。",
     "stats": "统计",
@@ -1504,5 +1501,13 @@
       "pending": "待处理"
     },
     "openSession": "打开会话 #{{id}}"
+  },
+  "automationCenter": {
+    "title": "自动化",
+    "description": "统一管理自动化规则与定时任务。",
+    "tabs": {
+      "rules": "自动化规则",
+      "schedules": "定时任务"
+    }
   }
 }

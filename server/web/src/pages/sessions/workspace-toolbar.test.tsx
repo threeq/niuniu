@@ -87,6 +87,12 @@ vi.mock('@/components/bots/bot-form-dialog', () => ({
     open ? <div data-testid="bot-form-dialog" /> : null,
 }));
 
+vi.mock('@/components/bots/bot-automation-center', () => ({
+  BotAutomationCenter: ({ botId, initialTab }: { botId: number | string; initialTab?: string }) => (
+    <div data-testid="bot-automation-center-stub">{`${String(botId)}:${initialTab ?? 'rules'}`}</div>
+  ),
+}));
+
 const WORKSPACE = {
   id: '42',
   session_id: 42,
@@ -168,14 +174,28 @@ describe('WorkspaceToolbar layout', () => {
     expect(screen.getByText('其他')).toBeInTheDocument();
   });
 
-  it('toggles the unified schedules panel from the more menu', async () => {
+  it('toggles the unified schedules panel from the more menu for non-bot sessions', async () => {
     const user = userEvent.setup();
     renderToolbar();
 
     await user.click(screen.getByRole('button', { name: '更多' }));
+    expect(screen.queryByRole('menuitem', { name: '自动化' })).not.toBeInTheDocument();
     await user.click(await screen.findByRole('menuitem', { name: '定时任务' }));
 
     expect(useWorkspacePanelStore.getState().openPanels).toContain('schedules');
+  });
+
+  it('replaces the separate schedule entry with one automation entry for Bot sessions', async () => {
+    const user = userEvent.setup();
+    renderToolbar({ bot, isMain: true });
+
+    await user.click(screen.getByRole('button', { name: '更多' }));
+    const automationEntry = await screen.findByRole('menuitem', { name: '自动化' });
+    expect(screen.queryByRole('menuitem', { name: '定时任务' })).not.toBeInTheDocument();
+    await user.click(automationEntry);
+
+    expect(await screen.findByTestId('bot-automation-center-stub')).toHaveTextContent('1:schedules');
+    expect(useWorkspacePanelStore.getState().openPanels).not.toContain('schedules');
   });
 
   it('offers share in the more menu outside personal mode', async () => {

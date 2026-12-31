@@ -46,6 +46,8 @@ interface ScheduleOverviewPanelProps {
   workspaceId?: number | string;
   /** Optional "locate source" handler (e.g. open the workspace file/session). */
   onLocateItem?: (item: ScheduleOverviewItem) => void;
+  /** Optional handler to jump to the matching automation rule when a Bot automation item is located. */
+  onOpenAutomation?: (item: ScheduleOverviewItem) => void;
 }
 
 const SOURCE_ICON: Record<ScheduleSource, ComponentType<{ className?: string }>> = {
@@ -461,11 +463,13 @@ function ScheduleItemCard({
   botId,
   automation,
   onLocateItem,
+  onOpenAutomation,
 }: {
   item: ScheduleOverviewItem;
   botId?: number | string;
   automation: BotAutomation | null;
   onLocateItem?: (item: ScheduleOverviewItem) => void;
+  onOpenAutomation?: (item: ScheduleOverviewItem) => void;
 }) {
   const { t } = useTranslation('schedules');
   const [editOpen, setEditOpen] = useState(false);
@@ -491,9 +495,19 @@ function ScheduleItemCard({
     botId != null;
   const reason = item.capabilities.read_only_reason;
   const canLocate =
-    !!onLocateItem &&
-    ((item.source === 'agent_native' && !!item.storage_path) ||
-      (item.source === 'project_system' && item.project_id != null));
+    item.source === 'bot_automation'
+      ? !!onOpenAutomation
+      : !!onLocateItem &&
+        ((item.source === 'agent_native' && !!item.storage_path) ||
+          (item.source === 'project_system' && item.project_id != null));
+
+  const handleLocate = () => {
+    if (item.source === 'bot_automation') {
+      onOpenAutomation?.(item);
+      return;
+    }
+    onLocateItem?.(item);
+  };
 
   return (
     <article
@@ -546,7 +560,7 @@ function ScheduleItemCard({
               className="h-7 w-7 text-muted-foreground"
               aria-label={t('overview.actions.locate')}
               title={t('overview.actions.locate')}
-              onClick={() => onLocateItem?.(item)}
+              onClick={handleLocate}
             >
               <LocateFixed className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
@@ -665,6 +679,7 @@ export function ScheduleOverviewPanel({
   botId,
   workspaceId,
   onLocateItem,
+  onOpenAutomation,
 }: ScheduleOverviewPanelProps) {
   const { t } = useTranslation('schedules');
   const id = scope === 'bot' ? botId : workspaceId;
@@ -791,6 +806,7 @@ export function ScheduleOverviewPanel({
                         : null
                     }
                     onLocateItem={onLocateItem}
+                    onOpenAutomation={onOpenAutomation}
                   />
                 ))}
               </div>

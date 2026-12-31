@@ -161,13 +161,15 @@ describe('BotRightRail', () => {
     railData.taskPlan = undefined;
   });
 
-  it('offers overview and placeholder navigation entries', async () => {
+  it('offers overview and navigation entries with a single automation entry', async () => {
     const BotRightRail = await importRail();
     renderRail(<BotRightRail bot={bot} isMain />);
 
-    for (const label of ['Bot 概览', '任务', '记忆', '定时任务', '自动化', '连接', '运行记录', '版本']) {
+    for (const label of ['Bot 概览', '任务', '记忆', '自动化', '连接', '运行记录', '版本']) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
     }
+    expect(screen.queryByRole('button', { name: '定时任务' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: '自动化' })).toHaveLength(1);
   });
 
   it('opens the overview with identity, template, model, projects and SOUL', async () => {
@@ -191,11 +193,18 @@ describe('BotRightRail', () => {
     await waitFor(() => expect(screen.getByText('暂无生效的 Bot 记忆。')).toBeInTheDocument());
   });
 
-  it('opens the unified schedules panel', async () => {
+  it('opens the unified automation panel with rules and schedules tabs', async () => {
     const BotRightRail = await importRail();
     renderRail(<BotRightRail bot={bot} isMain />);
 
-    fireEvent.click(screen.getByRole('button', { name: '定时任务' }));
+    fireEvent.click(screen.getByRole('button', { name: '自动化' }));
+    await waitFor(() => expect(screen.getByTestId('bot-automation-center')).toBeInTheDocument());
+    expect(screen.getByRole('tab', { name: '自动化规则' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('bot-automations-panel')).toBeInTheDocument();
+
+    const schedulesTab = screen.getByRole('tab', { name: '定时任务' });
+    fireEvent.mouseDown(schedulesTab);
+    fireEvent.click(schedulesTab);
     await waitFor(() => expect(screen.getByTestId('schedule-overview-stub')).toBeInTheDocument());
   });
 
@@ -230,7 +239,7 @@ describe('BotRightRail', () => {
     expect(screen.getByText('自修改日志')).toBeInTheDocument();
   });
 
-  it('opens the automation panel from the right rail', async () => {
+  it('opens the automation rules from the unified automation panel', async () => {
     railData.automations = [
       {
         id: 5,
@@ -286,9 +295,11 @@ describe('BotRightRail', () => {
     expect(screen.getByText('概览')).toBeInTheDocument();
     expect(screen.getByText('自动化与集成')).toBeInTheDocument();
     expect(screen.getByText('运行与审计')).toBeInTheDocument();
-    for (const label of ['Bot 概览', '讨论组', '记忆', '定时任务', '自动化', '连接', '运行记录', '版本', '统计', '评估', '安全审计']) {
+    for (const label of ['Bot 概览', '讨论组', '记忆', '自动化', '连接', '运行记录', '版本', '统计', '评估', '安全审计']) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
     }
+    expect(screen.queryByRole('button', { name: '定时任务' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: '自动化' })).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: '记忆' }));
     await waitFor(() => expect(screen.getByText('暂无生效的 Bot 记忆。')).toBeInTheDocument());
