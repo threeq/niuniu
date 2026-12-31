@@ -142,6 +142,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	if err := migration.MigrateDropProjectBlueprints(context.Background(), db); err != nil {
+		slog.Error("drop project blueprints migration failed", "error", err)
+		os.Exit(1)
+	}
+
 	if err := migration.MigrateCleanupTeamCLAUDEMD(context.Background(), db, cfg.DataDir); err != nil {
 		slog.Error("cleanup team CLAUDE.md migration failed", "error", err)
 		os.Exit(1)

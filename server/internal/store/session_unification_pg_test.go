@@ -38,8 +38,6 @@ VALUES ('m1', 1, 'user', 'hi', 'turn1', 'text');
 INSERT INTO comments (id, workspace_id, file_path, line_number, content) VALUES (1, 1, 'a.go', 3, 'comment');
 INSERT INTO memories (id, owner_type, owner_id, project_id, workspace_id, mem_type, title, content)
 VALUES (1, 'user', 1, 1, 1, 'note', 'kept', 'body');
-INSERT INTO project_blueprints (id, owner_type, owner_id, name, content)
-VALUES (1, 'user', 1, 'bp', '{"columns":[{"name":"Todo"}],"scenes":["s1"]}');
 `
 
 func TestSessionUnificationPostgresUpgrade(t *testing.T) {
@@ -133,13 +131,6 @@ func testSessionUnificationPostgresUpgrade(t *testing.T, withoutSchedulerColumns
 	}
 	if err := db.QueryRow(`SELECT COUNT(*) FROM bot_projects WHERE bot_id = 7 AND project_id = 1`).Scan(&n); err != nil || n != 1 {
 		t.Errorf("bot_projects backfill: n=%d err=%v", n, err)
-	}
-	var bp string
-	if err := db.QueryRow(`SELECT content FROM project_blueprints WHERE id = 1`).Scan(&bp); err != nil {
-		t.Fatalf("blueprint content: %v", err)
-	}
-	if len(bp) == 0 {
-		t.Errorf("empty blueprint content")
 	}
 	var autoStart int
 	wantAutoStart := 1

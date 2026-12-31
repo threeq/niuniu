@@ -180,13 +180,6 @@ Dual-driver (SQLite default / PostgreSQL) behind a query-rewriting wrapper.
 
 ## Terminology (UI vs data layer) — never "fix" these to match
 
-The UI label was renamed; data/code layers were intentionally NOT renamed
-(migration cost; API consumed by mobile + desktop).
-
-| UI string | DB / Go / REST / TS |
-|-----------|---------------------|
-| 项目模板 / Project template | `project_blueprints`, `ProjectBlueprint`, `/api/project-blueprints` |
-
 The Session unification is intentionally **not** backwards-compatible: old
 `workspace` / `task` API names and IDs are gone. A few retained identifiers are
 historical and must stay: `sessions.workspace_owned`, `OwnerRef.WorkspacePath`, and

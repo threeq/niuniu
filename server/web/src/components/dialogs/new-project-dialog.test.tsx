@@ -28,6 +28,11 @@ const existingRepos = [
 
 const createdRepo = { id: 20, name: 'beta', path: '/repos/beta', default_branch: 'main' } as any;
 
+const mockScenes = [
+  { id: 101, display_name: '数据分析', slug: 'data-analysis', description: '分析场景', source: 'builtin' },
+  { id: 102, display_name: '写作舱', slug: 'writing-studio', description: '', source: 'builtin' },
+] as any;
+
 function mockApiFetch(options: {
   projectPost?: (body: any) => Promise<any>;
   bindPost?: (endpoint: string, body: any) => Promise<any>;
@@ -59,6 +64,7 @@ describe('NewProjectDialog repositories', () => {
       user: { id: 1, username: 'u', display_name: 'U', role: 'user' },
     });
     vi.spyOn(apiModule.api, 'get').mockResolvedValue([] as any);
+    vi.spyOn(apiModule.sceneApi, 'list').mockResolvedValue(mockScenes);
     vi.spyOn(apiModule.api, 'listRepositories').mockResolvedValue(existingRepos);
     vi.spyOn(apiModule.api, 'createRepository').mockResolvedValue(createdRepo);
     mockApiFetch();
@@ -85,6 +91,7 @@ describe('NewProjectDialog repositories', () => {
     // Board/template selection is gone — only base project info is exposed.
     expect(screen.queryByLabelText(/项目模板/)).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: /模板/ })).not.toBeInTheDocument();
+    expect(screen.getByText('默认场景')).toBeInTheDocument();
 
     await fillName(user, '新项目');
     await user.click(await screen.findByRole('checkbox', { name: 'alpha' }));
@@ -105,6 +112,7 @@ describe('NewProjectDialog repositories', () => {
       owner: { type: 'user', id: 1 },
     });
     expect(projectBody.blueprint_id).toBeUndefined();
+    expect(projectBody.scene_ids).toBeUndefined();
 
     const bindBodies = fetchMock.mock.calls
       .filter(([endpoint]) => endpoint === '/projects/11/repositories')
@@ -205,5 +213,41 @@ describe('NewProjectDialog repositories', () => {
     await user.selectOptions(ownerSelect, 'user:1');
     const alphaCheckbox = await screen.findByRole('checkbox', { name: 'alpha' });
     await waitFor(() => expect(alphaCheckbox).not.toBeChecked());
+  });
+
+  it('sends the selected default scenes when creating a project', async () => {
+    const onCreated = vi.fn();
+    render(withQuery(<NewProjectDialog open={true} onOpenChange={() => {}} onCreated={onCreated} />));
+    const user = userEvent.setup();
+
+    await fillName(user, '场景项目');
+    await user.click(await screen.findByRole('checkbox', { name: '数据分析' }));
+    await user.click(screen.getByRole('checkbox', { name: '写作舱' }));
+    await user.click(screen.getByRole('button', { name: '创建' }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    const fetchMock = vi.mocked(apiModule.apiFetch);
+    const projectCall = fetchMock.mock.calls.find(([endpoint]) => endpoint === '/projects');
+    const projectBody = JSON.parse(String(projectCall![1]?.body));
+    expect(projectBody.scene_ids).toEqual([101, 102]);
+    expect(projectBody.blueprint_id).toBeUndefined();
+  });
+
+  it('still creates the project when scene loading fails', async () => {
+    vi.mocked(apiModule.sceneApi.list).mockRejectedValue(new Error('scene list failed'));
+    const onCreated = vi.fn();
+    render(withQuery(<NewProjectDialog open={true} onOpenChange={() => {}} onCreated={onCreated} />));
+    const user = userEvent.setup();
+
+    expect(await screen.findByRole('status')).toHaveTextContent('加载场景失败');
+    await fillName(user, '降级项目');
+    await user.click(screen.getByRole('button', { name: '创建' }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    const fetchMock = vi.mocked(apiModule.apiFetch);
+    const projectCall = fetchMock.mock.calls.find(([endpoint]) => endpoint === '/projects');
+    const projectBody = JSON.parse(String(projectCall![1]?.body));
+    expect(projectBody.name).toBe('降级项目');
+    expect(projectBody.scene_ids).toBeUndefined();
   });
 });

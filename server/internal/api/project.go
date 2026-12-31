@@ -17,14 +17,14 @@ import (
 )
 
 type ProjectHandler struct {
-	svc          *service.ProjectService
-	blueprintSvc *service.ProjectBlueprintService
-	Authz        *service.Authz
-	DB           *sql.DB // used for batch owner-name lookup on list endpoints
+	svc      *service.ProjectService
+	sceneSvc *service.ProjectSceneService
+	Authz    *service.Authz
+	DB       *sql.DB // used for batch owner-name lookup on list endpoints
 }
 
-func NewProjectHandler(svc *service.ProjectService, blueprintSvc *service.ProjectBlueprintService, authz *service.Authz) *ProjectHandler {
-	return &ProjectHandler{svc: svc, blueprintSvc: blueprintSvc, Authz: authz}
+func NewProjectHandler(svc *service.ProjectService, sceneSvc *service.ProjectSceneService, authz *service.Authz) *ProjectHandler {
+	return &ProjectHandler{svc: svc, sceneSvc: sceneSvc, Authz: authz}
 }
 
 type CreateProjectRequest struct {
@@ -235,11 +235,12 @@ func (h *ProjectHandler) Get(c *gin.Context) {
 func (h *ProjectHandler) Create(c *gin.Context) {
 	userID := c.GetInt64("auth_user_id")
 	var req struct {
-		Name           string  `json:"name" binding:"required"`
-		Description    string  `json:"description"`
-		Color          *string `json:"color"`            // optional; nil/"" → no color
-		DefaultCliType string  `json:"default_cli_type"` // optional; "" → 'claude'
-		BlueprintID    *int64  `json:"blueprint_id,omitempty"`
+		Name           string   `json:"name" binding:"required"`
+		Description    string   `json:"description"`
+		Color          *string  `json:"color"`            // optional; nil/"" → no color
+		DefaultCliType string   `json:"default_cli_type"` // optional; "" → 'claude'
+		SceneIDs       []int64  `json:"scene_ids,omitempty"`
+		SceneSlugs     []string `json:"scene_slugs,omitempty"`
 		Owner          *struct {
 			Type string `json:"type"`
 			ID   int64  `json:"id"`
@@ -275,78 +276,47 @@ func (h *ProjectHandler) Create(c *gin.Context) {
 		}
 	}
 
-	// Create project. With a blueprint_id, seed the project's columns from the
-	// blueprint and attach its scenes; otherwise use the default five columns.
-	// Color isn't part of the kanban path; if the caller passed one, set it via
-	// the dedicated UpdateColor call right after so the create-with-color UX
-	// works end-to-end without bloating the kanban signature.
-	// Resolve the blueprint to apply: an explicit blueprint_id wins; otherwise
-	// fall back to the owner's default template (builtin default after first-boot
-	// seeding). Only if no blueprint exists at all do we use the hardcoded
-	// default columns — so project creation is template-driven end to end.
-	var blueprintID int64
-	if req.BlueprintID != nil && *req.BlueprintID > 0 {
-		blueprintID = *req.BlueprintID
-	} else if h.blueprintSvc != nil {
-		if def, derr := h.blueprintSvc.ResolveDefaultID(c.Request.Context(), owner); derr == nil {
-			blueprintID = def
-		} else {
-			slog.Warn("CreateProject: ResolveDefaultID failed", "error", derr)
-		}
-	}
-
-	var project store.Project
-	var err error
-	if blueprintID > 0 && h.blueprintSvc != nil {
-		bp, bpErr := h.blueprintSvc.Get(c.Request.Context(), blueprintID)
-		if bpErr != nil {
-			if errors.Is(bpErr, service.ErrNotFound) {
-				BadRequest(c, "blueprint not found")
-				return
-			}
-			InternalError(c, bpErr)
+	// Resolve the selected default scenes before creating anything. scene_slugs
+	// is the slug-based form; scene_ids is what the SPA sends.
+	sceneIDs := append([]int64(nil), req.SceneIDs...)
+	if len(req.SceneSlugs) > 0 && h.sceneSvc != nil {
+		resolved, err := h.sceneSvc.ResolveIDsBySlug(c.Request.Context(), owner, req.SceneSlugs)
+		if err != nil {
+			InternalError(c, err)
 			return
 		}
-		// Builtin blueprints carry the global (owner_type='user', owner_id=0)
-		// sentinel and are usable by everyone — the blueprint list query returns
-		// them to all callers, so the new-project picker offers them to every
-		// user. CanAccessOwner has no sentinel exemption (unlike CanAccessEnvPreset
-		// / CanAccessQuickAction / CanAccessHarnessSpec), so gating a builtin here
-		// rejected (0 != userID) → ErrForbidden → 403 whenever auth is enabled.
-		// Mirror ProjectBlueprintService.SetDefault: builtins are always usable;
-		// only user-owned blueprints need the per-owner access check.
-		if userID > 0 && h.Authz != nil && bp.Source != "builtin" {
-			if err := h.Authz.CanAccessOwner(c.Request.Context(), userID, bp.Owner); err != nil {
+		sceneIDs = append(sceneIDs, resolved...)
+	}
+	for _, sceneID := range sceneIDs {
+		if sceneID <= 0 {
+			BadRequest(c, "invalid scene id")
+			return
+		}
+		if userID > 0 && h.Authz != nil {
+			if _, err := h.Authz.CanAccessScene(c.Request.Context(), userID, sceneID); err != nil {
 				writeAuthzError(c, err)
 				return
 			}
 		}
-		project, err = h.svc.Create(c.Request.Context(), service.CreateProjectParams{
-			Name:           req.Name,
-			Description:    req.Description,
-			OwnerType:      owner.Type,
-			OwnerID:        owner.ID,
-			DefaultCliType: req.DefaultCliType,
-		})
-		if err == nil {
-			if scErr := h.blueprintSvc.AttachScenesToProject(c.Request.Context(), project.ID, owner, bp.Scenes); scErr != nil {
-				slog.Warn("CreateProject: AttachScenesToProject failed", "id", project.ID, "blueprint", bp.ID, "error", scErr)
-			}
-		}
-	} else {
-		project, err = h.svc.Create(c.Request.Context(), service.CreateProjectParams{
-			Name:           req.Name,
-			Description:    req.Description,
-			OwnerType:      owner.Type,
-			OwnerID:        owner.ID,
-			DefaultCliType: req.DefaultCliType,
-		})
 	}
+
+	project, err := h.svc.Create(c.Request.Context(), service.CreateProjectParams{
+		Name:           req.Name,
+		Description:    req.Description,
+		OwnerType:      owner.Type,
+		OwnerID:        owner.ID,
+		DefaultCliType: req.DefaultCliType,
+		SceneIDs:       sceneIDs,
+	})
 	if err != nil {
 		if errors.Is(err, service.ErrProjectNameExists) {
 			// Stable code so the client can render a clear, localized message
 			// that names the conflicting project (the message already embeds it).
 			RespondError(c, http.StatusBadRequest, "PROJECT_NAME_TAKEN", err.Error())
+			return
+		}
+		if errors.Is(err, service.ErrSceneNotFound) {
+			BadRequest(c, "scene not found")
 			return
 		}
 		InternalError(c, err)

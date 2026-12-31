@@ -149,25 +149,21 @@ VALUES (1, 'user', 1, 1, 1, 'claude', 'm', 1, CURRENT_TIMESTAMP, 5);
 INSERT INTO function_call_audit (id, owner_type, owner_id, user_id, function_id, provider_id, workspace_id, status)
 VALUES (1, 'user', 1, 1, 1, 1, 1, 'ok');
 
-INSERT INTO project_blueprints (id, owner_type, owner_id, name, content)
-VALUES (1, 'user', 1, 'bp', '{"columns":[{"name":"Todo"}],"scenes":["s1"]}');
-
 `
 
 type migrationTestReport struct {
-	StartedAt                         string                       `json:"started_at"`
-	FinishedAt                        string                       `json:"finished_at"`
-	Driver                            string                       `json:"driver"`
-	Tables                            map[string]sessionTableCount `json:"tables"`
-	Dropped                           map[string]droppedCategory   `json:"dropped"`
-	MultiWorkspaceIssues              int                          `json:"multi_workspace_issues"`
-	OrphanTasks                       int                          `json:"orphan_tasks"`
-	OrphanWorkspacesDropped           int                          `json:"orphan_workspaces_dropped"`
-	BackfilledBotProjects             int                          `json:"backfilled_bot_projects"`
-	StatusConflicts                   int                          `json:"status_conflicts"`
-	BrokenDependenciesDropped         int                          `json:"broken_dependencies_dropped"`
-	DeletingWorkspacesDropped         int                          `json:"deleting_workspaces_dropped"`
-	ProjectBlueprintsColumnsStripped  int                          `json:"project_blueprints_columns_stripped"`
+	StartedAt                 string                       `json:"started_at"`
+	FinishedAt                string                       `json:"finished_at"`
+	Driver                    string                       `json:"driver"`
+	Tables                    map[string]sessionTableCount `json:"tables"`
+	Dropped                   map[string]droppedCategory   `json:"dropped"`
+	MultiWorkspaceIssues      int                          `json:"multi_workspace_issues"`
+	OrphanTasks               int                          `json:"orphan_tasks"`
+	OrphanWorkspacesDropped   int                          `json:"orphan_workspaces_dropped"`
+	BackfilledBotProjects     int                          `json:"backfilled_bot_projects"`
+	StatusConflicts           int                          `json:"status_conflicts"`
+	BrokenDependenciesDropped int                          `json:"broken_dependencies_dropped"`
+	DeletingWorkspacesDropped int                          `json:"deleting_workspaces_dropped"`
 }
 
 func TestSessionUnificationSQLiteLegacyBotTaskColumns(t *testing.T) {
@@ -505,17 +501,6 @@ func TestSessionUnificationSQLiteUpgrade(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM bot_projects WHERE bot_id=7 AND project_id IN (1,2)`).Scan(&cnt); err != nil || cnt != 2 {
 		t.Errorf("bot_projects backfill: %v %d", err, cnt)
 	}
-	// project blueprint columns stripped
-	var content string
-	if err := db.QueryRow(`SELECT content FROM project_blueprints WHERE id=1`).Scan(&content); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(content, "columns") {
-		t.Errorf("project blueprint columns not stripped: %s", content)
-	}
-	if !strings.Contains(content, "scenes") {
-		t.Errorf("project blueprint scenes lost: %s", content)
-	}
 
 	// SQLite sequences continue after migrated max.
 	if _, err := db.Exec(`INSERT INTO sessions (owner_type, owner_id, kind, project_id, title) VALUES ('user', 1, 'agent', 1, 'new')`); err != nil {
@@ -549,9 +534,6 @@ func TestSessionUnificationSQLiteUpgrade(t *testing.T) {
 	}
 	if rep.BackfilledBotProjects != 2 {
 		t.Errorf("backfilled_bot_projects = %d, want 2", rep.BackfilledBotProjects)
-	}
-	if rep.ProjectBlueprintsColumnsStripped != 1 {
-		t.Errorf("blueprint columns stripped = %d, want 1", rep.ProjectBlueprintsColumnsStripped)
 	}
 	if rep.Tables["sessions"].After != 9 {
 		t.Errorf("sessions after = %d, want 9", rep.Tables["sessions"].After)

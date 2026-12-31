@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useState, useEffect, useId } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { ApiError } from '@/lib/api';
+import { Loader2 } from 'lucide-react';
+import { ApiError, sceneApi } from '@/lib/api';
 import { useAuthStore } from '@/stores/auth-store';
 import { OwnerPicker } from '@/components/shared/owner-picker';
 import { ProjectRepositoriesField } from '@/components/shared/project-repositories-field';
@@ -18,6 +19,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { DEFAULT_CLI_TYPE, type CliType } from '@/lib/cli-types';
 import { useAvailableCliTypes } from '@/lib/hooks/use-cli-availability';
 import {
@@ -55,8 +58,27 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
   const userId = currentUser?.id ?? 0;
   const [owner, setOwner] = useState<OwnerRef>({ type: 'user', id: userId });
   const [repoSelection, setRepoSelection] = useState<RepositorySelection>(() => emptyRepositorySelection());
+  const [selectedSceneIds, setSelectedSceneIds] = useState<number[]>([]);
+  const baseId = useId();
   const queryClient = useQueryClient();
   const { data: selectableRepos = [], isLoading: reposLoading } = useSelectableRepositories(owner, open);
+  const {
+    data: scenes = [],
+    isLoading: scenesLoading,
+    isError: scenesError,
+  } = useQuery({
+    queryKey: ['scenes'],
+    queryFn: () => sceneApi.list(),
+    enabled: open,
+  });
+
+  const toggleScene = (sceneId: number, checked: boolean) => {
+    setSelectedSceneIds((prev) =>
+      checked
+        ? [...prev.filter((id) => id !== sceneId), sceneId]
+        : prev.filter((id) => id !== sceneId),
+    );
+  };
 
   const handleOwnerChange = (next: OwnerRef) => {
     setOwner(next);
@@ -69,6 +91,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
     setDefaultCliType(DEFAULT_CLI_TYPE);
     setOwner({ type: 'user', id: userId });
     setRepoSelection(emptyRepositorySelection());
+    setSelectedSceneIds([]);
     setError(null);
   };
 
@@ -90,6 +113,7 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
           description,
           ...(owner.id > 0 ? { owner } : {}),
           ...(defaultCliType !== DEFAULT_CLI_TYPE ? { default_cli_type: defaultCliType } : {}),
+          ...(selectedSceneIds.length > 0 ? { scene_ids: selectedSceneIds } : {}),
         },
         selection: repoSelection,
         repositories: selectableRepos,
@@ -183,6 +207,53 @@ export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDi
                   <option key={opt} value={opt}>{t(`cliType.${opt}`)}</option>
                 ))}
               </select>
+            </div>
+            <div className="grid gap-2">
+              <div className="text-sm font-medium">{t('newProject.defaultScenesLabel')}</div>
+              <p className="text-xs text-muted-foreground">{t('newProject.defaultScenesHint')}</p>
+              {scenesLoading ? (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  {t('newProject.defaultScenesLoading')}
+                </div>
+              ) : scenesError ? (
+                <p role="status" className="text-xs text-destructive">
+                  {t('newProject.defaultScenesLoadFailed')}
+                </p>
+              ) : scenes.length === 0 ? (
+                <p className="text-xs text-muted-foreground">{t('newProject.defaultScenesEmpty')}</p>
+              ) : (
+                <ScrollArea className="h-32 w-full rounded-md border border-border">
+                  <div className="flex flex-col gap-1 p-1">
+                    {scenes.map((scene) => {
+                      const checkboxId = `${baseId}-scene-${scene.id}`;
+                      return (
+                        <div
+                          key={scene.id}
+                          className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted/50"
+                        >
+                          <Checkbox
+                            id={checkboxId}
+                            checked={selectedSceneIds.includes(scene.id)}
+                            onCheckedChange={(checked) => toggleScene(scene.id, checked === true)}
+                            disabled={isSubmitting}
+                          />
+                          <label
+                            htmlFor={checkboxId}
+                            className="min-w-0 flex-1 truncate cursor-pointer"
+                            title={scene.description || scene.slug}
+                          >
+                            {scene.display_name}
+                          </label>
+                          <span className="hidden max-w-xs shrink-0 truncate text-xs text-muted-foreground sm:inline">
+                            {scene.slug}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </ScrollArea>
+              )}
             </div>
             <ProjectRepositoriesField
               repositories={selectableRepos}
