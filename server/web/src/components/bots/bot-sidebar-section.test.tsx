@@ -13,6 +13,7 @@ import { useOrgStore } from '@/stores/org-store';
 const routerMock = vi.hoisted(() => ({
   pathname: '/sessions',
   navigate: vi.fn(),
+  linkClicks: [] as string[],
 }));
 
 vi.mock('@tanstack/react-router', () => ({
@@ -22,6 +23,7 @@ vi.mock('@tanstack/react-router', () => ({
     params,
     className,
     title,
+    onClick,
     ...rest
   }: {
     children: React.ReactNode;
@@ -35,7 +37,18 @@ vi.mock('@tanstack/react-router', () => ({
         ? Object.entries(params).reduce((acc, [k, v]) => acc.replace(`$${k}`, String(v)), to)
         : to ?? '#';
     return (
-      <a href={href} className={className} title={title} {...rest}>
+      <a
+        href={href}
+        className={className}
+        title={title}
+        onClick={(e) => {
+          onClick?.(e);
+          if (e.defaultPrevented) return;
+          e.preventDefault();
+          routerMock.linkClicks.push(href);
+        }}
+        {...rest}
+      >
         {children}
       </a>
     );
@@ -203,6 +216,7 @@ async function openFilters(bot: HTMLElement) {
 describe('BotSidebarSection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    routerMock.linkClicks = [];
     window.localStorage.clear();
     useAuthStore.setState({ user: null });
     useOrgStore.setState({ myOrgs: [] });
@@ -402,6 +416,47 @@ describe('BotSidebarSection', () => {
     expect(within(menu).queryByRole('menuitem', { name: /搜索任务/ })).not.toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: '编辑 Bot' })).toBeInTheDocument();
     expect(within(menu).getByRole('menuitem', { name: '显示已归档任务' })).toBeInTheDocument();
+  });
+
+  it('makes the whole main conversation row clickable while filters stay independent', async () => {
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+    const bot1 = screen.getByTestId('bot-item-1');
+    const mainRow = within(bot1).getByTestId('bot-main-conversation-row-1');
+    const mainLink = within(mainRow).getByRole('link', { name: /主对话/ });
+    const agentFilter = within(mainRow).getByTestId('bot-task-type-filter-agent');
+    const terminalFilter = within(mainRow).getByTestId('bot-task-type-filter-terminal');
+    const statusTrigger = within(mainRow).getByTestId('bot-task-status-trigger-1');
+
+    // The link grows to fill all space left of the filters, so the once-blank
+    // region belongs to the link and the active highlight spans it.
+    expect(mainLink.className).toContain('flex-1');
+    expect(mainLink.className).toContain('min-w-0');
+    expect(mainLink.className).not.toContain('shrink-0');
+    expect(mainLink.className).toContain('bg-brand-soft');
+    expect(mainLink.className).toContain('text-brand');
+    expect(mainLink).toHaveAttribute('aria-current', 'page');
+
+    // Filters are non-growing siblings placed after the link, never inside it.
+    const filtersContainer = mainLink.nextElementSibling as HTMLElement;
+    expect(filtersContainer).toBeTruthy();
+    expect(filtersContainer.className).toContain('shrink-0');
+    expect(filtersContainer.className).not.toContain('flex-1');
+    expect(mainLink.contains(agentFilter)).toBe(false);
+    expect(mainLink.contains(terminalFilter)).toBe(false);
+    expect(mainLink.contains(statusTrigger)).toBe(false);
+
+    // Clicking the link (covering the row's blank space) navigates to the main conversation.
+    fireEvent.click(mainLink);
+    expect(routerMock.linkClicks).toEqual(['/bots/1']);
+
+    // Clicking filter controls keeps them independent and never triggers navigation.
+    fireEvent.click(agentFilter);
+    expect(agentFilter).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(terminalFilter);
+    expect(terminalFilter).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(statusTrigger);
+    expect(routerMock.linkClicks).toEqual(['/bots/1']);
   });
 
   it('filters tasks by type and local search from the always-visible filter row', async () => {
