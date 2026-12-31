@@ -2,9 +2,18 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ModelSettings } from './model-settings'
-import { UsageBadge } from '@/components/models/model-usage-panel'
 import * as modelApi from '@/lib/model-api'
 import type { ModelBudget, ModelItem } from '@/types/model'
+
+const apiState = vi.hoisted(() => ({
+  get: vi.fn(),
+}))
+
+vi.mock('@/lib/api', () => ({ api: apiState }))
+
+vi.mock('@/components/data/echarts-renderer', () => ({
+  default: () => <div data-testid="echarts" />,
+}))
 
 vi.mock('@/lib/model-api', () => ({
   listModels: vi.fn(),
@@ -56,6 +65,58 @@ const budget: ModelBudget = {
   projects: [{ project_id: 7, monthly_tokens: 100, used_tokens: 120 }],
 }
 
+const providerUsage = {
+  buckets: [
+    {
+      hour: '2026-11-01T10:00:00Z',
+      provider_id: 1,
+      provider_name: 'claude-sub',
+      provider_platform: 'anthropic',
+      input_tokens: 100,
+      output_tokens: 50,
+      cache_creation_tokens: 0,
+      cache_read_tokens: 0,
+      interaction_count: 2,
+    },
+  ],
+  totals: [
+    {
+      provider_id: 1,
+      provider_name: 'claude-sub',
+      provider_platform: 'anthropic',
+      input_tokens: 1000,
+      output_tokens: 500,
+      cache_creation_tokens: 0,
+      cache_read_tokens: 0,
+      total_tokens: 1500,
+      interaction_count: 3,
+      rate_limit_count: 1,
+      blocked_seconds: 120,
+      open_count: 0,
+    },
+  ],
+  from: '2026-11-01T00:00:00Z',
+  to: '2026-11-08T00:00:00Z',
+}
+
+const rateLimits = {
+  events: [
+    {
+      id: 1,
+      provider_id: 1,
+      provider_name: 'claude-sub',
+      provider_platform: 'anthropic',
+      session_id: null,
+      triggered_at: '2026-11-01T10:00:00Z',
+      reset_at: '2026-11-01T10:05:00Z',
+      resumed_at: '2026-11-01T10:03:00Z',
+      cleared_manually: false,
+      detail: '',
+      blocked_seconds: 180,
+    },
+  ],
+}
+
 function renderPage() {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -80,6 +141,22 @@ describe('ModelSettings', () => {
     vi.mocked(modelApi.setBudget).mockResolvedValue(undefined)
     vi.mocked(modelApi.setProjectBudget).mockResolvedValue(undefined)
     vi.mocked(modelApi.deleteProjectBudget).mockResolvedValue(undefined)
+    apiState.get.mockImplementation(async (url: string) => {
+      if (url === '/provider-usage/owners') return { items: [] }
+      if (url === '/provider-usage') return providerUsage
+      if (url === '/provider-usage/rate-limits') return rateLimits
+      if (url === '/token-usage') return { buckets: [] }
+      throw new Error(`unexpected url: ${url}`)
+    })
+  })
+
+  it('renders the unified library, budget and usage tabs', async () => {
+    renderPage()
+
+    await screen.findByText('glm-4')
+
+    const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent)
+    expect(tabs).toEqual(['模型库', '预算', '用量'])
   })
 
   it('lists system and owner rows with system rows read-only', async () => {
@@ -187,28 +264,17 @@ describe('ModelSettings', () => {
     )
   })
 
-  it('marks usage that could not be precisely attributed', () => {
-    render(<UsageBadge estimated />)
-    expect(screen.getByText(/未精确归因/)).toBeInTheDocument()
-  })
-
-  it('shows the usage total and per-model breakdown', async () => {
-    vi.mocked(modelApi.getUsage).mockImplementation(async (groupBy) => ({
-      total_tokens: 500,
-      requests: 5,
-      ...(groupBy === 'model'
-        ? {
-            by_model: [{ key: 'usage-model', total_tokens: 500, requests: 5 }],
-          }
-        : {}),
-    }))
+  it('shows provider usage and rate-limit history in the unified usage tab', async () => {
     renderPage()
     await screen.findByText('glm-4')
 
     fireEvent.click(screen.getByRole('tab', { name: '用量' }))
 
-    await screen.findByText('usage-model')
-    expect(screen.getByText('总 token')).toBeInTheDocument()
+    await screen.findByText('Token 用量统计')
+    expect((await screen.findAllByText('claude-sub')).length).toBeGreaterThan(0)
+    expect(screen.getByText('限流日志流水')).toBeInTheDocument()
+    expect(screen.getByText('各平台汇总')).toBeInTheDocument()
+    expect(modelApi.getUsage).not.toHaveBeenCalled()
   })
 
   it('shows owner usage progress and saves a new cap', async () => {
@@ -239,5 +305,20 @@ describe('ModelSettings', () => {
 
     await screen.findByText('Alpha')
     expect(screen.getByText('已超限')).toBeInTheDocument()
+  })
+
+  it('opens the project budget dialog from the budget tab', async () => {
+    renderPage()
+    await screen.findByText('glm-4')
+
+    fireEvent.click(screen.getByRole('tab', { name: '预算' }))
+    await screen.findByText('Alpha')
+
+    fireEvent.click(screen.getByRole('button', { name: '添加项目上限' }))
+
+    expect(
+      await screen.findByText('项目软上限只在超过时提醒，不会阻断执行。')
+    ).toBeInTheDocument()
+    expect(document.getElementById('project-monthly-tokens')).toBeInTheDocument()
   })
 })

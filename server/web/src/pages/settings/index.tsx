@@ -5,7 +5,6 @@ import {
   Bot,
   Boxes,
   Building2,
-  ChartColumn,
   ClipboardCheck,
   Cpu,
   GitBranch,
@@ -35,7 +34,6 @@ import { AboutSettings } from './about-settings'
 import { CapabilitySettings } from './capability-settings'
 import { EnvSettings } from './env-settings'
 import { ModelSettings } from './model-settings'
-import { ProviderUsageSettings } from './provider-usage-settings'
 import { GeneralSettings } from './general-settings'
 import { GitCredentialsSettings } from './git-credentials-settings'
 import { GitIdentitySettings } from './git-identity-settings'
@@ -59,7 +57,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { useConfigStore } from '@/stores/config-store'
 import { useLicenseStore } from '@/stores/license-store'
 
-type SettingsTab = 'general' | 'users' | 'security' | 'env' | 'providers' | 'models' | 'capability' | 'provider-usage' | 'git-identity' | 'mobile-access' | 'system-deps' | 'skills' | 'integrations' | 'license' | 'share' | 'blueprints' | 'imbot' | 'bots' | 'harness' | 'workspace-cleanup' | 'about' | 'claude' | 'scenes' | 'agents'
+type SettingsTab = 'general' | 'users' | 'security' | 'env' | 'providers' | 'models' | 'capability' | 'git-identity' | 'mobile-access' | 'system-deps' | 'skills' | 'integrations' | 'license' | 'share' | 'blueprints' | 'imbot' | 'bots' | 'harness' | 'workspace-cleanup' | 'about' | 'claude' | 'scenes' | 'agents'
 
 interface TabVisibilityCtx {
   authEnabled: boolean
@@ -79,7 +77,6 @@ const tabs: { id: SettingsTab; labelKey: string; icon?: LucideIcon; visible?: (c
   { id: 'providers', labelKey: 'tabs.providers', icon: Server },
   { id: 'models', labelKey: 'tabs.models', icon: Library },
   { id: 'capability', labelKey: 'tabs.capability', icon: KeyRound },
-  { id: 'provider-usage', labelKey: 'tabs.providerUsage', icon: ChartColumn },
   { id: 'git-identity', labelKey: 'tabs.gitIdentity', icon: GitBranch },
   { id: 'users', labelKey: 'tabs.users', icon: UserCog, visible: ({ authEnabled, isAdmin }) => authEnabled && isAdmin },
   { id: 'security', labelKey: 'tabs.security', icon: ShieldCheck, visible: ({ authEnabled }) => authEnabled },
@@ -102,7 +99,7 @@ const navGroups: { id: string; labelKey: string; tabIds: SettingsTab[] }[] = [
   { id: 'personal', labelKey: 'groups.personal', tabIds: ['general', 'security'] },
   { id: 'team', labelKey: 'groups.team', tabIds: ['users'] },
   { id: 'agents', labelKey: 'groups.agents', tabIds: ['claude', 'skills', 'integrations', 'share', 'blueprints', 'imbot', 'bots', 'harness', 'scenes', 'agents'] },
-  { id: 'system', labelKey: 'groups.system', tabIds: ['system-deps', 'env', 'providers', 'models', 'capability', 'provider-usage', 'git-identity', 'workspace-cleanup', 'license', 'about'] },
+  { id: 'system', labelKey: 'groups.system', tabIds: ['system-deps', 'env', 'providers', 'models', 'capability', 'git-identity', 'workspace-cleanup', 'license', 'about'] },
 ]
 
 // Map legacy ?tab values to their current home so old bookmarks/links don't
@@ -117,6 +114,8 @@ const tabAliases: Record<string, string> = {
   // query links useful without continuing to expose multi-account settings.
   'claude-accounts': 'system-deps',
   'codex-accounts': 'system-deps',
+  // Provider usage stats merged into the model library page as its usage tab.
+  'provider-usage': 'models',
 }
 
 function resolveTab(tab: string | undefined, ctx: TabVisibilityCtx): SettingsTab | undefined {
@@ -362,7 +361,6 @@ export function SettingsPage({ children, orgsActive = false }: SettingsPageProps
                 {activeTab === 'providers' && <EnvSettings mode="providers" />}
                 {activeTab === 'models' && <ModelSettings />}
                 {activeTab === 'capability' && <CapabilitySettings />}
-                {activeTab === 'provider-usage' && <ProviderUsageSettings />}
                 {activeTab === 'git-identity' && (
                   <>
                     <GitIdentitySettings />

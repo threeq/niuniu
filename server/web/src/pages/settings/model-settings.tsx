@@ -63,10 +63,10 @@ import {
   type ModelSpecInput,
 } from '@/lib/model-api'
 import type { ModelBudget, ModelItem, ModelProjectBudget } from '@/types/model'
-import { ModelUsagePanel } from '@/components/models/model-usage-panel'
+import { ProviderUsageSettings } from './provider-usage-settings'
 import { cn } from '@/lib/utils'
 
-type Section = 'library' | 'usage' | 'budget'
+type Section = 'library' | 'budget' | 'usage'
 
 const MODELS_QUERY_KEY = ['models', 'library']
 const BUDGET_QUERY_KEY = ['model-budget']
@@ -102,10 +102,11 @@ function apiFieldValue(
 }
 
 /**
- * Settings → 模型: the owner-wide shared model library plus the monthly token
- * budget. The library is not bound to any provider; providers and CLIs all read
- * the same names. System rows are immutable — they can only be hidden by
- * shadowing them with a disabled owner row.
+ * Settings → 模型与用量: the owner-wide shared model library, the monthly token
+ * budget, and provider usage statistics (including rate-limit episodes). The
+ * library is not bound to any provider; providers and CLIs all read the same
+ * names. System rows are immutable — they can only be hidden by shadowing them
+ * with a disabled owner row.
  */
 export function ModelSettings() {
   const { t } = useTranslation('settings')
@@ -113,8 +114,8 @@ export function ModelSettings() {
 
   const sections: { id: Section; labelKey: string }[] = [
     { id: 'library', labelKey: 'models.tabs.library' },
-    { id: 'usage', labelKey: 'models.tabs.usage' },
     { id: 'budget', labelKey: 'models.tabs.budget' },
+    { id: 'usage', labelKey: 'models.tabs.usage' },
   ]
 
   return (
@@ -149,8 +150,8 @@ export function ModelSettings() {
       </div>
 
       {section === 'library' && <LibraryPanel />}
-      {section === 'usage' && <ModelUsagePanel />}
       {section === 'budget' && <BudgetPanel />}
+      {section === 'usage' && <ProviderUsageSettings />}
     </div>
   )
 }

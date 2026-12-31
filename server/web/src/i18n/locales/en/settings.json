@@ -399,7 +399,7 @@
     "skills": "Skills",
     "env": "Environment Variables",
     "providers": "Platforms",
-    "models": "Models",
+    "models": "Models & usage",
     "capability": "Capabilities",
     "gitIdentity": "Git",
     "users": "Users",
@@ -415,7 +415,6 @@
     "imbot": "IM connections",
     "harness": "Engineering Standards",
     "about": "About",
-    "providerUsage": "Usage stats",
     "share": "Share",
     "workspaceCleanup": "Session cleanup",
     "scenes": "Scenes",
@@ -423,8 +422,8 @@
     "bots": "Bots"
   },
   "models": {
-    "title": "Model library & budget",
-    "description": "Maintain the owner-wide shared model library used by every provider and CLI, and set this month's token budget.",
+    "title": "Models & usage",
+    "description": "Maintain the owner-wide shared model library and monthly token budget, and review token consumption and platform rate-limit history.",
     "addToLibrary": "Add to library",
     "addedToLibrary": "Added {{name}} to the model library",
     "addToLibraryFailed": "Could not add the model: {{detail}}",
@@ -548,27 +547,6 @@
       },
       "exceededToast": "Monthly model token budget ({{period}}) exceeded: {{used}} / {{limit}} tokens.",
       "projectWarningToast": "Project {{project}} model token cap exceeded: {{used}} / {{limit}} tokens."
-    },
-    "usage": {
-      "title": "Usage",
-      "loading": "Loading usage…",
-      "loadFailed": "Failed to load usage",
-      "empty": "No usage in this period yet",
-      "totalTokens": "Total tokens",
-      "totalRequests": "Requests",
-      "estimated": "Usage is not precisely attributed",
-      "estimatedHint": "The source could not report exact tokens; this window is a floor, not a measurement.",
-      "groups": {
-        "model": "Model",
-        "cli": "CLI",
-        "provider": "Provider",
-        "project": "Project"
-      },
-      "columns": {
-        "name": "Name",
-        "tokens": "Tokens",
-        "requests": "Requests"
-      }
     },
     "workspace": {
       "title": "Model usage",
