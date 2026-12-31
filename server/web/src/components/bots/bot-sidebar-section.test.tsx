@@ -428,13 +428,22 @@ describe('BotSidebarSection', () => {
     const terminalFilter = within(mainRow).getByTestId('bot-task-type-filter-terminal');
     const statusTrigger = within(mainRow).getByTestId('bot-task-status-trigger-1');
 
-    // The link grows to fill all space left of the filters, so the once-blank
-    // region belongs to the link and the active highlight spans it.
+    // The active highlight covers the entire row (link + filter controls), not
+    // just the link text region.
+    expect(mainRow.className).toContain('bg-brand-soft');
+    expect(mainRow.className).toContain('rounded-md');
+    expect(mainRow.className).toContain('transition-colors');
+    expect(mainRow).toHaveAttribute('data-active', 'true');
+    expect(mainRow).toContainElement(agentFilter);
+    expect(mainRow).toContainElement(statusTrigger);
+
+    // The link grows to fill all space left of the filters, keeps its active
+    // text styling, but no longer paints a partial background of its own.
     expect(mainLink.className).toContain('flex-1');
     expect(mainLink.className).toContain('min-w-0');
     expect(mainLink.className).not.toContain('shrink-0');
-    expect(mainLink.className).toContain('bg-brand-soft');
     expect(mainLink.className).toContain('text-brand');
+    expect(mainLink.className).not.toContain('bg-brand-soft');
     expect(mainLink).toHaveAttribute('aria-current', 'page');
 
     // Filters are non-growing siblings placed after the link, never inside it.
@@ -601,7 +610,10 @@ describe('BotSidebarSection', () => {
     expect(screen.getByRole('link', { name: /客服 Bot/ })).not.toHaveAttribute('aria-current');
 
     const mainLink = within(bot1).getByRole('link', { name: /主对话/ });
+    const mainRow = within(bot1).getByTestId('bot-main-conversation-row-1');
     expect(mainLink.className).not.toContain('bg-brand-soft');
+    expect(mainRow.className).not.toContain('bg-brand-soft');
+    expect(mainRow).not.toHaveAttribute('data-active');
 
     const taskLink = within(bot1).getByRole('link', { name: /newest-agent/ });
     expect(taskLink.className).toContain('bg-brand-soft');
@@ -617,9 +629,12 @@ describe('BotSidebarSection', () => {
     renderSection(<BotSidebarSection />);
     const freshBot1 = screen.getByTestId('bot-item-1');
     expect(within(freshBot1).getByTestId('bot-row-1').className).toContain('bg-brand-soft');
-    expect(within(freshBot1).getByRole('link', { name: /主对话/ }).className).toContain(
-      'bg-brand-soft',
-    );
+    const freshMainRow = within(freshBot1).getByTestId('bot-main-conversation-row-1');
+    expect(freshMainRow.className).toContain('bg-brand-soft');
+    expect(freshMainRow).toHaveAttribute('data-active', 'true');
+    const freshMainLink = within(freshBot1).getByRole('link', { name: /主对话/ });
+    expect(freshMainLink.className).toContain('text-brand');
+    expect(freshMainLink.className).not.toContain('bg-brand-soft');
   });
 
   it('collapses and expands a bot group', async () => {

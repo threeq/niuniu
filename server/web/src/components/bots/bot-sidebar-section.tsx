@@ -1103,8 +1103,12 @@ function BotSidebarItem({
             )}
 
             <div
-              className="flex min-w-0 items-center gap-1"
+              className={cn(
+                'flex min-w-0 items-center gap-1 rounded-md transition-colors',
+                isMainActive && 'bg-brand-soft',
+              )}
               data-testid={`bot-main-conversation-row-${bot.id}`}
+              data-active={isMainActive ? 'true' : undefined}
             >
               <Link
                 to="/bots/$id"
@@ -1112,9 +1116,7 @@ function BotSidebarItem({
                 aria-current={isMainActive ? 'page' : undefined}
                 className={cn(
                   'flex min-h-6 min-w-0 flex-1 items-center gap-1 rounded-md px-1 py-1 text-xs font-medium transition-colors',
-                  isMainActive
-                    ? 'bg-brand-soft text-brand'
-                    : 'text-foreground hover:bg-accent',
+                  isMainActive ? 'text-brand' : 'text-foreground hover:bg-accent',
                 )}
               >
                 <House className="h-3 w-3 shrink-0" aria-hidden="true" />
