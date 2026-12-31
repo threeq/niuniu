@@ -399,7 +399,7 @@
     "skills": "Skill 管理",
     "env": "環境變數",
     "providers": "訂閱平臺",
-    "models": "模型庫",
+    "models": "模型與用量",
     "capability": "能力配置",
     "gitIdentity": "Git",
     "users": "使用者",
@@ -415,7 +415,6 @@
     "imbot": "IM 接入",
     "harness": "工程規範",
     "about": "關於",
-    "providerUsage": "用量統計",
     "share": "分享",
     "workspaceCleanup": "會話清理",
     "scenes": "場景",
@@ -423,8 +422,8 @@
     "bots": "Bot"
   },
   "models": {
-    "title": "模型庫與預算",
-    "description": "維護 owner 級共享模型庫，所有 provider 與 CLI 共用同一份模型名；同時設定本月 token 用量預算。",
+    "title": "模型與用量",
+    "description": "維護 owner 級共享模型庫與本月 token 預算，並按維度檢視 Token 消耗與訂閱平臺限流記錄。",
     "addToLibrary": "加入模型庫",
     "addedToLibrary": "已將 {{name}} 加入模型庫",
     "addToLibraryFailed": "加入模型庫失敗：{{detail}}",
@@ -548,27 +547,6 @@
       },
       "exceededToast": "本月模型 token 預算已超限（{{period}}）：已用 {{used}} / {{limit}}。",
       "projectWarningToast": "專案 {{project}} 的模型 token 預算已超限：已用 {{used}} / {{limit}}。"
-    },
-    "usage": {
-      "title": "用量",
-      "loading": "正在載入用量…",
-      "loadFailed": "用量載入失敗",
-      "empty": "本期暫無用量",
-      "totalTokens": "總 token",
-      "totalRequests": "請求數",
-      "estimated": "用量未精確歸因",
-      "estimatedHint": "資料來源無法上報精確 token；當前視窗為下限而非實測值。",
-      "groups": {
-        "model": "模型",
-        "cli": "CLI",
-        "provider": "Provider",
-        "project": "專案"
-      },
-      "columns": {
-        "name": "名稱",
-        "tokens": "Token",
-        "requests": "請求數"
-      }
     },
     "workspace": {
       "title": "模型用量",

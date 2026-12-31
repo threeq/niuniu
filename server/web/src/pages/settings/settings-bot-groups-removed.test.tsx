@@ -24,7 +24,6 @@ vi.mock('./about-settings', () => ({ AboutSettings: stub('about') }));
 vi.mock('./capability-settings', () => ({ CapabilitySettings: stub('capability') }));
 vi.mock('./env-settings', () => ({ EnvSettings: stub('env') }));
 vi.mock('./model-settings', () => ({ ModelSettings: stub('model') }));
-vi.mock('./provider-usage-settings', () => ({ ProviderUsageSettings: stub('provider-usage') }));
 vi.mock('./general-settings', () => ({ GeneralSettings: stub('general') }));
 vi.mock('./git-credentials-settings', () => ({ GitCredentialsSettings: stub('git-credentials') }));
 vi.mock('./git-identity-settings', () => ({ GitIdentitySettings: stub('git-identity') }));

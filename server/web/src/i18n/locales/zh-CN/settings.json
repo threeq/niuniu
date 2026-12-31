@@ -399,7 +399,7 @@
     "skills": "Skill 管理",
     "env": "环境变量",
     "providers": "订阅平台",
-    "models": "模型库",
+    "models": "模型与用量",
     "capability": "能力配置",
     "gitIdentity": "Git",
     "users": "用户",
@@ -415,7 +415,6 @@
     "imbot": "IM 接入",
     "harness": "工程规范",
     "about": "关于",
-    "providerUsage": "用量统计",
     "share": "分享",
     "workspaceCleanup": "会话清理",
     "scenes": "场景",
@@ -423,8 +422,8 @@
     "bots": "Bot"
   },
   "models": {
-    "title": "模型库与预算",
-    "description": "维护 owner 级共享模型库，所有 provider 与 CLI 共用同一份模型名；同时设置本月 token 用量预算。",
+    "title": "模型与用量",
+    "description": "维护 owner 级共享模型库与本月 token 预算，并按维度查看 Token 消耗与订阅平台限流记录。",
     "addToLibrary": "加入模型库",
     "addedToLibrary": "已将 {{name}} 加入模型库",
     "addToLibraryFailed": "加入模型库失败：{{detail}}",
@@ -548,27 +547,6 @@
       },
       "exceededToast": "本月模型 token 预算已超限（{{period}}）：已用 {{used}} / {{limit}}。",
       "projectWarningToast": "项目 {{project}} 的模型 token 预算已超限：已用 {{used}} / {{limit}}。"
-    },
-    "usage": {
-      "title": "用量",
-      "loading": "正在加载用量…",
-      "loadFailed": "用量加载失败",
-      "empty": "本期暂无用量",
-      "totalTokens": "总 token",
-      "totalRequests": "请求数",
-      "estimated": "用量未精确归因",
-      "estimatedHint": "数据源无法上报精确 token；当前窗口为下限而非实测值。",
-      "groups": {
-        "model": "模型",
-        "cli": "CLI",
-        "provider": "Provider",
-        "project": "项目"
-      },
-      "columns": {
-        "name": "名称",
-        "tokens": "Token",
-        "requests": "请求数"
-      }
     },
     "workspace": {
       "title": "模型用量",
