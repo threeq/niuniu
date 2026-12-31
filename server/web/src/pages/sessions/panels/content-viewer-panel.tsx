@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, PackagePlus, RefreshCw, Save, Send, X } from 'lucide-react';
+import { Clapperboard, Loader2, PackagePlus, RefreshCw, Save, Send, X } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,7 @@ import { getFileContentUrl } from '@/lib/workspace-file-url';
 import { useThemeStore } from '@/stores/theme-store';
 import {
   useWorkspacePanelStore,
+  isVideoProjectPath,
   type ContentViewerTarget,
 } from '@/stores/workspace-panel-store';
 import { useSessionComments, isPending } from '@/lib/hooks/use-workspace-comments';
@@ -23,6 +24,7 @@ import { FilePreview } from '../components/file-preview';
 import { DiffPane } from './changes-panel';
 import { CodeFileView } from './code-file-view';
 import { DiffViewer } from './diff-viewer';
+import { VideoProductPanel } from './video-product-panel';
 import type { ComposeTarget } from './diff-comments';
 import { checkpointApi } from '@/lib/api';
 
@@ -73,6 +75,7 @@ async function fetchRawText(workspaceId: string, path: string): Promise<string> 
 export function ContentViewerPanel({ workspaceId, target }: ContentViewerPanelProps) {
   const { t } = useTranslation('sessions');
   const closeViewer = useWorkspacePanelStore((s) => s.closeContentViewer);
+  const openContentViewer = useWorkspacePanelStore((s) => s.openContentViewer);
   // Refresh bumps a counter that file bodies watch: clicking it must re-fetch
   // the file from disk, not serve the previous render (query cache / browser
   // HTTP cache would otherwise show stale content after the agent edits it).
@@ -80,6 +83,7 @@ export function ContentViewerPanel({ workspaceId, target }: ContentViewerPanelPr
   const refresh = useCallback(() => setRefreshTick((n) => n + 1), []);
 
   const path = 'path' in target ? target.path : '';
+  const videoProject = target.kind === 'video-project';
   // The header shows the full workspace-relative path: a bare file name is
   // ambiguous — different directories hold same-named files. The directory
   // part renders dimmed and ellipsizes first, so the file name survives
@@ -92,10 +96,17 @@ export function ContentViewerPanel({ workspaceId, target }: ContentViewerPanelPr
     <div className="flex h-full min-w-0 flex-col bg-card">
       {/* Header: path/title + per-kind actions + close */}
       <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border px-3">
-        <span className="flex min-w-0 flex-1 items-center font-mono text-xs" title={path}>
-          {dirPart && <span className="min-w-0 truncate text-muted-foreground">{dirPart}</span>}
-          <span className="shrink-0 text-foreground">{filePart}</span>
-        </span>
+        {videoProject ? (
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs font-medium text-foreground">
+            <Clapperboard className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="truncate">{t('videoProduct.title')}</span>
+          </span>
+        ) : (
+          <span className="flex min-w-0 flex-1 items-center font-mono text-xs" title={path}>
+            {dirPart && <span className="min-w-0 truncate text-muted-foreground">{dirPart}</span>}
+            <span className="shrink-0 text-foreground">{filePart}</span>
+          </span>
+        )}
         {target.kind === 'commit-diff' && (
           <span
             className="shrink-0 rounded-md bg-muted px-1.5 py-px font-mono text-[10px] text-muted-foreground"
@@ -103,6 +114,18 @@ export function ContentViewerPanel({ workspaceId, target }: ContentViewerPanelPr
           >
             {target.shortHash}
           </span>
+        )}
+        {target.kind === 'file' && isVideoProjectPath(path) && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-6 shrink-0 gap-1 px-2 text-xs"
+            onClick={() => openContentViewer(workspaceId, { kind: 'video-project' })}
+            title={t('videoProduct.editProject')}
+          >
+            <Clapperboard className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">{t('videoProduct.editProject')}</span>
+          </Button>
         )}
         {/* Files and diagrams (excalidraw/drawio) can be submitted as an
             artifact or downloaded straight from the viewer header. */}
@@ -166,6 +189,9 @@ export function ContentViewerPanel({ workspaceId, target }: ContentViewerPanelPr
         )}
         {target.kind === 'drawio' && (
           <DiagramEditor workspaceId={workspaceId} path={path} kind="drawio" />
+        )}
+        {target.kind === 'video-project' && (
+          <VideoProductPanel workspaceId={workspaceId} />
         )}
       </div>
     </div>

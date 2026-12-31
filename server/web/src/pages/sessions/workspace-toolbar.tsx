@@ -8,7 +8,6 @@ import {
   CalendarClock,
   ChevronDown,
   CircleDot,
-  Clapperboard,
   FolderGit2,
   FolderTree,
   GitCompareArrows,
@@ -18,7 +17,6 @@ import {
   PanelLeftOpen,
   Pin,
   Play,
-  Presentation,
   RotateCcw,
   Search,
   Share2,
@@ -124,8 +122,6 @@ const morePanelButtons: {
   i18nKey: string;
 }[] = [
   { id: 'goal', icon: Target, i18nKey: 'toolbar.panels.goal' },
-  { id: 'artifact', icon: Presentation, i18nKey: 'toolbar.panels.artifact' },
-  { id: 'video', icon: Clapperboard, i18nKey: 'toolbar.panels.video' },
   { id: 'pinned', icon: Pin, i18nKey: 'toolbar.panels.pinned' },
   { id: 'kbs', icon: Library, i18nKey: 'toolbar.panels.kbs' },
 ];

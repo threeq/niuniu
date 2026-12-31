@@ -22,9 +22,7 @@ import { FileTreePanel } from './panels/file-tree-panel';
 import { ChangesPanel } from './panels/changes-panel';
 import { SessionGoalPanel } from './panels/session-goal-panel';
 import { PinnedMessagesPanel } from './panels/pinned-messages-panel';
-import { ArtifactPanelContainer } from './panels/artifact-panel-container';
 import { WorkspaceKBsPanel } from './panels/workspace-kbs-panel';
-import { VideoProductPanel } from './panels/video-product-panel';
 import { ContentViewerPanel } from './panels/content-viewer-panel';
 import { ScheduleOverviewPanel } from '@/components/schedules/schedule-overview-panel';
 import { WorkspaceSearchDialog } from './panels/workspace-search-dialog';
@@ -53,7 +51,7 @@ interface SessionPageProps {
   botContext?: BotSessionContext;
 }
 
-const FILESYSTEM_PANELS = new Set<PanelId>(['files', 'changes', 'terminal', 'artifact', 'video']);
+const FILESYSTEM_PANELS = new Set<PanelId>(['files', 'changes', 'terminal']);
 
 function PanelContent({
   panelId,
@@ -81,12 +79,8 @@ function PanelContent({
       return <SessionGoalPanel session={session} readOnly={isArchived} />;
     case 'pinned':
       return <PinnedMessagesPanel workspaceId={sessionId} />;
-    case 'artifact':
-      return <ArtifactPanelContainer workspaceId={sessionId} />;
     case 'kbs':
       return <WorkspaceKBsPanel workspaceId={sessionId} />;
-    case 'video':
-      return <VideoProductPanel workspaceId={sessionId} />;
     case 'schedules':
       return (
         <div className="h-full overflow-y-auto p-3">

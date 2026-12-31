@@ -264,8 +264,6 @@
       "files": "Files",
       "changes": "Changes",
       "pinned": "Pinned",
-      "artifact": "Artifacts",
-      "video": "Video",
       "kbs": "Knowledge bases",
       "canvas": "Canvas",
       "drawio": "Diagram",
@@ -416,7 +414,11 @@
       "clearSearch": "Clear search",
       "refresh": "Refresh",
       "noMatches": "No matching files",
-      "searchFailed": "Failed to search files"
+      "searchFailed": "Failed to search files",
+      "tabs": {
+        "allFiles": "All files",
+        "deliverables": "Deliverables"
+      }
     },
     "changes": {
       "title": "Changes",
@@ -1162,6 +1164,7 @@
   },
   "videoProduct": {
     "title": "Video products",
+    "editProject": "Edit video project",
     "refresh": "Refresh",
     "loadFailed": "Failed to load video products",
     "selectHint": "Select a product on the left to view it",

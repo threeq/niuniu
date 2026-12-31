@@ -264,8 +264,6 @@
       "files": "文件",
       "changes": "变更",
       "pinned": "Pin 消息",
-      "artifact": "产物",
-      "video": "视频",
       "kbs": "知识库",
       "canvas": "画布",
       "drawio": "图表",
@@ -416,7 +414,11 @@
       "clearSearch": "清除搜索",
       "refresh": "刷新",
       "noMatches": "没有匹配的文件",
-      "searchFailed": "搜索文件失败"
+      "searchFailed": "搜索文件失败",
+      "tabs": {
+        "allFiles": "全部文件",
+        "deliverables": "交付物"
+      }
     },
     "changes": {
       "title": "变更",
@@ -1162,6 +1164,7 @@
   },
   "videoProduct": {
     "title": "视频产物",
+    "editProject": "编辑视频项目",
     "refresh": "刷新",
     "loadFailed": "加载视频产物失败",
     "selectHint": "选择左侧的产物查看内容",

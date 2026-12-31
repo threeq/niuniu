@@ -263,8 +263,6 @@
       "files": "檔案",
       "changes": "變更",
       "pinned": "Pin 訊息",
-      "artifact": "產物",
-      "video": "影片",
       "kbs": "知識庫",
       "canvas": "畫布",
       "drawio": "圖表",
@@ -415,7 +413,11 @@
       "clearSearch": "清除搜尋",
       "refresh": "重新整理",
       "noMatches": "沒有匹配的檔案",
-      "searchFailed": "搜尋檔案失敗"
+      "searchFailed": "搜尋檔案失敗",
+      "tabs": {
+        "allFiles": "全部檔案",
+        "deliverables": "交付物"
+      }
     },
     "changes": {
       "title": "變更",
@@ -1161,6 +1163,7 @@
   },
   "videoProduct": {
     "title": "影片產物",
+    "editProject": "編輯影片專案",
     "refresh": "重新整理",
     "loadFailed": "載入影片產物失敗",
     "selectHint": "選擇左側的產物檢視內容",

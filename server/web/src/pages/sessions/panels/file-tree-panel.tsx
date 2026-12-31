@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Folder, File, ChevronRight, ChevronDown, Loader2, RefreshCw, Search, X } from 'lucide-react';
+import { Folder, File, ChevronRight, ChevronDown, Clapperboard, Loader2, RefreshCw, Search, X } from 'lucide-react';
 import {
   keepPreviousData,
   useIsFetching,
@@ -12,7 +12,10 @@ import { useTranslation } from 'react-i18next';
 import { api } from '@/lib/api';
 import type { TreeItem } from '@/types/api';
 import { cn } from '@/lib/utils';
-import { useWorkspacePanelStore, contentTargetForPath } from '@/stores/workspace-panel-store';
+import { Button } from '@/components/ui/button';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useWorkspacePanelStore, contentTargetForPath, isVideoProjectPath } from '@/stores/workspace-panel-store';
+import { ArtifactPanelContainer } from './artifact-panel-container';
 
 interface FileTreePanelProps {
   workspaceId: string;
@@ -99,6 +102,7 @@ export function FileTreePanel({ workspaceId }: FileTreePanelProps) {
   const queryClient = useQueryClient();
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [searchInput, setSearchInput] = useState('');
+  const [view, setView] = useState<'files' | 'deliverables'>('files');
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const openViewer = useWorkspacePanelStore((s) => s.openContentViewer);
   const viewerTarget = useWorkspacePanelStore((s) => s.contentViewer[workspaceId] ?? null);
@@ -112,9 +116,10 @@ export function FileTreePanel({ workspaceId }: FileTreePanelProps) {
   useEffect(() => {
     setExpanded(new Set());
     setSearchInput('');
+    setView('files');
   }, [workspaceId]);
 
-  const root = useQuery(treeQuery(workspaceId, ''));
+  const root = useQuery({ ...treeQuery(workspaceId, ''), enabled: view === 'files' });
 
   const trimmedSearch = searchInput.trim();
   const debouncedSearch = useDebouncedValue(trimmedSearch, SEARCH_DEBOUNCE_MS);
@@ -141,6 +146,7 @@ export function FileTreePanel({ workspaceId }: FileTreePanelProps) {
   const refresh = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: ['tree', workspaceId] });
     void queryClient.invalidateQueries({ queryKey: ['tree-search', workspaceId] });
+    void queryClient.invalidateQueries({ queryKey: ['session-artifacts', workspaceId] });
   }, [queryClient, workspaceId]);
 
   // One query per expanded directory, driven by state rather than by a mounted
@@ -148,8 +154,15 @@ export function FileTreePanel({ workspaceId }: FileTreePanelProps) {
   // directory is collapsed and re-expanded.
   const expandedPaths = useMemo(() => [...expanded].sort(), [expanded]);
   const childQueries = useQueries({
-    queries: expandedPaths.map((p) => treeQuery(workspaceId, p)),
+    queries: expandedPaths.map((p) => ({ ...treeQuery(workspaceId, p), enabled: view === 'files' })),
   });
+
+  // Video projects keep their structured editor, but reached by context from
+  // video-project/ rather than a standalone toolbar panel.
+  const hasVideoProject = useMemo(
+    () => (root.data ?? []).some((item) => isVideoProjectPath(item.path)),
+    [root.data],
+  );
 
   const childrenOf = useMemo(() => {
     const m = new Map<string, TreeItem[] | undefined>();
@@ -333,51 +346,84 @@ export function FileTreePanel({ workspaceId }: FileTreePanelProps) {
   };
 
   return (
-    <div className="flex flex-col h-full bg-card">
-      <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
-        <div className="relative min-w-0 flex-1">
-          <Search
-            className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <input
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setSearchInput('');
-            }}
-            placeholder={t('panels.fileTree.searchPlaceholder')}
-            aria-label={t('panels.fileTree.searchPlaceholder')}
-            autoComplete="off"
-            spellCheck={false}
-            className="w-full rounded-md border border-border bg-background py-1 pl-7 pr-7 text-xs outline-none focus:border-ring"
-          />
-          {searchInput && (
-            <button
+    <Tabs
+      value={view}
+      onValueChange={(v) => setView(v as 'files' | 'deliverables')}
+      className="flex h-full min-h-0 flex-col bg-card"
+    >
+      <TabsList className="h-auto w-full shrink-0 justify-start gap-0 rounded-none border-b border-border px-1">
+        <TabsTrigger value="files" className="flex-1 px-2 py-1 text-xs">
+          {t('panels.fileTree.tabs.allFiles')}
+        </TabsTrigger>
+        <TabsTrigger value="deliverables" className="flex-1 px-2 py-1 text-xs">
+          {t('panels.fileTree.tabs.deliverables')}
+        </TabsTrigger>
+      </TabsList>
+
+      <TabsContent value="files" className="mt-0 flex min-h-0 flex-1 flex-col focus-visible:outline-none">
+        <div className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5">
+          <div className="relative min-w-0 flex-1">
+            <Search
+              className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+            <input
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setSearchInput('');
+              }}
+              placeholder={t('panels.fileTree.searchPlaceholder')}
+              aria-label={t('panels.fileTree.searchPlaceholder')}
+              autoComplete="off"
+              spellCheck={false}
+              className="w-full rounded-md border border-border bg-background py-1 pl-7 pr-7 text-xs outline-none focus:border-ring"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => setSearchInput('')}
+                title={t('panels.fileTree.clearSearch')}
+                aria-label={t('panels.fileTree.clearSearch')}
+                className="absolute right-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          {hasVideoProject && (
+            <Button
               type="button"
-              onClick={() => setSearchInput('')}
-              title={t('panels.fileTree.clearSearch')}
-              aria-label={t('panels.fileTree.clearSearch')}
-              className="absolute right-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              variant="ghost"
+              size="sm"
+              onClick={() => openViewer(workspaceId, { kind: 'video-project' })}
+              title={t('videoProduct.editProject')}
+              aria-label={t('videoProduct.editProject')}
+              className="h-6 shrink-0 gap-1 px-1.5 text-xs text-muted-foreground hover:text-foreground"
             >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+              <Clapperboard className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">{t('videoProduct.editProject')}</span>
+            </Button>
           )}
+          <button
+            type="button"
+            onClick={refresh}
+            title={t('panels.fileTree.refresh')}
+            aria-label={t('panels.fileTree.refresh')}
+            className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <RefreshCw
+              className={cn('h-3.5 w-3.5', fetching && 'animate-spin')}
+              aria-hidden="true"
+            />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={refresh}
-          title={t('panels.fileTree.refresh')}
-          aria-label={t('panels.fileTree.refresh')}
-          className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        >
-          <RefreshCw
-            className={cn('h-3.5 w-3.5', fetching && 'animate-spin')}
-            aria-hidden="true"
-          />
-        </button>
-      </div>
-      {searching ? renderSearchBody() : renderTreeBody()}
-    </div>
+        {searching ? renderSearchBody() : renderTreeBody()}
+      </TabsContent>
+
+      <TabsContent value="deliverables" className="mt-0 min-h-0 flex-1 overflow-hidden focus-visible:outline-none">
+        <ArtifactPanelContainer workspaceId={workspaceId} variant="viewer" />
+      </TabsContent>
+    </Tabs>
   );
 }
