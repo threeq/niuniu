@@ -588,6 +588,15 @@ func TestNodeExecution_TaskMessagesCrossNode(t *testing.T) {
 	msg := e.transport.waitMessageFor(t, task.ID, "只改 A 模块")
 	require.Equal(t, task.ID, msg.SessionID)
 
+	// Duplicate idempotency key from another client returns the same message and
+	// is NOT delivered a second time to the node job.
+	_, err = e.svc.SendTaskMessageFromMain(e.ctx, e.owner1, bot.ID, task.ID, service.BotTaskMainMessageInput{
+		Kind: service.BotTaskMessageKindInstruction, Text: "追加要求：只改 A 模块",
+		IdempotencyKey: "cross-1",
+	})
+	require.NoError(t, err)
+	require.Len(t, e.transport.payloadsFor(node.FrameJobMessage, task.ID), 1)
+
 	// Main conversation job is live on the main node (main job_start was
 	// dispatched when the Bot node was assigned), so a main message arrives as
 	// job_message.
@@ -781,4 +790,110 @@ func TestNodeExecution_OfflineMessageQueuedAndRedeliveredOnReconnect(t *testing.
 	}))
 	msg := e.transport.waitMessageFor(t, task.ID, "离线期间追加指令")
 	require.NotEmpty(t, msg.IdempotencyKey)
+}
+
+func (f *fakeNodeTransport) payloadsFor(typ string, sessionID int64) []json.RawMessage {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []json.RawMessage
+	for _, fr := range f.sent {
+		if fr.typ != typ {
+			continue
+		}
+		var probe struct {
+			SessionID int64 `json:"session_id"`
+		}
+		if json.Unmarshal(fr.payload, &probe) == nil && probe.SessionID == sessionID {
+			out = append(out, fr.payload)
+		}
+	}
+	return out
+}
+
+func TestNodeExecution_MultiClientSingleJobAndOrderedMessages(t *testing.T) {
+	e := newNodeTestEnv(t)
+	caps := `{"clis":[{"name":"claude","available":true,"logged_in":true}],"toolchains":["git"]}`
+	n := e.addNode(t, e.owner1, "worker-1", caps, true)
+	bot := e.newBot(t, e.owner1, "multi-bot", func(in *service.CreateBotInput) {
+		in.DefaultProjectID = int64Ptr(e.p1.ID)
+		in.ProjectIDs = []int64{e.p1.ID}
+		in.NodeID = &n.ID
+	})
+	task, err := e.svc.CreateBotTask(e.ctx, service.CreateBotTaskInput{
+		Owner: e.owner1, BotID: bot.ID, ProjectID: int64Ptr(e.p1.ID),
+		TaskType: service.BotTaskTypeAgent, Title: "multi-client-task",
+	})
+	require.NoError(t, err)
+
+	// Two clients send concurrently before the job exists: exactly one job_start
+	// is dispatched and the other message becomes a job_message.
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, _, derr := e.exec.Deliver(e.ctx, task.ID, "", "first", "")
+		require.NoError(t, derr)
+	}()
+	go func() {
+		defer wg.Done()
+		_, _, derr := e.exec.Deliver(e.ctx, task.ID, "", "second", "")
+		require.NoError(t, derr)
+	}()
+	wg.Wait()
+	starts := e.transport.payloadsFor(node.FrameJobStart, task.ID)
+	require.Len(t, starts, 1)
+	var start node.JobStartPayload
+	require.NoError(t, json.Unmarshal(starts[0], &start))
+	msgs := e.transport.payloadsFor(node.FrameJobMessage, task.ID)
+	require.Len(t, msgs, 1)
+	var firstMsg node.JobMessagePayload
+	require.NoError(t, json.Unmarshal(msgs[0], &firstMsg))
+	contents := map[string]bool{start.Prompt: true, firstMsg.Content: true}
+	require.True(t, contents["first"] && contents["second"], "both client messages must be delivered exactly once")
+
+	// Sequential sends preserve control-plane order.
+	for _, text := range []string{"m1", "m2", "m3"} {
+		_, _, derr := e.exec.Deliver(e.ctx, task.ID, "", text, "")
+		require.NoError(t, derr)
+	}
+	var order []string
+	for _, raw := range e.transport.payloadsFor(node.FrameJobMessage, task.ID) {
+		var mp node.JobMessagePayload
+		require.NoError(t, json.Unmarshal(raw, &mp))
+		if strings.HasPrefix(mp.Content, "m") {
+			order = append(order, mp.Content)
+		}
+	}
+	require.Equal(t, []string{"m1", "m2", "m3"}, order)
+
+	// Stop is idempotent across repeated client actions.
+	require.NoError(t, e.exec.Stop(e.ctx, task.ID))
+	require.NoError(t, e.exec.Stop(e.ctx, task.ID))
+}
+
+func TestNodeExecution_SameOwnerTwoClientsReceiveBroadcast(t *testing.T) {
+	e := newNodeTestEnv(t)
+	hub := agentproxy.NewSessionHub()
+	defer hub.Stop()
+	e.exec.SetHub(hub)
+	e.exec.SetRealtimeBroadcaster(nil)
+
+	chA := hub.Subscribe(555, "client-a")
+	chB := hub.Subscribe(555, "client-b")
+	defer hub.Unsubscribe(555, "client-a")
+	defer hub.Unsubscribe(555, "client-b")
+
+	e.exec.HandleNodeFrame(e.ctx, 1, node.FrameJobBroadcast, mustJSON(t, node.JobBroadcastPayload{
+		JobID: "job-555", SessionID: 555,
+		Event: event.OutputEvent{Type: event.EventText, Content: "hello from node", Role: "assistant"},
+	}))
+	for _, ch := range []chan event.OutputEvent{chA, chB} {
+		select {
+		case ev := <-ch:
+			require.Equal(t, "hello from node", ev.Content)
+			require.Equal(t, int64(555), ev.WorkspaceId)
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for client broadcast")
+		}
+	}
 }
