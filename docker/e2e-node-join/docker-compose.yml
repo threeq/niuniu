@@ -1,0 +1,109 @@
+name: niuniu-e2e-node-join
+
+services:
+  # B: control plane (desktop B equivalent). Its full API stays bound to
+  # 127.0.0.1 inside the container; only the node-dedicated LAN gateway is
+  # reachable from the compose network. The test-only UI proxy forwards only
+  # allowlisted tester requests to loopback so Playwright can drive the UI.
+  b:
+    build:
+      context: ../..
+      dockerfile: docker/e2e-node-join/Dockerfile
+    image: niuniu-e2e-nodejoin:local
+    hostname: niuniu-control-b
+    environment:
+      NIUNIU_SERVER_HOST: 127.0.0.1
+      NIUNIU_SERVER_PORT: "3000"
+      NIUNIU_AUTH_ENABLED: "false"
+      NIUNIU_TELEMETRY_ENABLED: "false"
+      NIUNIU_INTEGRATION_KEYRING_BACKEND: "file"
+      ANTHROPIC_API_KEY: e2e-dummy-key
+      E2E_UI_PROXY_ALLOW: 172.28.0.10
+      E2E_UI_PROXY_LISTEN: 0.0.0.0:8080
+      E2E_UI_PROXY_TARGET: http://127.0.0.1:3000
+    volumes:
+      - b_data:/data
+      - e2e_shared:/e2e-shared
+    networks:
+      e2e_net:
+        ipv4_address: 172.28.0.12
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+      start_period: 3s
+
+  # A: second desktop-equivalent instance that joins B as an execution node.
+  a:
+    image: niuniu-e2e-nodejoin:local
+    depends_on:
+      b:
+        condition: service_healthy
+    hostname: niuniu-node-a
+    environment:
+      NIUNIU_SERVER_HOST: 127.0.0.1
+      NIUNIU_SERVER_PORT: "3000"
+      NIUNIU_AUTH_ENABLED: "false"
+      NIUNIU_TELEMETRY_ENABLED: "false"
+      NIUNIU_INTEGRATION_KEYRING_BACKEND: "file"
+      ANTHROPIC_API_KEY: e2e-dummy-key
+      E2E_UI_PROXY_ALLOW: 172.28.0.10
+      E2E_UI_PROXY_LISTEN: 0.0.0.0:8080
+      E2E_UI_PROXY_TARGET: http://127.0.0.1:3000
+      NIUNIU_E2E_LOG: /e2e-shared/claude-events.jsonl
+    volumes:
+      - a_data:/data
+      - e2e_shared:/e2e-shared
+    networks:
+      e2e_net:
+        ipv4_address: 172.28.0.11
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+      start_period: 3s
+
+  # Playwright driver. Allowed through both containers' test-only UI proxies;
+  # the peer container A is NOT allowed through B's proxy.
+  tester:
+    build:
+      context: ../..
+      dockerfile: docker/e2e-node-join/Dockerfile.tester
+    image: niuniu-e2e-nodejoin-tester:local
+    hostname: niuniu-tester
+    environment:
+      A_UI: http://a:8080
+      B_UI: http://b:8080
+      A_DATA_INSPECT: /inspect-a
+      B_DATA_INSPECT: /inspect-b
+      E2E_SHARED: /e2e-shared
+      REPORTS_DIR: /reports
+      CHROMIUM_PATH: /usr/bin/chromium
+    volumes:
+      - e2e_shared:/e2e-shared
+      - a_data:/inspect-a:ro
+      - b_data:/inspect-b:ro
+      - ./reports:/reports
+    networks:
+      e2e_net:
+        ipv4_address: 172.28.0.10
+    depends_on:
+      b:
+        condition: service_healthy
+      a:
+        condition: service_healthy
+    command: ["sleep", "infinity"]
+
+networks:
+  e2e_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  a_data:
+  b_data:
+  e2e_shared:

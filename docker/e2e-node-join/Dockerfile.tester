@@ -1,0 +1,25 @@
+#
+# Playwright tester for the Docker dual-instance node-join E2E test. Uses the
+# Debian chromium package (no Playwright browser download) and playwright-core.
+FROM node:20-bookworm-slim
+
+ARG NPM_REGISTRY=https://registry.npmmirror.com
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        chromium \
+        fonts-liberation \
+        fonts-noto-cjk \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+ENV CHROMIUM_PATH=/usr/bin/chromium
+
+WORKDIR /e2e
+COPY docker/e2e-node-join/tester/package.json ./
+RUN npm install --registry=${NPM_REGISTRY}
+COPY docker/e2e-node-join/tester ./
+
+CMD ["sleep", "infinity"]
