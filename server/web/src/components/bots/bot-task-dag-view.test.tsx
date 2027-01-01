@@ -291,6 +291,75 @@ describe('BotTaskDagView', () => {
     expect(within(dialog).getByTestId('dag-node-404')).toHaveAttribute('data-dimmed', 'true');
   });
 
+  it('renders the status-count legend at the top and removes the bottom hint', () => {
+    const plan = makePlan([
+      makeNode({ session_id: 901, id: 901, title: '已完成任务', status: 'done' }),
+      makeNode({ session_id: 902, id: 902, title: '运行中任务', status: 'running' }),
+      makeNode({ session_id: 903, id: 903, title: '阻塞状态任务', status: 'blocked' }),
+      makeNode({
+        session_id: 904,
+        id: 904,
+        title: '等待依赖任务',
+        status: 'queued',
+        blocked: true,
+        blocked_reason: 'waiting_dependencies',
+      }),
+      makeNode({ session_id: 905, id: 905, title: '失败任务', status: 'failed' }),
+      makeNode({ session_id: 906, id: 906, title: '排队任务', status: 'queued' }),
+      makeNode({ session_id: 907, id: 907, title: '待审阅任务', status: 'needs_review' }),
+      makeNode({ session_id: 908, id: 908, title: '待人工任务', status: 'waiting_human' }),
+      makeNode({ session_id: 909, id: 909, title: '需关注任务', status: 'attention' }),
+      makeNode({ session_id: 910, id: 910, title: '已取消任务', status: 'cancelled' }),
+      makeNode({ session_id: 911, id: 911, title: '已归档任务', status: 'archived' }),
+    ]);
+    dagState.plan = plan;
+
+    renderView(<BotTaskDagView botId={1} />);
+
+    const summary = screen.getByTestId('bot-task-dag-summary');
+    const expand = screen.getByTestId('dag-expand');
+    const legend = screen.getByTestId('bot-task-dag-legend');
+    const stages = screen.getByTestId('bot-task-dag-stages');
+
+    // Legend sits below the summary/Graph view row and above the stage list.
+    expect(summary.compareDocumentPosition(legend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(expand.compareDocumentPosition(legend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(legend.compareDocumentPosition(stages) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByTestId('bot-task-dag-legend')).toHaveLength(1);
+
+    const expectedCounts = { done: 1, running: 1, blocked: 2, failed: 1, pending: 6 };
+    const expectedLabels = {
+      done: '已完成',
+      running: '运行中',
+      blocked: '等待依赖',
+      failed: '失败',
+      pending: '待处理',
+    };
+    let total = 0;
+    for (const key of ['done', 'running', 'blocked', 'failed', 'pending'] as const) {
+      const item = within(legend).getByTestId(`bot-task-dag-legend-${key}`);
+      expect(item.tagName).toBe('BUTTON');
+      expect(item).toHaveAttribute('aria-pressed', 'false');
+      expect(within(item).getByText(expectedLabels[key])).toBeInTheDocument();
+      const countEl = within(item).getByTestId(`bot-task-dag-legend-count-${key}`);
+      expect(countEl).toHaveTextContent(String(expectedCounts[key]));
+      total += Number(countEl.textContent);
+      expect(item).toHaveAttribute('aria-label', expect.stringContaining(expectedLabels[key]));
+      expect(item.getAttribute('aria-label')).toContain(String(expectedCounts[key]));
+      expect(item).toHaveAttribute('title', expect.stringContaining(expectedLabels[key]));
+      expect(item.getAttribute('title')).toContain(String(expectedCounts[key]));
+    }
+    // Cancelled/archived tasks fall into pending, so counts sum to task total.
+    expect(total).toBe(11);
+    expect(total).toBe(plan.tasks.length);
+
+    expect(
+      screen.queryByText(
+        '按依赖阶段从前到后分组展示，点击任务可进入对应会话；点击「图形显示」查看依赖连线图。',
+      ),
+    ).not.toBeInTheDocument();
+  });
+
   it('provides a tooltip with node details', () => {
     dagState.plan = makePlan([
       makeNode({ session_id: 500, id: 500, title: '构建镜像', status: 'done' }),
@@ -664,5 +733,168 @@ describe('BotTaskDagView', () => {
     expect(screen.getByTestId('dag-node-912')).toBeInTheDocument();
     expect(screen.getByTestId('dag-node-913')).toBeInTheDocument();
     expect(screen.queryByTestId('dag-node-911')).not.toBeInTheDocument();
+  });
+
+  it('filters tasks by clicking legend buttons, switches states and toggles off while counts stay global', () => {
+    dagState.plan = makePlan(
+      [
+        makeNode({ session_id: 1001, id: 1001, title: '已完成任务', status: 'done' }),
+        makeNode({
+          session_id: 1002,
+          id: 1002,
+          title: '运行中任务',
+          status: 'running',
+          depends_on_session_ids: [1001],
+        }),
+        makeNode({
+          session_id: 1003,
+          id: 1003,
+          title: '等待依赖任务',
+          status: 'queued',
+          blocked: true,
+          blocked_reason: 'waiting_dependencies',
+          depends_on_session_ids: [1002],
+        }),
+        makeNode({ session_id: 1004, id: 1004, title: '失败任务', status: 'failed' }),
+        makeNode({ session_id: 1005, id: 1005, title: '待处理任务', status: 'queued' }),
+      ],
+      [makeEdge(1002, 1001), makeEdge(1003, 1002)],
+    );
+
+    renderView(<BotTaskDagView botId={1} />);
+
+    const legend = screen.getByTestId('bot-task-dag-legend');
+    const legendDone = within(legend).getByTestId('bot-task-dag-legend-done');
+    const legendRunning = within(legend).getByTestId('bot-task-dag-legend-running');
+    const legendBlocked = within(legend).getByTestId('bot-task-dag-legend-blocked');
+    const counts = () => ({
+      done: within(legend).getByTestId('bot-task-dag-legend-count-done').textContent,
+      running: within(legend).getByTestId('bot-task-dag-legend-count-running').textContent,
+      blocked: within(legend).getByTestId('bot-task-dag-legend-count-blocked').textContent,
+      failed: within(legend).getByTestId('bot-task-dag-legend-count-failed').textContent,
+      pending: within(legend).getByTestId('bot-task-dag-legend-count-pending').textContent,
+    });
+
+    expect(screen.getByTestId('bot-task-dag-summary')).toHaveTextContent('5 个任务 · 3 个阶段');
+    expect(screen.getByTestId('dag-stage-title-2')).toHaveTextContent('阶段 3');
+
+    // Filter to done.
+    fireEvent.click(legendDone);
+    expect(legendDone).toHaveAttribute('aria-pressed', 'true');
+    expect(legendRunning).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('dag-node-1001')).toBeInTheDocument();
+    expect(screen.queryByTestId('dag-node-1002')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dag-node-1003')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dag-node-1004')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dag-node-1005')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dag-stage-title-0')).toBeInTheDocument();
+    expect(screen.queryByTestId('dag-stage-title-1')).not.toBeInTheDocument();
+    expect(screen.getByTestId('bot-task-dag-summary')).toHaveTextContent('已完成：1 / 5 个任务 · 1 个阶段');
+    // Counts always reflect all tasks, not the filtered subset.
+    expect(counts()).toEqual({ done: '1', running: '1', blocked: '1', failed: '1', pending: '1' });
+
+    // Switch directly to running.
+    fireEvent.click(legendRunning);
+    expect(legendDone).toHaveAttribute('aria-pressed', 'false');
+    expect(legendRunning).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('dag-node-1002')).toBeInTheDocument();
+    expect(screen.queryByTestId('dag-node-1001')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dag-node-1003')).not.toBeInTheDocument();
+    expect(screen.getByTestId('bot-task-dag-summary')).toHaveTextContent('运行中：1 / 5 个任务');
+    expect(counts()).toEqual({ done: '1', running: '1', blocked: '1', failed: '1', pending: '1' });
+
+    // Clicking the active status again clears the filter and restores all tasks.
+    fireEvent.click(legendRunning);
+    expect(legendRunning).toHaveAttribute('aria-pressed', 'false');
+    for (const id of [1001, 1002, 1003, 1004, 1005]) {
+      expect(screen.getByTestId(`dag-node-${id}`)).toBeInTheDocument();
+    }
+    expect(screen.getByTestId('bot-task-dag-summary')).toHaveTextContent('5 个任务 · 3 个阶段');
+    expect(screen.getByTestId('dag-stage-title-2')).toHaveTextContent('阶段 3');
+
+    // Filtered layout is also used by the Graph view dialog.
+    fireEvent.click(legendBlocked);
+    expect(legendBlocked).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('dag-node-1003')).toBeInTheDocument();
+    expect(screen.queryByTestId('dag-node-1002')).not.toBeInTheDocument();
+    expect(screen.getByTestId('bot-task-dag-summary')).toHaveTextContent('等待依赖：1 / 5 个任务');
+
+    fireEvent.click(screen.getByTestId('dag-expand'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByTestId('dag-node-1003')).toBeInTheDocument();
+    expect(within(dialog).queryByTestId('dag-node-1002')).not.toBeInTheDocument();
+    // The edge to the filtered-out upstream task is dropped from the graph.
+    expect(within(dialog).queryAllByTestId(/^dag-edge-/)).toHaveLength(0);
+  });
+
+  it('shows a clearable empty state when the selected status has no tasks', () => {
+    dagState.plan = makePlan([
+      makeNode({ session_id: 1101, id: 1101, title: '已完成任务', status: 'done' }),
+      makeNode({ session_id: 1102, id: 1102, title: '待处理任务', status: 'queued' }),
+    ]);
+
+    renderView(<BotTaskDagView botId={1} />);
+
+    const legend = screen.getByTestId('bot-task-dag-legend');
+    const failedButton = within(legend).getByTestId('bot-task-dag-legend-failed');
+    expect(within(legend).getByTestId('bot-task-dag-legend-count-failed')).toHaveTextContent('0');
+
+    fireEvent.click(failedButton);
+    expect(failedButton).toHaveAttribute('aria-pressed', 'true');
+    const empty = screen.getByTestId('bot-task-dag-filter-empty');
+    expect(empty).toHaveTextContent('当前筛选条件下没有任务');
+    expect(screen.queryByTestId('bot-task-dag-stages')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dag-node-1101')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dag-expand')).not.toBeInTheDocument();
+    expect(screen.getByTestId('bot-task-dag-summary')).toHaveTextContent('失败：0 / 2 个任务 · 0 个阶段');
+    // Legend counts still reflect all tasks while the empty state is shown.
+    expect(within(legend).getByTestId('bot-task-dag-legend-count-done')).toHaveTextContent('1');
+    expect(within(legend).getByTestId('bot-task-dag-legend-count-pending')).toHaveTextContent('1');
+
+    fireEvent.click(screen.getByTestId('bot-task-dag-clear-filter'));
+    expect(failedButton).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByTestId('bot-task-dag-filter-empty')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dag-node-1101')).toBeInTheDocument();
+    expect(screen.getByTestId('dag-node-1102')).toBeInTheDocument();
+    expect(screen.getByTestId('bot-task-dag-summary')).toHaveTextContent('2 个任务 · 1 个阶段');
+
+    // Clicking the zero-count legend button again also toggles the filter off.
+    fireEvent.click(failedButton);
+    expect(screen.getByTestId('bot-task-dag-filter-empty')).toBeInTheDocument();
+    fireEvent.click(failedButton);
+    expect(screen.queryByTestId('bot-task-dag-filter-empty')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dag-node-1101')).toBeInTheDocument();
+  });
+
+  it('preserves collapsed stage state across status filters', () => {
+    dagState.plan = makePlan(
+      [
+        makeNode({ session_id: 1201, id: 1201, title: '上游任务', status: 'done' }),
+        makeNode({
+          session_id: 1202,
+          id: 1202,
+          title: '下游任务',
+          status: 'running',
+          depends_on_session_ids: [1201],
+        }),
+      ],
+      [makeEdge(1202, 1201)],
+    );
+
+    renderView(<BotTaskDagView botId={1} />);
+    fireEvent.click(screen.getByTestId('dag-stage-toggle-0'));
+    expect(screen.getByTestId('dag-stage-toggle-0')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('dag-node-1201')).not.toBeInTheDocument();
+
+    const legend = screen.getByTestId('bot-task-dag-legend');
+    fireEvent.click(within(legend).getByTestId('bot-task-dag-legend-running'));
+    expect(screen.getByTestId('dag-stage-toggle-0')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('dag-node-1202')).not.toBeInTheDocument();
+
+    fireEvent.click(within(legend).getByTestId('bot-task-dag-legend-running'));
+    expect(screen.getByTestId('dag-stage-toggle-0')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('dag-node-1201')).not.toBeInTheDocument();
+    // Stage 1 is still expanded, so the downstream task remains visible.
+    expect(screen.getByTestId('dag-node-1202')).toBeInTheDocument();
   });
 });
