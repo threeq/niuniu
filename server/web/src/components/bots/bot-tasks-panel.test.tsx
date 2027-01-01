@@ -3,13 +3,10 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '@/i18n';
-import { makeSession } from '@/test/session-fixture';
-import type { Session } from '@/types/api';
+import type { SessionPlanStatus } from '@/types/bot';
 
 const panelState = vi.hoisted(() => ({
-  tasks: [] as Session[],
-  tasksLoading: false,
-  plan: undefined as unknown,
+  plan: undefined as SessionPlanStatus | undefined,
   planLoading: false,
 }));
 
@@ -20,7 +17,6 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 
 vi.mock('@/lib/hooks/use-bots', () => ({
-  useBotTasks: () => ({ data: panelState.tasks, isLoading: panelState.tasksLoading }),
   useBotTaskPlan: () => ({ data: panelState.plan, isLoading: panelState.planLoading }),
 }));
 
@@ -30,79 +26,108 @@ function renderPanel(ui: React.ReactElement) {
   return render(<I18nextProvider i18n={i18n}>{ui}</I18nextProvider>);
 }
 
+function makePlan(): SessionPlanStatus {
+  return {
+    bot_id: 1,
+    tasks: [
+      {
+        session_id: 10,
+        id: 10,
+        title: '规划任务',
+        task_type: 'agent',
+        status: 'done',
+        auto_start: false,
+        depends_on: [],
+        depends_on_session_ids: [],
+        dependents: [],
+        dependencies_satisfied: true,
+        ready: false,
+        blocked: false,
+        last_activity_at: '2026-12-20T00:00:00Z',
+      },
+      {
+        session_id: 11,
+        id: 11,
+        title: '执行任务',
+        task_type: 'agent',
+        status: 'queued',
+        auto_start: false,
+        depends_on: [
+          {
+            id: 1,
+            session_id: 11,
+            depends_on_session_id: 10,
+            on_failure: 'block',
+            status: 'done',
+            title: '规划任务',
+          },
+        ],
+        depends_on_session_ids: [10],
+        dependents: [],
+        dependencies_satisfied: false,
+        ready: false,
+        blocked: true,
+        blocked_reason: 'waiting_dependencies',
+        waiting_on: [10],
+        last_activity_at: '2026-12-20T00:00:00Z',
+      },
+    ],
+    edges: [
+      {
+        id: 1,
+        session_id: 11,
+        depends_on_session_id: 10,
+        on_failure: 'block',
+      },
+    ],
+    ready_session_ids: [],
+    blocked_session_ids: [11],
+    running_session_ids: [],
+    status_counts: {},
+  };
+}
+
 describe('BotTasksPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    panelState.tasks = [];
-    panelState.tasksLoading = false;
     panelState.plan = undefined;
     panelState.planLoading = false;
   });
 
-  it('lists tasks with status and navigates to the session on click', () => {
-    panelState.tasks = [
-      makeSession({
-        id: '5',
-        bot_id: 1,
-        project_id: 3,
-        kind: 'agent',
-        title: '生成周报草稿',
-        name: '生成周报草稿',
-        status: 'done',
-        source: 'user',
-        last_activity_at: '2026-12-20T00:00:00Z',
-      }),
-    ];
+  it('renders the stage-grouped DAG view directly without task list / DAG tabs', () => {
+    panelState.plan = makePlan();
     renderPanel(<BotTasksPanel botId={1} />);
 
-    expect(screen.getByRole('tab', { name: '任务列表' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText('生成周报草稿')).toBeInTheDocument();
-    expect(screen.getByText('#5')).toBeInTheDocument();
+    expect(screen.getByTestId('bot-tasks-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('bot-task-dag-view')).toBeInTheDocument();
+    expect(screen.getByTestId('bot-task-dag-stages')).toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.queryByTestId(/^bot-task-item-/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId('bot-task-item-5'));
+    expect(screen.getByTestId('dag-stage-title-0')).toHaveTextContent('阶段 1');
+    expect(screen.getByTestId('dag-stage-title-1')).toHaveTextContent('阶段 2');
+    expect(screen.getByTestId('dag-node-10')).toBeInTheDocument();
+    expect(screen.getByTestId('dag-node-11')).toBeInTheDocument();
+    expect(screen.getByTestId('dag-expand')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('dag-node-10'));
     expect(navigateMock).toHaveBeenCalledWith({
       to: '/sessions/$sessionId',
-      params: { sessionId: '5' },
+      params: { sessionId: '10' },
     });
   });
 
-  it('shows an empty state when there are no tasks', () => {
+  it('shows the DAG empty state without an expand button when there are no tasks', () => {
     renderPanel(<BotTasksPanel botId={1} />);
-    expect(screen.getByTestId('bot-tasks-empty')).toBeInTheDocument();
-    expect(screen.getByText('暂无任务')).toBeInTheDocument();
+    expect(screen.getByTestId('bot-task-dag-view-empty')).toBeInTheDocument();
+    expect(screen.getByText('暂无任务依赖图')).toBeInTheDocument();
+    expect(screen.queryByTestId('dag-expand')).not.toBeInTheDocument();
   });
 
-  it('switches to the DAG view tab', () => {
-    panelState.plan = {
-      bot_id: 1,
-      tasks: [
-        {
-          session_id: 10,
-          id: 10,
-          title: '规划任务',
-          task_type: 'agent',
-          status: 'done',
-          auto_start: false,
-          depends_on: [],
-          depends_on_session_ids: [],
-          dependents: [],
-          dependencies_satisfied: true,
-          ready: false,
-          blocked: false,
-          last_activity_at: '2026-12-20T00:00:00Z',
-        },
-      ],
-      edges: [],
-      ready_session_ids: [],
-      blocked_session_ids: [],
-      running_session_ids: [],
-      status_counts: {},
-    };
+  it('shows the DAG loading state', () => {
+    panelState.planLoading = true;
     renderPanel(<BotTasksPanel botId={1} />);
-
-    fireEvent.click(screen.getByRole('tab', { name: 'DAG 视图' }));
-    expect(screen.getByRole('tab', { name: 'DAG 视图' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByTestId('bot-task-dag-view')).toBeInTheDocument();
-    expect(screen.getByTestId('dag-node-10')).toBeInTheDocument();
+    expect(screen.getByTestId('bot-task-dag-view-loading')).toBeInTheDocument();
   });
 });
