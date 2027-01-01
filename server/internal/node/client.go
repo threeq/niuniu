@@ -481,9 +481,9 @@ func (c *Client) runOnce(ctx context.Context) error {
 				// ack only
 			default:
 				if c.opts.OnServerFrame != nil {
-					typ := frame.Type
-					payload := frame.Payload
-					go c.opts.OnServerFrame(typ, payload)
+					// Synchronous dispatch preserves control-plane command order
+					// (job_start before job_message, sequential job_message order).
+					c.opts.OnServerFrame(frame.Type, frame.Payload)
 				}
 			}
 		}

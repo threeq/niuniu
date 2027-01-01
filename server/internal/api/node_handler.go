@@ -190,7 +190,13 @@ func (h *NodeHandler) resolveOwner(c *gin.Context, forWrite bool) (service.Owner
 	if uid > 0 && h.authz != nil {
 		var err error
 		if forWrite {
-			err = h.authz.EnsureOwnerWritable(c.Request.Context(), uid, owner)
+			// Node management (pairing claim/confirm, removal) is limited to the
+			// personal owner or an org owner/admin (coarse first-version RBAC).
+			if owner.Type == "org" {
+				err = h.authz.CanManageOrg(c.Request.Context(), uid, owner.ID)
+			} else {
+				err = h.authz.EnsureOwnerWritable(c.Request.Context(), uid, owner)
+			}
 		} else {
 			err = h.authz.CanAccessOwner(c.Request.Context(), uid, owner)
 		}
@@ -200,6 +206,78 @@ func (h *NodeHandler) resolveOwner(c *gin.Context, forWrite bool) (service.Owner
 		}
 	}
 	return owner, true
+}
+
+// nodeResponseFor returns the node DTO with its inventory filtered to records
+// the caller is allowed to see. The node-reported inventory is only a summary;
+// every retained item must match a control-plane Bot/session owned by the same
+// owner and assigned to this node, and the caller must be authorized for it.
+func (h *NodeHandler) nodeResponseFor(c *gin.Context, owner service.OwnerRef, n *store.Node) NodeResponse {
+	resp := toNodeResponse(n)
+	if h.DB == nil || n == nil {
+		return resp
+	}
+	ctx := c.Request.Context()
+	uid := c.GetInt64("auth_user_id")
+	resp.Inventory = h.filteredInventory(ctx, uid, owner, n)
+	return resp
+}
+
+func (h *NodeHandler) filteredInventory(ctx context.Context, uid int64, owner service.OwnerRef, n *store.Node) json.RawMessage {
+	raw := strings.TrimSpace(n.Inventory)
+	if raw == "" || !json.Valid([]byte(raw)) {
+		return json.RawMessage(`{}`)
+	}
+	var inv node.Inventory
+	if err := json.Unmarshal([]byte(raw), &inv); err != nil {
+		return json.RawMessage(`{}`)
+	}
+	q := store.Wrap(h.DB).Queries()
+	bots := make([]node.InventoryBot, 0, len(inv.Bots))
+	for _, b := range inv.Bots {
+		bot, err := q.GetBot(ctx, b.ID)
+		if err != nil || bot.OwnerType != owner.Type || bot.OwnerID != owner.ID {
+			continue
+		}
+		if uid > 0 && h.authz != nil {
+			if aerr := h.authz.CanAccessOwner(ctx, uid, service.OwnerRef{Type: bot.OwnerType, ID: bot.OwnerID}); aerr != nil {
+				continue
+			}
+		}
+		bots = append(bots, node.InventoryBot{ID: bot.ID, Name: bot.Name, Status: bot.Status})
+	}
+	tasks := make([]node.InventoryTask, 0, len(inv.Tasks))
+	for _, t := range inv.Tasks {
+		sess, err := q.GetSession(ctx, t.ID)
+		if err != nil || sess.OwnerType != owner.Type || sess.OwnerID != owner.ID {
+			continue
+		}
+		if uid > 0 && h.authz != nil {
+			if _, aerr := h.authz.CanAccessWorkspace(ctx, uid, sess.ID); aerr != nil {
+				continue
+			}
+		}
+		nid, nerr := q.GetSessionNodeID(ctx, sess.ID)
+		if nerr != nil || nid != n.ID {
+			continue
+		}
+		botID := int64(0)
+		if sess.BotID.Valid {
+			botID = sess.BotID.Int64
+		}
+		tasks = append(tasks, node.InventoryTask{
+			ID: sess.ID, Title: sess.Title, Status: sess.Status, Kind: sess.Kind, BotID: botID,
+		})
+	}
+	inv.Bots = bots
+	inv.Tasks = tasks
+	inv.BotCount = len(bots)
+	inv.TaskCount = len(tasks)
+	out, err := json.Marshal(inv)
+	if err != nil {
+		return json.RawMessage(`{}`)
+	}
+	return out
 }
 
 func parseNodeID(c *gin.Context) (int64, bool) {
@@ -228,7 +306,7 @@ func (h *NodeHandler) List(c *gin.Context) {
 	}
 	resp := make([]NodeResponse, 0, len(nodes))
 	for i := range nodes {
-		resp = append(resp, toNodeResponse(&nodes[i]))
+		resp = append(resp, h.nodeResponseFor(c, owner, &nodes[i]))
 	}
 	c.JSON(http.StatusOK, resp)
 }
@@ -248,7 +326,7 @@ func (h *NodeHandler) Get(c *gin.Context) {
 		writeNodeError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, toNodeResponse(n))
+	c.JSON(http.StatusOK, h.nodeResponseFor(c, owner, n))
 }
 
 // Remove — DELETE /api/nodes/:id (revoke token, mark removed, close channel)
@@ -266,7 +344,7 @@ func (h *NodeHandler) Remove(c *gin.Context) {
 		writeNodeError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, toNodeResponse(n))
+	c.JSON(http.StatusOK, h.nodeResponseFor(c, owner, n))
 }
 
 type createNodePairingRequest struct {
@@ -380,7 +458,7 @@ func (h *NodeHandler) ClaimPairing(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, pairingActionResponse{
-		Node:      toNodeResponse(n),
+		Node:      h.nodeResponseFor(c, owner, n),
 		PairingID: session.ID,
 		Status:    session.Status,
 	})
@@ -410,7 +488,7 @@ func (h *NodeHandler) ConfirmPairing(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, pairingActionResponse{
-		Node:      toNodeResponse(n),
+		Node:      h.nodeResponseFor(c, owner, n),
 		PairingID: session.ID,
 		Status:    session.Status,
 	})

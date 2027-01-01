@@ -68,49 +68,54 @@ type NodeExecutionService struct {
 	dataDir         string
 	controlPlaneURL string
 
-	nodes      NodeTransport
-	hub        *agentproxy.SessionHub
-	eventBus   *event.Bus
-	statusHook NodeStatusHook
+	nodes       NodeTransport
+	hub         *agentproxy.SessionHub
+	eventBus    *event.Bus
+	statusHook  NodeStatusHook
 	mcpSessions *MCPSessionService
-	projector  *SceneProjector
-	botSvc     *BotService
-	sessionSvc *SessionService
+	projector   *SceneProjector
+	botSvc      *BotService
+	sessionSvc  *SessionService
 
-	mu          sync.Mutex
-	active      map[int64]*remoteJob // session_id -> remote job
-	termMu      sync.Mutex
-	terms       map[string]*remoteTerminal
-	pendingMu   sync.Mutex
-	pending     map[int64][]node.JobMessagePayload // session_id -> undelivered messages
-	reconcileAt map[int64]time.Time  // node_id -> last reconcile request
-	now         func() time.Time
-	broadcastFn func(wsID int64, ev event.OutputEvent)
+	mu           sync.Mutex
+	active       map[int64]*remoteJob // session_id -> remote job
+	termMu       sync.Mutex
+	terms        map[string]*remoteTerminal
+	pendingMu    sync.Mutex
+	pending      map[int64][]node.JobMessagePayload // session_id -> undelivered messages
+	locksMu      sync.Mutex
+	sessionLocks map[int64]*sync.Mutex
+	reconcileAt  map[int64]time.Time // node_id -> last reconcile request
+	now          func() time.Time
+	broadcastFn  func(wsID int64, ev event.OutputEvent)
 }
 
 // NewNodeExecutionService constructs the service.
 func NewNodeExecutionService(q *store.Queries, db *store.DB) *NodeExecutionService {
 	return &NodeExecutionService{
-		q:           q,
-		db:          db,
-		active:      map[int64]*remoteJob{},
-		terms:       map[string]*remoteTerminal{},
-		pending:     map[int64][]node.JobMessagePayload{},
-		reconcileAt: map[int64]time.Time{},
-		now:         func() time.Time { return time.Now().UTC() },
+		q:            q,
+		db:           db,
+		active:       map[int64]*remoteJob{},
+		terms:        map[string]*remoteTerminal{},
+		pending:      map[int64][]node.JobMessagePayload{},
+		sessionLocks: map[int64]*sync.Mutex{},
+		reconcileAt:  map[int64]time.Time{},
+		now:          func() time.Time { return time.Now().UTC() },
 	}
 }
 
-func (e *NodeExecutionService) SetNodeTransport(t NodeTransport)      { e.nodes = t }
-func (e *NodeExecutionService) SetHub(h *agentproxy.SessionHub)        { e.hub = h }
-func (e *NodeExecutionService) SetEventBus(b *event.Bus)               { e.eventBus = b }
-func (e *NodeExecutionService) SetStatusHook(h NodeStatusHook)     { e.statusHook = h }
+func (e *NodeExecutionService) SetNodeTransport(t NodeTransport)          { e.nodes = t }
+func (e *NodeExecutionService) SetHub(h *agentproxy.SessionHub)           { e.hub = h }
+func (e *NodeExecutionService) SetEventBus(b *event.Bus)                  { e.eventBus = b }
+func (e *NodeExecutionService) SetStatusHook(h NodeStatusHook)            { e.statusHook = h }
 func (e *NodeExecutionService) SetMCPSessionService(s *MCPSessionService) { e.mcpSessions = s }
-func (e *NodeExecutionService) SetSceneProjector(p *SceneProjector)    { e.projector = p }
-func (e *NodeExecutionService) SetBotService(b *BotService)            { e.botSvc = b }
-func (e *NodeExecutionService) SetSessionService(s *SessionService)    { e.sessionSvc = s }
-func (e *NodeExecutionService) SetDataDir(dir string)                  { e.dataDir = dir }
-func (e *NodeExecutionService) SetControlPlaneURL(u string)            { e.controlPlaneURL = strings.TrimRight(strings.TrimSpace(u), "/") }
+func (e *NodeExecutionService) SetSceneProjector(p *SceneProjector)       { e.projector = p }
+func (e *NodeExecutionService) SetBotService(b *BotService)               { e.botSvc = b }
+func (e *NodeExecutionService) SetSessionService(s *SessionService)       { e.sessionSvc = s }
+func (e *NodeExecutionService) SetDataDir(dir string)                     { e.dataDir = dir }
+func (e *NodeExecutionService) SetControlPlaneURL(u string) {
+	e.controlPlaneURL = strings.TrimRight(strings.TrimSpace(u), "/")
+}
 func (e *NodeExecutionService) SetClock(fn func() time.Time) {
 	if fn != nil {
 		e.now = fn
@@ -130,6 +135,21 @@ func (e *NodeExecutionService) activeJob(sessionID int64) *remoteJob {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.active[sessionID]
+}
+
+// sessionLock returns the per-session mutex that serializes job dispatch,
+// message ordering and stop/clear actions. All clients of the same session
+// funnel through this lock so there is exactly one agent job and control-plane
+// message order is well-defined.
+func (e *NodeExecutionService) sessionLock(sessionID int64) *sync.Mutex {
+	e.locksMu.Lock()
+	defer e.locksMu.Unlock()
+	l := e.sessionLocks[sessionID]
+	if l == nil {
+		l = &sync.Mutex{}
+		e.sessionLocks[sessionID] = l
+	}
+	return l
 }
 
 // IsRemoteWorkspace reports whether a session is assigned to a remote node.
@@ -159,6 +179,9 @@ func (e *NodeExecutionService) Deliver(ctx context.Context, workspaceID int64, w
 	if e == nil || e.q == nil {
 		return false, 0, ErrRemoteExecutionUnavailable
 	}
+	lock := e.sessionLock(workspaceID)
+	lock.Lock()
+	defer lock.Unlock()
 	if job := e.activeJob(workspaceID); job != nil {
 		if err := e.sendMessageToJob(ctx, job, content, attachments, false); err != nil {
 			return false, 0, err
@@ -193,6 +216,9 @@ func (e *NodeExecutionService) Deliver(ctx context.Context, workspaceID int64, w
 // SendMessageToActiveJob sends a follow-up message if a remote job is live for
 // the session; returns false when the session is local or has no live job.
 func (e *NodeExecutionService) SendMessageToActiveJob(ctx context.Context, sessionID int64, content, attachments string, system bool) (bool, error) {
+	lock := e.sessionLock(sessionID)
+	lock.Lock()
+	defer lock.Unlock()
 	job := e.activeJob(sessionID)
 	if job == nil {
 		return false, nil
@@ -255,6 +281,9 @@ func (e *NodeExecutionService) enqueuePendingMessage(payload node.JobMessagePayl
 }
 
 func (e *NodeExecutionService) flushPendingMessages(ctx context.Context, sessionID int64) {
+	lock := e.sessionLock(sessionID)
+	lock.Lock()
+	defer lock.Unlock()
 	e.pendingMu.Lock()
 	queue := e.pending[sessionID]
 	delete(e.pending, sessionID)
@@ -332,7 +361,16 @@ func (e *NodeExecutionService) Stop(ctx context.Context, sessionID int64) error 
 	if !e.IsRemoteWorkspace(ctx, sessionID) {
 		return nil
 	}
+	lock := e.sessionLock(sessionID)
+	lock.Lock()
+	defer lock.Unlock()
 	job := e.activeJob(sessionID)
+	if job == nil {
+		// Idempotent: nothing active to stop.
+		if _, err := e.q.GetActiveNodeJobBySession(ctx, sessionID); err != nil {
+			return nil
+		}
+	}
 	nodeID := int64(0)
 	jobID := e.jobIDForSession(sessionID)
 	if job != nil {
@@ -341,7 +379,7 @@ func (e *NodeExecutionService) Stop(ctx context.Context, sessionID int64) error 
 	} else if id, err := e.q.GetSessionNodeID(ctx, sessionID); err == nil {
 		nodeID = id
 	}
-	if nodeID > 0 {
+	if nodeID > 0 && e.nodes != nil {
 		_ = e.nodes.SendCommand(ctx, nodeID, node.FrameJobCancel, node.JobCancelPayload{
 			JobID: jobID, SessionID: sessionID, Reason: "stopped",
 		})
@@ -355,6 +393,9 @@ func (e *NodeExecutionService) Stop(ctx context.Context, sessionID int64) error 
 
 // Clear detaches the remote agent conversation for sessionID.
 func (e *NodeExecutionService) Clear(ctx context.Context, sessionID int64) error {
+	lock := e.sessionLock(sessionID)
+	lock.Lock()
+	defer lock.Unlock()
 	job := e.activeJob(sessionID)
 	nodeID := int64(0)
 	jobID := e.jobIDForSession(sessionID)

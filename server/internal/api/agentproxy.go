@@ -21,14 +21,38 @@ import (
 )
 
 type AgentProxyHandler struct {
-	proxy        *agentproxy.AgentProxy
+	proxy      *agentproxy.AgentProxy
 	sessionSvc *service.SessionService
-	Authz        *service.Authz
-	BotSvc       *service.BotService
+	Authz      *service.Authz
+	BotSvc     *service.BotService
 }
 
 func NewAgentProxyHandler(proxy *agentproxy.AgentProxy, sessionSvc *service.SessionService) *AgentProxyHandler {
 	return &AgentProxyHandler{proxy: proxy, sessionSvc: sessionSvc}
+}
+
+// authorizeWorkspace enforces workspace read/write access for authenticated
+// callers. Same-owner multi-client access (same user id), org membership per
+// existing Authz rules and personal-owner isolation are all decided by
+// Authz.CanAccessWorkspace. Auth-disabled personal mode (Authz nil or uid 0)
+// is a no-op.
+func (h *AgentProxyHandler) authorizeWorkspace(c *gin.Context, workspaceID int64) bool {
+	if h.Authz == nil {
+		return true
+	}
+	userID := c.GetInt64("auth_user_id")
+	if userID == 0 {
+		return true
+	}
+	if _, err := h.Authz.CanAccessWorkspace(c.Request.Context(), userID, workspaceID); err != nil {
+		if errors.Is(err, service.ErrNotFound) {
+			NotFound(c, "WORKSPACE")
+			return false
+		}
+		writeAuthzError(c, err)
+		return false
+	}
+	return true
 }
 
 // GET /workspaces/:id/messages?limit=500&before=<msgId>&after=<msgId>
@@ -49,6 +73,9 @@ func (h *AgentProxyHandler) ListMessages(c *gin.Context) {
 		BadRequest(c, "invalid workspace ID")
 		return
 	}
+	if !h.authorizeWorkspace(c, workspaceID) {
+		return
+	}
 
 	limit := int64(500)
 	if l := c.Query("limit"); l != "" {
@@ -66,10 +93,10 @@ func (h *AgentProxyHandler) ListMessages(c *gin.Context) {
 	if afterID != "" {
 		result, err := h.proxy.Q().ListSessionMessagesAfter(ctx, store.ListSessionMessagesAfterParams{
 			SessionID: workspaceID,
-			ID:          afterID,
-			ID_2:        afterID,
-			ID_3:        afterID,
-			Limit:       limit + 1,
+			ID:        afterID,
+			ID_2:      afterID,
+			ID_3:      afterID,
+			Limit:     limit + 1,
 		})
 		if err != nil {
 			InternalError(c, fmt.Errorf("failed to list messages: %w", err))
@@ -85,10 +112,10 @@ func (h *AgentProxyHandler) ListMessages(c *gin.Context) {
 	} else if beforeID != "" {
 		result, err := h.proxy.Q().ListSessionMessagesBefore(ctx, store.ListSessionMessagesBeforeParams{
 			SessionID: workspaceID,
-			ID:          beforeID,
-			ID_2:        beforeID,
-			ID_3:        beforeID,
-			Limit:       limit + 1,
+			ID:        beforeID,
+			ID_2:      beforeID,
+			ID_3:      beforeID,
+			Limit:     limit + 1,
 		})
 		if err != nil {
 			InternalError(c, fmt.Errorf("failed to list messages: %w", err))
@@ -105,7 +132,7 @@ func (h *AgentProxyHandler) ListMessages(c *gin.Context) {
 		// Fetch the latest N messages (newest first internally, returned in ASC order)
 		result, err := h.proxy.Q().ListSessionMessagesLatest(ctx, store.ListSessionMessagesLatestParams{
 			SessionID: workspaceID,
-			Limit:       limit + 1,
+			Limit:     limit + 1,
 		})
 		if err != nil {
 			InternalError(c, fmt.Errorf("failed to list messages: %w", err))
@@ -293,6 +320,9 @@ func (h *AgentProxyHandler) GetSession(c *gin.Context) {
 		BadRequest(c, "invalid workspace ID")
 		return
 	}
+	if !h.authorizeWorkspace(c, workspaceID) {
+		return
+	}
 
 	if h.proxy.IsRemoteWorkspace(c.Request.Context(), workspaceID) {
 		exists, _, status, workDir, err := h.proxy.WorkspaceSessionState(c.Request.Context(), workspaceID)
@@ -335,6 +365,9 @@ func (h *AgentProxyHandler) StopSession(c *gin.Context) {
 		BadRequest(c, "invalid workspace ID")
 		return
 	}
+	if !h.authorizeWorkspace(c, workspaceID) {
+		return
+	}
 
 	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
@@ -375,6 +408,9 @@ func (h *AgentProxyHandler) ClearSession(c *gin.Context) {
 		BadRequest(c, "invalid workspace ID")
 		return
 	}
+	if !h.authorizeWorkspace(c, workspaceID) {
+		return
+	}
 
 	if err := h.sessionSvc.CheckNotArchived(c.Request.Context(), workspaceID); err != nil {
 		if errors.Is(err, service.ErrWorkspaceArchived) {
@@ -403,7 +439,7 @@ func (h *AgentProxyHandler) ClearSession(c *gin.Context) {
 		if err := h.proxy.Q().UpdateSessionAgentRuntime(c.Request.Context(), store.UpdateSessionAgentRuntimeParams{
 			AgentSessionID:     sql.NullString{Valid: false},
 			AgentRuntimeStatus: sql.NullString{String: "idle", Valid: true},
-			ID:            workspaceID,
+			ID:                 workspaceID,
 		}); err != nil {
 			InternalError(c, fmt.Errorf("failed to clear session: %w", err))
 			return
