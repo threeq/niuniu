@@ -581,78 +581,237 @@ function DagCanvas({ layout, hoveredId, onHover, onOpen }: DagCanvasProps) {
   );
 }
 
+interface DagStageListProps {
+  layout: DagLayout;
+  onOpen: (id: number) => void;
+}
+
+function DagStageList({ layout, onOpen }: DagStageListProps) {
+  const { t, i18n } = useTranslation('bots');
+
+  return (
+    <div className="flex flex-col gap-3" data-testid="bot-task-dag-stages">
+      {layout.levels.map((levelNodes, level) => {
+        const nodes = [...levelNodes]
+          .map((item) => item.node)
+          .sort((a, b) => a.session_id - b.session_id);
+        const metaParts: string[] = [];
+        if (nodes.length > 1) metaParts.push(t('dagView.stageParallel', { count: nodes.length }));
+        if (level > 0) metaParts.push(t('dagView.stageWaiting'));
+        else if (nodes.length === 1) metaParts.push(t('dagView.stageStart'));
+
+        return (
+          <section
+            key={level}
+            data-testid={`dag-level-${level}`}
+            className="flex flex-col gap-1.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-1 px-0.5">
+              <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-soft px-1.5 font-mono text-[11px] tabular-nums text-brand">
+                  {level + 1}
+                </span>
+                <span data-testid={`dag-stage-title-${level}`}>
+                  {t('dagView.stageTitle', { index: level + 1 })}
+                </span>
+              </span>
+              {metaParts.length > 0 && (
+                <span
+                  className="text-[11px] text-muted-foreground"
+                  data-testid={`dag-stage-meta-${level}`}
+                >
+                  {metaParts.join(' · ')}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              {nodes.map((node) => {
+                const depIds = visibleDependencyIds(node, layout.edges, layout.nodeById);
+                const visibleDepIds = depIds.slice(0, MAX_VISIBLE_DEPS);
+                const hiddenDepIds = depIds.slice(MAX_VISIBLE_DEPS);
+                const waitingIds = node.blocked_by?.length
+                  ? node.blocked_by
+                  : (node.waiting_on ?? []);
+                const blocked = isNodeBlocked(node);
+                const blockedReasonKey =
+                  node.blocked_reason ||
+                  (node.blocked_by && node.blocked_by.length > 0
+                    ? 'upstream_failed'
+                    : 'waiting_dependencies');
+                const progressText = node.latest_progress?.content?.trim() ?? '';
+                const statusHint = node.ready
+                  ? t('dagView.readyHint')
+                  : node.auto_start
+                    ? t('dagView.autoStartHint')
+                    : t('dagView.noProgress');
+                const tooltipParts = [
+                  `#${node.session_id} ${node.title}`,
+                  t(`status.task.${node.status}`, { defaultValue: node.status }),
+                  blocked
+                    ? t(`dag.blockedReason.${blockedReasonKey}`, {
+                        defaultValue: t('dag.blockedReason.blocked'),
+                      })
+                    : null,
+                  depIds.length > 0
+                    ? `${t('taskPanel.dependsOn')}: ${depIds.map((id) => `#${id}`).join(', ')}`
+                    : null,
+                ].filter(Boolean);
+
+                return (
+                  <Button
+                    key={node.session_id}
+                    type="button"
+                    variant="ghost"
+                    data-testid={`dag-node-${node.session_id}`}
+                    data-level={level}
+                    aria-label={t('dagView.openSession', { id: node.session_id })}
+                    title={tooltipParts.join(' · ')}
+                    onClick={() => onOpen(node.session_id)}
+                    className={cn(
+                      'flex h-auto w-full flex-col items-stretch justify-start gap-1 whitespace-normal rounded-md border px-2.5 py-2 text-left font-normal transition-colors hover:bg-warm-muted focus-visible:ring-2 focus-visible:ring-brand',
+                      nodeStateClass(node, blocked),
+                    )}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                        #{node.session_id}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+                        {node.title}
+                      </span>
+                      <BotTaskTypeBadge type={node.task_type} />
+                      <BotTaskStatusBadge status={node.status} />
+                    </span>
+                    <span
+                      className="truncate text-[11px] text-muted-foreground"
+                      data-testid={`dag-node-updated-${node.session_id}`}
+                    >
+                      {t('taskPanel.updatedAt', {
+                        time: formatNodeUpdatedAt(node.last_activity_at, i18n.language),
+                      })}
+                    </span>
+                    {blocked ? (
+                      <span className="flex items-center gap-1 text-[11px] text-warning">
+                        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span className="min-w-0 flex-1 truncate">
+                          {t(`dag.blockedReason.${blockedReasonKey}`, {
+                            defaultValue: t('dag.blockedReason.blocked'),
+                          })}
+                        </span>
+                        {waitingIds.length > 0 && (
+                          <span className="shrink-0 text-muted-foreground">
+                            {t('taskPanel.waitingOn', {
+                              ids: waitingIds.map((id) => `#${id}`).join(', '),
+                            })}
+                          </span>
+                        )}
+                      </span>
+                    ) : progressText ? (
+                      <span
+                        className="truncate text-[11px] text-muted-foreground"
+                        data-testid={`dag-node-progress-${node.session_id}`}
+                        title={progressText}
+                      >
+                        {t('dagView.progressLabel')}: {progressText}
+                      </span>
+                    ) : (
+                      <span className="truncate text-[11px] text-muted-foreground">
+                        {statusHint}
+                      </span>
+                    )}
+                    {depIds.length > 0 && (
+                      <span className="flex flex-nowrap items-center gap-1 overflow-hidden text-[11px] text-muted-foreground">
+                        <span className="shrink-0">{t('taskPanel.dependsOn')}</span>
+                        {visibleDepIds.map((depId) => (
+                          <span
+                            key={depId}
+                            className="shrink-0 rounded bg-muted px-1 py-px font-mono tabular-nums"
+                            title={layout.nodeById.get(depId)?.title}
+                          >
+                            #{depId}
+                          </span>
+                        ))}
+                        {hiddenDepIds.length > 0 && (
+                          <span
+                            className="shrink-0 rounded bg-muted px-1 py-px font-mono tabular-nums"
+                            data-testid={`dag-node-deps-more-${node.session_id}`}
+                            title={hiddenDepIds
+                              .map((id) => `#${id} ${layout.nodeById.get(id)?.title ?? ''}`.trim())
+                              .join(', ')}
+                          >
+                            {t('dagView.moreDeps', { count: hiddenDepIds.length })}
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  </Button>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 interface DagGraphProps {
   layout: DagLayout;
   onOpen: (id: number) => void;
-  inDialog?: boolean;
 }
 
-function DagGraph({ layout, onOpen, inDialog = false }: DagGraphProps) {
+function DagGraph({ layout, onOpen }: DagGraphProps) {
   const { t } = useTranslation('bots');
   const [zoom, setZoom] = useState(1);
   const [hoveredId, setHoveredId] = useState<number | null>(null);
-  const [fullscreen, setFullscreen] = useState(false);
 
   const zoomIn = () => setZoom((value) => Math.min(MAX_ZOOM, Number((value + ZOOM_STEP).toFixed(2))));
   const zoomOut = () => setZoom((value) => Math.max(MIN_ZOOM, Number((value - ZOOM_STEP).toFixed(2))));
   const resetZoom = () => setZoom(1);
 
-  const graph = (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-2" data-testid="bot-task-dag-toolbar">
-        <div className="flex items-center gap-1">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            aria-label={t('dagView.zoomOut')}
-            data-testid="dag-zoom-out"
-            disabled={zoom <= MIN_ZOOM}
-            onClick={zoomOut}
-          >
-            <Minus className="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <span
-            className="min-w-10 text-center font-mono text-[11px] tabular-nums text-muted-foreground"
-            data-testid="dag-zoom-level"
-          >
-            {Math.round(zoom * 100)}%
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            aria-label={t('dagView.zoomIn')}
-            data-testid="dag-zoom-in"
-            disabled={zoom >= MAX_ZOOM}
-            onClick={zoomIn}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            aria-label={t('dagView.zoomReset')}
-            data-testid="dag-zoom-reset"
-            disabled={zoom === 1}
-            onClick={resetZoom}
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        </div>
-        {!inDialog && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid="dag-expand"
-            onClick={() => setFullscreen(true)}
-          >
-            <Maximize2 className="h-4 w-4" aria-hidden="true" />
-            {t('dagView.expand')}
-          </Button>
-        )}
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-1" data-testid="bot-task-dag-toolbar">
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          aria-label={t('dagView.zoomOut')}
+          data-testid="dag-zoom-out"
+          disabled={zoom <= MIN_ZOOM}
+          onClick={zoomOut}
+        >
+          <Minus className="h-4 w-4" aria-hidden="true" />
+        </Button>
+        <span
+          className="min-w-10 text-center font-mono text-[11px] tabular-nums text-muted-foreground"
+          data-testid="dag-zoom-level"
+        >
+          {Math.round(zoom * 100)}%
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          aria-label={t('dagView.zoomIn')}
+          data-testid="dag-zoom-in"
+          disabled={zoom >= MAX_ZOOM}
+          onClick={zoomIn}
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          aria-label={t('dagView.zoomReset')}
+          data-testid="dag-zoom-reset"
+          disabled={zoom === 1}
+          onClick={resetZoom}
+        >
+          <RotateCcw className="h-4 w-4" aria-hidden="true" />
+        </Button>
       </div>
 
       <div
@@ -677,32 +836,14 @@ function DagGraph({ layout, onOpen, inDialog = false }: DagGraphProps) {
           </div>
         </div>
       </div>
-    </>
-  );
-
-  if (inDialog) {
-    return <div className="flex flex-col gap-2">{graph}</div>;
-  }
-
-  return (
-    <>
-      <div className="flex flex-col gap-2">{graph}</div>
-      <Dialog open={fullscreen} onOpenChange={setFullscreen}>
-        <DialogContent className="max-w-5xl">
-          <DialogHeader>
-            <DialogTitle>{t('dagView.fullscreenTitle')}</DialogTitle>
-            <DialogDescription>{t('dagView.fullscreenDescription')}</DialogDescription>
-          </DialogHeader>
-          <DagGraph layout={layout} onOpen={onOpen} inDialog />
-        </DialogContent>
-      </Dialog>
-    </>
+    </div>
   );
 }
 
 export function BotTaskDagView({ botId }: BotTaskDagViewProps) {
   const { t } = useTranslation('bots');
   const navigate = useNavigate();
+  const [graphOpen, setGraphOpen] = useState(false);
   const { data: plan, isLoading } = useBotTaskPlan(botId);
 
   const tasks = useMemo(() => plan?.tasks ?? [], [plan]);
@@ -735,6 +876,25 @@ export function BotTaskDagView({ botId }: BotTaskDagViewProps) {
 
   return (
     <div className="flex flex-col gap-3" data-testid="bot-task-dag-view">
+      <div className="flex items-center justify-between gap-2">
+        <span
+          className="text-[11px] text-muted-foreground"
+          data-testid="bot-task-dag-summary"
+        >
+          {t('dagView.stageSummary', { count: tasks.length, stages: layout.levels.length })}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="dag-expand"
+          onClick={() => setGraphOpen(true)}
+        >
+          <Maximize2 className="h-4 w-4" aria-hidden="true" />
+          {t('dagView.expand')}
+        </Button>
+      </div>
+
       {layout.edges.length === 0 && (
         <div
           className="flex items-start gap-1.5 rounded-md border border-warm-border bg-warm-muted px-2.5 py-2 text-xs text-muted-foreground"
@@ -748,7 +908,7 @@ export function BotTaskDagView({ botId }: BotTaskDagViewProps) {
         </div>
       )}
 
-      <DagGraph layout={layout} onOpen={openSession} />
+      <DagStageList layout={layout} onOpen={openSession} />
 
       <div
         className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground"
@@ -765,6 +925,16 @@ export function BotTaskDagView({ botId }: BotTaskDagViewProps) {
         ))}
       </div>
       <p className="text-[11px] text-muted-foreground">{t('dagView.hint')}</p>
+
+      <Dialog open={graphOpen} onOpenChange={setGraphOpen}>
+        <DialogContent className="max-w-5xl">
+          <DialogHeader>
+            <DialogTitle>{t('dagView.fullscreenTitle')}</DialogTitle>
+            <DialogDescription>{t('dagView.fullscreenDescription')}</DialogDescription>
+          </DialogHeader>
+          <DagGraph layout={layout} onOpen={openSession} />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
