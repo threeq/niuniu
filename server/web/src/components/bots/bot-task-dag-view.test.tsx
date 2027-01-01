@@ -433,13 +433,70 @@ describe('BotTaskDagView', () => {
     expect(within(plainCard).getByText('暂无进度更新')).toBeInTheDocument();
 
     // In the expanded graph, cards without dependencies are compact while cards
-    // with dependency chips are taller.
+    // with dependency chips are taller enough to fit every content row.
     fireEvent.click(screen.getByTestId('dag-expand'));
     const dialog = screen.getByRole('dialog');
     const plainHeight = parseFloat(within(dialog).getByTestId('dag-node-101').style.height);
     const depsHeight = parseFloat(within(dialog).getByTestId('dag-node-200').style.height);
     expect(plainHeight).toBeLessThan(depsHeight);
-    expect(depsHeight).toBeLessThanOrEqual(100);
+    expect(plainHeight).toBeGreaterThanOrEqual(88);
+    expect(depsHeight).toBeGreaterThanOrEqual(116);
+  });
+
+  it('sizes dependency + progress cards to fit all four rows without vertical clipping', () => {
+    const upstream = makeNode({
+      session_id: 140,
+      id: 140,
+      title: '上游任务',
+      status: 'done',
+    });
+    const downstream = makeNode({
+      session_id: 141,
+      id: 141,
+      title: '带进度的依赖任务',
+      status: 'running',
+      depends_on_session_ids: [140],
+      depends_on: [{ id: 1, session_id: 141, depends_on_session_id: 140, on_failure: 'block' }],
+      latest_progress: {
+        id: 1,
+        kind: 'agent_message',
+        sender_role: 'agent',
+        content: '正在处理一条非常非常长的进度信息，这一行应该单行省略显示而不是被卡片高度竖向裁切',
+        created_at: '2026-12-30T00:00:00Z',
+      },
+      last_activity_at: '2026-12-30T08:30:00Z',
+    });
+    dagState.plan = makePlan([upstream, downstream], [makeEdge(141, 140)]);
+
+    renderView(<BotTaskDagView botId={1} />);
+    fireEvent.click(screen.getByTestId('dag-expand'));
+    const dialog = screen.getByRole('dialog');
+
+    const card = within(dialog).getByTestId('dag-node-141');
+    const cardHeight = parseFloat(card.style.height);
+    // Four rows: title (20) + meta (24) + info (20) + deps (24) + gaps (3*4)
+    // + vertical padding (2*8) = 116.
+    expect(cardHeight).toBeGreaterThanOrEqual(116);
+    expect(card.className).not.toContain('overflow-hidden');
+
+    const progress = within(card).getByTestId('dag-node-progress-141');
+    expect(progress).toHaveClass('truncate');
+    expect(progress).toHaveClass('h-5');
+    expect(within(card).getByTestId('dag-node-updated-141')).toBeInTheDocument();
+    expect(within(card).getByText('#140')).toBeInTheDocument();
+
+    const level = within(dialog).getByTestId('dag-level-1');
+    expect(parseFloat(level.style.height)).toBe(cardHeight);
+
+    // Edge starts at the upstream card's bottom and ends at the downstream
+    // card's top, using the content-driven heights from the layout.
+    const edge = within(dialog).getByTestId('dag-edge-140-141');
+    const downstreamTop = parseFloat(level.style.top);
+    expect(edge.getAttribute('d')?.trim().endsWith(String(downstreamTop))).toBe(true);
+
+    const graphHeight = parseFloat(within(dialog).getByTestId('bot-task-dag-graph').style.height);
+    // PADDING(16) + upstream 88 + V_GAP(44) + downstream 116 + PADDING(16) = 280.
+    expect(graphHeight).toBeGreaterThanOrEqual(280);
   });
 
   it('aligns downstream nodes under their parents and keeps chains vertically aligned in the graph', () => {
