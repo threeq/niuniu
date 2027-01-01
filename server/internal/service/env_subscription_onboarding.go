@@ -229,8 +229,11 @@ func mergeOnboardingBotSettings(settings string, opts onboardingOwnerBinding) (s
 	if opts.clearProvider {
 		delete(obj, "env_provider_id")
 		delete(obj, "env_provider_group")
+		delete(obj, "env_provider_mode")
 	} else if opts.providerID > 0 {
-		if pid, grp := botEnvProviderBinding(settings); pid <= 0 && grp == "" {
+		binding := resolveBotEnvProviderBinding(settings)
+		if binding.Mode != BotEnvProviderModeNone && binding.ProviderID <= 0 && binding.Group == "" {
+			obj["env_provider_mode"] = BotEnvProviderModeProvider
 			obj["env_provider_id"] = opts.providerID
 			delete(obj, "env_provider_group")
 		}
