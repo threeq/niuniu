@@ -172,7 +172,12 @@ describe('BotTaskDagView', () => {
     expect(screen.queryByTestId('dag-zoom-in')).not.toBeInTheDocument();
     expect(screen.queryByTestId('bot-task-dag-scroll')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId('dag-expand'));
+    const expandButton = screen.getByTestId('dag-expand');
+    expect(expandButton).toHaveTextContent('图形显示');
+    expect(expandButton).toHaveAttribute('aria-label', '图形显示');
+    expect(expandButton).toHaveAttribute('title', '图形显示');
+
+    fireEvent.click(expandButton);
     const dialog = screen.getByRole('dialog');
 
     expect(within(dialog).getByTestId('dag-level-0')).toContainElement(

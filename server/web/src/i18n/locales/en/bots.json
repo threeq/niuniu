@@ -1495,7 +1495,7 @@
     "loading": "Loading task DAG...",
     "empty": "No task graph yet",
     "emptyHint": "A layered DAG appears here once tasks have dependencies.",
-    "hint": "Tasks are grouped by dependency stage from start to finish. Click a task to open its session, or use Expand view to see the dependency graph.",
+    "hint": "Tasks are grouped by dependency stage from start to finish. Click a task to open its session, or use Graph view to see the dependency graph.",
     "stageTitle": "Stage {{index}}",
     "stageSingleTask": "{{count}} task",
     "stageParallel": "{{count}} tasks can run in parallel",
@@ -1509,7 +1509,7 @@
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "zoomReset": "Reset zoom",
-    "expand": "Expand view",
+    "expand": "Graph view",
     "fullscreenTitle": "Task dependency graph",
     "fullscreenDescription": "Inspect task nodes and dependency lines at full size. Click a node to open its session.",
     "legend": {

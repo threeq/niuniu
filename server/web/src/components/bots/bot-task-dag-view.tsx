@@ -928,6 +928,8 @@ export function BotTaskDagView({ botId }: BotTaskDagViewProps) {
           variant="outline"
           size="sm"
           data-testid="dag-expand"
+          aria-label={t('dagView.expand')}
+          title={t('dagView.expand')}
           onClick={() => setGraphOpen(true)}
         >
           <Maximize2 className="h-4 w-4" aria-hidden="true" />
