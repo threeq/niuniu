@@ -2,16 +2,22 @@ import { apiFetch, ApiError } from '@/lib/api';
 import { botApi } from '@/lib/bot-api';
 import {
   normalizeNode,
-  normalizeNodeDiscovery,
   normalizeNodePairing,
   normalizeNodes,
   normalizeNodeWorkload,
-  type NodeDiscoveryDevice,
   type NodeInfo,
   type NodePairingSession,
   type NodeWorkload,
   type NodeWorkloadTask,
 } from '@/types/node';
+import {
+  normalizeNodeGatewayStatus,
+  normalizeNodeJoinDiscovery,
+  normalizeNodeJoinStatus,
+  type NodeGatewayStatus,
+  type NodeJoinDiscoveryResult,
+  type NodeJoinStatus,
+} from '@/types/node-join';
 import type { OwnerRef } from '@/types/org';
 
 export interface NodeOwnerScope {
@@ -129,21 +135,6 @@ export const nodesApi = {
     }
   },
 
-  discover: async (owner?: NodeOwner): Promise<NodeDiscoveryDevice[]> => {
-    const ownerKey = ownerString(owner);
-    try {
-      const raw = await apiFetch<unknown>('/nodes/discover', {
-        method: 'GET',
-        params: ownerKey ? { owner: ownerKey } : undefined,
-        suppressError: true,
-      });
-      return normalizeNodeDiscovery(raw);
-    } catch (err) {
-      if (isMissingRoute(err)) return [];
-      throw err;
-    }
-  },
-
   startPairing: async (owner?: NodeOwner): Promise<NodePairingSession | null> => {
     const ownerRef = ownerPayload(owner);
     const raw = await postWithFallback<unknown>(
@@ -181,20 +172,39 @@ export const nodesApi = {
     return unwrapNodeResponse(confirmed) ?? unwrapNodeResponse(claimed);
   },
 
-  pairDiscovered: async (
-    device: NodeDiscoveryDevice,
-    owner?: NodeOwner,
-  ): Promise<NodeInfo | null> => {
-    const ownerRef = ownerPayload(owner);
-    const raw = await postWithFallback<unknown>(
-      ['/nodes/discover/pair', '/nodes/discovery/pair'],
-      {
-        device_id: device.id,
-        ...(ownerRef ? { owner: ownerRef, owner_type: ownerRef.type, owner_id: ownerRef.id } : {}),
-      },
-      ownerRef ? { owner: ownerString(ownerRef) } : undefined,
-    );
-    return unwrapNodeResponse(raw);
+  gatewayStatus: async (): Promise<NodeGatewayStatus> => {
+    const raw = await apiFetch<unknown>('/nodes/gateway/status', {
+      method: 'GET',
+      suppressError: true,
+    });
+    return normalizeNodeGatewayStatus(raw);
+  },
+
+  startGateway: async (waiting = true): Promise<NodeGatewayStatus> => {
+    const raw = await apiFetch<unknown>('/nodes/gateway/start', {
+      method: 'POST',
+      body: JSON.stringify({ waiting }),
+      suppressError: true,
+    });
+    return normalizeNodeGatewayStatus(raw);
+  },
+
+  stopGateway: async (): Promise<NodeGatewayStatus> => {
+    const raw = await apiFetch<unknown>('/nodes/gateway/stop', {
+      method: 'POST',
+      body: JSON.stringify({}),
+      suppressError: true,
+    });
+    return normalizeNodeGatewayStatus(raw);
+  },
+
+  setGatewayWaiting: async (waiting: boolean): Promise<NodeGatewayStatus> => {
+    const raw = await apiFetch<unknown>('/nodes/gateway/waiting', {
+      method: 'POST',
+      body: JSON.stringify({ waiting }),
+      suppressError: true,
+    });
+    return normalizeNodeGatewayStatus(raw);
   },
 
   remove: async (nodeId: string, owner?: NodeOwner): Promise<void> => {
@@ -237,6 +247,61 @@ export const nodesApi = {
       body: JSON.stringify(nodeId ? { node_id: nodeId } : {}),
       suppressError: true,
     });
+  },
+};
+
+export const nodeJoinApi = {
+  status: async (): Promise<NodeJoinStatus | null> => {
+    const raw = await apiFetch<unknown>('/node-join/status', {
+      method: 'GET',
+      suppressError: true,
+    });
+    return normalizeNodeJoinStatus(raw);
+  },
+
+  start: async (input: { server_url?: string; name?: string }): Promise<NodeJoinStatus | null> => {
+    const raw = await apiFetch<unknown>('/node-join/start', {
+      method: 'POST',
+      body: JSON.stringify(input),
+      suppressError: true,
+    });
+    return normalizeNodeJoinStatus(raw);
+  },
+
+  disconnect: async (): Promise<NodeJoinStatus | null> => {
+    const raw = await apiFetch<unknown>('/node-join/disconnect', {
+      method: 'POST',
+      body: JSON.stringify({}),
+      suppressError: true,
+    });
+    return normalizeNodeJoinStatus(raw);
+  },
+
+  leave: async (): Promise<NodeJoinStatus | null> => {
+    const raw = await apiFetch<unknown>('/node-join/leave', {
+      method: 'POST',
+      body: JSON.stringify({}),
+      suppressError: true,
+    });
+    return normalizeNodeJoinStatus(raw);
+  },
+
+  resume: async (): Promise<NodeJoinStatus | null> => {
+    const raw = await apiFetch<unknown>('/node-join/resume', {
+      method: 'POST',
+      body: JSON.stringify({}),
+      suppressError: true,
+    });
+    return normalizeNodeJoinStatus(raw);
+  },
+
+  discover: async (timeoutMs = 1500): Promise<NodeJoinDiscoveryResult> => {
+    const raw = await apiFetch<unknown>('/node-join/discover', {
+      method: 'GET',
+      params: { timeout_ms: timeoutMs },
+      suppressError: true,
+    });
+    return normalizeNodeJoinDiscovery(raw);
   },
 };
 

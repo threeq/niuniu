@@ -14,6 +14,13 @@ import {
 } from '@/types/node';
 import { makeSession } from '@/test/session-fixture';
 import type { Bot } from '@/types/bot';
+import {
+  isNodeJoinActiveState,
+  isNodeJoinConnected,
+  normalizeNodeGatewayStatus,
+  normalizeNodeJoinDiscovery,
+  normalizeNodeJoinStatus,
+} from '@/types/node-join';
 import { extractPairingCode, toApiNodeId } from '@/lib/nodes-api';
 import { enrichNodesWithTasks } from './node-helpers';
 
@@ -364,5 +371,112 @@ describe('node model backend contract alignment', () => {
     expect(extractPairingCode('niuniu://node-pair?code=482913')).toBe('482913');
     expect(extractPairingCode('482 913')).toBe('482913');
     expect(extractPairingCode(' 123456 ')).toBe('123456');
+  });
+});
+
+
+describe('node join and gateway contract normalization', () => {
+  it('normalizes node join status from the local /api/node-join/status payload', () => {
+    const status = normalizeNodeJoinStatus({
+      state: 'pairing',
+      server_url: 'http://192.168.1.20:47800',
+      node_id: 21,
+      name: 'My MacBook',
+      fingerprint: 'fp-join',
+      paired: false,
+      connected: false,
+      pairing_code: '482913',
+      pairing_url: 'niuniu://node-pair?code=482913',
+      pairing_expires_at: '2027-01-02T00:10:00Z',
+      last_error: '',
+      updated_at: '2027-01-02T00:00:00Z',
+    });
+    expect(status).toMatchObject({
+      state: 'pairing',
+      serverUrl: 'http://192.168.1.20:47800',
+      nodeId: 21,
+      name: 'My MacBook',
+      paired: false,
+      connected: false,
+      pairingCode: '482913',
+      pairingExpiresAt: '2027-01-02T00:10:00Z',
+    });
+    expect(status?.pairingUrl).toBe('niuniu://node-pair?code=482913');
+    expect(isNodeJoinActiveState(status!.state)).toBe(true);
+    expect(isNodeJoinConnected(status!)).toBe(false);
+    expect(normalizeNodeJoinStatus(null)).toBeNull();
+    expect(normalizeNodeJoinStatus({})).toMatchObject({ state: 'idle', paired: false, connected: false });
+    expect(
+      isNodeJoinConnected({ state: 'online', paired: true, connected: true }),
+    ).toBe(true);
+    expect(isNodeJoinActiveState('online')).toBe(false);
+  });
+
+  it('normalizes discovered control planes and gateway status', () => {
+    const discovery = normalizeNodeJoinDiscovery({
+      control_planes: [
+        {
+          name: 'studio-host',
+          host: 'studio.local',
+          address: '192.168.1.20',
+          port: 47800,
+          url: 'http://192.168.1.20:47800',
+          version: '1.2.0',
+          hostname: 'studio',
+          waiting: true,
+        },
+        {
+          name: 'fallback',
+          address: '192.168.1.30',
+          port: 47800,
+          waiting: false,
+        },
+        { name: 'invalid' },
+      ],
+      error: '',
+    });
+    expect(discovery.controlPlanes).toHaveLength(2);
+    expect(discovery.controlPlanes[0]).toMatchObject({
+      name: 'studio-host',
+      address: '192.168.1.20',
+      port: 47800,
+      url: 'http://192.168.1.20:47800',
+      waiting: true,
+    });
+    expect(discovery.controlPlanes[1]).toMatchObject({
+      url: 'http://192.168.1.30:47800',
+      waiting: false,
+    });
+    expect(normalizeNodeJoinDiscovery({ error: 'mdns failed' })).toEqual({
+      controlPlanes: [],
+      error: 'mdns failed',
+    });
+
+    const gateway = normalizeNodeGatewayStatus({
+      running: true,
+      port: 47800,
+      addresses: ['192.168.1.10'],
+      urls: ['http://192.168.1.10:47800'],
+      waiting: true,
+      mdns: true,
+      service_name: '_niuniu-node-pair._tcp',
+      updated_at: '2027-01-02T00:00:00Z',
+    });
+    expect(gateway).toMatchObject({
+      running: true,
+      port: 47800,
+      addresses: ['192.168.1.10'],
+      urls: ['http://192.168.1.10:47800'],
+      waiting: true,
+      mdns: true,
+      serviceName: '_niuniu-node-pair._tcp',
+    });
+    expect(normalizeNodeGatewayStatus(null)).toMatchObject({
+      running: false,
+      addresses: [],
+      urls: [],
+      waiting: false,
+      mdns: false,
+    });
   });
 });

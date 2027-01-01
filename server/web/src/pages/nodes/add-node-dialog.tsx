@@ -1,6 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Cpu, KeyRound, Loader2, Monitor, RefreshCw, Server, ShieldCheck } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  KeyRound,
+  Loader2,
+  Monitor,
+  RefreshCw,
+  ShieldCheck,
+  Wifi,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,14 +24,12 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { nodesApi } from '@/lib/nodes-api';
-import {
-  useCompleteNodePairing,
-  usePairDiscoveredNode,
-} from '@/lib/hooks/use-nodes';
+import { useCompleteNodePairing } from '@/lib/hooks/use-nodes';
 import { useAuthStore } from '@/stores/auth-store';
 import { useOrgStore } from '@/stores/org-store';
 import type { OwnerRef } from '@/types/org';
-import type { NodeDiscoveryDevice, NodeInfo } from '@/types/node';
+import type { NodeInfo } from '@/types/node';
+import type { NodeGatewayStatus } from '@/types/node-join';
 import { cn } from '@/lib/utils';
 
 interface AddNodeDialogProps {
@@ -39,33 +47,66 @@ export function AddNodeDialog({ open, onOpenChange, onAdded }: AddNodeDialogProp
   const { t } = useTranslation('nodes');
   const currentUserId = useAuthStore((s) => s.user?.id ?? 0);
   const myOrgs = useOrgStore((s) => s.myOrgs);
-  const [tab, setTab] = useState<'nearby' | 'code'>('nearby');
+  const [tab, setTab] = useState<'address' | 'code'>('address');
   const [owner, setOwner] = useState<OwnerRef>({ type: 'user', id: currentUserId });
 
-  const [devices, setDevices] = useState<NodeDiscoveryDevice[]>([]);
-  const [discovering, setDiscovering] = useState(false);
-  const [discoverError, setDiscoverError] = useState<string | null>(null);
-  const [pairingDeviceId, setPairingDeviceId] = useState<string | null>(null);
+  const [gateway, setGateway] = useState<NodeGatewayStatus | null>(null);
+  const [gatewayLoading, setGatewayLoading] = useState(false);
+  const [gatewayError, setGatewayError] = useState<string | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
   const [codeInput, setCodeInput] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const completePairing = useCompleteNodePairing();
-  const pairDiscovered = usePairDiscoveredNode();
   const completePairingAsync = completePairing.mutateAsync;
-  const pairDiscoveredAsync = pairDiscovered.mutateAsync;
 
-  const ownerKey = `${owner.type}:${owner.id}`;
   const scope = owner.id > 0 ? owner : undefined;
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  const ensureGateway = useCallback(async () => {
+    setGatewayLoading(true);
+    setGatewayError(null);
+    try {
+      const current = await nodesApi.gatewayStatus();
+      let next: NodeGatewayStatus;
+      if (!current.running) {
+        next = await nodesApi.startGateway(true);
+      } else if (!current.waiting) {
+        next = await nodesApi.setGatewayWaiting(true);
+      } else {
+        next = current;
+      }
+      setGateway(next);
+      if (!openRef.current && next.running && next.waiting) {
+        void nodesApi.setGatewayWaiting(false).catch(() => undefined);
+      }
+    } catch (err) {
+      setGatewayError(errorText(err));
+    } finally {
+      setGatewayLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!open) return;
-    setTab('nearby');
+    setTab('address');
     setCodeInput('');
     setCodeError(null);
-    setDiscoverError(null);
-    setDevices([]);
+    setGateway(null);
+    setGatewayError(null);
+    setCopiedUrl(null);
+    void ensureGateway();
+  }, [open, ensureGateway]);
+
+  const wasOpenRef = useRef(false);
+  useEffect(() => {
+    if (wasOpenRef.current && !open) {
+      void nodesApi.setGatewayWaiting(false).catch(() => undefined);
+    }
+    wasOpenRef.current = open;
   }, [open]);
 
   useEffect(() => {
@@ -73,26 +114,6 @@ export function AddNodeDialog({ open, onOpenChange, onAdded }: AddNodeDialogProp
       setOwner({ type: 'user', id: currentUserId });
     }
   }, [open, currentUserId, owner]);
-
-  const loadDevices = useCallback(async () => {
-    setDiscovering(true);
-    setDiscoverError(null);
-    try {
-      const list = await nodesApi.discover(scope);
-      setDevices(list);
-    } catch (err) {
-      setDiscoverError(errorText(err));
-      setDevices([]);
-    } finally {
-      setDiscovering(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ownerKey]);
-
-  useEffect(() => {
-    if (!open || tab !== 'nearby') return;
-    void loadDevices();
-  }, [open, tab, loadDevices]);
 
   const announceConnected = (node: NodeInfo | null) => {
     if (!node) {
@@ -128,20 +149,19 @@ export function AddNodeDialog({ open, onOpenChange, onAdded }: AddNodeDialogProp
     }
   };
 
-  const handlePairDevice = async (device: NodeDiscoveryDevice) => {
-    setDiscoverError(null);
-    setPairingDeviceId(device.id);
+  const handleCopyAddress = async (url: string) => {
     try {
-      const node = await pairDiscoveredAsync({ device, owner: scope });
-      announceConnected(node ?? { ...emptyNode(device) });
-      onAdded?.(node);
-      onOpenChange(false);
-    } catch (err) {
-      setDiscoverError(errorText(err));
-    } finally {
-      setPairingDeviceId(null);
+      await navigator.clipboard?.writeText(url);
+      setCopiedUrl(url);
+      window.setTimeout(() => setCopiedUrl((prev) => (prev === url ? null : prev)), 1500);
+    } catch {
+      // clipboard unavailable — the address stays visible on screen
     }
   };
+
+  const urls = gateway?.urls?.length ? gateway.urls : (gateway?.addresses ?? []);
+  const gatewayWaiting = !!gateway?.running && gateway.waiting;
+  const serviceName = gateway?.serviceName || '_niuniu-node-pair._tcp';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -176,7 +196,7 @@ export function AddNodeDialog({ open, onOpenChange, onAdded }: AddNodeDialogProp
         )}
 
         <div role="tablist" className="flex items-center gap-1 rounded-md bg-warm-muted p-1">
-          {(['nearby', 'code'] as const).map((key) => (
+          {(['address', 'code'] as const).map((key) => (
             <button
               key={key}
               type="button"
@@ -191,108 +211,170 @@ export function AddNodeDialog({ open, onOpenChange, onAdded }: AddNodeDialogProp
                   : 'text-muted-foreground hover:text-foreground',
               )}
             >
-              {t(key === 'nearby' ? 'add.tabNearby' : 'add.tabCode')}
+              {t(key === 'address' ? 'add.tabAddress' : 'add.tabCode')}
             </button>
           ))}
         </div>
 
-        {tab === 'nearby' && (
-          <div className="flex flex-col gap-3" data-testid="add-node-nearby">
+        {tab === 'address' && (
+          <div className="flex flex-col gap-3" data-testid="add-node-address-panel">
             <div className="flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">
-                {discovering ? t('add.discovering') : t('add.tabNearby')}
-              </span>
+              <span className="text-xs text-muted-foreground">{t('add.addressPanelTitle')}</span>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 className="h-7 gap-1 px-2 text-xs"
-                onClick={() => void loadDevices()}
-                disabled={discovering}
+                onClick={() => void ensureGateway()}
+                disabled={gatewayLoading}
+                data-testid="add-node-gateway-refresh"
               >
                 <RefreshCw
-                  className={cn('h-3 w-3', discovering && 'animate-spin')}
+                  className={cn('h-3 w-3', gatewayLoading && 'animate-spin')}
                   aria-hidden="true"
                 />
-                {t('add.refreshDiscover')}
+                {t('add.refreshAddress')}
               </Button>
             </div>
 
-            {discoverError && (
+            {gatewayLoading && !gateway && (
               <div
-                className="rounded-md border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive-text"
-                role="alert"
+                className="flex items-center gap-2 rounded-md border border-dashed border-warm-border p-4 text-xs text-muted-foreground"
+                data-testid="add-node-gateway-loading"
               >
-                {t('add.discoverFailed', { detail: discoverError })}
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                {t('add.addressLoading')}
               </div>
             )}
 
-            {devices.length === 0 ? (
-              <div className="rounded-md border border-dashed border-warm-border p-6 text-center">
-                <Server className="mx-auto mb-2 h-5 w-5 text-muted-foreground" aria-hidden="true" />
-                <p className="text-xs font-medium text-foreground">{t('add.nearbyEmpty')}</p>
-                <p className="mt-1 text-[11px] text-muted-foreground">{t('add.nearbyHint')}</p>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-2" data-testid="add-node-discover-list">
-                {devices.map((device) => {
-                  const busy = pairingDeviceId === device.id;
-                  const meta = [device.os, device.arch, device.clis.join(' · '), device.address]
-                    .filter(Boolean)
-                    .join(' · ');
-                  return (
-                    <div
-                      key={device.id}
-                      data-testid={`add-node-discover-item-${device.id}`}
-                      className="flex items-center gap-3 rounded-md border border-warm-border bg-warm-surface p-2.5"
-                    >
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-warm-border bg-warm-muted text-muted-foreground">
-                        <Monitor className="h-4 w-4" aria-hidden="true" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-sm font-medium text-foreground">
-                            {device.name}
-                          </span>
-                          {device.gpu && (
-                            <span className="inline-flex items-center gap-0.5 rounded border border-warm-border bg-warm-muted px-1 py-px text-[10px] text-warm-text-muted">
-                              <Cpu className="h-2.5 w-2.5" aria-hidden="true" />
-                              {t('card.gpu')}
-                            </span>
-                          )}
-                        </div>
-                        {meta && (
-                          <div className="truncate text-[11px] text-muted-foreground">{meta}</div>
-                        )}
-                        {(device.bots.length > 0 || device.tasks.length > 0) && (
-                          <div className="mt-0.5 text-[11px] text-info">
-                            {t('add.discoveredSummary', {
-                              bots: device.bots.length,
-                              tasks: device.tasks.length,
-                            })}
-                          </div>
-                        )}
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="h-7 shrink-0 px-2 text-xs"
-                        disabled={busy || pairingDeviceId !== null}
-                        onClick={() => void handlePairDevice(device)}
-                        data-testid={`add-node-pair-${device.id}`}
-                      >
-                        {busy && <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />}
-                        {busy ? t('add.pairing') : t('add.pair')}
-                      </Button>
-                    </div>
-                  );
-                })}
+            {gatewayError && (
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-2.5 text-xs text-destructive-text"
+                role="alert"
+                data-testid="add-node-gateway-error"
+              >
+                <span className="inline-flex items-start gap-1.5">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {t('add.addressFailed', { detail: gatewayError })}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => void ensureGateway()}
+                  data-testid="add-node-gateway-retry"
+                >
+                  {t('add.addressRetry')}
+                </Button>
               </div>
             )}
+
+            {gateway && (
+              <div className="flex flex-col gap-2.5" data-testid="add-node-address-content">
+                <div
+                  className={cn(
+                    'flex items-center gap-2 rounded-md border px-2.5 py-2 text-xs font-medium',
+                    gatewayWaiting
+                      ? 'border-info/30 bg-info/10 text-info'
+                      : 'border-warm-border bg-warm-muted text-warm-text-muted',
+                  )}
+                  data-testid="add-node-gateway-status"
+                  data-waiting={gatewayWaiting ? 'true' : 'false'}
+                >
+                  {gatewayWaiting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {gatewayWaiting ? t('add.addressWaiting') : t('add.addressNotWaiting')}
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[11px] text-muted-foreground">{t('add.addressHint')}</span>
+                  {urls.length === 0 ? (
+                    <div
+                      className="rounded-md border border-dashed border-warm-border p-3 text-center text-xs text-muted-foreground"
+                      data-testid="add-node-address-empty"
+                    >
+                      {t('add.addressEmpty')}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-1.5" data-testid="add-node-address-list">
+                      {urls.map((url, index) => (
+                        <div
+                          key={`${url}-${index}`}
+                          data-testid={`add-node-address-item-${index}`}
+                          className="flex items-center gap-2 rounded-md border border-warm-border bg-warm-muted/50 px-2.5 py-2"
+                        >
+                          <Monitor
+                            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                          <code
+                            className="min-w-0 flex-1 truncate text-xs font-medium text-foreground"
+                            data-testid={`add-node-address-value-${index}`}
+                          >
+                            {url}
+                          </code>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 shrink-0 gap-1 px-2 text-xs"
+                            onClick={() => void handleCopyAddress(url)}
+                            data-testid={`add-node-address-copy-${index}`}
+                          >
+                            {copiedUrl === url ? (
+                              <Check className="h-3 w-3" aria-hidden="true" />
+                            ) : (
+                              <Copy className="h-3 w-3" aria-hidden="true" />
+                            )}
+                            {copiedUrl === url ? t('add.copied') : t('add.copy')}
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  className="flex items-start gap-2 rounded-md border border-warm-border bg-warm-surface p-2.5 text-[11px] text-muted-foreground"
+                  data-testid="add-node-mdns-status"
+                >
+                  <Wifi className="mt-0.5 h-3 w-3 shrink-0 text-info" aria-hidden="true" />
+                  <span>
+                    {gateway.mdns
+                      ? t('add.addressMdnsOn', { service: serviceName })
+                      : t('add.addressMdnsOff')}
+                  </span>
+                </div>
+
+                {gateway.lastError && (
+                  <div
+                    className="rounded-md border border-warning/30 bg-warning/10 p-2 text-xs text-warning"
+                    role="alert"
+                  >
+                    {gateway.lastError}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-1.5">
+              {[1, 2, 3].map((step) => (
+                <div key={step} className="flex items-start gap-2 text-xs text-foreground">
+                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-brand-soft text-[10px] font-semibold text-brand">
+                    {step}
+                  </span>
+                  <span>{t(`add.addressStep${step}`)}</span>
+                </div>
+              ))}
+            </div>
 
             <div className="flex items-start gap-2 rounded-md border border-warm-border bg-warm-muted/50 p-2.5 text-[11px] text-muted-foreground">
               <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{t('add.nearbyNotice')}</span>
+              <span>{t('add.addressNote')}</span>
             </div>
           </div>
         )}
@@ -357,7 +439,7 @@ export function AddNodeDialog({ open, onOpenChange, onAdded }: AddNodeDialogProp
             type="button"
             variant="outline"
             onClick={() => onOpenChange(false)}
-            disabled={submitting || pairingDeviceId !== null}
+            disabled={submitting}
           >
             {t('add.cancel')}
           </Button>
@@ -365,35 +447,4 @@ export function AddNodeDialog({ open, onOpenChange, onAdded }: AddNodeDialogProp
       </DialogContent>
     </Dialog>
   );
-}
-
-function emptyNode(device: NodeDiscoveryDevice): NodeInfo {
-  return {
-    id: device.id,
-    name: device.name,
-    kind: 'paired',
-    status: 'online',
-    online: true,
-    local: false,
-    removed: false,
-    isDefault: false,
-    ownerType: device.ownerType ?? 'user',
-    ownerId: device.ownerId ?? null,
-    orgId: null,
-    orgName: device.orgName ?? null,
-    orgSlug: null,
-    shared: device.ownerType === 'org',
-    os: device.os,
-    arch: device.arch,
-    version: '',
-    fingerprint: '',
-    capabilities: { clis: device.clis, tools: [], gpu: device.gpu },
-    bots: device.bots,
-    tasks: device.tasks,
-    pairedAt: null,
-    lastSeen: null,
-    revokedAt: null,
-    createdAt: null,
-    raw: {},
-  };
 }

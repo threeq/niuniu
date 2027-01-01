@@ -1,6 +1,6 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
-import { nodesApi, type NodeOwner } from '@/lib/nodes-api';
-import type { NodeDiscoveryDevice, NodeInfo, NodeWorkload, NodeWorkloadTask } from '@/types/node';
+import { nodeJoinApi, nodesApi, type NodeOwner } from '@/lib/nodes-api';
+import type { NodeInfo, NodeWorkload, NodeWorkloadTask } from '@/types/node';
 import { botApi, botOwnerKey } from '@/lib/bot-api';
 import { useOrgStore } from '@/stores/org-store';
 import type { Session } from '@/types/api';
@@ -87,26 +87,49 @@ export function useCompleteNodePairing() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: { code: string; owner?: NodeOwner }) => nodesApi.completePairing(input),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['nodes'] });
-      qc.invalidateQueries({ queryKey: ['bots'] });
-      qc.invalidateQueries({ queryKey: ['bot-tasks'] });
-      qc.invalidateQueries({ queryKey: ['sessions'] });
+    onSuccess: () => invalidateNodeRelated(qc),
+  });
+}
+
+export function useDisconnectNodeJoin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => nodeJoinApi.disconnect(),
+    onSuccess: (status) => {
+      if (status) qc.setQueryData(['node-join', 'status'], status);
+      void qc.invalidateQueries({ queryKey: ['node-join'] });
+      void invalidateNodeJoinRelated(qc);
     },
   });
 }
 
-export function usePairDiscoveredNode() {
+export function useLeaveNodeJoin() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { device: NodeDiscoveryDevice; owner?: NodeOwner }) =>
-      nodesApi.pairDiscovered(input.device, input.owner),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['nodes'] });
-      qc.invalidateQueries({ queryKey: ['bots'] });
-      qc.invalidateQueries({ queryKey: ['bot-tasks'] });
-      qc.invalidateQueries({ queryKey: ['sessions'] });
+    mutationFn: () => nodeJoinApi.leave(),
+    onSuccess: (status) => {
+      if (status) qc.setQueryData(['node-join', 'status'], status);
+      void qc.invalidateQueries({ queryKey: ['node-join'] });
+      void invalidateNodeJoinRelated(qc);
     },
+  });
+}
+
+export function useStartNodeJoin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { server_url?: string; name?: string }) => nodeJoinApi.start(input),
+    onSuccess: (status) => {
+      if (status) qc.setQueryData(['node-join', 'status'], status);
+      void qc.invalidateQueries({ queryKey: ['node-join'] });
+      void invalidateNodeJoinRelated(qc);
+    },
+  });
+}
+
+export function useDiscoverControlPlanes() {
+  return useMutation({
+    mutationFn: () => nodeJoinApi.discover(),
   });
 }
 
@@ -117,6 +140,14 @@ function invalidateNodeRelated(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: ['bot-tasks'] });
   qc.invalidateQueries({ queryKey: ['sessions'] });
   qc.invalidateQueries({ queryKey: ['project-sessions'] });
+}
+
+export function invalidateNodeJoinRelated(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ['nodes'] });
+  qc.invalidateQueries({ queryKey: ['node-work'] });
+  qc.invalidateQueries({ queryKey: ['bots'] });
+  qc.invalidateQueries({ queryKey: ['bot-tasks'] });
+  qc.invalidateQueries({ queryKey: ['sessions'] });
 }
 
 export function useRemoveNode() {
