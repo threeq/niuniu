@@ -2673,3 +2673,49 @@ CREATE TABLE IF NOT EXISTS session_checkpoints (
     created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_session_checkpoints_session ON session_checkpoints(session_id, step);
+
+-- Distributed nodes (personal edition node foundation).
+CREATE TABLE IF NOT EXISTS nodes (
+    id              BIGSERIAL PRIMARY KEY,
+    owner_type      TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id        BIGINT NOT NULL DEFAULT 0,
+    name            TEXT NOT NULL DEFAULT '',
+    kind            TEXT NOT NULL DEFAULT 'paired' CHECK (kind IN ('local','paired','team','cloud')),
+    status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','online','offline','removed')),
+    public_key      TEXT NOT NULL DEFAULT '',
+    fingerprint     TEXT NOT NULL DEFAULT '',
+    version         TEXT NOT NULL DEFAULT '',
+    os              TEXT NOT NULL DEFAULT '',
+    arch            TEXT NOT NULL DEFAULT '',
+    capabilities    TEXT NOT NULL DEFAULT '{}',
+    inventory       TEXT NOT NULL DEFAULT '{}',
+    paired_at       TIMESTAMPTZ DEFAULT NULL,
+    last_seen       TIMESTAMPTZ DEFAULT NULL,
+    revoked_at      TIMESTAMPTZ DEFAULT NULL,
+    token_hash      TEXT NOT NULL DEFAULT '',
+    token_issued_at TIMESTAMPTZ DEFAULT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_nodes_owner ON nodes(owner_type, owner_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_nodes_fingerprint_active ON nodes(fingerprint) WHERE fingerprint <> '' AND status <> 'removed';
+CREATE INDEX IF NOT EXISTS idx_nodes_status ON nodes(status);
+
+CREATE TABLE IF NOT EXISTS node_pairing_sessions (
+    id               TEXT PRIMARY KEY,
+    node_id          BIGINT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    code_hash        TEXT NOT NULL,
+    pair_secret_hash TEXT NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','claimed','confirmed','expired','cancelled')),
+    attempts         INTEGER NOT NULL DEFAULT 0,
+    max_attempts     INTEGER NOT NULL DEFAULT 5,
+    claimed_by       BIGINT DEFAULT NULL,
+    claimed_at       TIMESTAMPTZ DEFAULT NULL,
+    confirmed_at     TIMESTAMPTZ DEFAULT NULL,
+    expires_at       TIMESTAMPTZ NOT NULL,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_node_pairing_node ON node_pairing_sessions(node_id);
+CREATE INDEX IF NOT EXISTS idx_node_pairing_code ON node_pairing_sessions(code_hash);
+CREATE INDEX IF NOT EXISTS idx_node_pairing_status ON node_pairing_sessions(status, expires_at);

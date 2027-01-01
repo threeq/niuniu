@@ -43,6 +43,12 @@ func main() {
 		return
 	}
 
+	// Distributed node run mode (identity / pairing / outbound channel).
+	if len(os.Args) >= 2 && os.Args[1] == "node" {
+		handleNodeCommand()
+		return
+	}
+
 	flags, _, err := parseFlags(os.Args[1:])
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "flag parse error: %v\n", err)

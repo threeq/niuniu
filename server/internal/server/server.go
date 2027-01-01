@@ -76,6 +76,7 @@ type Server struct {
 	checkpointSvc           *service.CheckpointService
 	sessionSvc              *service.SessionService
 	localRunnerSvc          *service.LocalRunnerService
+	nodeSvc                 *service.NodeService
 	worktreeSvc             *service.WorktreeService
 	agentMgr                *service.AgentManager
 	reviewSvc               *service.ReviewService
@@ -201,6 +202,7 @@ type Server struct {
 	providerUsageHandler     *api.ProviderUsageHandler
 	sessionMCPHandler        *api.SessionMCPHandler
 	localRunnerHandler       *api.LocalRunnerHandler
+	nodeHandler              *api.NodeHandler
 	worktreeHandler          *api.WorktreeHandler
 	agentHandler             *api.AgentHandler
 	reviewHandler            *api.ReviewHandler
@@ -532,6 +534,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botSvc.SetWorkspaceService(s.sessionSvc)
 	s.botSvc.SetDataDir(s.cfg.DataDir)
 	s.localRunnerSvc = service.NewLocalRunnerService(s.queries, store.Wrap(db), s.notifyHub)
+	s.nodeSvc = service.NewNodeService(s.queries, store.Wrap(db))
 	s.sessionSvc.SetPermissionService(s.permService)
 	s.sessionSvc.SetAskUserService(s.askUserService)
 	// Wire the event bus so archiving an incomplete Epic-child workspace emits a
@@ -841,6 +844,8 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 		authz,
 	)
 	s.localRunnerHandler = api.NewLocalRunnerHandler(s.localRunnerSvc, authz)
+	s.nodeHandler = api.NewNodeHandler(s.nodeSvc, authz)
+	s.nodeHandler.DB = db
 	// Inbox service backs the /mcp/inbox/{send,read} endpoints. Writes per-
 	// recipient JSON under <DataDir>/inbox/<workspace_id>/ — the on-disk shape
 	// matches what the legacy niuniu-mcp inbox_* tools produced, so migrating
