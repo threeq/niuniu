@@ -261,6 +261,54 @@ function normalizeWorkloadList<T>(value: unknown, normalizer: (input: unknown) =
   return value.map(normalizer).filter((item): item is T => item !== null);
 }
 
+export interface NodeWorkload {
+  bots: NodeWorkloadBot[];
+  tasks: NodeWorkloadTask[];
+}
+
+export function normalizeNodeWorkload(input: unknown): NodeWorkload {
+  const rec = asRecord(input) ?? {};
+  return {
+    bots: normalizeWorkloadList(rec.bots ?? rec.bot_summaries, normalizeWorkloadBot),
+    tasks: normalizeWorkloadList(
+      rec.tasks ?? rec.sessions ?? rec.session_summaries,
+      normalizeWorkloadTask,
+    ),
+  };
+}
+
+export function mergeNodeWorkload(
+  node: NodeInfo,
+  workload?: NodeWorkload | null,
+): NodeInfo {
+  if (!workload || (workload.bots.length === 0 && workload.tasks.length === 0)) return node;
+  const bots = [...node.bots];
+  for (const bot of workload.bots) {
+    const exists = bots.some(
+      (entry) =>
+        (entry.id !== undefined && bot.id !== undefined && entry.id === bot.id) ||
+        (entry.id === undefined && bot.id === undefined && entry.name === bot.name),
+    );
+    if (!exists) bots.push(bot);
+  }
+  const tasks = [...node.tasks];
+  for (const task of workload.tasks) {
+    if (task.id !== undefined && tasks.some((entry) => entry.id === task.id)) continue;
+    const botName =
+      task.bot_name ??
+      (task.bot_id !== undefined
+        ? bots.find((bot) => bot.id === task.bot_id)?.name ?? null
+        : null);
+    tasks.push({
+      ...task,
+      ...(botName ? { bot_name: botName } : {}),
+      node_id: task.node_id ?? node.id,
+      node_name: task.node_name ?? node.name,
+    });
+  }
+  return { ...node, bots, tasks };
+}
+
 export function normalizeNode(input: unknown): NodeInfo | null {
   const rec = asRecord(input);
   if (!rec) return null;

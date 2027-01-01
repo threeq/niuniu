@@ -7,6 +7,7 @@ import { useBots } from '@/lib/hooks/use-bots';
 import {
   useBotNodeTasks,
   useNodes,
+  useNodeWorkloads,
   useReassignBotNode,
   useRemoveNode,
   useRetryTaskOnNode,
@@ -18,10 +19,10 @@ import { cn } from '@/lib/utils';
 import {
   buildNodesById,
   ensureLocalNode,
-  extractBotNode,
   extractSessionNode,
   isNodeRemoved,
   isOrgNode,
+  mergeNodeWorkload,
   sortNodes,
   type NodeInfo,
 } from '@/types/node';
@@ -31,6 +32,7 @@ import { NodeDetailSheet } from './node-detail-sheet';
 import {
   buildOrphanWorkloads,
   enrichNodesWithBots,
+  enrichNodesWithTasks,
   isRunningBotStatus,
   isRunningTaskStatus,
   type OrphanBotEntry,
@@ -115,10 +117,16 @@ export function NodesPage({ initialNodeId }: NodesPageProps) {
     () => nodesWithLocal.filter((node) => isNodeRemoved(node)),
     [nodesWithLocal],
   );
-  const activeNodes = useMemo(
-    () => enrichNodesWithBots(activeNodesRaw, botsData, nodesById),
-    [activeNodesRaw, botsData, nodesById],
-  );
+  const nodeWorkloads = useNodeWorkloads(activeNodesRaw, currentUserId);
+  const allBotIds = useMemo(() => (botsData ?? []).map((bot) => bot.id), [botsData]);
+  const botSessions = useBotNodeTasks(allBotIds);
+  const activeNodes = useMemo(() => {
+    const withWorkload = activeNodesRaw.map((node) =>
+      mergeNodeWorkload(node, nodeWorkloads.get(node.id)),
+    );
+    const withBots = enrichNodesWithBots(withWorkload, botsData, nodesById);
+    return enrichNodesWithTasks(withBots, botSessions, botsData, nodesById);
+  }, [activeNodesRaw, nodeWorkloads, botsData, nodesById, botSessions]);
 
   const hasOrgNodes = activeNodes.some(isOrgNode);
   const teamMode = !personalMode || hasOrgNodes || myOrgs.length > 0;
@@ -128,15 +136,6 @@ export function NodesPage({ initialNodeId }: NodesPageProps) {
     () => activeNodes.find((node) => node.id === selectedNodeId) ?? null,
     [activeNodes, selectedNodeId],
   );
-
-  const removedBotIds = useMemo(
-    () =>
-      (botsData ?? [])
-        .filter((bot) => extractBotNode(bot, nodesById)?.removed)
-        .map((bot) => bot.id),
-    [botsData, nodesById],
-  );
-  const orphanSessionTasks = useBotNodeTasks(removedBotIds);
 
   const orphan = useMemo(() => {
     const base = buildOrphanWorkloads({
@@ -149,8 +148,8 @@ export function NodesPage({ initialNodeId }: NodesPageProps) {
     });
     const botNames = new Map((botsData ?? []).map((bot) => [bot.id, bot.name]));
     const tasks = [...base.tasks];
-    for (const session of orphanSessionTasks) {
-      if (session.kind === 'main') continue;
+    for (const session of botSessions) {
+      if (session.kind === 'main' || session.status === 'archived') continue;
       const ref = extractSessionNode(session, nodesById);
       if (!ref?.removed) continue;
       if (tasks.some((entry) => entry.taskId === session.session_id)) continue;
@@ -174,7 +173,7 @@ export function NodesPage({ initialNodeId }: NodesPageProps) {
     nodesById,
     resolvedKeys,
     t,
-    orphanSessionTasks,
+    botSessions,
   ]);
 
   const summary = useMemo(() => {

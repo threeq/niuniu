@@ -1,6 +1,6 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { nodesApi, type NodeOwner } from '@/lib/nodes-api';
-import type { NodeDiscoveryDevice, NodeWorkloadTask } from '@/types/node';
+import type { NodeDiscoveryDevice, NodeInfo, NodeWorkload, NodeWorkloadTask } from '@/types/node';
 import { botApi, botOwnerKey } from '@/lib/bot-api';
 import { useOrgStore } from '@/stores/org-store';
 import type { Session } from '@/types/api';
@@ -44,6 +44,39 @@ export function useNodes(owner?: NodeOwner, options: { enabled?: boolean } = {})
   };
 }
 
+function nodeWorkOwner(node: NodeInfo, fallbackUserId: number): NodeOwner {
+  if (node.ownerType === 'org') {
+    const id = node.orgId ?? node.ownerId;
+    return id ? { type: 'org', id } : undefined;
+  }
+  const id = node.ownerId ?? fallbackUserId;
+  return id > 0 ? { type: 'user', id } : undefined;
+}
+
+export function useNodeWorkloads(
+  nodes: readonly NodeInfo[] | undefined,
+  fallbackUserId: number,
+): Map<string, NodeWorkload> {
+  const targets = (nodes ?? []).filter(
+    (node) => !node.local && !node.removed && /^\d+$/.test(node.id),
+  );
+  const results = useQueries({
+    queries: targets.map((node) => ({
+      queryKey: ['node-work', node.id],
+      queryFn: () => nodesApi.work(node.id, nodeWorkOwner(node, fallbackUserId)),
+      retry: 1,
+      refetchInterval: 15_000,
+      staleTime: 10_000,
+    })),
+  });
+  const map = new Map<string, NodeWorkload>();
+  results.forEach((result, index) => {
+    const data = result.data as NodeWorkload | undefined;
+    if (data) map.set(targets[index].id, data);
+  });
+  return map;
+}
+
 export function useStartNodePairing() {
   return useMutation({
     mutationFn: (owner?: NodeOwner) => nodesApi.startPairing(owner),
@@ -79,6 +112,7 @@ export function usePairDiscoveredNode() {
 
 function invalidateNodeRelated(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: ['nodes'] });
+  qc.invalidateQueries({ queryKey: ['node-work'] });
   qc.invalidateQueries({ queryKey: ['bots'] });
   qc.invalidateQueries({ queryKey: ['bot-tasks'] });
   qc.invalidateQueries({ queryKey: ['sessions'] });

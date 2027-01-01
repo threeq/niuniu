@@ -5,9 +5,11 @@ import {
   normalizeNodeDiscovery,
   normalizeNodePairing,
   normalizeNodes,
+  normalizeNodeWorkload,
   type NodeDiscoveryDevice,
   type NodeInfo,
   type NodePairingSession,
+  type NodeWorkload,
   type NodeWorkloadTask,
 } from '@/types/node';
 import type { OwnerRef } from '@/types/org';
@@ -110,6 +112,21 @@ export const nodesApi = {
       suppressError: true,
     });
     return unwrapNodeResponse(raw);
+  },
+
+  work: async (nodeId: string, owner?: NodeOwner): Promise<NodeWorkload> => {
+    const ownerKey = ownerString(owner);
+    try {
+      const raw = await apiFetch<unknown>(`/nodes/${encodeURIComponent(nodeId)}/work`, {
+        method: 'GET',
+        params: ownerKey ? { owner: ownerKey } : undefined,
+        suppressError: true,
+      });
+      return normalizeNodeWorkload(raw);
+    } catch (err) {
+      if (isMissingRoute(err)) return { bots: [], tasks: [] };
+      throw err;
+    }
   },
 
   discover: async (owner?: NodeOwner): Promise<NodeDiscoveryDevice[]> => {

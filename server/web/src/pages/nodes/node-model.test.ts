@@ -4,14 +4,18 @@ import {
   ensureLocalNode,
   extractBotNode,
   extractSessionNode,
+  fallbackLocalNode,
   isOrgNode,
+  mergeNodeWorkload,
   normalizeNode,
   normalizeNodes,
   normalizeNodePairing,
+  normalizeNodeWorkload,
 } from '@/types/node';
 import { makeSession } from '@/test/session-fixture';
 import type { Bot } from '@/types/bot';
 import { extractPairingCode, toApiNodeId } from '@/lib/nodes-api';
+import { enrichNodesWithTasks } from './node-helpers';
 
 describe('node model normalization', () => {
   it('normalizes backend node rows with stringified capabilities, inventory and owner fields', () => {
@@ -295,6 +299,61 @@ describe('node model backend contract alignment', () => {
         node: { id: 99, name: '在线节点', status: 'online', online: true, removed: false },
       }),
     ).toMatchObject({ id: '99', name: '在线节点', status: 'online', online: true });
+  });
+
+  it('merges /api/nodes/:id/work workloads into node tasks and bots', () => {
+    const node = normalizeNode({ id: 7, name: 'worker-1', owner_type: 'user', owner_id: 1 })!;
+    const workload = normalizeNodeWorkload({
+      node_id: 7,
+      bots: [{ id: 3, name: '设计助手', status: 'idle', owner_type: 'user', owner_id: 1 }],
+      sessions: [
+        { session_id: 22, bot_id: 3, title: '运行中任务', status: 'running', kind: 'agent', node_id: 7 },
+      ],
+    });
+    const merged = mergeNodeWorkload(node, workload);
+    expect(merged.bots).toEqual([
+      { id: 3, name: '设计助手', status: 'idle', owner_type: 'user', owner_id: 1 },
+    ]);
+    expect(merged.tasks).toEqual([
+      {
+        id: 22,
+        title: '运行中任务',
+        status: 'running',
+        bot_id: 3,
+        bot_name: '设计助手',
+        node_id: '7',
+        node_name: 'worker-1',
+      },
+    ]);
+  });
+
+  it('attaches local bot sessions to the local node and skips main/archived sessions', () => {
+    const local = fallbackLocalNode('本机');
+    const nodes = [local];
+    const nodesById = buildNodesById(nodes);
+    const bot = {
+      id: 3,
+      name: '设计助手',
+      owner_type: 'user',
+      owner_id: 1,
+    } as Bot;
+    const sessions = [
+      makeSession({ session_id: 31, bot_id: 3, title: '本地任务', status: 'running', kind: 'agent' }),
+      makeSession({ session_id: 32, bot_id: 3, title: '主会话', status: 'running', kind: 'main' }),
+      makeSession({ session_id: 33, bot_id: 3, title: '已归档', status: 'archived', kind: 'agent' }),
+    ];
+    const enriched = enrichNodesWithTasks(nodes, sessions, [bot], nodesById);
+    expect(enriched[0].tasks).toEqual([
+      {
+        id: 31,
+        title: '本地任务',
+        status: 'running',
+        bot_id: 3,
+        bot_name: '设计助手',
+        node_id: 'local',
+        node_name: '本机',
+      },
+    ]);
   });
 
   it('converts node ids and pairing links for backend API calls', () => {

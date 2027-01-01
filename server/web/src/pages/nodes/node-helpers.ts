@@ -1,9 +1,12 @@
 import type { Bot } from '@/types/bot';
+import type { Session } from '@/types/api';
 import {
   extractBotNode,
+  extractSessionNode,
   isNodeRemoved,
   type NodeInfo,
   type NodeRef,
+  type NodeWorkloadTask,
 } from '@/types/node';
 
 type TranslateFn = (key: string, options?: Record<string, unknown>) => string;
@@ -82,6 +85,50 @@ export function enrichNodesWithBots(
       }
     }
     return changed ? { ...node, bots: botsOut } : node;
+  });
+}
+
+export function enrichNodesWithTasks(
+  nodes: readonly NodeInfo[],
+  sessions: readonly Session[],
+  bots: readonly Bot[] | undefined,
+  nodesById: Map<string, NodeInfo>,
+): NodeInfo[] {
+  if (sessions.length === 0) return [...nodes];
+  const localId = localNodeIdOf(nodes);
+  const botNames = new Map((bots ?? []).map((bot) => [bot.id, bot.name]));
+  const extras = new Map<string, NodeWorkloadTask[]>();
+  for (const session of sessions) {
+    if (session.kind === 'main' || session.status === 'archived') continue;
+    if (!session.session_id && !session.title) continue;
+    const ref = extractSessionNode(session, nodesById);
+    if (ref?.removed) continue;
+    const targetId = !ref || ref.local || ref.id === 'local' ? localId : ref.id;
+    const target = nodesById.get(targetId) ?? (targetId === localId ? nodes.find((n) => n.id === localId) : undefined);
+    if (!target || target.removed) continue;
+    const list = extras.get(targetId) ?? [];
+    list.push({
+      id: session.session_id,
+      title: session.title || `#${session.session_id}`,
+      ...(session.status ? { status: session.status } : {}),
+      ...(session.bot_id != null ? { bot_id: session.bot_id } : {}),
+      ...(session.bot_id != null && botNames.has(session.bot_id)
+        ? { bot_name: botNames.get(session.bot_id)! }
+        : {}),
+      node_id: target.id,
+      node_name: target.name,
+    });
+    extras.set(targetId, list);
+  }
+  return nodes.map((node) => {
+    const incoming = extras.get(node.id);
+    if (!incoming || incoming.length === 0) return node;
+    const tasks = [...node.tasks];
+    for (const task of incoming) {
+      if (task.id !== undefined && tasks.some((entry) => entry.id === task.id)) continue;
+      tasks.push(task);
+    }
+    return { ...node, tasks };
   });
 }
 

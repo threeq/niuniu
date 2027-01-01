@@ -40,6 +40,7 @@ vi.mock('@/lib/hooks/use-nodes', () => ({
   useStartNodePairing: () => ({ mutateAsync: mock.startPairAsync, isPending: false }),
   useCompleteNodePairing: () => ({ mutateAsync: mock.completePairAsync, isPending: false }),
   usePairDiscoveredNode: () => ({ mutateAsync: mock.pairDiscoveredAsync, isPending: false }),
+  useNodeWorkloads: () => new Map(),
   useBotNodeTasks: () => mock.orphanTasks,
 }));
 
