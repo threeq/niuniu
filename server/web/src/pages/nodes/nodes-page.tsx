@@ -1,17 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlertCircle, Info, Loader2, Plus, RefreshCw } from 'lucide-react';
+import { AlertCircle, Info, Loader2, LogIn, Plus, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useBots } from '@/lib/hooks/use-bots';
 import {
   useBotNodeTasks,
+  useDiscoverControlPlanes,
+  useDisconnectNodeJoin,
+  useLeaveNodeJoin,
   useNodes,
   useNodeWorkloads,
   useReassignBotNode,
   useRemoveNode,
   useRetryTaskOnNode,
+  useStartNodeJoin,
 } from '@/lib/hooks/use-nodes';
+import { useNodeJoinStatus } from '@/lib/hooks/use-node-join';
 import { useAuthStore } from '@/stores/auth-store';
 import { useConfigStore } from '@/stores/config-store';
 import { useOrgStore } from '@/stores/org-store';
@@ -27,8 +32,10 @@ import {
   type NodeInfo,
 } from '@/types/node';
 import { AddNodeDialog } from './add-node-dialog';
+import { JoinAsNodeDialog } from './join-as-node-dialog';
 import { NodeCard } from './node-card';
 import { NodeDetailSheet } from './node-detail-sheet';
+import { NodeJoinCard } from './node-join-card';
 import {
   buildOrphanWorkloads,
   enrichNodesWithBots,
@@ -70,8 +77,19 @@ export function NodesPage({ initialNodeId }: NodesPageProps) {
   const removeNode = useRemoveNode();
   const reassignBotNode = useReassignBotNode();
   const retryTask = useRetryTaskOnNode();
+  const joinStatusQuery = useNodeJoinStatus();
+  const startJoin = useStartNodeJoin();
+  const disconnectJoin = useDisconnectNodeJoin();
+  const leaveJoin = useLeaveNodeJoin();
+  const discoverPlanes = useDiscoverControlPlanes();
+  const startJoinAsync = startJoin.mutateAsync;
+  const disconnectJoinAsync = disconnectJoin.mutateAsync;
+  const leaveJoinAsync = leaveJoin.mutateAsync;
+  const discoverPlanesAsync = discoverPlanes.mutateAsync;
+  const joinStatusRefetch = joinStatusQuery.refetch;
 
   const [addOpen, setAddOpen] = useState(false);
+  const [joinOpen, setJoinOpen] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
     initialNodeId ?? null,
   );
@@ -258,6 +276,56 @@ export function NodesPage({ initialNodeId }: NodesPageProps) {
   const loadError = nodesQuery.isError && !nodesQuery.data;
   const showEmptyHint = activeNodes.every((node) => node.local);
 
+  const handleJoinStart = (input: { server_url?: string; name?: string }) =>
+    startJoinAsync(input);
+
+  const handleJoinDisconnect = async () => {
+    try {
+      await disconnectJoinAsync();
+      toast.success(t('join.disconnectSuccess'));
+      void joinStatusRefetch();
+    } catch (err) {
+      toast.error(t('join.disconnectFailed', { detail: errorText(err) }));
+    }
+  };
+
+  const handleJoinLeave = async () => {
+    try {
+      await leaveJoinAsync();
+      toast.success(t('join.leaveSuccess'));
+      void joinStatusRefetch();
+    } catch (err) {
+      toast.error(t('join.leaveFailed', { detail: errorText(err) }));
+    }
+  };
+
+  const handleJoinReconnect = async () => {
+    const serverUrl = joinStatusQuery.data?.serverUrl;
+    if (!serverUrl) {
+      setJoinOpen(true);
+      return;
+    }
+    try {
+      await startJoinAsync({ server_url: serverUrl });
+      toast.success(t('join.reconnectSuccess'));
+    } catch (err) {
+      toast.error(t('join.reconnectFailed', { detail: errorText(err) }));
+    }
+  };
+
+  const handleJoinDiscover = async () => {
+    try {
+      return await discoverPlanesAsync();
+    } catch (err) {
+      return { controlPlanes: [], error: errorText(err) };
+    }
+  };
+
+  const handleJoinCancel = async () => {
+    await disconnectJoinAsync();
+    void joinStatusRefetch();
+  };
+
   return (
     <div className="h-full overflow-y-auto bg-warm-canvas">
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 p-6">
@@ -284,14 +352,25 @@ export function NodesPage({ initialNodeId }: NodesPageProps) {
               {teamMode ? t('page.descriptionTeam') : t('page.descriptionPersonal')}
             </p>
           </div>
-          <Button
-            type="button"
-            onClick={() => setAddOpen(true)}
-            data-testid="add-node-button"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            {t('page.addNode')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setJoinOpen(true)}
+              data-testid="join-as-node-button"
+            >
+              <LogIn className="h-4 w-4" aria-hidden="true" />
+              {t('join.button')}
+            </Button>
+            <Button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              data-testid="add-node-button"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {t('page.addNode')}
+            </Button>
+          </div>
         </header>
 
         <div
@@ -333,6 +412,17 @@ export function NodesPage({ initialNodeId }: NodesPageProps) {
             </span>
           )}
         </div>
+
+        <NodeJoinCard
+          status={joinStatusQuery.data}
+          loading={joinStatusQuery.isLoading}
+          queryError={joinStatusQuery.isError ? joinStatusQuery.error : null}
+          onJoin={() => setJoinOpen(true)}
+          onDisconnect={() => void handleJoinDisconnect()}
+          onLeave={() => void handleJoinLeave()}
+          onReconnect={() => void handleJoinReconnect()}
+          onRetryStatus={() => void joinStatusRefetch()}
+        />
 
         {isLoading && (
           <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
@@ -411,6 +501,16 @@ export function NodesPage({ initialNodeId }: NodesPageProps) {
           setResolvedKeys(new Set());
           void nodesQuery.refetch();
         }}
+      />
+
+      <JoinAsNodeDialog
+        open={joinOpen}
+        onOpenChange={setJoinOpen}
+        status={joinStatusQuery.data}
+        onStart={handleJoinStart}
+        onCancel={handleJoinCancel}
+        onDiscover={handleJoinDiscover}
+        onRetryStatus={() => void joinStatusRefetch()}
       />
 
       <NodeDetailSheet

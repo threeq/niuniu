@@ -79,21 +79,6 @@ export interface NodePairingSession {
   expiresAt?: string | null;
 }
 
-export interface NodeDiscoveryDevice {
-  id: string;
-  name: string;
-  os: string;
-  arch: string;
-  clis: string[];
-  gpu: boolean;
-  bots: NodeWorkloadBot[];
-  tasks: NodeWorkloadTask[];
-  address?: string | null;
-  ownerType?: 'user' | 'org';
-  ownerId?: number | null;
-  orgName?: string | null;
-}
-
 type RawRecord = Record<string, unknown>;
 
 function asRecord(value: unknown): RawRecord | null {
@@ -401,50 +386,6 @@ export function normalizeNodes(input: unknown): NodeInfo[] {
     return list.map(normalizeNode).filter((n): n is NodeInfo => n !== null);
   }
   return [];
-}
-
-export function normalizeNodeDiscovery(input: unknown): NodeDiscoveryDevice[] {
-  const list = Array.isArray(input)
-    ? input
-    : (() => {
-        const rec = asRecord(input);
-        const raw = rec?.devices ?? rec?.items ?? rec?.nodes;
-        return Array.isArray(raw) ? raw : [];
-      })();
-  const out: NodeDiscoveryDevice[] = [];
-  for (const item of list) {
-    const rec = asRecord(item);
-    if (!rec) continue;
-    const id = pickString(rec.id, rec.node_id, rec.device_id, rec.fingerprint, rec.pairing_code);
-    if (!id) continue;
-    const caps = normalizeNodeCapabilities(rec.capabilities);
-    const inventory = parseJsonRecord(rec.inventory) ?? {};
-    const ownerRec = asRecord(rec.owner);
-    const ownerType = pickString(rec.owner_type, ownerRec?.type).toLowerCase() === 'org' ? 'org' : 'user';
-    out.push({
-      id,
-      name: pickString(rec.name, rec.hostname, rec.device_name) || id,
-      os: pickString(rec.os, rec.os_name, caps.raw?.os),
-      arch: pickString(rec.arch, rec.architecture, caps.raw?.arch),
-      clis: normalizeStringList(rec.clis) .length
-        ? normalizeStringList(rec.clis)
-        : caps.clis,
-      gpu: asBool(rec.gpu) === true || caps.gpu,
-      bots: normalizeWorkloadList(
-        rec.bots ?? inventory.bots ?? inventory.bot_summaries,
-        normalizeWorkloadBot,
-      ),
-      tasks: normalizeWorkloadList(
-        rec.tasks ?? inventory.tasks ?? inventory.task_summaries,
-        normalizeWorkloadTask,
-      ),
-      address: pickString(rec.address, rec.host, rec.addr) || null,
-      ownerType,
-      ownerId: pickNumber(rec.owner_id, ownerRec?.id),
-      orgName: pickString(rec.org_name, ownerRec?.name) || null,
-    });
-  }
-  return out;
 }
 
 export function normalizeNodePairing(input: unknown): NodePairingSession | null {
