@@ -383,21 +383,22 @@
   },
   "page": {
     "title": "Settings",
-    "description": "Personal, team, assistants, models, and system configuration grouped by task.",
+    "description": "Personal, team, access & resources, models, and system configuration grouped by task.",
     "navLabel": "Settings navigation",
     "orgsLink": "Organizations"
   },
   "groups": {
     "personal": "Personal",
     "team": "Team",
-    "agents": "Assistants & access",
+    "access": "Access",
+    "resources": "Resources",
     "models": "Models & usage",
     "system": "Development & system"
   },
   "tabs": {
     "general": "General",
     "systemDeps": "System Dependencies",
-    "skills": "Skills",
+    "skills": "Skill library",
     "providers": "Platforms",
     "models": "Models & usage",
     "capability": "Capabilities",
@@ -407,13 +408,12 @@
     "mobileAccess": "Mobile Access",
     "integrations": "Integrations",
     "license": "License",
-    "imbot": "IM connections",
+    "imbot": "IM Channels",
     "about": "About",
     "share": "Share",
     "workspaceCleanup": "Session cleanup",
-    "scenes": "Scenes",
-    "agents": "Agents",
-    "bots": "Bots"
+    "scenes": "Scene templates",
+    "agents": "Sub-agents"
   },
   "models": {
     "title": "Models & usage",
@@ -607,7 +607,7 @@
     }
   },
   "skills": {
-    "title": "Skill Management",
+    "title": "Skill library",
     "subtitle": "Install, enable, update and uninstall Agent Skills across agents (Claude Code / Codex / Qwen / OMP / Goose). Install != enable: a global install stays disabled by default until you turn it on globally or for a specific session.",
     "scopeGlobal": "Global (per Agent)",
     "scopeWorkspace": "Session",
@@ -637,7 +637,7 @@
     }
   },
   "imbot": {
-    "title": "IM connections",
+    "title": "IM Channels",
     "description": "Manage Owner-level channel connections and handle pending chat requests across Bots. Chat bindings live under each Bot's Connections / IM page.",
     "channelsTitle": "Channel connections",
     "noChannels": "No channel connections yet. Add one to connect an IM.",
@@ -1286,14 +1286,14 @@
   "agent": {
     "search": "Search agents (by name or description)...",
     "myAgents": {
-      "title": "My Agents",
-      "newAgent": "New Agent",
+      "title": "My Sub-agents",
+      "newAgent": "New Sub-agent",
       "loading": "Loading...",
       "empty": "No agents",
       "noMatch": "No matching agents found"
     },
     "registry": {
-      "title": "Agent Registry",
+      "title": "Sub-agent Registry",
       "summary": "{{total}} agents — from the curated catalog, local CLI, community, and custom sources",
       "summaryFiltered": "{{filtered}}/{{total}} agents — from the curated catalog, local CLI, community, and custom sources",
       "loading": "Loading...",
@@ -1327,8 +1327,8 @@
     "importFailed": "Import failed: {{message}}",
     "loadDetailFailed": "Failed to load agent details: {{message}}",
     "dialog": {
-      "createTitle": "New Agent",
-      "editTitle": "Edit Agent",
+      "createTitle": "New Sub-agent",
+      "editTitle": "Edit Sub-agent",
       "createDescription": "Create a new agent and define its role and behavior.",
       "editDescription": "Modify the agent's description and instructions.",
       "nameLabel": "Name",

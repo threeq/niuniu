@@ -45,14 +45,13 @@ import { IntegrationsPage } from './integrations'
 import { WorkspaceCleanupSettings } from './workspace-cleanup-settings'
 import { ShareSettings } from './share-settings'
 import { ImBotSettings } from './imbot-settings'
-import { BotsSettings } from './bots-settings'
 import { SecurityTab } from './security/security-tab'
 import { useOrgStore } from '@/stores/org-store'
 import { useAuthStore } from '@/stores/auth-store'
 import { useConfigStore } from '@/stores/config-store'
 import { useLicenseStore } from '@/stores/license-store'
 
-type SettingsTab = 'general' | 'users' | 'security' | 'providers' | 'models' | 'capability' | 'git-identity' | 'mobile-access' | 'system-deps' | 'skills' | 'integrations' | 'license' | 'share' | 'imbot' | 'bots' | 'workspace-cleanup' | 'about' | 'scenes' | 'agents'
+type SettingsTab = 'general' | 'users' | 'security' | 'providers' | 'models' | 'capability' | 'git-identity' | 'mobile-access' | 'system-deps' | 'skills' | 'integrations' | 'license' | 'share' | 'imbot' | 'workspace-cleanup' | 'about' | 'scenes' | 'agents'
 
 interface TabVisibilityCtx {
   authEnabled: boolean
@@ -80,7 +79,6 @@ const tabs: { id: SettingsTab; labelKey: string; icon?: LucideIcon; visible?: (c
   // 分享（团队版专属）：个人版（非 authEnabled）不显示。
   { id: 'share', labelKey: 'tabs.share', icon: Share2, visible: ({ authEnabled, isAdmin }) => authEnabled && isAdmin },
   { id: 'imbot', labelKey: 'tabs.imbot', icon: Bot },
-  { id: 'bots', labelKey: 'tabs.bots', icon: Bot },
   { id: 'workspace-cleanup', labelKey: 'tabs.workspaceCleanup', icon: Trash2 },
   { id: 'about', labelKey: 'tabs.about', icon: Info },
 ]
@@ -91,7 +89,8 @@ const tabs: { id: SettingsTab; labelKey: string; icon?: LucideIcon; visible?: (c
 const navGroups: { id: string; labelKey: string; tabIds: SettingsTab[] }[] = [
   { id: 'personal', labelKey: 'groups.personal', tabIds: ['general', 'security'] },
   { id: 'team', labelKey: 'groups.team', tabIds: ['users', 'share', 'license'] },
-  { id: 'agents', labelKey: 'groups.agents', tabIds: ['bots', 'imbot', 'integrations', 'skills', 'scenes', 'agents', 'capability'] },
+  { id: 'access', labelKey: 'groups.access', tabIds: ['imbot', 'integrations', 'capability'] },
+  { id: 'resources', labelKey: 'groups.resources', tabIds: ['scenes', 'skills', 'agents'] },
   { id: 'models', labelKey: 'groups.models', tabIds: ['providers', 'models'] },
   { id: 'system', labelKey: 'groups.system', tabIds: ['system-deps', 'git-identity', 'workspace-cleanup'] },
 ]
@@ -113,6 +112,9 @@ const tabAliases: Record<string, string> = {
   // Raw env presets no longer have a top-level tab; providers manage platform
   // env now, so old ?tab=env bookmarks land on the providers page.
   env: 'providers',
+  // Bot management moved out of Settings into the Bot-first navigation; keep
+  // old ?tab=bots bookmarks from landing on a blank page.
+  bots: 'general',
 }
 
 function resolveTab(tab: string | undefined, ctx: TabVisibilityCtx): SettingsTab | undefined {
@@ -403,7 +405,6 @@ export function SettingsPage({ children, orgsActive = false }: SettingsPageProps
                 {activeTab === 'license' && authEnabled && isAdmin && <LicenseSettings />}
                 {activeTab === 'share' && <ShareSettings />}
                 {activeTab === 'imbot' && <ImBotSettings />}
-                {activeTab === 'bots' && <BotsSettings />}
                 {activeTab === 'workspace-cleanup' && <WorkspaceCleanupSettings />}
                 {activeTab === 'about' && <AboutSettings />}
               </>

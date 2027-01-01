@@ -1,7 +1,7 @@
 {
   "nav": "Scenes",
   "list": {
-    "title": "Scene catalog",
+    "title": "Scene templates",
     "subtitle": "Bundle MCP, plugins, prompts and assets into one-click scenes",
     "search_placeholder": "Search by name or slug…",
     "tag_all": "All tags",

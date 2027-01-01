@@ -1,7 +1,7 @@
 {
   "nav": "場景",
   "list": {
-    "title": "場景目錄",
+    "title": "場景模板",
     "subtitle": "把 MCP、Plugin、Prompt、資產打包成可一鍵掛載的場景",
     "search_placeholder": "搜尋場景名 / slug…",
     "tag_all": "全部標籤",

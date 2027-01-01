@@ -41,7 +41,6 @@ vi.mock('./integrations', () => ({ IntegrationsPage: stub('integrations') }));
 vi.mock('./workspace-cleanup-settings', () => ({ WorkspaceCleanupSettings: stub('workspace-cleanup') }));
 vi.mock('./share-settings', () => ({ ShareSettings: stub('share') }));
 vi.mock('./imbot-settings', () => ({ ImBotSettings: stub('imbot') }));
-vi.mock('./bots-settings', () => ({ BotsSettings: stub('bots') }));
 vi.mock('./security/security-tab', () => ({ SecurityTab: stub('security') }));
 
 function setAdminSession() {
@@ -99,21 +98,23 @@ describe('Settings navigation grouping', () => {
     await renderSettingsPage();
     const nav = screen.getByRole('navigation', { name: '设置导航' });
 
-    expect(getGroupIds(nav)).toEqual(['personal', 'agents', 'models', 'system']);
+    expect(getGroupIds(nav)).toEqual(['personal', 'access', 'resources', 'models', 'system']);
     expect(getGroupTitle(getGroup(nav, 'personal'))).toBe('个人');
-    expect(getGroupTitle(getGroup(nav, 'agents'))).toBe('助手与接入');
+    expect(getGroupTitle(getGroup(nav, 'access'))).toBe('接入');
+    expect(getGroupTitle(getGroup(nav, 'resources'))).toBe('资源库');
     expect(getGroupTitle(getGroup(nav, 'models'))).toBe('模型与用量');
     expect(getGroupTitle(getGroup(nav, 'system'))).toBe('开发与系统');
 
     expect(getGroupButtonLabels(getGroup(nav, 'personal'))).toEqual(['通用']);
-    expect(getGroupButtonLabels(getGroup(nav, 'agents'))).toEqual([
-      'Bot',
-      'IM 接入',
+    expect(getGroupButtonLabels(getGroup(nav, 'access'))).toEqual([
+      'IM 通道',
       '集成',
-      'Skill 管理',
-      '场景',
-      'Agent 管理',
       '能力配置',
+    ]);
+    expect(getGroupButtonLabels(getGroup(nav, 'resources'))).toEqual([
+      '场景模板',
+      'Skill 库',
+      '子 Agent',
     ]);
     expect(getGroupButtonLabels(getGroup(nav, 'models'))).toEqual(['订阅平台', '模型与用量']);
     expect(getGroupButtonLabels(getGroup(nav, 'system'))).toEqual([
@@ -123,6 +124,8 @@ describe('Settings navigation grouping', () => {
     ]);
     // No team group when auth/admin/org entries are not applicable.
     expect(nav.querySelector('[data-settings-group="team"]')).toBeNull();
+    // The Bot settings tab is gone in favor of the Bot-first navigation.
+    expect(within(nav).queryByRole('button', { name: 'Bot' })).not.toBeInTheDocument();
   });
 
   it('shows team entries in confirmed order for admins', async () => {
@@ -130,7 +133,14 @@ describe('Settings navigation grouping', () => {
     await renderSettingsPage();
     const nav = screen.getByRole('navigation', { name: '设置导航' });
 
-    expect(getGroupIds(nav)).toEqual(['personal', 'team', 'agents', 'models', 'system']);
+    expect(getGroupIds(nav)).toEqual([
+      'personal',
+      'team',
+      'access',
+      'resources',
+      'models',
+      'system',
+    ]);
     expect(getGroupButtonLabels(getGroup(nav, 'personal'))).toEqual(['通用', '安全']);
     expect(getGroupButtonLabels(getGroup(nav, 'team'))).toEqual(['用户', '分享', '授权管理']);
     expect(within(getGroup(nav, 'team')).getByText('组织').closest('a')).not.toBeNull();
@@ -144,7 +154,7 @@ describe('Settings navigation grouping', () => {
     await renderSettingsPage();
     const nav = screen.getByRole('navigation', { name: '设置导航' });
 
-    expect(getGroupIds(nav)).toEqual(['personal', 'agents', 'models', 'system']);
+    expect(getGroupIds(nav)).toEqual(['personal', 'access', 'resources', 'models', 'system']);
     expect(getGroupButtonLabels(getGroup(nav, 'personal'))).toEqual(['通用', '安全']);
   });
 
@@ -205,7 +215,8 @@ describe('Settings About pinned entry', () => {
     const dialog = await screen.findByRole('dialog');
 
     expect(within(dialog).getByText('个人')).toBeInTheDocument();
-    expect(within(dialog).getByText('助手与接入')).toBeInTheDocument();
+    expect(within(dialog).getByText('接入')).toBeInTheDocument();
+    expect(within(dialog).getByText('资源库')).toBeInTheDocument();
     expect(within(dialog).getByText('模型与用量', { selector: 'div' })).toBeInTheDocument();
     expect(within(dialog).getByText('开发与系统')).toBeInTheDocument();
 
@@ -276,10 +287,63 @@ describe('Settings nav i18n', () => {
       expect(bundle.groups).toEqual(bundles[0].groups);
       expect(bundle.tabs).toEqual(bundles[0].tabs);
     }
-    expect(bundles[0].groups).toEqual(['personal', 'team', 'agents', 'models', 'system']);
+    expect(bundles[0].groups).toEqual([
+      'personal',
+      'team',
+      'access',
+      'resources',
+      'models',
+      'system',
+    ]);
     expect(bundles[0].tabs).not.toContain('claudeAccounts');
     expect(bundles[0].tabs).not.toContain('claudeSettings');
     expect(bundles[0].tabs).not.toContain('codexAccounts');
     expect(bundles[0].tabs).not.toContain('orchestration');
+    expect(bundles[0].tabs).not.toContain('bots');
+  });
+
+  it('localizes the regrouped nav labels in all three languages', () => {
+    const expected = {
+      'zh-CN': {
+        access: '接入',
+        resources: '资源库',
+        imbot: 'IM 通道',
+        scenes: '场景模板',
+        skills: 'Skill 库',
+        agents: '子 Agent',
+      },
+      en: {
+        access: 'Access',
+        resources: 'Resources',
+        imbot: 'IM Channels',
+        scenes: 'Scene templates',
+        skills: 'Skill library',
+        agents: 'Sub-agents',
+      },
+      'zh-TW': {
+        access: '接入',
+        resources: '資源庫',
+        imbot: 'IM 通道',
+        scenes: '場景模板',
+        skills: 'Skill 庫',
+        agents: '子 Agent',
+      },
+    } as const;
+    for (const lng of ['zh-CN', 'en', 'zh-TW'] as const) {
+      const bundle = i18n.getResourceBundle(lng, 'settings') as {
+        groups: Record<string, string>;
+        tabs: Record<string, string>;
+        page: Record<string, string>;
+      };
+      expect(bundle.groups.access).toBe(expected[lng].access);
+      expect(bundle.groups.resources).toBe(expected[lng].resources);
+      expect(bundle.tabs.imbot).toBe(expected[lng].imbot);
+      expect(bundle.tabs.scenes).toBe(expected[lng].scenes);
+      expect(bundle.tabs.skills).toBe(expected[lng].skills);
+      expect(bundle.tabs.agents).toBe(expected[lng].agents);
+      expect(bundle.page.description).not.toContain('助手与接入');
+      expect(bundle.page.description).not.toContain('Assistants & access');
+      expect(bundle.page.description).not.toContain('助手與接入');
+    }
   });
 });
