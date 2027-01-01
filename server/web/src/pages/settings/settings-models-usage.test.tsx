@@ -39,7 +39,6 @@ vi.mock('./workspace-cleanup-settings', () => ({ WorkspaceCleanupSettings: stub(
 vi.mock('./share-settings', () => ({ ShareSettings: stub('share') }));
 vi.mock('./project-blueprints-settings', () => ({ ProjectBlueprintsSettings: stub('blueprints') }));
 vi.mock('./imbot-settings', () => ({ ImBotSettings: stub('imbot') }));
-vi.mock('./bots-settings', () => ({ BotsSettings: stub('bots') }));
 vi.mock('./security/security-tab', () => ({ SecurityTab: stub('security') }));
 
 async function renderSettingsPage() {

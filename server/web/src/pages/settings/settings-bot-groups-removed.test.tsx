@@ -38,7 +38,6 @@ vi.mock('./integrations', () => ({ IntegrationsPage: stub('integrations') }));
 vi.mock('./workspace-cleanup-settings', () => ({ WorkspaceCleanupSettings: stub('workspace-cleanup') }));
 vi.mock('./share-settings', () => ({ ShareSettings: stub('share') }));
 vi.mock('./imbot-settings', () => ({ ImBotSettings: stub('imbot') }));
-vi.mock('./bots-settings', () => ({ BotsSettings: stub('bots') }));
 vi.mock('./security/security-tab', () => ({ SecurityTab: stub('security') }));
 
 async function renderSettingsPage() {
@@ -60,7 +59,20 @@ describe('Settings page Bot discussion groups migration', () => {
     await renderSettingsPage();
     expect(screen.queryByRole('button', { name: /Bot 讨论组/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Bot discussion groups/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Bot' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Bot' })).not.toBeInTheDocument();
+  });
+
+  it('no longer exposes the Bot tab in the settings nav', async () => {
+    await renderSettingsPage();
+    expect(screen.queryByRole('button', { name: 'Bot' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('stub-bots')).not.toBeInTheDocument();
+  });
+
+  it('falls back to general for the retired ?tab=bots query', async () => {
+    routerMock.search = { tab: 'bots' };
+    await renderSettingsPage();
+    expect(screen.getByTestId('stub-general')).toBeInTheDocument();
+    expect(screen.queryByTestId('stub-bots')).not.toBeInTheDocument();
   });
 
   it('does not land on a removed tab for the legacy ?tab=bot-groups query', async () => {

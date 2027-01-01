@@ -383,21 +383,22 @@
   },
   "page": {
     "title": "设置",
-    "description": "按使用场景归拢个人、团队、助手与接入、模型与系统配置。",
+    "description": "按使用场景归拢个人、团队、接入与资源库、模型与系统配置。",
     "navLabel": "设置导航",
     "orgsLink": "组织"
   },
   "groups": {
     "personal": "个人",
     "team": "团队",
-    "agents": "助手与接入",
+    "access": "接入",
+    "resources": "资源库",
     "models": "模型与用量",
     "system": "开发与系统"
   },
   "tabs": {
     "general": "通用",
     "systemDeps": "系统依赖",
-    "skills": "Skill 管理",
+    "skills": "Skill 库",
     "providers": "订阅平台",
     "models": "模型与用量",
     "capability": "能力配置",
@@ -407,13 +408,12 @@
     "mobileAccess": "移动接入",
     "integrations": "集成",
     "license": "授权管理",
-    "imbot": "IM 接入",
+    "imbot": "IM 通道",
     "about": "关于",
     "share": "分享",
     "workspaceCleanup": "会话清理",
-    "scenes": "场景",
-    "agents": "Agent 管理",
-    "bots": "Bot"
+    "scenes": "场景模板",
+    "agents": "子 Agent"
   },
   "models": {
     "title": "模型与用量",
@@ -607,7 +607,7 @@
     }
   },
   "skills": {
-    "title": "Skill 管理",
+    "title": "Skill 库",
     "subtitle": "跨 agent（Claude Code / Codex / Qwen / OMP / Goose）管理 Agent Skill 的安装、启用、更新与卸载。安装 ≠ 启用：全局安装后默认不生效，按需在全局或具体会话开启。",
     "scopeGlobal": "全局（按 Agent）",
     "scopeWorkspace": "会话",
@@ -637,7 +637,7 @@
     }
   },
   "imbot": {
-    "title": "IM 接入",
+    "title": "IM 通道",
     "description": "管理 Owner 级渠道连接，并处理跨 Bot 的待审批会话请求。会话绑定请在各 Bot 详情 →「连接 / IM」中配置。",
     "channelsTitle": "渠道连接",
     "noChannels": "还没有渠道连接。新增一个即可接入 IM。",
@@ -1286,14 +1286,14 @@
   "agent": {
     "search": "搜索 Agent（按名称或描述）...",
     "myAgents": {
-      "title": "我的 Agent",
-      "newAgent": "新建 Agent",
+      "title": "我的子 Agent",
+      "newAgent": "新建子 Agent",
       "loading": "加载中...",
       "empty": "暂无 Agent",
       "noMatch": "未找到匹配的 Agent"
     },
     "registry": {
-      "title": "Agent 注册表",
+      "title": "子 Agent 注册表",
       "summary": "共 {{total}} 个 Agent —— 来自精选目录、本地 CLI、社区，以及自定义来源",
       "summaryFiltered": "共 {{filtered}}/{{total}} 个 Agent —— 来自精选目录、本地 CLI、社区，以及自定义来源",
       "loading": "加载中...",
@@ -1327,8 +1327,8 @@
     "importFailed": "导入失败: {{message}}",
     "loadDetailFailed": "加载 Agent 详情失败: {{message}}",
     "dialog": {
-      "createTitle": "新建 Agent",
-      "editTitle": "编辑 Agent",
+      "createTitle": "新建子 Agent",
+      "editTitle": "编辑子 Agent",
       "createDescription": "创建一个新的 Agent，定义其角色和行为。",
       "editDescription": "修改 Agent 的描述和指令内容。",
       "nameLabel": "名称",

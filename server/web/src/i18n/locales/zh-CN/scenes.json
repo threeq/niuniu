@@ -1,7 +1,7 @@
 {
   "nav": "场景",
   "list": {
-    "title": "场景目录",
+    "title": "场景模板",
     "subtitle": "把 MCP、Plugin、Prompt、资产打包成可一键挂载的场景",
     "search_placeholder": "搜索场景名 / slug…",
     "tag_all": "全部标签",
