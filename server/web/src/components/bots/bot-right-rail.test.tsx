@@ -348,4 +348,39 @@ describe('BotRightRail', () => {
     await waitFor(() => expect(screen.getByTestId('task-dag-empty')).toBeInTheDocument());
     expect(screen.getByText('暂无任务依赖')).toBeInTheDocument();
   });
+
+  it('opens the task scene panel for an agent task', async () => {
+    const BotRightRail = await importRail();
+    const task: Session = makeSession({
+      id: '9',
+      session_id: 20,
+      bot_id: 1,
+      project_id: 3,
+      kind: 'agent',
+      title: '周报任务',
+      name: '周报任务',
+      status: 'running',
+      source: 'bot',
+      metadata: {
+        scene_selection: {
+          mode: 'auto',
+          items: [
+            {
+              scene_id: 2,
+              name: '运营周报助手',
+              source: 'llm',
+              reason: '任务要求写周报',
+              confidence: 0.88,
+            },
+          ],
+        },
+      },
+      last_activity_at: '2026-12-20T00:00:00Z',
+    });
+    renderRail(<BotRightRail bot={bot} currentTask={task} />);
+    fireEvent.click(screen.getByRole('button', { name: '任务场景' }));
+    await waitFor(() => expect(screen.getByTestId('task-scene-selection')).toBeInTheDocument());
+    expect(screen.getByText('运营周报助手')).toBeInTheDocument();
+    expect(screen.getByText('自动推荐')).toBeInTheDocument();
+  });
 });

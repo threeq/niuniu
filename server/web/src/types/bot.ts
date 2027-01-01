@@ -54,12 +54,102 @@ export interface BotTaskContract {
   parent_session_id?: number | null;
 }
 
+export type TaskSceneSelectionSource = 'default' | 'explicit' | 'rule' | 'llm' | string;
+
+export interface TaskSceneSelectionItem {
+  scene_id: number;
+  slug?: string;
+  name?: string;
+  source: TaskSceneSelectionSource;
+  reason?: string;
+  confidence?: number;
+  attached?: boolean;
+  attach_error?: string;
+}
+
+export interface TaskSceneCandidate {
+  scene_id: number;
+  slug?: string;
+  name?: string;
+  description?: string;
+  tags?: string[];
+  score?: number;
+  reason?: string;
+}
+
+/** Response of POST /api/bots/:id/tasks/scene-selection/preview and metadata.scene_selection. */
+export interface TaskSceneSelection {
+  mode: string;
+  items: TaskSceneSelectionItem[];
+  fallback_used?: boolean;
+  fallback_reason?: string;
+  summary?: string;
+  candidates?: TaskSceneCandidate[];
+}
+
+export interface TaskSceneSelectionPreviewInput {
+  title: string;
+  description?: string;
+  task_type?: SessionKind;
+  project_id?: number;
+  scene_ids?: number[];
+  auto_scene_selection?: boolean;
+}
+
+function asFiniteNumber(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) {
+    return Number(value);
+  }
+  return undefined;
+}
+
+/** Safely parse metadata.scene_selection; returns null for legacy/malformed tasks. */
+export function parseTaskSceneSelection(raw: unknown): TaskSceneSelection | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const rawItems = Array.isArray(obj.items) ? obj.items : [];
+  const items: TaskSceneSelectionItem[] = [];
+  for (const entry of rawItems) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const item = entry as Record<string, unknown>;
+    const sceneId = asFiniteNumber(item.scene_id);
+    if (sceneId === undefined || sceneId <= 0) continue;
+    const source = typeof item.source === 'string' && item.source.trim() ? item.source.trim() : 'default';
+    const confidence = asFiniteNumber(item.confidence);
+    const out: TaskSceneSelectionItem = {
+      scene_id: sceneId,
+      source,
+      ...(typeof item.slug === 'string' && item.slug ? { slug: item.slug } : {}),
+      ...(typeof item.name === 'string' && item.name ? { name: item.name } : {}),
+      ...(typeof item.reason === 'string' && item.reason ? { reason: item.reason } : {}),
+      ...(confidence !== undefined ? { confidence } : {}),
+      ...(typeof item.attached === 'boolean' ? { attached: item.attached } : {}),
+      ...(typeof item.attach_error === 'string' && item.attach_error
+        ? { attach_error: item.attach_error }
+        : {}),
+    };
+    items.push(out);
+  }
+  const mode = typeof obj.mode === 'string' && obj.mode.trim() ? obj.mode.trim() : 'auto';
+  return {
+    mode,
+    items,
+    ...(typeof obj.fallback_used === 'boolean' ? { fallback_used: obj.fallback_used } : {}),
+    ...(typeof obj.fallback_reason === 'string' && obj.fallback_reason
+      ? { fallback_reason: obj.fallback_reason }
+      : {}),
+    ...(typeof obj.summary === 'string' && obj.summary ? { summary: obj.summary } : {}),
+  };
+}
+
 export interface BotTaskMetadata {
   description?: string;
   instructions?: string;
   suggested_commands?: string[];
   task_contract?: BotTaskContract;
   task_result?: Record<string, unknown>;
+  scene_selection?: TaskSceneSelection;
   [key: string]: unknown;
 }
 
@@ -232,6 +322,8 @@ export interface CreateBotTaskInput {
   parent_session_id?: number | null;
   depends_on?: number[];
   auto_start?: boolean;
+  scene_ids?: number[];
+  auto_scene_selection?: boolean;
 }
 
 export interface UpdateBotTaskInput {

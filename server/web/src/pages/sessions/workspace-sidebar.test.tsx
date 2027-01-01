@@ -53,7 +53,16 @@ vi.mock('@tanstack/react-router', () => ({
 
 vi.mock('@/lib/hooks/use-bots', () => {
   const m = () => ({ mutateAsync: vi.fn(), isPending: false });
+  const preview = {
+    mutate: vi.fn(),
+    reset: vi.fn(),
+    isPending: false,
+    isError: false,
+    data: undefined,
+  };
   return {
+    usePreviewBotTaskSceneSelection: () => preview,
+    useAccessibleScenes: () => ({ data: [], isLoading: false, isError: false }),
     useBots: () => ({ data: [], isLoading: false }),
     useBotTasks: () => ({ data: [], isLoading: false }),
     useBotProjects: () => ({ data: [] }),

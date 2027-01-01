@@ -8,7 +8,9 @@ import {
   botObservabilityApi,
   botSafetyApi,
 } from '@/lib/bot-api';
+import { sceneApi } from '@/lib/api';
 import type {
+  TaskSceneSelectionPreviewInput,
   BotEmergencyRollbackInput,
   BotMemoryHubParams,
   BotMemoryListParams,
@@ -252,6 +254,23 @@ export function useCreateBotTask(botId: number | string) {
       qc.invalidateQueries({ queryKey: ['sessions'] });
       qc.invalidateQueries({ queryKey: ['project-sessions'] });
     },
+  });
+}
+
+export function usePreviewBotTaskSceneSelection(botId: number | string) {
+  return useMutation({
+    mutationFn: (input: TaskSceneSelectionPreviewInput) =>
+      botApi.previewTaskSceneSelection(botId, input),
+  });
+}
+
+export function useAccessibleScenes(enabled = true) {
+  return useQuery({
+    queryKey: ['scenes', 'accessible'],
+    queryFn: () => sceneApi.list(),
+    enabled,
+    retry: 1,
+    staleTime: 30_000,
   });
 }
 
