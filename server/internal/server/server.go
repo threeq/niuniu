@@ -772,6 +772,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	// can install the empty base layer + prefill any project-default scenes.
 	s.sessionSvc.SetSceneLayerService(s.sceneLayerSvc)
 	s.sessionSvc.SetSceneProjector(s.sceneProjector)
+	s.botSvc.SetSceneLayerService(s.sceneLayerSvc)
 	s.sceneProjector.SetLocalRunner(s.localRunnerSvc) // claude.md prompt-fragment injection (#526 子B)
 	// #526: when a desktop runner connects/disconnects, regenerate that
 	// workspace's .mcp.json so the local-runner tool group matches presence on

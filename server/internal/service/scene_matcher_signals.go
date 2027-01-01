@@ -21,6 +21,12 @@ type WorkspaceFeatures struct {
 	BoundCredentials map[string]bool // provider → bound (any alias)
 	TemplateSlug     string          // project_templates.slug of bound workflow ("" if unbound)
 	OrgMemberCount   int             // 0 for user owner
+
+	// Task-context fields populated by task-time scene selection (empty for
+	// workspace-time ranking). Existing workspace scenes ignore them.
+	TaskTitle       string
+	TaskDescription string
+	TaskType        string
 }
 
 // SignalFunc is the contract every signal exports. ctx is reserved for future
@@ -36,6 +42,8 @@ var SceneSignalRegistry = map[string]SignalFunc{
 	"workspace.has_credential":    signalHasCredential,
 	"workspace.template_kind":     signalTemplateKind,
 	"org.has_member_count":        signalOrgHasMemberCount,
+	"task.has_keyword":            signalTaskHasKeyword,
+	"task.type_is":                signalTaskTypeIs,
 }
 
 // signalHasRepoLanguage matches if the workspace's repos include the given
@@ -123,6 +131,54 @@ func signalOrgHasMemberCount(_ context.Context, f *WorkspaceFeatures, args map[s
 		return false
 	}
 	return true
+}
+
+// signalTaskHasKeyword matches when the task title or description contains any
+// of the configured keywords (case-insensitive). args accepts either
+// { keyword: "..." } or { keywords: ["...", "..."] }.
+func signalTaskHasKeyword(_ context.Context, f *WorkspaceFeatures, args map[string]any) bool {
+	text := strings.ToLower(strings.TrimSpace(f.TaskTitle + "\n" + f.TaskDescription))
+	if text == "" {
+		return false
+	}
+	var keywords []string
+	if kw, ok := args["keyword"].(string); ok {
+		keywords = append(keywords, kw)
+	}
+	switch v := args["keywords"].(type) {
+	case string:
+		keywords = append(keywords, v)
+	case []string:
+		keywords = append(keywords, v...)
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				keywords = append(keywords, s)
+			}
+		}
+	}
+	for _, kw := range keywords {
+		kw = strings.ToLower(strings.TrimSpace(kw))
+		if kw != "" && strings.Contains(text, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// signalTaskTypeIs matches the task type (agent | terminal). args: { type: "..." }
+// (task_type is accepted as an alias).
+func signalTaskTypeIs(_ context.Context, f *WorkspaceFeatures, args map[string]any) bool {
+	want, _ := args["type"].(string)
+	if strings.TrimSpace(want) == "" {
+		want, _ = args["task_type"].(string)
+	}
+	want = strings.TrimSpace(want)
+	got := strings.TrimSpace(f.TaskType)
+	if want == "" || got == "" {
+		return false
+	}
+	return strings.EqualFold(got, want)
 }
 
 // EvaluateMatch runs every rule in MatchRules against features and returns

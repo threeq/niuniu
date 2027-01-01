@@ -516,7 +516,7 @@ func TestBotService_TasksAndWorkspaceBoundaries(t *testing.T) {
 	assert.Equal(t, e.p1.ID, agent.ProjectID.Int64)
 	assert.Equal(t, service.BotTaskSourceAutomation, agent.Source)
 	assert.Equal(t, "auto:7", agent.SourceRef)
-	assert.Equal(t, `{"priority":"high"}`, agent.Metadata)
+	assert.JSONEq(t, `{"priority":"high","scene_selection":{"mode":"auto","items":[],"fallback_used":false}}`, agent.Metadata)
 
 	// Workspace linking: unique across tasks, main workspace rejected, cross-owner rejected.
 	linked, err := e.svc.SetBotTaskWorkspace(e.ctx, e.owner1, bot.ID, agent.ID, int64Ptr(wsTask.ID))

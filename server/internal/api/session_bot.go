@@ -12,24 +12,26 @@ import (
 )
 
 type mcpBotCreateTaskRequest struct {
-	Title             string                    `json:"title" binding:"required"`
-	TaskType          string                    `json:"task_type"`
-	ProjectID         *int64                    `json:"project_id"`
-	ProjectName       string                    `json:"project_name"`
-	Description       string                    `json:"description"`
-	Instructions      string                    `json:"instructions"`
-	PromptTemplateKey string                    `json:"prompt_template_key"`
-	TemplateInput     map[string]any            `json:"template_input"`
-	Sandbox           bool                      `json:"sandbox"`
-	Metadata          json.RawMessage           `json:"metadata"`
-	Goal              string                    `json:"goal"`
-	ContextRefs       json.RawMessage           `json:"context_refs"`
-	Constraints       service.BotTaskStringList `json:"constraints"`
-	Acceptance        service.BotTaskStringList `json:"acceptance"`
-	Artifacts         service.BotTaskStringList `json:"artifacts"`
-	ParentSessionID   *int64                    `json:"parent_session_id"`
-	DependsOn         []int64                   `json:"depends_on"`
-	AutoStart         *bool                     `json:"auto_start"`
+	Title              string                    `json:"title" binding:"required"`
+	TaskType           string                    `json:"task_type"`
+	ProjectID          *int64                    `json:"project_id"`
+	ProjectName        string                    `json:"project_name"`
+	Description        string                    `json:"description"`
+	Instructions       string                    `json:"instructions"`
+	PromptTemplateKey  string                    `json:"prompt_template_key"`
+	TemplateInput      map[string]any            `json:"template_input"`
+	Sandbox            bool                      `json:"sandbox"`
+	Metadata           json.RawMessage           `json:"metadata"`
+	Goal               string                    `json:"goal"`
+	ContextRefs        json.RawMessage           `json:"context_refs"`
+	Constraints        service.BotTaskStringList `json:"constraints"`
+	Acceptance         service.BotTaskStringList `json:"acceptance"`
+	Artifacts          service.BotTaskStringList `json:"artifacts"`
+	ParentSessionID    *int64                    `json:"parent_session_id"`
+	DependsOn          []int64                   `json:"depends_on"`
+	AutoStart          *bool                     `json:"auto_start"`
+	SceneIDs           []int64                   `json:"scene_ids"`
+	AutoSceneSelection *bool                     `json:"auto_scene_selection"`
 }
 
 func mcpWorkspaceMatchesToken(c *gin.Context, wsID int64) bool {
@@ -119,25 +121,27 @@ func (h *BotHandler) MCPBotCreateTask(c *gin.Context) {
 		return
 	}
 	task, err := h.svc.CreateBotTask(c.Request.Context(), service.CreateBotTaskInput{
-		Owner:             owner,
-		BotID:             bot.ID,
-		ProjectID:         req.ProjectID,
-		TaskType:          req.TaskType,
-		Title:             req.Title,
-		Source:            service.BotTaskSourceBot,
-		SourceRef:         fmt.Sprintf("workspace:%d", ws.ID),
-		Metadata:          metadata,
-		PromptTemplateKey: req.PromptTemplateKey,
-		TemplateInput:     req.TemplateInput,
-		Sandbox:           req.Sandbox,
-		Goal:              req.Goal,
-		ContextRefs:       req.ContextRefs,
-		Constraints:       req.Constraints,
-		Acceptance:        req.Acceptance,
-		Artifacts:         req.Artifacts,
-		ParentTaskID:      req.ParentSessionID,
-		DependsOn:         req.DependsOn,
-		AutoStart:         req.AutoStart,
+		Owner:              owner,
+		BotID:              bot.ID,
+		ProjectID:          req.ProjectID,
+		TaskType:           req.TaskType,
+		Title:              req.Title,
+		Source:             service.BotTaskSourceBot,
+		SourceRef:          fmt.Sprintf("workspace:%d", ws.ID),
+		Metadata:           metadata,
+		PromptTemplateKey:  req.PromptTemplateKey,
+		TemplateInput:      req.TemplateInput,
+		Sandbox:            req.Sandbox,
+		Goal:               req.Goal,
+		ContextRefs:        req.ContextRefs,
+		Constraints:        req.Constraints,
+		Acceptance:         req.Acceptance,
+		Artifacts:          req.Artifacts,
+		ParentTaskID:       req.ParentSessionID,
+		DependsOn:          req.DependsOn,
+		AutoStart:          req.AutoStart,
+		SceneIDs:           req.SceneIDs,
+		AutoSceneSelection: req.AutoSceneSelection,
 	})
 	if err != nil {
 		writeBotError(c, err)
@@ -198,6 +202,65 @@ func (h *BotHandler) MCPBotListProjects(c *gin.Context) {
 	resp := make([]BotProjectResponse, 0, len(links))
 	for _, l := range links {
 		resp = append(resp, toBotProjectRowResponse(l))
+	}
+	c.JSON(http.StatusOK, resp)
+}
+
+// BotSceneSummary is the compact scene shape exposed to the Bot main
+// conversation so it can pass scene_ids to bot_task_create.
+type BotSceneSummary struct {
+	ID          int64    `json:"id"`
+	Slug        string   `json:"slug"`
+	DisplayName string   `json:"display_name"`
+	Description string   `json:"description"`
+	Tags        []string `json:"tags"`
+	Source      string   `json:"source"`
+	Enabled     bool     `json:"enabled"`
+}
+
+// MCPBotListScenes GET /mcp/sessions/:id/bot/scenes
+// Lists scenes accessible to the Bot's owner (read-only) so the main
+// conversation can choose scene_ids when creating tasks.
+func (h *BotHandler) MCPBotListScenes(c *gin.Context) {
+	wsID, ok := parsePositiveIDParam(c, "id")
+	if !ok {
+		return
+	}
+	if !mcpWorkspaceMatchesToken(c, wsID) {
+		return
+	}
+	owner, _, ws, err := h.svc.ResolveBotForWorkspace(c.Request.Context(), wsID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	userID := owner.ID
+	if ws.CreatedBy.Valid && ws.CreatedBy.Int64 > 0 {
+		userID = ws.CreatedBy.Int64
+	}
+	scenes, err := h.svc.ListBotAccessibleScenes(c.Request.Context(), owner, userID)
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	resp := make([]BotSceneSummary, 0, len(scenes))
+	for _, sc := range scenes {
+		var tags []string
+		if strings.TrimSpace(sc.Tags) != "" {
+			_ = json.Unmarshal([]byte(sc.Tags), &tags)
+		}
+		if tags == nil {
+			tags = []string{}
+		}
+		resp = append(resp, BotSceneSummary{
+			ID:          sc.ID,
+			Slug:        sc.Slug,
+			DisplayName: sc.DisplayName,
+			Description: sc.Description,
+			Tags:        tags,
+			Source:      sc.Source,
+			Enabled:     sc.Enabled != 0,
+		})
 	}
 	c.JSON(http.StatusOK, resp)
 }

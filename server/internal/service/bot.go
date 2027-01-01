@@ -156,6 +156,9 @@ type BotService struct {
 	usageHook      func(ctx context.Context, taskID int64)
 	refresher      BotContextRefresher
 
+	sceneLayers           *SceneLayerService
+	sceneSemanticSelector TaskSceneSemanticSelector
+
 	taskStartMu  sync.Mutex
 	taskAutoOnce sync.Once
 
@@ -1401,6 +1404,12 @@ type CreateBotTaskInput struct {
 	// otherwise (manual UI tasks stay manual).
 	DependsOn []int64
 	AutoStart *bool
+
+	// Task scene selection. AutoSceneSelection defaults to true; explicit
+	// SceneIDs are validated against the owner's accessible scenes. Project
+	// default scenes are always kept as the baseline.
+	SceneIDs           []int64
+	AutoSceneSelection *bool
 }
 
 func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (store.Session, error) {
@@ -1532,6 +1541,30 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		return store.Session{}, err
 	}
 
+	sceneSelectionInput := TaskSceneSelectionInput{
+		Title:              title,
+		Description:        taskSceneTextFromMetadata(metadata, in.Goal),
+		TaskType:           taskType,
+		SceneIDs:           in.SceneIDs,
+		AutoSceneSelection: in.AutoSceneSelection,
+	}
+	if projectID.Valid {
+		pid := projectID.Int64
+		sceneSelectionInput.ProjectID = &pid
+	}
+	sceneSelection, err := s.buildTaskSceneSelection(ctx, in.Owner, bot, projectID, sceneSelectionInput)
+	if err != nil {
+		if errors.Is(err, ErrTaskSceneNotAccessible) {
+			return store.Session{}, err
+		}
+		slog.Warn("bot task: scene selection failed, continuing with baseline-only selection",
+			"bot_id", bot.ID, "error", err)
+		sceneSelection = TaskSceneSelection{
+			Mode:  TaskSceneSelectionModeDisabled,
+			Items: []TaskSceneSelectionItem{},
+		}
+	}
+
 	var createdBy sql.NullInt64
 	if in.CreatedBy != nil {
 		createdBy = sql.NullInt64{Int64: *in.CreatedBy, Valid: true}
@@ -1585,6 +1618,13 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	var workspaceOwned int64
 	if createdWorkspaceID > 0 {
 		workspaceOwned = 1
+	}
+	if workspaceID.Valid {
+		s.attachTaskSceneSelection(ctx, workspaceID.Int64, &sceneSelection)
+	}
+	metadata, err = applyTaskSceneSelectionMetadata(metadata, sceneSelection)
+	if err != nil {
+		return store.Session{}, err
 	}
 
 	goalCondition := strings.TrimSpace(in.Goal)

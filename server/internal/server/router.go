@@ -258,6 +258,7 @@ func (s *Server) setupRoutes() {
 		mcpGroup.POST("/sessions/:id/bot/groups/:groupId/messages", s.botGroupHandler.MCPBotGroupSend)
 		mcpGroup.POST("/sessions/:id/bot/groups/:groupId/messages/:messageId/retry", s.botGroupHandler.MCPBotGroupRetryDelivery)
 		mcpGroup.GET("/sessions/:id/bot/projects", s.botHandler.MCPBotListProjects)
+		mcpGroup.GET("/sessions/:id/bot/scenes", s.botHandler.MCPBotListScenes)
 		// One-call Bot overview + per-project progress (token-efficient main chat).
 		mcpGroup.GET("/sessions/:id/bot/overview", s.botHandler.MCPBotOverview)
 		mcpGroup.GET("/sessions/:id/bot/project-progress", s.botHandler.MCPBotProjectProgress)
@@ -768,6 +769,7 @@ func (s *Server) setupRoutes() {
 		bots.GET("/:id/main", s.botHandler.GetMain)
 		bots.GET("/:id/sessions", s.sessionHandler.ListByBot)
 		bots.POST("/:id/sessions", s.botHandler.CreateTask)
+		bots.POST("/:id/tasks/scene-selection/preview", s.botHandler.PreviewTaskSceneSelection)
 		bots.GET("/:id/plan", s.botHandler.GetTaskPlan)
 		bots.GET("/:id/sessions/:sessionId", s.botHandler.GetTask)
 		bots.PATCH("/:id/sessions/:sessionId", s.botHandler.UpdateTask)
