@@ -353,7 +353,27 @@ describe('<GlobalRail />', () => {
     expect(routerState.navigate).toHaveBeenCalledWith({ to: '/login' });
   });
 
-  it('marks the schedules entry active on /schedules', async () => {
+  it('uses the same inactive style for automation as other nav entries', async () => {
+    routerState.pathname = '/sessions';
+    renderRail();
+    await settleQueries();
+
+    const automation = screen.getByRole('link', { name: '自动化' });
+    const projects = screen.getByRole('link', { name: '项目' });
+    expect(automation).not.toHaveAttribute('aria-current');
+    expect(automation).toHaveAttribute('data-active', 'false');
+    expect(automation.className).toBe(projects.className);
+    expect(automation.className).toContain('text-muted-foreground');
+    expect(automation.className).not.toContain('text-info');
+  });
+
+  it('marks the schedules entry active on /schedules with the default brand style', async () => {
+    routerState.pathname = '/projects';
+    const first = renderRail();
+    await settleQueries();
+    const activeProjectsClass = screen.getByRole('link', { name: '项目' }).className;
+    first.unmount();
+
     routerState.pathname = '/schedules';
     renderRail();
     await settleQueries();
@@ -361,9 +381,15 @@ describe('<GlobalRail />', () => {
     const schedules = screen.getByRole('link', { name: '自动化' });
     expect(schedules).toHaveAttribute('aria-current', 'page');
     expect(schedules).toHaveAttribute('data-active', 'true');
-    expect(schedules.className).toContain('text-info');
+    expect(schedules.className).toBe(activeProjectsClass);
+    expect(schedules.className).toContain('bg-brand-soft');
+    expect(schedules.className).toContain('text-brand');
     expect(schedules.className).toContain('ring-1');
-    expect(schedules.className).toContain('ring-info/30');
-    expect(within(schedules).getByTestId('rail-active-indicator')).toBeInTheDocument();
+    expect(schedules.className).toContain('ring-brand/30');
+    expect(schedules.className).not.toContain('text-info');
+    const indicator = within(schedules).getByTestId('rail-active-indicator');
+    expect(indicator).toBeInTheDocument();
+    expect(indicator.className).toContain('bg-brand');
+    expect(indicator.className).not.toContain('bg-info');
   });
 });

@@ -83,27 +83,20 @@ function initialsOf(name: string): string {
   ).toUpperCase();
 }
 
-const railItemClass = (active: boolean, tone: 'default' | 'info' = 'default') =>
+const railItemClass = (active: boolean) =>
   cn(
     'relative flex h-10 w-10 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-warm-muted',
-    tone === 'info'
-      ? active
-        ? 'bg-info/15 text-info shadow-sm ring-1 ring-info/30'
-        : 'text-info hover:bg-info/10'
-      : active
-        ? 'bg-brand-soft text-brand shadow-sm ring-1 ring-brand/30'
-        : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+    active
+      ? 'bg-brand-soft text-brand shadow-sm ring-1 ring-brand/30'
+      : 'text-muted-foreground hover:bg-accent hover:text-foreground',
   );
 
-function RailActiveIndicator({ tone = 'default' }: { tone?: 'default' | 'info' }) {
+function RailActiveIndicator() {
   return (
     <span
       data-testid="rail-active-indicator"
       aria-hidden
-      className={cn(
-        'pointer-events-none absolute left-0.5 top-1.5 h-7 w-0.5 rounded-full',
-        tone === 'info' ? 'bg-info' : 'bg-brand',
-      )}
+      className="pointer-events-none absolute left-0.5 top-1.5 h-7 w-0.5 rounded-full bg-brand"
     />
   );
 }
@@ -213,7 +206,6 @@ export function GlobalRail() {
         >
           {visibleNavLinks.map(({ to, labelKey, icon: Icon }) => {
             const isActive = isNavItemActive(currentPath, to);
-            const tone = to === '/schedules' ? 'info' : 'default';
             const showBadge = to === '/sessions' && activeCount > 0;
             const showPermBell = to === '/sessions' && pendingPermTotal > 0;
             const tooltipText =
@@ -228,9 +220,9 @@ export function GlobalRail() {
                     aria-label={tooltipText}
                     aria-current={isActive ? 'page' : undefined}
                     data-active={isActive ? 'true' : 'false'}
-                    className={railItemClass(isActive, tone)}
+                    className={railItemClass(isActive)}
                   >
-                    {isActive && <RailActiveIndicator tone={tone} />}
+                    {isActive && <RailActiveIndicator />}
                     <Icon className="h-5 w-5" aria-hidden />
                     {showBadge && (
                       <span
