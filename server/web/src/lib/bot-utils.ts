@@ -1,4 +1,4 @@
-import type { BotStatus, SessionPlanNode } from '@/types/bot';
+import type { Bot, BotStatus, SessionPlanNode } from '@/types/bot';
 import type { Session, SessionKind, SessionStatus } from '@/types/api';
 import type { OwnerRef } from '@/types/org';
 
@@ -75,6 +75,55 @@ export function filterBotTasks(
         (noStatusFilter || selected.includes(task.status)),
     ),
   );
+}
+
+export type BotMainActivityState = 'running' | 'waiting_human' | 'waiting_tasks' | 'idle';
+
+export interface BotMainActivity {
+  state: BotMainActivityState;
+  /** Active subtasks the main session is waiting on (running/queued/blocked). */
+  waitingTaskCount: number;
+  /** Subtasks waiting for human input/review/attention. */
+  humanTaskCount: number;
+  activeTaskCount: number;
+}
+
+const MAIN_NEEDS_HUMAN_STATUSES = new Set<string>([
+  'waiting_human',
+  'needs_review',
+  'attention',
+]);
+const SUBTASK_WAITING_STATUSES = new Set<string>(['running', 'queued', 'blocked']);
+
+/**
+ * Derives the Bot main conversation activity priority:
+ * main running > needs human > waiting subtasks > idle.
+ * Only active subtasks count; done/failed/cancelled/archived tasks are ignored.
+ */
+export function deriveBotMainActivity(
+  bot: Pick<Bot, 'main_session_status'>,
+  tasks: readonly Session[] | null | undefined,
+): BotMainActivity {
+  const mainStatus = bot.main_session_status ?? '';
+  const subtasks = (tasks ?? []).filter(
+    (task) => task.kind !== 'main' && task.status !== 'archived',
+  );
+  const waitingSubtasks = subtasks.filter((task) => SUBTASK_WAITING_STATUSES.has(task.status));
+  const humanSubtasks = subtasks.filter((task) => MAIN_NEEDS_HUMAN_STATUSES.has(task.status));
+  const waitingTaskCount = waitingSubtasks.length;
+  const humanTaskCount = humanSubtasks.length;
+  const activeTaskCount = waitingTaskCount + humanTaskCount;
+
+  if (mainStatus === 'running') {
+    return { state: 'running', waitingTaskCount, humanTaskCount, activeTaskCount };
+  }
+  if (MAIN_NEEDS_HUMAN_STATUSES.has(mainStatus) || humanTaskCount > 0) {
+    return { state: 'waiting_human', waitingTaskCount, humanTaskCount, activeTaskCount };
+  }
+  if (waitingTaskCount > 0) {
+    return { state: 'waiting_tasks', waitingTaskCount, humanTaskCount, activeTaskCount };
+  }
+  return { state: 'idle', waitingTaskCount: 0, humanTaskCount: 0, activeTaskCount: 0 };
 }
 
 export function botTaskStatusBadgeClass(status: string): string {

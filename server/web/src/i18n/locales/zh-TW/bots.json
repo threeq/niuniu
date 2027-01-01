@@ -34,7 +34,15 @@
     },
     "showMoreTasks": "顯示更多（剩餘 {{count}} 個）",
     "showFewerTasks": "收起任務",
-    "createMenu": "新建 Bot 或討論組"
+    "createMenu": "新建 Bot 或討論組",
+    "mainStatus": {
+      "running": "執行中",
+      "waitingHuman": "待人工審核",
+      "waitingHumanTitle": "{{count}} 個任務等待人工審核",
+      "waitingTasks": "等待子任務",
+      "waitingTasksTitle": "等待 {{count}} 個子任務",
+      "idle": "閒置"
+    }
   },
   "status": {
     "bot": {

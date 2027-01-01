@@ -65,6 +65,7 @@ import {
   BOT_TASK_STATUS_FILTERS,
   BOT_TASK_TYPE_FILTERS,
   botOwnerRef,
+  deriveBotMainActivity,
   filterBotTasks,
   formatBotTaskTimeAgo,
   type BotTaskStatusFilter,
@@ -823,6 +824,61 @@ function BotTaskChangesIndicator({ count }: { count?: number }) {
   );
 }
 
+function BotMainActivityStatus({
+  botId,
+  activity,
+}: {
+  botId: number;
+  activity: ReturnType<typeof deriveBotMainActivity>;
+}) {
+  const { t } = useTranslation('bots');
+  if (activity.state === 'idle') return null;
+  const stateKey =
+    activity.state === 'waiting_human'
+      ? 'waitingHuman'
+      : activity.state === 'waiting_tasks'
+        ? 'waitingTasks'
+        : activity.state;
+  const label = t(`sidebar.mainStatus.${stateKey}`);
+  const title =
+    activity.state === 'waiting_tasks'
+      ? t('sidebar.mainStatus.waitingTasksTitle', { count: activity.waitingTaskCount })
+      : activity.state === 'waiting_human' && activity.humanTaskCount > 0
+        ? t('sidebar.mainStatus.waitingHumanTitle', { count: activity.humanTaskCount })
+        : label;
+  let icon: ReactNode;
+  let toneClass: string;
+  switch (activity.state) {
+    case 'running':
+      icon = <Loader2 className="h-3 w-3 shrink-0 animate-spin" aria-hidden="true" />;
+      toneClass = 'text-info';
+      break;
+    case 'waiting_human':
+      icon = <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />;
+      toneClass = 'text-warning';
+      break;
+    default:
+      icon = <CircleDashed className="h-3 w-3 shrink-0" aria-hidden="true" />;
+      toneClass = 'text-info';
+  }
+  return (
+    <span
+      role="img"
+      aria-label={title}
+      title={title}
+      data-testid={`bot-main-status-${botId}`}
+      data-state={activity.state}
+      className={cn(
+        'inline-flex min-w-0 shrink items-center gap-0.5 rounded px-0.5 text-[10px] font-medium leading-none',
+        toneClass,
+      )}
+    >
+      {icon}
+      <span className="truncate">{label}</span>
+    </span>
+  );
+}
+
 interface BotSidebarItemProps {
   bot: Bot;
   activeBotId: string | null;
@@ -864,6 +920,7 @@ function BotSidebarItem({
   const includeArchived =
     statusFilters.includes('archived') || localQuery.length > 0 || query.length > 0;
   const { data: tasks } = useBotTasks(bot.id, { includeArchived });
+  const mainActivity = useMemo(() => deriveBotMainActivity(bot, tasks), [bot, tasks]);
   const [expandedOverride, setExpandedOverride] = useState<boolean | null>(null);
   const activeTaskId = useMemo(() => {
     const match = currentPathname.match(/^\/sessions\/(\d+)/);
@@ -1121,6 +1178,7 @@ function BotSidebarItem({
               >
                 <House className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span className="truncate">{t('sidebar.mainConversation')}</span>
+                <BotMainActivityStatus botId={bot.id} activity={mainActivity} />
               </Link>
 
               <div className="flex shrink-0 items-center overflow-x-auto">

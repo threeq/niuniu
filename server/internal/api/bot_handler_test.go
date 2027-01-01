@@ -583,3 +583,65 @@ func TestBotHandler_MainConversationBoundaryAPI(t *testing.T) {
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	assert.Equal(t, "PROJECT_CLARIFICATION_REQUIRED", decodeErrorCode(t, w))
 }
+
+func TestBotHandler_MainSessionStatus(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	srv, db := testutil.SetupTestServer(t)
+	q := store.New(db)
+	ctx := context.Background()
+	h := srv.Engine()
+
+	w := botReq(t, h, http.MethodPost, "/api/bots", `{"name":"状态助手"}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var created api.BotResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+	require.NotNil(t, created.MainSessionID)
+	require.NotNil(t, created.MainSessionStatus)
+	assert.Equal(t, service.SessionStatusQueued, *created.MainSessionStatus)
+	require.NotNil(t, created.AgentStatus)
+	assert.Equal(t, "idle", *created.AgentStatus)
+
+	mainID := *created.MainSessionID
+	require.NoError(t, q.UpdateSessionAgentStatus(ctx, store.UpdateSessionAgentStatusParams{
+		AgentStatus: sql.NullString{String: "running", Valid: true},
+		ID:          mainID,
+	}))
+	_, err := q.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{
+		Status: service.SessionStatusRunning,
+		ID:     mainID,
+	})
+	require.NoError(t, err)
+
+	// List exposes the main session status and agent status alongside the old fields.
+	w = botReq(t, h, http.MethodGet, "/api/bots", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var list []api.BotResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &list))
+	require.Len(t, list, 1)
+	require.NotNil(t, list[0].MainSessionID)
+	assert.Equal(t, mainID, *list[0].MainSessionID)
+	require.NotNil(t, list[0].MainSessionStatus)
+	assert.Equal(t, service.SessionStatusRunning, *list[0].MainSessionStatus)
+	require.NotNil(t, list[0].AgentStatus)
+	assert.Equal(t, "running", *list[0].AgentStatus)
+	assert.Equal(t, created.ID, list[0].ID)
+
+	// Get reflects status transitions.
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(created.ID), "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var got api.BotResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+	require.NotNil(t, got.MainSessionStatus)
+	assert.Equal(t, service.SessionStatusRunning, *got.MainSessionStatus)
+
+	_, err = q.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{
+		Status: service.SessionStatusNeedsReview,
+		ID:     mainID,
+	})
+	require.NoError(t, err)
+	w = botReq(t, h, http.MethodGet, "/api/bots/"+itoa(created.ID), "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+	require.NotNil(t, got.MainSessionStatus)
+	assert.Equal(t, service.SessionStatusNeedsReview, *got.MainSessionStatus)
+}
