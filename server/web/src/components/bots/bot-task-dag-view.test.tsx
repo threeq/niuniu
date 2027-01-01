@@ -291,6 +291,73 @@ describe('BotTaskDagView', () => {
     expect(within(dialog).getByTestId('dag-node-404')).toHaveAttribute('data-dimmed', 'true');
   });
 
+  it('renders the status-count legend at the top and removes the bottom hint', () => {
+    const plan = makePlan([
+      makeNode({ session_id: 901, id: 901, title: '已完成任务', status: 'done' }),
+      makeNode({ session_id: 902, id: 902, title: '运行中任务', status: 'running' }),
+      makeNode({ session_id: 903, id: 903, title: '阻塞状态任务', status: 'blocked' }),
+      makeNode({
+        session_id: 904,
+        id: 904,
+        title: '等待依赖任务',
+        status: 'queued',
+        blocked: true,
+        blocked_reason: 'waiting_dependencies',
+      }),
+      makeNode({ session_id: 905, id: 905, title: '失败任务', status: 'failed' }),
+      makeNode({ session_id: 906, id: 906, title: '排队任务', status: 'queued' }),
+      makeNode({ session_id: 907, id: 907, title: '待审阅任务', status: 'needs_review' }),
+      makeNode({ session_id: 908, id: 908, title: '待人工任务', status: 'waiting_human' }),
+      makeNode({ session_id: 909, id: 909, title: '需关注任务', status: 'attention' }),
+      makeNode({ session_id: 910, id: 910, title: '已取消任务', status: 'cancelled' }),
+      makeNode({ session_id: 911, id: 911, title: '已归档任务', status: 'archived' }),
+    ]);
+    dagState.plan = plan;
+
+    renderView(<BotTaskDagView botId={1} />);
+
+    const summary = screen.getByTestId('bot-task-dag-summary');
+    const expand = screen.getByTestId('dag-expand');
+    const legend = screen.getByTestId('bot-task-dag-legend');
+    const stages = screen.getByTestId('bot-task-dag-stages');
+
+    // Legend sits below the summary/Graph view row and above the stage list.
+    expect(summary.compareDocumentPosition(legend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(expand.compareDocumentPosition(legend) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(legend.compareDocumentPosition(stages) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByTestId('bot-task-dag-legend')).toHaveLength(1);
+
+    const expectedCounts = { done: 1, running: 1, blocked: 2, failed: 1, pending: 6 };
+    const expectedLabels = {
+      done: '已完成',
+      running: '运行中',
+      blocked: '等待依赖',
+      failed: '失败',
+      pending: '待处理',
+    };
+    let total = 0;
+    for (const key of ['done', 'running', 'blocked', 'failed', 'pending'] as const) {
+      const item = within(legend).getByTestId(`bot-task-dag-legend-${key}`);
+      expect(within(item).getByText(expectedLabels[key])).toBeInTheDocument();
+      const countEl = within(item).getByTestId(`bot-task-dag-legend-count-${key}`);
+      expect(countEl).toHaveTextContent(String(expectedCounts[key]));
+      total += Number(countEl.textContent);
+      expect(item).toHaveAttribute('aria-label', expect.stringContaining(expectedLabels[key]));
+      expect(item.getAttribute('aria-label')).toContain(String(expectedCounts[key]));
+      expect(item).toHaveAttribute('title', expect.stringContaining(expectedLabels[key]));
+      expect(item.getAttribute('title')).toContain(String(expectedCounts[key]));
+    }
+    // Cancelled/archived tasks fall into pending, so counts sum to task total.
+    expect(total).toBe(11);
+    expect(total).toBe(plan.tasks.length);
+
+    expect(
+      screen.queryByText(
+        '按依赖阶段从前到后分组展示，点击任务可进入对应会话；点击「图形显示」查看依赖连线图。',
+      ),
+    ).not.toBeInTheDocument();
+  });
+
   it('provides a tooltip with node details', () => {
     dagState.plan = makePlan([
       makeNode({ session_id: 500, id: 500, title: '构建镜像', status: 'done' }),

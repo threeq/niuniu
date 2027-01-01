@@ -1495,7 +1495,6 @@
     "loading": "正在加载任务 DAG…",
     "empty": "暂无任务依赖图",
     "emptyHint": "当任务之间存在依赖关系时，这里会展示层次化的 DAG。",
-    "hint": "按依赖阶段从前到后分组展示，点击任务可进入对应会话；点击「图形显示」查看依赖连线图。",
     "stageTitle": "阶段 {{index}}",
     "stageSingleTask": "{{count}} 个任务",
     "stageParallel": "{{count}} 个任务可并行",
@@ -1512,6 +1511,7 @@
     "expand": "图形显示",
     "fullscreenTitle": "任务依赖图",
     "fullscreenDescription": "查看任务节点与依赖连线，点击节点打开对应会话。",
+    "legendCount": "{{label}}：{{count}}",
     "legend": {
       "done": "已完成",
       "running": "运行中",

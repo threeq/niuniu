@@ -20,13 +20,38 @@ interface BotTaskDagViewProps {
   botId: number | string;
 }
 
-const LEGEND_ITEMS: { key: string; dot: string }[] = [
+type LegendStatusKey = 'done' | 'running' | 'blocked' | 'failed' | 'pending';
+
+const LEGEND_ITEMS: { key: LegendStatusKey; dot: string }[] = [
   { key: 'done', dot: 'bg-success' },
   { key: 'running', dot: 'bg-brand' },
   { key: 'blocked', dot: 'bg-warning' },
   { key: 'failed', dot: 'bg-destructive' },
   { key: 'pending', dot: 'bg-muted-foreground' },
 ];
+
+function taskLegendStatus(node: SessionPlanNode): LegendStatusKey {
+  if (node.status === 'done') return 'done';
+  if (node.status === 'running') return 'running';
+  if (node.status === 'failed') return 'failed';
+  // Cancelled/archived tasks stay in the neutral pending bucket so the five
+  // legend counts always add up to the total task count.
+  if (node.status === 'cancelled' || node.status === 'archived') return 'pending';
+  if (node.status === 'blocked' || isNodeBlocked(node)) return 'blocked';
+  return 'pending';
+}
+
+function countLegendStatuses(tasks: SessionPlanNode[]): Record<LegendStatusKey, number> {
+  const counts: Record<LegendStatusKey, number> = {
+    done: 0,
+    running: 0,
+    blocked: 0,
+    failed: 0,
+    pending: 0,
+  };
+  for (const task of tasks) counts[taskLegendStatus(task)] += 1;
+  return counts;
+}
 
 const NODE_WIDTH = 208;
 // Node cards render fixed-height rows (title, meta, info, optional deps). Keep
@@ -906,6 +931,7 @@ export function BotTaskDagView({ botId }: BotTaskDagViewProps) {
   const tasks = useMemo(() => plan?.tasks ?? [], [plan]);
   const edges = useMemo(() => collectEdges(tasks, plan?.edges), [tasks, plan]);
   const layout = useMemo(() => buildLayout(tasks, edges), [tasks, edges]);
+  const legendCounts = useMemo(() => countLegendStatuses(tasks), [tasks]);
 
   if (isLoading) {
     return (
@@ -954,6 +980,37 @@ export function BotTaskDagView({ botId }: BotTaskDagViewProps) {
         </Button>
       </div>
 
+      <div
+        className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground"
+        data-testid="bot-task-dag-legend"
+      >
+        {LEGEND_ITEMS.map(({ key, dot }) => {
+          const label = t(`dagView.legend.${key}`);
+          const countText = t('dagView.legendCount', { label, count: legendCounts[key] });
+          return (
+            <span
+              key={key}
+              data-testid={`bot-task-dag-legend-${key}`}
+              aria-label={countText}
+              title={countText}
+              className="inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <span
+                className={cn('inline-block h-2 w-2 shrink-0 rounded-full', dot)}
+                aria-hidden="true"
+              />
+              <span>{label}</span>
+              <span
+                className="font-mono tabular-nums text-foreground"
+                data-testid={`bot-task-dag-legend-count-${key}`}
+              >
+                {legendCounts[key]}
+              </span>
+            </span>
+          );
+        })}
+      </div>
+
       {layout.edges.length === 0 && (
         <div
           className="flex items-start gap-1.5 rounded-md border border-warm-border bg-warm-muted px-2.5 py-2 text-xs text-muted-foreground"
@@ -968,22 +1025,6 @@ export function BotTaskDagView({ botId }: BotTaskDagViewProps) {
       )}
 
       <DagStageList layout={layout} onOpen={openSession} />
-
-      <div
-        className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground"
-        data-testid="bot-task-dag-legend"
-      >
-        {LEGEND_ITEMS.map(({ key, dot }) => (
-          <span key={key} className="inline-flex items-center gap-1">
-            <span
-              className={cn('inline-block h-2 w-2 rounded-full', dot)}
-              aria-hidden="true"
-            />
-            {t(`dagView.legend.${key}`)}
-          </span>
-        ))}
-      </div>
-      <p className="text-[11px] text-muted-foreground">{t('dagView.hint')}</p>
 
       <Dialog open={graphOpen} onOpenChange={setGraphOpen}>
         <DialogContent className="max-w-5xl">
