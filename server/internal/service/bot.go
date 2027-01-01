@@ -1020,9 +1020,9 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 		return store.Bot{}, err
 	}
 	if orig.Settings != updated.Settings && updated.MainSessionID.Valid {
-		oldPID, oldGroup := botEnvProviderBinding(orig.Settings)
-		newPID, newGroup := botEnvProviderBinding(updated.Settings)
-		if oldPID != newPID || oldGroup != newGroup {
+		oldBinding := resolveBotEnvProviderBinding(orig.Settings)
+		newBinding := resolveBotEnvProviderBinding(updated.Settings)
+		if oldBinding != newBinding {
 			if err := s.applyBotEnvProviderToWorkspace(ctx, updated.MainSessionID.Int64, updated.Settings, true); err != nil {
 				slog.Warn("bot update: sync main workspace provider binding failed",
 					"bot_id", updated.ID, "workspace_id", updated.MainSessionID.Int64, "error", err)

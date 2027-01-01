@@ -138,40 +138,108 @@ func (s *BotService) provisionMainWorkspace(ctx context.Context, owner OwnerRef,
 	return res.Workspace, nil
 }
 
-// botEnvProviderBinding extracts the Bot's subscription-platform Provider
-// binding from settings. A non-empty group takes precedence; the two forms are
-// mutually exclusive, matching workspaces.env_provider_id / env_provider_group.
-func botEnvProviderBinding(settings string) (providerID int64, group string) {
+// Bot Provider binding modes stored in Bot settings as env_provider_mode.
+const (
+	// BotEnvProviderModeInherit inherits the target project's default Provider
+	// (task workspaces only; the main workspace has no project so it stays
+	// unbound). This is the default for legacy Bots without a binding.
+	BotEnvProviderModeInherit = "inherit"
+	// BotEnvProviderModeProvider explicitly binds a single Provider.
+	BotEnvProviderModeProvider = "provider"
+	// BotEnvProviderModeGroup explicitly binds a Provider group.
+	BotEnvProviderModeGroup = "group"
+	// BotEnvProviderModeNone explicitly opts out of any Provider binding,
+	// including clearing the project default inherited at workspace creation.
+	BotEnvProviderModeNone = "none"
+)
+
+// botEnvProviderBindingSpec is the resolved Provider binding of a Bot.
+type botEnvProviderBindingSpec struct {
+	Mode       string
+	ProviderID int64
+	Group      string
+}
+
+// resolveBotEnvProviderBinding extracts the Bot's subscription-platform
+// Provider binding from settings. An explicit env_provider_mode wins (legacy
+// settings without it infer provider/group from the id/group fields, otherwise
+// inherit). ProviderID and Group are mutually exclusive, matching
+// sessions.env_provider_id / env_provider_group.
+func resolveBotEnvProviderBinding(settings string) botEnvProviderBindingSpec {
+	spec := botEnvProviderBindingSpec{Mode: BotEnvProviderModeInherit}
 	var obj map[string]any
 	if err := json.Unmarshal([]byte(settings), &obj); err != nil {
-		return 0, ""
+		return spec
 	}
-	if g, ok := obj["env_provider_group"].(string); ok {
-		if g = strings.TrimSpace(g); g != "" {
-			return 0, g
+	rawMode, _ := obj["env_provider_mode"].(string)
+	mode := strings.ToLower(strings.TrimSpace(rawMode))
+	if mode == "" {
+		// Legacy Bot: infer the binding from whichever field is populated.
+		if g, ok := obj["env_provider_group"].(string); ok {
+			if g = strings.TrimSpace(g); g != "" {
+				spec.Mode = BotEnvProviderModeGroup
+				spec.Group = g
+				return spec
+			}
 		}
+		if v, ok := obj["env_provider_id"].(float64); ok && v > 0 {
+			spec.Mode = BotEnvProviderModeProvider
+			spec.ProviderID = int64(v)
+		}
+		return spec
 	}
-	if v, ok := obj["env_provider_id"].(float64); ok && v > 0 {
-		return int64(v), ""
+	switch mode {
+	case BotEnvProviderModeNone:
+		spec.Mode = BotEnvProviderModeNone
+	case BotEnvProviderModeProvider:
+		if v, ok := obj["env_provider_id"].(float64); ok && v > 0 {
+			spec.Mode = BotEnvProviderModeProvider
+			spec.ProviderID = int64(v)
+		}
+	case BotEnvProviderModeGroup:
+		if g, ok := obj["env_provider_group"].(string); ok {
+			if g = strings.TrimSpace(g); g != "" {
+				spec.Mode = BotEnvProviderModeGroup
+				spec.Group = g
+			}
+		}
+	default:
+		// "inherit" (and unknown values) keep the inherit default.
 	}
-	return 0, ""
+	return spec
+}
+
+// botEnvProviderBinding returns the explicit provider id / group of a Bot;
+// inherit and none report no explicit binding.
+func botEnvProviderBinding(settings string) (providerID int64, group string) {
+	spec := resolveBotEnvProviderBinding(settings)
+	return spec.ProviderID, spec.Group
 }
 
 // applyBotEnvProviderToWorkspace expands the Bot's Provider binding onto a
-// workspace. When the Bot has no binding:
-//   - clearIfUnset=false leaves the workspace's own/inherited binding intact
-//     (task workspaces may inherit their target project's default provider);
-//   - clearIfUnset=true removes any prior binding (Bot settings were edited).
+// workspace:
+//   - provider/group: bind explicitly, overriding any inherited project default;
+//   - none: clear any binding (session.Create may have inherited the project
+//     default), leaving the workspace unbound;
+//   - inherit: keep the workspace's own/inherited binding when
+//     clearIfUnset=false (task workspaces inherit their project's default);
+//     clearIfUnset=true removes any prior binding (Bot settings were edited).
 func (s *BotService) applyBotEnvProviderToWorkspace(ctx context.Context, workspaceID int64, settings string, clearIfUnset bool) error {
 	if s.workspaces == nil || workspaceID <= 0 {
 		return nil
 	}
-	providerID, group := botEnvProviderBinding(settings)
-	if group != "" {
-		return s.workspaces.SetEnvProviderGroup(ctx, workspaceID, group)
-	}
-	if providerID > 0 {
-		return s.workspaces.SetEnvProvider(ctx, workspaceID, providerID)
+	spec := resolveBotEnvProviderBinding(settings)
+	switch spec.Mode {
+	case BotEnvProviderModeGroup:
+		if spec.Group != "" {
+			return s.workspaces.SetEnvProviderGroup(ctx, workspaceID, spec.Group)
+		}
+	case BotEnvProviderModeProvider:
+		if spec.ProviderID > 0 {
+			return s.workspaces.SetEnvProvider(ctx, workspaceID, spec.ProviderID)
+		}
+	case BotEnvProviderModeNone:
+		return s.workspaces.SetEnvProvider(ctx, workspaceID, 0)
 	}
 	if clearIfUnset {
 		return s.workspaces.SetEnvProvider(ctx, workspaceID, 0)

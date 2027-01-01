@@ -54,7 +54,13 @@ import {
 } from '@/lib/bot-utils';
 import { OwnerPicker } from '@/components/shared/owner-picker';
 import { CLI_TYPES, isCliType, type CliType } from '@/lib/cli-types';
-import { parseBotSettings, type Bot, type BotStatus } from '@/types/bot';
+import {
+  botProviderBindingFields,
+  botProviderBindingFromSettings,
+  parseBotSettings,
+  type Bot,
+  type BotStatus,
+} from '@/types/bot';
 import { useAuthStore } from '@/stores/auth-store';
 import { useOrgStore } from '@/stores/org-store';
 import type { OwnerRef } from '@/types/org';
@@ -99,7 +105,7 @@ export function BotFormDialog({
   const [description, setDescription] = useState('');
   const [template, setTemplate] = useState<BotTemplateId>(initialTemplate);
   const [cliType, setCliType] = useState<CliType>(DEFAULT_CLI);
-  const [providerBinding, setProviderBinding] = useState('0');
+  const [providerBinding, setProviderBinding] = useState('inherit');
   const [providers, setProviders] = useState<EnvProvider[]>([]);
   const [permissionMode, setPermissionMode] = useState<BotPermissionMode>(DEFAULT_PERMISSION_MODE);
   const [soul, setSoul] = useState('');
@@ -124,9 +130,7 @@ export function BotFormDialog({
       setDescription(bot.description ?? '');
       setTemplate(templateId.id);
       setCliType(isCliType(settings.cli_type ?? '') ? (settings.cli_type as CliType) : DEFAULT_CLI);
-      const groupName = typeof settings.env_provider_group === 'string' ? settings.env_provider_group.trim() : '';
-      const providerId = typeof settings.env_provider_id === 'number' ? settings.env_provider_id : 0;
-      setProviderBinding(groupName ? `g:${groupName}` : providerId > 0 ? `p:${providerId}` : '0');
+      setProviderBinding(botProviderBindingFromSettings(settings));
       const pm = typeof settings.permission_mode === 'string' ? settings.permission_mode : '';
       setPermissionMode(
         (PERMISSION_MODES as readonly string[]).includes(pm)
@@ -144,7 +148,7 @@ export function BotFormDialog({
       setDescription('');
       setTemplate(tpl.id);
       setCliType(isCliType(tpl.defaultCliType) ? (tpl.defaultCliType as CliType) : DEFAULT_CLI);
-      setProviderBinding('0');
+      setProviderBinding('inherit');
       setPermissionMode(DEFAULT_PERMISSION_MODE);
       setSoul(t(`form.templates.${tpl.id}.soul`));
       setStatus('active');
@@ -234,11 +238,7 @@ export function BotFormDialog({
     e.preventDefault();
     if (!name.trim() || busy) return;
     const baseSettings = bot ? parseBotSettings(bot.settings) : {};
-    const providerFields = providerBinding.startsWith('g:')
-      ? { env_provider_id: null, env_provider_group: providerBinding.slice(2) }
-      : providerBinding.startsWith('p:')
-        ? { env_provider_id: Number(providerBinding.slice(2)), env_provider_group: '' }
-        : { env_provider_id: null, env_provider_group: '' };
+    const providerFields = botProviderBindingFields(providerBinding);
     const settings = {
       ...baseSettings,
       template,
@@ -421,7 +421,8 @@ export function BotFormDialog({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="0">{t('form.providerNone')}</SelectItem>
+                    <SelectItem value="inherit">{t('form.providerInherit')}</SelectItem>
+                    <SelectItem value="none">{t('form.providerNone')}</SelectItem>
                     {namedGroups.length > 0 && (
                       <SelectGroup>
                         <SelectLabel>{t('form.providerGroups')}</SelectLabel>
@@ -449,6 +450,7 @@ export function BotFormDialog({
                 </Select>
               </div>
             </div>
+            <p className="-mt-2 text-xs text-muted-foreground">{t('form.providerModeHint')}</p>
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="bot-permission-mode">{t('form.permissionMode')}</Label>

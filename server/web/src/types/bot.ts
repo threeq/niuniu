@@ -2,10 +2,13 @@ import type { Session, SessionKind, SessionStatus, SessionProgressSummary } from
 
 export type BotStatus = 'active' | 'paused' | 'archived';
 
+export type BotEnvProviderMode = 'inherit' | 'provider' | 'group' | 'none';
+
 export interface BotSettings {
   template?: string;
   cli_type?: string;
   model?: string;
+  env_provider_mode?: BotEnvProviderMode | string;
   env_provider_id?: number | null;
   env_provider_group?: string;
   permission_mode?: string;
@@ -241,6 +244,53 @@ export interface UpdateBotTaskInput {
 export function parseBotSettings(raw: unknown): BotSettings {
   if (raw && typeof raw === 'object') return raw as BotSettings;
   return {};
+}
+
+/**
+ * Resolve the form's provider binding value ('inherit' | 'none' | 'g:<group>' |
+ * 'p:<id>') from Bot settings. Legacy settings without env_provider_mode infer
+ * provider/group from populated fields, otherwise inherit.
+ */
+export function botProviderBindingFromSettings(settings: BotSettings): string {
+  const rawMode =
+    typeof settings.env_provider_mode === 'string'
+      ? settings.env_provider_mode.trim().toLowerCase()
+      : '';
+  const groupName =
+    typeof settings.env_provider_group === 'string' ? settings.env_provider_group.trim() : '';
+  const providerId =
+    typeof settings.env_provider_id === 'number' && settings.env_provider_id > 0
+      ? settings.env_provider_id
+      : 0;
+  if (rawMode) {
+    if (rawMode === 'none') return 'none';
+    if (rawMode === 'group') return groupName ? `g:${groupName}` : 'inherit';
+    if (rawMode === 'provider') return providerId > 0 ? `p:${providerId}` : 'inherit';
+    return 'inherit';
+  }
+  return groupName ? `g:${groupName}` : providerId > 0 ? `p:${providerId}` : 'inherit';
+}
+
+/** Persisted settings fields for a form provider binding value. */
+export function botProviderBindingFields(value: string): {
+  env_provider_mode: BotEnvProviderMode;
+  env_provider_id: number | null;
+  env_provider_group: string;
+} {
+  if (value.startsWith('g:')) {
+    return { env_provider_mode: 'group', env_provider_id: null, env_provider_group: value.slice(2) };
+  }
+  if (value.startsWith('p:')) {
+    return {
+      env_provider_mode: 'provider',
+      env_provider_id: Number(value.slice(2)),
+      env_provider_group: '',
+    };
+  }
+  if (value === 'none') {
+    return { env_provider_mode: 'none', env_provider_id: null, env_provider_group: '' };
+  }
+  return { env_provider_mode: 'inherit', env_provider_id: null, env_provider_group: '' };
 }
 
 export const BOT_SETTING_KEYS = ['template', 'cli_type', 'model', 'soul', 'language'] as const;
