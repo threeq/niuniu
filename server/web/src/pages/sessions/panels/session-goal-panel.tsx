@@ -67,8 +67,20 @@ export function SessionGoalPanel({ session, readOnly = false }: SessionGoalPanel
     onSuccess: (res) => {
       if (res.suggestion) setGoal(res.suggestion);
     },
-    onError: (e: unknown) =>
-      toast.error(t('goal.suggestFailed', { message: e instanceof Error ? e.message : String(e) })),
+    onError: (e: unknown) => {
+      // Keep raw backend/CLI details in the console log only; users get a
+      // localized, actionable toast.
+      console.error('[SessionGoalPanel] suggest goal condition failed', e);
+      const code =
+        e && typeof e === 'object' && 'code' in e
+          ? String((e as { code?: unknown }).code ?? '')
+          : '';
+      toast.error(
+        code === 'GOAL_SUGGEST_NOT_CONFIGURED'
+          ? t('goal.suggestNotConfigured')
+          : t('goal.suggestFailedGeneric'),
+      );
+    },
   });
 
   const contractText =

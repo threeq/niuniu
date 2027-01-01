@@ -14,7 +14,9 @@ const apiMocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/api', () => apiMocks);
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+import { toast } from 'sonner';
 import { SessionGoalPanel } from './session-goal-panel';
 
 function renderPanel(session = makeSession({
@@ -75,6 +77,50 @@ describe('SessionGoalPanel', () => {
     renderPanel();
     fireEvent.click(screen.getByRole('button', { name: /AI 建议/ }));
     await waitFor(() => expect(screen.getByLabelText('目标条件')).toHaveValue('Suggested goal'));
+  });
+
+  it('shows a friendly error when no model provider is configured', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    apiMocks.suggestSessionGoalCondition.mockRejectedValue(
+      Object.assign(new Error('No model provider is configured'), {
+        code: 'GOAL_SUGGEST_NOT_CONFIGURED',
+      }),
+    );
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: /AI 建议/ }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        '未配置可用的模型服务商。请先在「设置 → 订阅平台」配置并绑定模型服务商后重试。',
+      ),
+    );
+    expect(screen.getByLabelText('目标条件')).toHaveValue('All tests pass');
+    expect(errSpy).toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
+  it('hides raw CLI errors behind a generic friendly message and logs details', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rawError = new Error(
+      'niuniu-agent subprocess: exit status 1 (stderr: niuniu-agent: no model configured)',
+    );
+    apiMocks.suggestSessionGoalCondition.mockRejectedValue(rawError);
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: /AI 建议/ }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'AI 建议生成失败，请检查会话的模型服务商配置后重试。',
+      ),
+    );
+    const shownMessages = vi.mocked(toast.error).mock.calls.map(([message]) => String(message));
+    expect(shownMessages.some((message) => message.includes('niuniu-agent'))).toBe(false);
+    expect(shownMessages.some((message) => message.includes('exit status'))).toBe(false);
+    expect(errSpy).toHaveBeenCalledWith(
+      '[SessionGoalPanel] suggest goal condition failed',
+      rawError,
+    );
+    errSpy.mockRestore();
   });
 
   it('disables editing when readOnly', () => {

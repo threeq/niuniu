@@ -30,12 +30,13 @@ import (
 // process dumps its argv as JSON to the file at stubOutputEnvVar and
 // exits 0 instead of running tests. Used by TestMain.
 const (
-	stubEnvVar        = "NIUNIU_CLAUDE_STUB_DUMP"
-	stubOutputEnvVar  = "NIUNIU_CLAUDE_STUB_OUTPUT"
-	stubStdoutEnvVar  = "NIUNIU_CLAUDE_STUB_STDOUT"
-	stubStderrEnvVar  = "NIUNIU_CLAUDE_STUB_STDERR"
-	stubStdinDumpVar  = "NIUNIU_CLAUDE_STUB_STDIN_DUMP"
-	stubExitEnvVar    = "NIUNIU_CLAUDE_STUB_EXIT"
+	stubEnvVar       = "NIUNIU_CLAUDE_STUB_DUMP"
+	stubOutputEnvVar = "NIUNIU_CLAUDE_STUB_OUTPUT"
+	stubEnvDumpVar   = "NIUNIU_CLAUDE_STUB_ENV_DUMP"
+	stubStdoutEnvVar = "NIUNIU_CLAUDE_STUB_STDOUT"
+	stubStderrEnvVar = "NIUNIU_CLAUDE_STUB_STDERR"
+	stubStdinDumpVar = "NIUNIU_CLAUDE_STUB_STDIN_DUMP"
+	stubExitEnvVar   = "NIUNIU_CLAUDE_STUB_EXIT"
 )
 
 func TestMain(m *testing.M) {
@@ -67,6 +68,15 @@ func runAsAgentStub() {
 
 	if out := os.Getenv(stubOutputEnvVar); out != "" {
 		data, err := json.Marshal(os.Args)
+		if err != nil {
+			os.Exit(99)
+		}
+		if err := os.WriteFile(out, data, 0o644); err != nil {
+			os.Exit(98)
+		}
+	}
+	if out := os.Getenv(stubEnvDumpVar); out != "" {
+		data, err := json.Marshal(os.Environ())
 		if err != nil {
 			os.Exit(99)
 		}
@@ -226,6 +236,7 @@ func TestRunOneShotStructured_NiuniuAgentPromptOnStdin(t *testing.T) {
 		Prompt:  prompt,
 		CLIType: string(adapter.TypeNiuniuAgent),
 		Command: os.Args[0], // re-enter the test binary in stub mode
+		Env:     []string{"ANTHROPIC_MODEL=stub-model", "ANTHROPIC_AUTH_TOKEN=stub-token"},
 	}, &dst)
 	if err != nil {
 		t.Fatalf("RunOneShotStructured: unexpected error: %v", err)
@@ -279,7 +290,7 @@ func TestRunOneShotStructured_NiuniuAgentProviderEnvWins(t *testing.T) {
 		Prompt:  "p",
 		CLIType: string(adapter.TypeNiuniuAgent),
 		Command: os.Args[0],
-		Env:     []string{"ANTHROPIC_AUTH_TOKEN=provider-key", "ANTHROPIC_BASE_URL=https://provider.example/api/anthropic"},
+		Env:     []string{"ANTHROPIC_AUTH_TOKEN=provider-key", "ANTHROPIC_BASE_URL=https://provider.example/api/anthropic", "ANTHROPIC_MODEL=provider-model"},
 	}, &dst)
 	if err != nil {
 		t.Fatalf("RunOneShotStructured: %v", err)
@@ -301,6 +312,7 @@ func TestRunOneShotStructured_NiuniuAgentExitNonZeroSurfacesStderr(t *testing.T)
 		Prompt:  "p",
 		CLIType: string(adapter.TypeNiuniuAgent),
 		Command: os.Args[0],
+		Env:     []string{"ANTHROPIC_MODEL=stub-model", "ANTHROPIC_AUTH_TOKEN=stub-token"},
 	}, &dst)
 	if err == nil {
 		t.Fatal("expected error when stub exits non-zero with stderr")

@@ -1,10 +1,13 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -727,12 +730,54 @@ func (h *SessionHandler) SuggestGoalCondition(c *gin.Context) {
 		_ = json.Unmarshal([]byte(raw), &meta)
 		description = strings.TrimSpace(meta.Description)
 	}
-	suggestion, err := agentproxy.SuggestGoalCondition(c.Request.Context(), sess.Title, description, "")
+	sessionEnv := h.resolveGoalSuggestSessionEnv(c.Request.Context(), id)
+	suggestion, err := agentproxy.SuggestGoalConditionWithEnv(c.Request.Context(), sess.Title, description, "", sessionEnv)
 	if err != nil {
-		InternalError(c, err)
+		if errors.Is(err, agentproxy.ErrOneShotNotConfigured) {
+			slog.Warn("suggest goal condition: model provider not configured", "session_id", id, "error", err)
+			RespondError(c, http.StatusUnprocessableEntity, "GOAL_SUGGEST_NOT_CONFIGURED",
+				"No model provider is configured for this session. Configure and bind a model provider in Settings → Subscription Platform, then try again.")
+			return
+		}
+		// Keep the raw CLI stderr/stack in the server log only; the client gets
+		// a stable, actionable error instead of internal process output.
+		slog.Error("suggest goal condition failed", "session_id", id, "error", err)
+		RespondError(c, http.StatusBadGateway, "GOAL_SUGGEST_FAILED",
+			"Failed to generate an AI suggestion. Check the session's model provider configuration and try again.")
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"suggestion": suggestion})
+}
+
+// resolveGoalSuggestSessionEnv resolves the session's effective env (bound
+// provider, scene env, explicit workspace env, with ${ACCOUNT:...} substituted)
+// into KEY=VALUE entries for the one-shot niuniu-agent call. Resolution failures
+// are logged and fall back to the host/global one-shot preset.
+func (h *SessionHandler) resolveGoalSuggestSessionEnv(ctx context.Context, sessionID int64) []string {
+	if h.Svc == nil {
+		return nil
+	}
+	envMap, err := h.Svc.GetSessionEnv(ctx, sessionID)
+	if err != nil {
+		slog.Warn("suggest goal condition: resolve session env failed", "session_id", sessionID, "error", err)
+		return nil
+	}
+	if len(envMap) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(envMap))
+	for k := range envMap {
+		if strings.TrimSpace(k) == "" {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, k+"="+envMap[k])
+	}
+	return out
 }
 
 func parseSessionIDParam(c *gin.Context) (int64, bool) {
