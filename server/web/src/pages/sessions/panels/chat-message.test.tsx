@@ -440,3 +440,71 @@ describe('MarkdownMessage without onOpenFile', () => {
     expect(text.closest('a')).toBeNull();
   });
 });
+
+describe('ChatMessage system text collapse', () => {
+  const renderSystem = (content: string) =>
+    render(
+      withQuery(
+        <ChatMessage
+          event={{ ...baseEvent(content), role: 'system', createdAt: 1718900000000 }}
+          cliType="claude"
+          toolResults={new Map()}
+          workspaceId="42"
+        />,
+      ),
+    );
+
+  it('collapses a long autohost/bot-context-update block to 3 lines and toggles', () => {
+    const longContext = 'niuniu:bot-context-update\n' + '上下文更新内容'.repeat(80);
+    renderSystem(longContext);
+
+    expect(screen.getByText('autohost')).toBeInTheDocument();
+    const text = screen.getByTestId('chat-system-text');
+    expect(text).toHaveAttribute('data-collapsed', 'true');
+    expect(text.className).toMatch(/line-clamp-3/);
+
+    const toggle = screen.getByTestId('chat-system-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveTextContent(/展开全部|Show all/);
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveTextContent(/收起|Collapse/);
+    expect(text).toHaveAttribute('data-collapsed', 'false');
+    expect(text.className).not.toMatch(/line-clamp-3/);
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(text).toHaveAttribute('data-collapsed', 'true');
+  });
+
+  it('collapses a multi-line short-ish context update (>3 lines)', () => {
+    const multiLine = 'line1\nline2\nline3\nline4';
+    renderSystem(multiLine);
+    expect(screen.getByTestId('chat-system-text')).toHaveAttribute('data-collapsed', 'true');
+    expect(screen.getByTestId('chat-system-toggle')).toBeInTheDocument();
+  });
+
+  it('leaves short system messages unchanged without a toggle', () => {
+    renderSystem('已切换模型');
+    expect(screen.queryByTestId('chat-system-toggle')).not.toBeInTheDocument();
+    const text = screen.getByTestId('chat-system-text');
+    expect(text).toHaveAttribute('data-collapsed', 'false');
+    expect(text.className).not.toMatch(/line-clamp-3/);
+  });
+
+  it('keeps system_info and error blocks always visible', () => {
+    render(
+      withQuery(
+        <ChatMessage
+          event={{ ...baseEvent('看门狗通知'), type: 'system_info', role: 'system' }}
+          cliType="claude"
+          toolResults={new Map()}
+          workspaceId="42"
+        />,
+      ),
+    );
+    expect(screen.getByText('看门狗通知')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-system-toggle')).not.toBeInTheDocument();
+  });
+});

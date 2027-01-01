@@ -20,7 +20,7 @@ import { ThinkingBlock } from '@/components/shared/thinking-block';
 import { stripAttachmentPrefix } from '@/lib/strip-attachment-prefix';
 import { contentTargetForPath, useWorkspacePanelStore } from '@/stores/workspace-panel-store';
 import { ToolCallCard } from './tool-call-card';
-import { formatDuration, isCollapsibleUserMessage } from '@/lib/group-timeline-events';
+import { formatDuration, isCollapsibleSystemMessage, isCollapsibleUserMessage } from '@/lib/group-timeline-events';
 import { AttachmentPreview } from '../components/attachment-preview';
 import { DataResultBlock } from '@/components/data/data-result-block';
 import { pinQuery, type PinQueryBody } from '@/lib/dashboards-api';
@@ -421,6 +421,8 @@ function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspac
   const [fileCandidates, setFileCandidates] = useState<{ paths: string[]; line?: number } | null>(null);
   // Long user messages / task-result payloads start collapsed to 3 lines.
   const [userCollapsed, setUserCollapsed] = useState(true);
+  // Long system context updates (autohost / bot-context-update) collapse the same way.
+  const [systemCollapsed, setSystemCollapsed] = useState(true);
 
   // Click on a file reference in assistant output → resolve to a
   // workspace-relative path and open the central content viewer. Resolution
@@ -515,6 +517,8 @@ function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspac
         // as a user turn, but shown here as a muted system block (RefreshCw icon)
         // so it's clearly an autohost action, not something the user typed.
         const time = formatTime(event.createdAt);
+        const collapsible = isCollapsibleSystemMessage(event.content);
+        const collapsed = collapsible && systemCollapsed;
         return (
           <div id={anchorId} className="py-2 px-3 -mx-1 bg-muted/40 rounded-md border-l-2 border-border min-w-0 overflow-hidden">
             <div className="flex items-center gap-2 text-xs mb-1 text-muted-foreground">
@@ -522,7 +526,34 @@ function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspac
               <span className="font-medium">autohost</span>
               {time && <span>{time}</span>}
             </div>
-            <div className="text-xs text-muted-foreground whitespace-pre-wrap break-words">{event.content}</div>
+            <div
+              data-testid="chat-system-text"
+              data-collapsed={collapsed ? 'true' : 'false'}
+              className={cn(
+                'text-xs text-muted-foreground whitespace-pre-wrap break-words',
+                collapsed && 'line-clamp-3',
+              )}
+            >
+              {event.content}
+            </div>
+            {collapsible && (
+              <button
+                type="button"
+                onClick={() => setSystemCollapsed((v) => !v)}
+                aria-expanded={!collapsed}
+                data-testid="chat-system-toggle"
+                className="mt-1 inline-flex items-center gap-1 rounded text-xs font-medium text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {collapsed ? (
+                  <ChevronDown className="size-3" aria-hidden="true" />
+                ) : (
+                  <ChevronUp className="size-3" aria-hidden="true" />
+                )}
+                {collapsed
+                  ? i18n.t('sessions:chatMessage.userMessage.expand')
+                  : i18n.t('sessions:chatMessage.userMessage.collapse')}
+              </button>
+            )}
           </div>
         );
       }
