@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -244,6 +245,13 @@ type RunOptions struct {
 
 	OnConnected    func(HelloAckFrame)
 	OnDisconnected func(error)
+	// OnServerFrame receives server->node command frames (job_start/job_message/
+	// job_cancel/job_clear/job_reconcile). Called in a new goroutine per frame.
+	OnServerFrame func(typ string, payload json.RawMessage)
+	// OnSender receives a connection-scoped signed frame sender when a
+	// connection becomes ready; subsequent calls send job frames to the
+	// control plane until the connection drops.
+	OnSender func(send func(typ string, payload any) error)
 }
 
 // Client maintains the node's outbound WebSocket connection with exponential
@@ -423,22 +431,11 @@ func (c *Client) runOnce(ctx context.Context) error {
 		}
 	}
 
-	// Reader goroutine: drains acks and detects server disconnect.
-	readErrCh := make(chan error, 1)
-	readDone := make(chan struct{})
-	go func() {
-		defer close(readDone)
-		for {
-			var frame ServerAckFrame
-			if err := readJSONFrame(conn, &frame); err != nil {
-				readErrCh <- classifyHandshakeReadError(err)
-				return
-			}
-		}
-	}()
-
+	var writeMu sync.Mutex
 	var seq int64
 	sendSigned := func(typ string, payload []byte) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
 		seq++
 		frameTS := time.Now().Unix()
 		sig := SignFrame(c.opts.Identity, nodeIDStr, typ, seq, frameTS, payload)
@@ -449,6 +446,48 @@ func (c *Client) runOnce(ctx context.Context) error {
 		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 		return writeJSONFrame(conn, sf)
 	}
+	sendAny := func(typ string, payload any) error {
+		var data []byte
+		if payload != nil {
+			var err error
+			data, err = json.Marshal(payload)
+			if err != nil {
+				return err
+			}
+		}
+		return sendSigned(typ, data)
+	}
+	if c.opts.OnSender != nil {
+		c.opts.OnSender(sendAny)
+	}
+
+	// Reader goroutine: drains acks, dispatches server command frames and
+	// detects server disconnect.
+	readErrCh := make(chan error, 1)
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		for {
+			var frame struct {
+				Type    string          `json:"type"`
+				Payload json.RawMessage `json:"payload"`
+			}
+			if err := readJSONFrame(conn, &frame); err != nil {
+				readErrCh <- classifyHandshakeReadError(err)
+				return
+			}
+			switch frame.Type {
+			case FrameHeartbeatAck, FrameInventoryAck:
+				// ack only
+			default:
+				if c.opts.OnServerFrame != nil {
+					typ := frame.Type
+					payload := frame.Payload
+					go c.opts.OnServerFrame(typ, payload)
+				}
+			}
+		}
+	}()
 	sendInventory := func() error {
 		inv := Inventory{GeneratedAt: time.Now().UTC(), Source: "empty", Bots: []InventoryBot{}, Tasks: []InventoryTask{}}
 		if c.opts.Inventory != nil {

@@ -90,8 +90,10 @@ type ServerAckFrame struct {
 type CLIInfo struct {
 	Name      string `json:"name"`
 	Available bool   `json:"available"`
-	Path      string `json:"path,omitempty"`
-	Version   string `json:"version,omitempty"`
+	// LoggedIn is the best-effort subscription/login status (nil = unknown).
+	LoggedIn *bool  `json:"logged_in,omitempty"`
+	Path     string `json:"path,omitempty"`
+	Version  string `json:"version,omitempty"`
 }
 
 // GPUInfo describes a best-effort probed GPU.
@@ -109,7 +111,12 @@ type Capabilities struct {
 	CLIs       []CLIInfo `json:"clis"`
 	Toolchains []string  `json:"toolchains"`
 	GPUs       []GPUInfo `json:"gpus"`
-	ProbedAt   time.Time `json:"probed_at"`
+	// Labels are optional scheduling labels (e.g. NIUNIU_NODE_LABELS).
+	Labels []string `json:"labels,omitempty"`
+	// ReachableRepos lists repository remotes/paths this node can fetch. Empty
+	// means the selector assumes any repo with a remote URL is reachable.
+	ReachableRepos []string  `json:"reachable_repos,omitempty"`
+	ProbedAt       time.Time `json:"probed_at"`
 }
 
 // InventoryBot is a brief summary of a Bot present on the node.

@@ -13,7 +13,6 @@ import (
 	"github.com/niuniu-dev/niuniu/internal/agentbackend"
 	"github.com/niuniu-dev/niuniu/internal/agentbackend/omp"
 	"github.com/niuniu-dev/niuniu/internal/config"
-	"github.com/niuniu-dev/niuniu/internal/sceneenv"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
 
@@ -102,7 +101,7 @@ func (s *WorkspaceSession) getOrStartOMPBackend(ctx context.Context, workDir str
 	var envSlice []string
 	var model string
 	openaiBaseURL, openaiAPIKey := "", ""
-	envVars, envErr := sceneenv.Resolve(ctx, s.q, s.workspaceID)
+	envVars, envErr := s.resolveWorkspaceEnv(ctx)
 	if envErr != nil {
 		slog.Warn("omp: resolve workspace env failed", "workspaceID", s.workspaceID, "err", envErr)
 	} else {

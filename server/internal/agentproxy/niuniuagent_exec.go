@@ -9,7 +9,6 @@ import (
 
 	"github.com/niuniu-dev/niuniu/internal/agentbackend"
 	"github.com/niuniu-dev/niuniu/internal/agentbackend/niuniuagent"
-	"github.com/niuniu-dev/niuniu/internal/sceneenv"
 )
 
 // runNiuniuAgentBackendTurn drives one niuniu-agent workspace turn through the
@@ -175,7 +174,7 @@ func (s *WorkspaceSession) getOrStartNiuniuAgentBackend(ctx context.Context, wor
 // ACP process and appends the workspace user's git credentials last, so
 // in-agent git operations authenticate without host-global git config.
 func (s *WorkspaceSession) buildNiuniuAgentEnv(ctx context.Context) []string {
-	envVars, envErr := sceneenv.Resolve(ctx, s.q, s.workspaceID)
+	envVars, envErr := s.resolveWorkspaceEnv(ctx)
 	if envErr != nil {
 		slog.Warn("niuniu-agent: resolve workspace env failed", "workspaceID", s.workspaceID, "err", envErr)
 	}

@@ -2,7 +2,9 @@ package node
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -35,6 +37,7 @@ func ProbeCapabilities(version string) Capabilities {
 		}
 		info := CLIInfo{Name: name, Available: true, Path: path}
 		info.Version = probeVersion(path)
+		info.LoggedIn = probeCLILogin(name)
 		caps.CLIs = append(caps.CLIs, info)
 	}
 	for _, name := range toolchainCandidates {
@@ -43,7 +46,62 @@ func ProbeCapabilities(version string) Capabilities {
 		}
 	}
 	caps.GPUs = probeGPUs()
+	caps.Labels = splitEnvList("NIUNIU_NODE_LABELS")
+	caps.ReachableRepos = splitEnvList("NIUNIU_NODE_REACHABLE_REPOS")
 	return caps
+}
+
+func splitEnvList(key string) []string {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return nil
+	}
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		if p := strings.TrimSpace(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// probeCLILogin returns a best-effort login/subscription status for a CLI.
+// nil means unknown; true when a credential file or relevant env key exists;
+// false when none is found.
+func probeCLILogin(name string) *bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	var paths []string
+	var envKeys []string
+	switch name {
+	case "claude":
+		paths = []string{filepath.Join(home, ".claude", ".credentials.json"), filepath.Join(home, ".claude.json")}
+		envKeys = []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
+	case "codex":
+		paths = []string{filepath.Join(home, ".codex", "auth.json")}
+		envKeys = []string{"OPENAI_API_KEY"}
+	case "qwen", "qwen-code":
+		paths = []string{filepath.Join(home, ".qwen", "oauth_creds.json"), filepath.Join(home, ".qwen", "settings.json")}
+		envKeys = []string{"OPENAI_API_KEY", "DASHSCOPE_API_KEY"}
+	default:
+		return nil
+	}
+	for _, k := range envKeys {
+		if strings.TrimSpace(os.Getenv(k)) != "" {
+			v := true
+			return &v
+		}
+	}
+	for _, p := range paths {
+		if info, err := os.Stat(p); err == nil && info.Size() > 0 {
+			v := true
+			return &v
+		}
+	}
+	v := false
+	return &v
 }
 
 func probeVersion(path string) string {

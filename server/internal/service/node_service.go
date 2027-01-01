@@ -55,6 +55,7 @@ const (
 type nodeConnHandle struct {
 	id      uint64
 	closeFn func()
+	sendFn  func([]byte) error
 }
 
 type pendingNodeToken struct {
@@ -86,6 +87,12 @@ type NodeService struct {
 	limitMu    sync.Mutex
 	createHits map[string][]time.Time
 	claimHits  map[string][]time.Time
+
+	hookMu         sync.RWMutex
+	frameHandler   func(nodeID int64, typ string, payload json.RawMessage)
+	connectHook    func(ctx context.Context, nodeID int64)
+	disconnectHook func(ctx context.Context, nodeID int64)
+	removeHook     func(ctx context.Context, node *store.Node)
 }
 
 // NewNodeService builds a NodeService. db may be nil in pure-store tests, in
@@ -850,6 +857,12 @@ func (s *NodeService) RemoveNode(ctx context.Context, owner OwnerRef, id int64) 
 	if closeFn != nil {
 		closeFn()
 	}
+	s.hookMu.RLock()
+	removeHook := s.removeHook
+	s.hookMu.RUnlock()
+	if removeHook != nil {
+		removeHook(ctx, &updated)
+	}
 	return &updated, nil
 }
 
@@ -897,6 +910,12 @@ type NodeHelloInfo struct {
 // and registers the live connection (superseding/closing any previous one).
 // It refuses removed nodes.
 func (s *NodeService) AttachConnection(ctx context.Context, nodeID int64, info NodeHelloInfo, closeFn func()) (uint64, *store.Node, error) {
+	return s.AttachConnectionWithSender(ctx, nodeID, info, closeFn, nil)
+}
+
+// AttachConnectionWithSender is AttachConnection plus a live frame sender used
+// by SendCommand to push job commands to the node.
+func (s *NodeService) AttachConnectionWithSender(ctx context.Context, nodeID int64, info NodeHelloInfo, closeFn func(), sendFn func([]byte) error) (uint64, *store.Node, error) {
 	caps := strings.TrimSpace(info.Capabilities)
 	if caps == "" {
 		caps = "{}"
@@ -936,7 +955,13 @@ func (s *NodeService) AttachConnection(ctx context.Context, nodeID int64, info N
 	}
 	s.connSeq++
 	connID := s.connSeq
-	s.conns[nodeID] = &nodeConnHandle{id: connID, closeFn: closeFn}
+	s.conns[nodeID] = &nodeConnHandle{id: connID, closeFn: closeFn, sendFn: sendFn}
+	s.hookMu.RLock()
+	connectHook := s.connectHook
+	s.hookMu.RUnlock()
+	if connectHook != nil {
+		go connectHook(context.Background(), nodeID)
+	}
 	return connID, &updated, nil
 }
 
@@ -954,6 +979,12 @@ func (s *NodeService) UnregisterConnection(nodeID int64, connID uint64) {
 		return
 	}
 	_ = s.q.UpdateNodeOffline(context.Background(), nodeID, s.now())
+	s.hookMu.RLock()
+	disconnectHook := s.disconnectHook
+	s.hookMu.RUnlock()
+	if disconnectHook != nil {
+		disconnectHook(context.Background(), nodeID)
+	}
 }
 
 // IsNodeConnected reports whether a live connection is registered (in-memory).

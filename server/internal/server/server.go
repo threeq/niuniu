@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -77,6 +78,7 @@ type Server struct {
 	sessionSvc              *service.SessionService
 	localRunnerSvc          *service.LocalRunnerService
 	nodeSvc                 *service.NodeService
+	nodeExecSvc             *service.NodeExecutionService
 	worktreeSvc             *service.WorktreeService
 	agentMgr                *service.AgentManager
 	reviewSvc               *service.ReviewService
@@ -696,6 +698,11 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 				}
 			}
 		}
+		if s.nodeExecSvc != nil && s.nodeExecSvc.HandlesWorkspace(ctx, workspaceID) {
+			if err := s.nodeExecSvc.Stop(ctx, workspaceID); err != nil {
+				return err
+			}
+		}
 		if s.agentMgr != nil {
 			_ = s.agentMgr.StopTerminal(ctx, workspaceID)
 		}
@@ -787,6 +794,32 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 		}
 	})
 
+	// Cross-node execution (task #148): dispatches Bot tasks/main sessions to
+	// owner/org execution nodes, forwards node events into the control-plane
+	// message store + SSE hub, and wires offline/removal semantics.
+	s.nodeExecSvc = service.NewNodeExecutionService(s.queries, store.Wrap(db))
+	s.nodeExecSvc.SetNodeTransport(s.nodeSvc)
+	s.nodeExecSvc.SetHub(s.agentProxy.GetHub())
+	s.nodeExecSvc.SetEventBus(s.eventBus)
+	s.nodeExecSvc.SetStatusHook(s.agentMgr)
+	s.nodeExecSvc.SetMCPSessionService(s.mcpSessions)
+	s.nodeExecSvc.SetSceneProjector(s.sceneProjector)
+	s.nodeExecSvc.SetBotService(s.botSvc)
+	s.nodeExecSvc.SetSessionService(s.sessionSvc)
+	s.nodeExecSvc.SetDataDir(s.cfg.DataDir)
+	s.botSvc.SetNodeExecutionService(s.nodeExecSvc)
+	s.agentProxy.SetRemoteExecution(s.nodeExecSvc)
+	s.nodeSvc.SetFrameHandler(func(nodeID int64, typ string, payload json.RawMessage) {
+		fctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		s.nodeExecSvc.HandleNodeFrame(fctx, nodeID, typ, payload)
+	})
+	s.nodeSvc.SetConnectionHooks(
+		func(ctx context.Context, nodeID int64) { s.nodeExecSvc.OnNodeConnected(ctx, nodeID) },
+		func(ctx context.Context, nodeID int64) { s.nodeExecSvc.OnNodeDisconnected(ctx, nodeID) },
+	)
+	s.nodeSvc.SetRemoveHook(func(ctx context.Context, n *store.Node) { s.nodeExecSvc.OnNodeRemoved(ctx, n) })
+
 	// Initialize handlers
 	s.projectHandler = api.NewProjectHandler(s.projectSvc, s.projectSceneSvc, authz)
 	s.projectHandler.DB = db
@@ -846,6 +879,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.localRunnerHandler = api.NewLocalRunnerHandler(s.localRunnerSvc, authz)
 	s.nodeHandler = api.NewNodeHandler(s.nodeSvc, authz)
 	s.nodeHandler.DB = db
+	s.nodeHandler.Bots = s.botSvc
 	// Inbox service backs the /mcp/inbox/{send,read} endpoints. Writes per-
 	// recipient JSON under <DataDir>/inbox/<workspace_id>/ — the on-disk shape
 	// matches what the legacy niuniu-mcp inbox_* tools produced, so migrating
@@ -1001,6 +1035,7 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.agentHandler = api.NewAgentHandler(s.agentMgr, s.sessionSvc)
 	s.agentHandler.Authz = authz
 	s.agentHandler.BotSvc = s.botSvc
+	s.agentHandler.NodeExec = s.nodeExecSvc
 	// Route review comments through the agentproxy chat session (not the PTY
 	// AgentManager, which is idle during proxy-based chat) so "send to agent"
 	// works while reviewing in focus mode.

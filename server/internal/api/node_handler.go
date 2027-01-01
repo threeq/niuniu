@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -43,6 +44,7 @@ type NodeHandler struct {
 	svc   *service.NodeService
 	authz *service.Authz
 	DB    *sql.DB
+	Bots  *service.BotService
 
 	// HeartbeatInterval/HeartbeatTimeout configure the node channel timing.
 	// Zero values fall back to node.DefaultHeartbeatInterval/Timeout.
@@ -468,7 +470,7 @@ func (h *NodeHandler) NodeChannel(c *gin.Context) {
 		slog.Warn("node ws upgrade failed", "node_id", nodeID, "error", err)
 		return
 	}
-	conn.SetReadLimit(1024 * 1024)
+	conn.SetReadLimit(4 * 1024 * 1024)
 	ctx := context.Background()
 
 	// Challenge
@@ -528,15 +530,35 @@ func (h *NodeHandler) NodeChannel(c *gin.Context) {
 		return
 	}
 
-	closeFn := func() {
-		writeNodeClose(conn, node.CloseNodeRemoved, "node connection closed")
+	var writeMu sync.Mutex
+	writeRaw := func(data []byte) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		return conn.WriteMessage(websocket.TextMessage, data)
 	}
-	connID, _, err := h.svc.AttachConnection(ctx, nodeID, service.NodeHelloInfo{
+	writeFrame := func(v any) error {
+		data, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		return writeRaw(data)
+	}
+	closeConn := func(code int, reason string) {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_ = conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, reason), time.Now().Add(time.Second))
+		_ = conn.Close()
+	}
+	closeFn := func() {
+		closeConn(node.CloseNodeRemoved, "node connection closed")
+	}
+	connID, _, err := h.svc.AttachConnectionWithSender(ctx, nodeID, service.NodeHelloInfo{
 		Version:      helloPayload.Version,
 		OS:           helloPayload.OS,
 		Arch:         helloPayload.Arch,
 		Capabilities: string(capsJSON),
-	}, closeFn)
+	}, closeFn, writeRaw)
 	if err != nil {
 		writeNodeClose(conn, node.CloseUnauthorized, "node rejected")
 		return
@@ -553,7 +575,7 @@ func (h *NodeHandler) NodeChannel(c *gin.Context) {
 		HeartbeatTimeoutSec:  int(math.Max(1, math.Ceil(h.heartbeatTimeout().Seconds()))),
 		ServerTime:           time.Now().Unix(),
 	}
-	if err := writeNodeJSON(conn, ack); err != nil {
+	if err := writeFrame(ack); err != nil {
 		return
 	}
 
@@ -567,16 +589,16 @@ func (h *NodeHandler) NodeChannel(c *gin.Context) {
 		}
 		var frame node.SignedFrame
 		if err := json.Unmarshal(data, &frame); err != nil {
-			writeNodeClose(conn, node.CloseProtocolError, "malformed frame")
+			closeConn(node.CloseProtocolError, "malformed frame")
 			return
 		}
 		nowUnix := time.Now().Unix()
 		if frame.Seq <= lastSeq || abs64(nowUnix-frame.TS) > node.MessageMaxSkewSeconds {
-			writeNodeClose(conn, node.CloseProtocolError, "stale or replayed frame")
+			closeConn(node.CloseProtocolError, "stale or replayed frame")
 			return
 		}
 		if !node.VerifyFrame(pubRaw, nodeIDStr, frame.Type, frame.Seq, frame.TS, frame.Payload, frame.Sig) {
-			writeNodeClose(conn, node.CloseProtocolError, "invalid frame signature")
+			closeConn(node.CloseProtocolError, "invalid frame signature")
 			return
 		}
 		lastSeq = frame.Seq
@@ -586,31 +608,38 @@ func (h *NodeHandler) NodeChannel(c *gin.Context) {
 			if err := h.svc.TouchNode(ctx, nodeID, time.Now().UTC()); err != nil {
 				slog.Warn("node heartbeat update failed", "node_id", nodeID, "error", err)
 			}
-			if err := writeNodeJSON(conn, node.ServerAckFrame{Type: node.FrameHeartbeatAck, Seq: frame.Seq, TS: nowUnix}); err != nil {
+			if err := writeFrame(node.ServerAckFrame{Type: node.FrameHeartbeatAck, Seq: frame.Seq, TS: nowUnix}); err != nil {
 				return
 			}
 		case node.FrameInventory:
 			if len(frame.Payload) == 0 || len(frame.Payload) > node.MaxInventoryBytes {
-				writeNodeClose(conn, node.CloseProtocolError, "invalid inventory size")
+				closeConn(node.CloseProtocolError, "invalid inventory size")
 				return
 			}
 			var inv node.Inventory
 			if err := json.Unmarshal(frame.Payload, &inv); err != nil {
-				writeNodeClose(conn, node.CloseProtocolError, "invalid inventory payload")
+				closeConn(node.CloseProtocolError, "invalid inventory payload")
 				return
 			}
 			if err := h.svc.SaveInventory(ctx, nodeID, string(frame.Payload), time.Now().UTC()); err != nil {
 				if errors.Is(err, service.ErrInvalidInventory) {
-					writeNodeClose(conn, node.CloseProtocolError, "invalid inventory")
+					closeConn(node.CloseProtocolError, "invalid inventory")
 					return
 				}
 				slog.Warn("node inventory save failed", "node_id", nodeID, "error", err)
 			}
-			if err := writeNodeJSON(conn, node.ServerAckFrame{Type: node.FrameInventoryAck, Seq: frame.Seq, TS: nowUnix}); err != nil {
+			if err := writeFrame(node.ServerAckFrame{Type: node.FrameInventoryAck, Seq: frame.Seq, TS: nowUnix}); err != nil {
 				return
 			}
+		case node.FrameJobAck, node.FrameJobEvent, node.FrameJobBroadcast,
+			node.FrameJobSessionStatus, node.FrameJobOutcome, node.FrameJobState:
+			if len(frame.Payload) > 4*1024*1024 {
+				closeConn(node.CloseProtocolError, "job frame too large")
+				return
+			}
+			h.svc.HandleNodeFrame(nodeID, frame.Type, frame.Payload)
 		default:
-			writeNodeClose(conn, node.CloseProtocolError, "unsupported frame type")
+			closeConn(node.CloseProtocolError, "unsupported frame type")
 			return
 		}
 	}

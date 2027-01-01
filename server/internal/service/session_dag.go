@@ -766,6 +766,14 @@ func (s *BotService) RetryBotTask(ctx context.Context, owner OwnerRef, botID, ta
 		s.taskStartMu.Unlock()
 		return store.Session{}, nil, ErrBotTaskNotRetryable
 	}
+	if s.nodeExec != nil && s.nodeExec.nodes != nil {
+		var rerr error
+		task, rerr = s.reassignTaskNodeForRetry(ctx, owner, bot, task)
+		if rerr != nil {
+			s.taskStartMu.Unlock()
+			return task, nil, rerr
+		}
+	}
 	runs, err := s.q.ListSessionRunsByBotAndSession(ctx, store.ListSessionRunsByBotAndSessionParams{
 		BotID:     bot.ID,
 		SessionID: task.ID,
@@ -1154,8 +1162,10 @@ func (s *BotService) reconcileBotTasks(
 			errors.Is(serr, ErrBotTaskDependenciesUnsatisfied),
 			errors.Is(serr, ErrBotKillSwitchEnabled),
 			errors.Is(serr, ErrBotPolicyBotInactive),
-			errors.Is(serr, ErrBotTaskArchived):
-			// Expected races/policy blocks.
+			errors.Is(serr, ErrBotTaskArchived),
+			errors.Is(serr, ErrNodeOfflineDispatch),
+			errors.Is(serr, ErrNoEligibleExecutionNode):
+			// Expected races/policy/node-wait blocks.
 		default:
 			slog.Warn("bot task dag: auto-start failed", "task_id", task.ID, "bot_id", bot.ID, "error", serr)
 		}

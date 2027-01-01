@@ -10,7 +10,6 @@ import (
 
 	"github.com/niuniu-dev/niuniu/internal/agentproxy/adapter"
 	"github.com/niuniu-dev/niuniu/internal/config"
-	"github.com/niuniu-dev/niuniu/internal/sceneenv"
 )
 
 // buildQwenOneShotExec assembles the command, argv and env for a Qwen Code
@@ -32,7 +31,7 @@ func (s *WorkspaceSession) buildQwenOneShotExec(ctx context.Context, workDir str
 
 	model := ""
 	permissionMode := ""
-	wsEnvVars, envErr := sceneenv.Resolve(ctx, s.q, s.workspaceID)
+	wsEnvVars, envErr := s.resolveWorkspaceEnv(ctx)
 	if envErr != nil {
 		return "", nil, nil, fmt.Errorf("fetch workspace env vars: %w", envErr)
 	}
