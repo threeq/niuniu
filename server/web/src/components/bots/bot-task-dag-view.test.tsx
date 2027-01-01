@@ -483,4 +483,124 @@ describe('BotTaskDagView', () => {
     // Single-parent chain lines up vertically for a straight edge.
     expect(xOf(311)).toBe(xOf(310));
   });
+
+  it('collapses and expands a stage from its header while keeping title and metadata visible', () => {
+    dagState.plan = makePlan(
+      [
+        makeNode({ session_id: 901, id: 901, title: '需求分析', status: 'done' }),
+        makeNode({
+          session_id: 902,
+          id: 902,
+          title: '接口联调',
+          status: 'running',
+          depends_on_session_ids: [901],
+        }),
+      ],
+      [makeEdge(902, 901)],
+    );
+
+    renderView(<BotTaskDagView botId={1} />);
+
+    const toggle = screen.getByTestId('dag-stage-toggle-0');
+    expect(toggle.tagName).toBe('BUTTON');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-label', '折叠阶段 1');
+    expect(toggle).toHaveAttribute('aria-controls');
+    expect(screen.getByTestId('dag-stage-panel-0')).toBeInTheDocument();
+    expect(screen.getByTestId('dag-node-901')).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveAttribute('aria-label', '展开阶段 1');
+    // Stage header title and metadata stay visible; cards inside are hidden.
+    expect(screen.getByTestId('dag-stage-title-0')).toHaveTextContent('阶段 1');
+    expect(screen.getByTestId('dag-stage-meta-0')).toHaveTextContent('1 个任务');
+    expect(screen.getByTestId('dag-stage-meta-0')).toHaveTextContent('无前置依赖，可立即开始');
+    expect(screen.queryByTestId('dag-stage-panel-0')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dag-node-901')).not.toBeInTheDocument();
+    // Other stages remain expanded.
+    expect(screen.getByTestId('dag-stage-toggle-1')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('dag-node-902')).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-label', '折叠阶段 1');
+    expect(screen.getByTestId('dag-node-901')).toBeInTheDocument();
+  });
+
+  it('keeps collapsed stage state across data refreshes and expands new stages by default', () => {
+    dagState.plan = makePlan(
+      [
+        makeNode({ session_id: 911, id: 911, title: '第一阶段任务', status: 'done' }),
+        makeNode({
+          session_id: 912,
+          id: 912,
+          title: '第二阶段任务',
+          status: 'running',
+          depends_on_session_ids: [911],
+        }),
+      ],
+      [makeEdge(912, 911)],
+    );
+
+    const view = renderView(<BotTaskDagView botId={1} />);
+    fireEvent.click(screen.getByTestId('dag-stage-toggle-0'));
+    expect(screen.getByTestId('dag-stage-toggle-0')).toHaveAttribute('aria-expanded', 'false');
+
+    // Refresh with the same data keeps the collapsed state.
+    dagState.plan = makePlan(
+      [
+        makeNode({ session_id: 911, id: 911, title: '第一阶段任务', status: 'done' }),
+        makeNode({
+          session_id: 912,
+          id: 912,
+          title: '第二阶段任务',
+          status: 'running',
+          depends_on_session_ids: [911],
+        }),
+      ],
+      [makeEdge(912, 911)],
+    );
+    view.rerender(
+      <I18nextProvider i18n={i18n}>
+        <BotTaskDagView botId={1} />
+      </I18nextProvider>,
+    );
+    expect(screen.getByTestId('dag-stage-toggle-0')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('dag-node-911')).not.toBeInTheDocument();
+
+    // A newly added stage defaults to expanded while the existing stage stays collapsed.
+    dagState.plan = makePlan(
+      [
+        makeNode({ session_id: 911, id: 911, title: '第一阶段任务', status: 'done' }),
+        makeNode({
+          session_id: 912,
+          id: 912,
+          title: '第二阶段任务',
+          status: 'running',
+          depends_on_session_ids: [911],
+        }),
+        makeNode({
+          session_id: 913,
+          id: 913,
+          title: '第三阶段任务',
+          status: 'queued',
+          depends_on_session_ids: [912],
+        }),
+      ],
+      [makeEdge(912, 911), makeEdge(913, 912)],
+    );
+    view.rerender(
+      <I18nextProvider i18n={i18n}>
+        <BotTaskDagView botId={1} />
+      </I18nextProvider>,
+    );
+    expect(screen.getByTestId('dag-stage-toggle-0')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('dag-stage-toggle-1')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('dag-stage-toggle-2')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('dag-node-912')).toBeInTheDocument();
+    expect(screen.getByTestId('dag-node-913')).toBeInTheDocument();
+    expect(screen.queryByTestId('dag-node-911')).not.toBeInTheDocument();
+  });
 });

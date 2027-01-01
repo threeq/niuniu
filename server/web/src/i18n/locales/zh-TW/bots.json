@@ -1486,14 +1486,6 @@
     "openTask": "開啟任務 #{{id}}"
   },
   "taskPanel": {
-    "tabs": {
-      "list": "任務列表",
-      "dag": "DAG 檢視"
-    },
-    "loading": "正在載入任務…",
-    "empty": "暫無任務",
-    "emptyHint": "Bot 建立的任務會顯示在這裡。",
-    "openTask": "開啟任務 #{{id}}",
     "updatedAt": "更新於 {{time}}",
     "dependsOn": "依賴",
     "waitingOn": "等待 {{ids}}",
@@ -1505,10 +1497,13 @@
     "emptyHint": "當任務之間存在依賴關係時，這裡會展示層級化的 DAG。",
     "hint": "依賴階段由前到後分組展示，點擊任務可進入對應會話；點擊「放大檢視」查看依賴連線圖。",
     "stageTitle": "階段 {{index}}",
+    "stageSingleTask": "{{count}} 個任務",
     "stageParallel": "{{count}} 個任務可並行",
     "stageWaiting": "等待前序階段完成後開始",
     "stageStart": "無前置依賴，可立即開始",
     "stageSummary": "{{count}} 個任務 · {{stages}} 個階段",
+    "expandStage": "展開階段 {{index}}",
+    "collapseStage": "摺疊階段 {{index}}",
     "noDependencies": "目前任務沒有依賴關係",
     "noDependenciesHint": "這些任務彼此獨立，可並行執行，因此不會顯示依賴連線。",
     "zoomIn": "放大",

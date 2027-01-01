@@ -1486,14 +1486,6 @@
     "openTask": "Open task #{{id}}"
   },
   "taskPanel": {
-    "tabs": {
-      "list": "Task list",
-      "dag": "DAG view"
-    },
-    "loading": "Loading tasks...",
-    "empty": "No tasks yet",
-    "emptyHint": "Tasks created by this Bot will appear here.",
-    "openTask": "Open task #{{id}}",
     "updatedAt": "Updated {{time}}",
     "dependsOn": "Depends on",
     "waitingOn": "Waiting on {{ids}}",
@@ -1505,10 +1497,13 @@
     "emptyHint": "A layered DAG appears here once tasks have dependencies.",
     "hint": "Tasks are grouped by dependency stage from start to finish. Click a task to open its session, or use Expand view to see the dependency graph.",
     "stageTitle": "Stage {{index}}",
+    "stageSingleTask": "{{count}} task",
     "stageParallel": "{{count}} tasks can run in parallel",
     "stageWaiting": "Starts after earlier stages complete",
     "stageStart": "No upstream dependencies; ready to start",
     "stageSummary": "{{count}} tasks · {{stages}} stages",
+    "expandStage": "Expand stage {{index}}",
+    "collapseStage": "Collapse stage {{index}}",
     "noDependencies": "No dependencies between tasks",
     "noDependenciesHint": "These tasks are independent and can run in parallel, so no dependency lines are drawn.",
     "zoomIn": "Zoom in",

@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Info, Maximize2, Minus, Plus, RotateCcw } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Info, Maximize2, Minus, Plus, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -588,6 +588,17 @@ interface DagStageListProps {
 
 function DagStageList({ layout, onOpen }: DagStageListProps) {
   const { t, i18n } = useTranslation('bots');
+  const idBase = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const [collapsedLevels, setCollapsedLevels] = useState<Set<number>>(() => new Set());
+
+  const toggleStage = (level: number) => {
+    setCollapsedLevels((prev) => {
+      const next = new Set(prev);
+      if (next.has(level)) next.delete(level);
+      else next.add(level);
+      return next;
+    });
+  };
 
   return (
     <div className="flex flex-col gap-3" data-testid="bot-task-dag-stages">
@@ -595,8 +606,11 @@ function DagStageList({ layout, onOpen }: DagStageListProps) {
         const nodes = [...levelNodes]
           .map((item) => item.node)
           .sort((a, b) => a.session_id - b.session_id);
+        const collapsed = collapsedLevels.has(level);
+        const panelId = `dag-stage-panel-${idBase}-${level}`;
         const metaParts: string[] = [];
         if (nodes.length > 1) metaParts.push(t('dagView.stageParallel', { count: nodes.length }));
+        else metaParts.push(t('dagView.stageSingleTask', { count: nodes.length }));
         if (level > 0) metaParts.push(t('dagView.stageWaiting'));
         else if (nodes.length === 1) metaParts.push(t('dagView.stageStart'));
 
@@ -606,8 +620,28 @@ function DagStageList({ layout, onOpen }: DagStageListProps) {
             data-testid={`dag-level-${level}`}
             className="flex flex-col gap-1.5"
           >
-            <div className="flex flex-wrap items-center justify-between gap-1 px-0.5">
+            <Button
+              type="button"
+              variant="ghost"
+              data-testid={`dag-stage-toggle-${level}`}
+              aria-expanded={!collapsed}
+              aria-controls={panelId}
+              aria-label={
+                collapsed
+                  ? t('dagView.expandStage', { index: level + 1 })
+                  : t('dagView.collapseStage', { index: level + 1 })
+              }
+              onClick={() => toggleStage(level)}
+              className="flex h-auto w-full items-center justify-between gap-1 whitespace-normal rounded-md px-0.5 py-1 text-left font-normal transition-colors hover:bg-warm-muted"
+            >
               <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                <ChevronDown
+                  className={cn(
+                    'h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform',
+                    collapsed && '-rotate-90',
+                  )}
+                  aria-hidden="true"
+                />
                 <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-brand-soft px-1.5 font-mono text-[11px] tabular-nums text-brand">
                   {level + 1}
                 </span>
@@ -617,15 +651,20 @@ function DagStageList({ layout, onOpen }: DagStageListProps) {
               </span>
               {metaParts.length > 0 && (
                 <span
-                  className="text-[11px] text-muted-foreground"
+                  className="text-[11px] font-normal text-muted-foreground"
                   data-testid={`dag-stage-meta-${level}`}
                 >
                   {metaParts.join(' · ')}
                 </span>
               )}
-            </div>
+            </Button>
 
-            <div className="flex flex-col gap-1.5">
+            {!collapsed && (
+              <div
+                id={panelId}
+                className="flex flex-col gap-1.5"
+                data-testid={`dag-stage-panel-${level}`}
+              >
               {nodes.map((node) => {
                 const depIds = visibleDependencyIds(node, layout.edges, layout.nodeById);
                 const visibleDepIds = depIds.slice(0, MAX_VISIBLE_DEPS);
@@ -748,7 +787,8 @@ function DagStageList({ layout, onOpen }: DagStageListProps) {
                   </Button>
                 );
               })}
-            </div>
+              </div>
+            )}
           </section>
         );
       })}
