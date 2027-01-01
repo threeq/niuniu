@@ -471,21 +471,30 @@ describe('BotSidebarSection', () => {
   it('shows the main conversation activity status and keeps the row clickable with independent filters', async () => {
     dataMock.bots = [
       makeBot(1, '运行中 Bot', { main_session_status: 'running' }),
-      makeBot(2, '待审核 Bot', { main_session_status: 'needs_review' }),
-      makeBot(3, '待子任务 Bot', { main_session_status: 'done' }),
-      makeBot(4, '空闲 Bot', { main_session_status: 'queued' }),
+      makeBot(2, '待子任务 Bot', { main_session_status: 'needs_review' }),
+      makeBot(3, '待人工审核 Bot', { main_session_status: 'needs_review' }),
+      makeBot(4, '空闲 Bot', { main_session_status: 'needs_review' }),
+      makeBot(5, '静置 Bot', { main_session_status: 'attention' }),
+      makeBot(6, 'Agent 运行中 Bot', {
+        main_session_status: 'needs_review',
+        agent_status: 'running',
+      }),
     ];
     dataMock.tasksByBot = {
       '1': [makeTask(11, 'waiting-human', { status: 'waiting_human' })],
-      '2': [],
+      '2': [makeTask(21, 'running-task', { status: 'running' })],
       '3': [
-        makeTask(31, 'queued-task', { status: 'queued' }),
-        makeTask(32, 'running-task', { status: 'running' }),
+        makeTask(31, 'waiting-human-task', { status: 'waiting_human' }),
+        makeTask(32, 'attention-task', { status: 'attention' }),
       ],
-      '4': [
-        makeTask(41, 'done-task', { status: 'done' }),
-        makeTask(42, 'failed-task', { status: 'failed' }),
+      '4': [],
+      '5': [
+        makeTask(51, 'done-task', { status: 'done' }),
+        makeTask(52, 'failed-task', { status: 'failed' }),
+        makeTask(53, 'cancelled-task', { status: 'cancelled' }),
+        makeTask(54, 'archived-task', { status: 'archived' }),
       ],
+      '6': [],
     };
     const BotSidebarSection = await importSection();
     renderSection(<BotSidebarSection />);
@@ -509,30 +518,46 @@ describe('BotSidebarSection', () => {
     fireEvent.click(mainLink);
     expect(routerMock.linkClicks).toEqual(['/bots/1']);
 
+    // Main session needs_review (normal post-turn state) + running subtask shows
+    // waiting subtasks rather than falsely reporting waiting for human review.
     const bot2 = screen.getByTestId('bot-item-2');
     fireEvent.click(within(bot2).getByRole('button', { name: '展开 Bot' }));
-    const humanStatus = within(bot2).getByTestId('bot-main-status-2');
-    expect(humanStatus).toHaveTextContent('等待人工审核');
-    expect(humanStatus).toHaveAttribute('data-state', 'waiting_human');
-    expect(humanStatus).toHaveAttribute('aria-label', '等待人工审核');
-    expect(humanStatus).toHaveAttribute('title', '等待人工审核');
-    expect(humanStatus.className).toContain('text-warning');
-    expect(humanStatus.querySelector('svg')).toHaveClass('lucide-clock');
-
-    const bot3 = screen.getByTestId('bot-item-3');
-    fireEvent.click(within(bot3).getByRole('button', { name: '展开 Bot' }));
-    const waitingStatus = within(bot3).getByTestId('bot-main-status-3');
+    const waitingStatus = within(bot2).getByTestId('bot-main-status-2');
     expect(waitingStatus).toHaveTextContent('等待子任务');
     expect(waitingStatus).toHaveAttribute('data-state', 'waiting_tasks');
-    expect(waitingStatus).toHaveAttribute('aria-label', '等待 2 个子任务');
-    expect(waitingStatus).toHaveAttribute('title', '等待 2 个子任务');
+    expect(waitingStatus).toHaveAttribute('aria-label', '等待 1 个子任务');
+    expect(waitingStatus).toHaveAttribute('title', '等待 1 个子任务');
     expect(waitingStatus.className).toContain('text-info');
     expect(waitingStatus.querySelector('svg')).toHaveClass('lucide-circle-dashed');
 
-    const bot4 = screen.getByTestId('bot-item-4');
-    fireEvent.click(within(bot4).getByRole('button', { name: '展开 Bot' }));
-    expect(within(bot4).queryByTestId('bot-main-status-4')).not.toBeInTheDocument();
-    expect(within(bot4).getByRole('link', { name: /主对话/ })).toHaveAttribute('href', '/bots/4');
+    // Subtasks waiting for human review are the only source of waiting_human.
+    const bot3 = screen.getByTestId('bot-item-3');
+    fireEvent.click(within(bot3).getByRole('button', { name: '展开 Bot' }));
+    const humanStatus = within(bot3).getByTestId('bot-main-status-3');
+    expect(humanStatus).toHaveTextContent('等待人工审核');
+    expect(humanStatus).toHaveAttribute('data-state', 'waiting_human');
+    expect(humanStatus).toHaveAttribute('aria-label', '2 个任务等待人工审核');
+    expect(humanStatus).toHaveAttribute('title', '2 个任务等待人工审核');
+    expect(humanStatus.className).toContain('text-warning');
+    expect(humanStatus.querySelector('svg')).toHaveClass('lucide-clock');
+
+    // Main session needs_review/attention alone stays idle (hidden).
+    for (const id of [4, 5]) {
+      const bot = screen.getByTestId(`bot-item-${id}`);
+      fireEvent.click(within(bot).getByRole('button', { name: '展开 Bot' }));
+      expect(within(bot).queryByTestId(`bot-main-status-${id}`)).not.toBeInTheDocument();
+      expect(within(bot).getByRole('link', { name: /主对话/ })).toHaveAttribute(
+        'href',
+        `/bots/${id}`,
+      );
+    }
+
+    // agent_status running marks the main session as running.
+    const bot6 = screen.getByTestId('bot-item-6');
+    fireEvent.click(within(bot6).getByRole('button', { name: '展开 Bot' }));
+    const agentRunningStatus = within(bot6).getByTestId('bot-main-status-6');
+    expect(agentRunningStatus).toHaveTextContent('运行中');
+    expect(agentRunningStatus).toHaveAttribute('data-state', 'running');
   });
 
   it('filters tasks by type and local search from the always-visible filter row', async () => {
