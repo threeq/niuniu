@@ -127,16 +127,35 @@ describe('deriveBotMainActivity', () => {
     expect(activity.activeTaskCount).toBe(2);
   });
 
-  it('shows waiting_human when main or a subtask needs human attention', () => {
-    expect(
-      deriveBotMainActivity({ main_session_status: 'needs_review' }, []).state,
-    ).toBe('waiting_human');
-    expect(
-      deriveBotMainActivity({ main_session_status: 'attention' }, []).state,
-    ).toBe('waiting_human');
-    expect(
-      deriveBotMainActivity({ main_session_status: 'waiting_human' }, []).state,
-    ).toBe('waiting_human');
+  it('shows running when agent_status is running even if session status is not running', () => {
+    const activity = deriveBotMainActivity(
+      { main_session_status: 'needs_review', agent_status: 'running' },
+      [makeTask({ id: '1', session_id: 1, status: 'waiting_human' })],
+    );
+    expect(activity.state).toBe('running');
+    expect(activity.humanTaskCount).toBe(1);
+  });
+
+  it('treats the main session own needs_review/attention/waiting_human as idle, not waiting_human', () => {
+    for (const status of ['needs_review', 'attention', 'waiting_human', 'queued', 'done'] as const) {
+      const activity = deriveBotMainActivity({ main_session_status: status }, []);
+      expect(activity.state).toBe('idle');
+      expect(activity.activeTaskCount).toBe(0);
+    }
+  });
+
+  it('shows waiting_tasks instead of waiting_human when main is needy but a subtask is running', () => {
+    for (const mainStatus of ['needs_review', 'attention'] as const) {
+      const activity = deriveBotMainActivity({ main_session_status: mainStatus }, [
+        makeTask({ id: '1', session_id: 1, status: 'running' }),
+      ]);
+      expect(activity.state).toBe('waiting_tasks');
+      expect(activity.waitingTaskCount).toBe(1);
+      expect(activity.humanTaskCount).toBe(0);
+    }
+  });
+
+  it('shows waiting_human only for subtasks needing human attention', () => {
     for (const status of ['waiting_human', 'needs_review', 'attention'] as const) {
       const activity = deriveBotMainActivity({ main_session_status: 'done' }, [
         makeTask({ id: '1', session_id: 1, status }),

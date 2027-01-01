@@ -88,7 +88,7 @@ export interface BotMainActivity {
   activeTaskCount: number;
 }
 
-const MAIN_NEEDS_HUMAN_STATUSES = new Set<string>([
+const SUBTASK_HUMAN_STATUSES = new Set<string>([
   'waiting_human',
   'needs_review',
   'attention',
@@ -97,27 +97,30 @@ const SUBTASK_WAITING_STATUSES = new Set<string>(['running', 'queued', 'blocked'
 
 /**
  * Derives the Bot main conversation activity priority:
- * main running > needs human > waiting subtasks > idle.
- * Only active subtasks count; done/failed/cancelled/archived tasks are ignored.
+ * main running > subtasks waiting for human > waiting subtasks > idle.
+ * The main session's own needs_review/attention/waiting_human statuses are
+ * normal post-turn states (not review tasks) and never count as waiting for
+ * human review. Only active subtasks count; done/failed/cancelled/archived
+ * tasks are ignored.
  */
 export function deriveBotMainActivity(
-  bot: Pick<Bot, 'main_session_status'>,
+  bot: Pick<Bot, 'main_session_status' | 'agent_status'>,
   tasks: readonly Session[] | null | undefined,
 ): BotMainActivity {
-  const mainStatus = bot.main_session_status ?? '';
+  const mainRunning = bot.main_session_status === 'running' || bot.agent_status === 'running';
   const subtasks = (tasks ?? []).filter(
     (task) => task.kind !== 'main' && task.status !== 'archived',
   );
   const waitingSubtasks = subtasks.filter((task) => SUBTASK_WAITING_STATUSES.has(task.status));
-  const humanSubtasks = subtasks.filter((task) => MAIN_NEEDS_HUMAN_STATUSES.has(task.status));
+  const humanSubtasks = subtasks.filter((task) => SUBTASK_HUMAN_STATUSES.has(task.status));
   const waitingTaskCount = waitingSubtasks.length;
   const humanTaskCount = humanSubtasks.length;
   const activeTaskCount = waitingTaskCount + humanTaskCount;
 
-  if (mainStatus === 'running') {
+  if (mainRunning) {
     return { state: 'running', waitingTaskCount, humanTaskCount, activeTaskCount };
   }
-  if (MAIN_NEEDS_HUMAN_STATUSES.has(mainStatus) || humanTaskCount > 0) {
+  if (humanTaskCount > 0) {
     return { state: 'waiting_human', waitingTaskCount, humanTaskCount, activeTaskCount };
   }
   if (waitingTaskCount > 0) {
