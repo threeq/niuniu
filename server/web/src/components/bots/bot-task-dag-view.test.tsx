@@ -303,4 +303,95 @@ describe('BotTaskDagView', () => {
       params: { sessionId: '88' },
     });
   });
+
+  it('fills the card with type, updated time, progress/status hint and caps dependency chips', () => {
+    const parents = [1, 2, 3, 4, 5].map((id) =>
+      makeNode({ session_id: 100 + id, id: 100 + id, title: `上游 ${id}`, status: 'done' }),
+    );
+    const child = makeNode({
+      session_id: 200,
+      id: 200,
+      title: '汇总任务',
+      status: 'running',
+      depends_on_session_ids: [101, 102, 103, 104, 105],
+      depends_on: [101, 102, 103, 104, 105].map((depId) => ({
+        id: depId,
+        session_id: 200,
+        depends_on_session_id: depId,
+        on_failure: 'block',
+      })),
+      latest_progress: {
+        id: 1,
+        kind: 'agent_message',
+        sender_role: 'agent',
+        content: '正在汇总全部上游结果',
+        created_at: '2026-12-30T00:00:00Z',
+      },
+      last_activity_at: '2026-12-30T08:30:00Z',
+    });
+    dagState.plan = makePlan([...parents, child]);
+
+    renderView(<BotTaskDagView botId={1} />);
+
+    const childCard = screen.getByTestId('dag-node-200');
+    expect(within(childCard).getByText('Agent')).toBeInTheDocument();
+    expect(within(childCard).getByTestId('dag-node-updated-200')).toHaveTextContent('更新于');
+    expect(within(childCard).getByTestId('dag-node-progress-200')).toHaveTextContent(
+      '正在汇总全部上游结果',
+    );
+    // Only the first three dependency chips render; the rest collapse into +N.
+    expect(within(childCard).getByText('#101')).toBeInTheDocument();
+    expect(within(childCard).getByText('#103')).toBeInTheDocument();
+    expect(within(childCard).queryByText('#104')).not.toBeInTheDocument();
+    expect(within(childCard).getByTestId('dag-node-deps-more-200')).toHaveTextContent('+2');
+    expect(within(childCard).getByTestId('dag-node-deps-more-200')).toHaveAttribute(
+      'title',
+      expect.stringContaining('#104'),
+    );
+
+    // Cards without dependencies are compact; cards with dependency chips are taller.
+    const plainCard = screen.getByTestId('dag-node-101');
+    expect(within(plainCard).getByText('暂无进度更新')).toBeInTheDocument();
+    const plainHeight = parseFloat(plainCard.style.height);
+    const depsHeight = parseFloat(childCard.style.height);
+    expect(plainHeight).toBeLessThan(depsHeight);
+    expect(depsHeight).toBeLessThanOrEqual(100);
+  });
+
+  it('aligns downstream nodes under their parents and keeps chains vertically aligned', () => {
+    const first = makeNode({ session_id: 301, id: 301, title: '分支 A', status: 'done' });
+    const second = makeNode({ session_id: 302, id: 302, title: '分支 B', status: 'done' });
+    const third = makeNode({ session_id: 303, id: 303, title: '分支 C', status: 'done' });
+    const fourth = makeNode({ session_id: 304, id: 304, title: '分支 D', status: 'done' });
+    const join = makeNode({
+      session_id: 310,
+      id: 310,
+      title: '合并节点',
+      status: 'queued',
+      depends_on_session_ids: [301, 302],
+    });
+    const tail = makeNode({
+      session_id: 311,
+      id: 311,
+      title: '收尾节点',
+      status: 'queued',
+      depends_on_session_ids: [310],
+    });
+    dagState.plan = makePlan(
+      [first, second, third, fourth, join, tail],
+      [makeEdge(310, 301), makeEdge(310, 302), makeEdge(311, 310)],
+    );
+
+    renderView(<BotTaskDagView botId={1} />);
+
+    const xOf = (id: number) => parseFloat(screen.getByTestId(`dag-node-${id}`).style.left);
+    const width = 208;
+    const parentCenter = (xOf(301) + width / 2 + xOf(302) + width / 2) / 2;
+    const joinCenter = xOf(310) + width / 2;
+    // The join node sits under its two parents rather than centered across the
+    // whole level-0 row (which includes unrelated branches C and D).
+    expect(Math.abs(joinCenter - parentCenter)).toBeLessThanOrEqual(1);
+    // Single-parent chain lines up vertically for a straight edge.
+    expect(xOf(311)).toBe(xOf(310));
+  });
 });

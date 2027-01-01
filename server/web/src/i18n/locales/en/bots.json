@@ -1511,7 +1511,12 @@
       "failed": "Failed",
       "pending": "Pending"
     },
-    "openSession": "Open session #{{id}}"
+    "openSession": "Open session #{{id}}",
+    "readyHint": "Ready to run",
+    "autoStartHint": "Auto-starts when ready",
+    "noProgress": "No progress yet",
+    "progressLabel": "Progress",
+    "moreDeps": "+{{count}}"
   },
   "automationCenter": {
     "title": "Automation",

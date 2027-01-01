@@ -1511,7 +1511,12 @@
       "failed": "失敗",
       "pending": "待處理"
     },
-    "openSession": "開啟會話 #{{id}}"
+    "openSession": "開啟會話 #{{id}}",
+    "readyHint": "可開始執行",
+    "autoStartHint": "就緒後自動開始",
+    "noProgress": "暫無進度更新",
+    "progressLabel": "進度",
+    "moreDeps": "+{{count}}"
   },
   "automationCenter": {
     "title": "自動化",

@@ -13,7 +13,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useBotTaskPlan } from '@/lib/hooks/use-bots';
 import { buildSessionRoute } from '@/lib/bot-utils';
-import { BotTaskStatusBadge } from './bot-badge';
+import { BotTaskStatusBadge, BotTaskTypeBadge } from './bot-badge';
 import type { SessionDependencyView, SessionPlanNode } from '@/types/bot';
 
 interface BotTaskDagViewProps {
@@ -28,11 +28,14 @@ const LEGEND_ITEMS: { key: string; dot: string }[] = [
   { key: 'pending', dot: 'bg-muted-foreground' },
 ];
 
-const NODE_WIDTH = 176;
-const NODE_HEIGHT = 96;
-const H_GAP = 20;
-const V_GAP = 48;
+const NODE_WIDTH = 208;
+// Cards without dependency chips fit three rows; the dependency row adds height.
+const NODE_BASE_HEIGHT = 78;
+const NODE_DEPS_HEIGHT = 98;
+const H_GAP = 24;
+const V_GAP = 44;
 const PADDING = 16;
+const MAX_VISIBLE_DEPS = 3;
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 2;
 const ZOOM_STEP = 0.25;
@@ -50,6 +53,8 @@ interface LayoutNode {
   level: number;
   x: number;
   y: number;
+  width: number;
+  height: number;
 }
 
 interface DagLayout {
@@ -128,6 +133,23 @@ function assignLevels(tasks: SessionPlanNode[], edges: DagEdge[]): Map<number, n
   return levels;
 }
 
+function visibleDependencyIds(
+  node: SessionPlanNode,
+  edges: DagEdge[],
+  nodeById: Map<number, SessionPlanNode>,
+): number[] {
+  const ids = new Set<number>();
+  for (const id of dependencyIds(node)) {
+    if (nodeById.has(id)) ids.add(id);
+  }
+  for (const edge of edges) {
+    if (edge.downstream === node.session_id && nodeById.has(edge.upstream)) {
+      ids.add(edge.upstream);
+    }
+  }
+  return Array.from(ids);
+}
+
 function buildLayout(tasks: SessionPlanNode[], edges: DagEdge[]): DagLayout {
   const nodeById = new Map<number, SessionPlanNode>();
   for (const task of tasks) nodeById.set(task.session_id, task);
@@ -143,25 +165,88 @@ function buildLayout(tasks: SessionPlanNode[], edges: DagEdge[]): DagLayout {
     for (const group of groups) group.sort((a, b) => a.session_id - b.session_id);
   }
 
-  const maxCols = Math.max(1, ...groups.map((group) => group.length));
-  const width = PADDING * 2 + maxCols * NODE_WIDTH + (maxCols - 1) * H_GAP;
-  const height =
-    PADDING * 2 + groups.length * NODE_HEIGHT + Math.max(0, groups.length - 1) * V_GAP;
+  const upstreamEdges = new Map<number, number[]>();
+  for (const edge of edges) {
+    const list = upstreamEdges.get(edge.downstream) ?? [];
+    list.push(edge.upstream);
+    upstreamEdges.set(edge.downstream, list);
+  }
 
-  const levels: LayoutNode[][] = groups.map((group, level) => {
-    const rowWidth = group.length * NODE_WIDTH + Math.max(0, group.length - 1) * H_GAP;
-    const startX = (width - rowWidth) / 2;
-    return group.map((node, index) => ({
-      node,
-      level,
-      x: startX + index * (NODE_WIDTH + H_GAP),
-      y: PADDING + level * (NODE_HEIGHT + V_GAP),
-    }));
-  });
+  // Place each level under the average horizontal center of its parents so
+  // edges stay short and chains line up vertically instead of every row being
+  // centered independently across the full canvas width.
+  const levelTops: number[] = [];
+  const levelHeights: number[] = [];
+  let cursorY = PADDING;
+  for (let level = 0; level < groups.length; level += 1) {
+    const group = groups[level];
+    const rowHeight = Math.max(
+      ...group.map((node) =>
+        visibleDependencyIds(node, edges, nodeById).length > 0
+          ? NODE_DEPS_HEIGHT
+          : NODE_BASE_HEIGHT,
+      ),
+    );
+    levelTops.push(cursorY);
+    levelHeights.push(rowHeight);
+    cursorY += rowHeight + V_GAP;
+  }
+
+  const levels: LayoutNode[][] = [];
+  const placedById = new Map<number, LayoutNode>();
+
+  for (let level = 0; level < groups.length; level += 1) {
+    const group = groups[level];
+    const height = levelHeights[level];
+    const desired = group.map((node) => {
+      const parentIds = level === 0 ? [] : (upstreamEdges.get(node.session_id) ?? []);
+      const parentNodes = parentIds
+        .map((id) => placedById.get(id))
+        .filter((item): item is LayoutNode => Boolean(item));
+      const desiredX =
+        parentNodes.length > 0
+          ? parentNodes.reduce((sum, item) => sum + item.x + item.width / 2, 0) /
+              parentNodes.length -
+            NODE_WIDTH / 2
+          : 0;
+      return { node, desiredX };
+    });
+
+    if (level > 0) {
+      desired.sort((a, b) => a.desiredX - b.desiredX || a.node.session_id - b.node.session_id);
+    }
+
+    let nextFreeX = -Infinity;
+    const placed: LayoutNode[] = desired.map(({ node, desiredX }, index) => {
+      const naturalX = level === 0 ? PADDING + index * (NODE_WIDTH + H_GAP) : desiredX;
+      const x = Math.max(PADDING, naturalX, nextFreeX);
+      nextFreeX = x + NODE_WIDTH + H_GAP;
+      const item: LayoutNode = {
+        node,
+        level,
+        x,
+        y: levelTops[level],
+        width: NODE_WIDTH,
+        height,
+      };
+      placedById.set(node.session_id, item);
+      return item;
+    });
+    levels.push(placed);
+  }
 
   const nodes = levels.flat();
   const positions = new Map<number, LayoutNode>();
   for (const item of nodes) positions.set(item.node.session_id, item);
+
+  const width =
+    Math.max(PADDING * 2 + NODE_WIDTH, ...nodes.map((item) => item.x + item.width + PADDING));
+  const height =
+    groups.length === 0
+      ? PADDING * 2
+      : PADDING * 2 +
+        levelHeights.reduce((sum, value) => sum + value, 0) +
+        Math.max(0, groups.length - 1) * V_GAP;
 
   return { levels, nodes, nodeById, positions, edges, width, height };
 }
@@ -196,9 +281,9 @@ function collectChain(
 }
 
 function edgePath(from: LayoutNode, to: LayoutNode): string {
-  const x1 = from.x + NODE_WIDTH / 2;
-  const y1 = from.y + NODE_HEIGHT;
-  const x2 = to.x + NODE_WIDTH / 2;
+  const x1 = from.x + from.width / 2;
+  const y1 = from.y + from.height;
+  const x2 = to.x + to.width / 2;
   const y2 = to.y;
   if (y2 >= y1) {
     const midY = y1 + (y2 - y1) / 2;
@@ -228,6 +313,22 @@ function nodeStateClass(node: SessionPlanNode, blocked: boolean): string {
   return 'border-warm-border bg-warm-surface';
 }
 
+function formatNodeUpdatedAt(value: string | undefined, locale: string): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  try {
+    return date.toLocaleString(locale, {
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return date.toLocaleString();
+  }
+}
+
 interface DagCanvasProps {
   layout: DagLayout;
   hoveredId: number | null;
@@ -236,7 +337,7 @@ interface DagCanvasProps {
 }
 
 function DagCanvas({ layout, hoveredId, onHover, onOpen }: DagCanvasProps) {
-  const { t } = useTranslation('bots');
+  const { t, i18n } = useTranslation('bots');
   const rawId = useId();
   const markerId = `dag-arrow-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const activeMarkerId = `${markerId}-active`;
@@ -323,113 +424,159 @@ function DagCanvas({ layout, hoveredId, onHover, onOpen }: DagCanvasProps) {
         })}
       </svg>
 
-      {layout.levels.map((levelNodes, level) => (
-        <div
-          key={level}
-          data-testid={`dag-level-${level}`}
-          className="absolute left-0 flex justify-center"
-          style={{
-            top: PADDING + level * (NODE_HEIGHT + V_GAP),
-            width: layout.width,
-            height: NODE_HEIGHT,
-            gap: H_GAP,
-          }}
-        >
-          {levelNodes.map(({ node }) => {
-            const depIds = dependencyIds(node).filter((id) => layout.nodeById.has(id));
-            const waitingIds = node.blocked_by?.length
-              ? node.blocked_by
-              : (node.waiting_on ?? []);
-            const blocked = isNodeBlocked(node);
-            const blockedReasonKey =
-              node.blocked_reason ||
-              (node.blocked_by && node.blocked_by.length > 0
-                ? 'upstream_failed'
-                : 'waiting_dependencies');
-            const inChain = hoveredId !== null && highlightedNodes.has(node.session_id);
-            const dimmed = hoveredId !== null && !inChain;
-            const tooltipParts = [
-              `#${node.session_id} ${node.title}`,
-              t(`status.task.${node.status}`, { defaultValue: node.status }),
-              blocked
-                ? t(`dag.blockedReason.${blockedReasonKey}`, {
-                    defaultValue: t('dag.blockedReason.blocked'),
-                  })
-                : null,
-              depIds.length > 0
-                ? `${t('taskPanel.dependsOn')}: ${depIds.map((id) => `#${id}`).join(', ')}`
-                : null,
-            ].filter(Boolean);
+      {layout.levels.map((levelNodes, level) => {
+        const levelTop = levelNodes[0]?.y ?? PADDING;
+        const levelHeight = levelNodes[0]?.height ?? NODE_BASE_HEIGHT;
+        return (
+          <div
+            key={level}
+            data-testid={`dag-level-${level}`}
+            className="absolute left-0"
+            style={{
+              top: levelTop,
+              width: layout.width,
+              height: levelHeight,
+            }}
+          >
+            {levelNodes.map((layoutNode) => {
+              const { node, x, width, height } = layoutNode;
+              const depIds = visibleDependencyIds(node, layout.edges, layout.nodeById);
+              const visibleDepIds = depIds.slice(0, MAX_VISIBLE_DEPS);
+              const hiddenDepIds = depIds.slice(MAX_VISIBLE_DEPS);
+              const waitingIds = node.blocked_by?.length
+                ? node.blocked_by
+                : (node.waiting_on ?? []);
+              const blocked = isNodeBlocked(node);
+              const blockedReasonKey =
+                node.blocked_reason ||
+                (node.blocked_by && node.blocked_by.length > 0
+                  ? 'upstream_failed'
+                  : 'waiting_dependencies');
+              const inChain = hoveredId !== null && highlightedNodes.has(node.session_id);
+              const dimmed = hoveredId !== null && !inChain;
+              const progressText = node.latest_progress?.content?.trim() ?? '';
+              const statusHint = node.ready
+                ? t('dagView.readyHint')
+                : node.auto_start
+                  ? t('dagView.autoStartHint')
+                  : t('dagView.noProgress');
+              const tooltipParts = [
+                `#${node.session_id} ${node.title}`,
+                t(`status.task.${node.status}`, { defaultValue: node.status }),
+                blocked
+                  ? t(`dag.blockedReason.${blockedReasonKey}`, {
+                      defaultValue: t('dag.blockedReason.blocked'),
+                    })
+                  : null,
+                depIds.length > 0
+                  ? `${t('taskPanel.dependsOn')}: ${depIds.map((id) => `#${id}`).join(', ')}`
+                  : null,
+              ].filter(Boolean);
 
-            return (
-              <Button
-                key={node.session_id}
-                type="button"
-                variant="ghost"
-                data-testid={`dag-node-${node.session_id}`}
-                data-level={level}
-                data-highlighted={inChain ? 'true' : undefined}
-                data-dimmed={dimmed ? 'true' : undefined}
-                aria-label={t('dagView.openSession', { id: node.session_id })}
-                title={tooltipParts.join(' · ')}
-                onClick={() => onOpen(node.session_id)}
-                onMouseEnter={() => onHover(node.session_id)}
-                onMouseLeave={() => onHover(null)}
-                onFocus={() => onHover(node.session_id)}
-                onBlur={() => onHover(null)}
-                style={{ width: NODE_WIDTH, height: NODE_HEIGHT }}
-                className={cn(
-                  'flex shrink-0 flex-col items-stretch justify-start gap-0.5 overflow-hidden whitespace-normal rounded-md border px-2.5 py-2 text-left font-normal transition-colors hover:bg-warm-muted focus-visible:ring-2 focus-visible:ring-brand',
-                  nodeStateClass(node, blocked),
-                  dimmed && 'opacity-40',
-                  inChain && 'ring-2 ring-brand',
-                )}
-              >
-                <span className="flex items-center gap-1.5">
-                  <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-                    #{node.session_id}
+              return (
+                <Button
+                  key={node.session_id}
+                  type="button"
+                  variant="ghost"
+                  data-testid={`dag-node-${node.session_id}`}
+                  data-level={level}
+                  data-highlighted={inChain ? 'true' : undefined}
+                  data-dimmed={dimmed ? 'true' : undefined}
+                  aria-label={t('dagView.openSession', { id: node.session_id })}
+                  title={tooltipParts.join(' · ')}
+                  onClick={() => onOpen(node.session_id)}
+                  onMouseEnter={() => onHover(node.session_id)}
+                  onMouseLeave={() => onHover(null)}
+                  onFocus={() => onHover(node.session_id)}
+                  onBlur={() => onHover(null)}
+                  style={{ left: x, top: 0, width, height }}
+                  className={cn(
+                    'absolute flex flex-col items-stretch justify-start gap-1 overflow-hidden whitespace-normal rounded-md border px-2.5 py-2 text-left font-normal transition-colors focus-visible:ring-2 focus-visible:ring-brand',
+                    nodeStateClass(node, blocked),
+                    dimmed && 'opacity-40',
+                    inChain && 'ring-2 ring-brand',
+                  )}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                      #{node.session_id}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+                      {node.title}
+                    </span>
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-                    {node.title}
-                  </span>
-                  <BotTaskStatusBadge status={node.status} />
-                </span>
-                {blocked && (
-                  <span className="flex items-center gap-1 text-[11px] text-warning">
-                    <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    <span className="truncate">
-                      {t(`dag.blockedReason.${blockedReasonKey}`, {
-                        defaultValue: t('dag.blockedReason.blocked'),
+                  <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                    <BotTaskTypeBadge type={node.task_type} />
+                    <BotTaskStatusBadge status={node.status} />
+                    <span
+                      className="min-w-0 flex-1 truncate text-right"
+                      data-testid={`dag-node-updated-${node.session_id}`}
+                    >
+                      {t('taskPanel.updatedAt', {
+                        time: formatNodeUpdatedAt(node.last_activity_at, i18n.language),
                       })}
                     </span>
                   </span>
-                )}
-                {waitingIds.length > 0 && (
-                  <span className="truncate text-[11px] text-muted-foreground">
-                    {t('taskPanel.waitingOn', {
-                      ids: waitingIds.map((id) => `#${id}`).join(', '),
-                    })}
-                  </span>
-                )}
-                {depIds.length > 0 && (
-                  <span className="flex flex-nowrap items-center gap-1 overflow-hidden text-[11px] text-muted-foreground">
-                    <span className="shrink-0">{t('taskPanel.dependsOn')}</span>
-                    {depIds.map((depId) => (
-                      <span
-                        key={depId}
-                        className="shrink-0 rounded bg-muted px-1 py-px font-mono tabular-nums"
-                        title={layout.nodeById.get(depId)?.title}
-                      >
-                        #{depId}
+                  {blocked ? (
+                    <span className="flex items-center gap-1 text-[11px] text-warning">
+                      <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      <span className="min-w-0 flex-1 truncate">
+                        {t(`dag.blockedReason.${blockedReasonKey}`, {
+                          defaultValue: t('dag.blockedReason.blocked'),
+                        })}
                       </span>
-                    ))}
-                  </span>
-                )}
-              </Button>
-            );
-          })}
-        </div>
-      ))}
+                      {waitingIds.length > 0 && (
+                        <span className="max-w-24 shrink-0 truncate text-muted-foreground">
+                          {t('taskPanel.waitingOn', {
+                            ids: waitingIds.map((id) => `#${id}`).join(', '),
+                          })}
+                        </span>
+                      )}
+                    </span>
+                  ) : progressText ? (
+                    <span
+                      className="truncate text-[11px] text-muted-foreground"
+                      data-testid={`dag-node-progress-${node.session_id}`}
+                      title={progressText}
+                    >
+                      {t('dagView.progressLabel')}: {progressText}
+                    </span>
+                  ) : (
+                    <span className="truncate text-[11px] text-muted-foreground">
+                      {statusHint}
+                    </span>
+                  )}
+                  {depIds.length > 0 && (
+                    <span className="flex flex-nowrap items-center gap-1 overflow-hidden text-[11px] text-muted-foreground">
+                      <span className="shrink-0">{t('taskPanel.dependsOn')}</span>
+                      {visibleDepIds.map((depId) => (
+                        <span
+                          key={depId}
+                          className="shrink-0 rounded bg-muted px-1 py-px font-mono tabular-nums"
+                          title={layout.nodeById.get(depId)?.title}
+                        >
+                          #{depId}
+                        </span>
+                      ))}
+                      {hiddenDepIds.length > 0 && (
+                        <span
+                          className="shrink-0 rounded bg-muted px-1 py-px font-mono tabular-nums"
+                          data-testid={`dag-node-deps-more-${node.session_id}`}
+                          title={hiddenDepIds
+                            .map((id) => `#${id} ${layout.nodeById.get(id)?.title ?? ''}`.trim())
+                            .join(', ')}
+                        >
+                          {t('dagView.moreDeps', { count: hiddenDepIds.length })}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </Button>
+              );
+            })}
+          </div>
+        );
+      })}
     </div>
   );
 }
