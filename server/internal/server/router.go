@@ -107,6 +107,14 @@ func (s *Server) setupRoutes() {
 			s.sharePublicHandler.Chat)
 	}
 
+	// Distributed node pairing + outbound node channel (personal edition node
+	// foundation). Node-facing endpoints authenticate with the pairing secret /
+	// node token rather than a user JWT; the service enforces TTL, single-use
+	// codes, attempt limits and rate limiting.
+	s.engine.POST("/api/node-pairing/sessions", auth.RateLimitMiddleware(0.5, 30), s.nodeHandler.StartPairing)
+	s.engine.GET("/api/node-pairing/sessions/:id", s.nodeHandler.PollPairing)
+	s.engine.GET("/ws/nodes/:id", s.nodeHandler.NodeChannel)
+
 	// Auth routes — no auth required, rate limited
 	authGroup := s.engine.Group("/api/auth")
 	{
@@ -1383,6 +1391,17 @@ func (s *Server) setupRoutes() {
 			auth.RequireAdmin(s.cfg.Auth.Enabled), s.cliLoginHandler.Terminal)
 		ws.GET("/sse", s.agentProxyHandler.SSE)
 		ws.GET("/notify", s.notifyHandler.Connect)
+	}
+
+	// Distributed node management (owner-isolated CRUD + pairing claim/confirm).
+	nodes := api.Group("/nodes")
+	{
+		nodes.GET("", s.nodeHandler.List)
+		nodes.POST("/pairing/start", s.nodeHandler.StartPairing)
+		nodes.POST("/pairing/claim", s.nodeHandler.ClaimPairing)
+		nodes.POST("/pairing/confirm", s.nodeHandler.ConfirmPairing)
+		nodes.GET("/:id", s.nodeHandler.Get)
+		nodes.DELETE("/:id", s.nodeHandler.Remove)
 	}
 
 	// Repository routes

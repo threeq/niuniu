@@ -216,6 +216,7 @@ func Migrate(db *sql.DB) {
 	}
 	migrateModels(db)
 	migrateBots(db)
+	migrateNodes(db)
 	migrateBotMemorySourceType(db)
 	migrateIMBotBotFirst(db)
 }
@@ -1132,6 +1133,25 @@ func migrateBotMemoryTrust(db *sql.DB) {
 		}
 	}
 	markMigration(w, "bot_memory_source_trust_v1")
+}
+
+// migrateNodes ensures the distributed-node tables' indexes exist on upgraded
+// databases. The tables themselves are created by the schema files
+// (CREATE TABLE IF NOT EXISTS) before Migrate runs.
+func migrateNodes(db *sql.DB) {
+	stmts := []string{
+		`CREATE INDEX IF NOT EXISTS idx_nodes_owner ON nodes(owner_type, owner_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_nodes_fingerprint_active ON nodes(fingerprint) WHERE fingerprint <> '' AND status <> 'removed'`,
+		`CREATE INDEX IF NOT EXISTS idx_nodes_status ON nodes(status)`,
+		`CREATE INDEX IF NOT EXISTS idx_node_pairing_node ON node_pairing_sessions(node_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_node_pairing_code ON node_pairing_sessions(code_hash)`,
+		`CREATE INDEX IF NOT EXISTS idx_node_pairing_status ON node_pairing_sessions(status, expires_at)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := execMigration(db, stmt); err != nil {
+			slog.Warn("node table index creation failed", "error", err)
+		}
+	}
 }
 
 // migrateBots ensures the Bot tables' indexes exist on upgraded databases. The
