@@ -64,6 +64,20 @@ vi.mock('@tanstack/react-router', () => ({
   },
 }));
 
+const nodeDataMock = vi.hoisted(() => ({
+  nodes: [] as import('@/types/node').NodeInfo[],
+}));
+
+vi.mock('@/lib/hooks/use-nodes', () => ({
+  useNodes: () => ({
+    data: nodeDataMock.nodes,
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+}));
+
 const dataMock = vi.hoisted(() => ({
   bots: [] as Bot[],
   tasksByBot: {} as Record<string, Session[]>,
@@ -229,6 +243,7 @@ describe('BotSidebarSection', () => {
     window.localStorage.clear();
     useAuthStore.setState({ user: null });
     useOrgStore.setState({ myOrgs: [] });
+    nodeDataMock.nodes = [];
     dataMock.groups = [];
     dataMock.botGroups = {};
     dataMock.groupMembers = {};
@@ -1312,3 +1327,301 @@ function makeGroupMember(id: number, groupId: number, botId = 1) {
     created_at: '',
   };
 }
+
+function makeNode(
+  overrides: Partial<import('@/types/node').NodeInfo> &
+    Pick<import('@/types/node').NodeInfo, 'id' | 'name'>,
+): import('@/types/node').NodeInfo {
+  return {
+    kind: 'paired',
+    status: 'online',
+    online: true,
+    local: false,
+    removed: false,
+    isDefault: false,
+    ownerType: 'user',
+    ownerId: 1,
+    orgId: null,
+    orgName: null,
+    orgSlug: null,
+    shared: false,
+    os: 'macOS',
+    arch: 'arm64',
+    version: '',
+    fingerprint: '',
+    capabilities: { clis: ['Claude Code'], tools: [], gpu: false },
+    bots: [],
+    tasks: [],
+    pairedAt: null,
+    lastSeen: null,
+    revokedAt: null,
+    createdAt: null,
+    raw: {},
+    ...overrides,
+  };
+}
+
+describe('BotSidebarSection multi-node', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    routerMock.pathname = '/bots/1';
+    routerMock.linkClicks = [];
+    window.localStorage.clear();
+    useAuthStore.setState({ user: { id: 1, username: 'u1', display_name: 'User', role: 'member' } });
+    useOrgStore.setState({ myOrgs: [] });
+    dataMock.groups = [];
+    dataMock.botGroups = {};
+    dataMock.groupMembers = {};
+    dataMock.includeArchivedByBot = {};
+    dataMock.isError = false;
+    dataMock.error = null;
+    nodeDataMock.nodes = [];
+  });
+
+  it('shows node tags on bots and tasks, cross-node hint, and filters by node', async () => {
+    nodeDataMock.nodes = [
+      makeNode({ id: 'local', name: '本机', kind: 'local', local: true, isDefault: true }),
+      makeNode({ id: 'mac-mini', name: 'Mac mini 工作室' }),
+      makeNode({
+        id: 'win-desktop',
+        name: 'Windows 台式机',
+        status: 'offline',
+        online: false,
+      }),
+    ];
+    dataMock.bots = [
+      makeBot(1, '开发 Bot', {
+        node_id: 'mac-mini',
+        node_name: 'Mac mini 工作室',
+        node_status: 'online',
+      }),
+      makeBot(2, '本地 Bot'),
+    ];
+    dataMock.tasksByBot = {
+      '1': [
+        makeTask(11, 'mac 任务', { node_id: 'mac-mini', node_name: 'Mac mini 工作室' }),
+        makeTask(12, '本机任务'),
+      ],
+      '2': [makeTask(21, '本地任务')],
+    };
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+
+    const bot1 = screen.getByTestId('bot-item-1');
+    expect(within(bot1).getByTestId('bot-node-tag-1')).toHaveTextContent('Mac mini 工作室');
+    expect(within(bot1).getByTestId('bot-node-tag-1')).toHaveAttribute('data-node-id', 'mac-mini');
+    expect(within(bot1).getByTestId('bot-node-tag-1')).toHaveAttribute(
+      'title',
+      '运行节点：Mac mini 工作室',
+    );
+    const bot2 = screen.getByTestId('bot-item-2');
+    expect(within(bot2).getByTestId('bot-node-tag-2')).toHaveTextContent('本机');
+
+    expect(within(bot1).getByTestId('bot-task-node-11')).toHaveTextContent('Mac mini 工作室');
+    expect(within(bot1).getByTestId('bot-task-node-11')).toHaveAttribute(
+      'title',
+      '执行节点：Mac mini 工作室',
+    );
+    expect(within(bot1).getByTestId('bot-task-node-12')).toHaveTextContent('本机');
+    expect(within(bot1).getByTestId('bot-cross-node-hint-1')).toHaveTextContent(
+      '该 Bot 的任务分布在 2 个节点',
+    );
+
+    const filter = screen.getByTestId('bot-node-filter');
+    expect(filter).toHaveValue('all');
+    expect(within(filter).getByRole('option', { name: '全部节点（3）' })).toBeInTheDocument();
+    expect(filter).toHaveTextContent('Windows 台式机 · 节点离线');
+    expect(filter.querySelector('option[value="win-desktop"]')).not.toBeNull();
+
+    fireEvent.click(within(bot1).getByTestId('bot-node-tag-1'));
+    expect(routerMock.navigate).toHaveBeenCalledWith({
+      to: '/nodes',
+      search: { node: 'mac-mini' },
+    });
+
+    fireEvent.change(filter, { target: { value: 'mac-mini' } });
+    await waitFor(() => {
+      const currentBot1 = screen.getByTestId('bot-item-1');
+      expect(within(currentBot1).getByTestId('bot-task-row-11')).toBeInTheDocument();
+      expect(within(currentBot1).queryByTestId('bot-task-row-12')).not.toBeInTheDocument();
+    });
+    await waitFor(() => expect(screen.queryByTestId('bot-item-2')).not.toBeInTheDocument());
+
+    fireEvent.change(filter, { target: { value: 'win-desktop' } });
+    await waitFor(() => {
+      expect(screen.queryByTestId('bot-item-1')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('bot-item-2')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('无匹配任务')).toBeInTheDocument();
+
+    fireEvent.change(filter, { target: { value: 'all' } });
+    await waitFor(() => expect(screen.getByTestId('bot-item-1')).toBeInTheDocument());
+    expect(screen.getByTestId('bot-item-2')).toBeInTheDocument();
+  });
+
+  it('shows offline and removed node status on bot and task tags without hiding history', async () => {
+    nodeDataMock.nodes = [
+      makeNode({ id: 'local', name: '本机', kind: 'local', local: true, isDefault: true }),
+      makeNode({
+        id: 'mac-mini',
+        name: 'Mac mini 工作室',
+        status: 'offline',
+        online: false,
+        lastSeen: '2026-12-19T20:00:00Z',
+      }),
+      makeNode({
+        id: 'gone-node',
+        name: '旧节点',
+        status: 'removed',
+        online: false,
+        removed: true,
+        revokedAt: '2026-12-19T21:00:00Z',
+      }),
+    ];
+    dataMock.bots = [
+      makeBot(1, '离线节点 Bot', {
+        node_id: 'mac-mini',
+        node_name: 'Mac mini 工作室',
+        node_status: 'offline',
+      }),
+      makeBot(2, '已移除节点 Bot', {
+        node_id: 'gone-node',
+        node_name: '旧节点',
+        node_status: 'removed',
+        node_removed: true,
+      }),
+    ];
+    dataMock.tasksByBot = {
+      '1': [
+        makeTask(11, '离线节点任务', {
+          node_id: 'mac-mini',
+          node_name: 'Mac mini 工作室',
+          node_status: 'offline',
+        }),
+      ],
+      '2': [
+        makeTask(21, '已移除节点任务', {
+          node_id: 'gone-node',
+          node_name: '旧节点',
+          node_status: 'removed',
+        }),
+      ],
+    };
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+
+    const bot1 = screen.getByTestId('bot-item-1');
+    expect(within(bot1).getByTestId('bot-node-tag-1')).toHaveTextContent('节点离线');
+    expect(within(bot1).getByTestId('bot-node-tag-1')).toHaveAttribute('data-node-status', 'offline');
+    expect(within(bot1).getByTestId('bot-task-node-11')).toHaveTextContent('节点离线');
+    expect(within(bot1).getByTestId('bot-task-row-11')).toBeInTheDocument();
+
+    fireEvent.click(within(screen.getByTestId('bot-item-2')).getByRole('button', { name: '展开 Bot' }));
+    const bot2 = screen.getByTestId('bot-item-2');
+    expect(within(bot2).getByTestId('bot-node-tag-2')).toHaveTextContent('节点已移除');
+    expect(within(bot2).getByTestId('bot-task-node-21')).toHaveTextContent('节点已移除');
+    expect(within(bot2).getByTestId('bot-task-row-21')).toBeInTheDocument();
+  });
+
+  it('supports team organization worker pool nodes in the node filter and tags', async () => {
+    useOrgStore.setState({
+      myOrgs: [
+        {
+          id: 10,
+          slug: 'acme',
+          name: 'Acme',
+          description: '',
+          created_at: '',
+          updated_at: '',
+          role: 'member',
+        },
+      ],
+    });
+    nodeDataMock.nodes = [
+      makeNode({ id: 'local', name: '本机', kind: 'local', local: true, isDefault: true }),
+      makeNode({
+        id: 'org-worker-a',
+        name: 'Org Worker A',
+        kind: 'team',
+        ownerType: 'org',
+        ownerId: 10,
+        orgId: 10,
+        orgName: 'Acme',
+        shared: true,
+      }),
+      makeNode({
+        id: 'org-worker-b',
+        name: 'Org Worker B',
+        kind: 'team',
+        ownerType: 'org',
+        ownerId: 10,
+        orgId: 10,
+        orgName: 'Acme',
+        shared: true,
+        status: 'offline',
+        online: false,
+      }),
+    ];
+    dataMock.bots = [
+      makeBot(1, '组织 Bot', {
+        owner_type: 'org',
+        owner_id: 10,
+        node_id: 'org-worker-a',
+        node_name: 'Org Worker A',
+        node_status: 'online',
+      }),
+    ];
+    dataMock.tasksByBot = {
+      '1': [
+        makeTask(11, '组织 worker 任务', {
+          node_id: 'org-worker-a',
+          node_name: 'Org Worker A',
+        }),
+      ],
+    };
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+
+    const bot1 = screen.getByTestId('bot-item-1');
+    expect(within(bot1).getByTestId('bot-node-tag-1')).toHaveTextContent('Org Worker A');
+    expect(within(bot1).getByTestId('bot-task-node-11')).toHaveTextContent('Org Worker A');
+    const filter = screen.getByTestId('bot-node-filter');
+    expect(filter.querySelector('option[value="org-worker-a"]')).not.toBeNull();
+    expect(filter).toHaveTextContent('Org Worker A');
+    expect(filter).toHaveTextContent('Org Worker B · 节点离线');
+    expect(filter.querySelector('option[value="org-worker-b"]')).not.toBeNull();
+
+    fireEvent.change(filter, { target: { value: 'org-worker-b' } });
+    await waitFor(() => expect(screen.queryByTestId('bot-item-1')).not.toBeInTheDocument());
+    expect(screen.getByText('无匹配任务')).toBeInTheDocument();
+  });
+
+  it('keeps single-machine legacy data clean without node filter or redundant local tags', async () => {
+    nodeDataMock.nodes = [];
+    dataMock.bots = [makeBot(1, '旧 Bot')];
+    dataMock.tasksByBot = { '1': [makeTask(11, '旧任务')] };
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection />);
+
+    expect(screen.queryByTestId('bot-node-filter')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bot-node-tag-1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bot-task-node-11')).not.toBeInTheDocument();
+    expect(screen.getByTestId('bot-item-1')).toBeInTheDocument();
+  });
+
+  it('matches task titles in global search even when the bot name does not match', async () => {
+    nodeDataMock.nodes = [];
+    dataMock.bots = [makeBot(1, '未命名 Bot'), makeBot(2, '其他 Bot')];
+    dataMock.tasksByBot = {
+      '1': [makeTask(11, 'deploy-release-pipeline')],
+      '2': [makeTask(21, 'unrelated-task')],
+    };
+    const BotSidebarSection = await importSection();
+    renderSection(<BotSidebarSection search="deploy" />);
+
+    const bot1 = screen.getByTestId('bot-item-1');
+    expect(within(bot1).getByRole('link', { name: /deploy-release-pipeline/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('bot-item-2')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('无匹配任务')).not.toBeInTheDocument());
+  });
+});

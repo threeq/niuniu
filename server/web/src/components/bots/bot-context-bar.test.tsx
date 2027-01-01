@@ -187,3 +187,63 @@ describe('BotContextBar', () => {
     expect(await screen.findByText('删除这个任务？')).toBeInTheDocument();
   });
 });
+
+describe('BotContextBar node info', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('shows runtime node and task execution node tags for remote nodes', async () => {
+    const BotContextBar = await importBar();
+    const remoteBot: Bot = {
+      ...bot,
+      node_id: 'mac-mini',
+      node_name: 'Mac mini 工作室',
+      node_status: 'online',
+    };
+    const remoteTask: Session = makeSession({
+      ...task,
+      node_id: 'linux-gpu',
+      node_name: 'Linux GPU 服务器',
+    });
+    renderBar(<BotContextBar bot={remoteBot} task={remoteTask} inline />);
+    expect(screen.getByTestId('bot-context-node')).toHaveTextContent('Mac mini 工作室');
+    expect(screen.getByTestId('bot-context-node')).toHaveAttribute(
+      'title',
+      '运行节点：Mac mini 工作室',
+    );
+    expect(screen.getByTestId('bot-context-task-node')).toHaveTextContent('Linux GPU 服务器');
+    expect(screen.getByTestId('bot-context-task-node')).toHaveAttribute(
+      'title',
+      '执行节点：Linux GPU 服务器',
+    );
+  });
+
+  it('shows offline and removed node states without hiding context', async () => {
+    const BotContextBar = await importBar();
+    const offlineBot: Bot = {
+      ...bot,
+      node_id: 'mac-mini',
+      node_name: 'Mac mini 工作室',
+      node_status: 'offline',
+    };
+    const removedTask: Session = makeSession({
+      ...task,
+      node_id: 'gone',
+      node_name: '旧节点',
+      node_status: 'removed',
+      node_removed: true,
+    });
+    renderBar(<BotContextBar bot={offlineBot} task={removedTask} />);
+    expect(screen.getByTestId('bot-context-node')).toHaveTextContent('节点离线');
+    expect(screen.getByTestId('bot-context-task-node')).toHaveTextContent('节点已移除');
+    expect(screen.getByText('修复登录页构建失败')).toBeInTheDocument();
+  });
+
+  it('hides node tags for legacy single-machine bots and tasks', async () => {
+    const BotContextBar = await importBar();
+    renderBar(<BotContextBar bot={bot} task={task} inline />);
+    expect(screen.queryByTestId('bot-context-node')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bot-context-task-node')).not.toBeInTheDocument();
+  });
+});

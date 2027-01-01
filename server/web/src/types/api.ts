@@ -278,6 +278,12 @@ export interface Session {
   /** Structured task result (metadata.task_result), for Bot sessions. */
   result?: Record<string, unknown> | null;
   latest_progress?: SessionProgressSummary | null;
+  /** Execution node for this task. Empty / absent = local/legacy. */
+  node_id?: string | null;
+  node_name?: string | null;
+  node_status?: string | null;
+  node_removed?: boolean;
+  node_kind?: string | null;
   created_at: string;
   updated_at: string;
 }

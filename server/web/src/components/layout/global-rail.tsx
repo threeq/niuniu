@@ -7,6 +7,7 @@ import {
   GitBranch,
   LogOut,
   MessageSquare,
+  Server,
   Settings,
   User,
   Zap,
@@ -45,6 +46,7 @@ const navLinks = [
   { to: '/knowledge-bases', labelKey: 'menu.knowledgeBases', icon: BookOpen },
   // Lower-frequency destination: kept last in the primary nav.
   { to: '/schedules', labelKey: 'actions.automation', icon: Zap },
+  { to: '/nodes', labelKey: 'menu.nodes', icon: Server },
 ] as const;
 
 function isPathActive(currentPath: string, to: string): boolean {

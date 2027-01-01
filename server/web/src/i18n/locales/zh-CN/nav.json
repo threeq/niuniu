@@ -8,7 +8,8 @@
     "knowledgeBases": "知识库",
     "scenes": "场景",
     "agents": "Agent",
-    "sessions": "会话"
+    "sessions": "会话",
+    "nodes": "节点"
   },
   "actions": {
     "menu": "菜单",

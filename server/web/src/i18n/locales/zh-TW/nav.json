@@ -8,7 +8,8 @@
     "knowledgeBases": "知識庫",
     "scenes": "場景",
     "agents": "Agent",
-    "sessions": "會話"
+    "sessions": "會話",
+    "nodes": "節點"
   },
   "actions": {
     "menu": "選單",

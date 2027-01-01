@@ -17,6 +17,7 @@ import zhCNDashboards from './locales/zh-CN/dashboards.json'
 import zhCNKnowledge from './locales/zh-CN/knowledge.json'
 import zhCNIntegrationConfirm from './locales/zh-CN/integrationConfirm.json'
 import zhCNBots from './locales/zh-CN/bots.json'
+import zhCNNodes from './locales/zh-CN/nodes.json'
 
 import enAuth from './locales/en/auth.json'
 import enCommon from './locales/en/common.json'
@@ -37,6 +38,7 @@ import enDashboards from './locales/en/dashboards.json'
 import enKnowledge from './locales/en/knowledge.json'
 import enIntegrationConfirm from './locales/en/integrationConfirm.json'
 import enBots from './locales/en/bots.json'
+import enNodes from './locales/en/nodes.json'
 
 import zhTWAuth from './locales/zh-TW/auth.json'
 import zhTWCommon from './locales/zh-TW/common.json'
@@ -57,6 +59,7 @@ import zhTWDashboards from './locales/zh-TW/dashboards.json'
 import zhTWKnowledge from './locales/zh-TW/knowledge.json'
 import zhTWIntegrationConfirm from './locales/zh-TW/integrationConfirm.json'
 import zhTWBots from './locales/zh-TW/bots.json'
+import zhTWNodes from './locales/zh-TW/nodes.json'
 
 export const resources = {
   'zh-CN': { auth: zhCNAuth, common: zhCNCommon, nav: zhCNNav, settings: zhCNSettings,
@@ -65,27 +68,27 @@ export const resources = {
    
     presets: zhCNPresets, wizard: zhCNWizard, scenes: zhCNScenes,
         data: zhCNData, dashboards: zhCNDashboards,
-    knowledge: zhCNKnowledge, integrationConfirm: zhCNIntegrationConfirm, bots: zhCNBots },
+    knowledge: zhCNKnowledge, integrationConfirm: zhCNIntegrationConfirm, bots: zhCNBots, nodes: zhCNNodes },
   en: { auth: enAuth, common: enCommon, nav: enNav, settings: enSettings,
     sessions: enWorkspaces, projects: enProjects, repositories: enRepositories,
     schedules: enSchedules, orgs: enOrgs, login: enLogin, dialogs: enDialogs,
    
     presets: enPresets, wizard: enWizard, scenes: enScenes,
         data: enData, dashboards: enDashboards,
-    knowledge: enKnowledge, integrationConfirm: enIntegrationConfirm, bots: enBots },
+    knowledge: enKnowledge, integrationConfirm: enIntegrationConfirm, bots: enBots, nodes: enNodes },
   'zh-TW': { auth: zhTWAuth, common: zhTWCommon, nav: zhTWNav, settings: zhTWSettings,
     sessions: zhTWWorkspaces, projects: zhTWProjects, repositories: zhTWRepositories,
     schedules: zhTWSchedules, orgs: zhTWOrgs, login: zhTWLogin, dialogs: zhTWDialogs,
    
     presets: zhTWPresets, wizard: zhTWWizard, scenes: zhTWScenes,
         data: zhTWData, dashboards: zhTWDashboards,
-    knowledge: zhTWKnowledge, integrationConfirm: zhTWIntegrationConfirm, bots: zhTWBots },
+    knowledge: zhTWKnowledge, integrationConfirm: zhTWIntegrationConfirm, bots: zhTWBots, nodes: zhTWNodes },
 } as const
 
 export const NAMESPACES = [
   'auth', 'common', 'nav', 'settings', 'sessions', 'projects',
   'repositories', 'schedules', 'orgs', 'login', 'dialogs',
   'presets', 'wizard', 'scenes', 'data', 'dashboards', 'knowledge',
-  'integrationConfirm', 'bots',
+  'integrationConfirm', 'bots', 'nodes',
 ] as const
 export type Namespace = typeof NAMESPACES[number]
