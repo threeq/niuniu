@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -35,6 +37,8 @@ import (
 	"github.com/niuniu-dev/niuniu/internal/integration/crypto"
 	"github.com/niuniu-dev/niuniu/internal/kbindex"
 	"github.com/niuniu-dev/niuniu/internal/mfapolicy"
+	"github.com/niuniu-dev/niuniu/internal/nodegateway"
+	"github.com/niuniu-dev/niuniu/internal/nodejoin"
 	"github.com/niuniu-dev/niuniu/internal/notify"
 	"github.com/niuniu-dev/niuniu/internal/registry"
 	"github.com/niuniu-dev/niuniu/internal/scheduler"
@@ -79,6 +83,10 @@ type Server struct {
 	localRunnerSvc          *service.LocalRunnerService
 	nodeSvc                 *service.NodeService
 	nodeExecSvc             *service.NodeExecutionService
+	nodeGateway             *nodegateway.Gateway
+	nodeJoinMgr             *nodejoin.Manager
+	serverMu                sync.RWMutex
+	localBaseURL            string
 	worktreeSvc             *service.WorktreeService
 	agentMgr                *service.AgentManager
 	reviewSvc               *service.ReviewService
@@ -205,6 +213,8 @@ type Server struct {
 	sessionMCPHandler        *api.SessionMCPHandler
 	localRunnerHandler       *api.LocalRunnerHandler
 	nodeHandler              *api.NodeHandler
+	nodeJoinHandler          *api.NodeJoinHandler
+	nodeGatewayHandler       *api.NodeGatewayHandler
 	worktreeHandler          *api.WorktreeHandler
 	agentHandler             *api.AgentHandler
 	reviewHandler            *api.ReviewHandler
@@ -880,6 +890,10 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.nodeHandler = api.NewNodeHandler(s.nodeSvc, authz)
 	s.nodeHandler.DB = db
 	s.nodeHandler.Bots = s.botSvc
+	s.nodeGateway = nodegateway.New(nodegateway.Options{DataDir: cfg.DataDir, Version: api.Version})
+	s.nodeJoinMgr = nodejoin.NewManager(nodejoin.Options{DataDir: cfg.DataDir, Version: api.Version})
+	s.nodeJoinHandler = api.NewNodeJoinHandler(s.nodeJoinMgr)
+	s.nodeGatewayHandler = api.NewNodeGatewayHandler(s)
 	// Inbox service backs the /mcp/inbox/{send,read} endpoints. Writes per-
 	// recipient JSON under <DataDir>/inbox/<workspace_id>/ — the on-disk shape
 	// matches what the legacy niuniu-mcp inbox_* tools produced, so migrating
@@ -1761,7 +1775,105 @@ func New(cfg *config.Config, db *sql.DB, frontendFS fs.FS) *Server {
 	s.botSvc.StartTaskAutomation(context.Background(), s.eventBus)
 
 	s.setupRoutes()
+	go s.autoResumeNodeJoin()
 	return s
+}
+
+// SetLocalBaseURL records the loopback base URL the control plane is listening
+// on (used as the forward target of the node-dedicated LAN gateway).
+func (s *Server) SetLocalBaseURL(u string) {
+	s.serverMu.Lock()
+	s.localBaseURL = strings.TrimRight(strings.TrimSpace(u), "/")
+	s.serverMu.Unlock()
+}
+
+func (s *Server) getLocalBaseURL() string {
+	s.serverMu.RLock()
+	defer s.serverMu.RUnlock()
+	return s.localBaseURL
+}
+
+// EnableNodeGateway starts (or updates) the node-dedicated LAN gateway. When
+// localBaseURL is empty the loopback URL recorded by SetLocalBaseURL (or
+// 127.0.0.1:<server.port>) is used. Only loopback targets are accepted.
+func (s *Server) EnableNodeGateway(ctx context.Context, localBaseURL string, waiting bool) (nodegateway.Status, error) {
+	if strings.TrimSpace(localBaseURL) != "" {
+		s.SetLocalBaseURL(localBaseURL)
+	}
+	if s.nodeGateway == nil {
+		return nodegateway.Status{}, errors.New("node gateway not initialized")
+	}
+	target := s.getLocalBaseURL()
+	if target == "" && s.cfg != nil && s.cfg.Server.Port > 0 {
+		target = fmt.Sprintf("http://127.0.0.1:%d", s.cfg.Server.Port)
+	}
+	if target == "" {
+		return s.nodeGateway.Status(), errors.New("node gateway: local control plane URL unavailable")
+	}
+	if err := s.nodeGateway.SetTargetURL(target); err != nil {
+		return s.nodeGateway.Status(), err
+	}
+	s.nodeGateway.SetWaiting(waiting)
+	return s.nodeGateway.Start(ctx)
+}
+
+// DisableNodeGateway stops the node-dedicated LAN listener and mDNS.
+func (s *Server) DisableNodeGateway(ctx context.Context) error {
+	if s.nodeGateway == nil {
+		return nil
+	}
+	return s.nodeGateway.Stop(ctx)
+}
+
+// SetNodeGatewayWaiting toggles discovery/waiting state without stopping it.
+func (s *Server) SetNodeGatewayWaiting(waiting bool) {
+	if s.nodeGateway != nil {
+		s.nodeGateway.SetWaiting(waiting)
+	}
+}
+
+// NodeGatewayStatus returns the current gateway status.
+func (s *Server) NodeGatewayStatus() nodegateway.Status {
+	if s.nodeGateway == nil {
+		return nodegateway.Status{}
+	}
+	return s.nodeGateway.Status()
+}
+
+// NodeGateway exposes the LAN gateway for tests/embedding.
+func (s *Server) NodeGateway() *nodegateway.Gateway { return s.nodeGateway }
+
+// NodeJoinManager exposes the embedded node-join runtime (tests/embedding).
+func (s *Server) NodeJoinManager() *nodejoin.Manager { return s.nodeJoinMgr }
+
+// AutoStartNodeGateway starts the LAN gateway when this control plane already
+// has paired nodes so they can reconnect through the stable gateway port. When
+// no nodes exist the gateway stays closed until the user opens "add node".
+func (s *Server) AutoStartNodeGateway(ctx context.Context) {
+	base := s.getLocalBaseURL()
+	if base == "" || s.nodeGateway == nil || s.db == nil {
+		return
+	}
+	var count int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM nodes WHERE status != 'removed'`).Scan(&count); err != nil {
+		slog.Warn("node gateway: count nodes failed", "error", err)
+		return
+	}
+	if count == 0 {
+		return
+	}
+	if _, err := s.EnableNodeGateway(ctx, base, false); err != nil {
+		slog.Warn("node gateway: auto-start failed", "error", err)
+	}
+}
+
+func (s *Server) autoResumeNodeJoin() {
+	if s.nodeJoinMgr == nil {
+		return
+	}
+	if _, err := s.nodeJoinMgr.Resume(context.Background()); err != nil && !errors.Is(err, nodejoin.ErrJoinClosed) {
+		slog.Warn("node join: auto-resume failed", "error", err)
+	}
 }
 
 // StartRelay starts the relay tunnel goroutine iff credentials are in the
@@ -1804,6 +1916,14 @@ func (s *Server) Shutdown() {
 	}
 	if s.relaySvc != nil {
 		s.relaySvc.Stop()
+	}
+	if s.nodeJoinMgr != nil {
+		_ = s.nodeJoinMgr.Close()
+	}
+	if s.nodeGateway != nil {
+		gctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = s.nodeGateway.Stop(gctx)
+		cancel()
 	}
 	if s.botAutomationSvc != nil {
 		s.botAutomationSvc.Stop()
