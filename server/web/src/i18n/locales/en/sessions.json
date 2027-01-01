@@ -1014,7 +1014,42 @@
     "openFile": "Open file",
     "filePickerTitle": "Choose a file",
     "filePickerDescription": "Multiple files match this reference. Choose the file to open.",
-    "fileNotFound": "File not found: {{ref}}"
+    "fileNotFound": "File not found: {{ref}}",
+    "process": {
+      "title": "Process",
+      "operations": "{{count}} operations",
+      "thinkingCount": "{{count}} thinking blocks",
+      "running": "Running",
+      "failed": "Failed"
+    },
+    "toolGroup": {
+      "count": "{{count}} operations",
+      "completed": "{{completed}}/{{total}} completed…",
+      "failed": "Failed",
+      "partialError": "Failed · {{completed}}/{{total}} completed"
+    },
+    "tool": {
+      "done": "Done ({{meta}})",
+      "error": "Error: {{message}}",
+      "result": "Result",
+      "errorTitle": "Error",
+      "truncated": "…(truncated)",
+      "resultSize": "{{size}} chars"
+    },
+    "thinking": {
+      "label": "Thinking",
+      "streaming": "Thinking..."
+    },
+    "done": {
+      "label": "Done",
+      "tokens": "↑{{input}} ↓{{output}} tokens",
+      "tokensTitle": "input / output tokens",
+      "turns": "{{count}} turns"
+    },
+    "userMessage": {
+      "expand": "Show all",
+      "collapse": "Collapse"
+    }
   },
   "pinnedPanel": {
     "title": "Pinned",

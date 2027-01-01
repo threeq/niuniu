@@ -1014,7 +1014,42 @@
     "openFile": "打开文件",
     "filePickerTitle": "选择文件",
     "filePickerDescription": "找到多个匹配的文件，请选择要打开的文件。",
-    "fileNotFound": "未找到文件：{{ref}}"
+    "fileNotFound": "未找到文件：{{ref}}",
+    "process": {
+      "title": "执行过程",
+      "operations": "{{count}} 个操作",
+      "thinkingCount": "{{count}} 段思考",
+      "running": "执行中",
+      "failed": "执行失败"
+    },
+    "toolGroup": {
+      "count": "{{count}} 个操作",
+      "completed": "{{completed}}/{{total}} 已完成…",
+      "failed": "执行失败",
+      "partialError": "执行失败 · {{completed}}/{{total}} 已完成"
+    },
+    "tool": {
+      "done": "完成（{{meta}}）",
+      "error": "错误：{{message}}",
+      "result": "结果",
+      "errorTitle": "错误",
+      "truncated": "…（已截断）",
+      "resultSize": "{{size}} 字符"
+    },
+    "thinking": {
+      "label": "思考",
+      "streaming": "思考中…"
+    },
+    "done": {
+      "label": "完成",
+      "tokens": "↑{{input}} ↓{{output}} Token",
+      "tokensTitle": "输入 / 输出 Token",
+      "turns": "{{count}} 轮"
+    },
+    "userMessage": {
+      "expand": "展开全部",
+      "collapse": "收起"
+    }
   },
   "pinnedPanel": {
     "title": "Pin 消息",

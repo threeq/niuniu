@@ -1,4 +1,5 @@
 import { memo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ChevronRight, Wrench } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { IntegrationDraftChatCard } from '@/components/integrations/IntegrationDraftChatCard';
@@ -14,10 +15,16 @@ interface ToolGroupProps {
   /** Session the conversation belongs to; forwarded to tool cards so an
    *  integration draft can publish + bind from the chat. */
   workspaceId?: string;
+  /** Suppress embedded approval/connection cards; the turn renders those
+   *  outside the collapsible process so they stay visible when collapsed. */
+  hideInteractiveCards?: boolean;
+  /** Start with tool cards visible (used inside an expanded process block). */
+  defaultExpanded?: boolean;
 }
 
-function ToolGroupImpl({ events, toolResults, workspaceId }: ToolGroupProps) {
-  const [expanded, setExpanded] = useState(false);
+function ToolGroupImpl({ events, toolResults, workspaceId, hideInteractiveCards, defaultExpanded }: ToolGroupProps) {
+  const { t } = useTranslation('sessions');
+  const [expanded, setExpanded] = useState(!!defaultExpanded);
 
   if (events.length === 1) {
     const e = events[0];
@@ -30,6 +37,7 @@ function ToolGroupImpl({ events, toolResults, workspaceId }: ToolGroupProps) {
         result={result?.content}
         isError={result?.isError ?? e.isError}
         workspaceId={workspaceId}
+        hideInteractiveCards={hideInteractiveCards}
       />
     );
   }
@@ -41,7 +49,7 @@ function ToolGroupImpl({ events, toolResults, workspaceId }: ToolGroupProps) {
   const allDone = completedCount === events.length;
   const hasError = events.some(e => {
     const r = e.toolUseId ? toolResults.get(e.toolUseId) : undefined;
-    return r?.isError;
+    return (r?.isError ?? e.isError) === true;
   });
 
   const toolNames = [...new Set(events.map(e => e.toolName).filter(Boolean))];
@@ -49,7 +57,9 @@ function ToolGroupImpl({ events, toolResults, workspaceId }: ToolGroupProps) {
   return (
     <div className="my-0.5 text-xs font-mono">
       <button
+        type="button"
         onClick={() => setExpanded(v => !v)}
+        aria-expanded={expanded}
         className="flex w-full items-center gap-1.5 text-left py-0.5 text-muted-foreground hover:text-foreground group"
       >
         <ChevronRight
@@ -57,9 +67,12 @@ function ToolGroupImpl({ events, toolResults, workspaceId }: ToolGroupProps) {
             'h-3 w-3 shrink-0 text-muted-foreground/70 transition-transform',
             expanded && 'rotate-90',
           )}
+          aria-hidden="true"
         />
-        <Wrench className="h-3.5 w-3.5 shrink-0" />
-        <span className="font-semibold">{events.length} tool uses</span>
+        <Wrench className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className={cn('font-semibold', hasError && 'text-destructive-text')}>
+          {t('chatMessage.toolGroup.count', { count: events.length })}
+        </span>
         {!expanded && (
           <span className="text-muted-foreground/70 truncate">
             ({toolNames.join(', ')})
@@ -67,44 +80,47 @@ function ToolGroupImpl({ events, toolResults, workspaceId }: ToolGroupProps) {
         )}
       </button>
 
-      {!expanded && (
-        <>
-          <div className="flex items-center gap-1.5 pl-5 text-muted-foreground/70 py-0.5">
-            <span className="text-muted-foreground/50 shrink-0">⎿</span>
-            {allDone ? (
-              <span className={hasError ? 'text-red-500' : ''}>
-                Done ({completedCount} tool uses)
-              </span>
-            ) : (
-              <span className="text-blue-400">
-                {completedCount}/{events.length} completed...
-              </span>
-            )}
-          </div>
-          {/* An approval draft must never be hidden inside a collapsed group —
-              the whole provider setup is completed from its inline card. */}
-          {events.map((e) => {
-            const result = e.toolUseId ? toolResults.get(e.toolUseId) : undefined;
-            const view = parseIntegrationDraftResult(e.toolName ?? '', result?.content);
-            const connection = parseConnectionResult(e.toolName ?? '', result?.content);
-            if (view) {
-              return (
-                <div key={`draft-${e.id}`} className="pl-5">
-                  <IntegrationDraftChatCard draft={view} workspaceId={workspaceId} />
-                </div>
-              );
-            }
-            if (connection) {
-              return (
-                <div key={`connection-${e.id}`} className="pl-5">
-                  <ConnectionChatCard card={connection} />
-                </div>
-              );
-            }
-            return null;
-          })}
-        </>
+      {!expanded && !allDone && !hasError && (
+        <div className="flex items-center gap-1.5 pl-5 text-muted-foreground/70 py-0.5">
+          <span className="text-muted-foreground/50 shrink-0" aria-hidden="true">⎿</span>
+          <span className="text-info">
+            {t('chatMessage.toolGroup.completed', { completed: completedCount, total: events.length })}
+          </span>
+        </div>
       )}
+      {!expanded && hasError && (
+        <div className="flex items-center gap-1.5 pl-5 text-muted-foreground/70 py-0.5">
+          <span className="text-muted-foreground/50 shrink-0" aria-hidden="true">⎿</span>
+          <span className="text-destructive-text">
+            {allDone
+              ? t('chatMessage.toolGroup.failed')
+              : t('chatMessage.toolGroup.partialError', { completed: completedCount, total: events.length })}
+          </span>
+        </div>
+      )}
+
+      {/* An approval draft must never be hidden inside a collapsed group —
+          the whole provider setup is completed from its inline card. */}
+      {!expanded && !hideInteractiveCards && events.map((e) => {
+        const result = e.toolUseId ? toolResults.get(e.toolUseId) : undefined;
+        const view = parseIntegrationDraftResult(e.toolName ?? '', result?.content);
+        const connection = parseConnectionResult(e.toolName ?? '', result?.content);
+        if (view) {
+          return (
+            <div key={`draft-${e.id}`} className="pl-5">
+              <IntegrationDraftChatCard draft={view} workspaceId={workspaceId} />
+            </div>
+          );
+        }
+        if (connection) {
+          return (
+            <div key={`connection-${e.id}`} className="pl-5">
+              <ConnectionChatCard card={connection} />
+            </div>
+          );
+        }
+        return null;
+      })}
 
       {expanded && (
         <div className="pl-3 border-l border-border ml-1.5 space-y-0">
@@ -119,6 +135,7 @@ function ToolGroupImpl({ events, toolResults, workspaceId }: ToolGroupProps) {
                 result={result?.content}
                 isError={result?.isError ?? e.isError}
                 workspaceId={workspaceId}
+                hideInteractiveCards={hideInteractiveCards}
               />
             );
           })}
