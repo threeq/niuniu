@@ -34,7 +34,15 @@
     },
     "showMoreTasks": "Show more ({{count}} left)",
     "showFewerTasks": "Show fewer tasks",
-    "createMenu": "New bot or discussion group"
+    "createMenu": "New bot or discussion group",
+    "mainStatus": {
+      "running": "Running",
+      "waitingHuman": "Waiting for review",
+      "waitingHumanTitle": "{{count}} tasks waiting for review",
+      "waitingTasks": "Waiting for subtasks",
+      "waitingTasksTitle": "Waiting for {{count}} subtasks",
+      "idle": "Idle"
+    }
   },
   "status": {
     "bot": {

@@ -70,18 +70,20 @@ type botOwnerSpec struct {
 }
 
 type BotResponse struct {
-	ID               int64           `json:"id"`
-	OwnerType        string          `json:"owner_type"`
-	OwnerID          int64           `json:"owner_id"`
-	Name             string          `json:"name"`
-	Description      string          `json:"description"`
-	Avatar           string          `json:"avatar"`
-	DefaultProjectID *int64          `json:"default_project_id"`
-	MainSessionID    *int64          `json:"main_session_id"`
-	Status           string          `json:"status"`
-	Settings         json.RawMessage `json:"settings"`
-	CreatedAt        time.Time       `json:"created_at"`
-	UpdatedAt        time.Time       `json:"updated_at"`
+	ID                int64           `json:"id"`
+	OwnerType         string          `json:"owner_type"`
+	OwnerID           int64           `json:"owner_id"`
+	Name              string          `json:"name"`
+	Description       string          `json:"description"`
+	Avatar            string          `json:"avatar"`
+	DefaultProjectID  *int64          `json:"default_project_id"`
+	MainSessionID     *int64          `json:"main_session_id"`
+	MainSessionStatus *string         `json:"main_session_status"`
+	AgentStatus       *string         `json:"agent_status"`
+	Status            string          `json:"status"`
+	Settings          json.RawMessage `json:"settings"`
+	CreatedAt         time.Time       `json:"created_at"`
+	UpdatedAt         time.Time       `json:"updated_at"`
 }
 
 type BotProjectResponse struct {
@@ -177,18 +179,20 @@ func rawJSONOrEmpty(raw string) json.RawMessage {
 
 func toBotResponse(b store.Bot) BotResponse {
 	return BotResponse{
-		ID:               b.ID,
-		OwnerType:        b.OwnerType,
-		OwnerID:          b.OwnerID,
-		Name:             b.Name,
-		Description:      b.Description,
-		Avatar:           b.Avatar,
-		DefaultProjectID: nullableInt64(b.DefaultProjectID),
-		MainSessionID:    nullableInt64(b.MainSessionID),
-		Status:           b.Status,
-		Settings:         rawJSONOrEmpty(b.Settings),
-		CreatedAt:        b.CreatedAt,
-		UpdatedAt:        b.UpdatedAt,
+		ID:                b.ID,
+		OwnerType:         b.OwnerType,
+		OwnerID:           b.OwnerID,
+		Name:              b.Name,
+		Description:       b.Description,
+		Avatar:            b.Avatar,
+		DefaultProjectID:  nullableInt64(b.DefaultProjectID),
+		MainSessionID:     nullableInt64(b.MainSessionID),
+		MainSessionStatus: nullableString(b.MainSessionStatus),
+		AgentStatus:       nullableString(b.MainSessionAgentStatus),
+		Status:            b.Status,
+		Settings:          rawJSONOrEmpty(b.Settings),
+		CreatedAt:         b.CreatedAt,
+		UpdatedAt:         b.UpdatedAt,
 	}
 }
 

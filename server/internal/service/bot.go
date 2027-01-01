@@ -908,6 +908,8 @@ func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bo
 		return store.Bot{}, err
 	}
 	bot.MainSessionID = sql.NullInt64{Int64: mainWS.ID, Valid: true}
+	bot.MainSessionStatus = sql.NullString{String: mainWS.Status, Valid: mainWS.Status != ""}
+	bot.MainSessionAgentStatus = mainWS.AgentStatus
 	s.refreshBotContext(ctx, bot)
 	return bot, nil
 }

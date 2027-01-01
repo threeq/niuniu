@@ -11,28 +11,33 @@ import (
 // computed from sessions (kind='main' AND bot_id=?), replacing the removed
 // bots.main_workspace_id column (design section 2.2 / 2.3).
 type Bot struct {
-	ID               int64         `json:"id"`
-	OwnerType        string        `json:"owner_type"`
-	OwnerID          int64         `json:"owner_id"`
-	Name             string        `json:"name"`
-	Description      string        `json:"description"`
-	Avatar           string        `json:"avatar"`
-	DefaultProjectID sql.NullInt64 `json:"default_project_id"`
-	Status           string        `json:"status"`
-	Settings         string        `json:"settings"`
-	CreatedAt        time.Time     `json:"created_at"`
-	UpdatedAt        time.Time     `json:"updated_at"`
-	MainSessionID    sql.NullInt64 `json:"main_session_id"`
+	ID                     int64          `json:"id"`
+	OwnerType              string         `json:"owner_type"`
+	OwnerID                int64          `json:"owner_id"`
+	Name                   string         `json:"name"`
+	Description            string         `json:"description"`
+	Avatar                 string         `json:"avatar"`
+	DefaultProjectID       sql.NullInt64  `json:"default_project_id"`
+	Status                 string         `json:"status"`
+	Settings               string         `json:"settings"`
+	CreatedAt              time.Time      `json:"created_at"`
+	UpdatedAt              time.Time      `json:"updated_at"`
+	MainSessionID          sql.NullInt64  `json:"main_session_id"`
+	MainSessionStatus      sql.NullString `json:"main_session_status"`
+	MainSessionAgentStatus sql.NullString `json:"main_session_agent_status"`
 }
 
 const botColumns = `b.id, b.owner_type, b.owner_id, b.name, b.description, b.avatar,
 	b.default_project_id, b.status, b.settings, b.created_at, b.updated_at,
-	(SELECT s.id FROM sessions s WHERE s.bot_id = b.id AND s.kind = 'main' LIMIT 1) AS main_session_id`
+	(SELECT s.id FROM sessions s WHERE s.bot_id = b.id AND s.kind = 'main' LIMIT 1) AS main_session_id,
+	(SELECT s.status FROM sessions s WHERE s.bot_id = b.id AND s.kind = 'main' LIMIT 1) AS main_session_status,
+	(SELECT s.agent_status FROM sessions s WHERE s.bot_id = b.id AND s.kind = 'main' LIMIT 1) AS main_session_agent_status`
 
 func scanBot(row rowScanner) (Bot, error) {
 	var b Bot
 	err := row.Scan(&b.ID, &b.OwnerType, &b.OwnerID, &b.Name, &b.Description, &b.Avatar,
-		&b.DefaultProjectID, &b.Status, &b.Settings, &b.CreatedAt, &b.UpdatedAt, &b.MainSessionID)
+		&b.DefaultProjectID, &b.Status, &b.Settings, &b.CreatedAt, &b.UpdatedAt, &b.MainSessionID,
+		&b.MainSessionStatus, &b.MainSessionAgentStatus)
 	return b, err
 }
 

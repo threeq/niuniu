@@ -3,6 +3,7 @@ import {
   botTaskStatusBadgeClass,
   botTaskTypeBadgeClass,
   botTemplateById,
+  deriveBotMainActivity,
   filterBotTasks,
   sortTasksByRecentActivity,
   taskInstructions,
@@ -113,5 +114,65 @@ describe('bot-utils', () => {
     expect(terminalType).not.toContain('text-info');
     // Queued is neutral as well so blue is reserved for the running state.
     expect(botTaskStatusBadgeClass('queued')).not.toContain('text-brand');
+  });
+});
+
+describe('deriveBotMainActivity', () => {
+  it('shows running when the main session is running, even with waiting tasks', () => {
+    const activity = deriveBotMainActivity({ main_session_status: 'running' }, [
+      makeTask({ id: '1', session_id: 1, status: 'waiting_human' }),
+      makeTask({ id: '2', session_id: 2, status: 'queued' }),
+    ]);
+    expect(activity.state).toBe('running');
+    expect(activity.activeTaskCount).toBe(2);
+  });
+
+  it('shows waiting_human when main or a subtask needs human attention', () => {
+    expect(
+      deriveBotMainActivity({ main_session_status: 'needs_review' }, []).state,
+    ).toBe('waiting_human');
+    expect(
+      deriveBotMainActivity({ main_session_status: 'attention' }, []).state,
+    ).toBe('waiting_human');
+    expect(
+      deriveBotMainActivity({ main_session_status: 'waiting_human' }, []).state,
+    ).toBe('waiting_human');
+    for (const status of ['waiting_human', 'needs_review', 'attention'] as const) {
+      const activity = deriveBotMainActivity({ main_session_status: 'done' }, [
+        makeTask({ id: '1', session_id: 1, status }),
+        makeTask({ id: '2', session_id: 2, status: 'running' }),
+      ]);
+      expect(activity.state).toBe('waiting_human');
+      expect(activity.humanTaskCount).toBe(1);
+      expect(activity.waitingTaskCount).toBe(1);
+    }
+  });
+
+  it('shows waiting_tasks for active running/queued/blocked subtasks when main is idle', () => {
+    const activity = deriveBotMainActivity({ main_session_status: 'done' }, [
+      makeTask({ id: '1', session_id: 1, status: 'running' }),
+      makeTask({ id: '2', session_id: 2, status: 'queued' }),
+      makeTask({ id: '3', session_id: 3, status: 'blocked' }),
+    ]);
+    expect(activity.state).toBe('waiting_tasks');
+    expect(activity.waitingTaskCount).toBe(3);
+    expect(activity.humanTaskCount).toBe(0);
+  });
+
+  it('stays idle for finished/failed/cancelled/archived tasks and ignores main-kind tasks', () => {
+    const activity = deriveBotMainActivity({ main_session_status: 'queued' }, [
+      makeTask({ id: '1', session_id: 1, status: 'done' }),
+      makeTask({ id: '2', session_id: 2, status: 'failed' }),
+      makeTask({ id: '3', session_id: 3, status: 'cancelled' }),
+      makeTask({ id: '4', session_id: 4, status: 'archived' }),
+      makeTask({ id: '5', session_id: 5, kind: 'main', status: 'running' }),
+    ]);
+    expect(activity.state).toBe('idle');
+    expect(activity.activeTaskCount).toBe(0);
+  });
+
+  it('handles missing status and tasks', () => {
+    expect(deriveBotMainActivity({}, undefined).state).toBe('idle');
+    expect(deriveBotMainActivity({ main_session_status: null }, null).state).toBe('idle');
   });
 });

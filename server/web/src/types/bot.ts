@@ -23,6 +23,8 @@ export interface Bot {
   avatar: string;
   default_project_id: number | null;
   main_session_id: number | null;
+  main_session_status?: SessionStatus | null;
+  agent_status?: string | null;
   status: BotStatus;
   settings: BotSettings;
   created_at: string;
