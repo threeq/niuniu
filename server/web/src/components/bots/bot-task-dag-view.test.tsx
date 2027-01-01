@@ -119,6 +119,17 @@ describe('BotTaskDagView', () => {
     expect(screen.getByTestId('dag-level-1')).toContainElement(screen.getByTestId('dag-node-125'));
     expect(screen.getByTestId('dag-level-2')).toContainElement(screen.getByTestId('dag-node-127'));
 
+    expect(screen.getByTestId('dag-stage-title-0')).toHaveTextContent('阶段 1');
+    expect(screen.getByTestId('dag-stage-title-1')).toHaveTextContent('阶段 2');
+    expect(screen.getByTestId('dag-stage-title-2')).toHaveTextContent('阶段 3');
+    expect(screen.getByTestId('dag-stage-meta-0')).toHaveTextContent('无前置依赖，可立即开始');
+    expect(screen.getByTestId('dag-stage-meta-1')).toHaveTextContent('等待前序阶段完成后开始');
+    expect(screen.getByTestId('bot-task-dag-summary')).toHaveTextContent('3 个任务 · 3 个阶段');
+    expect(screen.queryByTestId('bot-task-dag-graph')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dag-edges')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dag-zoom-in')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bot-task-dag-scroll')).not.toBeInTheDocument();
+
     const runningNode = screen.getByTestId('dag-node-125');
     expect(within(runningNode).getByText('#125')).toBeInTheDocument();
     expect(within(runningNode).getByText('接口联调')).toBeInTheDocument();
@@ -135,7 +146,7 @@ describe('BotTaskDagView', () => {
     }
   });
 
-  it('draws SVG edges with arrow markers from plan.edges and lays out parallel nodes in the same level', () => {
+  it('shows stage groups in the sidebar and renders the SVG graph only after expanding', () => {
     const first = makeNode({ session_id: 101, id: 101, title: '需求分析', status: 'done' });
     const second = makeNode({ session_id: 102, id: 102, title: '数据准备', status: 'done' });
     const join = makeNode({ session_id: 103, id: 103, title: '汇总输出', status: 'queued' });
@@ -150,9 +161,32 @@ describe('BotTaskDagView', () => {
     expect(level0).toContainElement(screen.getByTestId('dag-node-101'));
     expect(level0).toContainElement(screen.getByTestId('dag-node-102'));
     expect(screen.getByTestId('dag-level-1')).toContainElement(screen.getByTestId('dag-node-103'));
+    expect(screen.getByTestId('dag-stage-title-0')).toHaveTextContent('阶段 1');
+    expect(screen.getByTestId('dag-stage-meta-0')).toHaveTextContent('2 个任务可并行');
+    expect(screen.getByTestId('dag-stage-title-1')).toHaveTextContent('阶段 2');
+    expect(screen.getByTestId('dag-stage-meta-1')).toHaveTextContent('等待前序阶段完成后开始');
 
-    const edgeA = screen.getByTestId('dag-edge-101-103');
-    const edgeB = screen.getByTestId('dag-edge-102-103');
+    // Sidebar stays a list: no graph canvas, edges, zoom controls or horizontal scroll.
+    expect(screen.queryByTestId('bot-task-dag-graph')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dag-edges')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dag-zoom-in')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bot-task-dag-scroll')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('dag-expand'));
+    const dialog = screen.getByRole('dialog');
+
+    expect(within(dialog).getByTestId('dag-level-0')).toContainElement(
+      within(dialog).getByTestId('dag-node-101'),
+    );
+    expect(within(dialog).getByTestId('dag-level-0')).toContainElement(
+      within(dialog).getByTestId('dag-node-102'),
+    );
+    expect(within(dialog).getByTestId('dag-level-1')).toContainElement(
+      within(dialog).getByTestId('dag-node-103'),
+    );
+
+    const edgeA = within(dialog).getByTestId('dag-edge-101-103');
+    const edgeB = within(dialog).getByTestId('dag-edge-102-103');
     expect(edgeA.tagName.toLowerCase()).toBe('path');
     expect(edgeA.getAttribute('d')).toMatch(/^M /);
     expect(edgeA.getAttribute('marker-end')).toContain('url(#dag-arrow');
@@ -169,11 +203,21 @@ describe('BotTaskDagView', () => {
 
     renderView(<BotTaskDagView botId={1} />);
 
-    const edge = screen.getByTestId('dag-edge-201-202');
-    expect(edge.getAttribute('stroke-dasharray')).toBe('5 4');
-    // Downstream node sits in the next level below its upstream.
     expect(screen.getByTestId('dag-level-0')).toContainElement(screen.getByTestId('dag-node-201'));
     expect(screen.getByTestId('dag-level-1')).toContainElement(screen.getByTestId('dag-node-202'));
+
+    fireEvent.click(screen.getByTestId('dag-expand'));
+    const dialog = screen.getByRole('dialog');
+
+    const edge = within(dialog).getByTestId('dag-edge-201-202');
+    expect(edge.getAttribute('stroke-dasharray')).toBe('5 4');
+    // Downstream node sits in the next level below its upstream.
+    expect(within(dialog).getByTestId('dag-level-0')).toContainElement(
+      within(dialog).getByTestId('dag-node-201'),
+    );
+    expect(within(dialog).getByTestId('dag-level-1')).toContainElement(
+      within(dialog).getByTestId('dag-node-202'),
+    );
   });
 
   it('shows an explicit no-dependency message and independent nodes without fake edges', () => {
@@ -190,10 +234,19 @@ describe('BotTaskDagView', () => {
     expect(screen.getByTestId('dag-node-302')).toBeInTheDocument();
     expect(screen.getByTestId('dag-level-0')).toContainElement(screen.getByTestId('dag-node-301'));
     expect(screen.getByTestId('dag-level-0')).toContainElement(screen.getByTestId('dag-node-302'));
+    expect(screen.getByTestId('dag-stage-title-0')).toHaveTextContent('阶段 1');
+    expect(screen.getByTestId('dag-stage-meta-0')).toHaveTextContent('2 个任务可并行');
+    expect(screen.queryByTestId('dag-edges')).not.toBeInTheDocument();
     expect(screen.queryAllByTestId(/^dag-edge-/)).toHaveLength(0);
+
+    fireEvent.click(screen.getByTestId('dag-expand'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByTestId('dag-node-301')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('dag-node-302')).toBeInTheDocument();
+    expect(within(dialog).queryAllByTestId(/^dag-edge-/)).toHaveLength(0);
   });
 
-  it('highlights the upstream/downstream chain on hover and focus', () => {
+  it('highlights the upstream/downstream chain on hover and focus inside the expanded graph', () => {
     dagState.plan = makePlan(
       [
         makeNode({ session_id: 401, id: 401, title: '上游', status: 'done' }),
@@ -205,24 +258,32 @@ describe('BotTaskDagView', () => {
     );
 
     renderView(<BotTaskDagView botId={1} />);
+    fireEvent.click(screen.getByTestId('dag-expand'));
+    const dialog = screen.getByRole('dialog');
 
-    fireEvent.mouseEnter(screen.getByTestId('dag-node-402'));
+    fireEvent.mouseEnter(within(dialog).getByTestId('dag-node-402'));
 
-    expect(screen.getByTestId('dag-node-401')).toHaveAttribute('data-highlighted', 'true');
-    expect(screen.getByTestId('dag-node-402')).toHaveAttribute('data-highlighted', 'true');
-    expect(screen.getByTestId('dag-node-403')).toHaveAttribute('data-highlighted', 'true');
-    expect(screen.getByTestId('dag-node-404')).toHaveAttribute('data-dimmed', 'true');
-    expect(screen.getByTestId('dag-edge-401-402')).toHaveAttribute('data-highlighted', 'true');
-    expect(screen.getByTestId('dag-edge-402-403')).toHaveAttribute('data-highlighted', 'true');
+    expect(within(dialog).getByTestId('dag-node-401')).toHaveAttribute('data-highlighted', 'true');
+    expect(within(dialog).getByTestId('dag-node-402')).toHaveAttribute('data-highlighted', 'true');
+    expect(within(dialog).getByTestId('dag-node-403')).toHaveAttribute('data-highlighted', 'true');
+    expect(within(dialog).getByTestId('dag-node-404')).toHaveAttribute('data-dimmed', 'true');
+    expect(within(dialog).getByTestId('dag-edge-401-402')).toHaveAttribute(
+      'data-highlighted',
+      'true',
+    );
+    expect(within(dialog).getByTestId('dag-edge-402-403')).toHaveAttribute(
+      'data-highlighted',
+      'true',
+    );
 
-    fireEvent.mouseLeave(screen.getByTestId('dag-node-402'));
-    expect(screen.getByTestId('dag-node-404')).not.toHaveAttribute('data-dimmed');
+    fireEvent.mouseLeave(within(dialog).getByTestId('dag-node-402'));
+    expect(within(dialog).getByTestId('dag-node-404')).not.toHaveAttribute('data-dimmed');
 
-    fireEvent.focus(screen.getByTestId('dag-node-401'));
-    expect(screen.getByTestId('dag-node-402')).toHaveAttribute('data-highlighted', 'true');
-    expect(screen.getByTestId('dag-node-403')).toHaveAttribute('data-highlighted', 'true');
+    fireEvent.focus(within(dialog).getByTestId('dag-node-401'));
+    expect(within(dialog).getByTestId('dag-node-402')).toHaveAttribute('data-highlighted', 'true');
+    expect(within(dialog).getByTestId('dag-node-403')).toHaveAttribute('data-highlighted', 'true');
     // 404 is unrelated to the 401 chain.
-    expect(screen.getByTestId('dag-node-404')).toHaveAttribute('data-dimmed', 'true');
+    expect(within(dialog).getByTestId('dag-node-404')).toHaveAttribute('data-dimmed', 'true');
   });
 
   it('provides a tooltip with node details', () => {
@@ -245,7 +306,7 @@ describe('BotTaskDagView', () => {
     expect(node.getAttribute('title')).toContain('依赖: #500');
   });
 
-  it('zooms the graph with the toolbar controls', () => {
+  it('zooms the graph with the toolbar controls inside the expanded dialog', () => {
     dagState.plan = makePlan(
       [
         makeNode({ session_id: 601, id: 601, title: 'A', status: 'done' }),
@@ -255,24 +316,28 @@ describe('BotTaskDagView', () => {
     );
 
     renderView(<BotTaskDagView botId={1} />);
+    expect(screen.queryByTestId('dag-zoom-in')).not.toBeInTheDocument();
 
-    const wrap = screen.getByTestId('bot-task-dag-graph-wrap');
+    fireEvent.click(screen.getByTestId('dag-expand'));
+    const dialog = screen.getByRole('dialog');
+
+    const wrap = within(dialog).getByTestId('bot-task-dag-graph-wrap');
     expect(wrap).toHaveAttribute('data-zoom', '1');
-    expect(screen.getByTestId('dag-zoom-level')).toHaveTextContent('100%');
+    expect(within(dialog).getByTestId('dag-zoom-level')).toHaveTextContent('100%');
 
-    fireEvent.click(screen.getByTestId('dag-zoom-in'));
+    fireEvent.click(within(dialog).getByTestId('dag-zoom-in'));
     expect(wrap).toHaveAttribute('data-zoom', '1.25');
-    expect(screen.getByTestId('dag-zoom-level')).toHaveTextContent('125%');
+    expect(within(dialog).getByTestId('dag-zoom-level')).toHaveTextContent('125%');
     expect(wrap.style.transform).toBe('scale(1.25)');
 
-    fireEvent.click(screen.getByTestId('dag-zoom-reset'));
+    fireEvent.click(within(dialog).getByTestId('dag-zoom-reset'));
     expect(wrap).toHaveAttribute('data-zoom', '1');
 
-    fireEvent.click(screen.getByTestId('dag-zoom-out'));
+    fireEvent.click(within(dialog).getByTestId('dag-zoom-out'));
     expect(wrap).toHaveAttribute('data-zoom', '0.75');
   });
 
-  it('opens the graph in a fullscreen dialog', () => {
+  it('opens the graph in a fullscreen dialog without a duplicate expand button', () => {
     dagState.plan = makePlan(
       [
         makeNode({ session_id: 701, id: 701, title: '上游', status: 'done' }),
@@ -282,6 +347,7 @@ describe('BotTaskDagView', () => {
     );
 
     renderView(<BotTaskDagView botId={1} />);
+    expect(screen.queryByTestId('bot-task-dag-graph')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('dag-expand'));
 
@@ -290,10 +356,19 @@ describe('BotTaskDagView', () => {
     expect(within(dialog).getByTestId('dag-node-701')).toBeInTheDocument();
     expect(within(dialog).getByTestId('dag-node-702')).toBeInTheDocument();
     expect(within(dialog).getByTestId('dag-edge-701-702')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('dag-zoom-in')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('dag-zoom-reset')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('bot-task-dag-scroll')).toBeInTheDocument();
     expect(within(dialog).queryByTestId('dag-expand')).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByTestId('dag-node-702'));
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/sessions/$sessionId',
+      params: { sessionId: '702' },
+    });
   });
 
-  it('navigates to the session when a node is clicked', () => {
+  it('navigates to the session when a stage-list task is clicked', () => {
     dagState.plan = makePlan([makeNode({ session_id: 88, id: 88, title: '目标任务', status: 'done' })]);
     renderView(<BotTaskDagView botId={1} />);
 
@@ -349,16 +424,20 @@ describe('BotTaskDagView', () => {
       expect.stringContaining('#104'),
     );
 
-    // Cards without dependencies are compact; cards with dependency chips are taller.
     const plainCard = screen.getByTestId('dag-node-101');
     expect(within(plainCard).getByText('暂无进度更新')).toBeInTheDocument();
-    const plainHeight = parseFloat(plainCard.style.height);
-    const depsHeight = parseFloat(childCard.style.height);
+
+    // In the expanded graph, cards without dependencies are compact while cards
+    // with dependency chips are taller.
+    fireEvent.click(screen.getByTestId('dag-expand'));
+    const dialog = screen.getByRole('dialog');
+    const plainHeight = parseFloat(within(dialog).getByTestId('dag-node-101').style.height);
+    const depsHeight = parseFloat(within(dialog).getByTestId('dag-node-200').style.height);
     expect(plainHeight).toBeLessThan(depsHeight);
     expect(depsHeight).toBeLessThanOrEqual(100);
   });
 
-  it('aligns downstream nodes under their parents and keeps chains vertically aligned', () => {
+  it('aligns downstream nodes under their parents and keeps chains vertically aligned in the graph', () => {
     const first = makeNode({ session_id: 301, id: 301, title: '分支 A', status: 'done' });
     const second = makeNode({ session_id: 302, id: 302, title: '分支 B', status: 'done' });
     const third = makeNode({ session_id: 303, id: 303, title: '分支 C', status: 'done' });
@@ -384,7 +463,17 @@ describe('BotTaskDagView', () => {
 
     renderView(<BotTaskDagView botId={1} />);
 
-    const xOf = (id: number) => parseFloat(screen.getByTestId(`dag-node-${id}`).style.left);
+    // Sidebar stages follow dependency order.
+    expect(screen.getByTestId('dag-level-0')).toContainElement(screen.getByTestId('dag-node-301'));
+    expect(screen.getByTestId('dag-level-0')).toContainElement(screen.getByTestId('dag-node-304'));
+    expect(screen.getByTestId('dag-level-1')).toContainElement(screen.getByTestId('dag-node-310'));
+    expect(screen.getByTestId('dag-level-2')).toContainElement(screen.getByTestId('dag-node-311'));
+
+    fireEvent.click(screen.getByTestId('dag-expand'));
+    const dialog = screen.getByRole('dialog');
+
+    const xOf = (id: number) =>
+      parseFloat(within(dialog).getByTestId(`dag-node-${id}`).style.left);
     const width = 208;
     const parentCenter = (xOf(301) + width / 2 + xOf(302) + width / 2) / 2;
     const joinCenter = xOf(310) + width / 2;
