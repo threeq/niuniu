@@ -1401,9 +1401,31 @@ func (s *Server) setupRoutes() {
 		nodes.POST("/pairing/start", s.nodeHandler.StartPairing)
 		nodes.POST("/pairing/claim", s.nodeHandler.ClaimPairing)
 		nodes.POST("/pairing/confirm", s.nodeHandler.ConfirmPairing)
+		// Node-dedicated LAN gateway ("add node" flow). Local-only: these
+		// endpoints drive a listener on 0.0.0.0 and must only be reachable from
+		// the local desktop UI, never from the LAN itself.
+		nodes.GET("/gateway/status", apipkg.LocalhostOnly(), s.nodeGatewayHandler.Status)
+		nodes.POST("/gateway/start", apipkg.LocalhostOnly(), s.nodeGatewayHandler.Start)
+		nodes.POST("/gateway/stop", apipkg.LocalhostOnly(), s.nodeGatewayHandler.Stop)
+		nodes.POST("/gateway/waiting", apipkg.LocalhostOnly(), s.nodeGatewayHandler.Waiting)
 		nodes.GET("/:id", s.nodeHandler.Get)
 		nodes.GET("/:id/work", s.nodeHandler.Workload)
 		nodes.DELETE("/:id", s.nodeHandler.Remove)
+	}
+
+	// Embedded node-join runtime ("join another desktop as a node"). Local-only
+	// desktop control surface; the node identity/credentials/workspaces live in
+	// an isolated <data-dir>/node-join directory and the outbound node channel
+	// uses the control plane's node-dedicated LAN gateway.
+	nodeJoin := api.Group("/node-join")
+	nodeJoin.Use(apipkg.LocalhostOnly())
+	{
+		nodeJoin.GET("/status", s.nodeJoinHandler.Status)
+		nodeJoin.POST("/start", s.nodeJoinHandler.Start)
+		nodeJoin.POST("/disconnect", s.nodeJoinHandler.Disconnect)
+		nodeJoin.POST("/leave", s.nodeJoinHandler.Leave)
+		nodeJoin.POST("/resume", s.nodeJoinHandler.Resume)
+		nodeJoin.GET("/discover", s.nodeJoinHandler.Discover)
 	}
 
 	// Repository routes

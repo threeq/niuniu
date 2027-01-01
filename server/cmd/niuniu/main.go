@@ -234,6 +234,10 @@ func main() {
 		}()
 	}
 
+	// The node-dedicated LAN gateway forwards to the loopback control plane;
+	// record its actual (possibly ephemeral) address for later enable/auto-start.
+	srv.SetLocalBaseURL("http://" + actualAddr)
+
 	// Run server in background on the pre-bound listener
 	errCh := make(chan error, 1)
 	go func() {
@@ -246,6 +250,10 @@ func main() {
 	relayCtx, cancelRelay := context.WithCancel(context.Background())
 	defer cancelRelay()
 	srv.StartRelay(relayCtx, "http://"+actualAddr)
+	// Only bind the node LAN gateway when this control plane already has paired
+	// nodes (so they can reconnect through its stable port); otherwise it stays
+	// closed until the user opens the add-node flow.
+	srv.AutoStartNodeGateway(relayCtx)
 
 	// Wait for signal or server error
 	sigCh := make(chan os.Signal, 1)
