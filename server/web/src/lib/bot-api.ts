@@ -59,6 +59,8 @@ import type {
   BotProject,
   BotRun,
   BotTaskMessage,
+  TaskSceneSelection,
+  TaskSceneSelectionPreviewInput,
   SessionPlanStatus,
   BotSessionStartResponse,
   BotSessionStopResponse,
@@ -73,6 +75,7 @@ import type {
 } from '@/types/bot';
 import type { OwnerRef } from '@/types/org';
 import type { Session } from '@/types/api';
+import { parseTaskSceneSelection } from '@/types/bot';
 import { normalizeSession, normalizeSessions } from './session';
 
 /** Owner scope accepted by Bot APIs: "org:12", {type,id}, or omitted. */
@@ -249,6 +252,19 @@ export const botApi = {
       params: ownerParams(botId, owner),
     });
     return normalizeSession(res);
+  },
+  previewTaskSceneSelection: async (
+    botId: number | string,
+    input: TaskSceneSelectionPreviewInput,
+    owner?: BotOwner,
+  ): Promise<TaskSceneSelection> => {
+    const res = await apiFetch<unknown>(`/bots/${botId}/tasks/scene-selection/preview`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+      suppressError: true,
+      params: ownerParams(botId, owner),
+    });
+    return parseTaskSceneSelection(res) ?? { mode: 'auto', items: [] };
   },
   updateTask: async (
     botId: number | string,

@@ -15,6 +15,7 @@ import {
   Plug,
   RefreshCw,
   ShieldAlert,
+  Sparkles,
   SquarePen,
   Workflow,
 } from 'lucide-react';
@@ -65,6 +66,7 @@ import { BotSecurityPanel } from './bot-security-panel';
 import { CreateBotTaskDialog } from './create-bot-task-dialog';
 import { BotTaskMessagesPanel } from './bot-task-messages-panel';
 import { BotTaskDagPanel } from './bot-task-dag-panel';
+import { TaskSceneSelectionSummary } from './task-scene-selection-summary';
 import { BotGroupsManager } from './bot-groups-manager';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -74,6 +76,7 @@ type RailPanel =
   | 'tasks'
   | 'messages'
   | 'dependencies'
+  | 'scene'
   | 'memory'
   | 'automation'
   | 'connections'
@@ -122,6 +125,9 @@ export function BotRightRail({
 
   const sortedTasks = sortTasksByRecentActivity(tasks ?? []);
   const sortedRuns = [...(runs ?? [])].sort((a, b) => b.id - a.id);
+  // Terminal tasks already show the scene summary inside TaskInfoPanel; only
+  // agent tasks surface it through the rail to avoid duplicating it.
+  const showTaskScene = !!currentTask && currentTask.kind !== 'terminal';
 
   const handleReset = async () => {
     try {
@@ -150,6 +156,9 @@ export function BotRightRail({
       ? [
           { id: 'messages' as const, icon: MessageSquare, labelKey: 'rail.messages' },
           { id: 'dependencies' as const, icon: Workflow, labelKey: 'rail.dependencies' },
+          ...(showTaskScene
+            ? [{ id: 'scene' as const, icon: Sparkles, labelKey: 'rail.scene' }]
+            : []),
         ]
       : []),
     { id: 'memory', icon: Brain, labelKey: 'rail.memory' },
@@ -176,7 +185,12 @@ export function BotRightRail({
       items: pickItems(['overview', 'groups', 'memory']),
     },
     ...(currentTask
-      ? [{ labelKey: 'rail.managementGroups.currentTask', items: pickItems(['messages', 'dependencies']) }]
+      ? [
+          {
+            labelKey: 'rail.managementGroups.currentTask',
+            items: pickItems(showTaskScene ? ['messages', 'dependencies', 'scene'] : ['messages', 'dependencies']),
+          },
+        ]
       : []),
     {
       labelKey: 'rail.managementGroups.integration',
@@ -473,6 +487,18 @@ export function BotRightRail({
           </SheetHeader>
           {currentTask && (
             <BotTaskDagPanel botId={bot.id} taskId={currentTask.id} />
+          )}
+        </SheetContent>
+      </Sheet>
+
+      <Sheet open={panel === 'scene'} onOpenChange={(open) => setPanel(open ? 'scene' : null)}>
+        <SheetContent side="right" className="w-full overflow-y-auto sm:w-4/5 sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>{t('rail.scene')}</SheetTitle>
+            <SheetDescription>{currentTask?.title ?? ''}</SheetDescription>
+          </SheetHeader>
+          {currentTask && (
+            <TaskSceneSelectionSummary session={currentTask} className="mt-4" />
           )}
         </SheetContent>
       </Sheet>

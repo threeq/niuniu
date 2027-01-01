@@ -15,6 +15,7 @@ import { TerminalPanel } from '@/pages/sessions/panels/terminal-panel';
 import { BotContextBar } from '@/components/bots/bot-context-bar';
 import { BotRightRail } from '@/components/bots/bot-right-rail';
 import { BotAvatar, BotTaskStatusBadge } from '@/components/bots/bot-badge';
+import { TaskSceneSelectionSummary } from '@/components/bots/task-scene-selection-summary';
 import type { Bot } from '@/types/bot';
 import type { Session } from '@/types/api';
 
@@ -102,6 +103,8 @@ function TaskInfoPanel({ session }: { session: Session }) {
           {new Date(session.created_at).toLocaleString()}
         </dd>
       </dl>
+
+      <TaskSceneSelectionSummary session={session} className="mt-3 border-t pt-3" />
 
       <section className="mt-3 flex flex-col gap-1 border-t pt-3">
         <h3 className="text-xs font-semibold text-foreground">{t('task.runs')}</h3>

@@ -160,4 +160,54 @@ describe('TerminalTaskPage', () => {
     expect(screen.getByTestId('terminal-task-info')).toHaveTextContent('未关联项目');
     expect(screen.queryByTestId('bot-context-bar')).not.toBeInTheDocument();
   });
+
+  it('renders the scene selection summary from task metadata', async () => {
+    const TerminalTaskPage = await importPage();
+    renderPage(
+      <TerminalTaskPage
+        bot={bot}
+        session={makeTask({
+          metadata: {
+            description: '检查磁盘',
+            scene_selection: {
+              mode: 'auto',
+              items: [
+                { scene_id: 1, name: '默认文档', source: 'default' },
+                {
+                  scene_id: 2,
+                  name: '运维巡检助手',
+                  source: 'llm',
+                  reason: '任务涉及服务器磁盘巡检',
+                  confidence: 0.91,
+                },
+                { scene_id: 3, name: '邮件助手', source: 'explicit', reason: '用户手动指定' },
+              ],
+            },
+          },
+        })}
+      />,
+    );
+
+    expect(screen.getByTestId('task-scene-selection')).toHaveTextContent('任务场景');
+    expect(screen.getByTestId('task-scene-selection-mode')).toHaveTextContent('自动选择');
+    const defaultItem = screen.getByTestId('task-scene-selection-item-1');
+    expect(defaultItem).toHaveTextContent('默认文档');
+    expect(defaultItem).toHaveTextContent('项目默认');
+    const autoItem = screen.getByTestId('task-scene-selection-item-2');
+    expect(autoItem).toHaveTextContent('运维巡检助手');
+    expect(autoItem).toHaveTextContent('自动推荐');
+    expect(autoItem).toHaveTextContent('91%');
+    expect(autoItem.getAttribute('title')).toContain('任务涉及服务器磁盘巡检');
+    const manualItem = screen.getByTestId('task-scene-selection-item-3');
+    expect(manualItem).toHaveTextContent('邮件助手');
+    expect(manualItem).toHaveTextContent('手动选择');
+  });
+
+  it('handles legacy tasks without scene_selection metadata gracefully', async () => {
+    const TerminalTaskPage = await importPage();
+    renderPage(<TerminalTaskPage bot={bot} session={makeTask()} />);
+
+    expect(screen.getByTestId('task-scene-selection')).toHaveTextContent('该任务未记录场景选择信息');
+    expect(screen.queryByTestId('task-scene-selection-item-1')).not.toBeInTheDocument();
+  });
 });
