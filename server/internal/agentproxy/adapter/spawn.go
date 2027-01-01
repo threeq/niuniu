@@ -25,6 +25,7 @@ var botMcpSafeTools = []string{
 	"mcp__niuniu__bot_overview",
 	"mcp__niuniu__bot_project_progress",
 	"mcp__niuniu__bot_project_list",
+	"mcp__niuniu__bot_scene_list",
 	"mcp__niuniu__bot_task_list",
 	"mcp__niuniu__bot_task_get",
 	"mcp__niuniu__bot_task_create",

@@ -571,6 +571,8 @@ func writeBotError(c *gin.Context, err error) {
 		RespondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
 	case errors.Is(err, service.ErrBotInvalidProject):
 		RespondError(c, http.StatusBadRequest, "INVALID_PROJECT", err.Error())
+	case errors.Is(err, service.ErrTaskSceneNotAccessible):
+		RespondError(c, http.StatusBadRequest, "INVALID_SCENE", err.Error())
 	case errors.Is(err, service.ErrBotInvalidWorkspace):
 		RespondError(c, http.StatusBadRequest, "INVALID_WORKSPACE", err.Error())
 	case errors.Is(err, service.ErrBotWorkspaceInUse):
@@ -1045,6 +1047,9 @@ type createBotTaskRequest struct {
 	ParentSessionID *int64                    `json:"parent_session_id"`
 	DependsOn       []int64                   `json:"depends_on"`
 	AutoStart       *bool                     `json:"auto_start"`
+	// Optional scene selection overrides (task #145).
+	SceneIDs           []int64 `json:"scene_ids"`
+	AutoSceneSelection *bool   `json:"auto_scene_selection"`
 	// Host paths are never accepted for task workspaces. Terminal tasks are
 	// either provisioned in an owner-controlled workspace (project worktree or
 	// Bot sandbox) or linked by workspace_id to an already validated workspace.
@@ -1137,12 +1142,55 @@ func (h *BotHandler) CreateTask(c *gin.Context) {
 		ParentTaskID:          req.ParentSessionID,
 		DependsOn:             req.DependsOn,
 		AutoStart:             req.AutoStart,
+		SceneIDs:              req.SceneIDs,
+		AutoSceneSelection:    req.AutoSceneSelection,
 	})
 	if err != nil {
 		writeBotError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, h.taskResponse(c.Request.Context(), task))
+}
+
+type previewTaskSceneSelectionRequest struct {
+	Title              string  `json:"title"`
+	Description        string  `json:"description"`
+	TaskType           string  `json:"task_type"`
+	ProjectID          *int64  `json:"project_id"`
+	SceneIDs           []int64 `json:"scene_ids"`
+	AutoSceneSelection *bool   `json:"auto_scene_selection"`
+}
+
+// PreviewTaskSceneSelection POST /api/bots/:id/tasks/scene-selection/preview
+// Computes the scene selection (default baseline + explicit + rule/LLM auto)
+// without creating a task or writing any rows.
+func (h *BotHandler) PreviewTaskSceneSelection(c *gin.Context) {
+	owner, _, ok := h.resolveOwner(c, true)
+	if !ok {
+		return
+	}
+	botID, ok := parseBotIDParam(c, "id")
+	if !ok {
+		return
+	}
+	var req previewTaskSceneSelectionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		BadRequest(c, err.Error())
+		return
+	}
+	sel, err := h.svc.PreviewTaskSceneSelection(c.Request.Context(), owner, botID, service.TaskSceneSelectionInput{
+		Title:              req.Title,
+		Description:        req.Description,
+		TaskType:           req.TaskType,
+		ProjectID:          req.ProjectID,
+		SceneIDs:           req.SceneIDs,
+		AutoSceneSelection: req.AutoSceneSelection,
+	})
+	if err != nil {
+		writeBotError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, sel)
 }
 
 func (h *BotHandler) GetTask(c *gin.Context) {

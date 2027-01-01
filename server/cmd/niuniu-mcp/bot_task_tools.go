@@ -22,6 +22,7 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 				"Use this whenever a user asks to create an Agent or Terminal task. "+
 				"When the new task has upstream dependencies (it must run after existing tasks), pass their session ids via depends_on so the DAG blocks and schedules it correctly; leave depends_on omitted for independent tasks and never invent dependencies. "+
 				"Agent tasks must resolve a target project via the Bot project resolution order (explicit project_id, otherwise Bot default, otherwise the call returns PROJECT_CLARIFICATION_REQUIRED). "+
+				"Scene selection: by default the server automatically selects extra scenes for the task (project default scenes always stay as baseline) and mounts them; pass optional scene_ids (ids from bot_scene_list) to explicitly specify scenes, and/or auto_scene_selection=false to disable automatic selection (only explicit scene_ids + project default baseline are used). "+
 				"Only use from the Bot main conversation. Never claim a task was created unless this tool returns a session id."),
 			mcp.WithString("title", mcp.Description("Task title"), mcp.Required()),
 			mcp.WithString("task_type", mcp.Description("Task session kind: agent (default) | terminal (stored as sessions.kind)")),
@@ -40,6 +41,8 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			mcp.WithNumber("parent_session_id", mcp.Description("Optional parent session id (DAG parent link; must belong to the same Bot/Owner)")),
 			mcp.WithArray("depends_on", mcp.Description("Optional upstream session ids this task depends on (same Bot/Owner). Pass it when the new task should wait for existing tasks; omit for independent tasks. When non-empty the task starts blocked and is auto-started once all dependencies complete.")),
 			mcp.WithBoolean("auto_start", mcp.Description("Whether the DAG scheduler may auto-start this Agent task once dependencies are satisfied (defaults to true for Bot/automation tasks, false for manual tasks)")),
+			mcp.WithArray("scene_ids", mcp.Description("Optional explicit scene ids (from bot_scene_list) to mount on the task workspace; project default scenes always stay as baseline")),
+			mcp.WithBoolean("auto_scene_selection", mcp.Description("Whether the server may automatically select and mount extra scenes for this task (defaults to true; set false to use only explicit scene_ids + project default baseline)")),
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			args := req.GetArguments()
@@ -94,6 +97,12 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 			if v, ok := args["auto_start"].(bool); ok {
 				payload["auto_start"] = v
 			}
+			if ids := numberListArg(args["scene_ids"]); len(ids) > 0 {
+				payload["scene_ids"] = ids
+			}
+			if v, ok := args["auto_scene_selection"].(bool); ok {
+				payload["auto_scene_selection"] = v
+			}
 			data, err := api.post("/mcp/sessions/"+wsid+"/bot/tasks", payload)
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
@@ -108,6 +117,19 @@ func registerBotTaskTools(s *server.MCPServer, api *apiClient, wsid string) {
 		),
 		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			data, err := api.get("/mcp/sessions/" + wsid + "/bot/projects")
+			if err != nil {
+				return mcp.NewToolResultError(err.Error()), nil
+			}
+			return mcp.NewToolResultText(string(data)), nil
+		},
+	)
+
+	s.AddTool(
+		mcp.NewTool("bot_scene_list",
+			mcp.WithDescription("List the scene templates accessible to this Bot's owner (id, slug, display_name, description, tags, source, enabled). Read-only: use it to pick scene_ids for bot_task_create when the user wants a specific scene."),
+		),
+		func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			data, err := api.get("/mcp/sessions/" + wsid + "/bot/scenes")
 			if err != nil {
 				return mcp.NewToolResultError(err.Error()), nil
 			}

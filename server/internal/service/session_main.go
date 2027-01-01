@@ -55,6 +55,7 @@ func botMainWorkspaceInstructions(botName string) string {
 		"- 主对话 workspace 没有仓库与 worktree，也不能绑定仓库、创建任务或作为任务 workspace；不要在此直接执行项目改动。\n" +
 		"- 转任务时必须走 Bot 任务接口并按项目解析顺序（显式指定 → 绑定默认项目 → Bot 默认项目 → 澄清）解析目标项目；未解析出项目时先向用户澄清，不得绕过项目解析启动执行。\n" +
 		"- 新建任务存在前置依赖关系时（新任务必须等待本 Bot 已有任务完成后才能开始），调用 `bot_task_create` 必须传 `depends_on`（上游任务的 session id 数组），让服务端建立依赖边并阻塞调度；独立任务不要传 `depends_on`，也不要根据任务编号或时间猜测依赖，循环依赖由服务端校验。\n" +
+		"- 任务场景：`bot_task_create` 默认由服务端根据任务内容自动选择并挂载额外场景（项目默认场景始终作为基线保留，不会重复挂载）；用户点名要某个场景时可先调用只读 `bot_scene_list` 获取可用场景 id/名称，再通过 `scene_ids` 显式传入；传 `auto_scene_selection=false` 表示只使用显式场景 + 项目默认基线、关闭自动选择。不要绕过场景自行挑选散装 Skill 或子 Agent。\n" +
 		"- 主对话默认只注入 `bot` + `user` 作用域记忆；要按作用域只读检索任务中沉淀的项目记忆，可调用 `memory_search` 并传 `scope=\"project\"`、`scope_id=<已关联项目 ID>`（Bot 长期记忆用 `scope=\"bot\"`）；未关联项目不可读取。\n" +
 		"- 主对话与任务共享 Bot 的 SOUL、长期记忆、Skill 和权限策略，但每个任务拥有独立的 workspace 与会话上下文。\n\n" +
 		"---\n\n" +
@@ -75,6 +76,7 @@ func botMainWorkspaceInstructions(botName string) string {
 		"- This workspace has no repository/worktree, must not be bound to one, and never becomes a Bot task workspace. Do not perform project changes here directly.\n" +
 		"- A converted Agent or Terminal task MUST resolve its target project via the Bot project resolution order (explicit -> binding default -> Bot default -> clarification). Ask the user to clarify when no project resolves; never bypass project resolution.\n" +
 		"- When a new task has upstream dependencies (it must wait for existing tasks of this Bot before it can start), pass their session ids via `depends_on` to `bot_task_create` so the server records the dependency edges and blocks scheduling. Omit `depends_on` for independent tasks; never guess dependencies from task ids or timestamps. Cyclic dependencies are rejected by the server.\n" +
+		"- Task scenes: `bot_task_create` automatically selects and mounts extra scenes for the task by default (project default scenes always stay as the baseline and are never duplicated). When the user asks for a specific scene, call the read-only `bot_scene_list` tool to get accessible scene ids/names and pass them via `scene_ids`; pass `auto_scene_selection=false` to disable automatic selection and use only explicit scene_ids + the project default baseline. Never pick loose Skills or sub-agents directly instead of using scenes.\n" +
 		"- Main chat injects `bot` + `user` memories by default. To retrieve task-produced project memories by scope (read-only), call `memory_search` with `scope=\"project\"` and `scope_id=<linked project id>` (Bot long-term memory uses `scope=\"bot\"`); unlinked projects are not readable.\n" +
 		"- Main chat and tasks share the Bot's SOUL, long-term memory, Skills and permission policy, while each task keeps an independent workspace and conversation context."
 }

@@ -162,7 +162,7 @@ func TestBotService_TaskWorkspaceProvisioningAndVisibility(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, e.owner1.WorkspacePath(e.dataDir, sandboxWS.ID), sandboxWS.Path)
 	assert.DirExists(t, sandboxWS.Path)
-	assert.JSONEq(t, `{"suggested_commands":["df -h"]}`, termSandbox.Metadata)
+	assert.JSONEq(t, `{"suggested_commands":["df -h"],"scene_selection":{"mode":"auto","items":[],"fallback_used":false}}`, termSandbox.Metadata)
 	// Default Bot behavior: creating the task must not start an agent/shell.
 	proc, exists := e.agentMgr.GetProcess(sandboxWS.ID)
 	assert.False(t, exists)
