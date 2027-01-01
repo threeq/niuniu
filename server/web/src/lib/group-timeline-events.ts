@@ -280,3 +280,13 @@ export function isCollapsibleUserMessage(text: string): boolean {
   if (TASK_RESULT_PREFIX.test(trimmed)) return true;
   return trimmed.length > USER_MESSAGE_COLLAPSE_CHARS;
 }
+
+const SYSTEM_MESSAGE_COLLAPSE_CHARS = 200;
+
+/** Long system context updates collapse to 3 lines by default; short notices stay inline. */
+export function isCollapsibleSystemMessage(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (trimmed.split(/\r?\n/).length > 3) return true;
+  return trimmed.length > SYSTEM_MESSAGE_COLLAPSE_CHARS;
+}

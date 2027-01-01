@@ -497,4 +497,26 @@ describe('long user message and task-result collapse', () => {
     expect(text).toHaveAttribute('data-collapsed', 'false');
     expect(text.className).not.toMatch(/line-clamp-3/);
   });
+
+  it('collapses long system context updates independently per block', () => {
+    const longContext = 'niuniu:bot-context-update\n' + '上下文更新'.repeat(100);
+    const systemA = ev({ type: 'text', role: 'system', content: longContext });
+    const systemB = ev({ type: 'text', role: 'system', content: longContext });
+    const shortSystem = ev({ type: 'text', role: 'system', content: '短系统消息' });
+    renderTimeline([systemA, systemB, shortSystem]);
+
+    const texts = screen.getAllByTestId('chat-system-text');
+    expect(texts).toHaveLength(3);
+    expect(texts[0]).toHaveAttribute('data-collapsed', 'true');
+    expect(texts[1]).toHaveAttribute('data-collapsed', 'true');
+    expect(texts[2]).toHaveAttribute('data-collapsed', 'false');
+
+    const toggles = screen.getAllByTestId('chat-system-toggle');
+    expect(toggles).toHaveLength(2);
+    fireEvent.click(toggles[0]);
+    expect(texts[0]).toHaveAttribute('data-collapsed', 'false');
+    expect(texts[1]).toHaveAttribute('data-collapsed', 'true');
+    expect(toggles[0]).toHaveAttribute('aria-expanded', 'true');
+    expect(toggles[1]).toHaveAttribute('aria-expanded', 'false');
+  });
 });
