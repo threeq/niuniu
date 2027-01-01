@@ -1051,7 +1051,13 @@ export async function setSessionGoalCondition(
 export async function suggestSessionGoalCondition(
   sessionId: string | number,
 ): Promise<{ suggestion: string }> {
-  return api.post<{ suggestion: string }>(`/sessions/${sessionId}/suggest-goal-condition`, {});
+  // The goal panel shows its own localized, sanitized error toast; suppress the
+  // global raw API-error toast so backend/CLI details never reach the user.
+  return apiFetch<{ suggestion: string }>(`/sessions/${sessionId}/suggest-goal-condition`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+    suppressError: true,
+  });
 }
 
 export async function getProjectSessions(

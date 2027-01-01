@@ -175,61 +175,20 @@ func (s *WorkspaceSession) getOrStartNiuniuAgentBackend(ctx context.Context, wor
 // ACP process and appends the workspace user's git credentials last, so
 // in-agent git operations authenticate without host-global git config.
 func (s *WorkspaceSession) buildNiuniuAgentEnv(ctx context.Context) []string {
-	var envSlice []string
-	var model string
-	var openaiEndpoint bool
 	envVars, envErr := sceneenv.Resolve(ctx, s.q, s.workspaceID)
 	if envErr != nil {
 		slog.Warn("niuniu-agent: resolve workspace env failed", "workspaceID", s.workspaceID, "err", envErr)
 	}
+	pairs := make([]niuniuAgentEnvPair, 0, len(envVars))
 	for _, e := range envVars {
-		if strings.HasPrefix(e.Key, "NIUNIU_") {
-			if e.Key == "NIUNIU_MODEL" && e.Value != "" {
-				model = e.Value
-			}
-			// Agent capability control keys are the exception to the strip
-			// rule: they tune the agent's reasoning/search surface, so a
-			// workspace-level binding must reach the agent process.
-			switch e.Key {
-			case "NIUNIU_AGENT_THINKING", "NIUNIU_AGENT_SEARCH",
-				"NIUNIU_AGENT_MODEL_HIGH", "NIUNIU_AGENT_MODEL_FAST":
-				if e.Value != "" {
-					envSlice = append(envSlice, e.Key+"="+e.Value)
-				}
-			}
-			continue
-		}
-		switch e.Key {
-		case "OPENAI_BASE_URL":
-			openaiEndpoint = true
-		case "OPENAI_MODEL":
-			if model == "" {
-				model = e.Value
-			}
-		}
-		envSlice = append(envSlice, e.Key+"="+e.Value)
+		pairs = append(pairs, niuniuAgentEnvPair{Key: e.Key, Value: e.Value})
 	}
-	if openaiEndpoint {
-		envSlice = append(envSlice, "NIUNIU_AGENT_PROVIDER=openai")
-	}
+	envSlice := niuniuAgentProviderEnv(pairs)
 	// Local single-user host: default the agent's ACP approval flow to bypass
 	// (same contract as claude's bypassPermissions) so tool calls do not park
 	// on an approval card the desktop UI may not render. Workspace env can
 	// override with NIUNIU_AGENT_PERMISSION_MODE=normal.
 	envSlice = append(envSlice, "NIUNIU_AGENT_PERMISSION_MODE=bypass")
-	if model != "" {
-		// niuniu's workspace-level model selection lands on whichever protocol
-		// family the endpoint speaks; decorated "[...]" context-tier suffixes
-		// are an upstream harness convention the API rejects, so strip them.
-		if i := strings.IndexByte(model, '['); i > 0 {
-			model = model[:i]
-		}
-		if openaiEndpoint {
-			envSlice = append(envSlice, "OPENAI_MODEL="+model)
-		} else {
-			envSlice = append(envSlice, "ANTHROPIC_MODEL="+model)
-		}
-	}
 	return s.appendGitRemoteEnv(ctx, envSlice)
 }
 

@@ -1307,6 +1307,8 @@
     "saveFailed": "Save failed: {{message}}",
     "suggest": "Suggest",
     "suggestFailed": "Suggestion failed: {{message}}",
+    "suggestNotConfigured": "No model provider is configured. Configure and bind a model provider in Settings → Subscription Platform, then try again.",
+    "suggestFailedGeneric": "AI suggestion failed. Check the session's model provider configuration and try again.",
     "details": "Session details",
     "kind": "Kind",
     "status": "Status",

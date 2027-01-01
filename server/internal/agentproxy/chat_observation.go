@@ -113,7 +113,13 @@ func runGenericOneShot(parentCtx context.Context, t adapter.Type, req OneShotReq
 	cmd := exec.CommandContext(ctx, command, args...)
 	cmd.Dir = os.TempDir() // neutral cwd: no project .mcp.json / AGENTS.md bleed
 	cmd.Stdin = strings.NewReader(req.Prompt)
-	cmd.Env = oneShotEnv(ctx, t, req.ConfigDir, req.Env)
+	env := oneShotEnv(ctx, t, req.ConfigDir, req.Env)
+	if t == adapter.TypeNiuniuAgent {
+		if err := validateNiuniuAgentOneShotConfig(env); err != nil {
+			return nil, err
+		}
+	}
+	cmd.Env = env
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -221,9 +227,16 @@ func oneShotEnv(ctx context.Context, t adapter.Type, configDir string, extra []s
 	// The globally-marked one-shot preset stays as the BASE so an install that
 	// configured only that (and no per-project provider) keeps working unchanged.
 	if OneShotProviderEnvFunc != nil {
-		env = append(env, OneShotProviderEnvFunc(ctx)...)
+		preset := OneShotProviderEnvFunc(ctx)
+		if t == adapter.TypeNiuniuAgent {
+			preset = niuniuAgentProviderEnvFromEntries(preset)
+		}
+		env = append(env, preset...)
 	}
 	// The caller's per-workspace/project provider env wins over the global one.
+	if t == adapter.TypeNiuniuAgent {
+		extra = niuniuAgentProviderEnvFromEntries(extra)
+	}
 	env = append(env, extra...)
 	if configDir != "" {
 		switch t {

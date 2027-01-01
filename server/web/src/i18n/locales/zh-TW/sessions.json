@@ -1307,6 +1307,8 @@
     "saveFailed": "儲存失敗：{{message}}",
     "suggest": "AI 建議",
     "suggestFailed": "生成建議失敗：{{message}}",
+    "suggestNotConfigured": "未設定可用的模型服務商。請先在「設定 → 訂閱平臺」設定並繫結模型服務商後重試。",
+    "suggestFailedGeneric": "AI 建議生成失敗，請檢查會話的模型服務商設定後重試。",
     "details": "會話詳情",
     "kind": "型別",
     "status": "狀態",
