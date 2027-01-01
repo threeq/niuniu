@@ -29,9 +29,28 @@ const LEGEND_ITEMS: { key: string; dot: string }[] = [
 ];
 
 const NODE_WIDTH = 208;
-// Cards without dependency chips fit three rows; the dependency row adds height.
-const NODE_BASE_HEIGHT = 78;
-const NODE_DEPS_HEIGHT = 98;
+// Node cards render fixed-height rows (title, meta, info, optional deps). Keep
+// these heights in sync with the row classes in DagCanvas so the computed card
+// and level heights always fit the full content without vertical clipping.
+const NODE_CARD_PADDING_Y = 8; // py-2
+const NODE_CARD_ROW_GAP = 4; // gap-1
+const NODE_TITLE_ROW_HEIGHT = 20; // h-5
+const NODE_META_ROW_HEIGHT = 24; // h-6 (badges add vertical padding)
+const NODE_INFO_ROW_HEIGHT = 20; // h-5
+const NODE_DEPS_ROW_HEIGHT = 24; // h-6 (chips add vertical padding)
+
+function nodeCardHeight(hasDependencies: boolean): number {
+  const rows = hasDependencies
+    ? [NODE_TITLE_ROW_HEIGHT, NODE_META_ROW_HEIGHT, NODE_INFO_ROW_HEIGHT, NODE_DEPS_ROW_HEIGHT]
+    : [NODE_TITLE_ROW_HEIGHT, NODE_META_ROW_HEIGHT, NODE_INFO_ROW_HEIGHT];
+  return (
+    NODE_CARD_PADDING_Y * 2 +
+    rows.reduce((sum, height) => sum + height, 0) +
+    (rows.length - 1) * NODE_CARD_ROW_GAP
+  );
+}
+
+const NODE_BASE_HEIGHT = nodeCardHeight(false);
 const H_GAP = 24;
 const V_GAP = 44;
 const PADDING = 16;
@@ -182,9 +201,7 @@ function buildLayout(tasks: SessionPlanNode[], edges: DagEdge[]): DagLayout {
     const group = groups[level];
     const rowHeight = Math.max(
       ...group.map((node) =>
-        visibleDependencyIds(node, edges, nodeById).length > 0
-          ? NODE_DEPS_HEIGHT
-          : NODE_BASE_HEIGHT,
+        nodeCardHeight(visibleDependencyIds(node, edges, nodeById).length > 0),
       ),
     );
     levelTops.push(cursorY);
@@ -491,13 +508,13 @@ function DagCanvas({ layout, hoveredId, onHover, onOpen }: DagCanvasProps) {
                   onBlur={() => onHover(null)}
                   style={{ left: x, top: 0, width, height }}
                   className={cn(
-                    'absolute flex flex-col items-stretch justify-start gap-1 overflow-hidden whitespace-normal rounded-md border px-2.5 py-2 text-left font-normal transition-colors focus-visible:ring-2 focus-visible:ring-brand',
+                    'absolute flex flex-col items-stretch justify-start gap-1 whitespace-normal rounded-md border px-2.5 py-2 text-left font-normal transition-colors focus-visible:ring-2 focus-visible:ring-brand',
                     nodeStateClass(node, blocked),
                     dimmed && 'opacity-40',
                     inChain && 'ring-2 ring-brand',
                   )}
                 >
-                  <span className="flex items-center gap-1.5">
+                  <span className="flex h-5 items-center gap-1.5">
                     <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
                       #{node.session_id}
                     </span>
@@ -505,7 +522,7 @@ function DagCanvas({ layout, hoveredId, onHover, onOpen }: DagCanvasProps) {
                       {node.title}
                     </span>
                   </span>
-                  <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <span className="flex h-6 items-center gap-1.5 text-[11px] text-muted-foreground">
                     <BotTaskTypeBadge type={node.task_type} />
                     <BotTaskStatusBadge status={node.status} />
                     <span
@@ -518,7 +535,7 @@ function DagCanvas({ layout, hoveredId, onHover, onOpen }: DagCanvasProps) {
                     </span>
                   </span>
                   {blocked ? (
-                    <span className="flex items-center gap-1 text-[11px] text-warning">
+                    <span className="flex h-5 items-center gap-1 text-[11px] text-warning">
                       <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
                       <span className="min-w-0 flex-1 truncate">
                         {t(`dag.blockedReason.${blockedReasonKey}`, {
@@ -535,19 +552,19 @@ function DagCanvas({ layout, hoveredId, onHover, onOpen }: DagCanvasProps) {
                     </span>
                   ) : progressText ? (
                     <span
-                      className="truncate text-[11px] text-muted-foreground"
+                      className="block h-5 truncate text-[11px] leading-5 text-muted-foreground"
                       data-testid={`dag-node-progress-${node.session_id}`}
                       title={progressText}
                     >
                       {t('dagView.progressLabel')}: {progressText}
                     </span>
                   ) : (
-                    <span className="truncate text-[11px] text-muted-foreground">
+                    <span className="block h-5 truncate text-[11px] leading-5 text-muted-foreground">
                       {statusHint}
                     </span>
                   )}
                   {depIds.length > 0 && (
-                    <span className="flex flex-nowrap items-center gap-1 overflow-hidden text-[11px] text-muted-foreground">
+                    <span className="flex h-6 flex-nowrap items-center gap-1 overflow-hidden text-[11px] text-muted-foreground">
                       <span className="shrink-0">{t('taskPanel.dependsOn')}</span>
                       {visibleDepIds.map((depId) => (
                         <span
