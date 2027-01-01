@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import {
@@ -71,13 +71,26 @@ import {
   type BotTaskStatusFilter,
   type BotTaskTypeFilter,
 } from '@/lib/bot-utils';
+import { NodeTag } from '@/components/nodes/node-tag';
+import { useNodes } from '@/lib/hooks/use-nodes';
+import {
+  buildNodesById,
+  ensureLocalNode,
+  extractBotNode,
+  extractSessionNode,
+  isNodeRemoved,
+  nodeRefFromNodeInfo,
+  sortNodes,
+  type NodeInfo,
+  type NodeRef,
+} from '@/types/node';
 import { BotAvatar } from './bot-badge';
 import { BotFormDialog } from './bot-form-dialog';
 import { BotGroupDialog } from './bot-group-dialog';
 import { BotGroupsDialog } from './bot-groups-dialog';
 import { CreateBotTaskDialog } from './create-bot-task-dialog';
 import type { Bot, BotGroup } from '@/types/bot';
-import type { SessionKind } from '@/types/api';
+import type { Session, SessionKind } from '@/types/api';
 
 function errorText(err: unknown): string {
   if (err instanceof Error && err.message) return err.message;
@@ -146,15 +159,28 @@ function saveBotTaskFilters(botId: number, state: BotTaskFilterState): void {
   }
 }
 
+
+function resolveTaskNodeId(
+  task: Session,
+  nodesById: Map<string, NodeInfo>,
+  localNodeId: string,
+): string {
+  const ref = extractSessionNode(task, nodesById);
+  if (!ref || ref.local || ref.id === 'local') return localNodeId;
+  return ref.id;
+}
+
 interface BotSidebarSectionProps {
   search?: string;
 }
 
 export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
   const { t } = useTranslation('bots');
+  const { t: tNodes } = useTranslation('nodes');
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { data: bots, isLoading } = useBots();
+  const { data: nodesData } = useNodes();
   const groupsQuery = useBotGroups();
   const allGroupsData = groupsQuery.data;
   const allGroups = useMemo(() => allGroupsData ?? [], [allGroupsData]);
@@ -171,6 +197,11 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
   const [deleteGroupTarget, setDeleteGroupTarget] = useState<BotGroup | null>(null);
   const [selectedGroupIds, setSelectedGroupIds] = useState<number[]>([]);
   const [createTaskState, setCreateTaskState] = useState<{ bot: Bot; type: SessionKind } | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string>('all');
+  const [reportedVisibleState, setReportedVisibleState] = useState<{
+    key: string;
+    map: Record<number, boolean>;
+  }>({ key: '', map: {} });
 
   const activeBotId = useMemo(() => {
     const m = pathname.match(/^\/bots\/(\d+)/);
@@ -222,8 +253,57 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
     });
   };
 
-  const list = bots ?? [];
+  const list = useMemo(() => bots ?? [], [bots]);
   const query = search.trim().toLowerCase();
+  const localNodeName = tNodes('card.local');
+  const nodesWithLocal = useMemo(
+    () => sortNodes(ensureLocalNode(nodesData ?? [], localNodeName)),
+    [nodesData, localNodeName],
+  );
+  const nodesById = useMemo(() => buildNodesById(nodesWithLocal), [nodesWithLocal]);
+  const localNode = useMemo(
+    () => nodesWithLocal.find((node) => node.local || node.isDefault) ?? null,
+    [nodesWithLocal],
+  );
+  const activeNodes = useMemo(
+    () => nodesWithLocal.filter((node) => !isNodeRemoved(node)),
+    [nodesWithLocal],
+  );
+  const filterNodeOptions = useMemo(() => {
+    const map = new Map<string, NodeRef>();
+    for (const node of nodesWithLocal) {
+      map.set(node.id, nodeRefFromNodeInfo(node));
+    }
+    for (const bot of list) {
+      const ref = extractBotNode(bot, nodesById);
+      if (ref && !map.has(ref.id)) map.set(ref.id, ref);
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.local !== b.local) return a.local ? -1 : 1;
+      if (a.online !== b.online) return a.online ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+  }, [nodesWithLocal, list, nodesById]);
+  const activeNodeFilter = filterNodeOptions.some((node) => node.id === selectedNodeId)
+    ? selectedNodeId
+    : 'all';
+  const localNodeId = localNode?.id ?? 'local';
+  const hasRemoteNode =
+    activeNodes.some((node) => !node.local) ||
+    list.some((bot) => {
+      const ref = extractBotNode(bot, nodesById);
+      return !!ref && !ref.local;
+    });
+  const showNodeFilter = filterNodeOptions.length > 1 || hasRemoteNode;
+  const showLocalNodeTags = activeNodes.length > 1 || activeNodes.some((node) => !node.local);
+  const handleOpenNode = (nodeId: string) => {
+    void navigate({ to: '/nodes', search: { node: nodeId } });
+  };
+
+  const visibilityKey = `${query}|${activeNodeFilter}`;
+  const reportedVisible =
+    reportedVisibleState.key === visibilityKey ? reportedVisibleState.map : {};
+
   const groupFilteredList =
     activeGroupIds.length === 0
       ? list
@@ -232,13 +312,34 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
             activeGroupIds.includes(id),
           ),
         );
-  const visibleBots = query
+  const flatFilterMode = query.length > 0 || activeNodeFilter !== 'all';
+  const nameMatchesQuery = (bot: Bot) =>
+    !query ||
+    bot.name.toLowerCase().includes(query) ||
+    (bot.description ?? '').toLowerCase().includes(query);
+  const homeMatchesNode = (bot: Bot, filterId: string) => {
+    if (filterId === 'all') return true;
+    const ref = extractBotNode(bot, nodesById);
+    if (!ref || ref.local || ref.id === 'local') return filterId === localNodeId;
+    return ref.id === filterId;
+  };
+  const visibleBots = flatFilterMode
     ? groupFilteredList.filter(
         (bot) =>
-          bot.name.toLowerCase().includes(query) ||
-          (bot.description ?? '').toLowerCase().includes(query),
+          (nameMatchesQuery(bot) && homeMatchesNode(bot, activeNodeFilter)) ||
+          reportedVisible[bot.id] === true,
       )
     : groupFilteredList;
+  const reportBotVisibility = useCallback(
+    (botId: number, visible: boolean) => {
+      setReportedVisibleState((prev) => {
+        const base = prev.key === visibilityKey ? prev.map : {};
+        if (prev.key === visibilityKey && base[botId] === visible) return prev;
+        return { key: visibilityKey, map: { ...base, [botId]: visible } };
+      });
+    },
+    [visibilityKey],
+  );
 
   // Discussion groups render as sibling conversation rows. Search filters them
   // by name/description; the bot group filter only narrows the Bot list so the
@@ -266,6 +367,26 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
     const m = pathname.match(/^\/sessions\/(\d+)/);
     return m ? m[1] : null;
   }, [pathname]);
+
+  const renderBotItem = (bot: Bot) => (
+    <BotSidebarItem
+      key={bot.id}
+      bot={bot}
+      activeBotId={activeBotId}
+      activeSessionId={activeSessionId}
+      currentPathname={pathname}
+      search={search}
+      nodeFilter={activeNodeFilter}
+      nodesById={nodesById}
+      localNode={localNode}
+      showLocalNodeTags={showLocalNodeTags}
+      onNodeTagClick={handleOpenNode}
+      onVisibilityChange={reportBotVisibility}
+      onEdit={() => setEditBot(bot)}
+      onNewTask={(type) => setCreateTaskState({ bot, type })}
+      onManageGroups={() => setGroupsBot(bot)}
+    />
+  );
 
   return (
     <section
@@ -412,6 +533,36 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
         </div>
       )}
 
+      {showNodeFilter && (
+        <div className="mb-1 flex items-center gap-1.5 px-1">
+          <label htmlFor="bot-sidebar-node-filter" className="sr-only">
+            {tNodes('sidebar.filterLabel')}
+          </label>
+          <select
+            id="bot-sidebar-node-filter"
+            data-testid="bot-node-filter"
+            aria-label={tNodes('sidebar.filterLabel')}
+            value={activeNodeFilter}
+            onChange={(e) => setSelectedNodeId(e.target.value)}
+            className="h-6 w-full rounded-md border border-warm-border bg-background px-1.5 text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="all">
+              {tNodes('sidebar.filterAll', { count: filterNodeOptions.length })}
+            </option>
+            {filterNodeOptions.map((node) => (
+              <option key={node.id} value={node.id}>
+                {node.name}
+                {node.removed
+                  ? ` · ${tNodes('sidebar.nodeRemoved')}`
+                  : !node.online
+                    ? ` · ${tNodes('sidebar.nodeOffline')}`
+                    : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {!sectionCollapsed && (
         <div className="mt-1 flex flex-col gap-0.5">
           {isLoading ? (
@@ -433,6 +584,15 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
                 {t('sidebar.createFirst')}
               </Button>
             </div>
+          ) : flatFilterMode ? (
+            <div className="flex flex-col gap-0.5">
+              {visibleBots.length === 0 && (
+                <p className="px-1 py-2 text-xs text-muted-foreground">
+                  {t('sidebar.noMatch')}
+                </p>
+              )}
+              {groupFilteredList.map((bot) => renderBotItem(bot))}
+            </div>
           ) : visibleBots.length === 0 ? (
             <p className="px-1 py-2 text-xs text-muted-foreground">{t('sidebar.noMatch')}</p>
           ) : ownerGroups ? (
@@ -446,36 +606,12 @@ export function BotSidebarSection({ search = '' }: BotSidebarSectionProps) {
                   count={group.items.length}
                   storageKey={`bots:${group.key}`}
                 >
-                  {group.items.map(({ bot }) => (
-                    <BotSidebarItem
-                      key={bot.id}
-                      bot={bot}
-                      activeBotId={activeBotId}
-                      activeSessionId={activeSessionId}
-                      currentPathname={pathname}
-                      search={search}
-                      onEdit={() => setEditBot(bot)}
-                      onNewTask={(type) => setCreateTaskState({ bot, type })}
-                      onManageGroups={() => setGroupsBot(bot)}
-                    />
-                  ))}
+                  {group.items.map(({ bot }) => renderBotItem(bot))}
                 </OwnerGroupSection>
               ))}
             </div>
           ) : (
-            visibleBots.map((bot) => (
-              <BotSidebarItem
-                key={bot.id}
-                bot={bot}
-                activeBotId={activeBotId}
-                activeSessionId={activeSessionId}
-                currentPathname={pathname}
-                search={search}
-                onEdit={() => setEditBot(bot)}
-                onNewTask={(type) => setCreateTaskState({ bot, type })}
-                onManageGroups={() => setGroupsBot(bot)}
-              />
-            ))
+            visibleBots.map((bot) => renderBotItem(bot))
           )}
           {groupsQuery.isError && (
             <div
@@ -885,6 +1021,12 @@ interface BotSidebarItemProps {
   activeSessionId: string | null;
   currentPathname: string;
   search: string;
+  nodeFilter: string;
+  nodesById: Map<string, NodeInfo>;
+  localNode: NodeInfo | null;
+  showLocalNodeTags: boolean;
+  onNodeTagClick: (nodeId: string) => void;
+  onVisibilityChange?: (botId: number, visible: boolean) => void;
   onEdit: () => void;
   onManageGroups: () => void;
   onNewTask: (type: SessionKind) => void;
@@ -896,11 +1038,18 @@ function BotSidebarItem({
   activeSessionId,
   currentPathname,
   search,
+  nodeFilter,
+  nodesById,
+  localNode,
+  showLocalNodeTags,
+  onNodeTagClick,
+  onVisibilityChange,
   onEdit,
   onManageGroups,
   onNewTask,
 }: BotSidebarItemProps) {
   const { t } = useTranslation('bots');
+  const { t: tNodes } = useTranslation('nodes');
   const initialFilters = useMemo(() => loadBotTaskFilters(bot.id), [bot.id]);
   const [typeFilter, setTypeFilter] = useState<BotTaskTypeFilter>(initialFilters.typeFilter);
   const [statusFilters, setStatusFilters] = useState<BotTaskStatusFilter[]>(
@@ -933,15 +1082,69 @@ function BotSidebarItem({
   const expanded = expandedOverride ?? autoExpanded;
   const onToggle = () => setExpandedOverride(!expanded);
 
+  const localNodeId = localNode?.id ?? 'local';
+  const localNodeRef = useMemo(
+    () => (localNode ? nodeRefFromNodeInfo(localNode) : null),
+    [localNode],
+  );
+  const botNodeRef = useMemo(() => {
+    const ref = extractBotNode(bot, nodesById);
+    if (ref) {
+      if (localNode && (ref.local || ref.id === 'local')) {
+        return { ...ref, id: localNode.id, name: localNode.name };
+      }
+      return ref;
+    }
+    return localNodeRef;
+  }, [bot, nodesById, localNode, localNodeRef]);
+  const homeNodeId = botNodeRef
+    ? botNodeRef.local || botNodeRef.id === 'local'
+      ? localNodeId
+      : botNodeRef.id
+    : localNodeId;
+  const homeMatchesNodeFilter = nodeFilter === 'all' || homeNodeId === nodeFilter;
+
   const filteredTasks = useMemo(() => {
     const list = filterBotTasks(tasks ?? [], typeFilter, statusFilters);
     return list.filter((task) => {
       const title = task.title.toLowerCase();
       if (localQuery && !title.includes(localQuery)) return false;
       if (query && !title.includes(query)) return false;
+      if (
+        nodeFilter !== 'all' &&
+        resolveTaskNodeId(task, nodesById, localNodeId) !== nodeFilter
+      ) {
+        return false;
+      }
       return true;
     });
-  }, [tasks, typeFilter, statusFilters, localQuery, query]);
+  }, [tasks, typeFilter, statusFilters, localQuery, query, nodeFilter, nodesById, localNodeId]);
+
+  const nodeIdsForBot = useMemo(() => {
+    const ids = new Set<string>();
+    for (const task of tasks ?? []) {
+      if (task.kind === 'main') continue;
+      ids.add(resolveTaskNodeId(task, nodesById, localNodeId));
+    }
+    return ids;
+  }, [tasks, nodesById, localNodeId]);
+  const crossNode = nodeIdsForBot.size > 1;
+  const hasTasksOnNode =
+    nodeFilter === 'all' ||
+    (tasks ?? []).some(
+      (task) => task.kind !== 'main' && resolveTaskNodeId(task, nodesById, localNodeId) === nodeFilter,
+    );
+  const nameMatchesQuery =
+    !query ||
+    bot.name.toLowerCase().includes(query) ||
+    (bot.description ?? '').toLowerCase().includes(query);
+  const searchMatches = !query || nameMatchesQuery || filteredTasks.length > 0;
+  const nodeMatches = homeMatchesNodeFilter || hasTasksOnNode;
+  const itemVisible = searchMatches && nodeMatches;
+
+  useEffect(() => {
+    onVisibilityChange?.(bot.id, itemVisible);
+  }, [bot.id, itemVisible, onVisibilityChange]);
 
   const isBotActive =
     activeBotId === String(bot.id) || (!!activeSessionId && activeTaskId === activeSessionId);
@@ -959,6 +1162,7 @@ function BotSidebarItem({
   }, [filteredTasks, limitTasks, activeTaskId]);
   const hiddenTaskCount = filteredTasks.length - visibleTasks.length;
   const canCollapseTasks = !query && !localQuery && filteredTasks.length > BOT_SIDEBAR_TASK_LIMIT;
+  if (!itemVisible) return null;
   const activeTaskCount = (tasks ?? []).filter(
     (task) =>
       task.status === 'queued' ||
@@ -1056,6 +1260,13 @@ function BotSidebarItem({
             <span className="block truncate text-[11px] text-muted-foreground">{subtitle}</span>
           )}
         </Link>
+        <NodeTag
+          node={botNodeRef}
+          variant="bot"
+          showLocal={showLocalNodeTags}
+          onClick={onNodeTagClick}
+          testId={`bot-node-tag-${bot.id}`}
+        />
         <div
           className={cn(
             'flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/botrow:opacity-100 group-focus-within/botrow:opacity-100',
@@ -1128,6 +1339,14 @@ function BotSidebarItem({
 
       {expanded && (
         <div className="ml-3 mt-0.5 flex flex-col gap-0.5 border-l border-warm-border pl-2">
+          {crossNode && (
+            <div
+              className="px-1.5 py-0.5 text-[10px] text-info"
+              data-testid={`bot-cross-node-hint-${bot.id}`}
+            >
+              {tNodes('sidebar.crossNodeHint', { count: nodeIdsForBot.size })}
+            </div>
+          )}
           <div
             className="flex flex-col gap-1 px-0.5 py-0.5"
             data-testid={`bot-task-filters-${bot.id}`}
@@ -1315,6 +1534,22 @@ function BotSidebarItem({
                   >
                     {task.title}
                   </span>
+                  <NodeTag
+                    node={
+                      (() => {
+                        const ref = extractSessionNode(task, nodesById);
+                        if (!ref) return localNodeRef;
+                        if (localNode && (ref.local || ref.id === 'local')) {
+                          return { ...ref, id: localNode.id, name: localNode.name };
+                        }
+                        return ref;
+                      })()
+                    }
+                    variant="task"
+                    showLocal={showLocalNodeTags}
+                    onClick={onNodeTagClick}
+                    testId={`bot-task-node-${task.id}`}
+                  />
                   <BotTaskChangesIndicator count={task.changes_count} />
                   <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
                     {formatBotTaskTimeAgo(task.last_activity_at, t)}

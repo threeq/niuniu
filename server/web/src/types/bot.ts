@@ -30,6 +30,20 @@ export interface Bot {
   agent_status?: string | null;
   status: BotStatus;
   settings: BotSettings;
+  /** Execution node for the Bot main conversation and default tasks. Empty / 'local' = local. */
+  node_id?: string | number | null;
+  node_name?: string | null;
+  node_status?: string | null;
+  node_removed?: boolean;
+  node_kind?: string | null;
+  node?: {
+    id?: number | string;
+    name?: string;
+    status?: string;
+    online?: boolean;
+    removed?: boolean;
+    last_seen?: string;
+  } | null;
   created_at: string;
   updated_at: string;
 }
@@ -299,6 +313,7 @@ export interface CreateBotInput {
   settings?: BotSettings;
   project_ids?: number[];
   owner?: { type: 'user' | 'org'; id: number };
+  node_id?: string | number | null;
 }
 
 export interface UpdateBotInput {
@@ -308,6 +323,7 @@ export interface UpdateBotInput {
   status?: BotStatus;
   settings?: BotSettings;
   default_project_id?: number | null;
+  node_id?: string | number | null;
 }
 
 export interface CreateBotTaskInput {

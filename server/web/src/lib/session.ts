@@ -71,6 +71,49 @@ export function normalizeSession(input: unknown): Session {
   const metadata = asRecord(raw.metadata)
   const contract = raw.contract ?? metadata?.task_contract
   const result = asRecord(raw.result) ?? asRecord(metadata?.task_result)
+  const nodeRaw =
+    asRecord(raw.node) ?? asRecord(raw.execution_node) ?? asRecord(raw.runtime_node)
+  const metaNode =
+    asRecord(metadata?.execution_node) ?? asRecord(metadata?.node) ?? asRecord(metadata?.runtime_node)
+  const nodeIdValue =
+    raw.node_id ??
+    raw.execution_node_id ??
+    nodeRaw?.node_id ??
+    nodeRaw?.id ??
+    metaNode?.node_id ??
+    metaNode?.id ??
+    metadata?.node_id
+  const nodeId = nodeIdValue === null || nodeIdValue === undefined ? null : String(nodeIdValue)
+  const nodeName =
+    str(raw.node_name) ||
+    str(nodeRaw?.node_name) ||
+    str(nodeRaw?.name) ||
+    str(metaNode?.node_name) ||
+    str(metaNode?.name) ||
+    str(metadata?.node_name)
+  const nodeState = str(nodeRaw?.state) || str(metaNode?.state) || str(metadata?.execution_state)
+  const nodeWaitReason =
+    str(nodeRaw?.wait_reason) || str(metaNode?.wait_reason) || str(metadata?.wait_reason)
+  const nodeStatusRaw =
+    str(raw.node_status) ||
+    str(nodeRaw?.status) ||
+    str(metaNode?.status) ||
+    str(metadata?.node_status)
+  const nodeRemoved =
+    raw.node_removed === true ||
+    nodeRaw?.removed === true ||
+    metaNode?.removed === true ||
+    metadata?.node_removed === true ||
+    nodeStatusRaw === 'removed' ||
+    nodeState === 'node_removed' ||
+    nodeWaitReason === 'node_removed'
+  const nodeStatus =
+    nodeStatusRaw ||
+    (nodeRemoved
+      ? 'removed'
+      : nodeState === 'waiting_reconnect' || nodeWaitReason === 'waiting_reconnect'
+        ? 'offline'
+        : '')
   return {
     ...(raw as Partial<Session>),
     id,
@@ -102,6 +145,13 @@ export function normalizeSession(input: unknown): Session {
     changes_count: num(raw.changes_count),
     ahead_count: num(raw.ahead_count),
     result: result ?? null,
+    ...(nodeId ? { node_id: nodeId } : {}),
+    ...(nodeName ? { node_name: nodeName } : {}),
+    ...(nodeStatus ? { node_status: nodeStatus } : {}),
+    ...(nodeRemoved ? { node_removed: true } : {}),
+    ...(str(raw.node_kind) || str(nodeRaw?.kind) || str(metaNode?.kind)
+      ? { node_kind: str(raw.node_kind) || str(nodeRaw?.kind) || str(metaNode?.kind) }
+      : {}),
     created_at: str(raw.created_at),
     updated_at: str(raw.updated_at),
     last_activity_at: raw.last_activity_at ? str(raw.last_activity_at) : undefined,

@@ -7,6 +7,20 @@ import type { Bot } from '@/types/bot';
 import { useAuthStore } from '@/stores/auth-store';
 import { useOrgStore } from '@/stores/org-store';
 
+const nodeMock = vi.hoisted(() => ({
+  nodes: [] as import('@/types/node').NodeInfo[],
+}));
+
+vi.mock('@/lib/hooks/use-nodes', () => ({
+  useNodes: () => ({
+    data: nodeMock.nodes,
+    isLoading: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+}));
+
 const spies = vi.hoisted(() => ({
   createAsync: vi.fn(),
   updateAsync: vi.fn(),
@@ -48,8 +62,18 @@ vi.mock('@/components/ui/select', () => ({
   SelectContent: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
   SelectGroup: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
   SelectLabel: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
-  SelectItem: ({ value, children }: { value: string; children?: React.ReactNode }) => (
-    <option value={value}>{children}</option>
+  SelectItem: ({
+    value,
+    children,
+    disabled,
+  }: {
+    value: string;
+    children?: React.ReactNode;
+    disabled?: boolean;
+  }) => (
+    <option value={value} disabled={disabled}>
+      {children}
+    </option>
   ),
 }));
 
@@ -87,6 +111,7 @@ describe('BotFormDialog', () => {
     vi.clearAllMocks();
     useAuthStore.setState({ user: null });
     useOrgStore.setState({ myOrgs: [] });
+    nodeMock.nodes = [];
     spies.createAsync.mockResolvedValue({
       id: 9,
       owner_type: 'user',
@@ -483,6 +508,304 @@ describe('BotFormDialog', () => {
         env_provider_mode: 'inherit',
         env_provider_id: null,
         env_provider_group: '',
+      }),
+    );
+  });
+});
+
+
+function makeNode(
+  overrides: Partial<import('@/types/node').NodeInfo> &
+    Pick<import('@/types/node').NodeInfo, 'id' | 'name'>,
+): import('@/types/node').NodeInfo {
+  return {
+    kind: 'paired',
+    status: 'online',
+    online: true,
+    local: false,
+    removed: false,
+    isDefault: false,
+    ownerType: 'user',
+    ownerId: 1,
+    orgId: null,
+    orgName: null,
+    orgSlug: null,
+    shared: false,
+    os: 'macOS',
+    arch: 'arm64',
+    version: '',
+    fingerprint: '',
+    capabilities: { clis: ['Claude Code'], tools: [], gpu: false },
+    bots: [],
+    tasks: [],
+    pairedAt: null,
+    lastSeen: null,
+    revokedAt: null,
+    createdAt: null,
+    raw: {},
+    ...overrides,
+  };
+}
+
+function findNodeSelect(): HTMLSelectElement {
+  const el = screen
+    .getAllByRole('combobox')
+    .find((node) => node.querySelector('option[value="local"]'));
+  if (!el) throw new Error('node select not found');
+  return el as HTMLSelectElement;
+}
+
+describe('BotFormDialog runtime node', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useAuthStore.setState({
+      user: { id: 1, username: 'u1', display_name: 'User 1', role: 'member' },
+    });
+    useOrgStore.setState({ myOrgs: [] });
+    nodeMock.nodes = [
+      makeNode({ id: 'local', name: '本机', kind: 'local', local: true, isDefault: true }),
+      makeNode({ id: 'mac-mini', name: 'Mac mini 工作室' }),
+      makeNode({ id: 'linux-gpu', name: 'Linux GPU 服务器', os: 'Linux', arch: 'x86_64' }),
+      makeNode({
+        id: 'win-desktop',
+        name: 'Windows 台式机',
+        status: 'offline',
+        online: false,
+      }),
+    ];
+    spies.createAsync.mockResolvedValue({
+      id: 9,
+      owner_type: 'user',
+      owner_id: 1,
+      name: '运营助手',
+      description: '',
+      avatar: '',
+      default_project_id: null,
+      main_session_id: 99,
+      status: 'active',
+      settings: {},
+      created_at: '',
+      updated_at: '',
+    } satisfies Bot);
+    spies.listEnvProviders.mockResolvedValue([]);
+  });
+
+  it('defaults to local node, lists online nodes, disables offline nodes and sends selected node id', async () => {
+    const BotFormDialog = await importDialog();
+    renderDialog(<BotFormDialog open onOpenChange={vi.fn()} />);
+
+    expect(screen.getByText('运行节点')).toBeInTheDocument();
+    expect(
+      screen.getByText('记忆、SOUL、任务记录由牛牛统一保存；工作区与 Agent 进程运行在所选节点上。'),
+    ).toBeInTheDocument();
+    const nodeSelect = findNodeSelect();
+    expect(nodeSelect).toHaveValue('local');
+    const macOption = nodeSelect.querySelector('option[value="mac-mini"]')!;
+    expect(macOption.textContent).toBe('Mac mini 工作室');
+    const localOption = nodeSelect.querySelector('option[value="local"]')!;
+    expect(localOption.textContent).toBe('本机（本机）');
+    const offlineOption = nodeSelect.querySelector('option[value="win-desktop"]')!;
+    expect(offlineOption.textContent).toBe('Windows 台式机 · 离线');
+    expect(offlineOption).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '远程 Bot' } });
+    fireEvent.change(nodeSelect, { target: { value: 'mac-mini' } });
+    fireEvent.click(screen.getByRole('button', { name: '创建' }));
+
+    await waitFor(() => expect(spies.createAsync).toHaveBeenCalledTimes(1));
+    const payload = spies.createAsync.mock.calls[0][0];
+    expect(payload).toEqual(
+      expect.objectContaining({
+        name: '远程 Bot',
+        node_id: 'mac-mini',
+      }),
+    );
+  });
+
+  it('omits node_id when creating on the default local node', async () => {
+    const BotFormDialog = await importDialog();
+    renderDialog(<BotFormDialog open onOpenChange={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '本地 Bot' } });
+    fireEvent.click(screen.getByRole('button', { name: '创建' }));
+    await waitFor(() => expect(spies.createAsync).toHaveBeenCalledTimes(1));
+    expect(spies.createAsync.mock.calls[0][0]).not.toHaveProperty('node_id');
+  });
+
+  it('prefills and updates a remote runtime node only when changed', async () => {
+    const BotFormDialog = await importDialog();
+    const bot: Bot = {
+      id: 7,
+      owner_type: 'user',
+      owner_id: 1,
+      name: '远程 Bot',
+      description: '',
+      avatar: '',
+      default_project_id: null,
+      main_session_id: 50,
+      status: 'active',
+      settings: {},
+      node_id: 'mac-mini',
+      node_name: 'Mac mini 工作室',
+      node_status: 'online',
+      created_at: '',
+      updated_at: '',
+    };
+    spies.updateAsync.mockResolvedValue(bot);
+    const first = renderDialog(<BotFormDialog open onOpenChange={vi.fn()} bot={bot} />);
+    expect(findNodeSelect()).toHaveValue('mac-mini');
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(spies.updateAsync).toHaveBeenCalledTimes(1));
+    expect(spies.updateAsync.mock.calls[0][0]).not.toHaveProperty('node_id');
+    first.unmount();
+
+    spies.updateAsync.mockClear();
+    renderDialog(<BotFormDialog open onOpenChange={vi.fn()} bot={bot} />);
+    const nodeSelect = findNodeSelect();
+    fireEvent.change(nodeSelect, { target: { value: 'linux-gpu' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(spies.updateAsync).toHaveBeenCalledTimes(1));
+    expect(spies.updateAsync.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ node_id: 'linux-gpu' }),
+    );
+  });
+
+  it('guides reassigning a new node when the bot node was removed', async () => {
+    const BotFormDialog = await importDialog();
+    const bot: Bot = {
+      id: 8,
+      owner_type: 'user',
+      owner_id: 1,
+      name: '失联 Bot',
+      description: '',
+      avatar: '',
+      default_project_id: null,
+      main_session_id: 50,
+      status: 'active',
+      settings: {},
+      node_id: 'gone-node',
+      node_name: '旧节点',
+      node_status: 'removed',
+      node_removed: true,
+      created_at: '',
+      updated_at: '',
+    };
+    spies.updateAsync.mockResolvedValue({ ...bot, node_id: 'mac-mini', node_status: 'online' });
+    renderDialog(<BotFormDialog open onOpenChange={vi.fn()} bot={bot} />);
+
+    expect(screen.getByTestId('bot-node-removed-notice')).toHaveTextContent(
+      '原运行节点已被移除，主对话历史与记忆仍保留。请为该 Bot 重新指定一个在线节点。',
+    );
+    const nodeSelect = findNodeSelect();
+    expect(nodeSelect).toHaveValue('__none__');
+    expect(nodeSelect.querySelector('option[value="gone-node"]')).toBeNull();
+    const saveButton = screen.getByRole('button', { name: '保存' });
+    expect(saveButton).toBeDisabled();
+
+    fireEvent.change(nodeSelect, { target: { value: 'mac-mini' } });
+    expect(saveButton).not.toBeDisabled();
+    fireEvent.click(saveButton);
+    await waitFor(() => expect(spies.updateAsync).toHaveBeenCalledTimes(1));
+    expect(spies.updateAsync.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ node_id: 'mac-mini' }),
+    );
+  });
+
+  it('sends numeric node ids to the backend and clears back to local with 0', async () => {
+    nodeMock.nodes = [
+      makeNode({ id: 'local', name: '本机', kind: 'local', local: true, isDefault: true }),
+      makeNode({ id: '12', name: 'GPU 节点' }),
+    ];
+    const BotFormDialog = await importDialog();
+    const first = renderDialog(<BotFormDialog open onOpenChange={vi.fn()} />);
+    const nodeSelect = findNodeSelect();
+    fireEvent.change(nodeSelect, { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '数字节点 Bot' } });
+    fireEvent.click(screen.getByRole('button', { name: '创建' }));
+    await waitFor(() => expect(spies.createAsync).toHaveBeenCalledTimes(1));
+    expect(spies.createAsync.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ node_id: 12 }),
+    );
+    first.unmount();
+
+    spies.updateAsync.mockClear();
+    const bot: Bot = {
+      id: 15,
+      owner_type: 'user',
+      owner_id: 1,
+      name: '数字节点 Bot',
+      description: '',
+      avatar: '',
+      default_project_id: null,
+      main_session_id: 150,
+      status: 'active',
+      settings: {},
+      node_id: 12,
+      node: { id: 12, name: 'GPU 节点', status: 'online', online: true, removed: false },
+      created_at: '',
+      updated_at: '',
+    };
+    spies.updateAsync.mockResolvedValue({ ...bot, node_id: 0, node: null });
+    renderDialog(<BotFormDialog open onOpenChange={vi.fn()} bot={bot} />);
+    fireEvent.change(findNodeSelect(), { target: { value: 'local' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(spies.updateAsync).toHaveBeenCalledTimes(1));
+    expect(spies.updateAsync.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ node_id: 0 }),
+    );
+  });
+
+  it('filters runtime nodes by owner for team org bots', async () => {
+    useOrgStore.setState({
+      myOrgs: [
+        {
+          id: 10,
+          slug: 'acme',
+          name: 'Acme',
+          description: '',
+          created_at: '',
+          updated_at: '',
+          role: 'owner',
+        },
+      ],
+    });
+    nodeMock.nodes = [
+      makeNode({ id: 'local', name: '本机', kind: 'local', local: true, isDefault: true }),
+      makeNode({ id: 'org-worker-a', name: 'Org Worker A', kind: 'team', ownerType: 'org', ownerId: 10, orgId: 10, orgName: 'Acme', shared: true }),
+      makeNode({
+        id: 'org-worker-b',
+        name: 'Org Worker B',
+        kind: 'team',
+        ownerType: 'org',
+        ownerId: 10,
+        orgId: 10,
+        orgName: 'Acme',
+        shared: true,
+        status: 'offline',
+        online: false,
+      }),
+    ];
+    const BotFormDialog = await importDialog();
+    renderDialog(<BotFormDialog open onOpenChange={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText('所有者'), { target: { value: 'org:10' } });
+    const ownerSelect = screen.getByLabelText('所有者');
+    expect(ownerSelect).toHaveValue('org:10');
+    const orgNodeSelect = screen
+      .getAllByRole('combobox')
+      .find((el) => el.querySelector('option[value="org-worker-a"]'));
+    expect(orgNodeSelect).toBeTruthy();
+    expect(orgNodeSelect!.querySelector('option[value="local"]')).toBeNull();
+    expect(orgNodeSelect!.querySelector('option[value="org-worker-b"]')).toBeDisabled();
+    fireEvent.change(orgNodeSelect!, { target: { value: 'org-worker-a' } });
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '组织远程 Bot' } });
+    fireEvent.click(screen.getByRole('button', { name: '创建' }));
+
+    await waitFor(() => expect(spies.createAsync).toHaveBeenCalledTimes(1));
+    expect(spies.createAsync.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        name: '组织远程 Bot',
+        owner: { type: 'org', id: 10 },
+        node_id: 'org-worker-a',
       }),
     );
   });

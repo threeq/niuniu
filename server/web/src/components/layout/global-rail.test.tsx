@@ -304,7 +304,7 @@ describe('<GlobalRail />', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(true);
   });
 
-  it('places the automation entry last in the primary nav after knowledge bases', async () => {
+  it('places the nodes entry last in the primary nav after automation', async () => {
     renderRail();
     await settleQueries();
 
@@ -312,7 +312,8 @@ describe('<GlobalRail />', () => {
     const labels = within(nav)
       .getAllByRole('link')
       .map((link) => link.getAttribute('aria-label'));
-    expect(labels).toEqual(['会话', '项目', '仓库', '知识库', '自动化']);
+    expect(labels).toEqual(['会话', '项目', '仓库', '知识库', '自动化', '节点']);
+    expect(within(nav).getByRole('link', { name: '节点' })).toHaveAttribute('href', '/nodes');
 
     // The footer holds only utility entries (theme/settings/account).
     const rail = screen.getByTestId('app-rail');

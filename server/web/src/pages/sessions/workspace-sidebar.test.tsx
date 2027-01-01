@@ -89,6 +89,10 @@ const hoisted = vi.hoisted(() => ({
   sessionsMock: null as null | ((opts: unknown) => unknown),
 }));
 
+vi.mock('@/lib/hooks/use-nodes', () => ({
+  useNodes: () => ({ data: [], isLoading: false, isError: false, error: null, refetch: vi.fn() }),
+}));
+
 vi.mock('@/lib/hooks/use-sessions', () => ({
   useSessions: (opts: unknown) =>
     hoisted.sessionsMock

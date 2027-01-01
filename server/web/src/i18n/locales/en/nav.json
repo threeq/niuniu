@@ -8,7 +8,8 @@
     "knowledgeBases": "Knowledge bases",
     "scenes": "Scenes",
     "agents": "Agents",
-    "sessions": "Sessions"
+    "sessions": "Sessions",
+    "nodes": "Nodes"
   },
   "actions": {
     "menu": "Menu",

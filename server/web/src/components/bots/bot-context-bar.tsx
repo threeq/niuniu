@@ -31,6 +31,8 @@ import {
 } from '@/lib/hooks/use-bots';
 import type { Bot } from '@/types/bot';
 import type { Session, SessionStatus } from '@/types/api';
+import { extractBotNode, extractSessionNode } from '@/types/node';
+import { NodeTag } from '@/components/nodes/node-tag';
 import { BOT_TASK_STATUSES, botOwnerRef, projectsForOwner } from '@/lib/bot-utils';
 import {
   BotAvatar,
@@ -127,6 +129,12 @@ export function BotContextBar({ bot, isMain = false, task, inline = false }: Bot
     }
   };
 
+  const botNodeRef = extractBotNode(bot);
+  const taskNodeRef = task ? extractSessionNode(task) : null;
+  const openNode = (nodeId: string) => {
+    void navigate({ to: '/nodes', search: { node: nodeId } });
+  };
+
   const botLink = (
     <Link
       to="/bots/$id"
@@ -143,6 +151,7 @@ export function BotContextBar({ bot, isMain = false, task, inline = false }: Bot
     return (
       <span className="flex min-w-0 items-center gap-1.5" data-testid="bot-context-bar">
         {botLink}
+        <NodeTag node={botNodeRef} variant="bot" onClick={openNode} testId="bot-context-node" />
         <span className="text-muted-foreground/60">·</span>
         {isMain || !task ? (
           <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-foreground">
@@ -153,6 +162,12 @@ export function BotContextBar({ bot, isMain = false, task, inline = false }: Bot
           <span className="flex min-w-0 items-center gap-1.5">
             <BotTaskTypeBadge type={task.kind} />
             <span className="min-w-0 truncate text-xs font-medium text-foreground">{task.title}</span>
+            <NodeTag
+              node={taskNodeRef}
+              variant="task"
+              onClick={openNode}
+              testId="bot-context-task-node"
+            />
           </span>
         )}
       </span>
@@ -166,6 +181,7 @@ export function BotContextBar({ bot, isMain = false, task, inline = false }: Bot
         data-testid="bot-context-bar"
       >
         {botLink}
+        <NodeTag node={botNodeRef} variant="bot" onClick={openNode} testId="bot-context-node" />
         <span className="text-muted-foreground/60">/</span>
 
         {isMain || !task ? (
@@ -183,6 +199,12 @@ export function BotContextBar({ bot, isMain = false, task, inline = false }: Bot
               <span className="min-w-0 truncate text-xs font-medium text-foreground">
                 {task.title}
               </span>
+              <NodeTag
+                node={taskNodeRef}
+                variant="task"
+                onClick={openNode}
+                testId="bot-context-task-node"
+              />
               <BotTaskStatusBadge status={task.status} />
               <BotTaskChangesBadge count={task.changes_count} />
             </span>

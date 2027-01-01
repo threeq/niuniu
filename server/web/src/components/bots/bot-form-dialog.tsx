@@ -65,6 +65,15 @@ import { useAuthStore } from '@/stores/auth-store';
 import { useOrgStore } from '@/stores/org-store';
 import type { OwnerRef } from '@/types/org';
 import { api } from '@/lib/api';
+import { useNodes } from '@/lib/hooks/use-nodes';
+import {
+  buildNodesById,
+  ensureLocalNode,
+  extractBotNode,
+  isNodeRemoved,
+  sameOwner,
+  sortNodes,
+} from '@/types/node';
 import type { EnvProvider } from '@/types/api';
 
 interface BotFormDialogProps {
@@ -73,6 +82,14 @@ interface BotFormDialogProps {
   bot?: Bot | null;
   initialTemplate?: BotTemplateId;
   onSaved?: (bot: Bot) => void;
+}
+
+function nodeIdForApi(nodeId: string | undefined, isLocal: boolean): number | string {
+  if (isLocal) return 0;
+  const trimmed = (nodeId ?? '').trim();
+  if (!trimmed || trimmed === 'local') return 0;
+  const numeric = Number(trimmed);
+  return Number.isFinite(numeric) && numeric > 0 ? Math.trunc(numeric) : trimmed;
 }
 
 const DEFAULT_CLI: CliType = 'claude';
@@ -88,12 +105,14 @@ export function BotFormDialog({
   onSaved,
 }: BotFormDialogProps) {
   const { t } = useTranslation('bots');
+  const { t: tNodes } = useTranslation('nodes');
   const isEdit = !!bot;
   const currentUserId = useAuthStore((s) => s.user?.id ?? 0);
   const myOrgs = useOrgStore((s) => s.myOrgs);
   const [owner, setOwner] = useState<OwnerRef>({ type: 'user', id: currentUserId });
   const { projects } = useProjectsWithStats('active');
   const { data: linkedProjects } = useBotProjects(open && isEdit ? bot.id : undefined);
+  const { data: nodesData, isError: nodesLoadError } = useNodes();
   const createBot = useCreateBot();
   const updateBot = useUpdateBot(bot?.id ?? '');
   const deleteBot = useDeleteBot();
@@ -109,6 +128,7 @@ export function BotFormDialog({
   const [providers, setProviders] = useState<EnvProvider[]>([]);
   const [permissionMode, setPermissionMode] = useState<BotPermissionMode>(DEFAULT_PERMISSION_MODE);
   const [soul, setSoul] = useState('');
+  const [nodeId, setNodeId] = useState('');
   const [status, setStatus] = useState<BotStatus>('active');
   const [selectedProjects, setSelectedProjects] = useState<number[]>([]);
   const [defaultProjectId, setDefaultProjectId] = useState<number | null>(null);
@@ -138,6 +158,9 @@ export function BotFormDialog({
           : DEFAULT_PERMISSION_MODE,
       );
       setSoul(settings.soul ?? '');
+      const rawNodeId = bot.node_id ?? (typeof settings.node_id === 'string' || typeof settings.node_id === 'number' ? settings.node_id : null);
+      const removedNode = bot.node_removed === true || bot.node_status === 'removed';
+      setNodeId(removedNode || rawNodeId === null || rawNodeId === undefined ? '' : String(rawNodeId));
       setStatus(bot.status ?? 'active');
       setDefaultProjectId(bot.default_project_id ?? null);
       setOwner(botOwnerRef(bot));
@@ -151,6 +174,7 @@ export function BotFormDialog({
       setProviderBinding('inherit');
       setPermissionMode(DEFAULT_PERMISSION_MODE);
       setSoul(t(`form.templates.${tpl.id}.soul`));
+      setNodeId('');
       setStatus('active');
       setSelectedProjects([]);
       setDefaultProjectId(null);
@@ -198,6 +222,64 @@ export function BotFormDialog({
     () => projectsForOwner(projects ?? [], owner),
     [projects, owner],
   );
+  const allNodes = useMemo(
+    () => sortNodes(ensureLocalNode(nodesData ?? [], tNodes('card.local'))),
+    [nodesData, tNodes],
+  );
+  const nodesById = useMemo(() => buildNodesById(allNodes), [allNodes]);
+  const localNode = useMemo(
+    () => allNodes.find((node) => node.local || node.isDefault) ?? allNodes[0] ?? null,
+    [allNodes],
+  );
+  const localNodeId = localNode?.id ?? 'local';
+  const eligibleNodes = useMemo(
+    () =>
+      allNodes.filter((node) => {
+        if (isNodeRemoved(node)) return false;
+        return sameOwner(node, owner);
+      }),
+    [allNodes, owner],
+  );
+  const botNodeRef = useMemo(
+    () => (bot ? extractBotNode(bot, nodesById) : null),
+    [bot, nodesById],
+  );
+  const botNodeRemoved =
+    bot?.node_removed === true ||
+    bot?.node_status === 'removed' ||
+    (botNodeRef ? botNodeRef.removed : false);
+  const effectiveNodeId = useMemo(() => {
+    if (nodeId === '' || nodeId === 'local' || nodeId === '0') return localNodeId;
+    return nodeId;
+  }, [nodeId, localNodeId]);
+  const needsNodeReassign = isEdit && botNodeRemoved;
+  const selectedNode =
+    needsNodeReassign && !nodeId
+      ? null
+      : (eligibleNodes.find((node) => node.id === effectiveNodeId) ?? null);
+  const initialEffectiveNodeId = useMemo(() => {
+    if (!bot) return '';
+    const raw = bot.node_id ?? null;
+    const rawStr = raw === null || raw === undefined ? '' : String(raw);
+    if (rawStr === '' || rawStr === 'local' || rawStr === '0') return localNodeId;
+    return rawStr;
+  }, [bot, localNodeId]);
+  const onlineNodes = eligibleNodes.filter((node) => node.online);
+
+  useEffect(() => {
+    if (!open || !needsNodeReassign) return;
+    setNodeId((prev) => {
+      if (!prev) return prev;
+      const selectable = eligibleNodes.some((node) => node.id === prev && node.online);
+      return selectable ? prev : '';
+    });
+  }, [open, needsNodeReassign, eligibleNodes]);
+
+  useEffect(() => {
+    if (!open || isEdit || owner.type !== 'org' || nodeId) return;
+    const firstOnline = eligibleNodes.find((node) => node.online);
+    if (firstOnline) setNodeId(firstOnline.id);
+  }, [open, isEdit, owner.type, nodeId, eligibleNodes]);
   const busy = saving || createBot.isPending || updateBot.isPending || deleteBot.isPending;
   const deleteConfirmMatches =
     !!bot && deleteConfirmName.trim() !== '' && deleteConfirmName.trim() === bot.name.trim();
@@ -212,6 +294,7 @@ export function BotFormDialog({
     if (!bot) {
       setSelectedProjects([]);
       setDefaultProjectId(null);
+      setNodeId('');
     }
   };
 
@@ -247,6 +330,17 @@ export function BotFormDialog({
       permission_mode: permissionMode,
       soul: soul.trim(),
     };
+    const selectedIsLocal =
+      !selectedNode || selectedNode.local || selectedNode.id === 'local' || selectedNode.isDefault;
+    const nodeChangedForEdit =
+      isEdit &&
+      effectiveNodeId !== initialEffectiveNodeId;
+    const shouldSendNode =
+      !isEdit ? !selectedIsLocal : nodeChangedForEdit;
+    const nodeField = shouldSendNode
+      ? { node_id: nodeIdForApi(selectedNode?.id, selectedIsLocal) }
+      : {};
+    if (needsNodeReassign && !selectedNode) return;
     setSaving(true);
     try {
       if (bot) {
@@ -256,6 +350,7 @@ export function BotFormDialog({
           status,
           settings,
           default_project_id: defaultProjectId,
+          ...nodeField,
         });
         const currentIds = new Set((linkedProjects ?? []).map((p) => p.project_id));
         for (const pid of selectedProjects) {
@@ -285,6 +380,7 @@ export function BotFormDialog({
               ? defaultProjectId
               : undefined,
           ...(owner.id > 0 ? { owner: { type: owner.type, id: owner.id } } : {}),
+          ...nodeField,
         });
         toast.success(t('form.createSuccess'));
         onSaved?.(created);
@@ -361,6 +457,53 @@ export function BotFormDialog({
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder={t('form.descriptionPlaceholder')}
               />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="bot-node">{tNodes('form.runNode')}</Label>
+              <Select
+                value={selectedNode ? effectiveNodeId : '__none__'}
+                onValueChange={(v) => {
+                  if (v !== '__none__') setNodeId(v);
+                }}
+              >
+                <SelectTrigger id="bot-node" data-testid="bot-node-select">
+                  <SelectValue placeholder={tNodes('form.selectNodePlaceholder')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {!selectedNode && (
+                    <SelectItem value="__none__" disabled>
+                      {tNodes('form.selectNodePlaceholder')}
+                    </SelectItem>
+                  )}
+                  {eligibleNodes.map((node) => {
+                    const offline = !node.online;
+                    return (
+                      <SelectItem key={node.id} value={node.id} disabled={offline}>
+                        {node.name}
+                        {node.local ? tNodes('form.runNodeLocalSuffix') : ''}
+                        {offline ? tNodes('form.runNodeOfflineSuffix') : ''}
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">{tNodes('form.runNodeHint')}</p>
+              {nodesLoadError && (
+                <p className="text-xs text-warning">{tNodes('form.nodeLoadFailed')}</p>
+              )}
+              {needsNodeReassign && (
+                <div
+                  className="rounded-md border border-warning/30 bg-warning/10 p-2 text-xs text-warning"
+                  data-testid="bot-node-removed-notice"
+                >
+                  {tNodes('form.nodeRemovedNotice')}
+                </div>
+              )}
+              {onlineNodes.length === 0 && eligibleNodes.length > 0 && (
+                <p className="text-xs text-warning">{tNodes('form.noOnlineNodeHint')}</p>
+              )}
+              <p className="text-[11px] text-muted-foreground">{tNodes('form.runNodeNotice')}</p>
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -576,7 +719,10 @@ export function BotFormDialog({
               >
                 {t('common:actions.cancel')}
               </Button>
-              <Button type="submit" disabled={busy || !name.trim()}>
+              <Button
+                type="submit"
+                disabled={busy || !name.trim() || (needsNodeReassign && !selectedNode)}
+              >
                 {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                 {t(isEdit ? 'form.save' : 'form.create')}
               </Button>

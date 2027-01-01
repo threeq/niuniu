@@ -39,6 +39,7 @@ const KnowledgeBaseLayout = lazyNamed(() => import('./pages/knowledge-bases/know
 const KnowledgeBaseDetailPage = lazyNamed(() => import('./pages/knowledge-bases/knowledge-base-detail-page'), 'KnowledgeBaseDetailPage');
 const SettingsPage = lazyNamed(() => import('./pages/settings'), 'SettingsPage');
 const SchedulesPage = lazyNamed(() => import('./pages/schedules'), 'SchedulesPage');
+const NodesPage = lazyNamed(() => import('./pages/nodes'), 'NodesPage');
 const SceneDetailPage = lazyNamed(() => import('./pages/scenes/scene-detail-page'), 'SceneDetailPage');
 const SceneNewPage = lazyNamed(() => import('./pages/scenes/scene-new-page'), 'SceneNewPage');
 const SceneEditPage = lazyNamed(() => import('./pages/scenes/scene-edit-page'), 'SceneEditPage');
@@ -303,6 +304,19 @@ const schedulesRoute = createRoute({
   component: SchedulesPage,
 });
 
+const nodesRoute = createRoute({
+  getParentRoute: () => layoutRoute,
+  path: '/nodes',
+  validateSearch: (search: Record<string, unknown>): { node?: string } => {
+    const node = typeof search.node === 'string' && search.node ? search.node : undefined;
+    return node ? { node } : {};
+  },
+  component: () => {
+    const search = nodesRoute.useSearch();
+    return <NodesPage initialNodeId={search.node} />;
+  },
+});
+
 const scenesRoute = createRoute({
   getParentRoute: () => layoutRoute,
   path: '/scenes',
@@ -428,6 +442,7 @@ const routeTree = rootRoute.addChildren([
     ]),
     settingsRoute,
     schedulesRoute,
+    nodesRoute,
     scenesRoute,
     sceneNewRoute,
     sceneEditRoute,
