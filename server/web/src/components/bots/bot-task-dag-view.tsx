@@ -626,21 +626,18 @@ function DagCanvas({ layout, hoveredId, onHover, onOpen }: DagCanvasProps) {
 interface DagStageListProps {
   layout: DagLayout;
   onOpen: (id: number) => void;
+  collapsedLevels: Set<number>;
+  onToggleStage: (level: number) => void;
 }
 
-function DagStageList({ layout, onOpen }: DagStageListProps) {
+function DagStageList({
+  layout,
+  onOpen,
+  collapsedLevels,
+  onToggleStage,
+}: DagStageListProps) {
   const { t, i18n } = useTranslation('bots');
   const idBase = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const [collapsedLevels, setCollapsedLevels] = useState<Set<number>>(() => new Set());
-
-  const toggleStage = (level: number) => {
-    setCollapsedLevels((prev) => {
-      const next = new Set(prev);
-      if (next.has(level)) next.delete(level);
-      else next.add(level);
-      return next;
-    });
-  };
 
   return (
     <div className="flex flex-col gap-3" data-testid="bot-task-dag-stages">
@@ -673,7 +670,7 @@ function DagStageList({ layout, onOpen }: DagStageListProps) {
                   ? t('dagView.expandStage', { index: level + 1 })
                   : t('dagView.collapseStage', { index: level + 1 })
               }
-              onClick={() => toggleStage(level)}
+              onClick={() => onToggleStage(level)}
               className="flex h-auto w-full items-center justify-between gap-1 whitespace-normal rounded-md px-0.5 py-1 text-left font-normal transition-colors hover:bg-warm-muted"
             >
               <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
@@ -926,12 +923,34 @@ export function BotTaskDagView({ botId }: BotTaskDagViewProps) {
   const { t } = useTranslation('bots');
   const navigate = useNavigate();
   const [graphOpen, setGraphOpen] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<LegendStatusKey | null>(null);
+  const [collapsedLevels, setCollapsedLevels] = useState<Set<number>>(() => new Set());
   const { data: plan, isLoading } = useBotTaskPlan(botId);
 
   const tasks = useMemo(() => plan?.tasks ?? [], [plan]);
-  const edges = useMemo(() => collectEdges(tasks, plan?.edges), [tasks, plan]);
-  const layout = useMemo(() => buildLayout(tasks, edges), [tasks, edges]);
   const legendCounts = useMemo(() => countLegendStatuses(tasks), [tasks]);
+  const filteredTasks = useMemo(
+    () =>
+      statusFilter === null
+        ? tasks
+        : tasks.filter((task) => taskLegendStatus(task) === statusFilter),
+    [tasks, statusFilter],
+  );
+  const edges = useMemo(() => collectEdges(filteredTasks, plan?.edges), [filteredTasks, plan]);
+  const layout = useMemo(() => buildLayout(filteredTasks, edges), [filteredTasks, edges]);
+
+  const toggleStage = (level: number) => {
+    setCollapsedLevels((prev) => {
+      const next = new Set(prev);
+      if (next.has(level)) next.delete(level);
+      else next.add(level);
+      return next;
+    });
+  };
+
+  const toggleStatusFilter = (key: LegendStatusKey) => {
+    setStatusFilter((prev) => (prev === key ? null : key));
+  };
 
   if (isLoading) {
     return (
@@ -961,39 +980,58 @@ export function BotTaskDagView({ botId }: BotTaskDagViewProps) {
     <div className="flex flex-col gap-3" data-testid="bot-task-dag-view">
       <div className="flex items-center justify-between gap-2">
         <span
-          className="text-[11px] text-muted-foreground"
+          className="min-w-0 text-[11px] text-muted-foreground"
           data-testid="bot-task-dag-summary"
         >
-          {t('dagView.stageSummary', { count: tasks.length, stages: layout.levels.length })}
+          {statusFilter === null
+            ? t('dagView.stageSummary', { count: tasks.length, stages: layout.levels.length })
+            : t('dagView.filteredSummary', {
+                label: t(`dagView.legend.${statusFilter}`),
+                count: filteredTasks.length,
+                total: tasks.length,
+                stages: layout.levels.length,
+              })}
         </span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          data-testid="dag-expand"
-          aria-label={t('dagView.expand')}
-          title={t('dagView.expand')}
-          onClick={() => setGraphOpen(true)}
-        >
-          <Maximize2 className="h-4 w-4" aria-hidden="true" />
-          {t('dagView.expand')}
-        </Button>
+        {filteredTasks.length > 0 && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="dag-expand"
+            aria-label={t('dagView.expand')}
+            title={t('dagView.expand')}
+            onClick={() => setGraphOpen(true)}
+          >
+            <Maximize2 className="h-4 w-4" aria-hidden="true" />
+            {t('dagView.expand')}
+          </Button>
+        )}
       </div>
 
       <div
-        className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground"
+        className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground"
         data-testid="bot-task-dag-legend"
       >
         {LEGEND_ITEMS.map(({ key, dot }) => {
           const label = t(`dagView.legend.${key}`);
           const countText = t('dagView.legendCount', { label, count: legendCounts[key] });
+          const active = statusFilter === key;
           return (
-            <span
+            <Button
               key={key}
+              type="button"
+              variant="ghost"
               data-testid={`bot-task-dag-legend-${key}`}
+              aria-pressed={active}
               aria-label={countText}
               title={countText}
-              className="inline-flex items-center gap-1 whitespace-nowrap"
+              onClick={() => toggleStatusFilter(key)}
+              className={cn(
+                'inline-flex h-auto items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-normal transition-colors',
+                active
+                  ? 'border-brand/50 bg-brand-soft text-foreground hover:bg-brand-soft hover:text-foreground'
+                  : 'border-transparent bg-transparent text-muted-foreground hover:bg-warm-muted hover:text-foreground',
+              )}
             >
               <span
                 className={cn('inline-block h-2 w-2 shrink-0 rounded-full', dot)}
@@ -1006,25 +1044,53 @@ export function BotTaskDagView({ botId }: BotTaskDagViewProps) {
               >
                 {legendCounts[key]}
               </span>
-            </span>
+            </Button>
           );
         })}
       </div>
 
-      {layout.edges.length === 0 && (
+      {filteredTasks.length === 0 ? (
         <div
-          className="flex items-start gap-1.5 rounded-md border border-warm-border bg-warm-muted px-2.5 py-2 text-xs text-muted-foreground"
-          data-testid="bot-task-dag-no-dependencies"
+          className="flex flex-col items-start gap-2 rounded-md border border-warm-border bg-warm-muted px-2.5 py-2 text-xs text-muted-foreground"
+          data-testid="bot-task-dag-filter-empty"
         >
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <div className="flex flex-col gap-0.5">
-            <span className="font-medium text-foreground">{t('dagView.noDependencies')}</span>
-            <span className="text-[11px]">{t('dagView.noDependenciesHint')}</span>
+            <span className="font-medium text-foreground">{t('dagView.filterEmpty')}</span>
+            <span className="text-[11px]">{t('dagView.filterEmptyHint')}</span>
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="bot-task-dag-clear-filter"
+            onClick={() => setStatusFilter(null)}
+          >
+            {t('dagView.clearFilter')}
+          </Button>
         </div>
-      )}
+      ) : (
+        <>
+          {layout.edges.length === 0 && (
+            <div
+              className="flex items-start gap-1.5 rounded-md border border-warm-border bg-warm-muted px-2.5 py-2 text-xs text-muted-foreground"
+              data-testid="bot-task-dag-no-dependencies"
+            >
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <div className="flex flex-col gap-0.5">
+                <span className="font-medium text-foreground">{t('dagView.noDependencies')}</span>
+                <span className="text-[11px]">{t('dagView.noDependenciesHint')}</span>
+              </div>
+            </div>
+          )}
 
-      <DagStageList layout={layout} onOpen={openSession} />
+          <DagStageList
+            layout={layout}
+            onOpen={openSession}
+            collapsedLevels={collapsedLevels}
+            onToggleStage={toggleStage}
+          />
+        </>
+      )}
 
       <Dialog open={graphOpen} onOpenChange={setGraphOpen}>
         <DialogContent className="max-w-5xl">

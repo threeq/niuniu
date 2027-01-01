@@ -1512,6 +1512,10 @@
     "fullscreenTitle": "任务依赖图",
     "fullscreenDescription": "查看任务节点与依赖连线，点击节点打开对应会话。",
     "legendCount": "{{label}}：{{count}}",
+    "filteredSummary": "{{label}}：{{count}} / {{total}} 个任务 · {{stages}} 个阶段",
+    "filterEmpty": "当前筛选条件下没有任务",
+    "filterEmptyHint": "可选择其他状态，或取消筛选查看全部任务。",
+    "clearFilter": "取消筛选",
     "legend": {
       "done": "已完成",
       "running": "运行中",

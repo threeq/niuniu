@@ -1512,6 +1512,10 @@
     "fullscreenTitle": "任務依賴圖",
     "fullscreenDescription": "檢視任務節點與依賴連線，點擊節點開啟對應會話。",
     "legendCount": "{{label}}：{{count}}",
+    "filteredSummary": "{{label}}：{{count}} / {{total}} 個任務 · {{stages}} 個階段",
+    "filterEmpty": "目前篩選條件下沒有任務",
+    "filterEmptyHint": "可選擇其他狀態，或取消篩選查看全部任務。",
+    "clearFilter": "取消篩選",
     "legend": {
       "done": "已完成",
       "running": "執行中",
