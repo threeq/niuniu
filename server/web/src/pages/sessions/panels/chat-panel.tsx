@@ -9,13 +9,12 @@ import {
 } from '@/lib/pinned-messages-api';
 import { scrollToChatMessage } from '@/lib/scroll-to-chat-message';
 import { deriveBlockKeys } from '@/lib/chat-block-key';
-import { groupTimelineEvents, reuseUnchangedGroups } from '@/lib/group-timeline-events';
 import { useAgentSSEStore } from '@/stores/agent-sse-store';
 import type { AgentMessage, AgentMessageRecord, Session, ChatAttachment } from '@/types/api';
-import { ChatMessage, type TimelineEvent } from './chat-message';
+import type { TimelineEvent } from './chat-message';
+import { ChatTimeline } from './chat-turn';
 import { stripAttachmentPrefix } from '@/lib/strip-attachment-prefix';
 import { ChatStickyUserHeader } from './chat-sticky-user-header';
-import { ToolGroup } from './tool-group';
 import { ChatInput, type ChatInputHandle } from './chat-input';
 import { useWorkspaceDiff } from '@/lib/hooks/use-workspace-diff';
 import { useWorkspacePanelStore } from '@/stores/workspace-panel-store';
@@ -974,29 +973,6 @@ export function ChatPanel({ workspace, readOnly }: ChatPanelProps) {
     [workspaceId, pinIdByKey, blockKeyOf, invalidatePins, previewOf, t],
   );
 
-  // Determine whether to show agent label: show before first assistant text after user msg
-  const showAgentLabelSet = new Set<string>();
-  let lastWasUser = false;
-  for (const e of events) {
-    if (e.role === 'user') {
-      lastWasUser = true;
-    } else if (e.role === 'assistant' && e.type === 'text' && lastWasUser) {
-      showAgentLabelSet.add(e.id);
-      lastWasUser = false;
-    }
-  }
-
-  // Identity-preserving grouping: groupTimelineEvents always allocates fresh
-  // arrays, which would defeat React.memo on ToolGroup for every streamed
-  // token. Reuse the previous group array whenever its member events (and
-  // order) are unchanged.
-  const groupedRef = useRef<(TimelineEvent | TimelineEvent[])[]>([]);
-  const grouped = useMemo(() => {
-    const merged = reuseUnchangedGroups(groupedRef.current, groupTimelineEvents(events));
-    groupedRef.current = merged;
-    return merged;
-  }, [events]);
-
   return (
     <div className="flex flex-col h-full bg-warm-surface">
       {/* Scrollable message area */}
@@ -1013,39 +989,16 @@ export function ChatPanel({ workspace, readOnly }: ChatPanelProps) {
               <span className="text-xs text-warm-text-muted">{t('panels.chat.loadMore')}</span>
             </div>
           )}
-          {grouped.map((item, idx) => {
-            if (Array.isArray(item)) {
-              // Tool group (multiple consecutive tool_use events). Use the
-              // per-block key so it never collides with a sibling text block's
-              // `msg-<messageId>` id.
-              return (
-                <div
-                  key={`tg-${idx}`}
-                  id={`msg-${blockKeyByEventId.get(item[0].id) ?? item[0].messageId}`}
-                >
-                  <ToolGroup events={item} toolResults={toolResults} workspaceId={String(workspaceId)} />
-                </div>
-              );
-            }
-            const event = item;
-            // Read the current map directly (not the ref) — refs updated in
-            // effects are one render behind, and this value feeds the DOM
-            // anchor id.
-            const blockKey = blockKeyByEventId.get(event.id) ?? event.messageId;
-            return (
-              <ChatMessage
-                key={event.id}
-                event={event}
-                cliType={cliType}
-                showAgentLabel={showAgentLabelSet.has(event.id)}
-                toolResults={toolResults}
-                workspaceId={String(workspaceId)}
-                blockKey={blockKey}
-                isPinned={pinnedKeys.has(blockKey)}
-                onTogglePin={readOnly ? undefined : handleTogglePin}
-              />
-            );
-          })}
+          <ChatTimeline
+            events={events}
+            cliType={cliType}
+            toolResults={toolResults}
+            workspaceId={String(workspaceId)}
+            blockKeyByEventId={blockKeyByEventId}
+            pinnedKeys={pinnedKeys}
+            onTogglePin={readOnly ? undefined : handleTogglePin}
+            sessionState={sessionState}
+          />
           {sessionState === 'running' && (
             <div className="flex items-center gap-2 text-sm text-warm-text-muted py-2">
               <div className="flex gap-0.5" aria-hidden="true">

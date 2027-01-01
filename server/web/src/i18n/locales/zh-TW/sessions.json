@@ -1014,7 +1014,42 @@
     "openFile": "開啟檔案",
     "filePickerTitle": "選擇檔案",
     "filePickerDescription": "找到多個匹配的檔案，請選擇要開啟的檔案。",
-    "fileNotFound": "未找到檔案：{{ref}}"
+    "fileNotFound": "未找到檔案：{{ref}}",
+    "process": {
+      "title": "執行過程",
+      "operations": "{{count}} 個操作",
+      "thinkingCount": "{{count}} 段思考",
+      "running": "執行中",
+      "failed": "執行失敗"
+    },
+    "toolGroup": {
+      "count": "{{count}} 個操作",
+      "completed": "{{completed}}/{{total}} 已完成…",
+      "failed": "執行失敗",
+      "partialError": "執行失敗 · {{completed}}/{{total}} 已完成"
+    },
+    "tool": {
+      "done": "完成（{{meta}}）",
+      "error": "錯誤：{{message}}",
+      "result": "結果",
+      "errorTitle": "錯誤",
+      "truncated": "…（已截斷）",
+      "resultSize": "{{size}} 字元"
+    },
+    "thinking": {
+      "label": "思考",
+      "streaming": "思考中…"
+    },
+    "done": {
+      "label": "完成",
+      "tokens": "↑{{input}} ↓{{output}} Token",
+      "tokensTitle": "輸入 / 輸出 Token",
+      "turns": "{{count}} 輪"
+    },
+    "userMessage": {
+      "expand": "展開全部",
+      "collapse": "收起"
+    }
   },
   "pinnedPanel": {
     "title": "Pin 訊息",

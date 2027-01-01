@@ -1,5 +1,5 @@
 import { memo, useCallback, useState } from 'react';
-import { CheckCircle, RefreshCw, Pin, Copy, Check } from 'lucide-react';
+import { CheckCircle, RefreshCw, Pin, Copy, Check, ChevronDown, ChevronUp } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import i18n from '@/i18n';
@@ -20,6 +20,7 @@ import { ThinkingBlock } from '@/components/shared/thinking-block';
 import { stripAttachmentPrefix } from '@/lib/strip-attachment-prefix';
 import { contentTargetForPath, useWorkspacePanelStore } from '@/stores/workspace-panel-store';
 import { ToolCallCard } from './tool-call-card';
+import { formatDuration, isCollapsibleUserMessage } from '@/lib/group-timeline-events';
 import { AttachmentPreview } from '../components/attachment-preview';
 import { DataResultBlock } from '@/components/data/data-result-block';
 import { pinQuery, type PinQueryBody } from '@/lib/dashboards-api';
@@ -367,6 +368,8 @@ interface ChatMessageProps {
   isPinned?: boolean;
   /** Toggle pin for this message. Absent in read-only / unsupported contexts. */
   onTogglePin?: (event: TimelineEvent) => void;
+  /** Suppress embedded approval/connection cards (lifted outside the process). */
+  hideInteractiveCards?: boolean;
 }
 
 // FilePickerDialog asks which exact workspace-relative path the user meant.
@@ -409,13 +412,15 @@ function FilePickerDialog({
   );
 }
 
-function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspaceId, blockKey, isPinned, onTogglePin }: ChatMessageProps) {
+function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspaceId, blockKey, isPinned, onTogglePin, hideInteractiveCards }: ChatMessageProps) {
   const openViewer = useWorkspacePanelStore((s) => s.openContentViewer);
   const anchorId = `msg-${blockKey ?? event.messageId}`;
   // Ambiguous file references: when the resolver finds several real files for
   // one ref, hold the verified candidates here and let the user pick. Opening
   // `path` blindly would preview/download the wrong file.
   const [fileCandidates, setFileCandidates] = useState<{ paths: string[]; line?: number } | null>(null);
+  // Long user messages / task-result payloads start collapsed to 3 lines.
+  const [userCollapsed, setUserCollapsed] = useState(true);
 
   // Click on a file reference in assistant output → resolve to a
   // workspace-relative path and open the central content viewer. Resolution
@@ -453,10 +458,13 @@ function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspac
     case 'text': {
       if (event.role === 'user') {
         const time = formatTime(event.createdAt);
+        const rawText = stripAttachmentPrefix(event.content, event.attachments);
+        const collapsible = isCollapsibleUserMessage(rawText);
+        const collapsed = collapsible && userCollapsed;
         return (
           <div id={anchorId} className="group relative py-2 px-3 -mx-1 bg-info/10 rounded-md border-l-2 border-info/40 min-w-0 overflow-hidden">
             <MessageActions
-              markdown={stripAttachmentPrefix(event.content, event.attachments)}
+              markdown={rawText}
               pinned={!!isPinned}
               onTogglePin={onTogglePin ? () => onTogglePin(event) : undefined}
             />
@@ -471,7 +479,34 @@ function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspac
                 ))}
               </div>
             )}
-            <div className="text-sm text-foreground whitespace-pre-wrap break-words">{stripAttachmentPrefix(event.content, event.attachments)}</div>
+            <div
+              data-testid="chat-user-text"
+              data-collapsed={collapsed ? 'true' : 'false'}
+              className={cn(
+                'text-sm text-foreground whitespace-pre-wrap break-words',
+                collapsed && 'line-clamp-3',
+              )}
+            >
+              {rawText}
+            </div>
+            {collapsible && (
+              <button
+                type="button"
+                onClick={() => setUserCollapsed((v) => !v)}
+                aria-expanded={!collapsed}
+                data-testid="chat-user-toggle"
+                className="mt-1 inline-flex items-center gap-1 rounded text-xs font-medium text-info hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {collapsed ? (
+                  <ChevronDown className="size-3" aria-hidden="true" />
+                ) : (
+                  <ChevronUp className="size-3" aria-hidden="true" />
+                )}
+                {collapsed
+                  ? i18n.t('sessions:chatMessage.userMessage.expand')
+                  : i18n.t('sessions:chatMessage.userMessage.collapse')}
+              </button>
+            )}
           </div>
         );
       }
@@ -523,7 +558,10 @@ function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspac
               onOpenFile={handleOpenFile}
             />
             {event.streaming && (
-              <span className="inline-block w-1.5 h-3.5 bg-muted-foreground animate-pulse ml-0.5 align-text-bottom" />
+              <span
+                data-testid="streaming-cursor"
+                className="inline-block w-1.5 h-3.5 bg-muted-foreground animate-pulse ml-0.5 align-text-bottom"
+              />
             )}
           </div>
           <FilePickerDialog
@@ -547,6 +585,7 @@ function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspac
             result={result?.content}
             isError={result?.isError ?? event.isError}
             workspaceId={workspaceId}
+            hideInteractiveCards={hideInteractiveCards}
           />
         </div>
       );
@@ -570,15 +609,20 @@ function ChatMessageImpl({ event, cliType, showAgentLabel, toolResults, workspac
       return (
         <div id={anchorId} className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground py-1 border-t border-border mt-2">
           <CheckCircle className="h-3.5 w-3.5 text-success shrink-0" />
-          <span className="text-success font-medium">Done</span>
+          <span className="text-success font-medium">{i18n.t('sessions:chatMessage.done.label')}</span>
           {hasTokens && (
-            <span title="input / output tokens">↑{formatTokens(event.inputTokens)} ↓{formatTokens(event.outputTokens)} tokens</span>
+            <span title={i18n.t('sessions:chatMessage.done.tokensTitle')}>
+              {i18n.t('sessions:chatMessage.done.tokens', {
+                input: formatTokens(event.inputTokens),
+                output: formatTokens(event.outputTokens),
+              })}
+            </span>
           )}
           {event.numTurns != null && (
-            <span>· {event.numTurns} turns</span>
+            <span>· {i18n.t('sessions:chatMessage.done.turns', { count: event.numTurns })}</span>
           )}
-          {event.durationMs != null && (
-            <span>· {(event.durationMs / 1000).toFixed(1)}s</span>
+          {event.durationMs != null && formatDuration(event.durationMs) && (
+            <span>· {formatDuration(event.durationMs)}</span>
           )}
           {doneTime && (
             <span>· {doneTime}</span>

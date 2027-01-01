@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   FileEdit,
   Terminal,
@@ -25,6 +26,9 @@ interface ToolCallCardProps {
   /** Session the conversation belongs to — forwarded to the in-chat
    *  integration draft card so a publish binds the provider to its project. */
   workspaceId?: string;
+  /** Suppress the embedded approval/connection cards; the turn lifts them
+   *  outside the collapsible process so they stay visible when collapsed. */
+  hideInteractiveCards?: boolean;
 }
 
 const ICON_MAP: Record<string, React.ElementType> = {
@@ -88,15 +92,13 @@ function extractSummary(toolName: string, toolInput?: string): string {
 }
 
 /** Estimate result size for display */
-function formatResultMeta(result: string): string {
+function formatResultSize(result: string): string {
   const len = result.length;
-  if (len > 1024) {
-    return `${(len / 1024).toFixed(1)}k chars`;
-  }
-  return `${len} chars`;
+  return len > 1024 ? `${(len / 1024).toFixed(1)}k` : String(len);
 }
 
-export function ToolCallCard({ toolName, toolInput, result, isError, workspaceId }: ToolCallCardProps) {
+export function ToolCallCard({ toolName, toolInput, result, isError, workspaceId, hideInteractiveCards }: ToolCallCardProps) {
+  const { t } = useTranslation('sessions');
   const [expanded, setExpanded] = useState(false);
 
   // getToolIcon returns a stable lucide-react component reference from a static ICON_MAP
@@ -104,8 +106,8 @@ export function ToolCallCard({ toolName, toolInput, result, isError, workspaceId
   const summary = extractSummary(toolName, toolInput);
   const isDone = result != null;
   const isAgent = toolName === 'Agent';
-  const draftView = parseIntegrationDraftResult(toolName, result);
-  const connectionView = parseConnectionResult(toolName, result);
+  const draftView = hideInteractiveCards ? null : parseIntegrationDraftResult(toolName, result);
+  const connectionView = hideInteractiveCards ? null : parseConnectionResult(toolName, result);
 
   return (
     <div className="my-0.5 text-xs font-mono">
@@ -187,13 +189,17 @@ export function ToolCallCard({ toolName, toolInput, result, isError, workspaceId
       {/* Result summary line: ⎿  Done / Error */}
       {isDone && !expanded && !draftView && !connectionView && (
         <div className="flex items-start gap-1.5 pl-5 text-muted-foreground/70 py-0.5">
-          <span className="text-muted-foreground/50 shrink-0">⎿</span>
+          <span className="text-muted-foreground/50 shrink-0" aria-hidden="true">⎿</span>
           {isError ? (
             <span className="text-destructive truncate">
-              Error: {result!.slice(0, 120)}
+              {t('chatMessage.tool.error', { message: result!.slice(0, 120) })}
             </span>
           ) : isAgent ? (
-            <span>Done ({formatResultMeta(result!)})</span>
+            <span>
+              {t('chatMessage.tool.done', {
+                meta: t('chatMessage.tool.resultSize', { size: formatResultSize(result!) }),
+              })}
+            </span>
           ) : (
             <span className="truncate text-muted-foreground">
               {result!.slice(0, 200).replace(/\n/g, ' ')}
@@ -209,14 +215,14 @@ export function ToolCallCard({ toolName, toolInput, result, isError, workspaceId
             <pre className="whitespace-pre-wrap break-all rounded bg-muted p-2 text-muted-foreground overflow-x-auto max-h-48 text-[11px]">
               {formatJSON(toolInput.slice(0, 2000))}
               {toolInput.length > 2000 && (
-                <span className="text-muted-foreground/70"> …(truncated)</span>
+                <span className="text-muted-foreground/70"> {t('chatMessage.tool.truncated')}</span>
               )}
             </pre>
           )}
           {result != null && !draftView && !connectionView && (
             <div>
               <div className={cn('font-semibold mb-0.5', isError ? 'text-destructive' : 'text-muted-foreground/70')}>
-                {isError ? '✗ Error' : '✓ Result'}
+                {isError ? `✗ ${t('chatMessage.tool.errorTitle')}` : `✓ ${t('chatMessage.tool.result')}`}
               </div>
               <pre className={cn(
                 'whitespace-pre-wrap break-all rounded p-2 overflow-x-auto max-h-64 text-[11px]',
@@ -224,7 +230,7 @@ export function ToolCallCard({ toolName, toolInput, result, isError, workspaceId
               )}>
                 {result.slice(0, 5000)}
                 {result.length > 5000 && (
-                  <span className="text-muted-foreground/70"> …(truncated)</span>
+                  <span className="text-muted-foreground/70"> {t('chatMessage.tool.truncated')}</span>
                 )}
               </pre>
             </div>
