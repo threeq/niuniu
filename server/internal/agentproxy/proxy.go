@@ -266,6 +266,21 @@ type AgentProxy struct {
 	gitIdentity        GitIdentityResolver  // optional; nil = no GIT_AUTHOR_* injection
 	permissionGate     PermissionGate       // optional; nil = codex approval bridge auto-denies (safe default)
 	budgetChecker      ModelBudgetChecker   // optional; nil = no token budget enforcement
+
+	ephemeralEnvMu sync.RWMutex
+	ephemeralEnv   map[int64]map[string]string // workspace_id -> in-memory task env overlay
+
+	persistSink PersistenceSink // optional; forwards durable message writes to a remote control plane
+
+	remoteExecution RemoteExecution // optional; routes remote-node workspaces to their execution node
+}
+
+// SetPersistenceSink wires the optional remote persistence forwarder used by
+// remote node runtimes. Safe to call any time.
+func (p *AgentProxy) SetPersistenceSink(s PersistenceSink) {
+	p.mu.Lock()
+	p.persistSink = s
+	p.mu.Unlock()
 }
 
 // SetModelBudgetChecker registers the monthly token budget enforcer. nil means
@@ -1112,6 +1127,9 @@ func (p *AgentProxy) Deliver(ctx context.Context, workspaceID int64, workDir, co
 	if workDir == "" || content == "" {
 		return
 	}
+	if r := p.remoteExec(); r != nil && r.HandlesWorkspace(ctx, workspaceID) {
+		return r.Deliver(ctx, workspaceID, workDir, content, attachments)
+	}
 	sess, err := p.GetOrStartSession(ctx, workspaceID, 0)
 	if err != nil || sess == nil {
 		err = fmt.Errorf("agent session unavailable: %w", err)
@@ -1145,6 +1163,9 @@ func (p *AgentProxy) Deliver(ctx context.Context, workspaceID int64, workDir, co
 func (p *AgentProxy) DeliverFromScheduler(ctx context.Context, workspaceID int64, workDir, content, attachments string) (queued bool, queueID int64, err error) {
 	if workDir == "" || content == "" {
 		return
+	}
+	if r := p.remoteExec(); r != nil && r.HandlesWorkspace(ctx, workspaceID) {
+		return r.Deliver(ctx, workspaceID, workDir, content, attachments)
 	}
 	sess, err := p.GetOrStartSession(ctx, workspaceID, 0)
 	if err != nil || sess == nil {
@@ -2655,7 +2676,7 @@ func (s *WorkspaceSession) ensureProcess(ctx context.Context, workDir string) er
 	var userAllowedRaw string
 	var model string
 
-	wsEnvVars, envErr := sceneenv.Resolve(ctx, s.q, s.workspaceID)
+	wsEnvVars, envErr := s.resolveWorkspaceEnv(ctx)
 	if envErr == nil {
 		for _, e := range wsEnvVars {
 			switch e.Key {
@@ -3617,10 +3638,12 @@ func (s *WorkspaceSession) handleEvent(ctx context.Context, ev ParsedEvent, msgI
 		} else if tc != "" && thinkMsgID != "" {
 			// Authoritative final flush of streamed thinking — per-delta UPDATEs
 			// are throttled, so the tail may not yet be persisted.
-			if err := s.writeQ().UpdateSessionMessageContent(ctx, store.UpdateSessionMessageContentParams{ID: thinkMsgID, Content: tc}); err != nil {
+			upd := store.UpdateSessionMessageContentParams{ID: thinkMsgID, Content: tc}
+			if err := s.writeQ().UpdateSessionMessageContent(ctx, upd); err != nil {
 				slog.Warn("agent thinking stream: final flush failed",
 					"workspaceID", s.workspaceID, "messageID", thinkMsgID, "err", err)
 			}
+			s.forwardMessageContentUpdated(ctx, upd)
 		}
 
 		s.q.UpdateSessionAgentRuntime(ctx, store.UpdateSessionAgentRuntimeParams{
@@ -3819,10 +3842,12 @@ func (s *WorkspaceSession) handleStreamEvent(ctx context.Context, ev ParsedEvent
 				if firstPersist {
 					s.persistEventWithID(ctx, textMsgID, NewOutputEvent(EventText, blockContent, msgId, "assistant", s.workspaceID), agentID)
 				} else if flushUpdate {
-					if err := s.writeQ().UpdateSessionMessageContent(ctx, store.UpdateSessionMessageContentParams{ID: textMsgID, Content: blockContent}); err != nil {
+					upd := store.UpdateSessionMessageContentParams{ID: textMsgID, Content: blockContent}
+					if err := s.writeQ().UpdateSessionMessageContent(ctx, upd); err != nil {
 						slog.Warn("agent text stream: update persisted markdown failed",
 							"workspaceID", s.workspaceID, "messageID", textMsgID, "err", err)
 					}
+					s.forwardMessageContentUpdated(ctx, upd)
 				}
 				s.hub.Broadcast(s.workspaceID, NewOutputEvent(EventText, ev.DeltaText, msgId, "assistant", s.workspaceID))
 			}
@@ -3870,10 +3895,12 @@ func (s *WorkspaceSession) handleStreamEvent(ctx context.Context, ev ParsedEvent
 				if firstPersist {
 					s.persistEventWithID(ctx, thinkMsgID, NewOutputEvent(EventThinking, full, msgId, "assistant", s.workspaceID), agentID)
 				} else if flushUpdate {
-					if err := s.writeQ().UpdateSessionMessageContent(ctx, store.UpdateSessionMessageContentParams{ID: thinkMsgID, Content: full}); err != nil {
+					upd := store.UpdateSessionMessageContentParams{ID: thinkMsgID, Content: full}
+					if err := s.writeQ().UpdateSessionMessageContent(ctx, upd); err != nil {
 						slog.Warn("agent thinking stream: update persisted thinking failed",
 							"workspaceID", s.workspaceID, "messageID", thinkMsgID, "err", err)
 					}
+					s.forwardMessageContentUpdated(ctx, upd)
 				}
 				// Broadcast only the delta — frontend appends it to the live
 				// streaming block. Do NOT persist here (that's what creates
@@ -3934,10 +3961,12 @@ func (s *WorkspaceSession) handleStreamEvent(ctx context.Context, ev ParsedEvent
 				if alreadyPersisted {
 					// Authoritative final flush of the full block — the per-delta
 					// UPDATEs are throttled, so the last chunk may not yet be persisted.
-					if err := s.writeQ().UpdateSessionMessageContent(ctx, store.UpdateSessionMessageContentParams{ID: textMsgID, Content: text}); err != nil {
+					upd := store.UpdateSessionMessageContentParams{ID: textMsgID, Content: text}
+					if err := s.writeQ().UpdateSessionMessageContent(ctx, upd); err != nil {
 						slog.Warn("agent text stream: final flush failed",
 							"workspaceID", s.workspaceID, "messageID", textMsgID, "err", err)
 					}
+					s.forwardMessageContentUpdated(ctx, upd)
 					return
 				}
 				out := NewOutputEvent(EventText, text, msgId, "assistant", s.workspaceID)
@@ -4118,7 +4147,7 @@ func (s *WorkspaceSession) Send(ctx context.Context, workDir, content, attachmen
 
 	// Persist user message
 	userRowId := uuid.NewString()
-	s.q.CreateSessionMessage(ctx, store.CreateSessionMessageParams{
+	userMsgParams := store.CreateSessionMessageParams{
 		ID:               userRowId,
 		SessionID:      s.workspaceID,
 		AgentID:          sql.NullInt64{},
@@ -4127,7 +4156,9 @@ func (s *WorkspaceSession) Send(ctx context.Context, workDir, content, attachmen
 		MessageID:        userMsgId,
 		EventType:        EventText,
 		Attachments:      sql.NullString{String: attachmentsJSON, Valid: attachmentsJSON != ""},
-	})
+	}
+	s.q.CreateSessionMessage(ctx, userMsgParams)
+	s.forwardMessageCreated(ctx, userMsgParams)
 	s.mu.Lock()
 	s.turnUserMsgId = userRowId
 	s.mu.Unlock()
@@ -4577,7 +4608,7 @@ func (s *WorkspaceSession) persistEventWithID(ctx context.Context, id string, ev
 	if ev.IsError {
 		isErr = 1
 	}
-	s.writeQ().CreateSessionMessage(ctx, store.CreateSessionMessageParams{
+	params := store.CreateSessionMessageParams{
 		ID:               id,
 		SessionID:      s.workspaceID,
 		AgentID:          sql.NullInt64{Int64: agentID, Valid: agentID != 0},
@@ -4595,7 +4626,9 @@ func (s *WorkspaceSession) persistEventWithID(ctx context.Context, id string, ev
 		InputTokens:      sql.NullInt64{Int64: int64(ev.InputTokens), Valid: ev.InputTokens != 0},
 		OutputTokens:     sql.NullInt64{Int64: int64(ev.OutputTokens), Valid: ev.OutputTokens != 0},
 		Attachments:      sql.NullString{},
-	})
+	}
+	s.writeQ().CreateSessionMessage(ctx, params)
+	s.forwardMessageCreated(ctx, params)
 	s.emitActivity(agentID, ev)
 }
 
@@ -4606,7 +4639,7 @@ func (s *WorkspaceSession) persistEvent(ctx context.Context, ev OutputEvent, age
 	if ev.IsError {
 		isErr = 1
 	}
-	s.writeQ().CreateSessionMessage(ctx, store.CreateSessionMessageParams{
+	params := store.CreateSessionMessageParams{
 		ID:               uuid.NewString(),
 		SessionID:      s.workspaceID,
 		AgentID:          sql.NullInt64{Int64: agentID, Valid: agentID != 0},
@@ -4624,7 +4657,9 @@ func (s *WorkspaceSession) persistEvent(ctx context.Context, ev OutputEvent, age
 		InputTokens:      sql.NullInt64{Int64: int64(ev.InputTokens), Valid: ev.InputTokens != 0},
 		OutputTokens:     sql.NullInt64{Int64: int64(ev.OutputTokens), Valid: ev.OutputTokens != 0},
 		Attachments:      sql.NullString{},
-	})
+	}
+	s.writeQ().CreateSessionMessage(ctx, params)
+	s.forwardMessageCreated(ctx, params)
 	s.emitActivity(agentID, ev)
 }
 

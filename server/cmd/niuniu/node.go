@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -258,6 +260,19 @@ func runNodeRun(parentCtx context.Context, args []string, stdout, stderr io.Writ
 		return node.CollectInventory(dir, *inventoryDB)
 	}
 	fmt.Fprintf(stdout, "node starting: id=%d server=%s fingerprint=%s\n", creds.NodeID, server, identity.Fingerprint)
+	sender := &nodeSenderBox{}
+	executor, err := node.NewExecutor(node.ExecutorOptions{
+		DataDir:   dir,
+		ServerURL: server,
+		Version:   api.Version,
+		Send: func(typ string, payload any) error {
+			return sender.send(typ, payload)
+		},
+	})
+	if err != nil {
+		return err
+	}
+	defer executor.Close()
 	client := node.NewClient(node.RunOptions{
 		ServerURL:         server,
 		NodeID:            creds.NodeID,
@@ -271,7 +286,18 @@ func runNodeRun(parentCtx context.Context, args []string, stdout, stderr io.Writ
 		OnConnected: func(ack node.HelloAckFrame) {
 			fmt.Fprintf(stdout, "connected: node_id=%d heartbeat_interval=%ds\n", ack.NodeID, ack.HeartbeatIntervalSec)
 		},
+		OnSender: func(send func(typ string, payload any) error) {
+			sender.set(send)
+		},
+		OnServerFrame: func(typ string, payload json.RawMessage) {
+			switch typ {
+			case node.FrameJobStart, node.FrameJobMessage, node.FrameJobCancel, node.FrameJobClear,
+				node.FrameJobReconcile, node.FrameTermOpen, node.FrameTermInput, node.FrameTermResize, node.FrameTermClose:
+				executor.HandleCommand(ctx, typ, payload)
+			}
+		},
 		OnDisconnected: func(err error) {
+			sender.clear()
 			if err != nil {
 				fmt.Fprintf(stderr, "node disconnected: %v\n", err)
 			}
@@ -283,4 +309,33 @@ func runNodeRun(parentCtx context.Context, args []string, stdout, stderr io.Writ
 	}
 	fmt.Fprintln(stdout, "node stopped")
 	return nil
+}
+
+// nodeSenderBox holds the current connection's signed frame sender so the
+// executor can emit job frames across reconnects.
+type nodeSenderBox struct {
+	mu sync.RWMutex
+	fn func(typ string, payload any) error
+}
+
+func (b *nodeSenderBox) set(fn func(typ string, payload any) error) {
+	b.mu.Lock()
+	b.fn = fn
+	b.mu.Unlock()
+}
+
+func (b *nodeSenderBox) clear() {
+	b.mu.Lock()
+	b.fn = nil
+	b.mu.Unlock()
+}
+
+func (b *nodeSenderBox) send(typ string, payload any) error {
+	b.mu.RLock()
+	fn := b.fn
+	b.mu.RUnlock()
+	if fn == nil {
+		return errors.New("node: not connected")
+	}
+	return fn(typ, payload)
 }

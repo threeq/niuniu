@@ -10,7 +10,6 @@ import (
 	"github.com/niuniu-dev/niuniu/internal/agentbackend"
 	cursorbackend "github.com/niuniu-dev/niuniu/internal/agentbackend/cursor"
 	"github.com/niuniu-dev/niuniu/internal/config"
-	"github.com/niuniu-dev/niuniu/internal/sceneenv"
 )
 
 // runCursorBackendTurn drives one cursor workspace turn through
@@ -103,7 +102,7 @@ func (s *WorkspaceSession) getOrStartCursorBackend(ctx context.Context, workDir 
 	// GOOSE_PROVIDER__* triad.
 	var envSlice []string
 	var model, permissionMode string
-	envVars, envErr := sceneenv.Resolve(ctx, s.q, s.workspaceID)
+	envVars, envErr := s.resolveWorkspaceEnv(ctx)
 	if envErr != nil {
 		slog.Warn("cursor: resolve workspace env failed", "workspaceID", s.workspaceID, "err", envErr)
 	} else {
@@ -239,7 +238,7 @@ func (s *WorkspaceSession) cursorResolvePermission(ctx context.Context, req agen
 // autoApprovePermissions reports whether the workspace runs in a mode with no
 // human available to answer an approval card (autohost / bypassPermissions).
 func (s *WorkspaceSession) autoApprovePermissions(ctx context.Context) bool {
-	envVars, err := sceneenv.Resolve(ctx, s.q, s.workspaceID)
+	envVars, err := s.resolveWorkspaceEnv(ctx)
 	if err != nil {
 		// Unknown mode: prefer auto-approve over wedging an unattended turn. The
 		// outer workspace isolation is the real sandbox.

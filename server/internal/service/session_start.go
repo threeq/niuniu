@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -84,6 +85,21 @@ func (s *BotService) StartBotTask(ctx context.Context, owner OwnerRef, botID, ta
 	if s.deliverer == nil {
 		return store.Session{}, store.SessionRun{}, ErrBotTaskStartUnavailable
 	}
+	// Remote execution node gate: an offline node parks the queued task (no
+	// silent local fallback / no auto-migration); the scheduler retries when the
+	// node reconnects.
+	if nodeID, nerr := s.q.GetSessionNodeID(ctx, taskID); nerr == nil && nodeID > 0 {
+		if s.nodeExec == nil || s.nodeExec.nodes == nil {
+			return store.Session{}, store.SessionRun{}, ErrRemoteExecutionUnavailable
+		}
+		if oerr := s.nodeExec.requireNodeOnline(ctx, owner, nodeID); oerr != nil {
+			if errors.Is(oerr, ErrNodeOfflineDispatch) {
+				_ = s.nodeExec.updateSessionExecutionState(ctx, taskID, "waiting_node_offline", "waiting_node_offline")
+				return task, store.SessionRun{}, ErrNodeOfflineDispatch
+			}
+			return store.Session{}, store.SessionRun{}, oerr
+		}
+	}
 
 	runs, err := s.q.ListSessionRunsByBotAndSession(ctx, store.ListSessionRunsByBotAndSessionParams{
 		BotID:  bot.ID,
@@ -139,6 +155,26 @@ func (s *BotService) StartBotTask(ctx context.Context, owner OwnerRef, botID, ta
 	upstreamContext := s.buildTaskUpstreamContext(ctx, owner, task)
 	prompt := botTaskStartPrompt(task, upstreamContext)
 	if _, _, derr := s.deliverer.Deliver(ctx, ws.ID, ws.Path, prompt, ""); derr != nil {
+		// A node going offline between the availability check and dispatch waits
+		// for reconnect (task returns to queued; never silently fails/migrates).
+		if errors.Is(derr, ErrNodeOffline) || errors.Is(derr, ErrNodeOfflineDispatch) {
+			_, _ = s.q.FinishSessionRun(ctx, store.FinishSessionRunParams{
+				Status: BotRunStatusFailed, OutputSummary: run.OutputSummary, Error: "execution node offline",
+				CostUsd: run.CostUsd, InputTokens: run.InputTokens, OutputTokens: run.OutputTokens,
+				CacheCreationTokens: run.CacheCreationTokens, CacheReadTokens: run.CacheReadTokens,
+				ID: run.ID,
+			})
+			queuedTask, uerr := s.q.UpdateSessionStatus(ctx, store.UpdateSessionStatusParams{
+				Status: BotTaskStatusQueued, ID: taskID,
+			})
+			if uerr == nil {
+				task = queuedTask
+			}
+			if s.nodeExec != nil {
+				_ = s.nodeExec.updateSessionExecutionState(ctx, taskID, "waiting_node_offline", "waiting_node_offline")
+			}
+			return task, run, ErrNodeOfflineDispatch
+		}
 		errText := "start agent: " + derr.Error()
 		_, _ = s.q.FinishSessionRun(ctx, store.FinishSessionRunParams{
 			Status: BotRunStatusFailed, OutputSummary: run.OutputSummary, Error: errText,

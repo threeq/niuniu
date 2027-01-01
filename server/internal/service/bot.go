@@ -158,6 +158,7 @@ type BotService struct {
 
 	sceneLayers           *SceneLayerService
 	sceneSemanticSelector TaskSceneSemanticSelector
+	nodeExec              *NodeExecutionService
 
 	taskStartMu  sync.Mutex
 	taskAutoOnce sync.Once
@@ -421,7 +422,17 @@ func (s *BotService) validateWorkspaceProject(ctx context.Context, projectID int
 }
 
 func (s *BotService) validateTaskWorkspace(ctx context.Context, owner OwnerRef, ws store.Session, projectID sql.NullInt64) error {
-	if err := s.validateWorkspacePath(owner, ws); err != nil {
+	remote := false
+	if s.q != nil {
+		if hasNode, err := s.q.SessionHasNodeID(ctx, ws.ID); err == nil {
+			remote = hasNode
+		}
+	}
+	if remote {
+		if ws.OwnerType != owner.Type || ws.OwnerID != owner.ID {
+			return ErrBotOwnerMismatch
+		}
+	} else if err := s.validateWorkspacePath(owner, ws); err != nil {
 		return err
 	}
 	if projectID.Valid {
@@ -812,6 +823,7 @@ type CreateBotInput struct {
 	ProjectIDs       []int64
 	CreatedBy        *int64
 	Language         string
+	NodeID           *int64 // optional run node (nil/0 = local)
 }
 
 func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bot, error) {
@@ -843,6 +855,14 @@ func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bo
 	}
 	if in.MainSessionID != nil {
 		return store.Bot{}, ErrBotMainWorkspaceManaged
+	}
+	var nodeRow *store.Node
+	if in.NodeID != nil && *in.NodeID > 0 {
+		var verr error
+		nodeRow, verr = s.validateBotNodeAssignment(ctx, in.Owner, *in.NodeID, settings)
+		if verr != nil {
+			return store.Bot{}, verr
+		}
 	}
 	for _, pid := range in.ProjectIDs {
 		if _, err := s.getProjectForOwner(ctx, in.Owner, pid); err != nil {
@@ -913,6 +933,12 @@ func (s *BotService) CreateBot(ctx context.Context, in CreateBotInput) (store.Bo
 	bot.MainSessionID = sql.NullInt64{Int64: mainWS.ID, Valid: true}
 	bot.MainSessionStatus = sql.NullString{String: mainWS.Status, Valid: mainWS.Status != ""}
 	bot.MainSessionAgentStatus = mainWS.AgentStatus
+	if in.NodeID != nil && *in.NodeID > 0 && nodeRow != nil {
+		if aerr := s.applyBotNodeAssignment(ctx, in.Owner, bot, *in.NodeID, nodeRow.Name); aerr != nil {
+			slog.Warn("bot create: apply run node failed", "bot_id", bot.ID, "node_id", *in.NodeID, "error", aerr)
+			return store.Bot{}, aerr
+		}
+	}
 	s.refreshBotContext(ctx, bot)
 	return bot, nil
 }
@@ -927,6 +953,8 @@ type UpdateBotInput struct {
 	ClearDefaultProject bool
 	MainSessionID       *int64
 	ClearMainWorkspace  bool
+	NodeID              *int64
+	ClearNode           bool
 }
 
 func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in UpdateBotInput) (store.Bot, error) {
@@ -976,6 +1004,23 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 	}
 	if in.MainSessionID != nil || in.ClearMainWorkspace {
 		return store.Bot{}, ErrBotMainWorkspaceManaged
+	}
+	var nodeRow *store.Node
+	nodeChanged := false
+	targetNodeID := int64(0)
+	if in.NodeID != nil {
+		targetNodeID = *in.NodeID
+		nodeChanged = true
+	} else if in.ClearNode {
+		targetNodeID = 0
+		nodeChanged = true
+	}
+	if nodeChanged && targetNodeID > 0 {
+		var verr error
+		nodeRow, verr = s.validateBotNodeAssignment(ctx, owner, targetNodeID, bot.Settings)
+		if verr != nil {
+			return store.Bot{}, verr
+		}
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -1058,6 +1103,16 @@ func (s *BotService) UpdateBot(ctx context.Context, owner OwnerRef, id int64, in
 	}
 	if orig.MainSessionID != updated.MainSessionID {
 		changed = append(changed, "main_workspace_id")
+	}
+	if nodeChanged {
+		nodeName := ""
+		if nodeRow != nil {
+			nodeName = nodeRow.Name
+		}
+		if aerr := s.applyBotNodeAssignment(ctx, owner, updated, targetNodeID, nodeName); aerr != nil {
+			return store.Bot{}, aerr
+		}
+		changed = append(changed, "node_id")
 	}
 	if len(changed) > 0 {
 		_, _ = appendBotAuditEvent(ctx, s.q, updated, BotAuditEventBotConfigUpdate, BotAssetActorOwner,
@@ -1565,6 +1620,18 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 		}
 	}
 
+	// Task execution node selection (task #148): local Bot -> local; remote Bot
+	// -> upstream node / Bot node / eligible owner pool; no eligible node is an
+	// explicit error (never silently falls back to local).
+	cliType := botSettingsValue(bot.Settings, "cli_type")
+	if _, ok := ValidCliTypes[cliType]; !ok {
+		cliType = "claude"
+	}
+	nodeRes, nodeSelErr := s.selectTaskExecutionNode(ctx, in.Owner, bot, projectID, taskType, cliType, sceneSelection, dependsOn, metadata)
+	if nodeSelErr != nil {
+		return store.Session{}, nodeSelErr
+	}
+
 	var createdBy sql.NullInt64
 	if in.CreatedBy != nil {
 		createdBy = sql.NullInt64{Int64: *in.CreatedBy, Valid: true}
@@ -1601,7 +1668,7 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 			return store.Session{}, err
 		}
 		workspaceID = sql.NullInt64{Int64: *in.WorkspaceID, Valid: true}
-	} else if s.workspaces != nil {
+	} else if s.workspaces != nil && nodeRes.Local {
 		ws, reused, err := s.prepareTaskWorkspace(ctx, in, bot, projectID, taskType)
 		if err != nil {
 			return store.Session{}, err
@@ -1622,9 +1689,11 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 	if workspaceID.Valid {
 		s.attachTaskSceneSelection(ctx, workspaceID.Int64, &sceneSelection)
 	}
-	metadata, err = applyTaskSceneSelectionMetadata(metadata, sceneSelection)
-	if err != nil {
-		return store.Session{}, err
+	if nodeRes.Local {
+		metadata, err = applyTaskSceneSelectionMetadata(metadata, sceneSelection)
+		if err != nil {
+			return store.Session{}, err
+		}
 	}
 
 	goalCondition := strings.TrimSpace(in.Goal)
@@ -1667,6 +1736,8 @@ func (s *BotService) CreateBotTask(ctx context.Context, in CreateBotTaskInput) (
 			Metadata:        metadata,
 			WorkspaceOwned:  workspaceOwned,
 		})
+	} else if !nodeRes.Local {
+		task, err = s.createRemoteTaskSession(ctx, in, bot, projectID, taskType, initialStatus, autoStart, parentTaskID, createdBy, metadata, goalCondition, contractJSON, sceneSelection, nodeRes)
 	} else {
 		task, err = s.q.CreateSession(ctx, store.CreateSessionParams{
 			OwnerType:       bot.OwnerType,

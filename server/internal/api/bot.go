@@ -82,6 +82,8 @@ type BotResponse struct {
 	AgentStatus       *string         `json:"agent_status"`
 	Status            string          `json:"status"`
 	Settings          json.RawMessage `json:"settings"`
+	NodeID            *int64          `json:"node_id"`
+	Node              *service.BotNodeInfo `json:"node,omitempty"`
 	CreatedAt         time.Time       `json:"created_at"`
 	UpdatedAt         time.Time       `json:"updated_at"`
 }
@@ -126,6 +128,8 @@ type BotTaskResponse struct {
 	LatestProgress  *BotTaskMessageSummary `json:"latest_progress,omitempty"`
 	AutoStart       bool                   `json:"auto_start"`
 	ParentSessionID *int64                 `json:"parent_session_id,omitempty"`
+	NodeID          *int64                 `json:"node_id"`
+	ExecutionNode   json.RawMessage        `json:"execution_node,omitempty"`
 	CreatedAt       time.Time              `json:"created_at"`
 	UpdatedAt       time.Time              `json:"updated_at"`
 }
@@ -194,6 +198,35 @@ func toBotResponse(b store.Bot) BotResponse {
 		CreatedAt:         b.CreatedAt,
 		UpdatedAt:         b.UpdatedAt,
 	}
+}
+
+// botResponseFor adds runtime node info (node_id / node summary) to a BotResponse.
+func (h *BotHandler) botResponseFor(ctx context.Context, b store.Bot) BotResponse {
+	r := toBotResponse(b)
+	if h.svc == nil {
+		return r
+	}
+	owner := service.OwnerRef{Type: b.OwnerType, ID: b.OwnerID}
+	if info := h.svc.BotNodeSummary(ctx, owner, b.ID); info != nil {
+		id := info.ID
+		r.NodeID = &id
+		r.Node = info
+	}
+	return r
+}
+
+func executionNodeRawFromMetadata(metadata string) json.RawMessage {
+	if strings.TrimSpace(metadata) == "" {
+		return nil
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal([]byte(metadata), &obj) != nil {
+		return nil
+	}
+	if v, ok := obj["execution_node"]; ok && len(v) > 0 {
+		return v
+	}
+	return nil
 }
 
 func toBotProjectResponse(bp store.BotProject) BotProjectResponse {
@@ -292,6 +325,12 @@ func (h *BotHandler) taskResponses(ctx context.Context, tasks []store.Session) [
 				row.ChangesCount = g.ChangesCount
 				row.AheadCount = g.AheadCount
 			}
+			if h.svc != nil {
+				if nid := h.svc.SessionExecutionNodeID(ctx, t.ID); nid > 0 {
+					row.NodeID = &nid
+				}
+			}
+			row.ExecutionNode = executionNodeRawFromMetadata(t.Metadata)
 		}
 		if h.svc != nil {
 			if msg := h.svc.LatestTaskProgress(ctx, t); msg != nil {
@@ -424,6 +463,16 @@ func writeBotError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, service.ErrBotNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrNodeNotFound):
+		RespondError(c, http.StatusNotFound, "NODE_NOT_FOUND", err.Error())
+	case errors.Is(err, service.ErrNodeForbidden):
+		RespondError(c, http.StatusForbidden, "NODE_FORBIDDEN", err.Error())
+	case errors.Is(err, service.ErrNodeRemoved):
+		RespondError(c, http.StatusConflict, "NODE_REMOVED", err.Error())
+	case errors.Is(err, service.ErrNodeOffline), errors.Is(err, service.ErrNodeOfflineDispatch):
+		RespondError(c, http.StatusConflict, "NODE_OFFLINE", err.Error())
+	case errors.Is(err, service.ErrNoEligibleExecutionNode):
+		RespondError(c, http.StatusConflict, "NO_ELIGIBLE_EXECUTION_NODE", err.Error())
 	case errors.Is(err, service.ErrBotTaskNotFound):
 		RespondError(c, http.StatusNotFound, "BOT_TASK_NOT_FOUND", err.Error())
 	case errors.Is(err, service.ErrBotRunNotFound):
@@ -754,6 +803,7 @@ type createBotRequest struct {
 	Status           string          `json:"status"`
 	Settings         json.RawMessage `json:"settings"`
 	ProjectIDs       []int64         `json:"project_ids"`
+	NodeID           *int64          `json:"node_id"`
 	Owner            *botOwnerSpec   `json:"owner,omitempty"`
 }
 
@@ -781,7 +831,7 @@ func (h *BotHandler) List(c *gin.Context) {
 	}
 	resp := make([]BotResponse, 0, len(bots))
 	for _, b := range bots {
-		resp = append(resp, toBotResponse(b))
+		resp = append(resp, h.botResponseFor(c.Request.Context(), b))
 	}
 	c.JSON(http.StatusOK, resp)
 }
@@ -812,12 +862,13 @@ func (h *BotHandler) Create(c *gin.Context) {
 		ProjectIDs:       req.ProjectIDs,
 		CreatedBy:        createdBy,
 		Language:         c.GetHeader("X-Niuniu-Language"),
+		NodeID:           req.NodeID,
 	})
 	if err != nil {
 		writeBotError(c, err)
 		return
 	}
-	c.JSON(http.StatusCreated, toBotResponse(bot))
+	c.JSON(http.StatusCreated, h.botResponseFor(c.Request.Context(), bot))
 }
 
 func (h *BotHandler) Get(c *gin.Context) {
@@ -834,7 +885,7 @@ func (h *BotHandler) Get(c *gin.Context) {
 		writeBotError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, toBotResponse(bot))
+	c.JSON(http.StatusOK, h.botResponseFor(c.Request.Context(), bot))
 }
 
 func parseOptionalNullableInt64(raw json.RawMessage) (present bool, value *int64, clear bool, err error) {
@@ -860,6 +911,7 @@ type updateBotRequest struct {
 	Settings         json.RawMessage `json:"settings"`
 	DefaultProjectID json.RawMessage `json:"default_project_id"`
 	MainSessionID    json.RawMessage `json:"main_session_id"`
+	NodeID           json.RawMessage `json:"node_id"`
 }
 
 func (h *BotHandler) Update(c *gin.Context) {
@@ -906,12 +958,22 @@ func (h *BotHandler) Update(c *gin.Context) {
 			in.MainSessionID = val
 		}
 	}
+	if present, val, clear, err := parseOptionalNullableInt64(req.NodeID); err != nil {
+		BadRequest(c, "invalid node_id")
+		return
+	} else if present {
+		if clear {
+			in.ClearNode = true
+		} else {
+			in.NodeID = val
+		}
+	}
 	bot, err := h.svc.UpdateBot(c.Request.Context(), owner, id, in)
 	if err != nil {
 		writeBotError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, toBotResponse(bot))
+	c.JSON(http.StatusOK, h.botResponseFor(c.Request.Context(), bot))
 }
 
 func (h *BotHandler) Delete(c *gin.Context) {
@@ -1021,7 +1083,7 @@ func (h *BotHandler) SetDefaultProject(c *gin.Context) {
 		writeBotError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, toBotResponse(bot))
+	c.JSON(http.StatusOK, h.botResponseFor(c.Request.Context(), bot))
 }
 
 type createBotTaskRequest struct {
@@ -1606,7 +1668,7 @@ func (h *BotHandler) OpenMain(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, BotMainOpenResponse{
-		Bot:           toBotResponse(bot),
+		Bot:           h.botResponseFor(c.Request.Context(), bot),
 		Workspace:     toWorkspaceResponse(ws),
 		MainSessionID: ws.ID,
 	})
@@ -1643,7 +1705,7 @@ func (h *BotHandler) ResetMain(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusOK, botMainResetResponse{
-		Bot:               toBotResponse(res.Bot),
+		Bot:               h.botResponseFor(c.Request.Context(), res.Bot),
 		Workspace:         toWorkspaceResponse(res.Workspace),
 		MainSessionID:     res.Workspace.ID,
 		PreviousSessionID: res.PreviousSessionID,
@@ -1676,7 +1738,7 @@ func (h *BotHandler) GetMain(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"bot":             toBotResponse(bot),
+		"bot":             h.botResponseFor(c.Request.Context(), bot),
 		"session":         toSessionResponse(ws),
 		"main_session_id": ws.ID,
 	})

@@ -741,6 +741,7 @@ func (s *Server) setupRoutes() {
 		bots.POST("/:id/main/reset", s.botHandler.ResetMain)
 		bots.GET("/:id", s.botHandler.Get)
 		bots.PATCH("/:id", s.botHandler.Update)
+		bots.POST("/:id/node", s.botHandler.SetNode)
 		bots.DELETE("/:id", s.botHandler.Delete)
 		bots.GET("/:id/projects", s.botHandler.ListProjects)
 		bots.GET("/:id/groups", s.botHandler.ListForBot)
@@ -1401,6 +1402,7 @@ func (s *Server) setupRoutes() {
 		nodes.POST("/pairing/claim", s.nodeHandler.ClaimPairing)
 		nodes.POST("/pairing/confirm", s.nodeHandler.ConfirmPairing)
 		nodes.GET("/:id", s.nodeHandler.Get)
+		nodes.GET("/:id/work", s.nodeHandler.Workload)
 		nodes.DELETE("/:id", s.nodeHandler.Remove)
 	}
 

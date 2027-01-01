@@ -11,7 +11,6 @@ import (
 	"github.com/niuniu-dev/niuniu/internal/agentbackend"
 	"github.com/niuniu-dev/niuniu/internal/agentbackend/goose"
 	"github.com/niuniu-dev/niuniu/internal/config"
-	"github.com/niuniu-dev/niuniu/internal/sceneenv"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
 
@@ -124,7 +123,7 @@ func (s *WorkspaceSession) getOrStartGooseBackend(ctx context.Context, workDir s
 	var envSlice []string
 	var model string
 	hasCustomEndpoint := false
-	envVars, envErr := sceneenv.Resolve(ctx, s.q, s.workspaceID)
+	envVars, envErr := s.resolveWorkspaceEnv(ctx)
 	if envErr != nil {
 		slog.Warn("goose: resolve workspace env failed", "workspaceID", s.workspaceID, "err", envErr)
 	} else {

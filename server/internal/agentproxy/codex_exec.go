@@ -13,7 +13,6 @@ import (
 
 	"github.com/niuniu-dev/niuniu/internal/agentproxy/adapter"
 	"github.com/niuniu-dev/niuniu/internal/config"
-	"github.com/niuniu-dev/niuniu/internal/sceneenv"
 )
 
 // buildCodexOneShotExec assembles the command, argv and env for a Codex `exec`
@@ -34,7 +33,7 @@ func (s *WorkspaceSession) buildCodexOneShotExec(ctx context.Context, workDir st
 	}
 	extraArgs := append([]string{}, s.cfg.Agent.CodexCli.Args...)
 	model := ""
-	wsEnvVars, envErr := sceneenv.Resolve(ctx, s.q, s.workspaceID)
+	wsEnvVars, envErr := s.resolveWorkspaceEnv(ctx)
 	if envErr != nil {
 		return "", nil, nil, fmt.Errorf("fetch workspace env vars: %w", envErr)
 	}

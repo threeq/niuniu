@@ -41,6 +41,8 @@ type SessionResponse struct {
 	IsTemporary         int64                `json:"is_temporary"`
 	IsStudio            int64                `json:"is_studio"`
 	Metadata            json.RawMessage      `json:"metadata"`
+	NodeID              *int64               `json:"node_id,omitempty"`
+	ExecutionNode       json.RawMessage      `json:"execution_node,omitempty"`
 	Runtime             SessionRuntimeDTO    `json:"runtime"`
 	Owner               OwnerDTO             `json:"owner"`
 	CreatedBy           *int64               `json:"created_by,omitempty"`
@@ -99,6 +101,16 @@ func toSessionResponse(s store.Session) SessionResponse {
 	}
 	if s.AgentRuntimeStatus.Valid {
 		resp.Runtime.RuntimeStatus = s.AgentRuntimeStatus.String
+	}
+	if execNode := executionNodeRawFromMetadata(s.Metadata); len(execNode) > 0 {
+		resp.ExecutionNode = execNode
+		var meta struct {
+			NodeID int64 `json:"node_id"`
+		}
+		if json.Unmarshal(execNode, &meta) == nil && meta.NodeID > 0 {
+			id := meta.NodeID
+			resp.NodeID = &id
+		}
 	}
 	return resp
 }

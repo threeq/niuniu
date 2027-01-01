@@ -159,6 +159,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     agent_session_id         TEXT DEFAULT NULL,
     agent_runtime_status     TEXT DEFAULT 'idle',
     metadata                 TEXT NOT NULL DEFAULT '{}',
+    node_id                  BIGINT DEFAULT NULL,
     last_activity_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     archived_at              TIMESTAMP DEFAULT NULL,
     created_at               TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1968,6 +1969,7 @@ CREATE TABLE IF NOT EXISTS bots (
     default_project_id BIGINT DEFAULT NULL REFERENCES projects(id) ON DELETE SET NULL,
     status             TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','archived')),
     settings           TEXT NOT NULL DEFAULT '{}',
+    node_id            BIGINT DEFAULT NULL,
     created_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at         TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -2719,3 +2721,21 @@ CREATE TABLE IF NOT EXISTS node_pairing_sessions (
 CREATE INDEX IF NOT EXISTS idx_node_pairing_node ON node_pairing_sessions(node_id);
 CREATE INDEX IF NOT EXISTS idx_node_pairing_code ON node_pairing_sessions(code_hash);
 CREATE INDEX IF NOT EXISTS idx_node_pairing_status ON node_pairing_sessions(status, expires_at);
+
+-- Cross-node execution jobs (task #148).
+CREATE TABLE IF NOT EXISTS node_jobs (
+    id         BIGSERIAL PRIMARY KEY,
+    job_id     TEXT NOT NULL,
+    node_id    BIGINT NOT NULL,
+    session_id BIGINT NOT NULL,
+    run_id     BIGINT DEFAULT NULL,
+    owner_type TEXT NOT NULL DEFAULT 'user' CHECK (owner_type IN ('user','org')),
+    owner_id   BIGINT NOT NULL DEFAULT 0,
+    status     TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running','waiting_node','done','failed','cancelled')),
+    error      TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_node_jobs_job ON node_jobs(job_id);
+CREATE INDEX IF NOT EXISTS idx_node_jobs_session ON node_jobs(session_id, status);
+CREATE INDEX IF NOT EXISTS idx_node_jobs_node ON node_jobs(node_id, status);

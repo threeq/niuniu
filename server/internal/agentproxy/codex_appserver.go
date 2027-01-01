@@ -17,7 +17,6 @@ import (
 
 	"github.com/niuniu-dev/niuniu/internal/agentproxy/adapter"
 	"github.com/niuniu-dev/niuniu/internal/config"
-	"github.com/niuniu-dev/niuniu/internal/sceneenv"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
 
@@ -538,7 +537,7 @@ func (s *WorkspaceSession) buildCodexAppServerRuntime(ctx context.Context, workD
 			"workspaceID", s.workspaceID, "err", cfgErr)
 	}
 
-	wsEnvVars, envErr := sceneenv.Resolve(ctx, s.q, s.workspaceID)
+	wsEnvVars, envErr := s.resolveWorkspaceEnv(ctx)
 	if envErr != nil {
 		return codexAppServerRuntime{}, fmt.Errorf("fetch workspace env vars: %w", envErr)
 	}

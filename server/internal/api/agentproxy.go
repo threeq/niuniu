@@ -294,6 +294,24 @@ func (h *AgentProxyHandler) GetSession(c *gin.Context) {
 		return
 	}
 
+	if h.proxy.IsRemoteWorkspace(c.Request.Context(), workspaceID) {
+		exists, _, status, workDir, err := h.proxy.WorkspaceSessionState(c.Request.Context(), workspaceID)
+		if err != nil {
+			InternalError(c, err)
+			return
+		}
+		var sessionID any
+		if exists {
+			sessionID = ""
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"sessionId": sessionID,
+			"status":    status,
+			"workDir":   workDir,
+			"node":      true,
+		})
+		return
+	}
 	session := h.proxy.GetSession(workspaceID)
 	if session == nil {
 		c.JSON(http.StatusOK, gin.H{
@@ -328,6 +346,15 @@ func (h *AgentProxyHandler) StopSession(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
+	if h.proxy.IsRemoteWorkspace(ctx, workspaceID) {
+		if _, rerr := h.proxy.StopWorkspace(ctx, workspaceID); rerr != nil {
+			InternalError(c, fmt.Errorf("failed to stop remote session: %w", rerr))
+			return
+		}
+		h.proxy.GetHub().Broadcast(workspaceID, agentproxy.NewOutputEvent(agentproxy.EventIdle, "", "", "system", workspaceID))
+		c.Status(http.StatusNoContent)
+		return
+	}
 	session := h.proxy.GetSession(workspaceID)
 	if session == nil {
 		// No in-memory session, but broadcast idle so the frontend unblocks
@@ -358,6 +385,14 @@ func (h *AgentProxyHandler) ClearSession(c *gin.Context) {
 		return
 	}
 
+	if remote, rerr := h.proxy.ClearWorkspace(c.Request.Context(), workspaceID); remote {
+		if rerr != nil {
+			InternalError(c, fmt.Errorf("failed to clear remote session: %w", rerr))
+			return
+		}
+		c.Status(http.StatusNoContent)
+		return
+	}
 	session := h.proxy.GetSession(workspaceID)
 	if session != nil {
 		session.ClearSession(c.Request.Context())

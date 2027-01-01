@@ -1139,6 +1139,8 @@ func migrateBotMemoryTrust(db *sql.DB) {
 // databases. The tables themselves are created by the schema files
 // (CREATE TABLE IF NOT EXISTS) before Migrate runs.
 func migrateNodes(db *sql.DB) {
+	addColumnIfNotExists(db, "bots", "node_id", fkType()+" DEFAULT NULL")
+	addColumnIfNotExists(db, "sessions", "node_id", fkType()+" DEFAULT NULL")
 	stmts := []string{
 		`CREATE INDEX IF NOT EXISTS idx_nodes_owner ON nodes(owner_type, owner_id)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_nodes_fingerprint_active ON nodes(fingerprint) WHERE fingerprint <> '' AND status <> 'removed'`,
@@ -1146,6 +1148,9 @@ func migrateNodes(db *sql.DB) {
 		`CREATE INDEX IF NOT EXISTS idx_node_pairing_node ON node_pairing_sessions(node_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_node_pairing_code ON node_pairing_sessions(code_hash)`,
 		`CREATE INDEX IF NOT EXISTS idx_node_pairing_status ON node_pairing_sessions(status, expires_at)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_node_jobs_job ON node_jobs(job_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_node_jobs_session ON node_jobs(session_id, status)`,
+		`CREATE INDEX IF NOT EXISTS idx_node_jobs_node ON node_jobs(node_id, status)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := execMigration(db, stmt); err != nil {

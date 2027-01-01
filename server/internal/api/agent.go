@@ -23,6 +23,7 @@ type AgentHandler struct {
 	sessionSvc *service.SessionService
 	Authz        *service.Authz
 	BotSvc       *service.BotService
+	NodeExec     *service.NodeExecutionService
 }
 
 func NewAgentHandler(agentMgr *service.AgentManager, sessionSvc *service.SessionService) *AgentHandler {
@@ -275,6 +276,12 @@ func (h *AgentHandler) Terminal(c *gin.Context) {
 				"bot main workspace does not support a terminal; create a Terminal task instead")
 			return
 		}
+	}
+
+	// Remote execution node terminal: proxy the WebSocket to a PTY on the node.
+	if h.NodeExec != nil && h.NodeExec.IsRemoteWorkspace(c.Request.Context(), workspaceID) {
+		h.terminalRemote(c, workspaceID)
+		return
 	}
 
 	var proc *terminal.PTYProcess

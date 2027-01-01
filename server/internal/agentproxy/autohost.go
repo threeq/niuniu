@@ -10,7 +10,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/niuniu-dev/niuniu/internal/sceneenv"
 	"github.com/niuniu-dev/niuniu/internal/store"
 )
 
@@ -335,7 +334,7 @@ func (s *WorkspaceSession) resolvedEnvValue(ctx context.Context, key string) str
 	if s.q == nil {
 		return ""
 	}
-	envVars, err := sceneenv.Resolve(ctx, s.q, s.workspaceID)
+	envVars, err := s.resolveWorkspaceEnv(ctx)
 	if err != nil {
 		return ""
 	}
