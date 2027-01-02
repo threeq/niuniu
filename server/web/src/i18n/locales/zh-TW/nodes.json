@@ -143,7 +143,6 @@
     "localControlPlaneNote": "本地控制面仍獨立可用：作為節點加入只改變本機是否向其他牛牛提供算力，不影響本機的 Bot、任務與資料。",
     "separateFromPairedNodes": "這與下方本地控制面的配對節點列表相互獨立：下方列出的是連接到本機的其他裝置。",
     "status": {
-      "idle": "未加入",
       "waiting": "等待確認",
       "connecting": "正在連接",
       "connected": "已連接",
@@ -152,8 +151,6 @@
       "error": "出錯"
     },
     "stateDesc": {
-      "loading": "正在讀取本機加入狀態…",
-      "idle": "這台電腦目前未作為節點加入其他控制面。",
       "waiting": "正在等待對方裝置輸入配對碼並確認。",
       "waitingWithCode": "正在等待對方裝置輸入下方配對碼並確認。",
       "connecting": "配對已確認，正在建立與 {{url}} 的連接…",
@@ -169,7 +166,6 @@
     "localNameDefault": "本機",
     "unknownServer": "另一台裝置",
     "unknownError": "未知錯誤",
-    "startButton": "作為節點加入",
     "reconnect": "重新連接",
     "retry": "重試",
     "refreshStatus": "重新整理狀態",

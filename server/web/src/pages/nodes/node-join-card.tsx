@@ -4,7 +4,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Loader2,
-  LogIn,
   RefreshCw,
   Unplug,
   WifiOff,
@@ -24,8 +23,6 @@ import { cn } from '@/lib/utils';
 import type { NodeJoinStatus } from '@/types/node-join';
 
 type JoinDisplayState =
-  | 'loading'
-  | 'idle'
   | 'waiting'
   | 'connecting'
   | 'connected'
@@ -53,11 +50,11 @@ function displayStateFor(
   status: NodeJoinStatus | null | undefined,
   loading: boolean,
   queryError: unknown,
-): JoinDisplayState {
+): JoinDisplayState | null {
   if (!status) {
-    if (loading) return 'loading';
+    if (loading) return null;
     if (queryError) return 'error';
-    return 'idle';
+    return null;
   }
   switch (status.state) {
     case 'discovering':
@@ -70,14 +67,14 @@ function displayStateFor(
     case 'reconnecting':
       return 'reconnecting';
     case 'disconnected':
-      return status.paired ? 'disconnected' : 'idle';
+      return status.paired ? 'disconnected' : null;
     case 'error':
       return 'error';
     case 'idle':
-      return 'idle';
+      return null;
     default:
       if (status.connected) return 'connected';
-      return 'idle';
+      return null;
   }
 }
 
@@ -101,12 +98,13 @@ export function NodeJoinCard({
   const [confirm, setConfirm] = useState<'disconnect' | 'leave' | null>(null);
 
   const display = displayStateFor(status, loading, queryError);
+  if (!display) return null;
+
   const serverUrl = status?.serverUrl || t('join.unknownServer');
   const errorDetail = status?.lastError || (queryError ? errorText(queryError) : '');
   const paired = status?.paired === true;
 
-  const badgeTone: Record<Exclude<JoinDisplayState, 'loading'>, string> = {
-    idle: 'border-warm-border bg-warm-muted text-warm-text-muted',
+  const badgeTone: Record<JoinDisplayState, string> = {
     waiting: 'border-info/30 bg-info/10 text-info',
     connecting: 'border-info/30 bg-info/10 text-info',
     connected: 'border-success/30 bg-success/10 text-success',
@@ -122,9 +120,7 @@ export function NodeJoinCard({
         ? WifiOff
         : display === 'error'
           ? AlertCircle
-          : display === 'waiting' || display === 'connecting'
-            ? Loader2
-            : LogIn;
+          : Loader2;
 
   const showServer =
     !!status?.serverUrl &&
@@ -136,34 +132,21 @@ export function NodeJoinCard({
       (display === 'error' && status?.paired));
 
   const description = (() => {
-    switch (display) {
-      case 'loading':
-        return t('join.stateDesc.loading');
-      case 'waiting':
-        return status?.pairingCode
-          ? t('join.stateDesc.waitingWithCode')
-          : t('join.stateDesc.waiting');
-      case 'connecting':
-        return t('join.stateDesc.connecting', { url: serverUrl });
-      case 'connected':
-        return t('join.stateDesc.connected', { url: serverUrl });
-      case 'reconnecting':
-        return t('join.stateDesc.reconnecting', { url: serverUrl });
-      case 'disconnected':
-        return t('join.stateDesc.disconnected', { url: serverUrl });
-      case 'error':
-        return queryError && !status?.lastError
-          ? t('join.stateDesc.unavailable', { detail: errorDetail })
-          : t('join.stateDesc.error', { detail: errorDetail || t('join.unknownError') });
-      default:
-        return t('join.stateDesc.idle');
+    if (display === 'waiting') {
+      return status?.pairingCode
+        ? t('join.stateDesc.waitingWithCode')
+        : t('join.stateDesc.waiting');
     }
+    if (display === 'connecting') return t('join.stateDesc.connecting', { url: serverUrl });
+    if (display === 'connected') return t('join.stateDesc.connected', { url: serverUrl });
+    if (display === 'reconnecting') return t('join.stateDesc.reconnecting', { url: serverUrl });
+    if (display === 'disconnected') return t('join.stateDesc.disconnected', { url: serverUrl });
+    return queryError && !status?.lastError
+      ? t('join.stateDesc.unavailable', { detail: errorDetail })
+      : t('join.stateDesc.error', { detail: errorDetail || t('join.unknownError') });
   })();
 
-  const badgeLabel = (() => {
-    if (display === 'loading') return t('join.status.idle');
-    return t(`join.status.${display}`);
-  })();
+  const badgeLabel = t(`join.status.${display}`);
 
   return (
     <section
@@ -191,12 +174,10 @@ export function NodeJoinCard({
           data-state={display}
           className={cn(
             'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-px text-[11px] font-medium',
-            display === 'loading'
-              ? 'border-warm-border bg-warm-muted text-warm-text-muted'
-              : badgeTone[display],
+            badgeTone[display],
           )}
         >
-          {display === 'loading' || display === 'waiting' || display === 'connecting' ? (
+          {display === 'waiting' || display === 'connecting' ? (
             <BadgeIcon className="h-3 w-3 animate-spin" aria-hidden="true" />
           ) : (
             <BadgeIcon className="h-3 w-3" aria-hidden="true" />
@@ -236,19 +217,6 @@ export function NodeJoinCard({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {display === 'idle' && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 gap-1 px-2 text-xs"
-            onClick={onJoin}
-            data-testid="node-join-start-button"
-          >
-            <LogIn className="h-3 w-3" aria-hidden="true" />
-            {t('join.startButton')}
-          </Button>
-        )}
         {display === 'disconnected' && (
           <Button
             type="button"
@@ -290,18 +258,16 @@ export function NodeJoinCard({
             {t('join.disconnect')}
           </Button>
         )}
-        {display !== 'idle' && display !== 'loading' && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-xs text-destructive-text hover:text-destructive-text"
-            onClick={() => setConfirm('leave')}
-            data-testid="node-join-leave-button"
-          >
-            {t('join.leave')}
-          </Button>
-        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 px-2 text-xs text-destructive-text hover:text-destructive-text"
+          onClick={() => setConfirm('leave')}
+          data-testid="node-join-leave-button"
+        >
+          {t('join.leave')}
+        </Button>
       </div>
 
       <div className="flex items-start gap-2 rounded-md border border-warm-border bg-warm-muted/50 p-2.5 text-[11px] text-muted-foreground">

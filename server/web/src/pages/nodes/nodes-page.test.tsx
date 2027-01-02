@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { I18nextProvider } from 'react-i18next';
 import i18n from '@/i18n';
@@ -663,6 +663,34 @@ describe('NodesPage', () => {
     expect(within(sheet).getByText('Mac mini 工作室')).toBeInTheDocument();
   });
 
+  it('hides the local join card in idle and loading states and keeps only the header entry', () => {
+    renderPage();
+    expect(screen.queryByTestId('node-join-card')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('node-join-start-button')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('join-as-node-button')).toHaveLength(1);
+    expect(screen.queryByText('本机作为节点加入')).not.toBeInTheDocument();
+    expect(screen.queryByText(/本地控制面仍独立可用/)).not.toBeInTheDocument();
+
+    cleanup();
+    joinMock.status = null;
+    joinMock.loading = true;
+    renderPage();
+    expect(screen.queryByTestId('node-join-card')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('join-as-node-button')).toHaveLength(1);
+    expect(screen.queryByText(/正在读取本机加入状态/)).not.toBeInTheDocument();
+
+    cleanup();
+    joinMock.loading = false;
+    joinMock.status = makeJoinStatus({
+      state: 'disconnected',
+      paired: false,
+      serverUrl: 'http://192.168.1.20:47800',
+    });
+    renderPage();
+    expect(screen.queryByTestId('node-join-card')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('join-as-node-button')).toHaveLength(1);
+  });
+
   it('shows local join-as-node card states and does not mix joined state into paired node list', () => {
     joinMock.status = makeJoinStatus({
       state: 'online',
@@ -681,6 +709,8 @@ describe('NodesPage', () => {
     expect(within(card).getByTestId('node-join-separate-note')).toHaveTextContent('相互独立');
     expect(within(card).getByTestId('node-join-disconnect-button')).toBeInTheDocument();
     expect(within(card).getByTestId('node-join-leave-button')).toBeInTheDocument();
+    expect(within(card).queryByTestId('node-join-start-button')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('join-as-node-button')).toHaveLength(1);
     expect(screen.getByTestId('nodes-summary-total')).toHaveTextContent('4 个节点');
     expect(screen.getByTestId('node-card-local')).toBeInTheDocument();
   });
@@ -702,7 +732,8 @@ describe('NodesPage', () => {
       error: '',
     });
     renderPage();
-    expect(screen.getByTestId('node-join-status-badge')).toHaveTextContent('未加入');
+    expect(screen.queryByTestId('node-join-card')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('join-as-node-button')).toHaveLength(1);
     fireEvent.click(screen.getByTestId('join-as-node-button'));
     const dialog = await screen.findByTestId('join-as-node-dialog');
     await waitFor(() => expect(joinMock.discoverAsync).toHaveBeenCalled());
@@ -802,6 +833,23 @@ describe('NodesPage', () => {
         server_url: 'http://192.168.1.20:47800',
       }),
     );
+  });
+
+  it('opens the join wizard from an unpaired error retry action', async () => {
+    joinMock.status = makeJoinStatus({
+      state: 'error',
+      paired: false,
+      connected: false,
+      lastError: 'pairing failed',
+    });
+    renderPage();
+    const card = screen.getByTestId('node-join-card');
+    expect(within(card).getByTestId('node-join-status-badge')).toHaveTextContent('出错');
+    expect(within(card).getByTestId('node-join-status-desc')).toHaveTextContent('pairing failed');
+    fireEvent.click(within(card).getByTestId('node-join-status-retry'));
+    expect(await screen.findByTestId('join-as-node-dialog')).toBeInTheDocument();
+    expect(joinMock.startAsync).not.toHaveBeenCalled();
+    expect(joinMock.refetch).not.toHaveBeenCalled();
   });
 
   it('shows an issue error state and retries status when join status query fails', async () => {
