@@ -143,7 +143,6 @@
     "localControlPlaneNote": "Your local control plane keeps working independently: joining as a node only changes whether this computer provides compute to another Niuniu, and does not affect local bots, tasks or data.",
     "separateFromPairedNodes": "This is separate from the paired-node list below: the list below shows other devices connected to this computer.",
     "status": {
-      "idle": "Not joined",
       "waiting": "Waiting for confirmation",
       "connecting": "Connecting",
       "connected": "Connected",
@@ -152,8 +151,6 @@
       "error": "Error"
     },
     "stateDesc": {
-      "loading": "Reading this computer’s join status…",
-      "idle": "This computer is not joined to another control plane as a node.",
       "waiting": "Waiting for the other device to enter the pairing code and confirm.",
       "waitingWithCode": "Waiting for the other device to enter the pairing code below and confirm.",
       "connecting": "Pairing confirmed, connecting to {{url}}…",
@@ -169,7 +166,6 @@
     "localNameDefault": "This computer",
     "unknownServer": "another device",
     "unknownError": "unknown error",
-    "startButton": "Join as node",
     "reconnect": "Reconnect",
     "retry": "Retry",
     "refreshStatus": "Refresh status",
